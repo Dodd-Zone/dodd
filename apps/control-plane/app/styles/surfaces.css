@@ -722,16 +722,6 @@
 .att-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .att-reason { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
 
-/* Activity page (/activity): filter links. */
-.act-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.act-filter {
-  display: inline-flex; align-items: center; min-height: 28px; font-size: 12px; font-weight: 500; color: var(--fg-2); text-decoration: none; padding: 0 10px;
-  border: 1px solid var(--line); background: var(--surface-1); border-radius: var(--radius);
-}
-.act-filter[data-on="true"] { color: var(--accent); background: var(--accent-weak); border-color: var(--accent-line); }
-@media (max-width: 760px) { .act-filter { min-height: 44px; } }
-.act-sep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
-
 /* ---- Copy a long value (components/primitives/CopyValue.tsx) ---- */
 .c-copy { display: inline-flex; align-items: center; gap: 6px; min-width: 32px; min-height: 32px; margin-left: 6px; padding: 0 6px; vertical-align: middle; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--fg-3); font: inherit; font-size: var(--text-meta); cursor: pointer; }
 .c-copy:hover { color: var(--fg); border-color: var(--line); }

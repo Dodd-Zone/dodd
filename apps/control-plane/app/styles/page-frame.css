@@ -13,7 +13,7 @@
 
 /* Cap the page around both panes. Each register still owns its inspector track. */
 .tk-page, .today, .sessions-shell, .rm-page, .projects, .missions, .libpage,
-.act-page, .jobs-page, .pk-register { max-width: var(--frame-max); }
+.jobs-page, .pk-register { max-width: var(--frame-max); }
 
 /* ---- Page tabs: links to the page's own sections ---- */
 /* Project pages can start a new group of tabs: a line before it. The look is .dodd-tabs (dodd-topbar.css). */

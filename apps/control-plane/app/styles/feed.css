@@ -1,0 +1,27 @@
+/* The Feed's rows (components/activity/FeedRow.tsx), in the row, tag and status of @dodd/ui. Built on the @dodd/ui tokens. */
+.feed { --tag-width: calc(2 * var(--dodd-space-xxl)); }
+.feed .dodd-row time,
+.feed .dodd-row [data-as='key'] {
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: tabular-nums;
+}
+.feed .dodd-row time { min-width: calc(var(--dodd-space-xxl) + var(--dodd-space-sm)); }
+.feed .dodd-disclosure > [data-part='header'] > [data-part='label'] { font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
+
+/* A failed run: the cross leads the sentence, the word stays in its place. */
+.feed [data-part='name']:has(> .dodd-status) { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--dodd-space-xs); }
+.feed [data-part='name'] > .dodd-status { display: contents; font: inherit; }
+.feed [data-part='name'] > .dodd-status > [data-part='glyph'] { order: -1; align-self: center; }
+
+/* The place of a reader is kept by components/activity/use-feed-place.ts. */
+.feed [data-part='rows'] { overflow-anchor: none; }
+/* "Type: All" is a choice, too. */
+.feed .dodd-select > [data-none] [data-part='value'] { color: var(--dodd-color-text); }
+
+/* Where rows are cards: time, type and who, then the sentence. */
+@container (max-width: 750px) {
+  .feed .dodd-row > [data-part='lead'] { order: -2; }
+  .feed .dodd-row > [data-part='meta'] { order: -1; justify-content: flex-end; }
+  .feed .dodd-row [data-part='cell']:nth-child(2) { display: none; }
+}
