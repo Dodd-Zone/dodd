@@ -36,6 +36,9 @@ test('Row: slots in one order, the ones left out are not drawn, and an empty col
   const all = { lead: 'x', recordKey: 'A-1', note: 'x', readOnly: true, progress: { label: 'x', total: 1 }, meta: ['x', null, 'y'], status: 'Done', actions: 'x' };
   assert.equal(parts(row(all)), 'lead key main title read-only note progress meta cell cell cell status actions');
   assert.match(row({ meta: [null] }), /<span data-part="cell"><\/span>/);
+  for (const blank of [null, false as never, ' ']) assert.equal(parts(row({ lead: blank, actions: blank })), 'main title', 'an empty slot');
+  assert.equal(parts(render(createElement(Row, { title: 'T', lead: false, actions: false }))), 'main title');
+  assert.ok(row({ actions: 'P1' }).includes('data-part="actions">') && render(createElement(Row, { title: 'T', actions: createElement('b') })).includes('data-part="actions" data-own="">'));
   assert.throws(() => row({ meta: Array(9).fill('x') }), /at most 8 metadata entries, not 9/);
 });
 
@@ -101,7 +104,7 @@ test('Presets: a count links to its list, a zero does not, and an unknown one is
   assert.equal(render(createElement(RowFact, { text: ' ' })), '');
   assert.ok(!render(createElement(RowFact, { text: 'x', href: 'javascript:x' })).includes('<a'));
   const waiting = (n: unknown) => words(render(createElement(MissionRow, { title: 'T', ...at, progress: { total: 1 }, waiting: { count: n as number } })));
-  assert.ok(waiting(null).endsWith('– waiting') && !waiting(0).includes('waiting'));
+  assert.ok([null, -1, 1.5].every((n) => waiting(n).endsWith('– waiting')) && !waiting(0).includes('waiting'));
 });
 
 test('Times in a row are text, so that a row has no tab stop beside its links and controls', () => {

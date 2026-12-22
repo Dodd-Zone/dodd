@@ -7,5 +7,8 @@ export function textOf(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** A count from data; undefined for anything that is missing or can not be a count, so it is never drawn as 0. */
+export const countOf = (value: unknown): number | undefined => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined);
+
 /** `textOf`, or the fallback when there is no text, so a blank value from data never leaves a control without a name. */
 export const textOr = (value: unknown, fallback: string): string => textOf(value) || fallback;

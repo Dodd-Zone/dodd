@@ -8,7 +8,7 @@ const SETTLE_MS = 500;
  * to be meant for it, such as the second press of a double-click on the button it replaced. Keys always count.
  */
 export function usePressGuard(shown: boolean): (e: MouseEvent) => boolean {
-  const since = useRef(0);
+  const since = useRef(-Infinity); // not 0, which is when the page began
   useLayoutEffect(() => {
     if (shown) since.current = performance.now();
   }, [shown]);

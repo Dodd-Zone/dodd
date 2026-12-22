@@ -1,5 +1,6 @@
 // One example per kind and state of the rows and lists (sheets 06 Rows and 06 Lists), with made-up data.
-import { useState, type ComponentProps, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactElement } from 'react';
+import { hydrateRoot } from 'react-dom/client';
 import { Checkbox } from '../choice/Choice.tsx';
 import { CopyButton } from '../copy/CopyButton.tsx';
 import { Disclosure, GroupHeader } from '../disclosure/Disclosure.tsx';
@@ -50,6 +51,21 @@ function Controls(): ReactElement {
   );
 }
 
+/** A native select, a button that is words after its press, and a menu that stays open while the row changes. */
+function Changing(): ReactElement {
+  const [saved, setSaved] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const pick = (name: string) => <select className="ex-select" aria-label={name}><option>P1</option><option>P2</option></select>;
+  return (
+    <RowList label="Drafts">
+      <Row as={Go} href="#draft" title="Payout retry draft" status="Waiting" meta={[pick('Priority')]}
+        actions={<>{pick('Phase')}{saved ? <span className="ex-saved">Saved</span> : <Button className="ex-saved" onClick={() => { setSaved(true); emit('saved'); }}>Save</Button>}</>} />
+      <Row as={Go} href="#changing" title="Refund flow draft" status={broken ? undefined : 'Waiting'} progress={broken ? null : { label: 'Checks', total: 3, done: 1 }} fault={broken ? "File can't be read" : null}
+        actions={<Menu label="Draft actions" items={[{ id: 'open', label: 'Open', icon: 'external-link' }]} onSelect={() => {}} onOpenChange={(open) => { if (open) setTimeout(() => setBroken(true), 50); }} />} />
+    </RowList>
+  );
+}
+
 const rows: Example[] = [
   both('states', [
     RETRY,
@@ -67,9 +83,11 @@ const rows: Example[] = [
     { title: UNBROKEN, recordKey: 'ATLAS-159', href: '#unbroken', status: 'Marinating since the last review of the payout rules', meta: ['Me', UNBROKEN] },
     { title: ' ', recordKey: undefined, href: '#blank', status: null, meta: [null, null] },
     { title: 'مراجعة الدفعات (42)', recordKey: 'ATLAS-160', href: '#rtl', status: 'Done', meta: ['Agent', ''] },
+    { title: 'Broken task file: T-0151.md', recordKey: 'T-0151', fault: 'The front matter is not valid: a mapping entry has the wrong indentation at line 7, column 12, and the title holds a colon that needs quotes' },
     { title: 'An address that is refused', recordKey: 'ATLAS-162', href: 'javascript:alert(1)', status: 'To do', meta: ['Me', 'due tomorrow'] },
   ]),
   full('Row', 'with controls', <Controls />),
+  full('Row', 'controls that change', <Changing />),
   {
     component: 'Row', name: 'controls in a clickable box',
     node: <div className="ex-line" onClick={() => emit('box pressed')}><Checkbox label="Pick this one" /><Switch label="Keep it on" defaultChecked /><span>beside them</span></div>,
@@ -152,10 +170,24 @@ function HostControlled(): ReactElement {
   );
 }
 
+/** The server's HTML, opened by the reader before React takes it over. */
+function Early(): ReactElement {
+  const place = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fold = <Disclosure label="Opened early">{hidden}</Disclosure>;
+    place.current!.innerHTML = disclosureHtml({ label: 'Opened early', content: HIDDEN });
+    place.current!.querySelector('details')!.open = true;
+    const root = hydrateRoot(place.current!, fold);
+    return () => { setTimeout(() => root.unmount()); };
+  }, []);
+  return <div ref={place} />;
+}
+
 const folds: Example[] = [
   fold('closed', { label: 'Revision details', detail: 'r4 · 2 files' }),
   fold('open', { label: 'Revision details', detail: 'r4 · 2 files', level: 3 }, true),
   fold('long and missing text', { label: ' ', detail: UNBROKEN, count: null }),
+  { component: 'Disclosure', name: 'opened before the script', node: <Early />, frame: 'ex-wide' },
   { component: 'Disclosure', name: 'the host decides', node: <HostControlled />, frame: 'ex-full' },
 ];
 const groups: Example[] = [
