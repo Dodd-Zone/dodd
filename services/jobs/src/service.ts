@@ -183,7 +183,7 @@ export interface JobWithState {
   note: string | null;
   /** The definition's own schedule as cron, for "reset to default". */
   definedCron: string | null;
-  /** Why the override cannot be used (the job is then not scheduled), or null. */
+  /** Why the job is not scheduled: its override, its own schedule or its zone cannot be used. Null when it can. */
   scheduleError: string | null;
   /** Failed runs in a row, newest back to the last success (skipped runs are passed over). */
   consecutiveFailures: number;
@@ -299,6 +299,9 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
     const lastRun = svc.store.getLastRun(cfg.name);
     const enabled = isJobEnabled(svc, cfg);
     const nextDueAt = st?.nextDueAt ?? null;
+    // A schedule the workspace sets has the editor's strict rules. A definition's own is only wrong when the scheduler refuses it.
+    const refusal = cfg.managedBy === "jobs" || override || cfg.timezone !== defined.timezone ? scheduleRefusal(cfg) : null;
+    const scheduleError = override ? cronError(override, cfg.timezone) : refusal;
     return {
       name: cfg.name,
       // The workspace's jobs.<name>.category / .group win over the definition's
@@ -317,7 +320,8 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
       definedTimezone: defined.timezone,
       lastRun,
       lastSuccessAt: st?.lastSuccessAt ?? null,
-      nextDueAt,
+      // A job off its schedule has no next run to promise. A due time that has passed stays: it says how late the job is.
+      nextDueAt: refusal && nextDueAt && Date.parse(nextDueAt) > now.getTime() ? null : nextDueAt,
       graceMin: cfg.graceMin,
       late: isLate({ managedBy: cfg.managedBy, enabled, nextDueAt, graceMin: cfg.graceMin, lastRun }, now),
       recent,
@@ -326,7 +330,7 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
       timezoneOverride: timezoneOverride(defined.name, ws),
       note: jobNote(cfg.name, ws),
       definedCron,
-      scheduleError: cron && (override || cfg.timezone !== defined.timezone) ? cronError(cron, cfg.timezone) : null,
+      scheduleError,
       consecutiveFailures: failureStreak(recent),
       agent: cfg.runner === "claude" ? {
         harness: String((cfg as JobConfig & { agentHarness?: string }).agentHarness ?? "claude-code"),
@@ -543,6 +547,20 @@ export function findJob(svc: JobsService, name: string): JobConfig | undefined {
   return cfg && effectiveJob(svc, cfg);
 }
 
+const unknownZone = (timezone: string) => `unknown time zone '${timezone}': use a name such as Europe/London`;
+
+/** Why the scheduler leaves a job unscheduled, or null when it registers it. */
+export function scheduleRefusal(cfg: JobConfig): string | null {
+  let expr: string;
+  try {
+    expr = toCron(cfg);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  if (!cron.validate(expr)) return `not a valid cron expression: '${expr}'`;
+  return validTimezone(cfg.timezone) ? null : unknownZone(cfg.timezone);
+}
+
 /** Why a cron expression cannot schedule a job, or null when it can. Both
  *  node-cron (which fires it) and cron-parser (which plans catch-up) must
  *  accept it, or "when it fires" and "when it should have fired" disagree. */
@@ -550,7 +568,7 @@ export function cronError(expr: string, timezone: string): string | null {
   const e = expr.trim();
   if (e.split(/\s+/).length !== 5) return "use five fields: minute hour day-of-month month day-of-week";
   if (!cron.validate(e)) return `not a valid cron expression: '${e}'`;
-  if (!validTimezone(timezone)) return `unknown time zone '${timezone}': use a name such as Europe/London`;
+  if (!validTimezone(timezone)) return unknownZone(timezone);
   try {
     parser.parseExpression(e, { tz: timezone }).next();
   } catch (err) {
