@@ -28,7 +28,7 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
 /* A card: the name and its state; when it runs; how it went, and whether it spends tokens. */
 @container (max-width: 750px) {
   .dodd-row.dodd-job:not([data-fault]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-  .dodd-job:not([data-fault]) > :is([data-part='main'], [data-part='meta']) { display: contents; }
+  .dodd-job:not([data-fault]) > :is([data-part='main'], [data-part='meta']) { display: contents; overflow: visible; }
   .dodd-job:not([data-fault]) > [data-part='main'] > [data-part='title'] { grid-area: 1 / 1 / 2 / 3; }
   .dodd-job [data-part='cell']:nth-child(1) { grid-area: 1 / 3; justify-self: end; }
   .dodd-job [data-part='cell']:nth-child(2) { grid-area: 2 / 1; }

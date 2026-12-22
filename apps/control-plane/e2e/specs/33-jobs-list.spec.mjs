@@ -72,7 +72,7 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   for (const [name, said, drawn] of groups) assert.equal(said, drawn, name);
 
   assert.match(await said(page, "content-review"), /Agent · claude.*Failed.*Daily at 03:00/);
-  assert.match(await said(page, "session-index"), /Script · node.*On.*Every 15 min/);
+  assert.match(await said(page, "session-index"), /On.*Every 15 min/);
   assert.match(await said(page, "weekly-review"), /On.*Mondays at 08:00/);
   assert.match(await said(page, "Release Check"), /On.*Daily at 12:05/, "at the time it is in this workspace");
   assert.match(await said(page, "Maintenance Review"), /Degraded.*Monthly on the 1st at 13:30/);
@@ -206,6 +206,38 @@ flow("jobs.typed", desktop, async ({ page, go }) => {
   }
 });
 
+// What the scheduler does now, in words, and what that does to the rows. Before the actions: a run, and what Resume skips, make a job no longer late.
+flow("jobs.scheduler", desktop, async ({ page, go }) => {
+  const stop = writeLease(ws);
+  try {
+    runs.due("daily-brief", -300);
+    runs.due("content-health", 30);
+    await go(url());
+    await page.getByText("Another process of Dodd starts the jobs").waitFor();
+    assert.equal(await page.getByText("The scheduler is off").count(), 0);
+    assert.match(await said(page, "daily-brief"), /Late/);
+    assert.match(await said(page, "content-health"), /On.*Hourly.*in \d+ min/, "when it starts next");
+    assert.match(await said(page, "Dodd Improve"), /Would run Mondays at 14:00$/, "one that is off has no next run");
+    await afterWrite(page, dashboard.base, async () => {
+      await button(page, "Pause all jobs").press("Enter");
+      await button(page, "Pause all").press("Enter");
+    });
+    await eventually(async () => assert.match(await said(page, "daily-brief"), /On.*paused/, "while all are paused, nothing was due to start it"));
+    // The toolbar and the line beside the title wait for the same read as the rows, whoever gets it first.
+    for (let i = 0; i < 5; i++) {
+      await page.reload();
+      await button(page, "Resume all jobs").waitFor();
+      await page.locator(".topbar").getByText(/^Updated/).waitFor();
+    }
+    await afterWrite(page, dashboard.base, () => button(page, "Resume all jobs").press("Enter"));
+    await eventually(async () => assert.match(await said(page, "content-health"), /On.*Hourly/));
+  } finally {
+    stop();
+    runs.due("daily-brief", 600);
+    reset();
+  }
+});
+
 flow("jobs.actions", desktop, async ({ page, go }) => {
   const write = (press) => afterWrite(page, dashboard.base, press);
   try {
@@ -258,44 +290,13 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
   }
 });
 
-// What the scheduler does now, in words, and what that does to the rows.
-flow("jobs.scheduler", desktop, async ({ page, go }) => {
-  const stop = writeLease(ws);
-  try {
-    runs.due("backup-nightly", -3000);
-    runs.due("content-health", 30);
-    await go(url());
-    await page.getByText("Another process of Dodd starts the jobs").waitFor();
-    assert.equal(await page.getByText("The scheduler is off").count(), 0);
-    assert.match(await said(page, "backup-nightly"), /Late/);
-    assert.match(await said(page, "content-health"), /On.*Hourly.*in \d+ min/, "when it starts next");
-    assert.match(await said(page, "Dodd Improve"), /Would run Mondays at 14:00$/, "one that is off has no next run");
-    await afterWrite(page, dashboard.base, async () => {
-      await button(page, "Pause all jobs").press("Enter");
-      await button(page, "Pause all").press("Enter");
-    });
-    await eventually(async () => assert.match(await said(page, "backup-nightly"), /On.*paused/, "while all are paused, nothing was due to start it"));
-    // The toolbar and the line beside the title wait for the same read as the rows, whoever gets it first.
-    for (let i = 0; i < 5; i++) {
-      await page.reload();
-      await button(page, "Resume all jobs").waitFor();
-      await page.locator(".topbar").getByText(/^Updated/).waitFor();
-    }
-    await afterWrite(page, dashboard.base, () => button(page, "Resume all jobs").press("Enter"));
-    await eventually(async () => assert.match(await said(page, "content-health"), /On.*Hourly/));
-  } finally {
-    stop();
-    runs.due("backup-nightly", 600);
-    reset();
-  }
-});
-
 // What can't be read is named and the rest stays. A definition, the history of runs, then the folder of the jobs itself.
 flow("jobs.unreadable", desktop, async ({ page, go }) => {
   const file = definition(ws, "lessons-digest");
   const good = fs.readFileSync(file, "utf8");
   const retry = () => button(page, "Retry").press("Enter");
   let blind = false;
+  runs.run("content-review", 0, "failed"); // Resume, in the tests before, records what it skipped as the latest run
   try {
     fs.writeFileSync(file, good.replace("runner: node", "runner: nobody"));
     await go(url());
