@@ -1,6 +1,6 @@
 // Tasks (/tasks): personal tasks that do not belong in Jira, one markdown
-// file each under content/tasks/. Server-rendered from the files on every
-// request (nothing cached in the process); the views and the editor are
+// file each under content/tasks/. Server-rendered on every request; the list
+// reads a file again only when it changed (@dodd/tasks). The views and the editor are
 // client components that write through /api/tasks and then refresh.
 //
 // ?view=today|week|board|list  ?task=T-0042 opens the task in the inspector.
