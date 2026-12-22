@@ -42,7 +42,8 @@
 // tab reads when the dashboard is back, and to a log beside it. The outcome is also
 // printed (dodd update): the state, from -> to, the core folder, the log and how to
 // roll back. On Windows the dashboard restarts in a minimised window that closes when
-// the dashboard stops (DODD_CONSOLE=1 skips start.bat's cmd /k).
+// the dashboard stops (DODD_CONSOLE=1 skips start.bat's cmd /k). A dashboard that ran as a background start
+// (`dodd start --background`) comes back as one, on every system and with every launch strategy.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -91,6 +92,8 @@ const logFile = path.join(dir, `${stamp}.log`);
 // before the spawn and never touches a file an earlier attempt holds. A failed start names the last one.
 let restartLabel = 'restart';
 let restartLog = null;
+// The dashboard this run stops was a background start (read just before the stop).
+let inBackground = false;
 const KEEP_RESTART_LOGS = 10;
 // How long one attempt waits for the port (default 30 s). DODD_UPDATE_START_WAIT_MS is for tests only.
 const START_WAIT_MS = Number(process.env.DODD_UPDATE_START_WAIT_MS) > 0 ? Number(process.env.DODD_UPDATE_START_WAIT_MS) : 30000;
@@ -153,11 +156,12 @@ function selectLaunchAdapter() {
     const held = selection.status === 3 ? selection.stderr?.trim().split(/\r?\n/).at(-1) : null;
     throw new Error(held || 'Could not resolve the workspace launch adapter. Check launch.strategy and the installed module.');
   }
-  const { core, adapter, strategy, conflictingPort } = JSON.parse(selection.stdout);
+  const { core, adapter, strategy, conflictingPort, background } = JSON.parse(selection.stdout);
   if (conflictingPort) throw new Error(`Workspace has a live launcher on port ${conflictingPort}; requested port ${PORT}. Nothing was stopped. Retry with the workspace's active port.`);
   CORE = core;
   launchAdapter = adapter;
   workspaceStrategy = strategy;
+  return background === true;
 }
 
 
@@ -311,13 +315,13 @@ function stopDashboard() {
 
 async function startDashboard() {
   const restartEnv = { ...installEnv, DODD_HOME: WS, DODD_CORE: CORE, DODD_DASHBOARD_PORT: String(PORT), PORT: String(PORT) };
-  const attempts = launchAdapter ? 1 : 3;
+  const attempts = launchAdapter || inBackground ? 1 : 3;
   const prep = launchAdapter ? { ok: true } : runPackServices('prepare');
   if (!prep.ok) throw new Error(prep.why);
   const bat = path.join(WS, win ? 'start.bat' : 'start.sh');
   // Staging dispatches through its marker, and deliberately rejects stock argv.
   const restartArgs = workspaceStrategy === 'staging' ? [] : ['--port', String(PORT)];
-  if (!launchAdapter && !fs.existsSync(bat)) throw new Error(`no ${bat}: start the dashboard by hand${win ? '' : ' (copy start.sh from templates/workspace)'}`);
+  if (!launchAdapter && !inBackground && !fs.existsSync(bat)) throw new Error(`no ${bat}: start the dashboard by hand${win ? '' : ' (copy start.sh from templates/workspace)'}`);
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (attempt > 1) {
       log(`dashboard did not listen on port ${PORT} within ${startWait}; retrying (${attempt}/${attempts})...`);
@@ -334,6 +338,19 @@ async function startDashboard() {
     const restartLogName = `${stamp}-${restartLabel}-${attempt}.log`;
     restartLog = path.join(dir, restartLogName);
     fs.writeFileSync(restartLog, `--- ${restartLabel} attempt ${attempt}/${attempts}, ${new Date().toISOString()}\n`);
+    if (inBackground) {
+      // It returns once the dashboard answers (three minutes at most), and has ended what it started when that
+      // fails: no second attempt.
+      const fd = fs.openSync(restartLog, 'a');
+      const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'dodd.mjs'), 'start', '--background', '--timeout', String(Math.ceil(START_WAIT_MS * 6 / 1000)),
+        '--ws', WS, '--core', CORE, ...restartArgs], { cwd: WS, env: launchAdapter ? installEnv : restartEnv, stdio: ['ignore', fd, fd] });
+      fs.closeSync(fd);
+      if (r.status !== 0) throw new Error(`dodd start --background ended with ${r.status}${r.error ? ` (${r.error})` : ''}; its output is in ${restartLog}`);
+      log('started the dashboard in the background');
+      const svc = launchAdapter ? { ok: true } : runPackServices('start');
+      if (!svc.ok) throw new Error(svc.why);
+      return;
+    }
     const out = win && !launchAdapter ? null : fs.openSync(restartLog, 'a');
     const child = launchAdapter
       ? spawn(process.execPath, adapterArgs('start'), { cwd: WS, detached: true, stdio: ['ignore', out, out], windowsHide: true })
@@ -513,7 +530,7 @@ status('stopping', { what, txn });
 try {
   // Repeat the workspace/port check at the shutdown boundary, before even pack
   // services are touched. The standalone copy asks the installed core for proof.
-  selectLaunchAdapter();
+  inBackground = selectLaunchAdapter() === true;
   const stop = stopDashboard();
   if (!stop.ok) throw new Error(stop.why);
   for (let i = 0; i < 40 && (await listening(PORT)); i++) await sleep(250);

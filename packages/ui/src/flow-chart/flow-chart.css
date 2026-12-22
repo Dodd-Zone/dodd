@@ -25,8 +25,10 @@
   color: var(--dodd-color-text);
   font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
   font-variant-numeric: inherit;
-  text-underline-offset: var(--dodd-space-xs);
 }
+
+/* Underlined by itself: a host such as the dashboard takes the underline off every link. */
+.dodd-flow-chart a[data-part='total'] { text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
 
 .dodd-flow-chart [data-part='total'][data-series='closed'] { color: var(--dodd-color-emerald); }
 .dodd-flow-chart [data-part='legend'] { display: inline-flex; gap: var(--dodd-space-lg); color: var(--dodd-color-text-secondary); }

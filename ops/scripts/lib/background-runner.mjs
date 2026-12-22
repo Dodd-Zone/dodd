@@ -23,15 +23,16 @@ if (!sameProcess(runner, runner)) process.exit(EXIT_NO_IDENTITY);
 
 // Asked to end (kill, a shutdown): end what it started first. A closed terminal is not such a request.
 // Before the claim and the child, so a request at any moment finds the handler: it runs once they are there.
-let child = null;
+let child = null, ending = null;
 process.on('SIGHUP', () => {});
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
     own(`${signal}: stopping`);
-    const root = processSnapshot().get(child.pid);
+    // It can have ended by now, on the same request: what it started is still in this process group.
+    const root = processSnapshot().get(child.pid) ?? { pid: child.pid, birth: 'ended', born: 0 };
     // `dodd start` waits for the launcher it ran: ask that one, or `dodd start` itself when there is none yet.
     const ask = (rows) => { const launcher = rows.filter((r) => r.ppid === child.pid); return launcher.length ? launcher : rows.filter((r) => r.pid === child.pid); };
-    if (root) endTree(root, { ask, graceMs: 10_000 }).catch(() => {});
+    ending = endTree(root, { ask, graceMs: 10_000, leader: runner, seen: [root] }).catch(() => {});
   });
 }
 
@@ -54,7 +55,11 @@ const streams = [child.stdout, child.stderr].map((stream) => {
   stream.on('data', masker.push);
   return masker;
 });
-const finish = (code, why) => {
+let over = false;
+const finish = async (code, why) => {
+  if (over) return;
+  over = true;
+  await ending; // what the start brought up after the request ends too, and only then this process
   for (const masker of streams) masker.end();
   own(`${why}; the background start is over`);
   try { dropClaim(ws, (r) => r.nonce === record.nonce); } catch { /* a dead runner's claim is stale anyway */ }
@@ -63,7 +68,7 @@ const finish = (code, why) => {
 child.once('error', (e) => finish(1, `the start could not run (${e.code ?? 'error'})`));
 child.once('exit', (code, signal) => {
   // 'close' waits for every holder of the pipes; a process that outlives the start must not keep the runner.
-  const over = () => finish(code ?? 1, `the start exited with ${code ?? signal}`);
-  child.once('close', over);
-  setTimeout(over, 2000);
+  const ended = () => finish(code ?? 1, `the start exited with ${code ?? signal}`);
+  child.once('close', ended);
+  setTimeout(ended, 2000);
 });

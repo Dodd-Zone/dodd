@@ -8,7 +8,7 @@ const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;
 
 describe("Charts", { concurrency: true }, () => {
   check("run dots: a sentence, 10px and 6px, and many of them wrap", async ({ ex }) => {
-    await ex("run-dots", "ten-runs").getByRole("img", { name: "Last 10 runs: ok, ok, skipped, ok, degraded, ok, failed, ok, ok, running", exact: true }).waitFor();
+    await ex("run-dots", "ten-runs").getByRole("img", { name: "Last 10 runs, oldest first: ok, ok, skipped, ok, degraded, ok, failed, ok, ok, running", exact: true }).waitFor();
     const dots = (name) => boxes(ex("run-dots", name).locator("[data-part=dot]"));
     assert.ok((await dots("ten-runs")).every((d) => d.width === 10 && d.height === 10));
     assert.ok((await dots("dense")).every((d) => d.width === 6 && d.height === 6));
@@ -26,6 +26,12 @@ describe("Charts", { concurrency: true }, () => {
     await link.focus();
     await page.keyboard.press("Enter");
     assert.deepEqual(await events(), ["#job-failure"]);
+  });
+
+  check("health strip: a source that sent nothing keeps its line, and a line without a detail is its own link", async ({ ex }) => {
+    const lines = ex("health-strip", "an-old-answer-a-newer-state-and-nothing").getByRole("listitem");
+    assert.deepEqual(await lines.evaluateAll((els) => els.map((e) => e.dataset.state)), ["unavailable", "unavailable", "unavailable", "healthy"]);
+    assert.equal(await style(lines.last().getByRole("link", { name: "healthy: Backups · nightly", exact: true }), "textDecorationLine"), "underline");
   });
 
   check("flow chart: bars stand to scale on the line, in pairs that do not touch", async ({ ex }) => {
@@ -67,6 +73,9 @@ describe("Charts", { concurrency: true }, () => {
     for (const chart of [ex("flow-chart", "two-weeks"), plain("flow-chart", "two-weeks")]) {
       const group = chart.getByRole("group", { name: "Tasks opened and closed" });
       assert.deepEqual(await group.getByRole("link").allTextContents(), ["Opened 64", "Closed 71"]);
+      // The dashboard's globals.css takes the underline off every link; the chart keeps its own.
+      await chart.page().addStyleTag({ content: "a { color: inherit; text-decoration: none; }" });
+      for (const link of await group.getByRole("link").all()) assert.equal(await style(link, "textDecorationLine"), "underline");
       assert.equal(await group.getByRole("listitem").count(), 14);
       assert.equal(await group.getByRole("listitem").first().textContent(), "7 Dec: opened 4, closed 5");
     }
