@@ -65,6 +65,14 @@ export { SectionHeader, type SectionHeaderProps } from './section-header/Section
 export { sectionHeaderHtml, type HeadingLevel, type SectionHeaderOptions } from './section-header/tree.ts';
 export { FormRow, FormSection, type FormSectionProps } from './form-section/FormSection.tsx';
 export { SaveBar, SAVE_STATES, type SaveBarProps, type SaveState } from './save-bar/SaveBar.tsx';
+export { Document, type DocumentProps } from './document/Document.tsx';
+export { asCleanHtml, documentHtml, type CleanHtml, type DocumentField, type DocumentOptions } from './document/tree.ts';
+export { outsideAddress, pictureHtml, PICTURE_STATES, type OutsidePictureOptions, type PictureState } from './document/pictures.ts';
+export { watchDocument } from './document/watch.ts';
+export { CodeBlock, type CodeBlockProps } from './code-block/CodeBlock.tsx';
+export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
+export { refuseSecondPress } from './second-press.ts';
+export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';
 export { textLinkHtml, isSafeHref, TEXT_LINK_KINDS } from './text-link/tree.ts';
