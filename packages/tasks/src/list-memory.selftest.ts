@@ -8,7 +8,7 @@ import fs, { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSyn
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { inspect, isDeepStrictEqual } from "node:util";
 import { answerPreconditionOf, askDecision, claimAnswer, getDecision, listDecisions, taskResolver } from "./decisions.ts";
 import { DEFAULT_SETTINGS, saveTaskSettings } from "./settings.ts";
 import { openTaskStore, TaskConflictError, TaskNotFoundError } from "./store.ts";
@@ -127,6 +127,7 @@ try {
   const busy = workspace();
   const asked = workspace(taskText("Alpha", { key: "WEB-1", project: "WEB" }));
   saveTaskSettings(asked.contentDir, WEB);
+  const odd = ["x: !!merge <<", "x: !!binary aGVsbG8="].map((line) => workspace(taskText("Alpha").replace("status: todo", `status: todo\n${line}`)));
   const scoped = workspace();
   const scopedFirst = workspace();
   const gone = workspace();
@@ -325,6 +326,17 @@ try {
     check("an answer to it is refused too, and nothing is saved", noAnswer && !getDecision(asked.stateDir, older.id)?.answer, `refused ${noAnswer}`);
     held = undefined;
     check("both work once the file is free", ask(true).task_id === "T-0001" && !refused(answer) && getDecision(asked.stateDir, older.id)?.answer?.task_id === "T-0001");
+  }
+
+  // What can't be copied faithfully is not kept, and does not make a readable task look broken. Compared as text:
+  // every parse makes a merge symbol of its own.
+  for (const ws of odd) {
+    const fromDisk = ws.open().listFromDisk()[0];
+    const [first] = readsOf(ws.list);
+    const [second, n] = readsOf(ws.list);
+    const line = realRead(ws.file, "utf8").split("\n").find((l) => l.startsWith("x:"));
+    check(`a task with "${line}" is the same as on disk, and read every time`,
+      !fromDisk.broken && n === 1 && inspect(first[0]) === inspect(fromDisk) && inspect(second[0]) === inspect(fromDisk), `${n} reads, ${second[0].broken ?? "not broken"}`);
   }
 
   // A scoped read neither uses the memory nor fills it.

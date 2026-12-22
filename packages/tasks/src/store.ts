@@ -14,6 +14,7 @@
 
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
@@ -274,6 +275,17 @@ function stampOf(path: string): { stamp: string; changed: number } | undefined {
   }
 }
 
+/** A copy to keep, or undefined when it would not be the same as what was read: odd values in the frontmatter can't
+ *  be copied (a YAML merge symbol) or come out as another type (binary). Such a file is read every time. */
+function copyToKeep(doc: SplitDoc): SplitDoc | undefined {
+  try {
+    const data = structuredClone(doc.data);
+    return isDeepStrictEqual(data, doc.data) ? { data, body: doc.body } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function frontmatterOf(t: Task): Record<string, unknown> {
   return {
     id: t.id,
@@ -371,7 +383,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return readIn(dir, "tasks", id, file, s);
   }
 
-  /** Every task, each read from its file. Whatever writes, or decides what to write, uses this and read(). */
+  /** Every task, each read from its file. Whatever writes a task, or decides what to write there or into
+   *  a question, uses this and read(). */
   function listFromDisk(): Task[] {
     return readAll(dir, "tasks", files(), settings());
   }
@@ -396,7 +409,10 @@ export function openTaskStore(opts: TaskStoreOptions) {
         return [taskFromDoc({ data: structuredClone(hit.doc.data), body: hit.doc.body }, `tasks/${file}`, id, s)];
       }
       const keep = now && readAt - now.changed >= SETTLED_MS
-        ? (doc: SplitDoc) => void kept.set(file, { stamp: now.stamp, doc: { data: structuredClone(doc.data), body: doc.body } })
+        ? (doc: SplitDoc) => {
+            const copy = copyToKeep(doc);
+            if (copy) kept.set(file, { stamp: now.stamp, doc: copy });
+          }
         : undefined;
       return readAll(dir, "tasks", [{ id, file }], s, keep);
     });
