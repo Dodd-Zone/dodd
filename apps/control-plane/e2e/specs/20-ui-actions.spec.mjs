@@ -611,6 +611,8 @@ describe("Inline confirm", { concurrency: true }, () => {
     await page.keyboard.press("Escape");
     await trigger.waitFor();
     assert.ok(await focused(trigger));
+    // It is written down a moment later (watchEscape), so wait for it before the next key.
+    await eventually(async () => assert.deepEqual(await events(), ["ATLAS opens", "ATLAS closes", "escape handled"]));
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter"); // Cancel has focus: a repeated Enter is safe
     await trigger.waitFor();
@@ -691,26 +693,53 @@ describe("Inline confirm under a fast hand", { concurrency: true }, () => {
       const confirm = example.locator("[data-part=confirm] button");
       const cancel = example.locator("[data-part=cancel] button");
       const confirmed = async () => (await events()).filter((e) => e !== "landed");
-      // Which presses come down on Confirm, so that a changed layout cannot make this test pass for nothing.
-      await page.evaluate(() => document.addEventListener("click", (e) => { if (e.target.closest("[data-part=confirm]")) globalThis.doddEvents.push("landed"); }, true));
+      // Which presses come down on Confirm, so that a changed layout cannot make this test pass for nothing, and when each came.
+      await page.evaluate(() => {
+        globalThis.doddPresses = [];
+        document.addEventListener("click", (e) => {
+          if (e.target.closest("[data-part=confirm]")) globalThis.doddEvents.push("landed");
+          if (e.detail) globalThis.doddPresses.push(e.timeStamp);
+        }, true);
+      });
       const settle = () => page.waitForTimeout(600);
       const once = (x, y) => (press === "click" ? page.mouse.click(x, y) : page.touchscreen.tap(x, y));
+      const back = async () => {
+        if (await cancel.isVisible()) await cancel.press("Enter");
+        await trigger.waitFor();
+        await settle();
+      };
+      /** Two presses within the half second. On a busy machine they can come later, and are then two presses that were meant: undo them and try again. */
+      const twice = async (presses) => {
+        for (let tries = 0; tries < 6; tries++) {
+          const before = await events();
+          await page.evaluate(() => { globalThis.doddPresses = []; });
+          await presses();
+          const at = await page.evaluate(() => globalThis.doddPresses);
+          if (at.length < 2 || at[1] - at[0] < 500) return;
+          await back();
+          await page.evaluate((e) => { globalThis.doddEvents = e; }, before);
+        }
+        assert.fail("this machine never pressed twice within half a second");
+      };
       const b = await box(trigger);
       for (const part of [0.03, 0.2, 0.4, 0.6, 0.8, 0.97]) {
         const [x, y] = [b.x + b.width * part, b.y + b.height / 2];
-        if (press === "click") await page.mouse.dblclick(x, y);
-        else { await once(x, y); await once(x, y); }
-        if (await cancel.isVisible()) {
-          assert.ok(!(await focused(confirm)), "focus is not left on the risky choice");
-          await cancel.press("Enter");
-        }
-        await trigger.waitFor();
-        await settle();
+        await twice(async () => {
+          if (press === "click") return page.mouse.dblclick(x, y);
+          await once(x, y);
+          await once(x, y);
+        });
+        if (await cancel.isVisible()) assert.ok(!(await focused(confirm)), "focus is not left on the risky choice");
+        await back();
       }
       // The second press right on Confirm, wherever the layout puts it.
-      await once(b.x + b.width / 2, b.y + b.height / 2);
+      await trigger.press("Enter");
       const c = await box(confirm);
-      await once(c.x + 5, c.y + 5);
+      await back();
+      await twice(async () => {
+        await once(b.x + b.width / 2, b.y + b.height / 2);
+        await once(c.x + 5, c.y + 5);
+      });
       assert.ok((await events()).includes("landed"));
       assert.deepEqual(await confirmed(), []);
       // Later by pointer, and by keyboard at any time, it works.
