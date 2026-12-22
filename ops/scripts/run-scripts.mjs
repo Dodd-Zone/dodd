@@ -5,6 +5,7 @@
 //   --rs enables --conditions=react-server for following scripts; --std resets it.
 import { spawn } from 'node:child_process';
 import os from 'node:os';
+import { selftestEnv } from '../../packages/core-lib/src/test-env.mjs';
 
 const raw = process.argv.slice(2);
 const defaultConc = Math.max(4, Math.min(6, os.availableParallelism?.() ?? os.cpus().length));
@@ -34,7 +35,7 @@ if (!entries.length) {
   process.exit(2);
 }
 
-const env = { ...process.env, DODD_NO_BROWSER: '1' };
+const env = selftestEnv(process.env, { DODD_NO_BROWSER: '1' });
 const started = Date.now();
 const results = new Array(entries.length);
 let cursor = 0;

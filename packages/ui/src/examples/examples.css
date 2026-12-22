@@ -13,3 +13,10 @@ section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(--dodd-
 .ex:has(.ex-end), .ex:has(.ex-end) > .ex-node { width: 100%; }
 .ex-plain { min-width: 44px; min-height: 44px; border: 1px solid var(--dodd-color-outline); border-radius: 6px; background: none; color: inherit; font: inherit; }
 .ex-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); }
+.ex-wide, .ex-wide > .ex-node { width: min(1000px, 100%); }
+.ex-narrow > .ex-node { max-width: min(280px, 100%); }
+.ex-tall { min-height: 200px; }
+.ex-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 48px; padding: 8px 0; box-sizing: border-box; border-block: 1px solid var(--dodd-color-separator); font-weight: 500; }
+.ex code { color: var(--dodd-color-text-secondary); font: 500 12px / 16px var(--dodd-font-mono); overflow-wrap: anywhere; }
+.ex-field { display: inline-flex; align-items: center; gap: 12px; max-width: 100%; box-sizing: border-box; padding-inline-start: 12px; border: 1px solid var(--dodd-color-separator); border-radius: 6px; background: var(--dodd-color-surface); }
+.ex-panel { box-sizing: border-box; width: 480px; max-width: 100%; padding: 16px; border: 1px solid var(--dodd-color-separator); border-radius: 6px; background: var(--dodd-color-surface); }

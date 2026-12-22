@@ -229,7 +229,8 @@ Tests: `node plugins/dodd/hooks/git-guard.selftest.mjs` (CI runs it).
 The plugin's other Stop hook, `verify-hook.mjs`, passes the stop to the
 Worktrees pack (`dodd wt hook-stop`), which runs `wt verify --quick` in the
 session's changed worktrees and blocks the stop on a failure. Without the pack it
-allows the stop: [worktrees.md](worktrees.md). In Codex it is the `verify` mode of
+allows the stop: [worktrees.md](worktrees.md). Checks cut off after 590 s also allow
+it, with a message that the work wasn't verified. In Codex it is the `verify` mode of
 `codex-hook.mjs`, a Stop handler of its own with a 600 s timeout (docs/codex.md).
 
 ### The model advisor

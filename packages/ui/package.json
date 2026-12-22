@@ -39,6 +39,16 @@
     "./text-link.css": "./src/text-link/text-link.css",
     "./tooltip": "./src/tooltip/Tooltip.tsx",
     "./tooltip.css": "./src/tooltip/tooltip.css",
+    "./copy": "./src/copy/CopyButton.tsx",
+    "./copy/html": "./src/copy/html.ts",
+    "./copy.css": "./src/copy/copy.css",
+    "./path": "./src/path/Path.tsx",
+    "./path/html": "./src/path/html.ts",
+    "./path.css": "./src/path/path.css",
+    "./menu": "./src/menu/Menu.tsx",
+    "./menu.css": "./src/menu/menu.css",
+    "./confirm": "./src/confirm/InlineConfirm.tsx",
+    "./confirm.css": "./src/confirm/confirm.css",
     "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
   },
   "scripts": {

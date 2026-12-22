@@ -20,6 +20,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { projectMatches } from "@dodd/core-lib/project-identity";
 import {
   OWNERS,
+  ZERO_BYTES,
   TaskFieldsSchema,
   TaskPatchSchema,
   TaskValidationError,
@@ -30,6 +31,7 @@ import {
   type TaskWorker,
 } from "./schema.ts";
 import { joinFrontmatter, slugify, splitFrontmatter } from "./format.ts";
+import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { recordActivity } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
 import {
@@ -168,6 +170,70 @@ export function taskFromText(text: string, relPath: string, fallbackId: string, 
   }, settings);
 }
 
+/** Why a file's text is no whole task, or null. These parse without an error, but a save would write over what is
+ *  there. A file with no frontmatter at all is a plain note and stays a task. */
+function damageOf(text: string): string | null {
+  const t = text.replace(/^\uFEFF/, "");
+  if (!t.trim()) return "the file is empty";
+  if (t.includes("\0")) return "it holds zero bytes, as after a power cut";
+  // Blank lines first hide the frontmatter: every reader of a task file looks for --- on the first line only.
+  const lines = t.split("\n");
+  const first = lines.findIndex((l) => l.trim());
+  if (/^<{7}(?:\s|$)/.test(lines[first])) return "it starts with a Git conflict";
+  if (first > 0 && /^\uFEFF?---[ \t]*(?:(?:ya?ml|json)[ \t]*)?\r?$/i.test(lines[first])) return "its frontmatter does not start on the first line";
+  if (!/^---(?!-)/.test(t)) return null;
+  const parts = frontmatterParts(t);
+  if (!parts) return "its frontmatter has no closing ---";
+  const data = readData(parts);
+  return data == null || (typeof data === "object" && !Array.isArray(data)) ? null : "its frontmatter has no fields (name: value)";
+}
+
+/** A task file's frontmatter, for a reader that does not open the store. Throws where the store would show the file
+ *  as broken. */
+export function taskFileData(text: string): Record<string, unknown> {
+  const damage = damageOf(text);
+  if (damage) throw new Error(damage);
+  return splitFrontmatter(text).data;
+}
+
+/** The first key in a broken file's frontmatter: up to the closing ---, or the first empty line without one. The
+ *  notes below may name other tasks' keys. */
+function keyInText(text: string): string | undefined {
+  const lines = text.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^\uFEFF?---[ \t]*$/.test(l)) + 1;
+  if (!start) return undefined;
+  const end = lines.findIndex((l, i) => i >= start && (/^---[ \t]*$/.test(l) || !l.trim()));
+  for (const l of lines.slice(start, end < 0 ? undefined : end)) {
+    const m = /^key: *(["']?)([A-Z][A-Z0-9]{1,9}-\d+)\1 *$/.exec(l);
+    if (m) return m[2];
+  }
+  return undefined;
+}
+
+/** The `updated` of a stand-in. No task matches it, not even one without `updated`, so an edit that started from the
+ *  stand-in is a conflict once the file is repaired and never replaces what the owner wrote. */
+const UNREADABLE = "unreadable";
+
+/** The stand-in for a task file that cannot be read or parsed. It keeps the id from the file name and the key in
+ *  its frontmatter, so a lookup by either still finds it and the key is not given to another task. */
+function brokenTask(text: string, relPath: string, id: string, error: unknown, settings: TaskSettings): Task {
+  const why = ((error as Error)?.message ?? String(error)).split("\n")[0].replace(/:$/, "");
+  const file = relPath.slice(relPath.lastIndexOf("/") + 1);
+  return decorate({
+    id,
+    key: keyInText(text),
+    title: `Broken task file: ${file}`,
+    status: defaultStatus(settings),
+    owner: "me",
+    created: "",
+    updated: UNREADABLE,
+    body: `Dodd can't read content/${relPath}: ${why}\n\nRepair the file by hand. Until then it shows as open, and Dodd refuses to change it.\n`,
+    path: relPath,
+    extra: {},
+    broken: why,
+  }, settings);
+}
+
 function frontmatterOf(t: Task): Record<string, unknown> {
   return {
     id: t.id,
@@ -230,24 +296,39 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return filesIn(dir);
   }
 
+  /** One file -> its task, or a stand-in that says why it cannot be read (brokenTask). A scoped read throws
+   *  instead, and so does a file that is gone. */
+  function readIn(base: string, shown: string, id: string, file: string, s: TaskSettings): Task {
+    let text = "";
+    try {
+      text = readFileSync(join(base, file), "utf8");
+      const damage = damageOf(text);
+      if (damage) throw new Error(damage);
+      return taskFromText(text, `${shown}/${file}`, id, s);
+    } catch (error) {
+      if (opts.scopedReads || (error as NodeJS.ErrnoException).code === "ENOENT") throw error;
+      return brokenTask(text, `${shown}/${file}`, id, error, s);
+    }
+  }
+
+  function readAll(base: string, shown: string, found: { id: string; file: string }[], s: TaskSettings): Task[] {
+    return found.flatMap(({ id, file }) => {
+      try {
+        return [readIn(base, shown, id, file, s)];
+      } catch {
+        // Deleted since the listing, or a scoped read: a broken sibling must not expose its diagnostics or mask
+        // a readable task when a granted action resolves a project key.
+        return [];
+      }
+    });
+  }
+
   function read(id: string, file: string, s: TaskSettings = settings()): Task {
-    return taskFromText(readFileSync(join(dir, file), "utf8"), `tasks/${file}`, id, s);
+    return readIn(dir, "tasks", id, file, s);
   }
 
   function list(): Task[] {
-    const s = settings();
-    if (opts.scopedReads) {
-      return files().flatMap(({ id, file }) => {
-        try {
-          return [read(id, file, s)];
-        } catch {
-          // A broken sibling must not expose its diagnostics or mask a
-          // readable task when a granted action resolves a project key.
-          return [];
-        }
-      });
-    }
-    return files().map(({ id, file }) => read(id, file, s));
+    return readAll(dir, "tasks", files(), settings());
   }
 
   /** A task named by its id (T-0042) or its key (CSA-12) -> its id. */
@@ -353,6 +434,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
   function create(input: unknown, body = ""): Task {
     const parsed = TaskFieldsSchema.safeParse(input);
     if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
+    if (body.includes("\0")) throw new TaskValidationError([{ field: "body", message: ZERO_BYTES }]);
     const s = settings();
     const project = createProjectValue(s, parsed.data.project);
     checkAgainstSettings(s, parsed.data);
@@ -386,23 +468,31 @@ export function openTaskStore(opts: TaskStoreOptions) {
   }
 
   /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
-   *  concurrent edit into a TaskConflictError instead of a silent overwrite. */
+   *  concurrent edit into a TaskConflictError instead of a silent overwrite.
+   *  `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
+   *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
+   *  the stand-in for a file that was unreadable for a moment, and would be saved over the owner's text. */
   function update(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
     return withStoreWrite(opts.stateDir, "task", () => updateLocked(ref, patchInput, ifUpdated, log));
   }
 
   function updateLocked(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
     const id = idOf(ref);
-    const parsed = TaskPatchSchema.safeParse(patchInput);
-    if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
     const s = settings();
-    if (parsed.data.project !== undefined) checkProjectManifest(s, parsed.data.project);
-    checkAgainstSettings(s, parsed.data);
+    const check = (input: unknown): TaskPatch => {
+      const parsed = TaskPatchSchema.safeParse(input);
+      if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
+      if (parsed.data.project !== undefined) checkProjectManifest(s, parsed.data.project);
+      checkAgainstSettings(s, parsed.data);
+      return parsed.data;
+    };
+    const given = typeof patchInput === "function" ? undefined : check(patchInput);
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file, s);
-    if (ifUpdated !== undefined && ifUpdated !== cur.updated) throw new TaskConflictError(id, cur.updated);
-    const p: TaskPatch = parsed.data;
+    if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
+    if (ifUpdated !== undefined && (ifUpdated !== cur.updated || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, cur.updated);
+    const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;
     const next: Task = { ...cur };
@@ -463,10 +553,10 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const worker: TaskWorker | undefined = link.harness ? { session: sessionId, harness: link.harness } : undefined;
     const sameWorker = !worker || (cur.worker?.session === worker.session && cur.worker?.harness === worker.harness);
     if (known && sameWorker) return cur;
-    const patch: TaskPatch = {};
-    if (!known) patch.sessions = [...(cur.sessions ?? []), sessionId];
-    if (!sameWorker) patch.worker = worker;
-    const next = update(id, patch, undefined, "none");
+    const next = update(id, (t: Task) => ({
+      ...(t.sessions?.includes(sessionId) ? {} : { sessions: [...(t.sessions ?? []), sessionId] }),
+      ...(worker ? { worker } : {}),
+    }), undefined, "none");
     const detail = `session ${sessionId.slice(0, 8)} ${known ? "is the worker" : "linked"}${worker ? ` (${worker.harness})` : ""}`;
     recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${id} ${next.title}`, detail, href: `/tasks?task=${id}` });
     return next;
@@ -494,8 +584,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   /** Tasks in the trash, most recently updated first. */
   function trashed(s: TaskSettings = settings()): Task[] {
-    return filesIn(trashDir)
-      .map(({ id, file }) => taskFromText(readFileSync(join(trashDir, file), "utf8"), `.trash/tasks/${file}`, id, s))
+    return readAll(trashDir, ".trash/tasks", filesIn(trashDir), s)
       .sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
@@ -527,6 +616,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
     let moved = 0;
     for (const t of before) {
+      if (t.broken) continue; // its real fields are unknown, and it cannot be saved
       const patch: TaskPatch = {};
       if (!saved.statuses.some((x) => x.id === t.status)) {
         const to = remap.statuses?.[t.status];

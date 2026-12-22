@@ -82,6 +82,26 @@ describe("Time", { concurrency: true }, () => {
     await tip.waitFor({ state: "hidden" });
   });
 
+  check("the first Escape is for the exact time, and only the next one reaches a panel around it", async ({ page, ex }) => {
+    const example = ex("time", "hours-ago");
+    await page.evaluate(() => {
+      globalThis.escapes = [];
+      globalThis.arrived = 0;
+      window.addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.escapes.push(e); }, true);
+      window.addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.arrived += 1; });
+    });
+    await example.getByRole("button").focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    assert.ok(await example.locator(".dodd-tip").isVisible());
+    const state = () => page.evaluate(() => [globalThis.escapes.map((e) => e.defaultPrevented), globalThis.arrived]);
+    await page.keyboard.press("Escape");
+    assert.ok(!(await example.locator(".dodd-tip").isVisible()));
+    assert.deepEqual(await state(), [[true], 0]);
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await state(), [[true, false], 1]);
+  });
+
   check("touch: a tap shows it, another tap or a tap elsewhere hides it", async ({ page, ex }) => {
     const example = ex("time", "hours-ago");
     const [control, tip] = [example.getByRole("button"), example.locator(".dodd-tip")];

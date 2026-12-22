@@ -23,6 +23,7 @@
 }
 
 .dodd-tip[data-mono] {
+  direction: ltr;
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
 }
 

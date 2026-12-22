@@ -1,0 +1,133 @@
+'use client';
+import { cloneElement, useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { Button, type ButtonProps } from '../button/Button.tsx';
+import { spinnerTree } from '../button/spinner.ts';
+import { ownPresses, useMergedRef } from '../host-events.ts';
+import { toReact } from '../react.ts';
+import { useOpen, type OpenProps } from '../use-open.ts';
+import { usePressGuard } from '../use-press-guard.ts';
+
+export interface InlineConfirmProps extends OpenProps {
+  /** What happens, and what it costs: "Run now? This spends tokens." */
+  question: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  /** `cost` draws the question in amber; `destructive` puts Cancel first and the action in coral. */
+  tone?: 'plain' | 'cost' | 'destructive';
+  /** `stacked` puts the buttons under the question, for a side panel. */
+  layout?: 'row' | 'stacked';
+  /** The action is running. Set it in `onConfirm`; `busyLabel` then takes the place of the question. */
+  busy?: boolean;
+  busyLabel?: string;
+  /** The id of the record the action is for. An open question closes when it changes, so the answer cannot reach another record. */
+  record?: string;
+  /** The button that asks, shown while there is no question. Without one the host opens the question itself, with `open`. */
+  trigger?: ReactElement<ButtonProps>;
+  onConfirm: () => void;
+  className?: string;
+}
+
+/** Whether the question is still open for the record it was opened for. When that changes it is closed at once, and `close` tells the host. */
+function useSameRecord(asked: boolean, record: string | undefined, close: () => void): boolean {
+  const [seen, setSeen] = useState({ asked, record, stale: false });
+  if (seen.asked !== asked || seen.record !== record) {
+    setSeen({ asked, record, stale: asked && (seen.stale || (seen.asked && seen.record !== record)) });
+  }
+  useEffect(() => {
+    if (seen.stale) close();
+  }, [seen.stale]);
+  return asked && !seen.stale;
+}
+
+/**
+ * One question before a costly or risky action. Focus goes to Cancel when it opens and back to where it came
+ * from when it closes. Escape cancels. Style it with `confirm.css`, `button.css` and `tooltip.css`.
+ */
+export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
+  const { question, confirmLabel, cancelLabel = 'Cancel', tone = 'plain', layout = 'row', busy = false, busyLabel = 'Working…', record, trigger, onConfirm, className } = props;
+  const [asked, setOpen] = useOpen(props);
+  const open = useSameRecord(asked, record, () => setOpen(false));
+  const view = busy ? 'busy' : open ? 'confirming' : 'idle';
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLSpanElement>(null);
+  /** Set while the question has had focus: the element that had it before, or null when that is gone. */
+  const from = useRef<{ element: Element | null } | null>(null);
+  const shown = useRef(props.defaultOpen ? 'confirming' : 'idle');
+  const pressed = useRef(false);
+  const tooSoon = usePressGuard(view === 'confirming');
+  const triggerRef = useMergedRef(button, trigger?.props.ref);
+
+  useEffect(() => {
+    if (shown.current === view) return;
+    shown.current = view;
+    const active = document.activeElement;
+    if (view === 'confirming') {
+      from.current ??= { element: active === document.body ? null : active };
+      cancel.current?.focus();
+      return;
+    }
+    // Focus that has since moved elsewhere on the page is left there.
+    const ours = from.current && (!active || active === document.body || root.current?.contains(active));
+    if (view === 'busy') {
+      if (ours) status.current?.focus();
+      return;
+    }
+    const back = button.current ?? from.current?.element;
+    from.current = null;
+    if (ours && back instanceof HTMLElement && back.isConnected) back.focus();
+  }, [view]);
+
+  const confirm = (e: MouseEvent) => {
+    if (tooSoon(e)) return cancel.current?.focus(); // the press moved focus here: back to the safe choice
+    if (pressed.current) return; // a second press before the page has changed
+    pressed.current = true;
+    queueMicrotask(() => { pressed.current = false; });
+    onConfirm();
+    setOpen(false);
+  };
+  const ask = (e: MouseEvent<HTMLButtonElement>) => {
+    trigger?.props.onClick?.(e);
+    if (!e.defaultPrevented) setOpen(true);
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || view !== 'confirming') return ownPresses.onKeyDown(e);
+    // Handled here: the panel around it must not close as well.
+    e.preventDefault();
+    e.stopPropagation();
+    setOpen(false);
+  };
+
+  if (view === 'idle' && !trigger) return null;
+  const yes = <span key="confirm" data-part="confirm"><Button variant={tone === 'destructive' ? 'destructive' : 'primary'} onClick={confirm}>{confirmLabel}</Button></span>;
+  const no = <span key="cancel" data-part="cancel"><Button ref={cancel} variant="quiet" onClick={() => setOpen(false)}>{cancelLabel}</Button></span>;
+  return (
+    <div
+      ref={root}
+      className={className ? `dodd-confirm ${className}` : 'dodd-confirm'}
+      data-state={view}
+      data-tone={tone}
+      data-layout={layout}
+      {...(view === 'confirming' ? { role: 'group', 'aria-labelledby': id } : {})}
+      onFocus={() => { if (view !== 'idle') from.current ??= { element: null }; }}
+      onClick={ownPresses.onClick}
+      onKeyDown={onKeyDown}
+    >
+      {view === 'idle' ? cloneElement(trigger!, { ref: triggerRef, onClick: ask }) : null}
+      {view === 'confirming' ? (
+        <>
+          <span id={id} data-part="question">{question}</span>
+          <span data-part="actions">{tone === 'destructive' ? [no, yes] : [yes, no]}</span>
+        </>
+      ) : null}
+      {view === 'busy' ? (
+        <span ref={status} role="status" tabIndex={-1} className="dodd-focus" data-part="busy">
+          {toReact(spinnerTree)}
+          <span>{busyLabel}</span>
+        </span>
+      ) : null}
+    </div>
+  );
+}

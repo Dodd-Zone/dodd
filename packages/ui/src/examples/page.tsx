@@ -1,6 +1,7 @@
 // The examples page: every example with its name, then the plain HTML forms. Bundled by scripts/examples-page.mjs.
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
+import { cases } from './cases.tsx';
 import { statusExamples } from './status.tsx';
 
 const examples = [
@@ -9,6 +10,10 @@ const examples = [
 ];
 
 const id = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+function Cases() {
+  return <main>{Object.entries(cases).map(([name, node]) => <div key={name} className="ex ex-wide" data-case={name}><div className="ex-node">{node}</div></div>)}</main>;
+}
 
 function Page() {
   const components = [...new Set(examples.map((e) => e.component))];
@@ -20,7 +25,7 @@ function Page() {
           <h2>{component}</h2>
           <div className="ex-list">
             {examples.filter((e) => e.component === component).map((e) => (
-              <div key={e.name} className="ex" data-example={id(e.name)}>
+              <div key={e.name} className={`ex ${e.frame ?? ''}`} data-example={id(e.name)}>
                 <span className="ex-name">{e.name}</span>
                 <div className="ex-node">{e.node}</div>
               </div>
@@ -32,7 +37,7 @@ function Page() {
         <h2>Plain HTML, without a script</h2>
         <div className="ex-list">
           {examples.filter((e) => e.html).map((e) => (
-            <div key={`${e.component} ${e.name}`} className="ex" data-example={id(`${e.component} ${e.name}`)}>
+            <div key={`${e.component} ${e.name}`} className={`ex ${e.frame ?? ''}`} data-example={id(`${e.component} ${e.name}`)}>
               <span className="ex-name">{`${e.component} · ${e.name}`}</span>
               <div className="ex-node" dangerouslySetInnerHTML={{ __html: e.html! }} />
             </div>
@@ -43,4 +48,4 @@ function Page() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Page />);
+createRoot(document.getElementById('root')!).render(location.hash === '#cases' ? <Cases /> : <Page />);
