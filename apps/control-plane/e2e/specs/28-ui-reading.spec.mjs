@@ -32,7 +32,9 @@ describe("Reading", { concurrency: true }, () => {
     const asked = await websites(page);
     const doc = ex("document", "pictures-from-other-websites");
     assert.equal(await doc.locator(".dodd-picture").count(), 5);
-    await page.waitForLoadState("networkidle");
+    // The pictures of this host come after the others in the text: once they are drawn, the browser has asked for all it will ask for.
+    await page.waitForFunction((e) => ["Own", "Built in"].every((alt) => e.querySelector(`img[alt="${alt}"]`)?.complete), await doc.elementHandle());
+    await page.waitForLoadState("load");
     assert.deepEqual(asked, []);
     assert.equal(await doc.getByRole("img", { name: "Own" }).getAttribute("src"), "https://examples.test/own.png", "only the browser knows its own host");
     assert.equal(await doc.getByRole("img", { name: "Beside the document" }).getAttribute("src"), "own.png?a=1&b=2");
@@ -40,6 +42,21 @@ describe("Reading", { concurrency: true }, () => {
     assert.ok(await doc.getByRole("img", { name: "Built in" }).evaluate((e) => e.complete && e.naturalWidth > 0));
     // Without a script nothing is asked either.
     assert.equal(await plain("document", "pictures-from-other-websites").locator("img[src*=example\\.com], img[src*=example\\.org]").count(), 0);
+  });
+
+  check("comments and texts that look like tags: no handler runs and no website is asked, in React and in the plain form", async ({ page, events }) => {
+    await page.evaluate(() => { location.hash = "cases"; });
+    const asked = await websites(page);
+    for (const name of ["lookalikes", "lookalikes-plain"]) {
+      const it = page.locator(`[data-case=${name}]`);
+      assert.equal(await it.locator(".dodd-document").count(), 20, name);
+      assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example]").count(), 0, name);
+      // As if the reader went through the page: whatever can take the focus gets it.
+      await it.locator("*").evaluateAll((all) => { for (const e of all) e.focus?.(); });
+    }
+    // One picture that is asked for on purpose: the answers would show before it does.
+    await page.evaluate(() => new Promise((done) => { const img = new Image(); img.onload = done; img.src = "https://last.example.com/last.png"; }));
+    assert.deepEqual([asked, await events()], [["/last.png"], []]);
   });
 
   check("pictures: a press loads that one, says so while it waits, and gives it the focus", async ({ page, ex }) => {
@@ -203,5 +220,14 @@ describe("Reading", { concurrency: true }, () => {
     const long = ex("code-block", "long-lines-and-a-long-name");
     assert.equal(await long.locator("pre script").count(), 0);
     await long.getByText("<script>alert(1)</script> &amp;").waitFor();
+  });
+
+  check("code block: line 100 begins where line 1 does", async ({ ex }) => {
+    const starts = await ex("code-block", "more-than-a-hundred-lines").locator("[data-part=line]").evaluateAll((lines) => [0, 9, 98, 99, 100].map((i) => {
+      const text = document.createRange();
+      text.selectNodeContents(lines[i]);
+      return Math.round(text.getClientRects()[0].x);
+    }));
+    assert.deepEqual(starts, starts.map(() => starts[0]));
   });
 });

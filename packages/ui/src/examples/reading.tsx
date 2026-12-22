@@ -55,6 +55,19 @@ const PICTURES = `<p>Before the chart.</p>
 <p><img src="https://charts.example.com/gone.png" alt=""></p>
 <p><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Built in"> <img src="https://examples.test/own.png" alt="Own"> <img src="own.png?a=1&amp;b=2" srcset="${CHART} 2x" alt="Beside the document"></p>`;
 
+/** Comments and texts that look like tags. A browser runs and asks for nothing here, and must not once the document has prepared it. */
+export const LOOKALIKES = [
+  ...['<!-- <b a=" -->', '<!x <b a=" >', '<?x <b a=" >', '</ <b a=" >'].flatMap((lead) => [
+    `${lead}<p title="><pre onfocus=doddEvents.push('ran') autofocus tabindex=0 x">t</p>`,
+    `${lead}<p title="><table onfocus=doddEvents.push('ran') autofocus tabindex=0 x">t</p>`,
+    `${lead}<img src="//other.example.com/lead.png" alt="Lead">`,
+  ]),
+  `<img alt=a\u00a0src=x><img title=a\u00a0b="><img src="//other.example.com/space.png" alt="Space">`,
+  ...['textarea', 'title', 'style', 'xmp', 'noscript'].map((name) => `<${name}><b a=" </${name}><p title="><pre onfocus=doddEvents.push('ran') autofocus tabindex=0 x">t</p><img src="//other.example.com/${name}.png" alt="${name}">`),
+  '<svg><style><img src="//other.example.com/svg.png" alt="In a drawing"></style></svg>',
+  '<svg><![CDATA[ <b a=" ]]><img src="//other.example.com/cdata.png" alt="After a drawing"></svg>',
+];
+
 /** The page draws itself again, and gets another document. */
 function Live(): ReactElement {
   const [drawn, setDrawn] = useState(1);
@@ -106,6 +119,7 @@ const codes: Example[] = [
   code('with its path', { code: RETRY, name: 'services/payments/retry.ts' }),
   code('one line', { code: 'dodd doctor --ws .' }),
   code('long lines and a long name', { code: `${LONG} ${LONG} ${LONG}\n\n\t<script>alert(1)</script> &amp; ${ARABIC}\r\nlast`, name: LONG }),
+  code('more than a hundred lines', { code: Array.from({ length: 101 }, (_, i) => `line ${i + 1}`).join('\n'), name: 'long.txt' }),
   code('without numbers', { code: RETRY, name: 'retry.ts', numbers: false }),
   code('empty', { code: '', name: 'notes.txt' }),
   code('could not be read', { code: null, name: 'services/payments/retry.ts' }),

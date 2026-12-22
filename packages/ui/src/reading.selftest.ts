@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
-import { readingExamples } from './examples/reading.tsx';
+import { LOOKALIKES, readingExamples } from './examples/reading.tsx';
 import { textInMarkup } from './markup-text.ts';
 import { asCleanHtml, CodeBlock, codeBlockHtml, Document, documentHtml, outsideAddress, pictureHtml, type DocumentOptions, type OutsidePictureOptions } from './index.ts';
 
@@ -75,9 +75,41 @@ test('Document: pictures of the workspace stay as they are, and holding one neve
 });
 
 test('Document: code and tables can be reached with the keyboard, and tables scroll in a box of their own', () => {
-  assert.equal(inside('<pre class="x"><code>a</code></pre>'), '<pre tabindex="0" class="x"><code>a</code></pre>');
-  assert.equal(inside('<table><tr><td><table></table></td></tr></table>'), '<div data-part="table" tabindex="0"><table><tr><td><div data-part="table" tabindex="0"><table></table></div></td></tr></table></div>');
+  assert.equal(inside('<pre class="x"><code>a</code></pre>'), '<pre tabindex=0  class="x"><code>a</code></pre>');
+  assert.equal(inside('<table><tr><td><table></table></td></tr></table>'), '<div data-part=table tabindex=0><table><tr><td><div data-part=table tabindex=0><table></table></div></td></tr></table></div>');
   assert.equal(inside('</table>x'), '</table>x', 'an end without a start closes nothing of ours');
+});
+
+test('Document: comments, and texts that look like tags, never shift where a tag begins', () => {
+  const HOLD = 'data-held-src="//example.com/a.png"';
+  const IMG = '<img src="//example.com/a.png">';
+  const TRAP = '<p title="><pre onfocus=x autofocus tabindex=0 x">t</p>';
+  const TABLE = '<p title="><table onfocus=x autofocus tabindex=0 x">t</p>';
+  // Comments, in every way to begin and to end one. What follows is read as usual.
+  for (const lead of ['<!-- <b a=" -->', '<!-- <img alt=" --!>', '<!-->', '<!--->', '<!---->', '<!--<!-->', '<!-- > -- > ->" -->', '<!x <b a=" >', '<!DOCTYPE a " >', '<![CDATA[ <b a=" >', '<?x <b a=" >', '</ <b a=" >', '</>', '</3 " >', '< b a=" ']) {
+    assert.equal(inside(`${lead}${TRAP}${TABLE}`), `${lead}${TRAP}${TABLE}`, lead);
+    assert.equal(inside(`${lead}${IMG}`), `${lead}<img ${HOLD}>`, lead);
+    assert.equal(inside(`${lead}<pre>a</pre>`), `${lead}<pre tabindex=0 >a</pre>`, lead);
+  }
+  // What a comment holds is not touched, and one without an end holds the rest.
+  for (const text of [`<!-- ${IMG}<pre><table> -->x`, `<!-- ${IMG}<pre>`, `<!--- > ${IMG}`, `<?x ${IMG.slice(0, -1)}`]) assert.equal(inside(text), text);
+  // Only the space of HTML ends a name or a value.
+  assert.equal(inside(`<b a=x\u00a0c=">${IMG}`), `<b a=x\u00a0c="><img ${HOLD}>`);
+  assert.equal(inside(`<b a\u000b=">" ${IMG.slice(5)}`), `<b a\u000b=">" ${HOLD}>`);
+  // Where text and markup can't be told apart, nothing is added any more and all that fetches is held.
+  for (const kind of ['svg', 'math', 'select', 'textarea', 'title', 'style', 'script', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext', 'TEXTAREA']) {
+    const text = `<${kind} x><b a=" </${kind}>${TRAP}${TABLE}`;
+    assert.equal(inside(text), text, kind);
+    assert.equal(inside(`${IMG}${text}${IMG}<img/SRC=a.png><img alt="x"src="b.png">`), `<img ${HOLD}>${text}<img ${HOLD}><img/data-held-SRC=a.png><img alt="x"data-held-src="b.png">`, kind);
+    assert.match(inside(`<${kind} src=//example.com/a>`), / data-held-src=/, 'its own address too');
+    assert.equal(inside(`</${kind}><pre>`), `</${kind}><pre tabindex=0 >`, 'an end alone changes nothing');
+  }
+  assert.equal(inside('<pre/title="a > b">c</pre>'), '<pre tabindex=0 /title="a > b">c</pre>', 'what is added does not run into what follows');
+  for (const html of LOOKALIKES) assert.doesNotMatch(inside(html), /<(?:pre|table|div)[^>]* tabindex=0 ? ?onfocus|\ssrc="/, html);
+  const many = '<!-- <b a=" -->'.repeat(50_000) + '<!--'.repeat(50_000);
+  const start = performance.now();
+  assert.equal(inside(many), many);
+  assert.ok(performance.now() - start < 2_000, 'thousands of comments take no time');
 });
 
 const picture = (options: Partial<OutsidePictureOptions> = {}) => pictureHtml({ address: 'https://example.com/a.png?x=1&y=2', description: 'Chart', ...options });
@@ -117,6 +149,7 @@ test('Code block: shown and copied to the letter; numbers are not part of the te
   assert.match(code('a\nb'), /data-numbers/);
   assert.doesNotMatch(code('a'), /data-numbers/);
   assert.match(code('a', { numbers: true }), /data-numbers/);
+  for (const [count, digits] of [[9, 1], [99, 2], [100, 3], [1000, 4]]) assert.match(code('a\n'.repeat(count)), new RegExp(`style="--_digits:${digits}"`));
   assert.match(code('a', { name: 'x/a.ts' }), /data-part="label">Copy x\/a\.ts<.*<pre [^>]*role="group" aria-label="x\/a\.ts"/s);
   assert.match(code('a', { name: ' ' }), /dir="ltr">Code<.*Copy code</s);
 });
