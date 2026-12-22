@@ -18,6 +18,7 @@ import { FilterSelect } from "./FilterSelect";
 import { refuseSecondPress } from "./second-press";
 import { useListAddress } from "./use-list-address";
 import { useListFocus } from "./use-list-focus";
+import { useListSteps, type OpenRecord } from "./use-list-steps";
 import { usePageRefresh } from "./use-page-refresh";
 import { usePageView, type Loading } from "./use-page-view";
 
@@ -49,18 +50,22 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   events?: string;
   /** What else the page has to say above its rows: an InlineAlert, or several. */
   notes?: (view: V) => ReactNode;
-  /** What stands in place of the rows when there is no record at all. Default: "No roadmaps yet". */
+  /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". */
   none?: string;
   pageSize?: number;
   /** The rows without content of the first load: about as many as come, and `note` if they have a second line. */
   skeleton?: Pick<SkeletonOptions, "rows" | "note">;
   /** What else stands in the toolbar. */
   toolbar?: Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
-  /** The open record, beside the list on a wide screen. */
-  panel?: ReactNode;
+  /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
+  panel?: ReactNode | ((view: V) => ReactNode);
+  /** What stands under the rows, beside the open record as they do: sections that belong to the page and not to a row. */
+  after?: (view: V, clock: RowClock) => ReactNode;
+  /** Which row is the open one, where a row opens beside the list: it is always drawn, and the keys move from row to row. */
+  record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups, events, notes, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups, events, notes, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel, after, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
@@ -86,6 +91,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     const id = groups?.of(r) ?? "";
     grouped.set(id, [...(grouped.get(id) ?? []), r]);
   }
+  const opened = record?.id ? found.find((r) => record.of(r) === record.id) : undefined;
+  const needed = opened ? [...grouped.values()].flat().indexOf(opened) + 1 : 0;
+  if (needed > limit) setLimit(Math.ceil(needed / pageSize) * pageSize);
   let left = limit;
   const drawn = [...grouped].map(([id, all]) => {
     const rows = all.slice(0, left);
@@ -93,6 +101,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = Math.min(limit, found.length);
+  useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
@@ -110,8 +119,11 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const partial = good?.partial ?? [];
   const alert = { onRetry: refresh, retrying: refreshing || !arrived, focusAfter: list };
 
+  // While the first read is on its way the panel has its place already, so the rows don't move when it comes.
+  const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
+
   return (
-    <div className="dodd-page" data-panel={panel ? "" : undefined}>
+    <div className="dodd-page" data-panel={beside ? "" : undefined}>
       <div data-part="list">
         <RegisterToolbar
           label={`Filter ${many}`}
@@ -120,7 +132,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           sort={control("sort")[0]?.control}
           active={changed.filter(([, field]) => field.kind === "filter").length}
           onClear={changed.length ? () => set(first) : undefined}
-          shown={good ? shown : view ? null : undefined}
+          shown={!free.length ? undefined : good ? shown : view ? null : undefined}
           total={good ? scope.length : null}
           {...toolbar}
         />
@@ -141,7 +153,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} /> : null}
           {scope.length && !found.length ? (
             <EmptyState
-              text={`No ${many} match these filters`}
+              text={none && !changed.length ? none : `No ${many} match these filters`}
               action={
                 <Button onClick={(e) => {
                   refuseSecondPress(e.nativeEvent);
@@ -155,8 +167,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           ) : null}
         </div>
         {found.length > pageSize ? <ShowMore state={shown < found.length ? "idle" : "end"} count={Math.min(pageSize, found.length - shown)} onMore={() => setLimit(limit + pageSize)} /> : null}
+        {good ? after?.(good, { now, timeZone }) : null}
       </div>
-      {panel ? <div data-part="panel">{panel}</div> : null}
+      {beside ? <div data-part="panel">{beside.body}</div> : null}
     </div>
   );
 }

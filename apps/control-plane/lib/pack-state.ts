@@ -30,6 +30,7 @@ import { readPackOverrides } from "@dodd/core-lib/pack-gate";
 import { LOCK_FILE_NAME, isValidPackId, readPackManifestFile, readPacksLockFile } from "@dodd/core-lib/pack-host";
 import { readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { discoverJobDefinitions, jobSources, listModules, type JobDefinition } from "@dodd/jobs";
+import { isPackOff } from "./pack-row";
 
 export const RESTART_NOTE = "Scheduled jobs and dashboard startup hooks follow at the next Dodd start.";
 
@@ -97,10 +98,6 @@ export function turnedOffPack(coreRoot: string, workspaceRoot: string, id: strin
   } catch {
     return null;
   }
-}
-
-export function isPackOff(row: PackStateRow): boolean {
-  return row.state === "disabled" && row.reasons.every((r) => r.code === "disabled");
 }
 
 /** The lock's portable default for a pack: on unless the lock says `enabled: false`. */

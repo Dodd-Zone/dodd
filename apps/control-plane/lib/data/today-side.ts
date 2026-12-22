@@ -66,7 +66,7 @@ export interface SideInput {
   agentReadyTotal: number;
   /** release-check.json: what each repo's release branch has that its newest release lacks. */
   unreleased: { name: string; count: number; base: string | null; prepared: string | null; titles: string[] }[];
-  /** Newer releases this install could take (Dodd status, Update). */
+  /** Newer releases this install could take (System > Versions and updates). */
   releases: { name: string; from: string; to: string }[];
   releaseCheckedAt: string | null;
   jobs: { on: number; failing: number } | null;
@@ -127,7 +127,7 @@ export function buildSide(input: SideInput): SideTab[] {
       if (a.id.endsWith(":recurred")) recurred.push(a.title);
       else lessons.push(rowOf(a, today, "none", "bulb"));
     } else if (a.source === "install") {
-      // A newer release this install can take: the Update button on Dodd status.
+      // A newer release this install can take: the update on System > Versions and updates.
       continue;
     } else if (a.source === "sessions") {
       cleanup.push(rowOf(a, today, "none", "layers", { actions: [link("Triage", a.href)] }));
@@ -149,13 +149,13 @@ export function buildSide(input: SideInput): SideTab[] {
       icon: "pipeline",
       title: r.prepared ? `${label}: release ${r.prepared} is prepared` : `${label}: ${r.count} merged ${r.count === 1 ? "change" : "changes"} on stage, ready to release`,
       sub: `${r.base ? `since v${r.base}` : "no release yet"}${r.titles.length ? ` · ${r.titles.slice(0, 2).join(" · ")}` : ""}`,
-      actions: [link("Dodd status", "/status")],
+      actions: [link("Versions and updates", "/system?tab=versions")],
       always: true,
       expand: r.titles.length > 2 ? r.titles : undefined,
     });
   }
   for (const r of input.releases) {
-    release.push({ id: `release:${r.name}@${r.to}`, tone: "accent", icon: "refresh", title: `${r.name} ${r.to} is out`, sub: `this install runs ${r.from}`, actions: [link("Update on Dodd status", "/status")], always: true });
+    release.push({ id: `release:${r.name}@${r.to}`, tone: "accent", icon: "refresh", title: `${r.name} ${r.to} is out`, sub: `this install runs ${r.from}`, actions: [link("Update", "/system?tab=versions")], always: true });
   }
   if (!release.length && input.releaseCheckedAt) {
     release.push({ id: "release:current", tone: "ok", icon: "success", title: "Everything is released and installed", sub: `release check ${input.releaseCheckedAt.slice(0, 16).replace("T", " ")} UTC`, actions: [] });

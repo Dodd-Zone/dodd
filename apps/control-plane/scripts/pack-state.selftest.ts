@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { once } from "node:events";
+import { registerHooks } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain ESM fixture without type declarations
@@ -34,7 +35,7 @@ async function main() {
     const before = snapshot();
 
     const { packStates, supervisorPost, turnedOffPack } = await import("../lib/pack-state");
-    const { packMeta, shownState } = await import("../lib/pack-row");
+    const { shownState } = await import("../lib/pack-row");
     const { POST } = await import("../app/api/packs/[id]/enabled/route");
     const { packNav } = await import("../lib/data/packs");
     const { ROOT } = await import("../lib/config");
@@ -115,8 +116,6 @@ async function main() {
     assert.equal(shownState("active", offNow), "disabled", "the row shows Off before the refreshed page arrives");
     assert.equal(shownState("disabled", offNow), "disabled", "and the server's state after");
     assert.equal(shownState("active", null), "active");
-    assert.match(packMeta({ state: "active", reasons: [], modules: ["fx-notes"] }, "disabled"), /^Off · its settings, caches and history are kept · modules: fx-notes$/);
-    assert.match(packMeta({ state: "disabled", reasons: [], modules: [] }, "active"), /^Running$/);
     assert.equal(snapshot(), before, "turning a pack off keeps its config, caches, state, run state and history");
 
     // On: the override goes (no lock says otherwise) and everything comes back.
@@ -177,6 +176,28 @@ async function main() {
     res = await post("fx-incompat", { enabled: true });
     assert.equal(res.status, 409, "and the route refuses a switch that cannot help");
     assert.equal((await res.json()).code, "no-effect");
+
+    // The page's loader (lib/pages/versions.ts): every pack has a row and a panel, also one that does not run; it only reads.
+    // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+    registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+    const { loadVersionsPage } = await import("../lib/pages/versions");
+    const readFiles = () => fs.readdirSync(ws, { recursive: true, encoding: "utf8" }).sort().join("\n");
+    const filesBefore = readFiles();
+    const page = await loadVersionsPage();
+    assert.equal(page.error, undefined);
+    const listed = Object.fromEntries(page.rows.map((r) => [r.id, r]));
+    assert.deepEqual([listed["fx-incompat"]?.state.label, listed["damaged-pack"]?.state.label], ["Not compatible", "Unavailable"]);
+    assert.equal(listed[CONTRACT_PACK_ID]?.facts?.includes("page"), true, JSON.stringify(listed[CONTRACT_PACK_ID]));
+    assert.deepEqual(page.rows.filter((r) => r.id !== "core" && !page.about[r.id]), [], "a panel for each");
+    assert.equal(page.about[CONTRACT_PACK_ID]?.kind, "pack");
+    assert.equal(page.about["fx-incompat"]?.kind, "unavailable");
+    assert.equal(readFiles(), filesBefore, "reading the page writes nothing");
+    // One store that can't be read is named, and the rest is shown.
+    writeMachineFile(ws, "version: 1\npackOverrides: [\n");
+    const damaged = await loadVersionsPage();
+    assert.ok(damaged.error || damaged.partial.length || damaged.rows.some((r) => r.reasons.length), "a damaged machine file is said");
+    assert.ok(!JSON.stringify([damaged.error, damaged.partial]).includes(JSON.stringify(ws).slice(1, -1)), "without the folders of this PC");
+    fs.rmSync(machine);
 
     // A restart still starting when the control call gives up is reported as starting, not as no supervisor.
     const { applySwitchEffects } = await import("../lib/pack-state");

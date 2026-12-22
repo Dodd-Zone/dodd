@@ -1,10 +1,11 @@
 // System > Jobs (/system, frame 0175; phone 0176, 0177): job health, the schedule controls, and any health
 // data modules declare for it (what /pulse was; /pulse redirects here with
 // ?job=). The feed that was the Activity tab (?tab=activity) is Activity >
-// Feed now (/activity, Q90); the old address redirects there.
+// Feed now (/activity, Q90); the old address redirects there. ?tab=versions is Versions and updates (components/versions/).
 
 import { redirect } from "next/navigation";
 import { PulseView } from "@/components/pulse/PulseView";
+import { VersionsView } from "@/components/versions/VersionsView";
 import { buildPulseSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
 import { systemTabRedirect } from "@/lib/old-addresses";
@@ -20,6 +21,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const moved = systemTabRedirect(sp);
   if (moved) redirect(moved);
+  if (sp.tab === "versions") return <VersionsView />;
   return (
     <div className="sys">
       <div className="sys-body">
@@ -29,4 +31,6 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   );
 }
 
-export const metadata = pageMeta("/system");
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  return pageMeta("/system", await searchParams);
+}

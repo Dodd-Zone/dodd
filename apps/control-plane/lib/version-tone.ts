@@ -1,4 +1,4 @@
-// The colour of a version row on Dodd status (/status): the core's and each
+// The health of a version row on System > Versions and updates: the core's and each
 // pack's. Pure (no fs, no git) so the selftest drives it with fixtures; the
 // facts come from lib/data/install.ts.
 //
@@ -68,7 +68,7 @@ export function versionHealth(f: VersionFacts, now: number = Date.now()): Versio
     danger.push(`the last update ${f.failedUpdate.state === "rolled-back" ? "failed and was rolled back" : "failed"}${f.failedUpdate.error ? `: ${f.failedUpdate.error}` : ""}`);
   }
   if (f.failedCli && (f.failedCli.names.length === 0 || f.failedCli.names.includes(f.name))) {
-    danger.push(`the last CLI upgrade failed${f.failedCli.error ? `: ${f.failedCli.error}` : ""}`);
+    danger.push(`the last command-line upgrade failed${f.failedCli.error ? `: ${f.failedCli.error}` : ""}`);
   }
 
   if (f.newerRelease) warn.push(`${f.newerRelease} is out`);

@@ -163,8 +163,7 @@ check("every single-key handler goes through the switch", () => {
 });
 
 check("the switch is on the System status page", () => {
-  assert.match(src("app/status/page.tsx"), /<ShortcutsSwitch \/>/);
-  assert.match(src("components/system/ShortcutsSwitch.tsx"), /setShortcutsOn\(e\.target\.checked\)/);
+  assert.match(src("components/versions/VersionSections.tsx"), /<Keyboard \/>[\s\S]*setShortcutsOn\(e\.target\.checked\)/);
 });
 
 console.log(`\nshortcuts selftest: ${passed} passed, ${failed.length} failed`);

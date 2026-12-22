@@ -1,138 +1,133 @@
-// The rows of Dodd status's Versions table (components/system/DoddStatus.tsx): the release facts
-// (lib/data/install.ts) joined with the pack state (lib/pack-state.ts) on the folder. Pure, so a selftest
-// can check the wording (scripts/status-jobs.selftest.ts).
+// The rows of System > Versions and updates: the core, then every pack, each with its installed version, the newest release that a
+// check found, and one state. It joins the release facts (lib/data/install.ts), the pack state (lib/pack-state.ts) and the loaded packs
+// (lib/data/packs.ts) on the pack's folder. Pure; pinned by scripts/versions.selftest.ts.
 
-import type { Severity } from "@/components/ui/Chips";
-import type { VersionRowData } from "@/components/system/VersionRow";
+import type { StatusName } from "@dodd/ui";
 import type { InstallStatus, PackRelease } from "@/lib/data/install";
+import type { PackInfo } from "@/lib/data/packs";
 import type { PackStateRow } from "@/lib/pack-state";
-import { versionFactsOf, versionHealth } from "@/lib/version-tone";
+import { versionFactsOf, versionHealth, type VersionFacts } from "@/lib/version-tone";
+import { isPackOff } from "./pack-row";
+import { counted } from "./pages/words";
 
-/** One phrase for "no release check has run" on Status (the Newest release cell and the header line). */
+export const CORE_ID = "core";
 export const NOT_CHECKED = "Not checked yet";
 export const CHECK_FAILED = "Check failed";
 
-/** What the Newest release cell can say: a checked value, "Not checked yet" (no release check has covered
- *  this repo), "Check failed" (the last check could not fetch it), or "—" (a folder with no release data). */
-export type NewestState = "known" | "unchecked" | "failed" | "none";
-
-/** The line under the Versions heading: when the newest releases were established, or why none were. */
-export function checkCaption(c: InstallStatus["lastCheck"]): string {
-  const at = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
-  if (!c) return `Releases not checked yet: Newest release says "${NOT_CHECKED}" until the release-check job has run.`;
-  const failed = c.repos.length ? c.repos.every((r) => r.fetchError) : c.errors.length > 0;
-  if (failed) return `The last release check (${at(c.checkedAt)}) could not fetch any repo: Newest release says "${CHECK_FAILED}".`;
-  return `Newest release is as of the last release check, ${at(c.checkedAt)}${c.repos.some((r) => r.fetchError) ? `; a repo that could not be fetched says "${CHECK_FAILED}"` : ""}.`;
+export interface VersionState {
+  kind: StatusName;
+  label: string;
+}
+export interface VersionRow {
+  /** "core", or the pack's id: the open record in the address. */
+  id: string;
+  name: string;
+  installed: string | null;
+  /** What a check found; never the installed version in its place. */
+  newest: string | null;
+  /** Why there is no newest release, unless the state says it already. */
+  newestNote: string | null;
+  /** A release that is newer than the installed one waits. */
+  newer: boolean;
+  state: VersionState;
+  /** Everything that keeps the state from being "Up to date", most serious first. */
+  reasons: string[];
+  /** "2 pages · 3 of 5 jobs on". */
+  facts: string | null;
+  /** The pack's switch; null for the core and for a pack that can't be switched here. */
+  switch: { state: PackStateRow["state"]; blocked: string | null } | null;
+}
+export interface PackFacts {
+  pages: number;
+  jobs: number;
+  jobsOn: number;
 }
 
-/** How a checkout stands against its release tag, in one wording on Packs, a pack's About and Status. */
-export function releaseTagText(release: { atTag: string | null } | null): string {
-  return release ? "not at a release tag" : "not a release checkout";
-}
+/** How a checkout stands against its release tag, in one wording in the list and in a pack's own facts. */
+export const releaseTagText = (release: { atTag: string | null } | null): string => (release ? "not at a release tag" : "not a release checkout");
 
-const PACK_WORD: Record<PackStateRow["state"], { label: string; severity: Severity }> = {
-  active: { label: "Running", severity: "success" },
-  disabled: { label: "Off", severity: "notice" },
-  incompatible: { label: "Not compatible", severity: "critical" },
-  broken: { label: "Cannot run", severity: "critical" },
-  legacy: { label: "Held", severity: "attention" },
-};
+const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-type VersionRow = VersionRowData;
-
-/** Whether release `a` is later than `b` ("0.61.0" > "0.60.2"); false when either is not x.y.z. */
+/** Whether release `a` is later than `b` ("0.61.0" and "0.60.2"); false when either is not x.y.z. */
 function laterThan(a: string, b: string): boolean {
   const parts = (v: string) => v.replace(/^v/, "").split(".").map(Number);
   const [x, y] = [parts(a), parts(b)];
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! > y[i]!;
   return false;
 }
 
-export const short = (dir: string) => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
-
-/** What the core row says under its name: every reason it is not green (most serious first), the
- *  remote (versionHealth already names the branch, local commits and edits), a waiting release with
- *  how to take it, and the instance. */
-function coreNote(s: InstallStatus, reasons: string[]): string | null {
-  const parts = [...reasons];
-  if (s.layout !== "versions") {
-    if (s.behind == null) parts.push("no origin/main: releases arrive as bundles");
-    else if (s.behind) parts.push(`${s.behind} commit${s.behind === 1 ? "" : "s"} behind origin/main`);
-  }
-  if (s.newerRelease) parts.push("Update now above, or node ops/scripts/upgrade.mjs from a plain terminal");
-  if (s.instance?.name) parts.push(`instance ${s.instance.name}${s.instance.kind ? ` (${s.instance.kind})` : ""}`);
-  return parts.length ? [...new Set(parts)].join(" · ") : null;
+/** The one state of a checkout that runs, and every reason that it is not "Up to date". */
+export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "state" | "reasons"> {
+  const { tone, reasons } = versionHealth(f, now);
+  const is = (kind: StatusName, label: string, said?: string) => ({ state: { kind, label }, reasons: reasons.filter((r) => r !== said).map(sentence) });
+  if (tone === "danger") return is("failed", "Update failed");
+  if (f.newerRelease) return is("waiting", "Update ready", `${f.newerRelease} is out`);
+  if (!f.staging && !f.atTag) return is("attention", "Not a release");
+  if (!f.staging && (f.uncommitted || f.ahead || (f.branch !== undefined && (f.layout === "versions" ? f.branch : f.branch !== "main")))) return is("attention", "Changed here");
+  if (!f.check?.found) return is("unknown", NOT_CHECKED, "releases not checked yet");
+  if (f.check.fetchError) return is("attention", CHECK_FAILED);
+  return reasons.length ? is("attention", "Check is old") : is("done", "Up to date");
 }
 
-/** The core and every pack as one table: the release facts (lib/data/install.ts) joined with the pack state (lib/pack-state.ts) on the folder. */
-export function versionRows(s: InstallStatus, packs: PackStateRow[]): VersionRow[] {
-  const core = versionHealth(versionFactsOf(s, "core"));
-  // "Newest release" is what a successful release check of that repo found (its `latest`); the installed
-  // version is never a stand-in for it. Before a check, or when the fetch failed, the cell says so. A newer
-  // release the checkout's own tags show (`newer`, what "Update waiting" reads) wins over an older check.
-  const newestOf = (name: string, newer: string | null): { newest: string | null; newestState: NewestState } => {
-    const r = s.lastCheck?.repos.find((x) => x.name.toLowerCase() === name.toLowerCase());
-    if (newer && (!r?.latest || r.fetchError || laterThan(newer, r.latest))) return { newest: newer, newestState: "known" };
-    if (!r) return { newest: null, newestState: "unchecked" };
-    if (r.fetchError) return { newest: null, newestState: "failed" };
-    return { newest: r.latest ?? newer, newestState: "known" };
+/** The state of a pack that does not run. */
+function stopped(st: PackStateRow): Pick<VersionRow, "state" | "reasons"> {
+  const reasons = isPackOff(st) ? [] : st.reasons.map((r) => sentence(r.message));
+  const state: Record<Exclude<PackStateRow["state"], "active">, VersionState> = {
+    disabled: { kind: "off", label: "Off" },
+    incompatible: { kind: "failed", label: "Not compatible" },
+    broken: { kind: "failed", label: "Unavailable" },
+    legacy: { kind: "attention", label: "Held" },
   };
-  const onTag = (atTag: string | null, uncommitted: number) =>
-    s.staging ? "dev clone" : atTag ? `v${atTag}${uncommitted ? `, ${uncommitted} local change${uncommitted === 1 ? "" : "s"}` : ", no local changes"}` : uncommitted ? `${releaseTagText({ atTag: null })}, ${uncommitted} local change${uncommitted === 1 ? "" : "s"}` : releaseTagText({ atTag: null });
-  const rows: VersionRow[] = [
-    {
-      key: "core",
-      name: "dodd-core",
-      note: coreNote(s, core.reasons),
-      installed: s.version,
-      ...newestOf("dodd-core", s.newerRelease),
-      checkout: null,
-      state:
-        core.tone === "danger"
-          ? { label: "Update failed", severity: "critical" }
-          : s.newerRelease
-            ? { label: "Update waiting", severity: "attention" }
-            : !s.atTag && !s.staging
-              ? { label: "Not at a release tag", severity: "attention" }
-              : { label: "Running", severity: core.tone === "ok" ? "success" : "notice" },
-      onTag: onTag(s.atTag, s.uncommitted),
-      pack: null,
-    },
-  ];
-  const seen = new Set<string>();
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  for (const p of s.packs as PackRelease[]) {
-    const st = packs.find((x) => same(x.dir, p.dir)) ?? null;
-    if (st) seen.add(st.id);
-    const health = versionHealth(versionFactsOf(s, p));
-    const word = st ? PACK_WORD[st.state] : PACK_WORD.active;
-    const off = st?.state === "disabled";
-    rows.push({
-      key: p.dir,
-      name: st?.id ?? p.name,
-      checkout: st ? p.name : null,
-      note: off ? "Turned off on this machine; keeps its settings, caches and history" : st && st.state !== "active" ? st.reasons.map((r) => r.message).join("; ") || null : health.reasons.join(" · ") || null,
-      installed: p.version,
-      ...newestOf(p.name, p.newerRelease),
-      state: p.newerRelease && (!st || st.state === "active") ? { label: "Update waiting", severity: "attention" } : word,
-      onTag: onTag(p.atTag, p.uncommitted),
-      pack: st,
-    });
-  }
-  for (const st of packs.filter((x) => !seen.has(x.id))) {
-    rows.push({
-      key: st.dir,
-      name: st.id,
-      note: st.state === "disabled" ? "Turned off on this machine; keeps its settings, caches and history" : st.reasons.map((r) => r.message).join("; ") || null,
-      installed: st.version,
-      newest: null,
-      newestState: "none",
-      checkout: short(st.dir),
-      state: PACK_WORD[st.state],
-      onTag: "not a release checkout",
-      pack: st,
+  return { state: state[st.state as keyof typeof state], reasons };
+}
+
+/** `s` is null when the versions could not be read: the packs are listed all the same, with the version that they name themselves. */
+export function versionRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number): VersionRow[] {
+  /** A newer release that the checkout's own tags show wins over an older check. */
+  const newest = (name: string, newer: string | null): Pick<VersionRow, "newest" | "newestNote"> => {
+    const r = s?.lastCheck?.repos.find((x) => same(x.name, name));
+    if (newer && (!r?.latest || r.fetchError || laterThan(newer, r.latest))) return { newest: newer, newestNote: null };
+    if (!r || r.fetchError) return { newest: null, newestNote: r ? CHECK_FAILED : NOT_CHECKED };
+    return { newest: r.latest ?? newer, newestNote: null };
+  };
+  const rows: VersionRow[] = [];
+  const add = (row: VersionRow) => {
+    // Two folders can claim one name; each keeps a row and an address of its own.
+    let id = row.id;
+    for (let n = 2; rows.some((r) => r.id === id); n++) id = `${row.id}-${n}`;
+    rows.push({ ...row, id, newestNote: row.newestNote === row.state.label ? null : row.newestNote });
+  };
+
+  add(s
+    ? { id: CORE_ID, name: "Dodd core", installed: s.version, ...newest("dodd-core", s.newerRelease), newer: Boolean(s.newerRelease), ...versionState(versionFactsOf(s, "core"), now), facts: null, switch: null }
+    : { id: CORE_ID, name: "Dodd core", installed: null, newest: null, newestNote: null, newer: false, state: { kind: "unknown", label: "Could not be read" }, reasons: [], facts: null, switch: null });
+
+  const dirs = new Map<string, string>([...(s?.packs ?? []), ...states, ...packs].map((p) => [p.dir.toLowerCase(), p.dir]));
+  for (const dir of dirs.values()) {
+    const release: PackRelease | undefined = s?.packs.find((p) => same(p.dir, dir));
+    const st = states.find((p) => same(p.dir, dir));
+    const info = packs.find((p) => same(p.dir, dir));
+    const id = st?.id ?? info?.id ?? release!.name;
+    const has = info && facts[info.id];
+    const here = release && s
+      ? versionState(versionFactsOf(s, release), now)
+      : s
+        ? { state: { kind: "unknown", label: "Not checked" } as const, reasons: ["Not a release checkout, so there is no newer version to compare with"] }
+        : { state: { kind: "unknown", label: "Could not be read" } as const, reasons: [] };
+    add({
+      id,
+      name: id,
+      installed: release?.version ?? st?.version ?? info?.version ?? null,
+      ...(release ? newest(release.name, release.newerRelease) : { newest: null, newestNote: null }),
+      newer: Boolean(release?.newerRelease),
+      ...(st && st.state !== "active" ? stopped(st) : here),
+      facts: has ? [has.pages ? counted(has.pages, "page") : "", has.jobs ? `${has.jobsOn} of ${counted(has.jobs, "job")} on` : ""].filter(Boolean).join(" · ") || null : null,
+      switch: st?.switchable ? { state: st.state, blocked: st.switchBlocked } : null,
     });
   }
   return rows;
 }
 
+/** "Dodd core 0.65.0", "worktrees 2.2.0": what an update would install. An update takes all of it at once. */
+export const waitingUpdates = (rows: VersionRow[]): string[] => rows.filter((r) => r.newer).map((r) => `${r.name} ${r.newest ?? ""}`.trim());

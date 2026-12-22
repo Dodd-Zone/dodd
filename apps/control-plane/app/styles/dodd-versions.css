@@ -1,0 +1,37 @@
+/* System > Versions and updates (components/versions/): the versions in a row, the sections under the rows, and what the core's panel
+   says. The parts are @dodd/ui's and bring their own style. Built on the @dodd/ui tokens. */
+.dodd-row [data-part='version'] { color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); white-space: nowrap; }
+.dodd-row [data-part='version'][data-newer] { color: var(--dodd-color-emerald); }
+
+.dodd-versions { display: grid; gap: var(--dodd-space-xl); margin-top: var(--dodd-space-xl); }
+.dodd-versions section { min-width: 0; }
+.dodd-versions section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); margin-bottom: var(--dodd-space-md); }
+.dodd-versions h2 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
+:is(.dodd-versions, .dodd-versions-core) p { max-width: var(--dodd-size-reading-width); margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }
+.dodd-versions ul { display: grid; gap: var(--dodd-space-lg); margin: 0; padding: 0; list-style: none; }
+.dodd-versions li { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-versions li > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
+.dodd-versions li code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); overflow-wrap: anywhere; }
+
+/* A line of the history is a row that opens, so it has the ground of a row. */
+.dodd-versions .dodd-disclosure > [data-part='header'] { background: none; }
+.dodd-versions .dodd-disclosure > [data-part='header'] > [data-part='detail'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.dodd-versions .dodd-disclosure .dodd-facts { padding: var(--dodd-space-md) var(--dodd-space-md) var(--dodd-space-lg); }
+
+.dodd-facts { display: grid; gap: var(--dodd-space-sm); margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }
+.dodd-facts > div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--dodd-space-lg); }
+.dodd-facts dt { color: var(--dodd-color-text-muted); }
+.dodd-facts dd { display: grid; gap: var(--dodd-space-xs); min-width: 0; margin: 0; }
+.dodd-facts [data-part='value'] { display: flex; align-items: flex-start; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-facts [data-part='value'] > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.dodd-facts [data-mono] > span:first-child { font-family: var(--dodd-type-mono-family); }
+
+.dodd-command { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); padding: var(--dodd-space-sm) var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-sidebar); }
+.dodd-command > code { min-width: 0; color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.dodd-versions [data-part='setting'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-md) var(--dodd-space-xl); }
+.dodd-versions [data-part='setting'] > p { flex: 1 1 320px; }
+
+.dodd-versions-core { display: grid; gap: var(--dodd-space-xl); }
+.dodd-versions-core section { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-versions-core h3 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }

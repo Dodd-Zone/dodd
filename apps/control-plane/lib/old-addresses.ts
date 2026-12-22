@@ -54,7 +54,7 @@ export function tasksRedirect(query: string | URLSearchParams): string | null {
 
 type Params = Record<string, string | string[] | undefined>;
 
-const HEALTH_TABS: Record<string, string> = { next: "/library/next", knowledge: "/library/health#health-knowledge", install: "/status" };
+const HEALTH_TABS: Record<string, string> = { next: "/library/next", knowledge: "/library/health#health-knowledge", install: "/system?tab=versions" };
 
 /** Where an old Library Health tab lives now, or null when `tab` is not one of them (the page stays on Health). */
 export function healthTabRedirect(tab: string | string[] | undefined): string | null {

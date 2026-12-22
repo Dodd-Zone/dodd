@@ -1,0 +1,49 @@
+"use client";
+
+// Above the rows: an update that waits or runs, and what went wrong with the last one, the last check or a pack.
+
+import Link from "next/link";
+import { Button, InlineAlert, TextLink } from "@dodd/ui";
+import type { VersionsPage } from "@/lib/pages/versions";
+import { UpdateButton } from "./UpdateButton";
+import type { useReleaseCheck } from "./use-release-check";
+import type { Update } from "./use-update";
+
+const CHECK_JOB = "/system?job=release-check";
+
+/** "Dodd core 0.65.0", "Dodd core 0.65.0 and backups 1.5.0", "Dodd core 0.65.0 and 2 pack updates". */
+function whatWaits(waiting: string[]): string {
+  if (waiting.length < 3) return waiting.join(" and ");
+  const core = waiting.find((w) => w.startsWith("Dodd core "));
+  return core ? `${core} and ${waiting.length - 1} pack updates` : `${waiting.length} pack updates`;
+}
+
+export function VersionAlerts({ install, waiting, update, check }: { install: NonNullable<VersionsPage["install"]>; waiting: string[]; update: Update; check: ReturnType<typeof useReleaseCheck> }) {
+  const failed = check.run?.status === "failed" && !check.running;
+  const job = <TextLink as={Link} href={CHECK_JOB} label="Open the job" />;
+  return (
+    <>
+      {install.staging ? <InlineAlert tone="info" text="This is the staging dashboard: the development copy of the core on a copy of the workspace. Updates are for the real one: release from the development clone, then update there." /> : null}
+      {update.away ? (
+        <InlineAlert tone="info" text={update.step === "updating" ? `An update is running${install.running?.length ? `: ${install.running.join(", ")}` : ""}. The dashboard restarts, and this page loads again when it is back.` : "The dashboard is restarting. This page loads again when it is back."} />
+      ) : !install.staging && waiting.length ? (
+        <InlineAlert tone="info" text={`${whatWaits(waiting)} ${waiting.length === 1 ? "is" : "are"} ready. The dashboard restarts after the update.`} action={<UpdateButton primary update={update} waiting={waiting} />} />
+      ) : null}
+      {update.away ? null : install.alerts.map((a) => (
+        <InlineAlert
+          key={a.key} tone={a.tone} text={a.text} sources={a.sources}
+          action={a.retry || a.clear ? (
+            <>
+              {a.retry ? <Button busy={update.step !== "idle"} busyLabel={update.step === "restarting" ? "Restarting…" : "Retry restart"} onClick={() => void update.restart()}>Retry restart</Button> : null}
+              {a.clear ? <Button variant="quiet" busy={update.step !== "idle"} busyLabel={update.step === "clearing" ? "Clearing…" : "Clear message"} onClick={() => void update.clear()}>Clear message</Button> : null}
+            </>
+          ) : undefined}
+        />
+      ))}
+      {failed ? <InlineAlert tone="error" text="The last run of the release check failed." sources={check.run?.error ? [{ name: "Release check", reason: check.run.error }] : undefined} action={job} /> : null}
+      {check.stuck ? <InlineAlert tone="warning" text="A release check started and never finished. The dashboard may have stopped during it." action={job} /> : null}
+      {check.note ? <InlineAlert tone="warning" text={check.note} /> : null}
+      {check.paused ? <InlineAlert tone="info" text="Scheduled jobs are paused, so releases are not checked every day. Check for releases still works." action={<TextLink as={Link} href="/system" label="Open Jobs" />} /> : null}
+    </>
+  );
+}

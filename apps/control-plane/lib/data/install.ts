@@ -1,6 +1,6 @@
 import "server-only";
 
-// Install status for Dodd status (/status): this core's version and how it
+// Install status for System > Versions and updates: this core's version and how it
 // stands against the remote, the workspace migrations it still needs, and the
 // packs whose requires.core it does not meet. The same facts ops/scripts/doctor.mjs
 // reports, which checks much more and is the full check.
