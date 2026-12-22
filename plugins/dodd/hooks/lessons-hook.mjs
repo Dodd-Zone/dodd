@@ -811,10 +811,10 @@ function grantCommandReason(command, skeleton, powershell, live, bash) {
  */
 /** An escaped character, a quoted string or a comment, found from the left as Bash reads them. */
 const SHELL_TOKEN_RE = /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|(?<![^\s;&|()])#[^\n]*/g;
-/** The command with its quoted strings as `_` and its comments as `#`; a string with a substitution stays. */
+/** The command with its quoted strings as `_` and its comments as `#`; a string with a substitution or a variable stays. */
 const withoutStrings = (text) => text.replace(SHELL_TOKEN_RE, (t) => {
   if (t[0] === "#") return "#";
-  return t[0] === "'" || (t[0] === '"' && !/`|\$\(|\$\{(?!\w+\})/.test(t.replace(/\\[\s\S]/g, ""))) ? "_" : t;
+  return t[0] === "'" || (t[0] === '"' && !/[`$]/.test(t.replace(/\\[\s\S]/g, ""))) ? "_" : t;
 });
 /** The command with the variables filled in that its first steps set to a plain value (`S=C:/notes; ...`; the date stays a variable), or null. */
 function withPlainVariables(command) {
