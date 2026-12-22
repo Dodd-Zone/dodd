@@ -31,7 +31,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
-import { trimTrailingSlashes } from '../../packages/core-lib/src/trim-text.mjs';
+import { trimRepoEnding } from '../../packages/core-lib/src/repo-url.mjs';
 import { compareVersions, sections } from './lib/changelog.mjs';
 import { denylistSources, scanOutward } from './lib/leak-rules.mjs';
 import { fetchTags, releaseTagState } from './lib/releases.mjs';
@@ -88,7 +88,7 @@ export function targetUrl(spec, originUrl) {
   return `${m[1]}${spec}${m[4] ?? ''}`;
 }
 
-const norm = (u) => trimTrailingSlashes(String(u).trim().replace(/\\/g, '/').replace(/\.git\/?$/i, '')).toLowerCase();
+const norm = (u) => trimRepoEnding(String(u).trim().replace(/\\/g, '/').toLowerCase());
 
 /** Every tag-less snapshot step in one place so the dry run and the real run share it. */
 function exportTree({ dir, version, work }) {

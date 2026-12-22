@@ -29,6 +29,9 @@ import { addCandidate, listReports, listSessionReports } from "./queue.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
 import { writeFileAtomic } from "./store.mjs";
 
+/** owner/name from a git remote URL (https or ssh), or null. */
+export { repoFromRemoteUrl as repoFromRemote } from "../../core-lib/src/repo-url.mjs";
+
 const VERSION = 1;
 export const PROPOSAL_STATUSES = ["pending", "issue", "task", "lesson", "merged", "rejected", "done"];
 /** What a suggestion can recommend for a proposal ("keep": leave it waiting, with a note on what decides it). */
@@ -456,13 +459,4 @@ export function openProposalIssues(repo, runGh) {
   } catch {
     return Object.assign([], { lookup: { status: "error", at, error: "GitHub issue lookup failed or returned invalid data; last-known hints retained" } });
   }
-}
-
-/** owner/name from a git remote URL (https or ssh), or null. */
-export function repoFromRemote(url) {
-  // https, ssh, or an ssh host alias (git@github-work:owner/name.git) that a
-  // url.<x>.insteadOf rewrite makes `git remote get-url` return.
-  const s = String(url ?? "").trim();
-  const m = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s) ?? /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s);
-  return m ? m[1] : null;
 }
