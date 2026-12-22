@@ -224,6 +224,7 @@ describe("Decision bar", { concurrency: true }, () => {
     assert.equal(await title.textContent(), "confirm-webhook-signatures");
     assert.deepEqual([await tick.isChecked(), await note.inputValue()], [false, ""], "nothing goes over to it");
     // Next opens it at once, and only once.
+    await settled(page);
     await tick.check();
     await settled(page);
     await button("Approve").click();
