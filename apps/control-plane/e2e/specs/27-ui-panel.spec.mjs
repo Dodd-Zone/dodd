@@ -309,6 +309,10 @@ describe("Side panel", { concurrency: true }, () => {
     await set(page, { state: "missing" });
     await panel.getByText("not there any more").waitFor();
     await same("missing");
+    await set(page, { state: "loading" });
+    await panel.locator(".dodd-skeleton").waitFor();
+    await set(page, { state: "missing" });
+    await panel.getByRole("status").filter({ hasText: "Not found" }).waitFor({ state: "attached" });
     await set(page, { state: "ready" });
     await panel.evaluate((e) => { e.scrollTop = 200; });
     await set(page, { title: "Read again" });
@@ -508,6 +512,29 @@ describe("Side panel", { concurrency: true }, () => {
     assert.equal(await focused(ex("section-header", "with-a-link").getByRole("link")), true, "focus stays where it went");
   });
 
+  for (const view of ["desktop", "phone"]) {
+    check(`${view}: a title that can be edited has a pencil${view === "phone" ? "" : ", for the pointer and for the focus"}`, async ({ page, ex }) => {
+      const button = ex("record-header", "title-live").getByRole("button", { name: "Verify webhook retry backoff limits" });
+      const pencil = () => style(button.locator("[data-part=pencil]"), "opacity");
+      assert.equal(await pencil(), view === "phone" ? "1" : "0");
+      if (view === "phone") return;
+      await button.hover();
+      assert.equal(await pencil(), "1");
+      await page.mouse.move(0, 0);
+      assert.equal(await pencil(), "0");
+      await ex("record-header", "title-live").evaluate((e) => { e.tabIndex = -1; e.focus(); });
+      await page.keyboard.press("Tab");
+      await hasFocus(button, "the title");
+      assert.equal(await pencil(), "1");
+    }, { view });
+  }
+
+  check("sections: the words of a quiet button end where the section ends", async ({ ex }) => {
+    const section = ex("side-panel", "task").locator(".dodd-panel-section").filter({ has: ex("side-panel", "task").getByRole("heading", { name: "Notes and brief" }) });
+    const [header, words] = [await box(section.locator(".dodd-section-header")), await box(section.getByRole("button", { name: "Edit" }).locator("[data-part=label]").first())];
+    assert.ok(near(words.right, header.right), JSON.stringify([header, words]));
+  });
+
   check("title: its field is as high as its text, also when the window gets narrower", async ({ page, ex }) => {
     const live = ex("record-header", "title-live");
     await live.getByRole("button", { name: "Verify webhook retry backoff limits" }).click();
@@ -544,6 +571,12 @@ describe("Side panel", { concurrency: true }, () => {
     await tab("Summary").click();
     assert.equal(await live.getByRole("textbox", { name: "Note" }).inputValue(), "Kept");
     assert.equal((await events()).length, 6);
+    await live.evaluate((e) => { e.dir = "rtl"; });
+    for (const [key, name] of [["ArrowLeft", "Compare files"], ["ArrowRight", "Summary"], ["ArrowRight", "Compare files"]]) {
+      await page.keyboard.press(key);
+      await hasFocus(tab(name), `${key}, from right to left`);
+    }
+    await live.evaluate((e) => { e.dir = ""; });
     assert.equal(await style(tab("Summary"), "borderBottomColor"), rgb("emerald"));
     const still = plain("local-tabs", "two-views");
     assert.deepEqual([await still.getByText("3 files").isVisible(), await still.getByText("The summary").isVisible()], [true, false]);

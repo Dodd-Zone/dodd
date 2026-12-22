@@ -43,7 +43,9 @@ export function TabList(options: TabListOptions): ReactElement {
   const at = (target: EventTarget) => Array.from((target as Element).closest('[role=tablist]')?.children ?? []).indexOf((target as Element).closest('[role=tab]')!);
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     const [from, count] = [at(e.target), set.tabs.length];
-    const to = { ArrowRight: from + 1, ArrowLeft: from - 1 + count, Home: 0, End: count - 1 }[e.key];
+    // Where people read from right to left, the next tab stands at the left.
+    const on = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1;
+    const to = { ArrowRight: from + on + count, ArrowLeft: from - on + count, Home: 0, End: count - 1 }[e.key];
     if (to === undefined || from < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     set.select(set.tabs[to % count].id);

@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ElementType, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useContext, useId, useLayoutEffect, useRef, useState, type ElementType, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from '../button/Button.tsx';
 import { EmptyState } from '../empty-state/EmptyState.tsx';
 import { InlineAlert } from '../inline-alert/InlineAlert.tsx';
@@ -7,6 +7,7 @@ import type { InlineAlertOptions } from '../inline-alert/tree.ts';
 import { PanelHeader, type RecordHeaderProps } from '../record-header/RecordHeader.tsx';
 import { refuseSecondPress } from '../second-press.ts';
 import { sectionHeader, type SectionHeaderProps } from '../section-header/SectionHeader.tsx';
+import type { HeadingLevel } from '../section-header/tree.ts';
 import { Skeleton } from '../skeleton/Skeleton.tsx';
 import { textOf, textOr } from '../text.ts';
 import { TextLink } from '../text-link/TextLink.tsx';
@@ -55,7 +56,11 @@ export type SidePanelProps = PanelProps & ({
 } | { form: 'page'; onClose?: () => void });
 
 const BLANK: Record<PanelState, string> = { ready: 'Untitled', loading: 'Loading…', missing: 'Not found', error: 'Could not be read' };
+/** Said when reading ends. An error is an alert of its own. */
+const SAID: Partial<Record<PanelState, string>> = { ready: 'Loaded', missing: BLANK.missing };
 const ROLE = { panel: 'complementary', sheet: 'dialog', page: 'region' } as const;
+/** The level of the sections: right under the title of the record, or in its place where the page shows that title. */
+const SectionLevel = createContext<HeadingLevel>(3);
 const isNothing = (node: ReactNode) => node === undefined || node === null || typeof node === 'boolean' || node === '';
 
 /**
@@ -78,7 +83,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   const target = useRef<HTMLElement>(null);
   const tooSoon = usePressGuard(record);
   const [read, setRead] = useState({ record, state, said: '' });
-  if (read.state !== state || read.record !== record) setRead({ record, state, said: state === 'ready' && read.state !== 'ready' ? 'Loaded' : '' });
+  if (read.state !== state || read.record !== record) setRead({ record, state, said: read.state === state ? '' : (SAID[state] ?? '') });
 
   // Before the hooks that use it.
   useLayoutEffect(() => { target.current = heading.current ?? root.current; });
@@ -101,7 +106,8 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   };
 
   const name = textOr(title, BLANK[state]);
-  const { hideTitle = false } = header;
+  const { hideTitle = false, level = 2 } = header;
+  const sections = Math.min(hideTitle ? level : level + 1, 6) as HeadingLevel;
   const link = isSafeHref(fullPage) && fullPage !== '';
   return (
     <>
@@ -128,7 +134,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
           {state === 'loading' ? <div data-part="notice"><Skeleton label={textOf(title) ? `Loading ${name}` : 'Loading the record'} layout={{}} note /></div> : null}
           {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} /></div> : null}
           {state === 'error' ? <div data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={target} /></div> : null}
-          {ready ? <Fragment key={record}>{children}</Fragment> : null}
+          {ready ? <SectionLevel key={record} value={sections}>{children}</SectionLevel> : null}
         </div>
         {hasFooter ? <div ref={bottom} data-part="footer"><Fragment key={record}>{footer}</Fragment></div> : null}
         <span data-part="spoken" role="status">{read.said}</span>
@@ -137,16 +143,22 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   );
 }
 
-export interface PanelSectionProps extends SectionHeaderProps {
+export interface PanelSectionProps extends Omit<SectionHeaderProps, 'title'> {
+  /** Without one the section has no header, so no count and no action either. */
+  title?: string | null;
+  /** What assistive technology calls a section that has no title. */
+  label?: string;
   children?: ReactNode;
 }
 
 /** One section of a record: its Section header over its content. Goes into a SidePanel. */
-export function PanelSection({ children, className, ...header }: PanelSectionProps): ReactElement {
+export function PanelSection({ children, className, label, title, ...header }: PanelSectionProps): ReactElement {
   const id = useId();
+  const level = useContext(SectionLevel);
+  const titled = textOf(title) !== '';
   return (
-    <section aria-labelledby={id} className={className ? `dodd-panel-section ${className}` : 'dodd-panel-section'}>
-      {sectionHeader(header, id)}
+    <section aria-labelledby={titled ? id : undefined} aria-label={titled ? undefined : textOf(label) || undefined} className={className ? `dodd-panel-section ${className}` : 'dodd-panel-section'}>
+      {titled ? sectionHeader({ level, ...header, title }, id) : null}
       {children}
     </section>
   );

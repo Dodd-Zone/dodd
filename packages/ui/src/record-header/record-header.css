@@ -1,6 +1,6 @@
 /* Record header: key, title, status and facts of one record, its metrics and its tabs. Needs tokens.css, focus.css, key.css, status.css, the CSS of what stands in it, and text-field.css where the title can be edited.
    Knobs: --record-header-block and --record-header-inline (the space around it), --record-header-line (the width of the line under it), --record-header-ground.
-   Parts: frame, head, line, key, status, facts, fact, tools, title, name, edit, rename, field, error, aside, details, metrics, tabs.
+   Parts: frame, head, line, key, status, facts, fact, tools, title, name, edit, rename, pencil, field, error, aside, details, metrics, tabs.
    Its own width decides how it stands: one under the other up to 760px, in a row above that. */
 .dodd-record-header { container-type: inline-size; min-width: 0; }
 
@@ -52,6 +52,9 @@
 @media (hover: hover) {
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='rename']:hover { background: var(--dodd-color-raised); }
 }
+/* Its place is always there, so nothing moves when it comes. Without a pointer that hovers it is always seen. */
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='rename'] > [data-part='pencil'] { display: inline-block; margin-inline-start: var(--dodd-space-sm); color: var(--dodd-color-text-secondary); opacity: 0; }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='rename']:is(:hover, :focus-visible) > [data-part='pencil'] { opacity: 1; }
 .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='field'] {
   height: auto;
   min-height: 0;
@@ -69,6 +72,7 @@
 
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='rename'] { min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='rename'] > [data-part='pencil'] { opacity: 1; }
   /* iOS zooms the page into a field with smaller text. */
   .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='field'] { min-height: var(--dodd-size-control-phone); padding-block: calc(var(--dodd-space-md) - var(--dodd-border-width)); font-size: max(16px, var(--dodd-type-section-title-size)); }
 }

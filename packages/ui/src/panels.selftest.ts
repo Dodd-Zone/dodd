@@ -6,7 +6,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { panelExamples } from './examples/panels.tsx';
 import {
   LocalTabs, localTabsHtml, PANEL_FORMS, PANEL_STATES, PanelSection, RecordHeader, recordHeaderHtml, SectionHeader, sectionHeaderHtml, SidePanel, TabList, TabPanel,
-  type RecordHeaderOptions, type RecordHeaderProps, type SectionHeaderOptions, type PanelForm, type SidePanelProps,
+  type RecordHeaderOptions, type RecordHeaderProps, type SectionHeaderOptions, type PanelForm, type PanelSectionProps, type SidePanelProps,
 } from './index.ts';
 
 let passed = 0;
@@ -95,7 +95,7 @@ test('Record header: the status may be a control of the host, in its place and a
 
 test('Record header: a title that can be edited is a button in the heading, and says why it was not saved', () => {
   const html = reactHeader({ onRename: nothing, renameError: 'The file is locked' });
-  assert.match(html, /<h2 data-part="title"><span data-part="edit"><button type="button" class="dodd-focus" data-part="rename" aria-describedby="([^"]+)"><span data-part="name" dir="auto">Payouts<\/span><\/button><span id="\1" hidden="">Edit the title<\/span><\/span><\/h2><p[^>]* role="alert"[^>]*>The file is locked<\/p>/);
+  assert.match(html, /<h2 data-part="title"><span data-part="edit"><button type="button" class="dodd-focus" data-part="rename" aria-describedby="([^"]+)"><span data-part="name" dir="auto">Payouts<\/span><span data-part="pencil"><svg.*?<\/svg><\/span><\/button><span id="\1" hidden="">Edit the title<\/span><\/span><\/h2><p[^>]* role="alert"[^>]*>The file is locked<\/p>/);
   assert.ok(!reactHeader({ renameError: 'x' }).includes('role="alert"'), 'not without a way to edit it');
 });
 
@@ -143,6 +143,18 @@ test('Side panel: a title is described by its line only where there is one', () 
 
 test('Side panel: a section is named by its title', () => {
   assert.match(panel(), /<section aria-labelledby="([^"]+)" class="dodd-panel-section"><div class="dodd-section-header"><h3 data-part="title" id="\1">/);
+});
+
+test('Side panel: a section without a title has no header, and says no made-up name', () => {
+  const section = (props: PanelSectionProps) => render(createElement(PanelSection, props));
+  for (const title of [undefined, null, '', ' ']) assert.equal(section({ title, count: 2, children: 'On' }), '<section class="dodd-panel-section">On</section>');
+  assert.equal(section({ label: 'Switch', children: 'On' }), '<section aria-label="Switch" class="dodd-panel-section">On</section>');
+});
+
+test('Side panel: its sections come right under its title', () => {
+  const levels = (props: Parameters<typeof panel>[0]) => (panel(props).match(/<h\d/g) ?? []).join('');
+  assert.deepEqual([levels({}), levels({ level: 1, form: 'page' }), levels({ hideTitle: true }), levels({ level: 6 })], ['<h2<h3', '<h1<h2', '<h2', '<h6<h6']);
+  assert.ok(panel({ level: 1 }, createElement(PanelSection, { title: 'Notes', level: 4 })).includes('<h4'), 'the host may say another one');
 });
 
 test('styles: each rule names the way to its own part, so it never reaches a part of what the host puts inside', () => {

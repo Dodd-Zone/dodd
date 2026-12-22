@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { Icon } from '../icons/Icon.tsx';
 import { textOf, textOr } from '../text.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
 
@@ -84,6 +85,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
         <span data-part="edit" {...keepFocus}>
           <button ref={button} type="button" className="dodd-focus" data-part="rename" aria-describedby={`${id}-hint`} onClick={begin}>
             <span data-part="name" dir="auto">{textOr(title, blank)}</span>
+            <span data-part="pencil"><Icon name="pencil" /></span>
           </button>
           <span id={`${id}-hint`} hidden>Edit the title</span>
         </span>
