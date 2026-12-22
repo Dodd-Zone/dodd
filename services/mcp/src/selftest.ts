@@ -5,7 +5,8 @@
 //
 //   pnpm --filter @dodd/mcp selftest
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -142,6 +143,25 @@ try {
   check("task_link_session returns the current updated timestamp", typeof linked.updated === "string" && linked.updated === afterLink.updated);
   const updatedAfterLink = await call("task_update", { id: linked.id, if_updated: linked.updated, append: "Verified the linked session." });
   check("task_update accepts the version returned by task_link_session", !updatedAfterLink.isError && body(updatedAfterLink).body.includes("Verified the linked session."));
+  // The first read of the file fails, as while another program holds it: the paragraph is still added to the real notes.
+  const heldFile = join(contentDir, "tasks", readdirSync(join(contentDir, "tasks")).find((f) => f.startsWith("T-0002-"))!);
+  const realRead = fs.readFileSync;
+  let heldReads = 0;
+  fs.readFileSync = ((...args: Parameters<typeof realRead>) => {
+    if (args[0] === heldFile && !heldReads++) throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+    return realRead(...args);
+  }) as typeof realRead;
+  syncBuiltinESMExports();
+  let held: unknown;
+  try { held = await call("task_update", { id: "T-0002", append: "After a failed read." }); } finally { fs.readFileSync = realRead; syncBuiltinESMExports(); }
+  check("an append after a failed read keeps the notes that are in the file", heldReads > 1 && ["## Brief", "Verified the linked session.", "After a failed read."].every((x) => readFileSync(heldFile, "utf8").includes(x)), JSON.stringify(body(held)));
+  // A broken file has lost its due date, so a filtered list names it beside the tasks.
+  const heldText = readFileSync(heldFile, "utf8");
+  writeFileSync(heldFile, "");
+  const lateList = body(await call("task_list", { scope: "overdue" }));
+  check("task_list names a broken task file whatever the filter", lateList.broken_files?.length === 1 && lateList.broken_files[0].startsWith("T-0002: content/tasks/T-0002-"), JSON.stringify(lateList));
+  writeFileSync(heldFile, heldText);
+  check("...and nothing once it is repaired", body(await call("task_list", {})).broken_files === undefined);
   check("a non-id session is refused", (await call("task_link_session", { id: "T-0002", session_id: "../x" }) as Result).isError === true);
 
   const cm = body(await call("task_comment", { id: "t-0002", text: "Picked this up.", session_id: sid }));

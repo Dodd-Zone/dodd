@@ -174,6 +174,7 @@ export function taskFromText(text: string, relPath: string, fallbackId: string, 
 function damageOf(text: string): string | null {
   const t = text.replace(/^\uFEFF/, "");
   if (!t.trim()) return "the file is empty";
+  if (t.includes("\0")) return "it holds zero bytes, as after a power cut";
   if (/^<{7}(?:\s|$)/.test(t)) return "it starts with a Git conflict";
   if (!/^---(?!-)/.test(t)) return null;
   const parts = frontmatterParts(t);
@@ -450,23 +451,30 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
    *  concurrent edit into a TaskConflictError instead of a silent overwrite. */
+  /** `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
+   *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
+   *  the stand-in for a file that was unreadable for a moment, and would be saved over the owner's text. */
   function update(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
     return withStoreWrite(opts.stateDir, "task", () => updateLocked(ref, patchInput, ifUpdated, log));
   }
 
   function updateLocked(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
     const id = idOf(ref);
-    const parsed = TaskPatchSchema.safeParse(patchInput);
-    if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
     const s = settings();
-    if (parsed.data.project !== undefined) checkProjectManifest(s, parsed.data.project);
-    checkAgainstSettings(s, parsed.data);
+    const check = (input: unknown): TaskPatch => {
+      const parsed = TaskPatchSchema.safeParse(input);
+      if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
+      if (parsed.data.project !== undefined) checkProjectManifest(s, parsed.data.project);
+      checkAgainstSettings(s, parsed.data);
+      return parsed.data;
+    };
+    const given = typeof patchInput === "function" ? undefined : check(patchInput);
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file, s);
     if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
     if (ifUpdated !== undefined && ifUpdated !== cur.updated) throw new TaskConflictError(id, cur.updated);
-    const p: TaskPatch = parsed.data;
+    const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;
     const next: Task = { ...cur };
@@ -527,10 +535,10 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const worker: TaskWorker | undefined = link.harness ? { session: sessionId, harness: link.harness } : undefined;
     const sameWorker = !worker || (cur.worker?.session === worker.session && cur.worker?.harness === worker.harness);
     if (known && sameWorker) return cur;
-    const patch: TaskPatch = {};
-    if (!known) patch.sessions = [...(cur.sessions ?? []), sessionId];
-    if (!sameWorker) patch.worker = worker;
-    const next = update(id, patch, undefined, "none");
+    const next = update(id, (t: Task) => ({
+      ...(t.sessions?.includes(sessionId) ? {} : { sessions: [...(t.sessions ?? []), sessionId] }),
+      ...(worker ? { worker } : {}),
+    }), undefined, "none");
     const detail = `session ${sessionId.slice(0, 8)} ${known ? "is the worker" : "linked"}${worker ? ` (${worker.harness})` : ""}`;
     recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${id} ${next.title}`, detail, href: `/tasks?task=${id}` });
     return next;

@@ -2,7 +2,8 @@
 //
 //   pnpm --filter @dodd/tasks selftest
 
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
+import fs, { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskFieldsSchema, type Task } from "./schema.ts";
@@ -214,7 +215,7 @@ try {
       // Damage that parses without an error: a save would write over the file.
       for (const [what, text] of [
         ["empty", ""], ["cut off", "---\nid: T-0001\ntitle: Cut\nstatus: to"], ["in a Git conflict from its first line", "<<<<<<< HEAD\n---\ntitle: A\n---\n=======\n"],
-        ["with a list for frontmatter", "---\n- one\n- two\n---\nNotes.\n"],
+        ["full of zero bytes", "\0".repeat(64)], ["with a list for frontmatter", "---\n- one\n- two\n---\nNotes.\n"],
       ]) {
         writeFileSync(file, text);
         let error: unknown;
@@ -223,6 +224,34 @@ try {
       }
       writeFileSync(file, "Just notes.\n");
       check("a file with no frontmatter at all is still a task", st.get(bad.id)?.broken === undefined && st.get(bad.id)?.body === "Just notes.\n");
+
+      // It leads every list, and the brief names it: what it was due is lost, so the overdue count alone would look fine.
+      const brief = buildBrief({ tasks: st.list(), decisions: [], missions: [], jobs: [], paused: false, untracked: { count: 0, labels: [] }, needsYou: [], source: "files only", maxChars: 700 });
+      writeFileSync(file, "");
+      const withBroken = buildBrief({ tasks: st.list(), decisions: [], missions: [], jobs: [], paused: false, untracked: { count: 0, labels: [] }, needsYou: [], source: "files only", maxChars: 700 });
+      check("a broken task is first in every list", [...st.list()].sort(compareTasks)[0].id === bad.id);
+      check("the brief names a broken task file, and only then", withBroken.includes(`Broken task files: 1 (${bad.id})`) && !brief.includes("Broken task files"), withBroken);
+
+      // A file that can't be read for a moment: a list or note made from the stand-in would replace the real one.
+      const session = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+      writeFileSync(file, ["---", `id: ${bad.id}`, "title: Kept", "status: next", "sessions:", `  - ${session(1)}`, "---", "", "The owner's notes.", ""].join("\n"));
+      const realRead = fs.readFileSync;
+      let reads = 0;
+      fs.readFileSync = ((...args: Parameters<typeof realRead>) => {
+        if (args[0] === file && !reads++) throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+        return realRead(...args);
+      }) as typeof realRead;
+      syncBuiltinESMExports();
+      let linkedNow: Task;
+      try { linkedNow = st.linkSession(bad.id, session(2)); } finally { fs.readFileSync = realRead; syncBuiltinESMExports(); }
+      check("a session linked right after a failed read keeps the sessions and notes in the file", reads > 1 && linkedNow.sessions?.length === 2 && st.get(bad.id)?.body.trim() === "The owner's notes.", JSON.stringify(linkedNow));
+      const addLine = (t: Task) => ({ body: `${t.body.trimEnd()}\nMore.\n` });
+      check("a patch can be made from the task as it is under the lock", st.update(bad.id, addLine).body.trim() === "The owner's notes.\nMore.");
+      writeFileSync(file, "");
+      let made = 0;
+      let notMade: unknown;
+      try { st.update(bad.id, (t: Task) => { made++; return addLine(t); }); } catch (e) { notMade = e; }
+      check("such a patch is never made from a broken task", notMade instanceof TaskValidationError && made === 0 && readFileSync(file, "utf8") === "");
 
       // Its key comes from the frontmatter, quoted or not, never from the notes.
       writeFileSync(file, '---\nkey: "QK-1"\ntitle: [\n---\nkey: ABC-1\n');

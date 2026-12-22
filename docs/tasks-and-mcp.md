@@ -175,7 +175,8 @@ written; a patch that does not set `due` or `scheduled` still saves, and one tha
 
 **A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
 an empty or cut-off file) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
-The other tasks load as usual. Dodd refuses to change it until the file is repaired by hand.
+The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
+"Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
 A question from a task key that Dodd cannot match is refused while a broken file may be the one that carries the key.
 
 **Rules**

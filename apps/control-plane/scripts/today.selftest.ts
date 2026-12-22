@@ -188,6 +188,11 @@ check("a failing job puts Broken first and turns the tab red", () => {
   assert.equal(t[0].groups[0].id, "broken");
   assert.equal(t[0].tone, "danger");
 });
+check("a broken task file is the one task row the panel shows", () => {
+  const rows = ["task:T-0099:broken", "task:T-0098:overdue"].map((id) => att({ id, source: "tasks", severity: "attention" }));
+  const t = buildSide({ ...base, attention: rows });
+  assert.deepEqual(t.flatMap((x) => x.groups.flatMap((g) => g.rows.filter((r) => r.id.startsWith("task:")).map((r) => `${g.id} ${r.id}`))), ["broken task:T-0099:broken"]);
+});
 check("dodd: release ready, cleanup, learning loop, FYI folded", () => {
   // Cleanup holds untracked sessions only: worktrees are the Worktrees pack's (Needs you, when one needs the owner).
   assert.deepEqual(groupIds("dodd"), ["release:1", "cleanup:1", "learning:1", "fyi:2"]);
