@@ -1,5 +1,5 @@
 /* The Feed's rows (components/activity/FeedRow.tsx), in the row, tag and status of @dodd/ui. Built on the @dodd/ui tokens. */
-.feed { --tag-width: calc(2 * var(--dodd-space-xxl)); }
+.feed { --tag-width: calc(2 * var(--dodd-space-xxl)); --filter-name: ''; }
 .feed .dodd-row time,
 .feed .dodd-row [data-as='key'] {
   color: var(--dodd-color-text-secondary);
