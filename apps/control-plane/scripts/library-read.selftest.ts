@@ -56,8 +56,23 @@ test("the Library is read once and as it is", async () => {
   assert.equal(own(half.rows), 8);
   assert.deepEqual([half.headers.map((p) => p.name), half.partial.map((p) => p.name)], [["content/missions/2026-12-03-broken/README.md"], ["content/vault"]]);
   for (const { reason } of [...half.headers, ...half.partial]) assert.ok(reason && !reason.includes(root) && !reason.includes("\n"), reason);
-  fs.rmSync(at("vault"));
-  assert.deepEqual((await loadLibraryPage()).partial, [], "read again at once, without a change that was seen");
+  // As long as something can't be read the scan is kept all the same, for this page and every other. Retry reads again.
+  const { POST } = await import("../app/api/library/events/route");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await loadLibraryPage();
+  const readdir = fs.readdirSync;
+  let walked = 0;
+  fs.readdirSync = ((...args: Parameters<typeof readdir>) => { walked += 1; return readdir(...args); }) as typeof readdir;
+  try {
+    assert.deepEqual([(await loadLibraryPage()).partial.length, walked], [1, 0], "nothing changed, nothing is walked");
+    assert.equal(POST().status, 204);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    fs.rmSync(at("vault"));
+    assert.deepEqual((await loadLibraryPage()).partial, [], "Retry finds what can be read again");
+    assert.ok(walked > 0);
+  } finally {
+    fs.readdirSync = readdir;
+  }
 });
 
 test("marking and searching", async () => {

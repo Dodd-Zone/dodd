@@ -10,18 +10,16 @@
 // here, so they keep pointing at the note.
 // What is typed is kept in the browser until it is saved or discarded (lib/note-draft.ts), so it outlives this form.
 
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { addLinkFrom, getInboxNote, saveInboxNote } from "@/lib/api-client";
 import { KindDot } from "@/components/ui/Chips";
 import { ItemPicker } from "@/components/library/ItemPicker";
 import { withoutLink, withRelated } from "@/lib/related-text";
-import { isTyped, keepNoteDraft, noteDraft, type NoteDraft } from "@/lib/note-draft";
+import { FIXED, formOf, isTyped, keepNoteDraft, noteDraft, onto, sameText, valueText, type NoteDraft, type Property } from "@/lib/note-draft";
 import type { Item, BacklinkItem } from "@/lib/types";
 import { askConfirm } from "@/components/shell/AppDialog";
 import { mayDiscard } from "@/components/library/use-held-record";
 
-/** Properties set when the note is captured: shown, not edited. */
-const FIXED = new Set(["title", "type", "captured"]);
 const WIKI = /\[\[([^\]|\n]+?)(?:\|([^\]\n]+))?\]\]/g;
 
 function wikiTo(id: string, title: string): string {
@@ -29,16 +27,17 @@ function wikiTo(id: string, title: string): string {
   return `[[${id.replace(/\.md$/i, "")}${label ? `|${label}` : ""}]]`;
 }
 
-function valueText(v: unknown): string {
-  if (v == null) return "";
-  if (typeof v === "string") return v;
-  if (v instanceof Date) return v.toISOString();
-  return typeof v === "object" ? JSON.stringify(v) : String(v);
+/** A field of the form by its name, and where in it the owner was typing. */
+export interface FormPlace {
+  name: string;
+  from?: number | null;
+  to?: number | null;
 }
 
 export function InboxEditor({
   id,
   version,
+  start,
   backlinks,
   onSaved,
   onCancel,
@@ -47,8 +46,11 @@ export function InboxEditor({
   id: string;
   /** Another value: the note has changed since. The form reads it again, unless something was typed. */
   version?: number;
+  /** Gets the focus once the form is there. Without it the focus stays where it is. */
+  start?: FormPlace;
   backlinks: BacklinkItem[];
-  onSaved: (newId: string) => void;
+  /** `more`: something was typed while it was saved. It is not saved yet, so the form stays, also under a new name. */
+  onSaved: (newId: string, more?: FormPlace) => void;
   onCancel: () => void;
   /** After "Link from" wrote into another document: refresh the backlinks. */
   onLinked: () => void;
@@ -56,15 +58,37 @@ export function InboxEditor({
   const [draft, setDraft] = useState<NoteDraft | null>(() => noteDraft(id));
   const [loadError, setLoadError] = useState<string | null>(null);
   const change = (patch: Partial<NoteDraft>) => setDraft((d) => d && { ...d, ...patch });
+  // Under the name the note has now: a save may have given it another one, and this form is still there for a moment.
+  const latest = useRef(draft);
   useLayoutEffect(() => {
-    if (draft) keepNoteDraft(id, draft);
-  }, [id, draft]);
+    latest.current = draft;
+    if (draft) keepNoteDraft(draft.doc.id, draft);
+  }, [draft]);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  const form = useRef<HTMLFormElement>(null);
+  const first = useRef(start);
+  const ready = draft !== null;
+  useLayoutEffect(() => {
+    if (!ready || !first.current) return;
+    const { name, from, to } = first.current;
+    first.current = undefined;
+    const field = form.current?.elements.namedItem(name);
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+    field.dataset.start = "";
+    field.focus();
+    if (from != null) field.setSelectionRange(from, to ?? from);
+  }, [ready]);
   const [picker, setPicker] = useState<null | "out" | "from">(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
   async function cancel() {
+    if (saving) return;
     if (await mayDiscard(id)) onCancel();
   }
 
@@ -74,8 +98,7 @@ export function InboxEditor({
     getInboxNote(id)
       .then((d) => {
         if (!live) return;
-        const props = Object.entries(d.fields).filter(([k]) => !FIXED.has(k)).map(([key, v]) => ({ key, value: valueText(v) }));
-        setDraft((now) => (now && isTyped(now) ? now : { doc: d, name: d.name, title: d.title, body: d.body, props, read: props, newKey: "", newValue: "" }));
+        setDraft((now) => (now && isTyped(now) ? now : formOf(d)));
       })
       .catch((e) => live && setLoadError((e as Error).message));
     return () => {
@@ -87,15 +110,29 @@ export function InboxEditor({
   const linksOut = useMemo(() => [...text.matchAll(WIKI)].map((m) => ({ raw: m[0], target: m[1].trim(), label: (m[2] ?? m[1]).trim() })), [text]);
 
   if (!draft) return loadError ? <div className="ie-error" role="alert">Could not open the note: {loadError}</div> : <div className="placeholder">Opening the note…</div>;
-  const { doc, name, title, body, props, newKey, newValue } = draft;
+  const { doc, name, title, body, props, newKey, newValue, newer } = draft;
 
   const renamed = name.trim() !== doc.name;
   const fixed = Object.entries(doc.fields).filter(([k]) => FIXED.has(k) && k !== "title");
 
+  /** The properties with the one that is filled in and not added yet, or why that is none. */
+  function allProps(): Property[] | string {
+    const key = newKey.trim();
+    if (!key) return newValue.trim() ? "The new property has a value and no name. Name it, or clear the value." : props;
+    if (!/^[a-z][a-z0-9_-]{0,40}$/i.test(key)) return `"${key}" is not a property name: start with a letter; letters, digits, - and _ only.`;
+    if (FIXED.has(key) || props.some((p) => p.key === key)) return `"${key}" is already set.`;
+    return [...props, { key, value: newValue }];
+  }
+
   async function save() {
-    if (saving) return;
+    if (saving || !draft) return;
+    const props = allProps();
+    if (typeof props === "string") return setError(`Not saved. ${props}`);
+    const sent: NoteDraft = { ...draft, props, newKey: "", newValue: "" };
+    setDraft(sent);
     setSaving(true);
     setError(null);
+    setNote(null);
     const fields: Record<string, string | null> = {};
     const kept = new Set(props.map((p) => p.key));
     for (const p of props) if (p.key && valueText(doc.fields[p.key]) !== p.value) fields[p.key] = p.value;
@@ -109,9 +146,28 @@ export function InboxEditor({
         ...(body !== doc.body ? { body } : {}),
         ...(Object.keys(fields).length ? { fields } : {}),
       });
-      keepNoteDraft(id, null);
-      onSaved(out.id);
+      // Typing went on while the answer was on its way. A form that was left meanwhile kept that text, or it was discarded.
+      const now = here.current ? latest.current : noteDraft(doc.id);
+      const next = now && !sameText(now, sent) ? onto(now, out, sent) : null;
+      if (next) delete next.newer; // it is saved
+      const more = next !== null && isTyped(next);
+      keepNoteDraft(doc.id, null);
+      if (more) keepNoteDraft(out.id, next);
+      if (!here.current) return;
+      if (!more) return onSaved(out.id);
+      setDraft(next);
+      setNote("Saved. What you typed meanwhile is not saved yet.");
+      const at = document.activeElement;
+      const field = (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) && at.form === form.current ? at : null;
+      onSaved(out.id, { name: field?.name || "body", from: field?.selectionStart, to: field?.selectionEnd });
     } catch (e) {
+      const disk = e instanceof TypeError ? null : await getInboxNote(doc.id).catch(() => null);
+      const now = latest.current;
+      if (here.current && now && disk && disk.mtime !== doc.mtime) {
+        const next = onto(now, disk, { name: doc.name, title: doc.title, body: doc.body, props: now.read });
+        setDraft(next);
+        return setError(`Not saved: the note changed on the disk meanwhile. Your text is kept${next.newer ? ". Save again to put it in place of the newer text below." : ", and the rest is that of the newer version. Save again to keep both."}`);
+      }
       // A browser's own words for "no answer" are "Failed to fetch" and the like.
       setError(e instanceof TypeError ? "Not saved: the dashboard did not answer. Your text is still here." : (e as Error).message);
     } finally {
@@ -120,11 +176,10 @@ export function InboxEditor({
   }
 
   function addProp() {
-    const key = newKey.trim();
-    if (!key) return;
-    if (!/^[a-z][a-z0-9_-]{0,40}$/i.test(key)) return setError(`"${key}" is not a property name: start with a letter; letters, digits, - and _ only.`);
-    if (FIXED.has(key) || props.some((p) => p.key === key)) return setError(`"${key}" is already set.`);
-    change({ props: [...props, { key, value: newValue }], newKey: "", newValue: "" });
+    if (!newKey.trim()) return;
+    const added = allProps();
+    if (typeof added === "string") return setError(added);
+    change({ props: added, newKey: "", newValue: "" });
     setError(null);
   }
 
@@ -142,6 +197,7 @@ export function InboxEditor({
 
   return (
     <form
+      ref={form}
       className="ie"
       onSubmit={(e) => {
         e.preventDefault();
@@ -155,12 +211,12 @@ export function InboxEditor({
       }}
     >
       <div className="ie-head">
-        <span className="ie-title-label">Editing a brain dump note</span>
+        <span className="ie-title-label">Editing a note</span>
         <div className="ie-actions">
-          <button type="button" className="btn tiny secondary" onClick={() => void cancel()} disabled={saving}>
+          <button type="button" className="btn tiny secondary" onClick={() => void cancel()} aria-disabled={saving || undefined}>
             Cancel
           </button>
-          <button type="submit" className="btn tiny primary" disabled={saving}>
+          <button type="submit" className="btn tiny primary" aria-disabled={saving || undefined}>
             {saving ? "Saving…" : "Save"}
           </button>
         </div>
@@ -168,17 +224,25 @@ export function InboxEditor({
 
       {error ? <div className="ie-error" role="alert">{error}</div> : null}
       {note ? <div className="ie-note" role="status">{note}</div> : null}
+      {newer ? (
+        <section className="dodd-newer" aria-label="The newer text on the disk">
+          <p>Newer on the disk. Save puts your text in its place.</p>
+          {newer.map(({ label, value }) => (
+            <div key={label} role="group" aria-label={label} tabIndex={0} className="dodd-focus"><strong>{label}</strong>{value}</div>
+          ))}
+        </section>
+      ) : null}
 
       <div className="ie-grid">
         <label className="ie-field ie-wide">
           <span>Title</span>
-          <input value={title} onChange={(e) => change({ title: e.target.value })} maxLength={200} required />
+          <input name="title" value={title} onChange={(e) => change({ title: e.target.value })} maxLength={200} required />
         </label>
         <label className="ie-field ie-wide">
           <span>File name</span>
           <span className="ie-name">
             <span className="ie-affix">inbox/</span>
-            <input value={name} onChange={(e) => change({ name: e.target.value })} spellCheck={false} aria-label="File name" />
+            <input name="name" value={name} onChange={(e) => change({ name: e.target.value })} spellCheck={false} aria-label="File name" />
             <span className="ie-affix">.md</span>
           </span>
           {renamed && backlinks.length > 0 ? (
@@ -201,9 +265,10 @@ export function InboxEditor({
             </div>
           ))}
           {props.map((p, i) => (
-            <div key={p.key} className="ie-prop">
+            <div key={p.key} className="ie-prop" data-prop="">
               <span className="ie-prop-key">{p.key}</span>
               <input
+                name={`property:${p.key}`}
                 value={p.value}
                 aria-label={`${p.key} value`}
                 onChange={(e) => change({ props: props.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })}
@@ -214,8 +279,8 @@ export function InboxEditor({
             </div>
           ))}
           <div className="ie-prop ie-prop-new">
-            <input value={newKey} onChange={(e) => change({ newKey: e.target.value })} placeholder="new property" aria-label="New property name" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addProp())} />
-            <input value={newValue} onChange={(e) => change({ newValue: e.target.value })} placeholder="value" aria-label="New property value" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addProp())} />
+            <input name="new-key" value={newKey} onChange={(e) => change({ newKey: e.target.value })} placeholder="new property" aria-label="New property name" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addProp())} />
+            <input name="new-value" value={newValue} onChange={(e) => change({ newValue: e.target.value })} placeholder="value" aria-label="New property value" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addProp())} />
             <button type="button" className="btn tiny secondary" onClick={addProp} disabled={!newKey.trim()}>
               Add
             </button>
@@ -226,6 +291,7 @@ export function InboxEditor({
       <section className="ie-section">
         <h3>Content</h3>
         <textarea
+          name="body"
           className="ie-body"
           value={body}
           onChange={(e) => change({ body: e.target.value })}

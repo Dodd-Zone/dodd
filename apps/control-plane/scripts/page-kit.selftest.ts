@@ -1,7 +1,7 @@
 // Self-test: the parts of the page kit that need no browser (lib/pages, frames of components/page).
 //   - a page's loader never throws: a failed read has the page's own fields blank, and says what failed and why;
 //   - it lets the page go out before it reads;
-//   - the fields of a list say which rows match, and a link with several projects or an unknown value still works;
+//   - the fields of a list say which rows match, and a link with several projects or a value that no record has still works;
 //   - a list is drawn as empty, filtered away, failed or read in part, and never one for the other;
 //   - the example page is no route of a normal build.
 // The rest is in e2e/specs/27-page-kit.spec.mjs. Run: node --import tsx scripts/page-kit.selftest.ts
@@ -32,13 +32,14 @@ test("the address says which rows a list has, and in which order", () => {
   assert.deepEqual(titles("?status=all&sort=last"), ["Write", "Retry", "Close"]);
   assert.deepEqual(titles("?status=all&project=ATLAS,none"), ["Close", "Retry"]);
   assert.deepEqual(titles("?status=all&q=FAILED+atlas"), ["Retry"], "every word, in any of the row's words");
-  assert.deepEqual(titles("?status=nonsense&project=GONE&q=++"), ["Retry", "Write"], "what the page doesn't know is dropped");
+  assert.deepEqual(titles("?status=nonsense&sort=nonsense&q=++"), ["Retry", "Write"], "a fixed list drops what it doesn't have");
+  assert.deepEqual([titles("?project=GONE"), titles("?project=GONE,ATLAS"), titles("?project=all"), titles("?project=")], [[], ["Retry"], ["Retry", "Write"], ["Retry", "Write"]], "a value of the data that no record has shows none, not all");
   assert.deepEqual(matching(FIELDS, everything(FIELDS), ITEMS).length, 3);
   assert.equal(FIELDS.project.options.at(-1)!.label, "No project");
   // A field that only a link sets: it filters as the others do, has no "all" of its own, and a changed one is drawn as a chip.
   const withLink = { ...FIELDS, letter: linked<Item>("Letter", { r: "r", w: "w" }, (r) => r.title[0]!.toLowerCase()) };
   const found = (address: string) => matching(withLink, readFilters(specOf(withLink), address), ITEMS).map((r) => r.title.split(" ")[0]);
-  assert.deepEqual([found("?letter=w"), found("?letter=x"), isSet(withLink.letter, readFilters(specOf(withLink), "").letter!)], [["Write"], ["Retry", "Write"], false]);
+  assert.deepEqual([found("?letter=w"), found("?letter=x"), found("?letter=w,r"), isSet(withLink.letter, readFilters(specOf(withLink), "").letter!)], [["Write"], [], [], false]);
   assert.deepEqual([isSet(FIELDS.status, "open"), isSet(FIELDS.status, ALL), isSet(FIELDS.project, []), isSet(FIELDS.project, ["ATLAS"]), isSet(FIELDS.q, "a")], [false, true, false, true, true]);
 });
 
@@ -91,6 +92,9 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   assert.deepEqual([first.count, /No items/.test(first.html)], [undefined, false]);
   assert.match(draw({ rows: [] }).html, /No items yet/);
   assert.match(draw({}, "?q=zzz").html, /No items match these filters.*Clear filters/s);
+  assert.match(draw({}, "?project=GONE").html, /aria-label="Project: GONE".*No items match these filters.*Clear filters/s, "a project that is gone can be taken away");
+  const looking = draw({}, "?q=zzz", { searching: "Searching the notes…" }).html;
+  assert.deepEqual([/Searching the notes…/.test(looking), /No items/.test(looking)], [true, false], "more may still come");
   assert.match(draw({ rows: [ITEMS[2]!] }).html, /No items match these filters.*Show all items/s, "nothing to clear: the first values hide it");
   const failed = draw({ rows: [], error: { name: "items", reason: "no such folder" } });
   assert.match(failed.html, /Items can&#x27;t be read.*no such folder/s);

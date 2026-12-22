@@ -11,7 +11,7 @@
 // data-broken-name>) — we attach click handlers via event delegation on the
 // rendered container rather than re-deriving them.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { StatusBadge } from "@/components/ui/Chips";
 import { LinkPreview } from "@/components/library/LinkPreview";
 import { MetaPanel, type ReaderExtras } from "@/components/library/MetaPanel";
@@ -44,10 +44,12 @@ interface ReaderProps {
   // the mission's status was saved
   onStatusChanged: (id: string) => void;
   onEdit: () => void;
+  /** The Edit button, which gets the focus back from the editor. */
+  editRef?: RefObject<HTMLButtonElement | null>;
   onProcess: () => void;
 }
 
-export function Reader({ item, render, onOpen, onCaptureBroken, onMutated, onReload, onStatusChanged, onEdit, onProcess }: ReaderProps) {
+export function Reader({ item, render, onOpen, onCaptureBroken, onMutated, onReload, onStatusChanged, onEdit, editRef, onProcess }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -209,7 +211,7 @@ export function Reader({ item, render, onOpen, onCaptureBroken, onMutated, onRel
               <button className="btn" onClick={onProcess} title="Make a task or another document out of it">
                 Process
               </button>
-              <button className="btn" onClick={onEdit} title="Edit the name, properties, content and links">
+              <button ref={editRef} className="btn" onClick={onEdit} title="Edit the name, properties, content and links">
                 Edit
               </button>
               <DeleteNoteButton id={render.relPath} title={item?.title ?? title} className="btn" onDeleted={onMutated} />

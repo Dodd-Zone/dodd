@@ -41,9 +41,12 @@ const AUDIT = "Audit the ATLAS payout rounding";
 const audit = (page) => page.locator(".dodd-page .dodd-row a[data-part='title']").filter({ hasText: new RegExp(`^${AUDIT}`) });
 const panel = (page) => page.locator(".c-inspector");
 const button = (page, name) => panel(page).getByRole("button", { name, exact: true });
+/** The part of a note that changed on the disk where the owner typed, too. */
+const newer = (page) => page.getByRole("region", { name: "The newer text on the disk" }).getByRole("group");
 const search = (page) => page.getByRole("searchbox", { name: "Search the library" });
 const answer = (page, name) => page.getByRole("alertdialog").getByRole("button", { name, exact: true }).press("Enter");
 const said = async (page, words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
+const GONE = "This document no longer exists. It was moved, renamed or deleted.";
 const NOTE = "2026-12-20-reverse-charge";
 const VAULT_ITEM = "vault/decisions/ledger-rounding/README.md";
 /** A note of this test only: tests share the workspace. */
@@ -106,11 +109,12 @@ flow("library.typed", desktop, async ({ page, go }) => {
     // The note changed on the disk: Save says so and writes nothing; then the note goes away.
     writeNote(ws, "typed", "A note to type in", "Changed by an agent.");
     await afterWrite(page, dashboard.base, () => page.locator(".ie").getByRole("button", { name: "Save", exact: true }).click());
-    await page.locator(".ie-error").waitFor();
+    await page.locator(".ie-error").getByText(/^Not saved: the note changed on the disk meanwhile\. Your text is kept\. Save again/).waitFor();
     await kept("after a save that was refused");
+    assert.equal(await newer(page).textContent(), "ContentChanged by an agent.");
     assert.match(fs.readFileSync(fileOf(ws, idOf.note("typed")), "utf8"), /Changed by an agent/);
     clean[0]();
-    await panel(page).getByText("This record no longer exists. What you typed is still here.").waitFor();
+    await panel(page).getByText(`${GONE} What you typed is still here.`).waitFor();
     await kept("after the note is gone");
 
     // Only Discard lets it go, and then the other one opens.
@@ -121,10 +125,105 @@ flow("library.typed", desktop, async ({ page, go }) => {
     await answer(page, "Discard");
     await panel(page).getByRole("heading", { name: AUDIT }).waitFor();
     await go(url(at(idOf.note("typed"))));
-    await panel(page).getByText("This record no longer exists").waitFor();
+    await panel(page).getByText(GONE).waitFor();
     assert.equal(await text.count(), 0);
   } finally {
     clean.forEach((rm) => rm());
+  }
+});
+
+// Saving: what is typed until the answer comes and a property that was not added yet are part of the text, a new name takes the form along,
+// and a note that changed on the disk can be saved in the next step.
+flow("library.save", desktop, async ({ page, go }) => {
+  const clean = ["save", "save-renamed", "both"].map((name) => own(name, `A note to ${name}`, "First."));
+  clean[1]();
+  const file = (name) => fs.readFileSync(fileOf(ws, idOf.note(name)), "utf8");
+  const field = (name) => page.locator(`.ie [name="${name}"]`);
+  const save = () => page.locator(".ie").getByRole("button", { name: "Save", exact: true }).press("Enter");
+  const more = page.getByText("Saved. What you typed meanwhile is not saved yet.");
+  /** Saves, and types on while the answer is on its way. */
+  const saveAndType = async (words) => {
+    let answered;
+    const typed = new Promise((resolve) => { answered = resolve; });
+    let sent;
+    const asked = new Promise((resolve) => { sent = resolve; });
+    await page.route("**/api/inbox/note", async (route) => {
+      if (route.request().method() !== "PATCH") return route.continue();
+      const answer = await route.fetch();
+      sent();
+      await typed;
+      await route.fulfill({ response: answer });
+    });
+    await save();
+    await asked;
+    await field("body").focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(words);
+    answered();
+  };
+  try {
+    await go(url("?type=note"));
+    await row(page, "A note to save").click();
+    await button(page, "Edit").click();
+    await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.name), "title", "Edit goes to the title"));
+
+    // A property without a name is refused, and nothing is sent.
+    await field("body").fill("Second.");
+    await field("new-value").fill("me");
+    await save();
+    await page.locator(".ie-error").getByText("Not saved. The new property has a value and no name.").waitFor();
+    assert.match(file("save"), /First\./);
+    await field("new-key").fill("asked-by");
+    await saveAndType(" Third.");
+    await more.waitFor();
+    assert.equal(await field("body").inputValue(), "Second. Third.");
+    assert.match(file("save"), /^asked-by: me$/m);
+    assert.doesNotMatch(file("save"), /Third/);
+    assert.equal(await field("property:asked-by").inputValue(), "me");
+    await page.unroute("**/api/inbox/note");
+    await page.reload();
+    await settle(page);
+    await eventually(async () => assert.equal(await field("body").inputValue(), "Second. Third.", "kept over a reload, too"));
+
+    // Under a new name the form goes along, with the focus and the caret, which the row must not take.
+    await row(page, "A note to save").click();
+    await field("name").fill("save-renamed");
+    await saveAndType(" Fourth.");
+    await eventually(() => assert.equal(item(page), idOf.note("save-renamed")));
+    await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.name), "body"));
+    await page.keyboard.type(" Fifth.");
+    await eventually(async () => assert.equal(await field("body").inputValue(), "Second. Third. Fourth. Fifth."));
+    assert.match(file("save-renamed"), /Second\. Third\.\n$/);
+    await page.unroute("**/api/inbox/note");
+    await save();
+    await panel(page).locator(".markdown").getByText("Second. Third. Fourth. Fifth.").waitFor();
+    assert.match(file("save-renamed"), /Fifth\.\n$/);
+    await eventually(async () => assert.equal(await focused(page), "Edit", "the focus is back on Edit"));
+
+    // The note changed on the disk while its title was typed: the next Save keeps both.
+    await go(url(at(idOf.note("both"))));
+    await button(page, "Edit").click();
+    await field("title").fill("Typed by the owner");
+    writeNote(ws, "both", "A note to both", "Written by an agent.");
+    await save();
+    await page.locator(".ie-error").getByText(/Save again to keep both\.$/).waitFor();
+    assert.deepEqual([await field("title").inputValue(), await field("body").inputValue()], ["Typed by the owner", "Written by an agent."]);
+    await field("body").fill("Written by an agent. And by the owner.");
+    writeNote(ws, "both", "A note to both", "Written by an agent again.");
+    await save();
+    await eventually(async () => assert.equal(await newer(page).textContent(), "ContentWritten by an agent again."));
+    await expectAccessible(page);
+    assert.match(file("both"), /by an agent again/, "nothing is written over without a word");
+    await save();
+    await panel(page).locator(".markdown").getByText("Written by an agent. And by the owner.").waitFor();
+    assert.match(file("both"), /Typed by the owner[^]*And by the owner\./);
+    // Cancel gives the focus back, too.
+    await button(page, "Edit").click();
+    await button(page, "Cancel").press("Enter");
+    await eventually(async () => assert.equal(await focused(page), "Edit"));
+  } finally {
+    clean.forEach((rm) => rm());
+    fs.rmSync(fileOf(ws, idOf.note("save-renamed")), { force: true });
   }
 });
 
@@ -199,6 +298,19 @@ flow("library.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
       assert.ok(wide < 1, `${q || "the list"} at ${width}px scrolls sideways by ${wide}px`);
     }
   }
+  // The editor, too, with a property and with a link of its own.
+  const clean = own("phone", "A note on the phone", "See [[ledger-rounding]].");
+  try {
+    fs.writeFileSync(fileOf(ws, idOf.note("phone")), fs.readFileSync(fileOf(ws, idOf.note("phone")), "utf8").replace("type:", "asked: by phone\ntype:"));
+    await go(url(at(idOf.note("phone"))));
+    await button(page, "Edit").tap();
+    await page.locator('.ie [name="property:asked"]').waitFor();
+    await expectNotClipped(page);
+    await expectTargets(page, { scope: ".c-inspector" });
+    assert.ok(await page.evaluate(() => { const e = document.querySelector(".c-inspector-body"); return e.scrollWidth - e.clientWidth; }) < 1, "the editor does not scroll sideways");
+  } finally {
+    clean();
+  }
   await go(url());
   assert.ok(Math.min(...await rows(page).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height))) >= 44);
   await page.getByRole("link", { name: /^Unread reports/ }).tap();
@@ -206,11 +318,31 @@ flow("library.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
 });
 
 flow("library.address", desktop, async ({ page, go }) => {
-  for (const [q, n] of [["?type=mission", 4], ["?type=mission,session", 8], ["?type=note", 2], ["?type=report&status=unread", UNREAD], ["?type=mission&status=active", 2], ["?project=ATLAS", 9], ["?updated=7d&type=report,mission,session,note", 24], ["?job=content-health", REPORTS], ["?tag=ledger", 1], ["?q=orbit+webhooks", 2], ["?type=project", 0]]) {
+  for (const [q, n] of [["?type=mission", 4], ["?type=mission,session", 8], ["?type=note", 2], ["?type=report&status=unread", UNREAD], ["?type=mission&status=active", 2], ["?project=ATLAS", 9], ["?updated=7d&type=report,mission,session,note", 24], ["?job=content-health", REPORTS], ["?tag=ledger", 1], ["?q=orbit+webhooks", 2], ["?type=project", 0], ["?project=GONE", 0], ["?status=gone", 0], ["?job=gone", 0], ["?tag=gone", 0]]) {
     await go(url(q));
     await eventually(async () => assert.equal((await expectCount(page))[0], n, q));
   }
-  // A word that stands only in the text of a document.
+  // The button that takes a filter away stands under the ready-made links: they stay where they are.
+  await go(url("?type=mission"));
+  const link = page.getByRole("link", { name: /^Unread reports/ });
+  const { y } = await link.boundingBox();
+  await link.click();
+  await page.getByRole("button", { name: "Status: Unread, remove this filter" }).waitFor();
+  assert.equal((await link.boundingBox()).y, y);
+  await go(url("?tag=gone"));
+  await page.getByRole("button", { name: "Tag: gone, remove this filter" }).press("Enter");
+  await eventually(async () => assert.deepEqual(await expectCount(page), [50, ALL]));
+  // A word that stands only in the text of a document. Until the answer is there the page doesn't say that there is none.
+  let look;
+  const looked = new Promise((resolve) => { look = resolve; });
+  await page.route("**/api/search?*", async (route) => { await looked; await route.continue(); });
+  await go(url());
+  await search(page).fill("zanzibar");
+  await page.getByText("Searching the text of the documents…").waitFor();
+  assert.equal(await page.getByText("No documents match").count(), 0);
+  look();
+  await eventually(async () => assert.deepEqual(await links(page).allTextContents(), ["Content health 14"]));
+  await page.unroute("**/api/search?*");
   await go(url("?q=zanzibar"));
   await eventually(async () => assert.deepEqual(await links(page).allTextContents(), ["Content health 14"]));
 
@@ -256,6 +388,7 @@ flow("library.address", desktop, async ({ page, go }) => {
   assert.deepEqual(await expectCount(page), [50, ALL]);
   await page.getByRole("button", { name: "Dismiss" }).click();
   await eventually(() => assert.equal(page.url(), url()));
+  await eventually(async () => assert.equal(await focused(page), "Documents", "the list has the focus"));
 });
 
 // What a document leads to: another one, by its link, and Back to the first; its status, its deletion, and one that is gone.
@@ -283,7 +416,7 @@ flow("library.document", desktop, async ({ page, go }) => {
     await panel(page).waitFor({ state: "detached" });
     assert.equal(page.url(), url(), "the deleted note leaves the address");
     await go(url(at("vault/never/README.md")));
-    await panel(page).getByText("This record no longer exists").waitFor();
+    await panel(page).getByText(GONE).waitFor();
     await expectAccessible(page);
   } finally {
     clean();
@@ -327,10 +460,10 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     fs.mkdirSync(path.dirname(broken), { recursive: true });
     fs.writeFileSync(broken, "---\ntitle: Ledger: with a colon\n---\n\nText.\n");
     await go(url());
-    await page.getByText(/^The header of 1 document can't be read: content\/missions\/2026-12-03-broken\/README\.md/).waitFor();
+    await page.getByText(/^The details at the top of 1 document can't be read: content\/missions\/2026-12-03-broken\/README\.md/).waitFor();
     assert.deepEqual(await expectCount(page), [50, ALL + 1], "it is listed all the same");
     fs.rmSync(path.dirname(broken), { recursive: true });
-    await page.getByText("The header of 1 document").waitFor({ state: "detached" });
+    await page.getByText("The details at the top of 1 document").waitFor({ state: "detached" });
 
     fs.renameSync(vault, away);
     fs.writeFileSync(vault, "");
@@ -343,23 +476,33 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     await page.getByText("Details").first().click();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
     await expectAccessible(page);
+    // A document in there is not gone: it can't be read now.
+    await go(url(at(VAULT_ITEM)));
+    await panel(page).getByText("This document can't be read now").waitFor();
+    assert.equal(await panel(page).getByText(GONE).count(), 0);
     fs.rmSync(vault);
     fs.renameSync(away, vault);
-    await page.getByRole("button", { name: "Retry" }).press("Enter");
+    await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
+    await panel(page).getByRole("heading", { name: "Round payouts at the invoice, not at the line" }).waitFor();
     await eventually(async () => assert.deepEqual(await expectCount(page), [50, ALL]));
+    assert.ok(await panel(page).evaluate((e) => e.contains(document.activeElement)), "the focus stays in the panel");
 
     // The document itself can't be read: a line in the panel, and Retry.
     await page.route("**/api/items/render?*", (route) => route.fulfill({ status: 500, body: "{}" }));
     await go(url(at(idOf.report(14))));
-    await panel(page).getByText("This document can't be read").waitFor();
+    await panel(page).getByText("This document can't be read", { exact: true }).waitFor();
     await page.unroute("**/api/items/render?*");
     await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
     await panel(page).getByText("The quarterly zanzibar check found nothing.").waitFor();
     // The search in the texts fails: titles are still searched, and the page says so.
     await page.route("**/api/search?*", (route) => route.fulfill({ status: 500, body: "{}" }));
     await search(page).fill("zanzibar");
-    await page.getByText("Only titles and places are searched").waitFor();
+    await page.getByText("The text of documents can't be searched now. Titles, types, projects and tags still are.").waitFor();
     assert.equal(await rows(page).count(), 0);
+    await page.unroute("**/api/search?*");
+    await page.getByRole("button", { name: "Retry" }).press("Enter");
+    await eventually(async () => assert.deepEqual(await links(page).allTextContents(), ["Content health 14"]));
+    await eventually(async () => assert.equal(await focused(page), "Documents"));
   } finally {
     fs.rmSync(path.dirname(broken), { recursive: true, force: true });
     if (fs.existsSync(away)) {

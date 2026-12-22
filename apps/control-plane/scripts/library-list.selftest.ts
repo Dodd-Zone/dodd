@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentView } from "../lib/content-model-client";
-import { keepNoteDraft, noteDraft, type NoteDraft } from "../lib/note-draft";
+import { formOf, keepNoteDraft, noteDraft, onto, sameText, type NoteDraft } from "../lib/note-draft";
 import type { ListedDocument } from "../lib/pages/library";
 import { libraryFields, libraryQuery } from "../lib/pages/library-fields";
 import { everything, matching } from "../lib/pages/list-spec";
@@ -46,8 +46,21 @@ test("the rows and the ready-made filters", () => {
   assert.deepEqual(links(draw("item=inbox/n.md").html).map((l) => l[2]).at(-1), "/library?updated=7d&item=inbox%2Fn.md", "the open document stays");
   assert.match(draw("view=stale").html, /That view no longer exists; showing everything/);
   assert.match(draw("", { rows: [], counts: {} }).html, /No documents yet/);
-  assert.match(draw("q=nothing").html, /No documents match these filters/);
-  assert.match(draw("", { headers: [{ name: "content/a.md", reason: "why" }] }).html, /The header of 1 document can(?:'|&#x27;)t be read: content\/a\.md/);
+  assert.match(draw("type=project").html, /No documents match these filters/);
+  const looking = draw("q=nothing").html;
+  assert.deepEqual([/Searching the text of the documents…/.test(looking), /No documents match/.test(looking)], [true, false], "the texts are not searched yet");
+  const none = draw("type=mission&status=active", { rows: ROWS.filter((d) => d.status !== "active"), counts: { unread: 1, active: 0 } });
+  assert.deepEqual([links(none.html)[1]![1], none.found], ["0", []], "Active missions 0 shows none");
+  assert.match(none.html, /aria-label="Status: active, remove this filter"/);
+  for (const gone of ["project=GONE", "tag=gone", "job=gone", "status=gone", "type=gone"]) assert.deepEqual(draw(gone).found, [], gone);
+  // Why Mark all read is off.
+  const learnings = Array.from({ length: 50 }, (_, i) => doc(`vault/learnings/${i}/README.md`, "learning", `Learning ${i}`, 1));
+  const why = (html: string) => /data-part="reason">([^<]*)/.exec(html)?.[1];
+  assert.deepEqual(
+    [draw(), draw("type=mission"), draw("", { rows: [...learnings, ...ROWS] }), draw("", { loading: true }), draw("", { rows: [], counts: {}, error: { name: "The library", reason: "why" } })].map((d) => why(d.html)),
+    [undefined, "No unread report in this list", "Unread reports are further down, under Show more", "The documents are not read yet", "The documents are not read yet"],
+  );
+  assert.match(draw("", { headers: [{ name: "content/a.md", reason: "why" }] }).html, /The details at the top of 1 document can(?:'|&#x27;)t be read: content\/a\.md\. Its title and project may be missing\./);
   assert.match(draw("item=missions/a/README.md").panel, /Mission<\/h2><p class="c-inspector-meta">changed 3d ago/);
 });
 
@@ -77,6 +90,21 @@ test("the addresses from before this page", () => {
   assert.equal(now("tag=Later"), "tag=later");
   for (const lost of ["today", "two", "nowhere"]) assert.equal(now(`view=${lost}`), null, lost);
   assert.ok(contentView().labels["inbox-item"], "the workspace names the type of a captured note");
+});
+
+test("typed text on top of a newer note", () => {
+  const note = (over: object = {}) => ({ id: "inbox/a.md", name: "a", title: "A", body: "text", fields: { type: "inbox", k: "v", tags: ["x"] }, mtime: 1, ...over });
+  const read = formOf(note());
+  assert.deepEqual(read.props, [{ key: "k", value: "v" }, { key: "tags", value: '["x"]' }]);
+  // Only what was typed since stays; the rest is the newer version, also a property that came or went.
+  const typed = { ...read, title: "A, typed" };
+  const side = onto(typed, note({ body: "newer", fields: { k: "v", more: "1" }, mtime: 2 }), read);
+  assert.deepEqual([side.title, side.body, side.props, side.newer, side.doc.mtime], ["A, typed", "newer", [{ key: "k", value: "v" }, { key: "more", value: "1" }], undefined, 2]);
+  // Both changed the same: the typed text stays in the form, the other one beside it, also after a second change elsewhere.
+  const both = onto({ ...read, body: "mine", props: [] }, note({ body: "newer", fields: { k: "w" } }), read);
+  assert.deepEqual([both.body, both.props, both.newer], ["mine", [], [{ label: "Content", value: "newer" }, { label: "k", value: "w" }]]);
+  assert.deepEqual(onto(both, note({ body: "newer", title: "B", fields: {} }), { name: "a", title: "A", body: "newer", props: both.read }).newer, [{ label: "Content", value: "newer" }]);
+  assert.deepEqual([sameText(read, { ...read, newer: [] }), sameText(read, { ...read, newValue: "x" })], [true, false]);
 });
 
 test("what is typed is kept", () => {

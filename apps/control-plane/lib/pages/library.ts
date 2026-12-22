@@ -2,6 +2,7 @@
 
 import { displayTitle } from "@/lib/format/display";
 import { loadViewsConfig, readItems, type Item } from "@/lib/scan";
+import { placeOf } from "./library-fields";
 import { pageLoader, type PageError } from "./page-view";
 
 /** One row. There are thousands of them, so it holds only what the list and the head of the open document need. */
@@ -28,9 +29,6 @@ export interface LibraryPage {
   /** The status of the missions that are in work, as the workspace names it, if it has one. */
   active?: string;
 }
-
-/** Folders of the workspace's content stand under content/, those of its modules and packs do not. */
-const placeOf = (id: string) => (/^(modules|packs)\//.test(id) ? id : `content/${id}`);
 
 export const loadLibraryPage = pageLoader("The library", { rows: [], headers: [] } as LibraryPage, () => {
   const { items, problems } = readItems();

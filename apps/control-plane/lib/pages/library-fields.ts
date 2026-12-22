@@ -1,7 +1,6 @@
 // What can be searched, filtered and sorted on the Library page, and what an address from before this page becomes. Pure; pinned by
 // scripts/library-list.selftest.ts.
 
-import { contentView } from "@/lib/content-model-client";
 import { NONE } from "@/lib/filter-params";
 import { kindLabel } from "@/lib/format/display";
 import { ALL, choose, linked, order, pick, search, several, type ListFields } from "./list-spec";
@@ -10,6 +9,8 @@ import type { LibraryPage, ListedDocument } from "./library";
 /** A captured note is a "note" here; every other type goes by the name the workspace gives it. */
 export const typeOf = (kind: string) => (kind === "inbox-item" ? "note" : kind);
 export const typeLabel = (kind: string) => (kind === "inbox-item" ? "Note" : kindLabel(kind));
+/** Folders of the workspace's content stand under content/, those of its modules and packs do not. */
+export const placeOf = (id: string) => (/^(modules|packs)\//.test(id) ? id : `content/${id}`);
 /** Whether the owner has read it is known of a report only. */
 export const isUnread = (d: ListedDocument) => d.kind === "report" && !d.reviewed;
 
@@ -31,8 +32,7 @@ export function libraryFields(view?: LibraryPage & { asOf?: string }, hits?: Tex
   const updated = pick<ListedDocument>("Updated", AGES, (d) => Object.keys(AGES).filter((age) => d.at >= now - parseInt(age, 10) * DAY));
   return {
     q: search("Search the library", (d) => [d.title, d.id, typeLabel(d.kind), d.project, ...(d.tags ?? []), hits?.ids.has(d.id) ? hits.term : null]),
-    // A link may ask for a type that the workspace has no document of: that is an empty list, not all of it.
-    type: several("Type", kinds.map((k) => ({ value: typeOf(k), label: typeLabel(k) })).sort((a, b) => a.label.localeCompare(b.label)), (d) => typeOf(d.kind), "", Object.keys(contentView().labels).map(typeOf)),
+    type: several("Type", kinds.map((k) => ({ value: typeOf(k), label: typeLabel(k) })).sort((a, b) => a.label.localeCompare(b.label)), (d) => typeOf(d.kind)),
     project: choose("Project", [...each(rows.map((d) => d.project)), NONE], (d) => d.project ?? NONE, "No project"),
     updated: { ...updated, options: updated.options.map((o) => (o.value === ALL ? { ...o, label: "Any" } : o)) },
     status: linked("Status", { ...named(each(rows.map((d) => d.status))), unread: "Unread" }, (d) => [d.status ?? "", ...(isUnread(d) ? ["unread"] : [])]),

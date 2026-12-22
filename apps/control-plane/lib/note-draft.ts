@@ -3,18 +3,71 @@
 
 import type { InboxNoteDoc } from "@/lib/api-client";
 
+export interface Property {
+  key: string;
+  value: string;
+}
+
 export interface NoteDraft {
   /** The note as it was read. */
   doc: InboxNoteDoc;
   name: string;
   title: string;
   body: string;
-  props: { key: string; value: string }[];
+  props: Property[];
   /** `props` as they were read. */
-  read: { key: string; value: string }[];
+  read: Property[];
   newKey: string;
   newValue: string;
+  /** What changed on the disk where something was typed, too: saving puts the typed text in its place. */
+  newer?: { label: string; value: string }[];
 }
+type Typed = Pick<NoteDraft, "name" | "title" | "body" | "props">;
+
+/** Properties set when the note is captured: shown, not edited. */
+export const FIXED: ReadonlySet<string> = new Set(["title", "type", "captured"]);
+
+export function valueText(v: unknown): string {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (v instanceof Date) return v.toISOString();
+  return typeof v === "object" ? JSON.stringify(v) : String(v);
+}
+
+/** The form of a note in which nothing is typed yet. */
+export function formOf(doc: InboxNoteDoc): NoteDraft {
+  const props = Object.entries(doc.fields).filter(([key]) => !FIXED.has(key)).map(([key, v]) => ({ key, value: valueText(v) }));
+  return { doc, name: doc.name, title: doc.title, body: doc.body, props, read: props, newKey: "", newValue: "" };
+}
+
+/**
+ * What is typed, on top of the note as it is now (`doc`). `since` is the form the typing went on from: what differs from it was typed and
+ * stays, the rest is that of `doc`. Where both changed, the typed text stands in the form and `newer` holds the other.
+ */
+export function onto(draft: NoteDraft, doc: InboxNoteDoc, since: Typed): NoteDraft {
+  const now = formOf(doc);
+  const newer: { label: string; value: string }[] = [];
+  const pick = <T extends string | undefined>(label: string, typed: T, before: T, other: T): T => {
+    if (typed === before) return other;
+    if (other !== typed && (other !== before || draft.newer?.some((n) => n.label === label))) newer.push({ label, value: other ?? "(removed)" });
+    return typed;
+  };
+  const value = (props: Property[], key: string) => props.find((p) => p.key === key)?.value;
+  const keys = new Set([...now.props, ...draft.props, ...since.props].map((p) => p.key));
+  const next: NoteDraft = {
+    ...draft, doc, read: now.read,
+    name: pick("File name", draft.name, since.name, now.name),
+    title: pick("Title", draft.title, since.title, now.title),
+    body: pick("Content", draft.body, since.body, now.body),
+    props: [...keys].map((key) => ({ key, value: pick(key, value(draft.props, key), value(since.props, key), value(now.props, key)) })).filter((p): p is Property => p.value !== undefined),
+  };
+  delete next.newer;
+  return newer.length ? { ...next, newer } : next;
+}
+
+/** The two forms hold the same text. */
+export const sameText = (a: NoteDraft, b: NoteDraft): boolean =>
+  (["name", "title", "body", "newKey", "newValue"] as const).every((part) => a[part] === b[part]) && JSON.stringify(a.props) === JSON.stringify(b.props);
 
 /** What the browser's storage would not take: it holds until the page is loaded again. */
 const refused = new Map<string, NoteDraft>();

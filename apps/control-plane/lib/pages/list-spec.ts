@@ -40,11 +40,11 @@ export const pick = <R>(label: string, options: Record<string, string>, of: List
 });
 
 /**
- * Named values that come from the data, such as the statuses of the settings, or All. A link may name several of them. `first` is where
- * the list begins, if that is not All. `also` holds what an old link may say, such as the former key of a project.
+ * Named values that come from the data, such as the statuses of the settings, or All. A link may name several of them, and one that no
+ * record has: that is an empty list and a filter to take away, never the whole list. `first` is where the list begins, if that is not All.
  */
-export const several = <R>(label: string, options: readonly ListOption[], of: ListField<R>["of"], first = "", also: readonly string[] = []): ListField<R> => ({
-  kind: "filter", label, of, param: many([...(first ? [ALL] : []), ...options.map((o) => o.value), ...also], first ? [first] : []),
+export const several = <R>(label: string, options: readonly ListOption[], of: ListField<R>["of"], first = ""): ListField<R> => ({
+  kind: "filter", label, of, param: { ...many([...(first ? [ALL] : []), ...options.map((o) => o.value)], first ? [first] : []), any: true },
   options: [{ value: first ? ALL : "", label: "All" }, ...options],
 });
 
@@ -52,9 +52,9 @@ export const several = <R>(label: string, options: readonly ListOption[], of: Li
 export const choose = <R>(label: string, values: readonly string[], of: ListField<R>["of"], none = "None"): ListField<R> =>
   several(label, values.map((value) => ({ value, label: value === NONE ? none : value })), of);
 
-/** What only a link asks for: "Due: overdue". */
+/** What only a link asks for: "Due: overdue". One that no record answers to stays, too. */
 export const linked = <R>(label: string, options: Record<string, string>, of: ListField<R>["of"]): ListField<R> => ({
-  kind: "link", label, of, param: one(Object.keys(options)), options: Object.entries(options).map(([value, name]) => ({ value, label: name })),
+  kind: "link", label, of, param: { ...one(Object.keys(options)), any: true }, options: Object.entries(options).map(([value, name]) => ({ value, label: name })),
 });
 
 /** The orders a list can have. */

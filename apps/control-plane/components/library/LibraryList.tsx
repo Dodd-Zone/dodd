@@ -12,7 +12,7 @@ import type { Loading } from "@/components/page/use-page-view";
 import { showNotice } from "@/components/shell/AppDialog";
 import { useShellUI } from "@/components/shell/shell-context";
 import type { LibraryPage, ListedDocument } from "@/lib/pages/library";
-import { isUnread, libraryFields, typeLabel, type TextHits } from "@/lib/pages/library-fields";
+import { isUnread, libraryFields, placeOf, typeLabel } from "@/lib/pages/library-fields";
 import type { PageView } from "@/lib/pages/page-view";
 import { counted, firstNames } from "@/lib/pages/words";
 import { isTypingTarget, pageKeyAllowed } from "@/lib/shortcuts";
@@ -22,6 +22,9 @@ import { useTextHits } from "./use-text-hits";
 
 /** Another address of this page, without a step for Back and without a read of the page. */
 const goTo = (href: string) => window.history.replaceState(null, "", href);
+
+/** What could not be read is looked at again with the next read. */
+const reread = () => fetch("/api/library/events", { method: "POST" });
 
 /** The ready-made filters, each with as many documents as it shows; the numbers come with the rows. The open document stays. */
 function Ready({ view }: { view?: PageView<LibraryPage> }) {
@@ -45,7 +48,7 @@ function Ready({ view }: { view?: PageView<LibraryPage> }) {
 }
 
 /** Marks the unread reports among the rows that are drawn, and no others. */
-function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; found: ListedDocument[]; onChanged: () => void }) {
+function MarkAllRead({ read, shown, found, onChanged }: { read: boolean; shown: ListedDocument[]; found: ListedDocument[]; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const ids = shown.filter(isUnread).map((d) => d.id);
   const more = found.filter(isUnread).length - ids.length;
@@ -65,7 +68,7 @@ function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; fou
   };
   return (
     <InlineConfirm
-      trigger={<Button disabledReason={ids.length ? undefined : "No unread report in this list"}>Mark all read</Button>}
+      trigger={<Button disabledReason={ids.length ? undefined : !read ? "The documents are not read yet" : more > 0 ? "Unread reports are further down, under Show more" : "No unread report in this list"}>Mark all read</Button>}
       question={`Mark ${counted(ids.length, "report")} read?${more > 0 ? ` ${more} more are under Show more.` : ""}`}
       confirmLabel="Mark read" busy={busy} busyLabel="Marking…" onConfirm={() => void mark()}
     />
@@ -78,7 +81,7 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
   const { registerRefresh } = useShellUI();
   const { id, open, close, link } = useOpenRecord("item");
   const held = useHeldRecord("item", id);
-  const { hits, failed, retry } = useTextHits(query.get("q") ?? "", view);
+  const { hits, failed, searching, retry } = useTextHits(query.get("q") ?? "", view);
   const [again, readAgain] = useReducer((n: number) => n + 1, 0);
 
   const readList = useCallback(() => router.refresh(), [router]);
@@ -113,13 +116,15 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
       fields={(read) => libraryFields(read, hits)}
       events="/api/library/events"
       record={{ id, of: (d) => d.id, open }}
-      toolbar={(shown, found) => ({ action: <MarkAllRead shown={shown} found={found} onChanged={readAll} /> })}
+      toolbar={(shown, found, read) => ({ action: <MarkAllRead read={read !== undefined} shown={shown} found={found} onChanged={readAll} /> })}
       ready={(read) => <Ready view={read as PageView<LibraryPage> | undefined} />}
-      notes={(read) => (
+      reread={reread}
+      searching={searching ? "Searching the text of the documents…" : undefined}
+      notes={(read, { focusAfter }) => (
         <>
           {lost !== null ? (
             <InlineAlert
-              tone="info" text="That view no longer exists; showing everything"
+              tone="info" text="That view no longer exists; showing everything" focusAfter={focusAfter}
               action={<Button onClick={() => {
                 const u = new URL(window.location.href);
                 u.searchParams.delete("view");
@@ -127,9 +132,9 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
               }}>Dismiss</Button>}
             />
           ) : null}
-          {failed ? <InlineAlert tone="partial" text="Only titles and places are searched: the text of the documents can't be searched now" sources={[{ name: "Search", reason: failed }]} onRetry={retry} /> : null}
+          {failed ? <InlineAlert tone="partial" text="The text of documents can't be searched now. Titles, types, projects and tags still are." sources={[{ name: "Search", reason: failed }]} onRetry={retry} retrying={searching} focusAfter={focusAfter} /> : null}
           {read.headers.length ? (
-            <InlineAlert tone="partial" text={`The header of ${counted(read.headers.length, "document")} can't be read: ${firstNames(read.headers.map((h) => h.name))}. Its title, status and date may be missing in the list.`} sources={read.headers} />
+            <InlineAlert tone="partial" text={`The details at the top of ${counted(read.headers.length, "document")} can't be read: ${firstNames(read.headers.map((h) => h.name))}. ${read.headers.length === 1 ? "Its" : "Their"} title and project may be missing.`} sources={read.headers} />
           ) : null}
         </>
       )}
@@ -142,8 +147,8 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
       )}
       panel={held ? ({ rows, ...read }) => (
         <DocumentPanel
-          key={held} id={held} row={rows.find((d) => d.id === held)} now={Date.parse((read as PageView<LibraryPage>).asOf)} again={again}
-          onClose={close} onOpen={(to) => window.history.pushState(null, "", recordHref("item", to))} onMoved={(to) => goTo(recordHref("item", to))} onChanged={readAll} onGone={readList}
+          key={held} id={held} row={rows.find((d) => d.id === held)} unread={(read as PageView<LibraryPage>).partial.find((p) => `${placeOf(held)}/`.startsWith(`${p.name}/`))?.reason} now={Date.parse((read as PageView<LibraryPage>).asOf)} again={again}
+          onClose={close} onOpen={(to) => window.history.pushState(null, "", recordHref("item", to))} onMoved={(to) => goTo(recordHref("item", to))} onChanged={readAll} onGone={readList} onReread={() => void reread().then(readAll, readAll)}
         />
       ) : undefined}
     />

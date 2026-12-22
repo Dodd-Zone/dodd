@@ -6,7 +6,7 @@
 // The toolbar is there, and works, before the rows are. The page's loading.tsx draws the same list without a `view`.
 // Styles: app/styles/dodd-page.css. Example: app/page-kit.
 
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import {
   Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
@@ -66,8 +66,12 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   events?: string;
   /** Links to parts of the list, above everything else. They stand there from the first drawing on, so that nothing moves: until the rows are read there is no `view`. */
   ready?: (view: V | undefined) => ReactNode;
-  /** What else the page has to say above its rows: an InlineAlert, or several. */
-  notes?: (view: V) => ReactNode;
+  /** What else the page has to say above its rows: an InlineAlert, or several. `focusAfter` is the list, for one that can go away with the focus in it. */
+  notes?: (view: V, alert: { focusAfter: RefObject<HTMLDivElement | null> }) => ReactNode;
+  /** Before Retry reads the page again: for a source that keeps what it read, also what it could not read. */
+  reread?: () => Promise<unknown>;
+  /** Rows may still come, such as from a search on the server: what stands there as long as none was found. */
+  searching?: string;
   /** What stands in place of the rows when there is no record at all. Default: "No roadmaps yet". */
   none?: string;
   /** The button under it that makes the first record. */
@@ -75,8 +79,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   pageSize?: number;
   /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
   skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
-  /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. */
-  toolbar?: Toolbar | ((shown: R[], found: R[]) => Toolbar);
+  /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. Before they are read `view` is undefined. */
+  toolbar?: Toolbar | ((shown: R[], found: R[], view: V | undefined) => Toolbar);
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
   draw?: (rows: R[], view: V) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
@@ -85,7 +89,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -145,7 +149,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const links = changed.filter(([, field]) => field.kind === "link").map(([name, field]) => ({ name, words: `${field.label}: ${wordsOf(field.options, values[name]!)}` }));
   const rowList = (label: string, rows: R[]) => <RowList key="" label={label} layout={layout}>{rows.map((r) => row(r, { now, timeZone }, good!))}</RowList>;
   const partial = good?.partial ?? [];
-  const alert = { onRetry: refresh, retrying: refreshing || !arrived, focusAfter: list };
+  const retry = () => (reread ? void reread().then(refresh, refresh) : refresh());
+  const alert = { onRetry: retry, retrying: refreshing || !arrived, focusAfter: list };
 
   // While the first read is on its way the panel has its place already, so the rows don't move when it comes.
   const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
@@ -162,8 +167,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           onClear={changed.length ? () => set(first) : undefined}
           shown={draw ? undefined : good ? shown : view ? null : undefined}
           total={good ? scope.length : null}
-          {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found) : toolbar)}
+          {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined) : toolbar)}
         />
+        {ready?.(good ?? undefined)}
         {links.length ? (
           <div data-part="links">
             {links.map(({ name, words }) => (
@@ -177,11 +183,10 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
             ))}
           </div>
         ) : null}
-        {ready?.(good ?? undefined)}
         {view?.error ? (
           <InlineAlert key="error" tone="error" text={good ? `${Many} can't be read now. These are the ones from before.` : `${Many} can't be read`} sources={[view.error]} {...alert} />
         ) : null}
-        {good ? notes?.(good) : null}
+        {good ? notes?.(good, { focusAfter: list }) : null}
         {partial.length && !view?.error ? (
           <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} can't be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
         ) : null}
@@ -200,7 +205,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           })}
           {draw && good && found.length ? draw(found, good) : null}
           {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
-          {scope.length && !found.length ? (
+          {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
+          {scope.length && !found.length && !searching ? (
             <EmptyState
               text={`No ${many} match these filters`}
               action={

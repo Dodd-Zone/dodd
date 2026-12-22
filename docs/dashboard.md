@@ -727,18 +727,19 @@ when a document changes (`GET /api/library/events`), and no document opens by it
 destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is Dodd status.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
-  documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. When the texts can't be
-  searched, an alert says so and the titles are still searched.
+  documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
+  says so, and not that nothing matches. When the texts can't be searched, an alert says so and the rest is still searched.
 - **Filters:** Type, Project and Updated. The links above the rows are ready-made ones with their numbers: Unread
   reports, Active missions (as `missions-active` in `views.yaml` defines them) and Last 7 days. `status`, `job` and
-  `tag` have no control: a link sets them, and a button takes them away.
+  `tag` have no control: a link sets them, and a button takes them away. A value that no document has (`?project=GONE`)
+  shows an empty list, never all of them. That holds for the choices from the data on every list page.
 - **Mark all read** marks the unread reports among the rows that are drawn. It asks first, with that number, and says how
-  many more are under Show more.
+  many more are under Show more, also when all of them are.
 - **What can't be read** is named above the rows, without a path of this PC, and the rest stays. A document with a
-  damaged header is listed by its name and place.
+  damaged header is listed by its name and place. Retry looks at the files again (`POST /api/library/events`).
 - **The open document** (`?item=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page
   with Back on a phone. Opening it writes nothing. It is read again in place when its file changes. A link to one that
-  was moved or deleted says that this record no longer exists.
+  was moved or deleted says that it no longer exists; one in a folder that can't be read says that instead.
 - **Old addresses:** `?view=` and `?kind=` become the filters that show the same. A view that no filter can say, such as
   Today or Stale watch, shows everything and says so. `?layout=feed` is the list itself.
 
@@ -761,6 +762,10 @@ content and links.
 - What you type is kept in this browser until you save or discard it: also when the list or the note changes, at another
   window width, on another page, after a reload, and when the note is gone. Opening another document, closing this one
   and Cancel ask before they discard it.
+- What you type while a save is on its way stays in the form, marked as not saved yet, and a property that is filled in
+  but not added is saved, too.
+- When the note changed on the disk meanwhile, Save writes nothing and moves your text onto the newer version. Where both
+  changed the same part it shows the newer one, and the next Save puts yours in its place.
 - Renaming the file rewrites every `[[link]]` to it in other documents.
 - "Link from…" writes a link into another document, after you confirm.
 
@@ -1609,6 +1614,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /tags` | Tags in use. |
 | `GET /views` | The views of `views.yaml`. |
 | `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
+| `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
 
 **Reports**
 

@@ -19,7 +19,7 @@ import { externalModuleRoots } from "./pack-roots";
 import { classifyPath, contentModel } from "./content-model";
 import { readDoc } from "./data/doc-cache";
 import { makeLogger } from "./logger";
-import { bumpContentGeneration, reuseWhileUnchanged } from "./content-watch";
+import { reuseWhileUnchanged } from "./content-watch";
 
 const log = makeLogger("scan");
 
@@ -367,12 +367,10 @@ export function itemsList(): Item[] {
   return readItems().items;
 }
 
-/** The items, and what of them could not be read. */
+/** The items, and what of them could not be read. That a file can be read again is no change that is seen: Retry says it (POST /api/library/events). */
 export function readItems(): ItemScan {
   const roots = itemRoots();
   const { items, problems } = reuseWhileUnchanged("items", roots.map((r) => r.dir), () => scanItems(roots));
-  // Whether a file can be read again is no change of the file, so the next read looks for itself.
-  if (problems.some((p) => !p.header)) bumpContentGeneration();
   return { items: [...items], problems };
 }
 
