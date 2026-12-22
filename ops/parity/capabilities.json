@@ -559,6 +559,12 @@
       "profile": "shared"
     },
     {
+      "id": "action:logs",
+      "kind": "action",
+      "source": "ops/scripts/dodd.mjs",
+      "profile": "shared"
+    },
+    {
       "id": "action:open",
       "kind": "action",
       "source": "ops/scripts/dodd.mjs",

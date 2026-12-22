@@ -14,6 +14,7 @@ const suites = [
   'dodd.selftest.mjs',
   'stock-launch-port.selftest.mjs',
   'stop-running.selftest.mjs',
+  'background-start.selftest.mjs',
   'launcher-ownership.selftest.mjs',
   ...partEntries('release.selftest.mjs', [1, 2, 3, 4, 5]),
   ...partEntries('publish-release.selftest.mjs', [1, 2, 3]),

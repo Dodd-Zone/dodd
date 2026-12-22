@@ -13,9 +13,10 @@ workspace. `start.bat` in this folder:
 
 1. reruns itself under `cmd /k`, so the window stays open when the dashboard
    stops (`DODD_CONSOLE=1` skips this, for a window that is already `cmd /k`);
-2. delegates to the shared CLI, whose `stop-running.ps1` stops the owned dashboard
-   on the selected port and refuses when the listener belongs to
-   something else;
+2. delegates to the shared CLI, which starts nothing when this workspace's dashboard
+   already runs or when something else has the selected port. With `--restart`, its
+   `stop-running.ps1` stops the owned dashboard first and refuses when the listener
+   belongs to something else;
 3. from the repo root, runs `ops/scripts/start-dashboard.mjs`, which captures
    bridge credentials, filters them from `pnpm install` and
    `ensure-native.mjs`, then restores them only for the dashboard;

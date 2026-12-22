@@ -4,6 +4,7 @@
     "start": null,
     "stop": null,
     "open": null,
+    "logs": null,
     "update": "update",
     "upgrade": "upgrade",
     "rollback": "versions",

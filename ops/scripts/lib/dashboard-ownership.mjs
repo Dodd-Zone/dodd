@@ -94,19 +94,25 @@ const definitelyGone = (pid) => {
   catch (error) { return error.code === 'ESRCH'; }
 };
 
-/** A live workspace claimant on another port must be resolved before maintenance.
+/** This workspace's launcher claim while its launcher lives (or cannot be proven gone), else null.
  * Missing OS metadata is not evidence that an existing claimant went away. */
-export function conflictingDashboardPort(workspace, port, { snapshot = processSnapshot } = {}) {
+export function liveDashboardClaim(workspace, { snapshot = processSnapshot } = {}) {
   const ws = canonical(workspace);
   const record = readJson(ownerFile(ws));
-  if (!Number.isInteger(record?.port) || record.port < 1 || record.port > 65535 ||
-      record.port === port || !ownerRecord(record, ws, record.port)) return null;
+  if (!Number.isInteger(record?.port) || record.port < 1 || record.port > 65535 || !ownerRecord(record, ws, record.port)) return null;
   let current;
   try { current = snapshot().get(record.owner.pid); } catch { /* retain unverified live claims */ }
   if (current && sameProcess(current, current) && Number.isFinite(current.born)) {
-    return sameProcess(record.owner, current) ? record.port : null;
+    return sameProcess(record.owner, current) ? record : null;
   }
-  return definitelyGone(record.owner.pid) ? null : record.port;
+  return definitelyGone(record.owner.pid) ? null : record;
+}
+
+/** A live workspace claimant on another port must be resolved before maintenance. */
+export function conflictingDashboardPort(workspace, port, options) {
+  if (readJson(ownerFile(canonical(workspace)))?.port === port) return null;
+  const other = liveDashboardClaim(workspace, options)?.port ?? null;
+  return other === port ? null : other;
 }
 
 /** Optional fallback evidence. Exactly one current claimant; startup never needs it. */
@@ -137,7 +143,8 @@ export function registerDashboardOwner(workspace, port, { snapshot = processSnap
   } catch { return skipped('process identity or ownership storage unavailable'); }
 }
 
-function chainTo(pid, root, rows) {
+/** Whether `pid` is `root` or its descendant in a process snapshot. */
+export function chainTo(pid, root, rows) {
   const seen = new Set();
   for (let cur = rows.get(pid); cur && !seen.has(cur.pid); ) {
     if (cur.pid === root) return true;

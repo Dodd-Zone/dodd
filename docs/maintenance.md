@@ -360,9 +360,9 @@ closing sessions").
 workspace migrations this core has that the workspace lacks; `--apply` applies
 them ([shipping.md](shipping.md), "Workspace migrations").
 
-Then restart the dashboard (`dodd start`). In a clone on Windows, running `start.bat`
-again does the same: it stops the running dashboard first and does the install steps
-on every start.
+Then restart the dashboard: `dodd start --restart` stops the running one, does the install
+steps and starts it again. Without `--restart` a start only says that Dodd already runs.
+Add `--background` to need no window.
 
 **Pack (a single checkout, added by hand as in [setup.md](setup.md#4-optional-a-pack)):** `git pull` in the pack, then
 `pnpm install` if it has a `package.json`. Restart the dashboard.
@@ -745,11 +745,13 @@ Symptoms:
 
 ### The dashboard will not start: port 38472 in use
 
-Another dashboard (or a stale one) is running. On Windows, `start.bat` stops a
-running dashboard itself, so this means something else holds the port: the
-window says which process.
+Something else holds the port, and the message says what it can tell: the Dodd dashboard of
+another workspace, another program, or something that did not answer in time. (When it is this
+workspace's own dashboard, `dodd start` says that it already runs; `dodd start --restart`
+restarts it.)
 
 - Stop a dashboard with `dodd stop` (`--port <n>` for another port), or Ctrl C in its window.
+- `dodd logs` shows what a background start printed ([setup.md](setup.md#in-the-background)).
 - Or find the process: `netstat -ano | findstr 38472` on Windows,
   `lsof -i :38472` elsewhere.
 - Or run a second server on another port ([setup.md](setup.md)).

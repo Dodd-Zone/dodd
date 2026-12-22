@@ -215,7 +215,12 @@ const contract = 'schema: dodd.pack/1\nid: fixture-pack\nversion: 1.0.0\npackApi
 const adapterRan = path.join(tmp, 'adapter-ran');
 write(path.join(module, 'adapter.mjs'), `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(adapterRan)}, 'ran'); console.log('ready');`);
 write(pack, contract);
-const select = () => cli('start', '--core', root, '--ws', ws);
+// A free port: a start looks at its port first, and the default one may serve the owner's dashboard.
+const selectProbe = net.createServer();
+await new Promise(resolve => selectProbe.listen(0, '127.0.0.1', resolve));
+const selectPort = selectProbe.address().port;
+await new Promise(resolve => selectProbe.close(resolve));
+const select = () => cli('start', '--port', String(selectPort), '--core', root, '--ws', ws);
 const allowed = select();
 assert.equal(allowed.status, 0, allowed.stderr);
 assert.equal(fs.existsSync(adapterRan), true);

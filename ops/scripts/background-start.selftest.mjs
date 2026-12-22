@@ -1,0 +1,501 @@
+#!/usr/bin/env node
+// `dodd start --background`, `dodd logs` and what `dodd stop` and a second `dodd start` do with it.
+//   node ops/scripts/background-start.selftest.mjs [--only unit|adapter|stock]
+//
+// The real entry point on disposable workspaces and free ports outside 38472-38476, with no browser and no
+// scheduler. The adapter fixture behaves like a remote-access pack: it stays in the foreground, prints to the
+// terminal, runs the dashboard and a helper as children and ends when its dashboard ends.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import http from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { alreadyRunning, backgroundFile, backgroundRecord, endTree, liveBackground, newRecord, startBackground, takeStartFlags } from './lib/background.mjs';
+import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
+import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
+import { components, parseLogsArgs } from './lib/logs-command.mjs';
+import { createScratch } from './lib/scratch.mjs';
+import { StartLog, logDirOf, printLog, startLogs, tailLines } from './lib/start-log.mjs';
+import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
+import { readJson } from '../../packages/core-lib/src/scheduler-lease.mjs';
+
+const CORE = fileURLToPath(new URL('../../', import.meta.url));
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+const tmp = fs.realpathSync.native(createScratch('background-start').dir);
+const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+let passed = 0;
+const check = (name, ok, detail = '') => { assert.ok(ok, `${name}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`); passed++; console.log(`ok ${name}`); };
+const until = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(100); } };
+const listening = (port) => new Promise((resolve) => { const s = net.connect(port, '127.0.0.1'); s.once('connect', () => { s.destroy(); resolve(true); }); s.once('error', () => resolve(false)); });
+const picked = new Set();
+async function freePort() { // below the usual dynamic ranges, so no other listen(0) takes it meanwhile
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 10_000);
+    if (!picked.has(port) && await new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(port, '127.0.0.1', () => s.close(() => r(true))); })) { picked.add(port); return port; }
+  }
+}
+// Built at run time, so the leak scan has nothing to find in this file.
+const tunnelToken = Buffer.from(JSON.stringify({ a: 'fixture-account', t: 'fixture-tunnel', s: 'fixture-value' })).toString('base64');
+const envValue = ['fixture', 'env', 'value', '0123456789'].join('-');
+
+// What the log must never hold: [shape, text], and where in the output it can stand. {v} is the secret; a
+// shape with a value of its own is one of the shared maskers'. Kept as two tables, so they can move with the patterns.
+const V = ['Zq9v', 'Xk27', 'Lm4T'].join('');
+const letters = (n) => 'aB3dE6gH9k'.repeat(Math.ceil(n / 10)).slice(0, n);
+const base64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const SECRET_SHAPES = [
+  ['NAME_KEY=', 'DB_API_KEY={v}'],
+  ['NAME_KEY_OLD=', 'DB_API_KEY_OLD={v}'],
+  ['a value with a comma', 'DB_PASSWORD=abc,{v}'],
+  ['a value with a semicolon', 'DB_PASSWORD=abc;{v}'],
+  ['a value with a blank', 'password: abc {v}'],
+  ['a quoted value', `SOME_SECRET='abc {v}'`],
+  ['an escaped quote in a value', '{"password": "abc\\"{v}", "user": "me"}'],
+  ['a quote that never closes', 'password="abc {v}'],
+  ['JSON', '{"clientSecret":"{v}"}'],
+  ['JSON inside JSON', '{"body":"{\\"password\\":\\"{v}\\"}"}'],
+  ['JSON inside JSON inside JSON', '{\\\\\\"token\\\\\\":\\\\\\"{v}\\\\\\"}'],
+  ['an inspected object', `{ auth: { user: 'me', pass: '{v}' } }`],
+  ['cookie:', 'cookie: a=1; session={v}'],
+  ['set-cookie:', 'set-cookie: dodd_session={v}; Path=/; HttpOnly'],
+  ['quoted cookies', `'set-cookie': [ 'a=1', 'b={v}' ]`],
+  ['?key=', 'GET /x?key={v}&page=2 200'],
+  ['&access_token=', 'GET /x?page=2&access_token={v} 200'],
+  ['--token value', 'cloudflared tunnel run --token {v} --url x'],
+  ['--api-key=value', 'run --api-key={v} now'],
+  ['a header', 'CF-Access-Client-Secret: {v}'],
+  ['authorization: Basic', 'authorization: Basic {v}{v}='],
+  ['Bearer', 'sent Bearer {v}{v}'],
+  ['token value', 'using token {v} for this'],
+  ['user:password@host', 'postgres://me:{v}@host/db'],
+  ['an @ in a password', 'postgres://me:ab@{v}@host/db'],
+  ['cloudflared connector token', '{v}', tunnelToken],
+  ['JWT', '{v}', [base64({ alg: 'none', typ: 'JWT' }), base64({ sub: 'fixture' }), letters(40)].join('.')],
+  ['GitHub token', '{v}', `gh${'p'}_${letters(36)}`],
+  ['npm token', '{v}', `np${'m'}_${letters(36)}`],
+  ['Google key', '{v}', `AI${'za'}${letters(35)}`],
+  ['Slack token', '{v}', `xo${'xb'}-${letters(24)}`],
+];
+const POSITIONS = [
+  ['alone', (t) => [t]],
+  ['after other text', (t) => [`request 12 failed: ${t}`]],
+  ['before other text', (t) => [`${t} (attempt 2)`]],
+  ["behind a role's prefix", (t) => [`[web] [out] ${t}`]],
+  ['in a very long line', (t) => [`${'word '.repeat(1500)}${t} ${'word '.repeat(4000)}`]],
+];
+
+async function unit() {
+  // ---- rotation: size, day, how many files are kept, and what is never deleted
+  const dir = path.join(tmp, 'unit logs');
+  const others = ['web.log', 'dodd-start-20261219-211615.log', 'dodd-2026-01-01.log.txt', 'dodd-2026-1-1.log'];
+  for (const name of others) write(path.join(dir, name), 'not ours\n');
+  let day = new Date(2026, 0, 5, 12);
+  const log = new StartLog(dir, { capBytes: 200, keep: 3, now: () => day });
+  for (let i = 0; i < 20; i++) log.write(`line ${i} ${'x'.repeat(40)}`);
+  const files = startLogs(dir);
+  check('the size cap opens numbered files and keeps a fixed number', files.length === 3 && files.every((f) => fs.statSync(f.file).size <= 200) && files.at(-1).n > 3, files);
+  check('the tail reads back over files, oldest first', tailLines(files.map((f) => f.file), 5).map((l) => Number(/line (\d+)/.exec(l)[1])).join() === '15,16,17,18,19');
+  day = new Date(2026, 0, 6, 0, 1);
+  log.write('next day');
+  const newest = () => startLogs(dir).at(-1).file;
+  check('a new day opens its own file', path.basename(newest()) === 'dodd-2026-01-06.log');
+  day = new Date(2026, 0, 4);
+  log.write('clock set back');
+  check('a clock set back stays in the newest file', /next day\n.*clock set back\n$/.test(fs.readFileSync(newest(), 'utf8')));
+  check('files with another name are never deleted', others.every((n) => fs.existsSync(path.join(dir, n))));
+  new StartLog(dir, { capBytes: 200, keep: 3, now: () => new Date(2026, 0, 6, 1) }).write('second start');
+  check('a second start the same day appends', startLogs(dir).at(-1).n === 1 && /second start/.test(fs.readFileSync(newest(), 'utf8')));
+
+  // ---- follow, for both rotation schemes
+  for (const scheme of ['next name', 'rename to .1']) {
+    const fdir = path.join(tmp, `follow ${scheme}`);
+    const role = path.join(fdir, 'web.log');
+    const writer = scheme === 'next name' ? new StartLog(fdir, { capBytes: 300, keep: 50 }) : null;
+    const add = (line) => {
+      if (writer) return writer.write(line);
+      fs.mkdirSync(fdir, { recursive: true });
+      if (fs.existsSync(role) && fs.statSync(role).size > 300) { fs.rmSync(`${role}.1`, { force: true }); fs.renameSync(role, `${role}.1`); }
+      fs.appendFileSync(role, `${line}\n`);
+    };
+    for (let i = 0; i < 3; i++) add(`before ${i}`);
+    let seen = '';
+    const stop = new AbortController();
+    const list = writer ? () => startLogs(fdir).map((f) => f.file) : () => [`${role}.1`, role].filter((f) => fs.existsSync(f));
+    const following = printLog({ list, lines: 2, follow: true, pollMs: 20, signal: stop.signal, write: (x) => { seen += x; } });
+    for (let i = 0; i < 40; i++) { add(`after ${i} ${'y'.repeat(40)}`); await sleep(40); }
+    await until(() => seen.includes('after 39'));
+    stop.abort();
+    await following;
+    const numbers = [...seen.matchAll(/after (\d+)/g)].map((m) => Number(m[1]));
+    check(`follow shows every line once across rotations (${scheme})`, numbers.join() === [...Array(40).keys()].join() && !seen.includes('before 0') && seen.includes('before 2'), numbers.join());
+  }
+
+  // ---- masking
+  const lines = [];
+  const feed = lineMasker((l) => lines.push(l));
+  const text = `connector ${tunnelToken} started\nFIXTURE_API_KEY=${envValue}\n`;
+  for (let at = 0; at < text.length; at += 7) feed.push(Buffer.from(text.slice(at, at + 7)));
+  feed.push(Buffer.from(`last SOME_SECRET='${envValue}'`));
+  feed.end();
+  check('a token and an environment line are masked across chunks', lines.length === 3 && !lines.join('\n').includes(envValue) && lines[0] === 'connector <redacted> started', lines);
+  // Any piece of the value counts, not only the whole of it.
+  const pieces = (value) => [...Array(Math.max(1, value.length - 7)).keys()].map((i) => value.slice(i, i + 8));
+  for (const [shape, text, value = V] of SECRET_SHAPES) for (const [position, place] of POSITIONS) for (const size of [Infinity, 5]) {
+    const input = Buffer.from(place(text.replaceAll('{v}', value)).join('\n') + '\nnext line\n');
+    const seen = [], masker = lineMasker((l) => seen.push(l));
+    for (let at = 0; at < input.length; at += size) masker.push(input.subarray(at, at + size));
+    masker.end();
+    const leaks = pieces(value).filter((p) => seen.join('\n').includes(p));
+    assert.ok(!leaks.length && seen.at(-1) === 'next line', `masked: ${shape}, ${position}, chunks of ${size}: ${JSON.stringify(seen.map((l) => l.slice(-200)))}`);
+  }
+  check(`masked: ${SECRET_SHAPES.length} shapes in ${POSITIONS.length} positions, whole and in chunks of 5 bytes`, true);
+  check('masked: a coloured value', !maskLine(`TOKEN=\u001b[32m${envValue}\u001b[0m`).includes(envValue));
+  const next = [];
+  const asks = lineMasker((l) => next.push(l));
+  asks.push(Buffer.from(`password:\n  ${V}\n[web] [out] "clientSecret": "\n[mcp] [out] other role\n[web] [out] ${V}\napi_key: |\n\n  ${V}\nafter\n`));
+  check('masked: a value on the next line of the same process', !next.join('\n').includes(V) && next.includes('[mcp] [out] other role') && next.at(-1) === 'after' && next[1] === '<redacted>', next);
+  const kept = ['[web] [out]  GET /api/health?scope=web 200 in 16ms', '[web] [out] [dodd] MCP HTTP server not started: DODD_MCP_HTTP=0', '[dodd-mcp] HTTP serving <workspace> at http://127.0.0.1:27462/mcp',
+    'SyntaxError: Unexpected token } in JSON at position 5', 'port 27460, strategy standard, runner pid 28404, node 26.15.0', 'GET /missions?status=active&page=2 200'];
+  check('ordinary lines are kept', kept.every((l) => maskLine(l) === l), kept.map((l) => maskLine(l)));
+  // Openers with no end, and runs of what the patterns repeat: the ways a pattern can look at the same text again and again.
+  const runs = ['token', 'key=', '?key', '&a.b', '--token ', '-key', 'cookie', 'a://', '"password":"', `"password":\\"`, '\\', ' ', `key: '`, 'eyJ-', 'a1'];
+  for (const [shape, re, to] of SHAPES) for (const run of runs) {
+    const cost = scaling((text) => text.replace(re, to), (n) => run.repeat(Math.ceil(n / run.length)), 1000, 4);
+    assert.ok(cost.linear, `the cost of '${shape}' grows with the text for a run of ${JSON.stringify(run)}: ${cost.text}`);
+  }
+  check('the cost of each pattern grows with the line and not faster', true);
+  check('a value from the environment is masked in any shape', maskLine(`plain ${envValue} text`, { secrets: secretValues({ FIXTURE_TOKEN: envValue, PWD: '/some/folder' }) }) === 'plain <redacted> text');
+  check('an ordinary line is kept', maskLine('[web] [out] GET /api/health 200 in 12ms') === '[web] [out] GET /api/health 200 in 12ms');
+  const long = [];
+  const cut = lineMasker((l) => long.push(l));
+  for (const chunk of [`${'word '.repeat(2000)}FIXTURE_TOKEN=${envValue}`, ` ${envValue}`, '\nnext\n']) cut.push(Buffer.from(chunk));
+  check('the rest of an endless line is dropped', long.length === 2 && long[1] === 'next' && !long.join('').includes(envValue), long.map((l) => l.length));
+  const pem = [];
+  const block = lineMasker((l) => pem.push(l));
+  const edge = (word) => `-----${word} ${'PRIVATE'} KEY-----`;
+  block.push(Buffer.from(`${edge('BEGIN')}\n${envValue}\n${edge('END')}\nafter\n`));
+  check('a private key block is one masked line', pem.join('|') === '<redacted private key>|after', pem);
+
+  // ---- whose claim it is
+  const here = path.join(tmp, 'claims', 'original'), copy = path.join(tmp, 'claims', 'copy');
+  const claim = newRecord({ ws: here, port: 1, runner: { pid: 5, birth: 'x', born: 1 }, nonce: 'n' });
+  for (const ws of [here, copy]) write(backgroundFile(ws), JSON.stringify(claim));
+  check('a claim belongs to the workspace it names, not to a copy of the folder', backgroundRecord(here)?.nonce === 'n' && backgroundRecord(copy) === null);
+
+  // ---- what an end may reach: 1 has ended and another process has its number; only the numbers are made up here
+  const row = (n, parent, born, birth = `b${born}`) => ({ pid: 5_000_000 + n, ppid: 5_000_000 + parent, birth, born });
+  const root = row(1, 9, 10), early = row(2, 1, 11), late = row(3, 1, 40), below = row(4, 3, 55);
+  const strangers = [row(1, 8, 50, 'another process'), row(5, 1, 60), row(6, 5, 61)];
+  const now = new Map([early, late, below, ...strangers].map((r) => [r.pid, r])), ended = [], kill = process.kill;
+  process.kill = (pid) => { ended.push(pid - 5_000_000); now.delete(pid); };
+  try { check("an end leaves out a process that got an ended one's number, and what it started", await endTree(root, { seen: [root, early], graceMs: 0, snapshot: () => new Map(now) }) && [...new Set(ended)].sort().join() === '2,3,4', ended); } finally { process.kill = kill; }
+
+  // ---- arguments
+  const args = ['-d', '--port', '1234', '--timeout', '30', '--restart'];
+  const flags = takeStartFlags(args);
+  check('start flags leave the other arguments', flags.background && flags.restart && flags.timeoutS === 30 && args.join() === '--port,1234');
+  for (const bad of [['--timeout', '30'], ['-d', '--timeout', '0'], ['-d', '--timeout']]) assert.throws(() => takeStartFlags(bad), /invalid-start-arguments/);
+  check('logs arguments', JSON.stringify(parseLogsArgs(['-f', '--lines', '5', '--component', 'mcp'])) === '{"follow":true,"lines":5,"component":"mcp"}');
+  for (const bad of [['--lines', 'x'], ['--lines'], ['extra'], ['--component']]) assert.throws(() => parseLogsArgs(bad), /invalid-logs-arguments/);
+  write(path.join(dir, 'pack-demo.log'), '');
+  check('components name the roles and the pack services', components(dir).join() === 'dashboard,mcp,scheduler,pack-demo');
+}
+
+// ------------------------------------------------------------- processes ----
+const workspaces = [];
+const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DODD_|JARVIS_|PORT$|NODE_OPTIONS$)/i.test(k)));
+const env = { ...clean, DODD_NO_BROWSER: '1', DODD_SCHEDULER: '0', DODD_MCP_HTTP: '0', FIXTURE_API_KEY: envValue };
+const argv = (core, ws, args) => [path.join(core, 'ops/scripts/dodd.mjs'), ...args, '--ws', ws, '--core', core];
+/** Run a command to its end. Its pipes matter: a background start that kept them open would hang here. */
+async function dodd(core, ws, args, { timeoutMs = 180_000 } = {}) {
+  const c = spawn(process.execPath, argv(core, ws, args), { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let output = '';
+  for (const stream of [c.stdout, c.stderr]) stream.on('data', (d) => { output += d; });
+  const status = await Promise.race([new Promise((resolve) => c.once('close', resolve)), sleep(timeoutMs, 'timed out', { ref: false })]);
+  if (status === 'timed out') c.kill();
+  return { status, output };
+}
+/** Everything below the live runner now, by OS identity. */
+function tree(ws) {
+  const rows = processSnapshot();
+  const record = liveBackground(ws, { snapshot: () => rows });
+  return record ? { record, rows: [...rows.values()].filter((r) => chainTo(r.pid, record.runner.pid, rows)) } : null;
+}
+const gone = (rows) => until(() => { const now = processSnapshot(); return rows.every((r) => !sameProcess(r, now.get(r.pid))); });
+const logText = (ws) => startLogs(logDirOf(ws)).map((f) => fs.readFileSync(f.file, 'utf8')).join('');
+/** Processes of the tree that own a visible window (Windows). */
+function visibleWindows(rows) {
+  const script = `Add-Type -TypeDefinition 'using System;using System.Collections.Generic;using System.Runtime.InteropServices;public static class W{delegate bool P(IntPtr h,IntPtr l);[DllImport("user32.dll")]static extern bool EnumWindows(P p,IntPtr l);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);[DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);public static string All(){var s=new List<string>();EnumWindows((h,l)=>{if(IsWindowVisible(h)){uint p;GetWindowThreadProcessId(h,out p);s.Add(p.ToString());}return true;},IntPtr.Zero);return String.Join(",",s);}}'; [W]::All()`;
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const pids = r.stdout.trim().split(',').map(Number);
+  return rows.filter((row) => pids.includes(row.pid));
+}
+
+const dashboardFixture = `import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path'; import { spawn } from 'node:child_process';
+  const port = Number(process.env.FIXTURE_PORT ?? process.env.PORT), ws = process.env.DODD_HOME;
+  if (!port || (port >= 38472 && port <= 38476)) throw new Error('unsafe port');
+  // As the dashboard's own MCP server does, this one ends with its parent. No windowsHide on purpose.
+  const mcp = spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdin.on("end", () => process.exit())'], { stdio: ['pipe', 'inherit', 'inherit'] });
+  fs.writeFileSync(path.join(ws, '.dodd/fixture-dashboard.json'), JSON.stringify({ pid: process.pid, mcp: mcp.pid }));
+  const token = Buffer.from(JSON.stringify({ a: 'fixture-account', t: 'fixture-tunnel', s: 'fixture-value' })).toString('base64');
+  process.stdout.write('settings token ' + token.slice(0, 20));
+  setTimeout(() => process.stdout.write(token.slice(20) + '\\nFIXTURE_API_KEY=' + process.env.FIXTURE_API_KEY + '\\nfixture dashboard up\\n'), 60);
+  const answers = { '/api/health': { schema: 'dodd.health/1', roles: { web: { pid: process.pid } } }, '/api/workspace-config': { path: path.join(ws, 'dodd.config.yaml'), error: null } };
+  const server = http.createServer((req, res) => { const body = answers[req.url.split('?')[0]]; res.statusCode = body ? 200 : 404; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body ?? {})); });
+  setTimeout(() => server.listen(port, '127.0.0.1'), 300);
+  process.on('SIGTERM', () => process.exit(0));
+`;
+const adapterFixture = `import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process';
+  const [verb, ...args] = process.argv.slice(2);
+  // Like the Cloudflare pack 0.6.2: only these options, and no status verb.
+  for (let i = 0; i < args.length; i += 2) if (!['--ws', '--core', '--port'].includes(args[i])) throw new Error('Invalid adapter arguments.');
+  const option = (n) => args[args.indexOf(n) + 1], ws = option('--ws'), port = option('--port');
+  const mode = fs.existsSync(path.join(ws, 'mode')) ? fs.readFileSync(path.join(ws, 'mode'), 'utf8') : 'ok';
+  const owner = path.join(ws, '.dodd/fixture-owner'), request = path.join(ws, '.dodd/fixture-stop');
+  if (verb === 'check') { console.log('ready'); process.exit(0); }
+  if (verb === 'stop') {
+    if (!fs.existsSync(owner)) process.exit(0);
+    fs.writeFileSync(request, '');
+    for (let i = 0; i < 100 && fs.existsSync(owner); i++) await new Promise((r) => setTimeout(r, 50));
+    process.exit(fs.existsSync(owner) ? 1 : 0);
+  }
+  if (verb !== 'start') throw new Error('Unknown adapter action.');
+  console.log('adapter start, mode ' + mode);
+  if (mode === 'fail') { console.error('the fixture build is missing'); process.exit(3); }
+  const start = (...a) => spawn(process.execPath, a, { cwd: ws, env: { ...process.env, DODD_HOME: ws, FIXTURE_PORT: port }, stdio: 'inherit', windowsHide: true });
+  const helper = start('-e', 'setInterval(() => {}, 1000)');
+  if (mode === 'hang') setInterval(() => {}, 1000);
+  else {
+    fs.rmSync(request, { force: true });
+    fs.writeFileSync(owner, String(process.pid));
+    const app = start(path.join(import.meta.dirname, 'dashboard.mjs'));
+    const timer = setInterval(() => { if (fs.existsSync(request)) app.kill(); }, 50);
+    process.on('SIGTERM', () => app.kill());
+    app.once('close', (code) => {
+      clearInterval(timer);
+      helper.once('close', () => { fs.rmSync(owner, { force: true }); console.log('adapter over'); process.exit(fs.existsSync(request) ? 0 : code || 1); });
+      helper.kill();
+    });
+  }
+`;
+
+async function adapter() {
+  const make = (name) => {
+    const ws = path.join(tmp, name);
+    for (const dir of ['content', '.dodd']) fs.mkdirSync(path.join(ws, dir), { recursive: true });
+    write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\nlaunch:\n  strategy: fixture-launch\nmoduleRoots:\n  - modules\n');
+    write(path.join(ws, 'modules/fixture-launch/dodd.module.yaml'), 'name: fixture-launch\nlaunchAdapter:\n  version: 1\n  entry: adapter.mjs\n');
+    write(path.join(ws, 'modules/fixture-launch/dashboard.mjs'), dashboardFixture);
+    write(path.join(ws, 'modules/fixture-launch/adapter.mjs'), adapterFixture);
+    workspaces.push(ws);
+    return ws;
+  };
+  const ws = make('adapter workspace'), port = await freePort(), at = ['--port', String(port)];
+  const facts = () => readJson(path.join(ws, '.dodd/fixture-dashboard.json'));
+  const run = (...args) => dodd(CORE, ws, args);
+
+  let r = await run('logs');
+  check('logs without a log says how to get one', r.status === 1 && /No log yet/.test(r.output), r);
+  r = await run('start', '--background', '--plan', '--json', ...at);
+  check('the plan names a background start and starts nothing', r.status === 0 && JSON.parse(r.output).background === true && !await listening(port), r);
+
+  r = await run('start', '--background', ...at);
+  check('adapter: a background start returns 0 once the dashboard answers', r.status === 0 && await listening(port) && r.output.includes(`http://localhost:${port}`), `${r.output}\n${logText(ws)}`);
+  const up = tree(ws), first = facts();
+  check('adapter: dashboard, MCP and helper outlive the command, under the runner', up && [first.pid, first.mcp].every((pid) => up.rows.some((x) => x.pid === pid)) && up.rows.length >= 6, up?.rows.length);
+  if (process.platform === 'win32') check('no process of a background start owns a visible window', visibleWindows(up.rows).length === 0, visibleWindows(up.rows));
+  await until(() => logText(ws).includes('fixture dashboard up'));
+  check('adapter: no secret reaches the log', /settings token <redacted>/.test(logText(ws)) && /FIXTURE_API_KEY=<redacted>/.test(logText(ws)) && !logText(ws).includes(envValue) && !logText(ws).includes(tunnelToken.slice(20, 40)), logText(ws));
+
+  for (const extra of [['--background'], []]) {
+    r = await run('start', ...extra, ...at);
+    check(`adapter: a second start${extra.length ? ' in the background' : ''} says it runs and starts nothing`, r.status === 0 && /already runs/.test(r.output) && r.output.includes(`http://localhost:${port}`) && facts().pid === first.pid, r);
+  }
+  const otherPort = await freePort();
+  r = await run('start', '-d', '--port', String(otherPort));
+  check('adapter: a start on another port names the running one', r.status === 2 && r.output.includes(`http://localhost:${port}`) && !await listening(otherPort), r);
+  r = await dodd(CORE, make('other workspace'), ['start', '-d', ...at]);
+  check("another workspace's dashboard on the port is named as that", r.status === 2 && /another workspace/.test(r.output) && facts().pid === first.pid, r);
+
+  r = await run('logs', '--lines', '3');
+  check('logs prints the last lines', r.status === 0 && r.output.trim().split('\n').length === 3 && /fixture dashboard up/.test(r.output), r);
+  r = await run('logs', '--component', 'scheduler');
+  check('adapter: one log, and --component says so', r.status === 2 && /adapter\/fixture-launch/.test(r.output), r);
+
+  // A copy of the folder made while Dodd runs in the original: it carries the original's claim and nothing else of it.
+  const copied = path.join(tmp, 'copied workspace');
+  fs.cpSync(ws, copied, { recursive: true });
+  for (const name of ['fixture-owner', 'fixture-dashboard.json']) fs.rmSync(path.join(copied, '.dodd', name), { force: true });
+  workspaces.push(copied);
+  assert.ok(readJson(backgroundFile(copied))?.runner.pid === up.record.runner.pid, 'the copy holds the claim');
+  const original = async () => { const now = processSnapshot(); return up.rows.every((x) => sameProcess(x, now.get(x.pid))) && await listening(port); };
+  r = await dodd(CORE, copied, ['stop', ...at]);
+  check("a copied workspace: stop on the original's port leaves the original running", await original(), r);
+  r = await dodd(CORE, copied, ['logs', '--lines', '1']);
+  check('a copied workspace: logs says that no background start runs here', r.status === 0 && /does not run in the background now/.test(r.output), r);
+  const copyPort = await freePort();
+  r = await dodd(CORE, copied, ['start', '-d', '--port', String(copyPort)]);
+  check('a copied workspace: it starts its own Dodd beside the original', r.status === 0 && await listening(copyPort) && tree(copied)?.record.runner.pid !== up.record.runner.pid && await original(), r);
+  const copyTree = tree(copied);
+  r = await dodd(CORE, copied, ['stop', '--port', String(copyPort)]);
+  check('a copied workspace: stop ends its own Dodd only', r.status === 0 && await gone(copyTree?.rows ?? []) && await original(), r);
+
+  r = await run('start', '-d', '--restart', ...at);
+  check('--restart stops, then starts again', r.status === 0 && facts().pid !== first.pid && await gone(up.rows), r);
+
+  const before = tree(ws);
+  r = await run('stop', ...at);
+  check('adapter: stop ends the dashboard, MCP, the helper and the runner', r.status === 0 && await gone(before.rows) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);
+  r = await run('stop', ...at);
+  check('adapter: a second stop is a no-op', r.status === 0, r);
+
+  // Called through a shell by a program that reads its output until everything has closed it, as agents and
+  // installers do: it gets control back while Dodd runs, and Dodd outlives that shell.
+  const quoted = argv(CORE, ws, ['start', '-d', ...at]).map((a) => `'${a}'`).join(' ');
+  const from = Date.now(), [shell, ...shellArgs] = process.platform === 'win32' ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', `& '${process.execPath}' ${quoted}; exit $LASTEXITCODE`] : ['sh', '-c', `'${process.execPath}' ${quoted}; exit $?`];
+  const caller = spawnSync(shell, shellArgs, { cwd: tmp, env, encoding: 'utf8', windowsHide: true, timeout: 90_000 });
+  check('a program that reads the output of the start gets control back, and Dodd goes on', caller.status === 0 && !caller.error && /runs in the background/.test(caller.stdout) && await listening(port) && tree(ws), { ms: Date.now() - from, status: caller.status, error: caller.error?.code, out: caller.stdout, err: caller.stderr });
+  await sleep(1000);
+  const called = tree(ws), helper = process.platform === 'win32' ? processSnapshot().get(called?.record.runner.ppid) : null;
+  check('nothing of that call is left but the runner and what it runs', called?.rows.some((x) => x.pid === facts().pid) && !(helper && helper.born <= called.record.runner.born) && await listening(port), called?.rows);
+  r = await run('stop', ...at);
+  check('stop ends it', r.status === 0 && await gone(called.rows) && !await listening(port), r);
+
+  // Started by a program that ends everything it has started as one group: its process group on POSIX, its tree on
+  // Windows. (A Windows job object that kills its members is the documented exception: nothing leaves that one.)
+  const holder = spawn(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, JSON.parse(process.argv[1]), { stdio: 'inherit', windowsHide: true }).once('close', (code) => console.log('start ended with ' + code)); setInterval(() => {}, 1000);`,
+    JSON.stringify(argv(CORE, ws, ['start', '-d', ...at]))], { cwd: tmp, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  let told = '';
+  holder.stdout.on('data', (d) => { told += d; });
+  await until(() => /start ended with/.test(told), 60_000);
+  const ending = new Promise((resolve) => holder.once('exit', resolve));
+  if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(holder.pid), '/T', '/F'], { windowsHide: true, timeout: 60_000 });
+  else process.kill(-holder.pid, 'SIGKILL');
+  await ending;
+  await sleep(1000);
+  const crashing = tree(ws);
+  check('a background start survives a kill of the group it was started from', /start ended with 0/.test(told) && crashing?.rows.some((x) => x.pid === facts().pid) && await listening(port), told);
+  process.kill(facts().pid, 'SIGKILL');
+  check('adapter: a dashboard crash ends the helper and the runner', await gone(crashing.rows) && !fs.existsSync(backgroundFile(ws)) && /the start exited with [1-9]/.test(logText(ws).split('\n').slice(-3).join('\n')), logText(ws).slice(-400));
+
+  write(path.join(ws, 'mode'), 'fail');
+  r = await run('start', '-d', ...at);
+  check('a start that fails returns its code and its own last lines', r.status === 3 && /the fixture build is missing/.test(r.output) && !/fixture dashboard up/.test(r.output) && !fs.existsSync(backgroundFile(ws)), r);
+  write(path.join(ws, 'mode'), 'hang');
+  const late = run('start', '-d', '--timeout', '15', ...at);
+  await until(() => /mode hang/.test(logText(ws)));
+  const hung = tree(ws);
+  r = await late;
+  check('a start that does not answer in time fails and leaves nothing running', r.status === 1 && /no answer on .* within 15 s/.test(r.output) && hung.rows.length >= 4 && await gone(hung.rows) && !fs.existsSync(backgroundFile(ws)), { ...r, rows: hung?.rows.length });
+
+  fs.rmSync(path.join(ws, 'mode'));
+  const foreground = run('start', ...at);
+  await until(() => listening(port));
+  r = await run('start', '-d', ...at);
+  check('a background start beside a foreground one starts nothing', r.status === 0 && /already runs/.test(r.output) && !fs.existsSync(backgroundFile(ws)), r);
+  r = await run('stop', ...at);
+  check('stop still ends a foreground start', r.status === 0 && (await foreground).status === 0 && !await listening(port), r);
+
+  // An end (Ctrl+C, a timeout) before the runner has written its claim, and in the moment it does: then the
+  // strategy's own stop finds nothing to end. (A fast runner can be there first: `had` says so.)
+  for (const [when, claimed] of [['before the claim exists', false], ['while the claim is written', true]]) {
+    let mine = [], had = null;
+    const old = processSnapshot(); // not of this start, such as the test's own console host
+    const code = await startBackground({ ws, port, strategy: 'adapter/fixture-launch', env, timeoutS: 0, command: argv(CORE, ws, ['start', ...at]), stop: async () => {
+      had = !!backgroundRecord(ws);
+      const rows = processSnapshot();
+      const below = (all) => [...all.values()].filter((x) => x.pid !== process.pid && chainTo(x.pid, process.pid, all));
+      mine = below(rows);
+      if (claimed) { await until(() => backgroundRecord(ws)); mine.push(...below(processSnapshot())); }
+      return 0;
+    } });
+    const now = processSnapshot(), left = mine.filter((x) => sameProcess(x, now.get(x.pid)) && !sameProcess(x, old.get(x.pid)));
+    const later = await until(() => backgroundRecord(ws), 6000);
+    check(`an end ${when} leaves nothing running`, code === 1 && mine.length > 0 && !left.length && !later && !await listening(port), { code, had, mine, left, later });
+  }
+
+  // What cannot be written is said, and never with the log of an earlier start.
+  const broken = make('unwritable workspace');
+  write(path.join(broken, '.dodd/logs/dodd-2026-01-01.log'), '2026-01-01T10:00:00.000Z [runner] background start: port 1, strategy standard, runner pid 1, node 1\n2026-01-01T10:00:01.000Z an earlier start\n');
+  write(path.join(broken, '.dodd/run'), 'a file');
+  r = await dodd(CORE, broken, ['start', '-d', ...at]);
+  check('a run folder that cannot be written is named', r.status === 1 && /cannot write in .*run/.test(r.output) && !/an earlier start/.test(r.output), r);
+  fs.rmSync(path.join(broken, '.dodd/run'));
+  fs.rmSync(path.join(broken, '.dodd/logs'), { recursive: true });
+  write(path.join(broken, '.dodd/logs'), 'a file');
+  r = await dodd(CORE, broken, ['start', '-d', ...at]);
+  check('a log folder that cannot be made is named', r.status === 1 && /cannot make its log folder .*logs/.test(r.output) && !fs.existsSync(backgroundFile(broken)), r);
+
+  // This workspace's dashboard under an adapter, with an answer that takes longer than the question waits.
+  const slow = http.createServer((req, res) => setTimeout(() => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ schema: 'dodd.health/1', roles: { web: { pid: process.pid } } })); }, 7000)).listen(port, '127.0.0.1');
+  await new Promise((resolve) => slow.once('listening', resolve));
+  const said = [], tell = (line) => said.push(line);
+  const code = await alreadyRunning(ws, port, { say: tell, warn: tell });
+  check('a dashboard that answers late is not called another program', code === 2 && /did not answer in time/.test(said.join()) && !/used by another program/.test(said.join()), said);
+  slow.closeAllConnections();
+  await new Promise((resolve) => slow.close(resolve));
+
+  const foreign = http.createServer((req, res) => { res.statusCode = 404; res.end('not here'); }).listen(port, '127.0.0.1');
+  await new Promise((resolve) => foreign.once('listening', resolve));
+  for (const extra of [['-d'], []]) {
+    r = await run('start', ...extra, ...at);
+    check(`another program on the port gets its own message${extra.length ? ' (background)' : ''}`, r.status === 2 && /used by another program/.test(r.output) && !/already runs/.test(r.output), r);
+  }
+  foreign.close();
+}
+
+async function stock() {
+  // The stock launcher and its supervisor from a copy of the scripts; install steps and Next are stand-ins.
+  const core = path.join(tmp, 'fixture core');
+  for (const dir of ['ops/scripts', 'packages/core-lib/src', 'packages/lessons/src']) fs.cpSync(path.join(CORE, dir), path.join(core, dir), { recursive: true });
+  for (const f of ['stop-running.mjs', 'stop-running.ps1']) write(path.join(core, 'apps/control-plane', f), fs.readFileSync(path.join(CORE, 'apps/control-plane', f), 'utf8'));
+  write(path.join(core, 'package.json'), '{"type":"module","name":"fixture","version":"0.50.1","packageManager":"pnpm@9.15.0"}');
+  write(path.join(core, 'ops/scripts/ensure-native.mjs'), '');
+  write(path.join(core, 'ops/scripts/pack-services.mjs'), `export * from ${JSON.stringify(pathToFileURL(path.join(CORE, 'ops/scripts/pack-services.mjs')).href)};`);
+  write(path.join(core, 'ops/scripts/lib/pnpm.mjs'), "export const capturePnpm = () => ({ status: 0, output: '9.15.0' }); export const runPnpm = () => 0;");
+  write(path.join(core, 'apps/control-plane/node_modules/next/package.json'), '{"type":"module"}');
+  write(path.join(core, 'apps/control-plane/node_modules/next/dist/bin/next'), dashboardFixture);
+  const ws = path.join(tmp, 'stock workspace'), port = await freePort(), at = ['--port', String(port)];
+  fs.mkdirSync(path.join(ws, 'content'), { recursive: true });
+  workspaces.push(ws);
+  const facts = () => readJson(path.join(ws, '.dodd/fixture-dashboard.json'));
+  const run = (...args) => dodd(core, ws, args);
+
+  let r = await run('start', '-d', ...at);
+  check('stock: a background start returns 0 once the dashboard answers', r.status === 0 && await listening(port), `${r.output}\n${logText(ws)}`);
+  const up = tree(ws), first = facts();
+  check('stock: the supervised dashboard runs under the runner', up?.rows.some((x) => x.pid === first.pid));
+  r = await run('start', ...at);
+  check('stock: a second start says it runs and starts nothing', r.status === 0 && /already runs/.test(r.output) && !/\(pid/.test(r.output) && facts().pid === first.pid, r);
+  await until(() => /fixture dashboard up/.test(logText(ws)));
+  r = await run('logs', '--component', 'dashboard');
+  check('stock: --component dashboard prints the role log', r.status === 0 && /fixture dashboard up/.test(r.output) && !r.output.includes(envValue), r);
+  r = await run('logs', '--component', 'nope');
+  check('stock: an unknown component lists the known ones', r.status === 2 && /Unknown component 'nope'. Components: dashboard, mcp, scheduler/.test(r.output), r);
+  r = await run('logs', '--component', 'scheduler');
+  check('stock: a component that never ran has no log', r.status === 1 && /No log for scheduler yet/.test(r.output), r);
+  check('stock: no secret reaches the log', !logText(ws).includes(envValue) && !logText(ws).includes(tunnelToken.slice(20, 40)));
+
+  process.kill(first.pid, 'SIGKILL');
+  check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => facts()?.pid !== first.pid && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
+  const before = tree(ws);
+  r = await run('stop', ...at);
+  check('stock: stop ends everything', r.status === 0 && await gone([...up.rows, ...before.rows]) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);
+}
+
+try {
+  if (!only || only === 'unit') await unit();
+  if (!only || only === 'adapter') await adapter();
+  if (!only || only === 'stock') await stock();
+  console.log(`background-start selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
+} finally {
+  // Whatever a failed check left: only trees whose runner this run's own workspaces name.
+  for (const ws of workspaces) {
+    const left = liveBackground(ws);
+    if (left) await endTree(left.runner);
+  }
+}

@@ -679,7 +679,7 @@ if (notes.length) {
   for (const n of notes) say(`\n### ${n.label}${n.source === 'CHANGELOG.md' ? '' : ` (${n.source})`}\n\n${n.notes}`);
 } else say('No upgrade notes: nothing to do by hand.');
 gcNow(VINFO?.root);
-say('\nThen restart the dashboard (start.bat).');
+say('\nThen restart the dashboard (dodd start --restart).');
 receiptState = receiptError ? 'failed' : 'updated';
 
 if (WS) {
