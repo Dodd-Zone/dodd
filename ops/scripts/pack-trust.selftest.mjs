@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { main, writeLockFile } from './packs.mjs';
 import { TRUST_FILE_NAME, parseTrust, readTrust } from './lib/pack-trust.mjs';
 import { attestationOf, clean, runtimePackages } from './lib/pack-trust-read.mjs';
+import { defaultExec } from './lib/pack-provenance.mjs';
 import { scratchRoot } from './lib/scratch.mjs';
 import { git, installRelease, makeOrigin, release } from './fixtures/pack-release-fixture.mjs';
 
@@ -38,6 +39,7 @@ const snapshot = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: 
 // A made-up token, put together here so that no scan takes this file for a leak.
 const TOKEN = ['ghp', 'Abcdefghij0123456789Abcdefghij012345'].join('_');
 const AT = '@';
+const PASSWORD = 'hunter2'; // no token shape: only its place in an address gives it away
 
 // ------------------------------------------------------------------ the stand-ins
 
@@ -63,12 +65,13 @@ const known = (repository, more = {}) => {
 /** gh as attestationOf calls it: `answer` is what `gh attestation verify` gives. */
 const ghRun = (answer) => (file, args) => (args[0] === 'release' ? { status: 0, stdout: '', stderr: '' } : answer);
 let attest = null;
+let exec = null;
 let token = TOKEN;
 
 async function run(...argv) {
   const out = [];
   const err = [];
-  const code = await main([...argv, '--ws', ws, '--core', CORE], { out: (s) => out.push(s), err: (s) => err.push(s), env: { ...process.env }, fetchImpl, token, ...(attest ? { attest } : {}) });
+  const code = await main([...argv, '--ws', ws, '--core', CORE], { out: (s) => out.push(s), err: (s) => err.push(s), env: { ...process.env }, fetchImpl, token, ...(attest ? { attest } : {}), ...(exec ? { exec } : {}) });
   return { code, out: out.join('\n'), err: err.join('\n'), all: [...out, ...err].join('\n') };
 }
 const preview = async (repository, ...flags) => JSON.parse((await run('trust', repository, '--json', ...flags)).out);
@@ -347,8 +350,8 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
 
   // ------------------------------------------------------------------ tokens and addresses
   {
-    const secret = (r) => !r.all.includes(TOKEN) && !r.all.includes('ghp_');
-    const withToken = { 'as the user': `https://${TOKEN}${AT}github.com/acme/dodd-pack-notes.git`, 'as the password': `https://me:${TOKEN}${AT}github.com/acme/dodd-pack-notes`, 'in an ssh:// address': `ssh://git:${TOKEN}${AT}github.com/acme/dodd-pack-notes`, 'in the short SSH form': `${TOKEN}${AT}github.com:acme/dodd-pack-notes` };
+    const secret = (r) => !r.all.includes(TOKEN) && !r.all.includes('ghp_') && !r.all.includes(PASSWORD);
+    const withToken = { 'as the user': `https://${TOKEN}${AT}github.com/acme/dodd-pack-notes.git`, 'as the password': `https://me:${TOKEN}${AT}github.com/acme/dodd-pack-notes`, 'in an ssh:// address': `ssh://git:${TOKEN}${AT}github.com/acme/dodd-pack-notes`, 'in the short SSH form': `${TOKEN}${AT}github.com:acme/dodd-pack-notes`, 'that is a plain password': `https://me:${PASSWORD}${AT}github.com/acme/dodd-pack-notes` };
     for (const [where, url] of Object.entries(withToken)) {
       await refuses(`--url with a token ${where} is refused and not repeated`, 'url-credentials', ['trust', 'acme/dodd-pack-notes', '--url', url], secret);
     }
@@ -356,6 +359,9 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     await refuses('--url on another host is refused', 'url-mismatch', ['trust', 'acme/dodd-pack-notes', '--url', 'https://example.com/acme/dodd-pack-notes']);
     known('leaky/dodd-pack-leaky');
     await refuses("a token in the owner's own Git configuration is not in the error", 'fetch-failed', ['trust', 'leaky/dodd-pack-leaky'], secret);
+    exec = (file, args, o) => { if (args.includes('fetch')) throw Object.assign(new Error('failed'), { stderr: `fatal: unable to access 'https://me:${PASSWORD}${AT}github.com/acme/dodd-pack-notes.git/': 403\n` }); return defaultExec(file, args, o); };
+    await refuses("nor is a password that Git's error quotes", 'fetch-failed', ['trust', 'acme/dodd-pack-notes'], (r) => secret(r) && r.err.includes("'https://github.com/acme/"));
+    exec = null;
     check('clean takes user info, tokens and control characters out of a line', clean(`fatal: '${`https://me:p${AT}ss${AT}host/x`}' \u001b[31m${TOKEN}\nnext`) === "fatal: 'https://host/x' [31m*** next");
     await refuses('a repository that GitHub does not show is refused', 'repository-not-found', ['trust', 'acme/nothing-here']);
     for (const bad of [`https://${TOKEN}${AT}github.com/acme/x`, 'acme', '../x/y', 'acme/..', 'acme/x.git']) await refuses(`'${bad.replace(TOKEN, 'token')}' is not a repository name`, 'not-a-repository', ['trust', bad], secret);
