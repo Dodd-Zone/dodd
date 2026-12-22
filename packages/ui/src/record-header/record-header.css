@@ -62,7 +62,7 @@
 }
 .dodd-record-header [data-part='head'] > [data-part='error'] { margin: 0; color: var(--dodd-color-coral); }
 
-.dodd-record-header > [data-part='frame'] > [data-part='metrics'] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: var(--dodd-space-md); }
+.dodd-record-header > [data-part='frame'] > [data-part='metrics'] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--dodd-space-md); }
 .dodd-record-header > [data-part='frame'] > [data-part='metrics'] > * { min-width: 0; }
 /* The line under the header is the line of the tabs. */
 .dodd-record-header > [data-part='frame'] > [data-part='tabs'] { --tabs-line: 0px; margin-bottom: calc(-1 * var(--_block)); }
