@@ -36,7 +36,6 @@
   place-self: center;
   padding: var(--dodd-space-xs) calc(var(--dodd-space-md) + var(--dodd-space-xs) / 2);
   overflow-wrap: anywhere;
-  pointer-events: none;
 }
 
 .dodd-chip:has(:checked) { color: var(--dodd-color-text); }

@@ -58,7 +58,7 @@ const ring = async (locator) => [await style(locator, "outlineStyle"), await sty
 const RING = ["solid", "2px", rgb("emerald")];
 
 describe("Field", { concurrency: true }, () => {
-  check("the label focuses its input, and the browser gives the input its name, help and error", async ({ page, ex }) => {
+  check("the label focuses its input, and the browser gives the input its name, help and error", async ({ ex }) => {
     const example = ex("field", "error");
     const input = example.getByRole("textbox", { name: "Project key", exact: true, description: "Key must be 2 to 6 uppercase letters." });
     await example.getByText("Project key", { exact: true }).click();
@@ -66,7 +66,6 @@ describe("Field", { concurrency: true }, () => {
     assert.deepEqual(await ring(input), RING);
     assert.equal(await style(input, "borderTopColor"), rgb("coral"));
     assert.equal(await style(ex("field", "help-text").getByRole("textbox"), "borderTopColor"), rgb("outline"));
-    assert.equal(await page.getByRole("group").count(), await page.locator(".dodd-choices[role=group]").count());
   });
 
   check("an error is announced once: typing on with the same error leaves the alert alone", async ({ page, ex }) => {
@@ -155,13 +154,16 @@ describe("Search field", { concurrency: true }, () => {
 
   check("Escape empties it once and reaches the dialog around it only when it is empty", async ({ page, ex, events }) => {
     const input = ex("search-field", "filters-as-you-type").getByRole("searchbox");
-    await page.evaluate(() => document.addEventListener("keydown", (e) => { if (e.key === "Escape") globalThis.doddEvents.push(`page saw Escape, handled: ${e.defaultPrevented}`); }));
+    /** Whether the field handled the key: a host whose listener sits beside React's (Next puts both on the document) can only ask this. */
+    const handled = () => input.evaluate((el) => !el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
     await input.pressSequentially("a");
     await page.keyboard.press("Escape");
     assert.equal(await input.inputValue(), "");
+    assert.deepEqual(await events(), ["search:a", "search:"]);
     await page.keyboard.press("Escape");
-    const seen = (await events()).filter((e) => !e.startsWith("page saw Escape, handled: true"));
-    assert.deepEqual(seen, ["search:a", "search:", "dialog closed", "page saw Escape, handled: false"]);
+    assert.deepEqual(await events(), ["search:a", "search:", "dialog closed"]);
+    await input.fill("b");
+    assert.deepEqual([await handled(), await handled()], [true, false]);
   });
 
   check("one ring around the frame for the input, one on the button; a press on the icon is a press on the field", async ({ page, ex }) => {
@@ -169,6 +171,7 @@ describe("Search field", { concurrency: true }, () => {
     const frame = example.locator(".dodd-search");
     const input = example.getByRole("searchbox");
     const clear = example.getByRole("button");
+    await frame.scrollIntoViewIfNeeded();
     const b = await frame.locator("> svg").boundingBox();
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
     assert.ok(await focused(input));

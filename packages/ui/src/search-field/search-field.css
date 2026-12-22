@@ -26,7 +26,8 @@
   flex: 1;
   box-sizing: border-box;
   min-width: 0;
-  margin: 0;
+  /* As high as the frame with its edge, so that the target is the whole height. */
+  margin: calc(-1 * var(--dodd-border-width)) 0;
   padding: 0;
   padding-inline: calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap)) var(--_inset);
   border: 0;
@@ -63,7 +64,7 @@
   margin-inline: var(--dodd-space-xs);
 }
 /* Nothing to clear. */
-.dodd-search > :is(:placeholder-shown, :read-only) ~ [data-part='clear'] { display: none; }
+.dodd-search > input:is(:placeholder-shown, :read-only) ~ [data-part='clear'] { display: none; }
 
 .dodd-search [data-part='button'] {
   display: inline-flex;

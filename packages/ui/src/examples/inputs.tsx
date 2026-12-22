@@ -93,7 +93,7 @@ function NativeForm(): ReactElement {
       <Field label="Attach" group>
         <CheckboxGroup><Checkbox name="attach" value="log" label="Log" defaultChecked /><Checkbox name="attach" value="picture" label="Picture" /></CheckboxGroup>
       </Field>
-      <Switch name="notify" value="yes" label="Notify me" defaultChecked />
+      <Field label="Notify me"><Switch name="notify" value="yes" defaultChecked /></Field>
       <div className="ex-row"><Button type="submit" variant="primary">Create</Button><Button type="reset">Reset</Button><Button onClick={() => title.current?.focus()}>Edit title</Button></div>
     </form>
   );
