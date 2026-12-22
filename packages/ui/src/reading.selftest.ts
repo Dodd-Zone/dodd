@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { readingExamples } from './examples/reading.tsx';
+import { textInMarkup } from './markup-text.ts';
 import { asCleanHtml, CodeBlock, codeBlockHtml, Document, documentHtml, outsideAddress, pictureHtml, type DocumentOptions, type OutsidePictureOptions } from './index.ts';
 
 let passed = 0;
@@ -106,7 +107,7 @@ test('Picture from another website: its button names the picture and the website
 });
 
 const code = (value: unknown, options = {}) => codeBlockHtml({ code: value as string, ...options });
-const shown = (html: string) => /<code>(.*)<\/code>/s.exec(html)![1].replace(/<[^>]*>/g, '');
+const shown = (html: string) => textInMarkup(/<code>(.*)<\/code>/s.exec(html)![1]);
 
 test('Code block: shown and copied to the letter; numbers are not part of the text', () => {
   const value = '  a\r\n\r\n\tb < c && "d"\n';
