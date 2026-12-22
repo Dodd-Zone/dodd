@@ -1,4 +1,4 @@
-// The frame of a page is sent before the shell's counters are worked out (docs/dashboard.md). The spec
+// The frame of a page is sent before the shell's counters are worked out. The spec
 // runs its own dashboards on its own workspace, with e2e/fixtures/slow-counters.cjs preloaded, so a
 // counter source can be made slow or broken without a switch in the app:
 //   - the menu and the title arrive before a 3 s counter source has finished, and before it is asked;
