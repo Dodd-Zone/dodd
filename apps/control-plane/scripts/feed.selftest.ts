@@ -1,3 +1,4 @@
+// @selftest react-server
 // The feed on a made-up workspace (lib/data/feed.ts, GET /api/feed): every type with who, project and
 // address; each writer called the way it is really called, so that "me" holds only what the dashboard's page
 // sent; each new line once and never for a refused change; paging over a month end; each source broken in

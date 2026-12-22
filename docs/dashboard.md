@@ -1227,6 +1227,22 @@ the lesson words). Nothing is applied from the list. A source that could not be 
 in full, or a listing cut at 500 or at the engine's read limit, is named above the
 list, so an empty list is never taken for "nothing waiting".
 
+`GET /api/review/queue` gives the list the next Review page is built on (no page uses it
+yet): questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
+from sessions and Inbound requests in one list, oldest first, an item without a date last.
+Each item says what is asked, who asked, its project and what the main choice does, and
+carries the calls that decide it: routes that exist, bound to the digest, revision or answer
+state it shows, so a choice about an old state is refused. `count` is the items that can be
+decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
+(`ownerActions`) and the paused notices are given beside the list and never counted.
+`unread` names what had to be left out, and `partial` then says that the count is "at
+least": a store or an Inbound source that can't be read, a damaged question, candidate, idea
+or knowledge update, an undecided knowledge update whose file was moved or whose project was
+renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
+what one read takes. A roadmap that can't be read in full is named without `partial`, because
+owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
+neither listed nor named here. Reading the list decides and writes nothing.
+
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
 dashboard while it runs. It is kept until something it depends on changes: the
@@ -1439,7 +1455,8 @@ and the sample app before serving. If generation fails, stop and start a fresh
 run. Never infer the newest run from a PID or wildcard, reuse another run's
 root, or clear state after a directory change. Ctrl-C lets the runner clean
 up its own copy. To test the generator alone, run
-`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`.
+`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`; CI runs it with the other
+self-tests of the dashboard.
 
 **The workspaces.** `full` has 3 projects and 16 tasks, owner questions (two with long answer
 options, one copied from a real phone screenshot), 15 inbox notes, missions and roadmaps, lessons
@@ -1684,6 +1701,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
+| `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
