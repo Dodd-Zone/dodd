@@ -506,7 +506,8 @@ void (async () => {
   const name = { patch: { name: "Never" } };
 
   await check("not allowed: each source is named, the good ones stay, nothing is written", async () => {
-    for (const faults of [[["readFileSync", "/content/tasks/settings.yaml"]], [["readFileSync", "/content/tasks/"], ["statSync", "/content/tasks/"]]] as [string, string][][]) {
+    // The file closed, the folder closed, and only its dates closed (the read works, the loader's stat doesn't).
+    for (const faults of [[["readFileSync", "/content/tasks/settings.yaml"]], [["readFileSync", "/content/tasks/"], ["statSync", "/content/tasks/"]], [["statSync", "/content/tasks/settings.yaml"]]] as [string, string][][]) {
       const [file, entry, entrySave, rename] = denied(faults, [["ATL"], ["SID"], ["SID", name], ["ATL", name]]);
       assert.deepEqual([file.status, sources(file), file.body.editable.includes("name"), file.body.values.name], [200, [SETTINGS], false, "Atlas"]);
       for (const no of [entry, entrySave]) assert.deepEqual([no.status, sources(no)], [422, [SETTINGS]]);
