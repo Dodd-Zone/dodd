@@ -1,7 +1,7 @@
 'use client';
 import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from '../button/Button.tsx';
-import { useMergedRef } from '../host-events.ts';
+import { ownPresses, useMergedRef } from '../host-events.ts';
 import { refuseSecondPress } from '../second-press.ts';
 import { showSheet } from '../tooltip/place.ts';
 
@@ -12,28 +12,47 @@ export interface SheetProps extends Omit<ComponentPropsWithRef<'dialog'>, 'title
   onClose: (press?: MouseEvent) => void;
   /** The word of its button. */
   done?: string;
+  /** A cross in place of that word, which is then its name. */
+  cross?: boolean;
   /** Other buttons, before that one. */
   actions?: ReactNode;
-  /** What has the focus at first. Without it, the first control in the sheet. */
+  /** What has the focus at first. Without it, the first control of the content, else the button that closes the sheet. */
   start?: RefObject<HTMLElement | null>;
 }
 
+const CONTROLS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]';
+
 /**
  * Sheet: what a phone opens over the page, at its lower edge. It is a modal `<dialog>`, open as long as it is rendered, so the page behind it
- * is out of reach for keys and screen readers, and Back closes it. The focus goes back by itself. Style it with `sheet.css` and `button.css`.
+ * is out of reach for keys and screen readers, and Back closes it. The focus goes back by itself. Its presses stay its own.
+ * Style it with `sheet.css` and `button.css`, with a cross also `tooltip.css`.
  */
-export function Sheet({ title, onClose, done = 'Close', actions, start, className, children, ref, onKeyDown, ...rest }: SheetProps): ReactElement {
+export function Sheet({ title, onClose, done = 'Close', cross = false, actions, start, className, children, ref, onClick, onKeyDown, ...rest }: SheetProps): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null);
   const dialogRef = useMergedRef(dialog, ref);
+  const body = useRef<HTMLDivElement>(null);
+  const closer = useRef<HTMLButtonElement>(null);
   const id = useId();
   /** How often it was closed although its host keeps it open. */
   const [kept, setKept] = useState(0);
+  /** Code called `close()`: whoever did that needs no question about it. */
+  const told = useRef(false);
 
   useLayoutEffect(() => {
     const sheet = dialog.current;
     if (!sheet) return;
     start?.current?.setAttribute('autofocus', ''); // what `showModal` looks for; React has no such attribute
+    sheet.close = (result) => {
+      if (sheet.open) told.current = true;
+      HTMLDialogElement.prototype.close.call(sheet, result);
+    };
     const hide = showSheet(sheet);
+    // The browser would take the first control of all, which may be an action such as "Discard".
+    const inside = Array.from(body.current?.querySelectorAll<HTMLElement>(CONTROLS) ?? []).filter((e) => e.tabIndex >= 0);
+    for (const control of [start?.current, ...inside, closer.current]) {
+      control?.focus();
+      if (control && control === document.activeElement) break;
+    }
     if (!kept) return hide;
     // Shown again. Only after another press does it take Back once more, so nobody is caught in it.
     const again = () => sheet.removeAttribute('closedby');
@@ -58,8 +77,13 @@ export function Sheet({ title, onClose, done = 'Close', actions, start, classNam
       {...rest}
       ref={dialogRef}
       className={className ? `dodd-sheet ${className}` : 'dodd-sheet'}
+      onClick={(e) => {
+        onClick?.(e);
+        ownPresses.onClick(e);
+      }}
       onKeyDown={(e) => {
         onKeyDown?.(e);
+        ownPresses.onKeyDown(e);
         if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return;
         // Handled here: a panel or dialog around the sheet must not act on the same key.
         e.preventDefault();
@@ -70,16 +94,18 @@ export function Sheet({ title, onClose, done = 'Close', actions, start, classNam
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         e.stopPropagation();
-        if (!e.cancelable) return; // there was no press since the last time: the browser closes it, see below
+        if (!e.cancelable) return; // it was refused too often, or nobody pressed anything since: the browser closes it, see below
         e.preventDefault();
         onClose();
       }}
-      // Closed and still rendered: the browser did it without asking, or the host refused.
+      // Closed and still rendered: the browser did it without asking, or the host refused after it had called `close()`.
       onClose={(e) => {
         if (e.target !== e.currentTarget) return;
         e.stopPropagation();
+        const known = told.current;
+        told.current = false;
         if (e.currentTarget.open) return;
-        onClose();
+        if (!known) onClose();
         setKept((n) => n + 1);
       }}
     >
@@ -89,10 +115,12 @@ export function Sheet({ title, onClose, done = 'Close', actions, start, classNam
           <span id={id} data-part="title" dir="auto">{title}</span>
           <span data-part="actions">
             {actions}
-            <Button variant="quiet" onClick={leave}>{done}</Button>
+            {cross
+              ? <Button ref={closer} icon="x" label={done} variant="quiet" onClick={leave} />
+              : <Button ref={closer} variant="quiet" onClick={leave}>{done}</Button>}
           </span>
         </div>
-        {children}
+        <div ref={body} data-part="body">{children}</div>
       </div>
     </dialog>
   );

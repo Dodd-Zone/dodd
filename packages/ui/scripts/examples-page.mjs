@@ -17,13 +17,17 @@ const CSS = [
   'row/row', 'disclosure/disclosure', 'toolbar/toolbar', 'show-more/show-more', 'empty-state/empty-state', 'skeleton/skeleton',
   'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm',
   'toast/toast', 'inline-alert/inline-alert', 'freshness/freshness', 'form-section/form-section', 'save-bar/save-bar',
+  'section-header/section-header', 'local-tabs/local-tabs', 'record-header/record-header', 'side-panel/side-panel',
+  'document/document', 'code-block/code-block',
   'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
   'sheet/sheet', 'select/select', 'combobox/combobox', 'typed-field/typed-field', 'date-picker/date-picker', 'time-picker/time-picker', 'path-picker/path-picker',
-  'colour-field/colour-field', 'editable-collection/editable-collection', 'schedule-editor/schedule-editor',
+  'colour-field/colour-field', 'editable-collection/editable-collection',
+  'schedule-editor/schedule-editor',
   'examples/examples',
 ];
 
-export async function examplesPage() {
+/** `strict`: with React's development build, whose strict mode runs every effect twice. */
+export async function examplesPage({ strict = false } = {}) {
   const require = createRequire(import.meta.url);
   const from = (pkg) => createRequire(require.resolve(`${pkg}/package.json`));
   const esbuild = from('tsx')('esbuild');
@@ -32,7 +36,7 @@ export async function examplesPage() {
     bundle: true, write: false, minify: true, format: 'iife', platform: 'browser', target: 'es2022', jsx: 'automatic',
     // esbuild does not follow pnpm's junctions on Windows, so react-dom's own dependency is named here.
     alias: { scheduler: from('react-dom').resolve('scheduler') },
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: { 'process.env.NODE_ENV': strict ? '"development"' : '"production"' },
     logLevel: 'error',
   });
   const css = CSS.map((name) => readFileSync(join(root, 'src', `${name}.css`), 'utf8')).join('\n');
