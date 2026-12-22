@@ -20,7 +20,6 @@ const log = makeLogger("capture");
 const SLUG_RE = /^[a-zA-Z0-9._-]+$/;
 const DATED_SLUG_RE = /^\d{4}-\d{2}-\d{2}-[a-zA-Z0-9._-]+$/;
 
-
 function ensureDatedSlug(slug: string | null | undefined): string | null {
   if (!slug) return null;
   return DATED_SLUG_RE.test(slug) ? slug : `${localDate()}-${slug}`;

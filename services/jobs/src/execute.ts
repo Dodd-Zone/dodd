@@ -115,7 +115,9 @@ export async function executeJob(cfg: JobConfig, trigger: Trigger, deps: Execute
   } catch (e) {
     // The run was never recorded (run history locked, full or broken), so nothing below will release the
     // lock: kept, it would refuse every other job until it goes stale.
-    releaseLock(deps.lockPath);
+    try {
+      releaseLock(deps.lockPath);
+    } catch { /* the start's own error says more */ }
     throw e;
   }
   const logPath = join(deps.logDir, cfg.name, `${runId}.log`);

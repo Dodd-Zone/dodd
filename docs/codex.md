@@ -194,7 +194,7 @@ so the adapter builds every answer from the known fields only:
   closed rather than open. `DODD_OUTWARD_GUARD=0`, `DODD_GIT_GUARD=0` and
   `DODD_LESSONS_TOOL=0` turn their part off.
 - Stop: `{ "decision": "block", "reason": ... }` (Codex continues the turn with
-  the reason), else `{}`.
+  the reason), or `{ "systemMessage": ... }` when verify ran out of time, else `{}`.
 - PreCompact and PostCompact: nothing (`continue: false` would stop Codex).
 
 The adapter always exits 0 and writes nothing on stderr; unreadable input gets no

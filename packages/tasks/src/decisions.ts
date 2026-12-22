@@ -18,6 +18,7 @@ import { folderState, type FolderState } from "@dodd/core-lib/state-layout";
 import { TaskValidationError, issuesOf } from "./schema.ts";
 import { TaskConflictError, type TaskStore } from "./store.ts";
 import { recordActivity } from "./activity.ts";
+import { localDay } from "./derive.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
 import { acknowledgeNumbered, answerPreconditionOf, earlierTarget, notePendingDelivery, TASK_ID, claimAnswerSchema, claimWithdrawalSchema, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, projectNumbered, publishClaim, readNumbered, writeNumberedMirror, type ClaimState, type NumberedClaim } from "./numbered-answers.ts";
 export { answerPreconditionOf, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, DecisionFilesystemError } from "./numbered-answers.ts";
@@ -438,7 +439,7 @@ export function answerAndDeliver(store: TaskStore, stateDir: string, id: string,
     // ... and, like a claim, only to a task created no later than the question.
     const target = q.task_id !== undefined ? q.task_id : taskResolver(store)(q.asked_by.ref, q.created ?? "");
     if (!target) return q;
-    const line = `**Answered ${q.answer!.at.slice(0, 10)} (${q.id}):** ${q.question} -> ${q.answer!.choice}${q.answer!.note ? ` (${q.answer!.note})` : ""}`;
+    const line = `**Answered ${localDay(q.answer!.at)} (${q.id}):** ${q.question} -> ${q.answer!.choice}${q.answer!.note ? ` (${q.answer!.note})` : ""}`;
     for (let attempt = 0; ; attempt++) {
       const task = store.get(target);
       if (!task) return q;

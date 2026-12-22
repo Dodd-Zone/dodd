@@ -25,6 +25,13 @@ export function localDate(d: Date = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** The local calendar day of a stored value: a UTC moment ("...T21:30:00.000Z") is turned into its local day; a plain
+ *  day stays as written. Cutting the first ten characters off a moment gives the UTC day, which differs at night. */
+export function localDay(value: string): string {
+  const at = value.includes("T") ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? localDate(new Date(at)) : value.slice(0, 10);
+}
+
 /** True for a YYYY-MM-DD that names a day on the calendar. Date.parse rolls an
  *  overflow over ("2027-02-30" reads as 2 March), so the parts must come back
  *  unchanged: 2028-02-29 passes, 2027-02-29, 2027-02-30 and 2027-04-31 do not. */

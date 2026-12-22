@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { runCodexHook } from "./codex-hook.mjs";
 import { decide, workspace } from "./verify-hook.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -68,14 +69,19 @@ try {
   const said = [];
   const write = process.stderr.write;
   process.stderr.write = (s) => (said.push(String(s)), true);
-  let late;
+  let late, codex;
   try {
     late = decide(payload, { ...env, FAKE_MODE: "slow" }, { deadlineMs: 500 });
+    codex = JSON.parse(runCodexHook("verify", payload, { env: { ...env, FAKE_MODE: "slow" }, ws, verifyMs: 500 }));
   } finally {
     process.stderr.write = write;
   }
   check("checks that ran out of time allow the stop", late !== null && late.decision === undefined, JSON.stringify(late));
   check("...and tell the user the work is not verified", /ran out of time/.test(late?.systemMessage ?? "") && /not verified/.test(late?.systemMessage ?? "") && /ran out of time/.test(said.join("")), JSON.stringify([late, said]));
+
+  check("...in Codex too, with nothing that blocks the stop", codex.systemMessage === late?.systemMessage && Object.keys(codex).length === 1, JSON.stringify(codex));
+  const codexBlock = JSON.parse(runCodexHook("verify", payload, { env: { ...env, FAKE_MODE: "block" }, ws }));
+  check("a block still reaches Codex as a block", codexBlock.decision === "block" && codexBlock.reason === "verify --quick failed" && !("systemMessage" in codexBlock), JSON.stringify(codexBlock));
 
   fs.rmSync(seen, { force: true });
   check("DODD_VERIFY_ON_STOP=0: off, the pack is not run", decide(payload, { ...env, DODD_VERIFY_ON_STOP: "0", FAKE_MODE: "block" }) === null && read() === null);
