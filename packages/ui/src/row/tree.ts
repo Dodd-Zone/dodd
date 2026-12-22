@@ -56,6 +56,8 @@ export interface RowLayout {
   statusFirst?: boolean;
   /** Too much for one line in a list narrower than 960px: the metadata stands under the title there. */
   wide?: boolean;
+  /** The progress stands under the title, with its number below the bar, and may be as long as the title's column. */
+  progressUnder?: boolean;
 }
 
 /** The layouts of the presets. */
@@ -64,6 +66,7 @@ export const ROW_LAYOUTS = {
   agenda: { lead: 96, key: 96, cells: [72], status: 96 },
   project: { key: 64, cells: [{ width: 64, end: true }, { width: 72, end: true }, { width: 80, end: true }, { width: 80, end: true }, { width: 88, end: true }], status: 120, statusFirst: true, wide: true },
   mission: { key: 64, progress: 168, figure: 68, cells: [128, { width: 88, end: true }, { width: 64, end: true }], status: 80, wide: true },
+  roadmap: { key: 88, figure: 64, cells: [80, 176, { width: 88, end: true }], status: 104, statusFirst: true, wide: true, progressUnder: true },
 } as const satisfies Record<string, RowLayout>;
 export type RowPreset = keyof typeof ROW_LAYOUTS;
 
@@ -125,7 +128,7 @@ export function layoutOf(layout: RowPreset | RowLayout): RowLayout {
 
 /** The list around the rows; it holds the columns they share. */
 export function rowListTree({ label, layout = {}, className }: RowListOptions, rows: readonly El[]): El {
-  const { lead, key, progress, figure, cells = [], status, statusFirst, wide } = layoutOf(layout);
+  const { lead, key, progress, figure, cells = [], status, statusFirst, wide, progressUnder } = layoutOf(layout);
   const columns = cells.map((column) => (typeof column === 'number' ? { width: column, end: false } : column));
   const widths: [string, number | undefined][] = [['--key-width', key], ['--_lead', lead], ['--_progress', progress], ['--progress-figure-width', figure], ['--_status', status], ...columns.map((c, i): [string, number] => [`--_c${i + 1}`, c.width])];
   const style = widths.flatMap(([name, width]) => {
@@ -136,7 +139,7 @@ export function rowListTree({ label, layout = {}, className }: RowListOptions, r
   columns.forEach((c, i) => { if (c.end) style.push(`--_j${i + 1}:end`); });
   return el('ul', [
     ['class', className ? `dodd-rows ${className}` : 'dodd-rows'], ['role', 'list'], ['aria-label', textOr(label, 'Records')],
-    ...flag('data-status-first', statusFirst), ...flag('data-wide', wide), ...(style.length ? [['style', style.join(';')] as const] : []),
+    ...flag('data-status-first', statusFirst), ...flag('data-wide', wide), ...flag('data-progress-under', progressUnder), ...(style.length ? [['style', style.join(';')] as const] : []),
   ], rows);
 }
 

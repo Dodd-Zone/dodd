@@ -5,7 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { rowExamples } from './examples/rows.tsx';
 import { NOW, ZONE } from './examples/status.tsx';
 import {
-  AgendaRow, Checkbox, Disclosure, disclosureHtml, DISCLOSURE_VARIANTS, GroupHeader, groupHeaderHtml, MissionRow, ProjectRow, progressHtml, Row, RowFact, RowList, rowListHtml, ROW_LAYOUTS, statusOf, Switch, TaskRow,
+  AgendaRow, Checkbox, Disclosure, disclosureHtml, DISCLOSURE_VARIANTS, GroupHeader, groupHeaderHtml, iconSvg, MissionRow, ProjectRow, progressHtml, RoadmapRow, Row, RowFact, RowList, rowListHtml, ROW_LAYOUTS, statusOf, Switch, TaskRow,
   type GroupHeaderOptions, type RowLayout, type RowOptions,
 } from './index.ts';
 
@@ -70,7 +70,7 @@ test('Row list: widths for its columns, from a preset or its own', () => {
   const list = (layout?: unknown) => /<ul[^>]*>/.exec(rowListHtml({ label: ' ', layout: layout as RowLayout, rows: [] }))![0];
   assert.equal(list(), '<ul class="dodd-rows" role="list" aria-label="Records">');
   assert.match(list({ lead: 10, key: 20, progress: 30, figure: 35, status: 40, cells: [50, { width: 60, end: true }], statusFirst: true }), /data-status-first="" style="--key-width:20px;--_lead:10px;--_progress:30px;--progress-figure-width:35px;--_status:40px;--_c1:50px;--_c2:60px;--_j2:end"/);
-  assert.match(list({ wide: true }), /data-wide=""/);
+  assert.match(list({ wide: true, progressUnder: true }), /data-wide="" data-progress-under=""/);
   for (const name of Object.keys(ROW_LAYOUTS)) assert.match(list(name), /style="--key-width/);
   for (const bad of ['constructor', 'grid']) assert.throws(() => list(bad), /unknown row layout/);
   for (const bad of [NaN, -1, '5px;color:red']) assert.throws(() => list({ key: bad }), /a row column needs a width/);
@@ -87,13 +87,14 @@ test('Presets: they fill the slots of Row, always with the same columns', () => 
   assert.equal(words(render(createElement(AgendaRow, { ...base, date: '2026-12-23', owner: 'agent', status: 'Running' }))), 'Tomorrow|A-1|T|Agent|Running');
   assert.equal(words(render(createElement(ProjectRow, { ...base, ...counts, description: 'About', lastActivity: '2026-12-21', status: 'On track' }))), 'A-1|T|About|9 open|1 overdue|0 due today|1 decision|yesterday|On track');
   assert.equal(words(render(createElement(MissionRow, { ...base, progress: { total: 8, done: 5 }, session: { startedAt: '2026-12-22T09:53:00Z' }, waiting: { count: 2 }, status: 'Active' }))), 'A-1|T|5 of 8|Checkpoints: 5 of 8 done, 3 to do|Agent working now · 12 min|2 waiting|Active');
+  assert.equal(words(render(createElement(RoadmapRow, { ...base, progress: { total: 8, done: 5, running: 1 }, streams: 1, warning: 'Drifting: 3 steps late', lastActivity: '2026-12-21', status: 'Complete' }))), 'A-1|T|5 of 8|Steps: 5 of 8 done, 1 running, 2 to do|1 stream|Drifting: 3 steps late|yesterday|Complete');
   const bare = { title: 'T', ...at };
   const unknown = { count: null };
   assert.deepEqual(
-    [cells(createElement(TaskRow, { ...bare, owner: null })), cells(createElement(AgendaRow, { ...bare, date: null })), cells(createElement(ProjectRow, { ...bare, open: unknown, overdue: unknown, dueToday: unknown, decisions: unknown })), cells(createElement(MissionRow, { ...bare, progress: { total: null } }))],
-    [ROW_LAYOUTS.task, ROW_LAYOUTS.agenda, ROW_LAYOUTS.project, ROW_LAYOUTS.mission].map((l) => l.cells.length),
+    [cells(createElement(TaskRow, { ...bare, owner: null })), cells(createElement(AgendaRow, { ...bare, date: null })), cells(createElement(ProjectRow, { ...bare, open: unknown, overdue: unknown, dueToday: unknown, decisions: unknown })), cells(createElement(MissionRow, { ...bare, progress: { total: null } })), cells(createElement(RoadmapRow, { ...bare, progress: { total: null }, streams: null }))],
+    [ROW_LAYOUTS.task, ROW_LAYOUTS.agenda, ROW_LAYOUTS.project, ROW_LAYOUTS.mission, ROW_LAYOUTS.roadmap].map((l) => l.cells.length),
   );
-  assert.deepEqual(['Doing', 'Dropped', 'On track', 'Quiet'].map((word) => statusOf(word).kind), ['running', 'skipped', 'healthy', 'off']);
+  assert.deepEqual(['Doing', 'Dropped', 'On track', 'Quiet', 'Active', 'Complete', 'Draft'].map((word) => statusOf(word).kind), ['running', 'skipped', 'healthy', 'off', 'active', 'done', 'todo']);
 });
 
 test('Presets: a count links to its list, a zero does not, and an unknown one is never 0', () => {
@@ -105,6 +106,15 @@ test('Presets: a count links to its list, a zero does not, and an unknown one is
   assert.ok(!render(createElement(RowFact, { text: 'x', href: 'javascript:x' })).includes('<a'));
   const waiting = (n: unknown) => words(render(createElement(MissionRow, { title: 'T', ...at, progress: { total: 1 }, waiting: { count: n as number } })));
   assert.ok([null, -1, 1.5].every((n) => waiting(n).endsWith('– waiting')) && !waiting(0).includes('waiting'));
+});
+
+test('Roadmap: what is missing is said or left out, never drawn as 0', () => {
+  const roadmap = (options: object) => words(render(createElement(RoadmapRow, { title: 'T', ...at, progress: { total: null }, streams: null, ...options })));
+  assert.equal(roadmap({ warning: ' ' }), 'T|–|Steps: progress unavailable|– streams');
+  for (const odd of [undefined, NaN, -1, 1.5, '3']) assert.match(roadmap({ streams: odd }), /– streams/, String(odd));
+  assert.match(roadmap({ streams: 0 }), /0 streams/);
+  assert.match(render(createElement(RowFact, { text: 'Drifting', tone: 'warning' })), new RegExp(`^<span data-part="fact" data-tone="warning"><svg .*</svg>Drifting</span>$`));
+  assert.ok(render(createElement(RowFact, { text: 'Drifting', tone: 'warning', href: '#d' })).includes(iconSvg('alert-triangle')) && !render(createElement(RowFact, { text: 'x', tone: 'attention' })).includes('<svg'), 'the triangle marks a warning only');
 });
 
 test('Times in a row are text, so that a row has no tab stop beside its links and controls', () => {
