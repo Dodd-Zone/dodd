@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_FILE, attestHeavyJobs, lintHeadWorkflow } from './ci-attest.mjs';
 import { scanPullRequest, scanRefusal } from './council-scan.mjs';
+import { REVIEW_WORD } from './review-gate.mjs';
 
 const SCRIPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_ROOT = path.resolve(SCRIPTS, '..', '..');
@@ -30,7 +31,7 @@ function child(script, args, env, cwd) {
   return r;
 }
 
-/** { tier, headSha, ci, files } of PR <pr>: the installed classifier over the base commit's map. Throws when it cannot be had. */
+/** { tier, review, headSha, ci, files } of PR <pr>: the installed classifier over the base commit's map. Throws when it cannot be had. */
 export function computeTier(repo, pr, env = process.env) {
   const r = child('review-tier.mjs', ['--pr', String(pr), '--repo', repo], env, CORE_ROOT);
   if (r.status !== 0) {
@@ -46,7 +47,8 @@ export function computeTier(repo, pr, env = process.env) {
   }
   if (!Object.hasOwn(TIER_RANK, j?.tier) || !SHA.test(j.source?.headSha ?? '')) throw new Error(`cannot compute the review tier of PR #${pr}: unreadable review-tier output`);
   if (!SHA.test(j.source?.baseSha ?? '')) throw new Error(`cannot compute the review tier of PR #${pr}: unreadable review-tier output`);
-  return { tier: j.tier, headSha: j.source.headSha, baseSha: j.source.baseSha, ci: j.ci, files: Array.isArray(j.files) ? j.files : [] };
+  if (!Object.hasOwn(REVIEW_WORD, j.review?.needed)) throw new Error(`cannot compute the review tier of PR #${pr}: review-tier names no review`);
+  return { tier: j.tier, review: j.review.needed, reasons: j.review.reasons, headSha: j.source.headSha, baseSha: j.source.baseSha, ci: j.ci, files: Array.isArray(j.files) ? j.files : [] };
 }
 
 /**
@@ -84,12 +86,22 @@ export function attestPr({ repo, number, head, baseSha, env = process.env, tierO
 }
 
 /**
+ * How many reviewers a --scores text names, one score from 0 to 10 for each: "9/8", "9, 8" or "9 and 8". Null for anything else, and for
+ * "9/10", which can be read as one score out of ten.
+ */
+export function scoreCount(text) {
+  const parts = String(text ?? '').trim().split(/\s*(?:\/|,|\band\b)\s*/);
+  if (!parts.every((p) => /^(?:10|\d(?:\.\d)?)$/.test(p)) || /^[\d.]+\s*\/\s*10$/.test(String(text).trim())) return null;
+  return parts.length;
+}
+
+/**
  * The preconditions of a PASS on <sha> of PR <pr>, given what the PR API said when the verdict was asked for
- * (`before`: { head, baseSha }) and a way to read it again (`reread`). Returns { tier } (the computed tier) or throws
- * Error('refused: ...'): the --tier is lighter than the computed tier, the evidence check fails, the pack's tier is
+ * (`before`: { head, baseSha }) and a way to read it again (`reread`). Returns { tier, review } (computed) or throws
+ * Error('refused: ...'): the --tier is lighter than the computed tier, a full review has fewer than two scores, the evidence check fails, the pack's tier is
  * lighter than the computed one, the content check has no clean result, or the PR moved (head or base) between the first read and the last.
  */
-export function passPreconditions({ repo, pr, sha, declared, before, reread, env = process.env }) {
+export function passPreconditions({ repo, pr, sha, declared, scores, before, reread, env = process.env }) {
   const refuse = (m) => new Error(`refused: ${m}`);
   if (runsFromHead(sha)) throw refuse(`this checkout contains the PR's head ${sha.slice(0, 7)}: run council-status from trusted code (the installed core or the lead's stage checkout), not from the PR's branch`);
   let computed;
@@ -101,6 +113,9 @@ export function passPreconditions({ repo, pr, sha, declared, before, reread, env
   if (computed.baseSha !== before.baseSha) throw refuse(`the tier was computed on base ${computed.baseSha.slice(0, 7)}, not on ${String(before.baseSha).slice(0, 7)}: the base moved; review again`);
   if (computed.headSha !== sha) throw refuse(`the tier was computed on ${computed.headSha.slice(0, 7)}, not on --sha ${sha.slice(0, 7)}: the head moved; review the new head first`);
   if (declared && lighter(declared, computed.tier)) throw refuse(`--tier ${declared} is lighter than the computed tier ${computed.tier} (review-tier from the base map). A PASS needs at least ${computed.tier}`);
+  // A verdict given as T1 is a full review too, whatever was computed: a later T1 may rely on it (council-carry.mjs).
+  const review = declared === 'T1' ? 'full' : computed.review;
+  if (review === 'full' && !(scoreCount(scores) >= 2)) throw refuse(`a full review needs two reviewers (${declared === 'T1' ? '--tier T1' : computed.reasons[0]}): give both scores, for example --scores "9/8"`);
   // A PR that changes ci.yml defines its own gates: its file must pass the base's lint (the lint and the map are not the PR's).
   if (computed.files.some((f) => f.path === CI_FILE || f.from === CI_FILE)) {
     let problems;
@@ -119,5 +134,5 @@ export function passPreconditions({ repo, pr, sha, declared, before, reread, env
   // The checks read the PR themselves: the head and base must still be the ones this verdict was given on, read again right before the post.
   const now = reread();
   if (now.head !== sha || now.baseSha !== before.baseSha) throw refuse(`PR #${pr} moved while it was checked (head ${String(now.head).slice(0, 7)}, expected ${sha.slice(0, 7)}); review the new head first`);
-  return { tier: computed.tier };
+  return { tier: computed.tier, review };
 }
