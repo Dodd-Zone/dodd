@@ -166,6 +166,31 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     }, { view: "phone" });
   }
 
+  for (const [view, back] of [["phone", false], ["phone", true], ["desktop", false], ["desktop", true]]) {
+    check(`${back ? "Back" : "Escape"} in the Side panel, ${view}: only what one of its inputs or its menu opened`, async ({ page, ex, events }) => {
+      await standStill(page);
+      if (back) await escapeIsBack(page);
+      const example = ex("sheet", "in-a-side-panel");
+      await example.getByRole("button", { name: "Open the task" }).click();
+      const panel = example.locator(".dodd-panel");
+      await page.clock.runFor(600);
+      for (const control of [panel.getByRole("combobox", { name: "Priority" }), panel.getByRole("combobox", { name: "Project" }), panel.getByRole("button", { name: "Task actions" })]) {
+        const one = await control.elementHandle(); // the sheet of a Combobox has another one with its name
+        await control.click();
+        assert.equal(await one.getAttribute("aria-expanded"), "true");
+        const inside = panel.locator("dialog[open], [popover]:popover-open").last();
+        assert.ok(await inside.evaluate((e) => !e.closest("[inert]")), "the panel does not take it out of reach");
+        await keys(page, "Escape");
+        assert.deepEqual([await one.getAttribute("aria-expanded"), await one.evaluate((e) => e === document.activeElement), await panel.count(), await events()], ["false", true, 1, []]);
+        await page.clock.runFor(600);
+      }
+      await panel.getByRole("combobox", { name: "Priority" }).click();
+      await panel.getByRole("option", { name: "P1" }).click();
+      if (!back) await keys(page, "Escape");
+      assert.deepEqual([await events(), await panel.count()], back ? [["priority:p1"], 1] : [["priority:p1", "record closed"], 0]);
+    }, { view });
+  }
+
   check("closed by the browser without asking: the component is closed too, and opens again", async ({ page, ex }) => {
     const example = ex("select", "closed");
     const control = example.locator("[data-part=control]");
