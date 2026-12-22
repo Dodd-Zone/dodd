@@ -20,7 +20,7 @@
     ],
     "uiDirs": ["apps/control-plane/components/ui/**"],
     "rawElements": ["button", "input", "select", "textarea"],
-    "bannedImports": ["**/ui/Inspector", "./Inspector"],
+    "bannedImports": ["**/ui/Inspector", "**/ui/Inspector.*", "./Inspector", "./Inspector.*"],
     "colourAttributes": ["style", "fill", "stroke", "color", "stopColor"]
   },
   "legacy": {
