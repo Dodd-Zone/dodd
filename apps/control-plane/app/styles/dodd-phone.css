@@ -75,7 +75,10 @@
   }
 
   .topbar [data-part='heading'] { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 0; text-align: end; }
-  .topbar [data-part='heading'] > :is(h1, p) { grid-column: 2; min-width: 0; }
+  .topbar [data-part='heading'] > :is(h1, p, [data-part='place']) { grid-column: 2; min-width: 0; }
+  /* A record draws its own title: the bar says where Back leads to. */
+  .topbar [data-part='place'] { display: block; font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family); letter-spacing: var(--dodd-type-page-title-tracking); }
+  .canvas:has(.dodd-phone-back) > .dodd-tabs { display: none; }
   .topbar > [data-part='slot']:empty::before { text-align: end; }
 
   /* A long title makes the bar taller instead of being cut; the line under it stays one line. */

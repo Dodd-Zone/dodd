@@ -73,7 +73,9 @@
 .dodd-trail li > svg { flex: none; }
 .dodd-trail li > a { overflow: hidden; border-radius: var(--dodd-radius-sm); color: inherit; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .dodd-trail li > a:hover { color: var(--dodd-color-text); text-decoration: underline; }
-.dodd-trail [data-part='more'] { display: none; }
+.dodd-trail [data-part='current'] { color: var(--dodd-color-text); }
+.dodd-trail [data-part='current'] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dodd-trail [data-part='more'], .topbar [data-part='place'] { display: none; }
 
 /* ---- Tabs: a destination's pages, a project's and Review's sections. Square text tabs, the open one underlined ---- */
 .dodd-tabs { display: flex; flex: none; gap: var(--dodd-space-xl); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); overflow-x: auto; scrollbar-width: none; }
@@ -114,7 +116,8 @@ main .dodd-tabs { margin: calc(-1 * var(--frame-pt)) calc(-1 * var(--frame-px)) 
 @media (max-width: 1024px) {
   .topbar [data-part='search'] { width: auto; }
   .topbar [data-part='search'] > span { display: none; }
-  .dodd-trail [data-part='middle'] { display: none; }
+  /* Out of sight, but not for a screen reader, and there while a key has reached it. */
+  .dodd-trail [data-part='middle']:not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .dodd-trail [data-part='more'] { display: flex; }
 }
 

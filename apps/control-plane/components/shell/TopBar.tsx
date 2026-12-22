@@ -32,6 +32,7 @@ import { Icon } from "@dodd/ui/icons/react";
 import { navigating } from "@/components/shell/navigating";
 import { DoddMark } from "@/components/shell/RailNav";
 import { Trail, type Crumb } from "@/components/shell/Trail";
+import { useTruncatedTitle } from "@/components/shell/use-truncated-title";
 import { TabStrip } from "@/components/ui/TabStrip";
 import { goBack } from "@/lib/page-back";
 import { activeDestinationId, activePageId, isTabPath, type NavDestination } from "@/lib/nav";
@@ -40,13 +41,21 @@ interface TopBarState {
   nav: NavDestination[];
   slot: HTMLElement | null;
   setSlot: (el: HTMLElement | null) => void;
+  /** On a phone, the record that lies over its list: Back closes it. */
+  over: Over | null;
+  setOver: (over: Over | null) => void;
+}
+interface Over {
+  href: string;
+  close: () => void;
 }
 
 const TopBarCtx = createContext<TopBarState | null>(null);
 
 export function TopBarProvider({ nav, children }: { nav: NavDestination[]; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  return <TopBarCtx.Provider value={{ nav, slot, setSlot }}>{children}</TopBarCtx.Provider>;
+  const [over, setOver] = useState<Over | null>(null);
+  return <TopBarCtx.Provider value={{ nav, slot, setSlot, over, setOver }}>{children}</TopBarCtx.Provider>;
 }
 
 /** The title a pathname shows before its page's heading arrives: the destination, or nothing. */
@@ -80,24 +89,6 @@ export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch
 /** useLayoutEffect in the browser; the server runs no effects. */
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-/** A title or context line cut short by the bar's width carries its whole text as a tooltip. */
-function useTruncatedTitle<T extends HTMLElement>(text: string) {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const check = () => {
-      if (el.scrollWidth > el.clientWidth + 1) el.setAttribute("title", text || el.textContent || "");
-      else el.removeAttribute("title");
-    };
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  });
-  return ref;
-}
-
 /** A plain click on Back returns to the page before; a click that opens a tab, or one with nothing before it, follows the link. */
 function onBack(e: MouseEvent<HTMLAnchorElement>, href: string) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -106,8 +97,29 @@ function onBack(e: MouseEvent<HTMLAnchorElement>, href: string) {
   navigating(to ?? href);
 }
 
-/** The page's title and context line, in the top bar. Rendered by PageHeading. */
-export function PageTitle({ title, sub, trail = [] }: { title: ReactNode; sub?: ReactNode; trail?: Crumb[] }) {
+function closeOver(e: MouseEvent, over: Over) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  over.close();
+}
+
+/** While a record lies over its list on a phone, `href` is the list's address and the top bar has Back, which calls `close`. Null: nothing lies over it. */
+export function usePhoneBack(href: string | null, close: () => void) {
+  const setOver = useContext(TopBarCtx)?.setOver;
+  const latest = useRef(close);
+  useEffect(() => { latest.current = close; });
+  useBeforePaint(() => {
+    if (!setOver || href === null) return;
+    setOver({ href, close: () => latest.current() });
+    return () => setOver(null);
+  }, [setOver, href]);
+}
+
+/**
+ * The page's title and context line, in the top bar. Rendered by PageHeading. `inPage`: a record's page draws its title itself, however long
+ * it is. The bar then ends its trail with it, and on a phone names the destination beside Back (frames 0054 and 0040).
+ */
+export function PageTitle({ title, sub, trail = [], inPage = false }: { title: ReactNode; sub?: ReactNode; trail?: Crumb[]; inPage?: boolean }) {
   const ctx = useContext(TopBarCtx);
   // false for the server render and the hydration render, so both draw the same in-page heading.
   const [mounted, setMounted] = useState(false);
@@ -116,20 +128,21 @@ export function PageTitle({ title, sub, trail = [] }: { title: ReactNode; sub?: 
   const nav = ctx?.nav ?? [];
   const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
   const shown = isTabPath(dest, pathname) ? dest!.label : title;
-  const back = trail.at(-1);
+  const over = ctx?.over ?? null;
+  const back = over ?? trail.at(-1);
   const titleRef = useTruncatedTitle<HTMLHeadingElement>(typeof shown === "string" ? shown : "");
   const subRef = useTruncatedTitle<HTMLParagraphElement>("");
   const heading = (
     <div data-part="heading">
-      {back ? <Trail crumbs={trail} /> : null}
+      {trail.length ? <Trail crumbs={trail} current={inPage && typeof title === "string" ? title : undefined} /> : null}
       {back ? (
-        <Link className="dodd-phone-back dodd-focus" data-part="back" href={back.href} onClick={(e) => onBack(e, back.href)}>
+        <Link className="dodd-phone-back dodd-focus" data-part="back" href={back.href} onClick={(e) => (over ? closeOver(e, over) : onBack(e, back.href))}>
           <Icon name="chevron-left" />
           <span>Back</span>
         </Link>
       ) : null}
-      <h1 ref={titleRef}>{shown}</h1>
-      {sub ? (
+      {inPage ? <span data-part="place">{dest?.label}</span> : <h1 ref={titleRef}>{shown}</h1>}
+      {sub && !over ? (
         <p ref={subRef}>
           <span>{sub}</span>
         </p>

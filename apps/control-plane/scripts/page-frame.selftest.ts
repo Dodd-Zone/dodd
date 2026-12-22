@@ -19,6 +19,7 @@ void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { PageHeading, PageTabs, RegisterLayout } = await import("../components/ui/PageFrame");
   const { Inspector } = await import("../components/ui/Inspector");
+  const { PageTitle } = await import("../components/shell/TopBar");
   const { pageBefore } = await import("../lib/page-back");
 
   let passed = 0;
@@ -77,7 +78,14 @@ void (async () => {
     assert.deepEqual([...trail(3).matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((a) => [a[1], a[2]]), crumbs.map((c) => [c.href, c.label]));
     assert.equal(count(trail(2), /<svg/g), 1, "an arrow between two pages, none after the last");
     assert.doesNotMatch(trail(2), /…|data-part/, "two pages always fit");
-    assert.match(trail(3), /<li data-part="middle">[\s\S]*?Payouts[\s\S]*?<li data-part="more">…<\/li>/, "past the second page a narrow window shows …");
+    assert.match(trail(3), /<li data-part="middle">[\s\S]*?Payouts[\s\S]*?<li data-part="more" aria-hidden="true">…<\/li>/, "past the second page a narrow window shows …");
+  });
+
+  check("PageTitle inPage: the page draws the title; the bar ends its trail with it and names the destination on a phone", () => {
+    const m = html(h(PageTitle, { inPage: true, title: "Payouts", trail: [{ href: "/missions", label: "Missions" }] }));
+    assert.doesNotMatch(m, /<h1/);
+    assert.match(m, /Missions<\/a><svg[\s\S]*?<li data-part="current"><span aria-current="page">Payouts<\/span><\/li>/);
+    assert.match(m, /<span data-part="place">/);
   });
 
   check("PageHeading: before the top bar mounts, the heading stays in the page for screen readers only", () => {

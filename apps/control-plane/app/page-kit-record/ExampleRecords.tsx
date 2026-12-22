@@ -1,0 +1,88 @@
+"use client";
+
+import { Button, Field, PanelSection, TaskRow, TextField } from "@dodd/ui";
+import { DraftBar } from "@/components/page/DraftBar";
+import { ListPage } from "@/components/page/ListPage";
+import { useChange } from "@/components/page/record-context";
+import { RecordPage } from "@/components/page/RecordPage";
+import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
+import { useDraft } from "@/components/page/use-draft";
+import type { Loading } from "@/components/page/use-page-view";
+import type { ExampleTask } from "@/app/page-kit/example-data";
+import { NONE } from "@/lib/filter-params";
+import { order, pick, search } from "@/lib/pages/list-spec";
+import type { ExampleRecord } from "./example-record";
+
+const STATUS = { todo: "To do", doing: "Doing", waiting: "Waiting", done: "Done" };
+
+/** On a real page this is a function of lib/api-client.ts. */
+async function send(change: { id: string } & Partial<ExampleRecord>) {
+  const res = await fetch("/page-kit-record/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+  if (!res.ok) throw new Error((await res.json()).error);
+}
+
+const TASK: RecordKind<ExampleRecord, ExampleTask> = {
+  noun: "task",
+  param: "task",
+  from: "/page-kit-record/read",
+  all: { href: "/page-kit-record", label: "All tasks" },
+  page: (id) => `/page-kit-record/${encodeURIComponent(id)}`,
+  of: (row) => row.id,
+  known: (row) => ({ title: row.title, recordKey: row.id, status: STATUS[row.status] }),
+  header: (task) => ({ title: task.title, recordKey: task.id, status: STATUS[task.status], facts: [task.project] }),
+  rename: (task, title) => send({ id: task.id, title }),
+  sections: (task, at) => (
+    <>
+      <PanelSection title="Status" {...at}><Finish task={task} /></PanelSection>
+      <PanelSection title="Details" {...at}><Details task={task} /></PanelSection>
+      <PanelSection title="Steps" count={task.steps.length} {...at}><ol>{task.steps.map((step) => <li key={step}>{step}</li>)}</ol></PanelSection>
+    </>
+  ),
+};
+
+function Finish({ task }: { task: ExampleRecord }) {
+  const { change, busy, error } = useChange();
+  const done = task.status === "done";
+  return (
+    <p>
+      <Button busy={busy} onClick={() => void change(() => send({ id: task.id, status: done ? "todo" : "done" }))}>{done ? "Open again" : "Mark as done"}</Button>
+      {error ? <span role="alert">{error}</span> : null}
+    </p>
+  );
+}
+
+function Details({ task }: { task: ExampleRecord }) {
+  const { values, set, bar } = useDraft({ note: task.note, place: task.place }, { note: "note", place: "place" }, (changed) => send({ id: task.id, ...changed }));
+  return (
+    <>
+      <Field label="Note"><TextField value={values.note} onChange={(e) => set("note", e.target.value)} /></Field>
+      <Field label="Place"><TextField value={values.place} onChange={(e) => set("place", e.target.value)} /></Field>
+      <DraftBar bar={bar} />
+    </>
+  );
+}
+
+export function ExampleRecords({ view }: { view: Loading<{ rows: ExampleTask[] }> }) {
+  const task = useRecordPanel(TASK);
+  return (
+    <ListPage
+      view={view}
+      noun={["task", "tasks"]}
+      layout="task"
+      fields={{
+        q: search<ExampleTask>("Search tasks", (t) => [t.id, t.title]),
+        status: pick<ExampleTask>("Status", { open: "Open", done: "Done" }, (t) => (t.status === "done" ? "done" : "open")),
+        sort: order<ExampleTask>({ id: ["Number", (a, b) => a.id.localeCompare(b.id)] }, "id"),
+      }}
+      row={(t, clock) => (
+        <TaskRow key={t.id} {...clock} {...task.link(t.id)} recordKey={t.id} title={t.title} owner={t.owner} due={t.status === "done" ? null : t.due} priority={t.priority} status={STATUS[t.status]} />
+      )}
+      record={task.record}
+      panel={task.panel}
+    />
+  );
+}
+
+export function ExampleRecordPage({ id, view }: { id: string; view: Loading<ExampleRecord> }) {
+  return <RecordPage kind={TASK} id={id} view={view} trail={(task) => [{ href: "/page-kit-record", label: "Records" }, ...(task && task.project !== NONE ? [{ href: `/page-kit-record?q=${task.project}`, label: task.project }] : [])]} />;
+}

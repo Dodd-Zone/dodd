@@ -19,12 +19,16 @@ const placeKey = () => {
   return key ? `dodd.list:${key}` : null;
 };
 
-/** Focus in a list, and how many of its rows are shown. `ready`: its rows have been read. Back returns to the row that was opened, and focus on a row that goes away moves to the next one. */
-export function useListFocus(pageSize: number, ready: boolean) {
+const scrollTo = (place: Place) => scrollers().forEach((el, i) => { if (el) el.scrollTop = place.tops[i] ?? 0; });
+
+/** Focus in a list, and how many of its rows are shown. `ready`: its rows have been read. Back returns to the row that was opened, and focus on a row that goes away moves to the next one. `open`: the record beside the list. */
+export function useListFocus(pageSize: number, ready: boolean, open?: string | null) {
   const list = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(pageSize);
   const back = useRef<Place | null>(null);
   const held = useRef<{ in: Element; row: number } | null>(null);
+  const was = useRef(open);
+  const covered = useRef(false);
   const rows = () => Array.from(list.current?.querySelectorAll(".dodd-row") ?? []);
 
   useLayoutEffect(() => {
@@ -42,7 +46,7 @@ export function useListFocus(pageSize: number, ready: boolean) {
       back.current = null;
       sessionStorage.removeItem(placeKey() ?? "");
       rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
-      scrollers().forEach((el, i) => { if (el) el.scrollTop = place.tops[i] ?? 0; });
+      scrollTo(place);
     }
     // React reports no blur for an element it removes, so this still names one that is gone.
     const was = held.current;
@@ -53,6 +57,17 @@ export function useListFocus(pageSize: number, ready: boolean) {
     (all[Math.min(was.row, all.length - 1)]?.querySelector<HTMLElement>(LINK) ?? list.current)?.focus({ preventScroll: true });
   });
 
+  // On a phone a record lies over its list, and the shorter page loses the scroll. The Side panel gives the focus back.
+  useLayoutEffect(() => {
+    if (open) covered.current = !list.current?.offsetParent;
+    const key = was.current && !open ? placeKey() : null;
+    was.current = open;
+    const kept = key && sessionStorage.getItem(key);
+    if (!kept) return;
+    sessionStorage.removeItem(key);
+    if (covered.current) scrollTo(JSON.parse(kept) as Place);
+  });
+
   return {
     list, limit, setLimit,
     watch: {
@@ -61,7 +76,7 @@ export function useListFocus(pageSize: number, ready: boolean) {
       onClickCapture: (e: MouseEvent) => {
         const href = (e.target as Element).closest(LINK)?.getAttribute("href");
         const key = placeKey();
-        if (!href || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (open || !href || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         sessionStorage.setItem(key, JSON.stringify({ href, limit, tops: scrollers().map((el) => el?.scrollTop ?? 0) } satisfies Place));
       },
     },

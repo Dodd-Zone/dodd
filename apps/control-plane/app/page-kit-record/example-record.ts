@@ -1,0 +1,38 @@
+// Made-up records that open beside their list, for the example of the page kit. What is changed lives as long as the server.
+// The cookie `dodd-example` says how the record is read: "slow", "failed" or as it is. T-0004 can be read only in part.
+
+import { cookies } from "next/headers";
+import { exampleTask, type ExampleTask } from "@/app/page-kit/example-data";
+import { pageLoader } from "@/lib/pages/page-view";
+import { recordLoader } from "@/lib/pages/record-view";
+
+export interface ExampleRecord extends ExampleTask {
+  note: string;
+  place: string;
+  steps: string[];
+}
+type Change = Partial<Pick<ExampleRecord, "title" | "note" | "place" | "status">>;
+
+const changes = ((globalThis as { doddExampleRecords?: Map<string, Change> }).doddExampleRecords ??= new Map());
+const all = (): ExampleRecord[] => Array.from({ length: 40 }, (_, i) => {
+  const task = exampleTask(i);
+  return { ...task, note: "Ask the bank first.", place: "Room 4", steps: Array.from({ length: 30 }, (_, n) => `Step ${n + 1}`), ...changes.get(task.id) };
+});
+
+export const loadExampleRecords = pageLoader("example-records", { rows: [] as ExampleTask[] }, () => ({ rows: all() }));
+
+export const loadExampleRecord = recordLoader<ExampleRecord>("example-record", async (id) => {
+  const state = (await cookies()).get("dodd-example")?.value;
+  if (state === "slow") await new Promise((done) => setTimeout(done, 1500));
+  if (state === "failed") throw new Error("The file is locked");
+  const found = all().find((r) => r.id === id);
+  return found ? { ...found, partial: id === "T-0004" ? [{ name: "steps.yaml", reason: "Line 3 is not valid YAML" }] : [] } : null;
+});
+
+/** Null when it is done, else why not. A note or a title with the word "refuse" is refused. */
+export function changeExampleRecord(id: string, change: Change): string | null {
+  if (!all().some((r) => r.id === id)) return "The task is gone";
+  if ([change.note, change.title].some((text) => text?.includes("refuse"))) return "The file is locked";
+  changes.set(id, { ...changes.get(id), ...change });
+  return null;
+}

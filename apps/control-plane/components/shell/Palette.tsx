@@ -13,6 +13,7 @@ import { listOpenTasks, type Task } from "@/lib/tasks-client";
 import { KindChip } from "@/components/ui/Chips";
 import { useShellUI } from "@/components/shell/shell-context";
 import { useModalFocus } from "@/lib/use-modal-focus";
+import { leave } from "@/components/shell/leave-guard";
 import { navigating } from "@/components/shell/navigating";
 import type { NavPage } from "@/lib/nav";
 import type { Item } from "@/lib/types";
@@ -103,8 +104,10 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
   const go = useCallback(
     (href: string) => {
       closePalette();
-      navigating(href);
-      router.push(href);
+      leave(() => {
+        navigating(href);
+        router.push(href);
+      });
     },
     [closePalette, router],
   );

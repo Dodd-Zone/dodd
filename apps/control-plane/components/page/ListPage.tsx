@@ -6,17 +6,18 @@
 // The toolbar is there, and works, before the rows are. The page's loading.tsx draws the same list without a `view`.
 // Styles: app/styles/dodd-page.css. Example: app/page-kit.
 
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
-  Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
+  Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
 } from "@dodd/ui";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { asChips, everything, isSet, matching, type ListFields, type ListValues } from "@/lib/pages/list-spec";
 import { FilterSelect } from "./FilterSelect";
-import { refuseSecondPress } from "./second-press";
+import { ListContext } from "./record-context";
 import { useListAddress } from "./use-list-address";
 import { useListFocus } from "./use-list-focus";
+import { useListSteps, type OpenRecord } from "./use-list-steps";
 import { usePageRefresh } from "./use-page-refresh";
 import { usePageView, type Loading } from "./use-page-view";
 
@@ -55,9 +56,11 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   toolbar?: Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
   /** The open record, beside the list on a wide screen. */
   panel?: ReactNode;
+  /** Which row is the open one, where a row opens beside the list: it is always drawn, and the keys move from row to row. */
+  record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups, events, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups, events, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
@@ -71,7 +74,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const { values, set } = useListAddress(fields, fixed, Boolean(good));
   const { now, refreshing, refresh } = usePageRefresh(view?.asOf, view ? events : undefined);
-  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good));
+  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good), record?.id);
   const search = useRef<HTMLInputElement>(null);
 
   const free = Object.entries(fields).filter(([name]) => !(name in fixed));
@@ -83,6 +86,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     const id = groups?.of(r) ?? "";
     grouped.set(id, [...(grouped.get(id) ?? []), r]);
   }
+  const opened = record?.id ? found.find((r) => record.of(r) === record.id) : undefined;
+  const needed = opened ? [...grouped.values()].flat().indexOf(opened) + 1 : 0;
+  if (needed > limit) setLimit(Math.ceil(needed / pageSize) * pageSize);
   let left = limit;
   const drawn = [...grouped].map(([id, all]) => {
     const rows = all.slice(0, left);
@@ -90,6 +96,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = Math.min(limit, found.length);
+  useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
+  const host = useMemo(() => ({ list, rows: good?.rows ?? [], asOf: good?.asOf }), [list, good]);
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
@@ -151,7 +159,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
         </div>
         {found.length > pageSize ? <ShowMore state={shown < found.length ? "idle" : "end"} count={Math.min(pageSize, found.length - shown)} onMore={() => setLimit(limit + pageSize)} /> : null}
       </div>
-      {panel ? <div data-part="panel">{panel}</div> : null}
+      {panel ? <div data-part="panel"><ListContext.Provider value={host}>{panel}</ListContext.Provider></div> : null}
     </div>
   );
 }

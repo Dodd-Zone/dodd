@@ -16,8 +16,12 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   main > .dodd-page { padding-inline-end: calc(var(--frame-px) + 100% - 100cqi); }
 }
 
+/* The open record: beside the list, against the edge of the window, as high as the page's part of it, and it scrolls by itself. */
 @media (min-width: 1241px) {
-  .dodd-page[data-panel] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--dodd-space-lg); align-items: start; }
+  .dodd-page[data-panel] { display: grid; grid-template-columns: minmax(0, 1fr) 520px; column-gap: var(--dodd-space-lg); align-items: start; }
+  main > .dodd-page[data-panel] { padding-inline-end: 0; }
+  .dodd-page > [data-part='panel'] { --page-top: 103px; /* the top bar and the tabs, e2e spec 16 */ position: sticky; top: 0; height: calc(100dvh - var(--page-top)); margin-block: calc(-1 * var(--frame-pt)) calc(-1 * var(--dodd-space-xxl)); }
+  .dodd-page > [data-part='panel'] > * { box-sizing: border-box; height: 100%; }
 }
 
 /* ---- A filter: "Status: Open" ---- */

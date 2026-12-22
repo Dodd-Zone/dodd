@@ -1,0 +1,212 @@
+// A record of the page kit in a real browser, on its example (app/page-kit-record): beside its list, as a sheet, as a page of the phone and at
+// an address of its own; changes, typed text and leaving. Every test has records of its own, because the server keeps what is changed.
+import assert from "node:assert/strict";
+import { count, expectAccessible, focused, links, rows } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { expectRecord, heading, openRow, panel, query, scrolled, whileFailing } from "../lib/record.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const URL_ = "/page-kit-record";
+const FROM = "/page-kit-record/read";
+const show = (ctx, base, state) => ctx.addCookies([{ name: "dodd-example", value: state, url: base }]);
+const note = (page) => panel(page).getByRole("textbox", { name: "Note" });
+const bar = (page) => panel(page).getByRole("group", { name: "Save changes" });
+const asks = (page) => page.getByRole("alertdialog", { name: "Leave without saving?" });
+/** Back as somebody presses it. page.goBack() waits for a page that does not come where the way is held. */
+const back = (page) => page.evaluate(() => history.back());
+const row = (page, id) => rows(page).filter({ hasText: id });
+
+flow("record.open", {}, async ({ page, phone, go }) => {
+  await expectRecord(page, go, { url: `${URL_}?status=open`, param: "task", name: "Retry failed payouts, part 5", noun: "task", from: FROM, phone });
+  await go(`${URL_}?task=T-0004`);
+  await panel(page).getByText("Some of this task could not be read").waitFor();
+  await panel(page).getByText("Step 30").waitFor();
+  await expectAccessible(page);
+});
+
+flow("record.sheet", { kinds: ["laptop"] }, async ({ page, go }) => {
+  await go(URL_);
+  const list = page.url();
+  const name = "Answer the audit's questions, part 3";
+  const opened = await openRow(page, name);
+  const at = await panel(page).evaluate((e) => { const b = e.getBoundingClientRect(); return [b.top, innerWidth - b.right, innerHeight - b.bottom]; });
+  assert.deepEqual(at, [0, 0, 0], "the sheet stands at the edge of the window, not inside the page");
+  assert.equal(await page.locator(".dodd-panel-scrim").evaluate((e) => e.getBoundingClientRect().left), 0, "and what is behind it is all covered");
+  await page.waitForTimeout(550);
+  await page.mouse.click(120, 400);
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.deepEqual([page.url(), await focused(page)], [list, await opened.textContent()], "a press beside it closes it"));
+});
+
+flow("record.keys", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/projects");
+  await go(URL_);
+  await openRow(page, "Write the release notes");
+  const length = await page.evaluate(() => history.length);
+  await links(page).nth(1).focus();
+  for (const id of ["T-0003", "T-0004"]) {
+    await page.keyboard.press("ArrowDown");
+    await eventually(async () => assert.deepEqual([query(page).get("task"), await row(page, id).locator("a").first().evaluate((a) => a === document.activeElement)], [id, true], "the focus stays in the list"));
+  }
+  await page.keyboard.press("ArrowUp");
+  await heading(page).filter({ hasText: "Check the backup of the ledger" }).waitFor();
+  assert.equal(await page.evaluate(() => history.length), length, "moving through the records adds nothing to the history");
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+  await page.goBack();
+  await page.waitForURL("**/projects");
+});
+
+flow("record.window", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await page.setViewportSize({ width: 1920, height: 900 });
+  await go(`${URL_}?task=T-0009`);
+  await note(page).fill("Half a thought");
+  await panel(page).getByText("Step 12", { exact: true }).evaluate((e) => e.scrollIntoView({ block: "center" }));
+  for (const width of [1100, 390, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await eventually(async () => {
+      assert.equal(await panel(page).getByText("Step 12", { exact: true }).evaluate((e) => { const y = e.getBoundingClientRect().top; return y > 0 && y < innerHeight; }), true, `the place in the record stays at ${width}px`);
+      assert.equal(await note(page).inputValue(), "Half a thought");
+      assert.equal(await panel(page).evaluate((e) => e.contains(document.activeElement)), true, `the focus stays at ${width}px`);
+    });
+  }
+});
+
+flow("record.change", {}, async ({ page, phone, go }) => {
+  const id = phone ? "T-0010" : "T-0011";
+  await go(`${URL_}?status=open&task=${id}`);
+  const before = await panel(page).getByRole("button", { name: "Mark as done" }).waitFor().then(() => count(page));
+  const total = Number(before.split(" of ")[0]);
+  await whileFailing(page, FROM, async () => {
+    await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
+    await panel(page).getByRole("alert").filter({ hasText: "The file is locked" }).waitFor();
+    assert.equal(await panel(page).getByRole("button", { name: "Mark as done" }).count(), 1, "a failed change keeps the old status");
+  }, { writes: true });
+  await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
+  await panel(page).getByRole("button", { name: "Open again" }).waitFor();
+  await eventually(async () => assert.deepEqual([await row(page, id).count(), await count(page)], [0, `${total - 1} of 40`], "the row and the count agree without a reload"));
+  assert.match(await panel(page).locator("[data-part=status]").first().textContent(), /Done/);
+
+  // The same record at its own address, and back.
+  if (!phone) await panel(page).getByRole("link", { name: "Open full page" }).click();
+  else await go(`${URL_}/${id}`);
+  await page.waitForURL(`**${URL_}/${id}`);
+  await panel(page).getByRole("button", { name: "Open again" }).press("Enter");
+  await panel(page).getByRole("button", { name: "Mark as done" }).waitFor();
+  assert.match(await panel(page).locator("[data-part=status]").first().textContent(), /To do/);
+  if (phone) return;
+  await page.goBack();
+  await panel(page).getByRole("button", { name: "Mark as done" }).waitFor();
+  await eventually(async () => assert.deepEqual([await row(page, id).count(), await count(page)], [1, before], "the list knows it, too"));
+});
+
+flow("record.draft", {}, async ({ page, base, phone, go }) => {
+  const [id, name] = phone ? ["T-0016", "Write the release notes, part 3"] : ["T-0017", "Check the backup of the ledger, part 3"];
+  await go(URL_);
+  const list = page.url();
+  await openRow(page, name);
+  await note(page).fill("please refuse this");
+  await bar(page).getByText("1 unsaved change: note").waitFor();
+  const save = bar(page).getByRole("button", { name: /Save|Retry/ });
+  if (phone) {
+    const edge = await page.locator(".dodd-phone-tabs").evaluate((e) => e.getBoundingClientRect().top);
+    assert.ok((await save.evaluate((e) => e.getBoundingClientRect().bottom)) <= edge, "the bar stands above the tab bar");
+  }
+  await save.press("Enter");
+  await bar(page).getByText("Could not save: The file is locked").waitFor();
+  assert.equal(await note(page).inputValue(), "please refuse this", "what was typed stays");
+
+  // Leaving asks: Back, a link and another record.
+  await back(page);
+  await asks(page).getByText("Not saved: note.").waitFor();
+  await page.keyboard.press("Escape");
+  await asks(page).waitFor({ state: "detached" });
+  assert.deepEqual([query(page).get("task"), await note(page).inputValue()], [id, "please refuse this"]);
+  await page.locator(phone ? ".dodd-phone-tabs a" : ".app nav a[href='/projects']").first().click();
+  await asks(page).getByRole("button", { name: "Keep editing" }).click();
+  await asks(page).waitFor({ state: "detached" });
+  assert.equal(new URL(page.url()).pathname, URL_);
+
+  // Changed elsewhere meanwhile: named, and only replaced on purpose.
+  await page.request.post(`${base}${FROM}`, { data: { id, note: "From another window" } });
+  await save.press("Enter");
+  await bar(page).getByText("The note is now “From another window”").waitFor();
+  await bar(page).getByRole("button", { name: "Review" }).press("Enter");
+  await note(page).fill("Mine after all");
+  await bar(page).getByText("Saving replaces the note “From another window”").waitFor();
+  await bar(page).getByRole("button", { name: "Save" }).press("Enter");
+  await bar(page).getByText("Saved", { exact: true }).waitFor();
+  assert.equal(await note(page).inputValue(), "Mine after all");
+
+  // Nothing is left to ask about.
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+  await openRow(page, name);
+  await eventually(async () => assert.equal(await note(page).inputValue(), "Mine after all"));
+  await note(page).fill("Dropped");
+  await back(page);
+  await asks(page).getByRole("button", { name: "Discard changes" }).click();
+  await panel(page).waitFor({ state: "detached" });
+  assert.equal(page.url(), list, "one step back, not two");
+});
+
+flow("record.rename", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go(URL_);
+  await openRow(page, "Remove the old importer, part 3");
+  const field = panel(page).getByRole("textbox", { name: "Title" });
+  const edit = async (from, to) => {
+    await heading(page).getByRole("button", { name: from }).press("Enter");
+    await field.fill(to);
+  };
+  await edit("Remove the old importer, part 3", "please refuse");
+  await field.press("Enter");
+  await panel(page).getByText("The file is locked").waitFor();
+  assert.equal(await field.inputValue(), "please refuse");
+  await field.fill("Remove the importer");
+  await page.goBack();
+  await row(page, "T-0021").filter({ hasText: "Remove the importer" }).waitFor();
+});
+
+flow("record.page", {}, async ({ page, ctx, base, phone, go }) => {
+  await go(`${URL_}/T-0013`);
+  await heading(page).filter({ hasText: "Compare two ways to store receipts" }).waitFor();
+  assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1, "the record's title is the title of the page");
+  if (phone) assert.equal(await page.locator(".topbar [data-part='back']").isVisible(), true);
+  else assert.deepEqual((await page.locator(".dodd-trail li").allTextContents()).map((t) => t.slice(0, 11)), ["Records", "ATLAS", "Compare two"]);
+  await expectAccessible(page);
+  await go(`${URL_}/gone%20for%20good`);
+  await page.getByText("No task called “gone for good”").waitFor();
+  await page.getByRole("link", { name: "All tasks" }).click();
+  await page.waitForURL(`**${URL_}`);
+  await show(ctx, base, "failed");
+  await go(`${URL_}/T-0013`);
+  await panel(page).getByRole("alert").filter({ hasText: "This task could not be read" }).waitFor();
+  await show(ctx, base, "ready");
+  await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
+  await heading(page).filter({ hasText: "Compare two ways" }).waitFor();
+});
+
+flow("record.first-load", {}, async ({ page, ctx, base }) => {
+  await show(ctx, base, "slow");
+  await page.addInitScript(() => {
+    globalThis.shift = 0;
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+  });
+  for (const address of [`${URL_}?task=T-0002`, `${URL_}/T-0002`]) {
+    await page.goto(address, { waitUntil: "commit" });
+    await panel(page).locator(".dodd-skeleton").waitFor();
+    await panel(page).getByText("Step 1", { exact: true }).waitFor();
+    const shift = await page.evaluate(() => globalThis.shift);
+    assert.ok(shift < 0.05, `${address}: layout shift ${shift}`);
+  }
+});
+
+flow("record.tabs", { kinds: ["desktop"] }, async ({ page, go }) => {
+  await go("/tasks");
+  await go("/review");
+  await page.getByRole("navigation", { name: "Review lists" }).getByRole("link", { name: /History/ }).click();
+  await page.waitForURL("**/review?tab=history");
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/tasks");
+  assert.deepEqual(await scrolled(page), [0, 0]);
+});

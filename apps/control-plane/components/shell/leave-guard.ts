@@ -1,0 +1,91 @@
+"use client";
+
+// Asks before typed text is lost: a link, Back, another record, a key that changes the page, and closing the window.
+// A form says what is not saved with useLeaveGuard(); whoever navigates in code does it through leave(). Links and Back are seen here.
+// Browser tests: e2e/specs/29-page-kit-record.spec.mjs.
+
+import { useEffect } from "react";
+import { askConfirm } from "@/components/shell/AppDialog";
+import type { NavigationLike } from "@/lib/use-detail-param";
+
+interface Guard {
+  what: string;
+  /** An address where the form still stands: only a filter or a tab changed. */
+  stays: (to: URL) => boolean;
+  freeUntil: number;
+}
+interface NavigateEventLike extends Event {
+  navigationType: string;
+  destination: { url: string; key: string };
+}
+/** After a yes the way is free: going back takes a moment, and comes by here again. */
+const FREE_MS = 3000;
+
+const guards = new Set<Guard>();
+let asking = false;
+const holding = (to?: URL) => [...guards].filter((g) => performance.now() > g.freeUntil && !(to && g.stays(to)));
+const navigation = () => (window as unknown as { navigation?: NavigationLike & EventTarget }).navigation;
+
+/** Does `go`, but asks first while something typed would be lost. `to`: where it leads, if it is an address. */
+export function leave(go: () => void, to?: URL): void {
+  const held = holding(to);
+  if (!held.length) return go();
+  if (asking) return;
+  asking = true;
+  void askConfirm(`Not saved: ${held.map((g) => g.what).join(", ")}.`, { title: "Leave without saving?", confirmLabel: "Discard changes", cancelLabel: "Keep editing" }).then((yes) => {
+    asking = false;
+    if (!yes) return;
+    for (const g of held) g.freeUntil = performance.now() + FREE_MS;
+    setTimeout(go); // once the dialog is gone, and has given the focus back
+  });
+}
+
+function onClick(e: MouseEvent) {
+  const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>("a[href]");
+  if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+  const to = new URL(a.href);
+  // Another site is left like a closed window: the browser asks.
+  if (to.origin !== window.location.origin || !holding(to).length) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  leave(() => a.click(), to);
+}
+
+/** Back and Forward, of the browser and of the phone. The browser lets this through where nobody has touched the page. */
+function onNavigate(event: Event) {
+  const e = event as NavigateEventLike;
+  if (e.navigationType !== "traverse" || !e.cancelable) return;
+  const to = new URL(e.destination.url);
+  if (!holding(to).length) return;
+  e.preventDefault();
+  leave(() => {
+    const going = navigation()!.traverseTo(e.destination.key);
+    going.committed.catch(() => {});
+    going.finished.catch(() => {});
+  }, to);
+}
+
+function onUnload(e: BeforeUnloadEvent) {
+  if (holding().length) e.preventDefault();
+}
+
+/** While `what` names something that is not saved ("name, notes"), leaving asks. `param`: the record's name in the address, if it stands beside a list. */
+export function useLeaveGuard(what: string | null, param?: string) {
+  useEffect(() => {
+    if (!what) return;
+    const from = new URL(window.location.href);
+    const guard: Guard = { what, freeUntil: 0, stays: (to) => to.pathname === from.pathname && (!param || to.searchParams.get(param) === from.searchParams.get(param)) };
+    guards.add(guard);
+    // On the window, so that it comes before the shell's own look at the same click. Adding the same function twice adds it once.
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("beforeunload", onUnload);
+    navigation()?.addEventListener("navigate", onNavigate);
+    return () => {
+      guards.delete(guard);
+      if (guards.size) return;
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("beforeunload", onUnload);
+      navigation()?.removeEventListener("navigate", onNavigate);
+    };
+  }, [what, param]);
+}
