@@ -39,6 +39,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { redactLocal } from "./redact-local.mjs";
 import { replaceEmails } from "./linear-text.mjs";
+import { replaceTokens } from "./token-shapes.mjs";
 import { folderState } from "./state-layout.mjs";
 
 export const OUTCOME_SCHEMA = "dodd.outcome/1";
@@ -60,14 +61,14 @@ const TMP_STALE_MS = 10 * 60 * 1000;
 const LOCK_STALE_MS = 30 * 1000;
 
 // ---- masks -------------------------------------------------------------------------------
-// Order matters: the specific shapes go first so the generic ones see what is left. Keep the
-// token shapes in step with @dodd/lessons secrets.mjs and ops/scripts/lib/leak-rules.mjs
-// (core-lib cannot import either; the self-test masks one example of each token shape).
+// Order matters: the specific shapes go first so the generic ones see what is left. The JWT and
+// GitHub shapes come from token-shapes.mjs. Keep the others in step with @dodd/lessons secrets.mjs
+// and ops/scripts/lib/leak-rules.mjs (core-lib cannot import either; the self-test masks one
+// example of each token shape).
 const PATH_END = "[^\\s`'\"|()\\[\\],;*]*";
 const MASKS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "private-key"],
-  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, "token-jwt"],
-  [/\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})\b/g, "token-github"],
+  [(s) => replaceTokens(s, (id) => `[redacted:${id}]`), "token"],
   [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "token-slack"],
   [/\bAKIA[0-9A-Z]{16}\b/g, "token-aws"],
   [/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|\bwhsec_[A-Za-z0-9]{8,}/g, "token-stripe"],

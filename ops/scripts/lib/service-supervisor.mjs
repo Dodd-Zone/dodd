@@ -29,6 +29,7 @@ import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { withoutMcpBridgeCredentials } from "../../../packages/core-lib/src/mcp-bridge-env.mjs";
 import { redactLocal } from "../../../packages/core-lib/src/redact-local.mjs";
+import { replaceTokens } from "../../../packages/core-lib/src/token-shapes.mjs";
 import { takeLock } from "../../../packages/core-lib/src/locks.mjs";
 import { isPidAlive } from "../pack-services.mjs";
 
@@ -134,10 +135,11 @@ export function childEnv(extra = {}, source = process.env) {
 
 // -------------------------------------------------------------- logging ----
 
+// Keys by prefix, in the same pass as the JWT and GitHub shapes: they may touch or hold one another.
+const KEYS = [{ id: "key", re: /\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp])[-_][A-Za-z0-9_-]{8,}/g }];
 const SECRET_PATTERNS = [
   [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 <redacted>"],
-  [/\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g, "<redacted-jwt>"],
-  [/\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp])[-_][A-Za-z0-9_-]{8,}/g, "<redacted-key>"],
+  [(s) => replaceTokens(s, (id) => (id === "token-jwt" ? "<redacted-jwt>" : "<redacted-key>"), { loose: true, also: KEYS })],
   [/((?:token|secret|password|passwd|api[_-]?key|authorization|credential)[A-Za-z0-9_]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;]+)/gi, "$1<redacted>"],
 ];
 export const MAX_LINE = 1000;
@@ -146,7 +148,7 @@ export const MAX_LINE = 1000;
 export function redactLine(line, { secrets = [], roots = [] } = {}) {
   let out = String(line);
   for (const s of secrets) if (s && s.length >= 6) out = out.split(s).join("<redacted>");
-  for (const [re, to] of SECRET_PATTERNS) out = out.replace(re, to);
+  for (const [re, to] of SECRET_PATTERNS) out = typeof re === "function" ? re(out) : out.replace(re, to);
   out = redactLocal(out, { roots });
   return out.length > MAX_LINE ? out.slice(0, MAX_LINE) + "…" : out;
 }

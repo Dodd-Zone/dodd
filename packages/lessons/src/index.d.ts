@@ -540,7 +540,7 @@ export function openProposalIssues(repo: string | null, runGh: (args: string[]) 
 export function repoFromRemote(url: string | null | undefined): string | null;
 
 // ---- secrets (secrets.mjs): credential shapes for text written into the workspace or machine state
-export const SECRET_RULES: { id: string; re: RegExp }[];
+export const SECRET_RULES: { id: string; re: RegExp; find?: (text: string) => { id: string; start: number; end: number }[] }[];
 export const KEY_VALUE_RE: RegExp;
 export function findSecrets(text: string): { rule: string; line: number; kind: "secret" | "key-value" }[];
 export function redactSecrets(text: string): string;

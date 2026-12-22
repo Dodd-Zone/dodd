@@ -37,9 +37,9 @@ const SITES = [
   { site: "comment after a blank (session home lists)", former: (s) => s.replace(/\s+#.*$/, ""), now: stripTrailingComment, alphabet: ["a", " ", "\t", "#", "\n", "\r", " ", " ", "b"],
     hostile: (n) => `a${" ".repeat(n)}b` },
   { site: "email redaction (outcomes, checkpoint)", former: (s) => s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (m) => `<${m}>`), now: (s) => replaceEmails(s, (m) => `<${m}>`),
-    alphabet: ["a", "b", "1", ".", "-", "_", "%", "+", "@", "@", "c", "o", "m", " ", "\n", "é", "b.co", "y.org"], hostile: (n) => "a".repeat(n) },
+    alphabet: ["a", "b", "A", "Z", "1", ".", "-", "_", "%", "+", "@", "@", "c", "o", "m", " ", "\n", "é", "b.co", "y.org", "B.CO", "y.Org"], hostile: (n) => "a".repeat(n) },
   { site: "email redaction, domain side", former: (s) => s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, (m) => `<${m}>`), now: (s) => replaceEmails(s, (m) => `<${m}>`),
-    alphabet: ["a", "@", ".", "-", "b", "co", "b.c", "x.io"], hostile: (n) => `a@${"-".repeat(n)}` },
+    alphabet: ["a", "A", "@", ".", "-", "b", "Z", "co", "CO", "b.c", "x.io", "X.IO"], hostile: (n) => `a@${"-".repeat(n)}` },
   { site: "mission title (brief)", former: (s) => s.match(/^title:\s*["']?(.+?)["']?\s*$/m)?.[1], now: (s) => lineValueAfterKey(s, "title", true),
     alphabet: ["title:", "title:", "gitdir:", " ", "\t", ...BREAKS, "\"", "'", "a", "b", "#", " ", "x", " "], hostile: (n) => `title: a${" ".repeat(n)}x` },
   { site: "worktree gitdir line (project context)", former: (s) => /^gitdir:\s*(.+?)\s*$/m.exec(s)?.[1], now: (s) => lineValueAfterKey(s, "gitdir"),
@@ -75,6 +75,10 @@ for (const { site, former, now, hostile } of SITES) {
 check("trailing trims keep blanks between words", "a  b \t".trimEnd() === "a  b" && stripTrailingComment("a  b   # c") === "a  b" && stripTrailingComment("a \t b") === "a \t b");
 check("a title keeps its inner blanks and loses its quotes and outer blanks", lineValueAfterKey("title:   \"two   words\"  \n", "title", true) === "two   words");
 check("an address is replaced alone", replaceEmails(`mail  a.b${"@"}c.org  and\tx${"@"}y.io.`, () => "[e]") === "mail  [e]  and\t[e].");
+
+for (const [part, address] of [["local part", ["JO.Doe", "example.org"]], ["domain", ["jo.doe", "EXAMPLE.Host.org"]], ["top-level part", ["jo.doe", "example.ORG"]]]) {
+  check(`uppercase letters in the ${part} of an address are masked with it`, replaceEmails(`mail ${address.join("@")} now`, () => "[e]") === "mail [e] now", replaceEmails(`mail ${address.join("@")} now`, () => "[e]"));
+}
 
 // --- the sites themselves, through the real functions
 check("patchFrontmatter still edits a key and leaves the rest alone", patchFrontmatter("---\ntitle: One\nstatus: draft\ntags:\n  - a\n---\nbody\n", { status: "done" }) === "---\ntitle: One\nstatus: done\ntags:\n  - a\n---\nbody\n");

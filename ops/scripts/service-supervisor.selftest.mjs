@@ -39,6 +39,8 @@ import {
 } from "./lib/service-supervisor.mjs";
 import { SCHEDULER_BOOTSTRAP, mcpRole, schedulerRole, standinRole, webPlan, writeFixtureWorkspace } from "./lib/service-roles.mjs";
 import { isPidAlive } from "./pack-services.mjs";
+import { APP_TOKEN, leftOf, unmasked } from "../../packages/core-lib/src/fixtures/app-token.mjs";
+import { scaling } from "../../packages/core-lib/src/scaling-cost.mjs";
 import { buildRoles } from "./service-supervisor.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -130,6 +132,13 @@ try {
     const red = secrets.map((s) => redactLine(s, { secrets: ["PLANTED-LAUNCH-TOKEN"] }));
     check("redactLine removes keys, bearer values, tokens, JWTs and home paths", !/SECRETVALUE123|abcdef123456|quoted-secret|sk-ant-abc|sigpart/.test(red.join("\n")) && !red[5].includes(os.homedir()), red.join(" | "));
     check("redactLine removes a known launch token and caps line length", !redactLine("x PLANTED-LAUNCH-TOKEN y", { secrets: ["PLANTED-LAUNCH-TOKEN"] }).includes("PLANTED") && redactLine("a".repeat(5000)).length <= 1001);
+
+    const bad = unmasked((line) => redactLine(line));
+    check("redactLine leaves no piece of a GitHub app token, in any place or at any cut", bad.length === 0, bad[0]);
+    check("redactLine masks an app token that crosses the line cap", [900, 940, 960, 980, 995].every((at) => leftOf(APP_TOKEN, redactLine(`${"x".repeat(at)} ${APP_TOKEN}`)).length === 0));
+    check("redactLine masks a key joined to an app token, and every GitHub prefix", redactLine(`sk-fake12345-${APP_TOKEN} end`) === "<redacted-key> end" && ["p", "o", "u", "s", "r"].every((c) => redactLine(`gave gh${c}_${"fake1234"} back`) === "gave <redacted-key> back"));
+    const cost = scaling((line) => redactLine(line), (n) => "eyJ-".repeat(n / 4), 1 << 12);
+    check(`redactLine: cost of a long run of token characters scales linearly (${cost.text})`, cost.linear);
 
     const logFile = path.join(tmpRoot, "bounded", "x.log");
     const log = new BoundedLog(logFile, 4096);
