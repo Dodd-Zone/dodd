@@ -136,8 +136,12 @@ flow("record.change", {}, async ({ page, phone, go }) => {
   await eventually(async () => assert.deepEqual([await row(page, id).count(), await count(page)], [1, before], "the list knows it, too"));
 });
 
-flow("record.after-change", { kinds: ["desktop"] }, async ({ page, ctx, base, go }) => {
-  await show(ctx, base, "slow-list");
+flow("record.after-change", { kinds: ["desktop"] }, async ({ page, go }) => {
+  // The page itself answers late. Next drops such an answer when the address changes, and the record's own is there long before.
+  await page.route((url) => url.pathname === URL_ && url.searchParams.has("_rsc"), async (route) => {
+    await new Promise((done) => setTimeout(done, 800));
+    await route.continue().catch(() => {}); // dropped
+  });
   const next = async (row) => { await row.focus(); await page.keyboard.press("ArrowDown"); };
   for (const [name, id, move] of [["Write the release notes, part 4", "T-0023", next], ["Move the reports to the new layout, part 4", "T-0025", () => back(page)]]) {
     await go(`${URL_}?status=open`);
@@ -145,7 +149,6 @@ flow("record.after-change", { kinds: ["desktop"] }, async ({ page, ctx, base, go
     const opened = await openRow(page, name);
     await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
     await panel(page).getByRole("button", { name: "Open again" }).waitFor();
-    // The list is still being read, and Next drops that when the address changes.
     await move(opened);
     await page.waitForURL((url) => url.searchParams.get("task") !== id);
     await eventually(async () => assert.deepEqual([await row(page, id).count(), await count(page)], [0, `${total - 1} of 40`], `${id}: the row and the count are new also for somebody who moved on`));
@@ -162,6 +165,7 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   // Nothing has read the record since: only the save itself can find out.
   await save.press("Enter");
   await bar(page).getByText("The note is now “From another window”").waitFor();
+  assert.equal(await panel(page).evaluate((e) => e.scrollTop), 0, "the field is still in view");
   assert.equal((await (await page.request.get(`${base}${FROM}?id=${id}`)).json()).note, "From another window", "nothing was replaced unseen");
   assert.equal(await note(page).inputValue(), "Mine");
   assert.equal(await save.count(), 0, "it can't be saved before it was looked at");

@@ -9,7 +9,7 @@ const TOGETHER_MS = 150;
 /**
  * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost. What
  * the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows. `changed` says that this
- * page changed something itself: unlike router.refresh(), it is read again also when the address changes in the meantime.
+ * page changed something itself: it is read again at once, and once more where Next dropped that, because the address or the page changed in the meantime.
  */
 export function usePageRefresh(asOf: string | undefined, events?: string) {
   const router = useRouter();
@@ -23,13 +23,20 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
   const latest = useRef(refresh);
   useEffect(() => { latest.current = refresh; });
   const here = useRef(false);
+  /** A change of our own that this page has not read yet. */
+  const own = useRef(false);
   useEffect(() => {
     here.current = true;
-    return () => { here.current = false; };
-  }, []);
+    return () => {
+      here.current = false;
+      // The page that comes next, such as the list behind Back, may be drawn from before the change. In a turn of its own, as in lib/use-detail-param.ts.
+      if (own.current) setTimeout(() => router.refresh(), 0);
+    };
+  }, [router]);
   const changed = useCallback(() => {
-    if (here.current) setChanges((n) => n + 1);
-    else router.refresh(); // the page that is there by now
+    if (!here.current) return router.refresh(); // the page that is there by now
+    own.current = true;
+    setChanges((n) => n + 1);
   }, [router]);
 
   useEffect(() => {
@@ -47,9 +54,10 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
 
   useEffect(() => {
     read.current = asked.current;
+    if (changes === asked.current) own.current = false;
     const clock = setInterval(() => setTick(Date.now()), 60_000);
     return () => clearInterval(clock);
-  }, [asOf]);
+  }, [asOf]); // eslint-disable-line react-hooks/exhaustive-deps -- `changes` as it is when the page has been read
 
   // Next drops a refresh on its way when the address changes (a letter typed in the search), so it is asked for again.
   useEffect(() => {
@@ -57,7 +65,7 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
     const soon = setTimeout(() => {
       asked.current = changes;
       latest.current();
-    }, TOGETHER_MS);
+    }, own.current ? 0 : TOGETHER_MS);
     return () => clearTimeout(soon);
   }, [changes, query]);
 

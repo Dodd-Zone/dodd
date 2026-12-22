@@ -25,7 +25,7 @@ export function RecordPage<T extends object>({ kind, id, view, trail, events }: 
   events?: string;
 }) {
   const read = useRecord<T>(kind.from, id, { first: view });
-  const { changed } = usePageRefresh(read.asOf, read.asOf ? events : undefined);
+  const { changed } = usePageRefresh(read.pageAsOf, read.pageAsOf ? events : undefined);
   const host = useMemo(() => ({ rows: [], changed }), [changed]);
   return (
     <>

@@ -51,6 +51,9 @@ main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-
   .dodd-panel.dodd-renamable { --title-button: var(--dodd-size-control-phone); }
 }
 
+/* The room that the panel keeps free over its footer is not meant for the footer itself: with it, focus on Save scrolls the field away that is saved. */
+.dodd-panel:has(> [data-part='footer'] :focus) { scroll-padding-block-end: 0; }
+
 /* The footer is there for whoever needs it, and takes no room before that. */
 .dodd-panel > [data-part='footer']:has(> [data-part='slot']:empty) { display: none; }
 .dodd-panel > [data-part='footer']:has(> [data-part='slot'] > .dodd-save-bar[data-state='clean']:only-child) { padding-block: 0; border-top-width: 0; }

@@ -20,6 +20,8 @@ export interface ReadRecord<T> {
   gone: boolean;
   error?: PageError;
   asOf?: string;
+  /** When the page around it was read (`first`), which is another request than the record's own. */
+  pageAsOf?: string;
   reading: boolean;
   /** Reads it again. Done when the newest state is there. */
   read: () => Promise<void>;
@@ -83,5 +85,5 @@ export function useRecord<T extends object>(from: string, id: string, { first, l
   const mine = kept?.id === id ? kept : null;
   const gone = Boolean(mine?.view.missing && mine.good);
   const state = !mine ? "loading" : gone || mine.view.error ? "error" : mine.view.missing ? "missing" : "ready";
-  return { record: mine?.good ?? null, state, gone, error: mine?.view.error, asOf: mine?.view.asOf, reading, read };
+  return { record: mine?.good ?? null, state, gone, error: mine?.view.error, asOf: mine?.view.asOf, pageAsOf: given?.asOf, reading, read };
 }

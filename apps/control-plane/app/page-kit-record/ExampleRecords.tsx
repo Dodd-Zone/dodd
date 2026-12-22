@@ -29,7 +29,7 @@ const TASK: RecordKind<ExampleRecord, ExampleTask> = {
   page: (id) => `/page-kit-record/${encodeURIComponent(id)}`,
   of: (row) => row.id,
   known: (row) => ({ title: row.title, recordKey: row.id, status: STATUS[row.status] }),
-  header: (task) => ({ title: task.title, recordKey: task.id, status: STATUS[task.status], facts: [task.project] }),
+  header: (task) => ({ title: task.title, recordKey: task.id, status: STATUS[task.status], facts: [task.project === NONE ? null : task.project] }),
   rename: (task) => (task.owner === "me" ? (title) => send({ id: task.id, title, expected: { title: task.title } }) : undefined),
   sections: (task, at) => (
     <>

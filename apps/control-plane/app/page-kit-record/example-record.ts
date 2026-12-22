@@ -1,5 +1,5 @@
 // Made-up records that open beside their list, for the example of the page kit. What is changed lives as long as the server.
-// The cookie `dodd-example` says how it is read: "slow" (the record), "slow-list", "failed" or as it is. T-0004 can be read only in part.
+// The cookie `dodd-example` says how the record is read: "slow", "failed" or as it is. T-0004 can be read only in part.
 
 import { cookies } from "next/headers";
 import { exampleTask, type ExampleTask } from "@/app/page-kit/example-data";
@@ -19,10 +19,7 @@ const all = (): ExampleRecord[] => Array.from({ length: 40 }, (_, i) => {
   return { ...task, note: "Ask the bank first.", place: "Room 4", steps: Array.from({ length: 30 }, (_, n) => `Step ${n + 1}`), ...changes.get(task.id) };
 });
 
-export const loadExampleRecords = pageLoader("example-records", { rows: [] as ExampleTask[] }, async () => {
-  if ((await cookies()).get("dodd-example")?.value === "slow-list") await new Promise((done) => setTimeout(done, 1200));
-  return { rows: all() };
-});
+export const loadExampleRecords = pageLoader("example-records", { rows: [] as ExampleTask[] }, () => ({ rows: all() }));
 
 export const loadExampleRecord = recordLoader<ExampleRecord>("example-record", async (id) => {
   const state = (await cookies()).get("dodd-example")?.value;
