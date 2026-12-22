@@ -52,6 +52,7 @@ test('token values match Dodd Carbon v2', () => {
   assert.equal(cssVariables['--dodd-color-emerald'], '#42DDA0');
   assert.equal(cssVariables['--dodd-color-amber'], '#F3B15D');
   assert.equal(cssVariables['--dodd-color-coral'], '#FF7887');
+  assert.equal(cssVariables['--dodd-color-text-muted'], '#869391');
   assert.equal(cssVariables['--dodd-type-page-title-size'], '20px');
   assert.equal(cssVariables['--dodd-radius-md'], '6px');
   assert.equal(cssVariables['--dodd-space-page'], '32px');
@@ -85,6 +86,7 @@ test('arrow icons: only the allowed names, in the subset and in the generator', 
   const subset = JSON.parse(read('scripts/icon-subset.json'));
   const arrows = [...subset.d36, ...subset.extra].filter((n: string) => /^arrows?(?:-|$)/.test(n));
   assert.deepEqual(arrows.sort(), ['arrow-bar-to-down', 'arrows-maximize']);
+  assert.throws(() => renderIcons({ names: ['maximize'], version: '1.0.0', svgFor: () => '' }), /maximize is a banned icon/);
   for (const name of ['arrow', 'arrows', 'arrow-right', 'arrows-sort']) {
     assert.throws(() => renderIcons({ names: [name], version: '1.0.0', svgFor: () => '' }), /is an arrow icon that is not allowed/, name);
   }
@@ -156,20 +158,21 @@ const contrast = (a: string, b: string) => {
 const TEXT_COLOURS = ['text', 'text-secondary', 'text-muted', 'emerald', 'amber', 'coral', 'blue', 'violet'] as const;
 const GROUNDS = ['canvas', 'sidebar', 'surface', 'raised', 'hover', 'selected'] as const;
 const TINTS = ['emerald', 'amber', 'coral', 'blue', 'violet'] as const;
-// The only pairs allowed under 4.5:1 (4.47 and 4.10). Whether text-muted changes is the owner's decision.
-const KNOWN_LOW_CONTRAST = ['text-muted on raised', 'text-muted on selected'];
-const lowContrast = (colour: Record<string, string>) =>
-  TEXT_COLOURS.flatMap((fg) => GROUNDS.filter((bg) => contrast(colour[fg], colour[bg]) < 4.5).map((bg) => `${fg} on ${bg}`));
+/** Every text colour under 4.5:1 on a ground or a tint, as "<text> on <surface>". */
+const lowContrast = (colour: Record<string, string>) => {
+  const surfaces = [...GROUNDS.map((bg) => [bg, colour[bg]]), ...TINTS.map((hue) => [`tint ${hue}`, tokens.color.tint[hue]])];
+  return TEXT_COLOURS.flatMap((fg) => surfaces.filter(([, value]) => contrast(colour[fg], value) < 4.5).map(([name]) => `${fg} on ${name}`));
+};
 
-test('contrast: every text colour reads at 4.5:1 on every ground, bar the two listed exceptions', () => {
+test('contrast: every text colour reads at 4.5:1 on every ground and every tint', () => {
   assert.equal(contrast('#000000', '#FFFFFF'), 21);
   const colour = tokens.color as unknown as Record<string, string>;
   // A new colour token has to be placed in one of these lists, so it cannot skip the check.
   assert.deepEqual(Object.keys(tokens.color).sort(), [...TEXT_COLOURS, ...GROUNDS, 'separator', 'on-emerald', 'outline', 'tint'].sort());
-  assert.deepEqual(lowContrast(colour), KNOWN_LOW_CONTRAST);
-  // The comparison is exact: a third low pair fails, and so does a listed pair that starts passing.
-  assert.notDeepEqual(lowContrast({ ...colour, hover: colour.selected }), KNOWN_LOW_CONTRAST);
-  assert.notDeepEqual(lowContrast({ ...colour, 'text-muted': colour['text-secondary'] }), KNOWN_LOW_CONTRAST);
+  assert.deepEqual(Object.keys(tokens.color.tint), [...TINTS]);
+  assert.deepEqual(lowContrast(colour), []);
+  // The check does find low pairs: the dimmer grey that text-muted replaced was under on these.
+  assert.deepEqual(lowContrast({ ...colour, 'text-muted': '#7D8A88' }), ['raised', 'selected', 'tint emerald', 'tint amber', 'tint blue'].map((name) => `text-muted on ${name}`));
   assert.ok(contrast(colour['on-emerald'], colour.emerald) >= 4.5);
 });
 
@@ -179,14 +182,9 @@ test('contrast: the control outline and the focus ring reach 3:1 on every ground
   }
 });
 
-test('hover is its own tint below selected, and each status tint takes text and its own colour', () => {
+test('hover is its own tint, subtler than selected', () => {
   const { color } = tokens;
   assert.ok(luminance(color.surface) < luminance(color.hover) && luminance(color.hover) < luminance(color.selected));
-  assert.deepEqual(Object.keys(color.tint), [...TINTS]);
-  // text-muted is left out on purpose: it is under 4.5:1 on three of these.
-  for (const hue of TINTS) {
-    for (const fg of ['text', 'text-secondary', hue] as const) assert.ok(contrast(color[fg], color.tint[hue]) >= 4.5, `${fg} on tint ${hue}`);
-  }
 });
 
 test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in forced colours', () => {
@@ -299,7 +297,7 @@ test('runtime guards: own-property lookups, supported sizes only, never an empty
 
 test('token source: unsafe values, unsafe keys and name collisions are refused', () => {
   for (const bad of ['red; color: blue', 'a } b', 'a { b', 'url(x)', 'URL(https://x.test)', '{Upper.case}', '{a b}', '{ok.name',
-    '\\75rl(x)', 'red /* x', 'x */', '"open', "'Inter'", '"a(b"', 'a\nb', 'a\u0000b', 'a\u007fb', 'calc(1px', '1px)', ')(']) {
+    '\\75rl(x)', 'red /* x', 'x */', '"open', "'Inter'", '"a(b"', 'a\nb', 'a\u0000b', 'a\u007fb', 'calc(1px', '1px)', ')(', '[1px', '1px]', '([)]']) {
     assert.throws(() => flatten({ a: bad }), /not allowed in a CSS value/, bad);
   }
   assert.deepEqual(flatten({ f: '"Space Grotesk", system-ui', e: 'cubic-bezier(0.2, 0, 0, 1)' }), { '--dodd-f': '"Space Grotesk", system-ui', '--dodd-e': 'cubic-bezier(0.2, 0, 0, 1)' });

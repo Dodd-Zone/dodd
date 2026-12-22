@@ -23,6 +23,8 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 
+In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
+
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
 `waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. A later `tone` mapping (healthy,
 attention, off, protected, unknown) will map custom labels onto these glyphs; it is not part of
@@ -48,22 +50,21 @@ JSON stops it naming the file.
 
 | Token (`--dodd-color-…`) | Use |
 | --- | --- |
-| `hover` | A row or control under the pointer: a tint below `selected`, with no bar. |
+| `hover` | A row or an unfilled control under the pointer: subtler than `selected`, with no bar. A control filled with `raised` uses `selected` on hover. |
 | `outline` | A control's edge and state indicators: at least 3:1 on every ground. `separator` stays decorative. |
-| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. Put `text`, `text-secondary` or the same hue on it, not `text-muted`. |
+| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. |
 
 The self-test computes contrast for every text colour on `canvas`, `sidebar`, `surface`, `raised`,
-`hover` and `selected` and fails under 4.5:1. Two pairs are listed as known exceptions,
-`text-muted` on `raised` (4.47) and on `selected` (4.10); a third one fails, and so does a listed
-pair that starts passing.
+`hover` and `selected`, and on every tint, and fails under 4.5:1.
 
 ## Icons: how to add one
 
 1. Add the Tabler outline name to `scripts/icon-subset.json` (`d36` for the design direction's
    map, `extra` for other approved uses). Browse names at tabler.io/icons. A name is lower-case words
    joined by dashes (`^[a-z0-9]+(-[a-z0-9]+)*$`); anything else, such as `__proto__`, is refused.
-   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`, `maximize`): any other `arrow-…` or `arrows-…` name is refused unless
-   it is on the allow list in `vendor-icons.mjs` (`arrow-bar-to-down`, `arrows-maximize`). The D36 map names
+   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`) and no `maximize`:
+   the script refuses `maximize` and any `arrow-…` or `arrows-…` name that is not on the allow list in
+   `vendor-icons.mjs` (`arrow-bar-to-down`, `arrows-maximize`). The D36 map names
    `arrows-maximize`, `external-link`, `chevron-left`, `trending-up`, `trending-down`, `sort-ascending`
    and `sort-descending` instead (owner, 2026-12-21).
 2. Run `pnpm --filter @dodd/ui build`. `scripts/vendor-icons.mjs` copies the drawing from the

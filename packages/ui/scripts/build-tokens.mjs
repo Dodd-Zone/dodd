@@ -27,12 +27,12 @@ function isSafeValue(value) {
   if (UNSAFE_VALUE.test(bare)) return false;
   const rest = bare.replace(QUOTED_NAME, '');
   if (/["']/.test(rest)) return false;
-  let depth = 0;
+  const open = [];
   for (const c of rest) {
-    if (c === '(') depth += 1;
-    else if (c === ')' && (depth -= 1) < 0) return false;
+    if (c === '(' || c === '[') open.push(c);
+    else if ((c === ')' && open.pop() !== '(') || (c === ']' && open.pop() !== '[')) return false;
   }
-  return depth === 0;
+  return open.length === 0;
 }
 
 /** Every leaf of tokens.json as { "color.canvas": "#05090A", ... } in source order; refuses a non-string leaf, an unsafe key or value, and two leaves with one name. */
@@ -45,7 +45,7 @@ function leaves(source) {
       const name = next.join('.');
       if (!KEY.test(key)) throw new Error(`tokens.json: key ${JSON.stringify(key)} under ${path.join('.') || 'the top level'} may only hold a-z, 0-9, "." and "-" in words`);
       if (typeof value === 'string') {
-        if (!isSafeValue(value)) throw new Error(`tokens.json: ${name} holds a character or form that is not allowed in a CSS value (; { } \\ /* url(), a control character, a stray quote, unbalanced parentheses or a malformed {alias})`);
+        if (!isSafeValue(value)) throw new Error(`tokens.json: ${name} holds a character or form that is not allowed in a CSS value (; { } \\ /* url(), a control character, a stray quote, unbalanced parentheses or brackets, or a malformed {alias})`);
         if (Object.hasOwn(out, name)) throw new Error(`tokens.json: ${name} is defined twice (a dotted key and nested keys)`);
         out[name] = value;
       } else if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, next);

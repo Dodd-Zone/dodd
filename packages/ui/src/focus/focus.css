@@ -1,5 +1,6 @@
 /* The one keyboard focus style, for every component and host. Needs tokens.css.
-   Put class "dodd-focus" on the focusable element itself. The pointer draws no ring. */
+   Put class "dodd-focus" on the focusable element itself. A click on a button or a link draws no
+   ring; a text field shows it after a click as well, because browsers count that as :focus-visible. */
 .dodd-focus:focus-visible {
   outline: var(--dodd-focus-width) solid var(--dodd-focus-color);
   outline-offset: var(--dodd-focus-offset);
