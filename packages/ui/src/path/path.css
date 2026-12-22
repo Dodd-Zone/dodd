@@ -1,6 +1,6 @@
 /* Path: the end of a path on one line. Needs tokens.css, focus.css, tooltip.css and copy.css.
    Knobs: --path-height, --path-padding, --path-max-width. Parts: control, full, text, lead, head, tail, missing,
-   icon, result, tip, live. */
+   icon, result, tip, live, none. */
 .dodd-path {
   --_height: var(--path-height, var(--dodd-size-control));
   position: relative;
@@ -69,6 +69,12 @@
   align-items: center;
   gap: var(--dodd-space-xs);
   color: var(--dodd-color-amber);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-path > [data-part='none'] {
+  align-self: center;
+  color: var(--dodd-color-text-muted);
   font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
 }
 

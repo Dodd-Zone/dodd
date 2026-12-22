@@ -275,6 +275,9 @@ test('Button: an icon-only button without a name and a disabled one without a re
     assert.throws(() => button(props as ButtonProps), /needs an icon and a label/, JSON.stringify(props));
   }
   assert.throws(() => button({ children: 'Go', disabledReason: ' ' }), /needs a reason/);
+  for (const wrong of ['Start night-reconcile', ' ', '']) assert.throws(() => button({ children: 'Run now', 'aria-label': wrong }), /aria-label .* must contain the visible text/, wrong);
+  assert.match(button({ children: ['Run ', createElement('b', { key: 'b' }, 'now')], 'aria-label': 'run now, night-reconcile' }), /<button[^>]* aria-label="run now, night-reconcile"/);
+  assert.ok(!button({ children: 'Run now', 'aria-label': 'Run now, atlas', busy: true, busyLabel: 'Starting…' }).includes('aria-label'), 'the words shown are the name');
   assert.throws(() => button({ children: 'Go', variant: 'danger' as never }), /unknown variant/);
 });
 
@@ -283,7 +286,10 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.match(textLinkHtml({ href: 'https://x.test', label: 'X', kind: 'external' }), /target="_blank" rel="noopener noreferrer"><span data-part="label">X<\/span><svg[^>]*aria-label="[^"]*opens in a new tab/);
   assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', count: 0 }), /Unread · <\/span><span data-part="count">0<\/span>/);
   assert.match(textLinkHtml({ href: '#m', label: 'All', kind: 'more' }), /<svg[^>]*aria-hidden="true"/);
-  assert.throws(() => textLinkHtml({ href: '#', label: ' ' }), /needs a label/);
+  // A blank label never leaves a link without a name, and a refused address promises no new tab.
+  assert.match(textLinkHtml({ href: '/tasks', label: ' ' }), /data-part="label">\/tasks</);
+  assert.match(textLinkHtml({ href: '', label: '' }), /data-part="label">No address</);
+  assert.ok(!/target=|rel=|<svg|new tab/.test(textLinkHtml({ href: 'javascript:x', label: 'X', kind: 'external' })));
   assert.throws(() => textLinkHtml({ href: '#', label: 'x', kind: 'button' as never }), /unknown text link kind/);
   for (const good of ['/tasks?q=a:b', '#x', 'tasks/T-1', '?tab=a', 'https://x.test', 'HTTP://x.test', 'mailto:me@example.com', '']) assert.ok(isSafeHref(good), good);
   for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:x', 'data:text/html,x', 'vbscript:x', 'file:///etc', 'blob:x']) {
@@ -341,12 +347,33 @@ test('Path and Copy button: the full value is what is named, shown in the toolti
   assert.match(pathHtml({ path: full, state: 'failed' }), /role="status">Copy failed</);
   assert.ok(!/<button|data-copy|role="status"/.test(pathHtml({ path: full, copy: false })), 'without copy there is nothing to press');
   assert.match(pathHtml({ path: full, missing: true }), /data-missing="true".*Missing/);
-  assert.throws(() => pathHtml({ path: '  ' }), /cannot be empty/);
+  for (const blank of ['', '  ']) {
+    assert.equal(pathHtml({ path: blank, className: 'x' }), '<span class="dodd-path x"><span data-part="none">No path</span></span>');
+    assert.equal(renderToStaticMarkup(createElement(Path, { path: blank })), pathHtml({ path: blank }));
+  }
   assert.equal(renderToStaticMarkup(createElement(Path, { path: full, missing: true, className: 'x' })), pathHtml({ path: full, missing: true, className: 'x' }));
   assert.match(copyButtonHtml({ value: 'a "b"', label: 'Copy command' }), /data-copy="a &quot;b&quot;"><span class="dodd-copy-hidden" data-part="label">Copy command</);
   assert.throws(() => copyButtonHtml({ value: 'a', label: ' ' }), /needs a label/);
   assert.throws(() => copyButtonHtml({ value: 'a', state: 'done' as never }), /unknown copy state/);
   assert.equal(renderToStaticMarkup(createElement(CopyButton, { value: 'a' })), copyButtonHtml({ value: 'a' }));
+});
+
+test('Path: hidden characters are shown by their code, right-to-left names stay apart, the copied value is exact', () => {
+  const disguised = '/a/b/c/report\u202emd.exe';
+  const html = pathHtml({ path: disguised });
+  assert.ok(html.includes(`data-copy="${disguised}"`), 'the copied value is exact');
+  assert.equal(html.split('\u202e').length, 2, 'the character itself is in the copied value only');
+  assert.ok(html.includes('>/a/b/c/report[U+202E]md.exe</span>') && html.includes('data-part="tail">report[U+202E]md.exe<'));
+  for (const [raw, code] of [['\n', '000A'], ['\r', '000D'], ['\t', '0009'], ['\u2028', '2028'], ['\u200f', '200F'], ['\u2067', '2067'], ['\u200b', '200B'], ['\u0085', '0085']]) {
+    const shown = pathHtml({ path: `x${raw}y`, copy: false });
+    assert.ok(shown.includes(`data-part="tail">x[U+${code}]y<`) && !shown.includes(raw!), code);
+  }
+  assert.ok(pathHtml({ path: 'a/\u{1f469}\u200d\u{1f467}' }).includes('\u200d'), 'the joiner inside an emoji stays');
+  const hebrew = pathHtml({ path: '/srv/atlas/ראשון/שני/report.md' });
+  assert.ok(hebrew.includes('<bdi dir="ltr">…</bdi><span>/</span><bdi dir="ltr">ראשון</bdi><span>/</span><bdi dir="ltr">שני</bdi><span>/</span>'));
+  assert.ok(!pathHtml({ path: '/srv/atlas/projects/report.md' }).includes('<bdi'));
+  const name = `${'ש'.repeat(20)}.md`;
+  assert.deepEqual(shortenPath(`/a/b/c/${name}`), { lead: '…/b/c/', head: name, tail: '' });
 });
 
 test('package metadata: generated files exist, Node 24 floor', () => {

@@ -124,7 +124,7 @@ const paths: Example[] = [
   { component: 'Path', name: 'clipboard refused', node: <Path path={FILE} write={refuse} onResult={emit} /> },
 ];
 
-const ITEMS = [
+export const ITEMS = [
   { id: 'settings', label: 'Task settings', icon: 'settings' },
   { id: 'link', label: 'Copy link', icon: 'copy' },
   { id: 'trash', label: 'Move to trash', icon: 'trash', destructive: true },

@@ -49,34 +49,44 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
+| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
-| **Tooltip** | `text`, `side`, `align`, one control as the child | `--tooltip-max-width` | `tip` |
-| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult` | `--copy-size` | `control`, `label`, `result`, `tip`, `live` |
-| **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live` |
-| **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange` | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
-| **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `trigger`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
+| **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
+| **Copy button** | `value`, `label` (its name and tooltip), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `result`, `tip`, `live` |
+| **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
+| **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
+| **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `record`, `trigger`, `className`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
 
 - An icon-only button needs a `label`: leaving it out is a type error, and a blank one throws. It is the accessible name and the tooltip.
+- A text button that repeats in rows can carry a longer name, such as `aria-label="Run now, night-reconcile"` on "Run now". It must contain
+  the visible text, or the button throws; while `busyLabel` shows, that is the name.
 - There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. A busy or
   disabled button stays focusable (`aria-disabled`) and refuses the press.
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
-  anything in it that is said nowhere else.
+  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it.
 - A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
+  A blank `label` gives way to the address.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
 - Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
-  "Copied" and "Copy failed" are shown and announced. In the plain form the value is in `data-copy` on the button, and the host's own
+  "Copied" and "Copy failed" are shown and announced; a clipboard that does not answer within 4 seconds has failed. In the plain form the value is in `data-copy` on the button, and the host's own
   script handles the press; the tooltip works without one.
 - Path shows an ellipsis, the two folders above and the name, in the path's own separators. A path of three parts or fewer is shown
   whole (a drive, a server and `~` each count as a part). In a narrow place a name of more than 14 characters is cut in its middle and
-  its last 10 stay. The full path is the accessible name, the tooltip and what is copied.
+  its last 10 stay; a right-to-left name is cut at its edge instead. The full path is the accessible name, the tooltip and what is copied.
+  Control, direction and zero-width characters are shown by their code, such as `[U+202E]`; what is copied stays exact. A blank path is
+  drawn as "No path".
+- Menu, Copy button, Path and Inline confirm keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
+  plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
-- An inline confirm puts focus on Cancel. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
+- An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
+  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
 
 `src/examples/actions.tsx` has one example per variant and state. The self-test, the browser tests
-(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`) and the examples page use the same list:
+(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`) and the examples page use the same list; `src/examples/cases.tsx` holds the small
+hosts of the browser tests, at `#cases` on that page:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 
 ## Tokens

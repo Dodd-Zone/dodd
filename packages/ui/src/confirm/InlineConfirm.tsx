@@ -1,9 +1,11 @@
 'use client';
-import { cloneElement, useEffect, useId, useRef, type KeyboardEvent, type ReactElement } from 'react';
+import { cloneElement, useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
 import { Button, type ButtonProps } from '../button/Button.tsx';
 import { spinnerTree } from '../button/spinner.ts';
+import { ownPresses, useMergedRef } from '../host-events.ts';
 import { toReact } from '../react.ts';
 import { useOpen, type OpenProps } from '../use-open.ts';
+import { usePressGuard } from '../use-press-guard.ts';
 
 export interface InlineConfirmProps extends OpenProps {
   /** What happens, and what it costs: "Run now? This spends tokens." */
@@ -17,9 +19,24 @@ export interface InlineConfirmProps extends OpenProps {
   /** The action is running. Set it in `onConfirm`; `busyLabel` then takes the place of the question. */
   busy?: boolean;
   busyLabel?: string;
+  /** The id of the record the action is for. An open question closes when it changes, so the answer cannot reach another record. */
+  record?: string;
   /** The button that asks, shown while there is no question. Without one the host opens the question itself, with `open`. */
   trigger?: ReactElement<ButtonProps>;
   onConfirm: () => void;
+  className?: string;
+}
+
+/** Whether the question is still open for the record it was opened for. When that changes it is closed at once, and `close` tells the host. */
+function useSameRecord(asked: boolean, record: string | undefined, close: () => void): boolean {
+  const [seen, setSeen] = useState({ asked, record, stale: false });
+  if (seen.asked !== asked || seen.record !== record) {
+    setSeen({ asked, record, stale: asked && (seen.stale || (seen.asked && seen.record !== record)) });
+  }
+  useEffect(() => {
+    if (seen.stale) close();
+  }, [seen.stale]);
+  return asked && !seen.stale;
 }
 
 /**
@@ -27,8 +44,9 @@ export interface InlineConfirmProps extends OpenProps {
  * from when it closes. Escape cancels. Style it with `confirm.css`, `button.css` and `tooltip.css`.
  */
 export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
-  const { question, confirmLabel, cancelLabel = 'Cancel', tone = 'plain', layout = 'row', busy = false, busyLabel = 'Working…', trigger, onConfirm } = props;
-  const [open, setOpen] = useOpen(props);
+  const { question, confirmLabel, cancelLabel = 'Cancel', tone = 'plain', layout = 'row', busy = false, busyLabel = 'Working…', record, trigger, onConfirm, className } = props;
+  const [asked, setOpen] = useOpen(props);
+  const open = useSameRecord(asked, record, () => setOpen(false));
   const view = busy ? 'busy' : open ? 'confirming' : 'idle';
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -39,6 +57,8 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   const from = useRef<{ element: Element | null } | null>(null);
   const shown = useRef(props.defaultOpen ? 'confirming' : 'idle');
   const pressed = useRef(false);
+  const tooSoon = usePressGuard(view === 'confirming');
+  const triggerRef = useMergedRef(button, trigger?.props.ref);
 
   useEffect(() => {
     if (shown.current === view) return;
@@ -60,15 +80,20 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
     if (ours && back instanceof HTMLElement && back.isConnected) back.focus();
   }, [view]);
 
-  const confirm = () => {
+  const confirm = (e: MouseEvent) => {
+    if (tooSoon(e)) return cancel.current?.focus(); // the press moved focus here: back to the safe choice
     if (pressed.current) return; // a second press before the page has changed
     pressed.current = true;
     queueMicrotask(() => { pressed.current = false; });
     onConfirm();
     setOpen(false);
   };
+  const ask = (e: MouseEvent<HTMLButtonElement>) => {
+    trigger?.props.onClick?.(e);
+    if (!e.defaultPrevented) setOpen(true);
+  };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || view !== 'confirming') return;
+    if (e.key !== 'Escape' || view !== 'confirming') return ownPresses.onKeyDown(e);
     // Handled here: the panel around it must not close as well.
     e.preventDefault();
     e.stopPropagation();
@@ -81,15 +106,16 @@ export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   return (
     <div
       ref={root}
-      className="dodd-confirm"
+      className={className ? `dodd-confirm ${className}` : 'dodd-confirm'}
       data-state={view}
       data-tone={tone}
       data-layout={layout}
       {...(view === 'confirming' ? { role: 'group', 'aria-labelledby': id } : {})}
       onFocus={() => { if (view !== 'idle') from.current ??= { element: null }; }}
+      onClick={ownPresses.onClick}
       onKeyDown={onKeyDown}
     >
-      {view === 'idle' ? cloneElement(trigger!, { ref: button, onClick: () => setOpen(true) }) : null}
+      {view === 'idle' ? cloneElement(trigger!, { ref: triggerRef, onClick: ask }) : null}
       {view === 'confirming' ? (
         <>
           <span id={id} data-part="question">{question}</span>

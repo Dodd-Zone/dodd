@@ -11,6 +11,7 @@ export type TextLinkKind = (typeof TEXT_LINK_KINDS)[number];
 export interface TextLinkOptions {
   /** The address, built by the host. */
   href: string;
+  /** The words. A blank one gives way to the address, so a link always has a name. */
   label: string;
   kind?: TextLinkKind;
   /** The number beside a `filter` link. */
@@ -30,21 +31,23 @@ export function isSafeHref(href: string): boolean {
 /** An unsafe address leaves an `<a>` without `href`: plain text that cannot be followed. Parts: label, count. */
 export function textLinkTree({ href, label, kind = 'inline', count, className }: TextLinkOptions): El {
   if (!TEXT_LINK_KINDS.includes(kind)) throw new Error(`unknown text link kind: ${String(kind)}`);
-  if (!label.trim()) throw new Error('a text link needs a label');
-  const icon = ICONS[kind];
+  const safe = isSafeHref(href);
+  const text = [label, href].find((t) => t?.trim()) ?? 'No address';
+  const newTab = kind === 'external' && safe;
+  const icon = kind === 'external' && !safe ? undefined : ICONS[kind];
   const counted = kind === 'filter' && count !== undefined;
   return el(
     'a',
     [
       ['class', className ? `dodd-link dodd-focus ${className}` : 'dodd-link dodd-focus'],
       ['data-kind', kind],
-      ...(isSafeHref(href) ? ([['href', href]] as const) : []),
-      ...(kind === 'external' ? ([['target', '_blank'], ['rel', 'noopener noreferrer']] as const) : []),
+      ...(safe ? ([['href', href]] as const) : []),
+      ...(newTab ? ([['target', '_blank'], ['rel', 'noopener noreferrer']] as const) : []),
     ],
     [
-      el('span', [['data-part', 'label']], counted ? `${label} · ` : label),
+      el('span', [['data-part', 'label']], counted ? `${text} · ` : text),
       ...(counted ? [el('span', [['data-part', 'count']], String(count))] : []),
-      ...(icon ? [iconTree(icon, kind === 'external' ? { label: ', opens in a new tab' } : {})] : []),
+      ...(icon ? [iconTree(icon, newTab ? { label: ', opens in a new tab' } : {})] : []),
     ],
   );
 }

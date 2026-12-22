@@ -1,8 +1,13 @@
 // The examples page: every example with its name, then the plain HTML forms. Bundled by scripts/examples-page.mjs.
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
+import { cases } from './cases.tsx';
 
 const id = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+function Cases() {
+  return <main>{Object.entries(cases).map(([name, node]) => <div key={name} className="ex ex-wide" data-case={name}><div className="ex-node">{node}</div></div>)}</main>;
+}
 
 function Page() {
   const components = [...new Set(actionExamples.map((e) => e.component))];
@@ -37,4 +42,4 @@ function Page() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Page />);
+createRoot(document.getElementById('root')!).render(location.hash === '#cases' ? <Cases /> : <Page />);

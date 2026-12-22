@@ -9,6 +9,9 @@ export interface ShownPath {
 const TAIL = 10;
 const WHOLE_NAME = 14;
 
+/** Hebrew, Arabic and the other right-to-left scripts. */
+export const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
 /** A Windows path: a drive, a UNC share, or backslashes without a slash. A backslash in a POSIX path is part of a name. */
 const isWindows = (path: string): boolean => /^(?:[a-z]:(?:[\\/]|$)|\\\\)/i.test(path) || (path.includes('\\') && !path.includes('/'));
 
@@ -26,6 +29,8 @@ export function shortenPath(path: string): ShownPath {
   const cutAt = skipSeps(partStart(partStart(name))); // above 0 when there is a fourth part
   const lead = cutAt > 0 ? `…${path.slice(cutAt, name)}` : path.slice(0, name);
   const letters = Array.from(new Intl.Segmenter().segment(path.slice(name)), (s) => s.segment);
+  // A right-to-left name stays in one piece: two pieces side by side would show its halves in the wrong order.
+  if (letters.length > WHOLE_NAME && RIGHT_TO_LEFT.test(path.slice(name))) return { lead, head: path.slice(name), tail: '' };
   const cut = letters.length > WHOLE_NAME ? letters.length - TAIL : 0;
   return { lead, head: letters.slice(0, cut).join(''), tail: letters.slice(cut).join('') };
 }

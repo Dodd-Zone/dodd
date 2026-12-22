@@ -1,6 +1,7 @@
 'use client';
-import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactElement, type Ref } from 'react';
 import { Button } from '../button/Button.tsx';
+import { ownPresses, useMergedRef } from '../host-events.ts';
 import { Icon } from '../icons/Icon.tsx';
 import type { IconName } from '../icons/svg.ts';
 import { showAt } from '../tooltip/place.ts';
@@ -20,15 +21,20 @@ export interface MenuProps extends OpenProps {
   /** The name of the button and the menu. */
   label?: string;
   className?: string;
+  /** The menu's button, for example to focus it. */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** Menu: actions behind an icon-only button. Style it with `menu.css`, `button.css` and `tooltip.css`. */
-export function Menu({ items, onSelect, label = 'More actions', className, ...openProps }: MenuProps): ReactElement {
+export function Menu({ items, onSelect, label = 'More actions', className, ref, ...openProps }: MenuProps): ReactElement {
   const [open, setOpen] = useOpen(openProps);
   const id = useId();
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const triggerRef = useMergedRef(trigger, ref);
+  /** The item that has focus. React reports no blur for an element it removes, so this still names an item that is gone. */
+  const held = useRef<{ item: Element; index: number } | null>(null);
   /** Which item gets focus when the list opens; null leaves focus alone. */
   const entry = useRef<'first' | 'last' | null>(openProps.defaultOpen ? null : 'first');
   const entries = () => Array.from(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
@@ -60,7 +66,18 @@ export function Menu({ items, onSelect, label = 'More actions', className, ...op
     };
   }, [open]);
 
+  // The host closed the list or removed the item that had focus: focus goes to a remaining item, else to the button.
+  useLayoutEffect(() => {
+    if (!held.current || held.current.item.isConnected) return;
+    const { index } = held.current;
+    held.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const all = entries();
+    (all[Math.min(index, all.length - 1)] ?? trigger.current)?.focus({ preventScroll: true });
+  });
+
   const onKeyDown = (e: KeyboardEvent) => {
+    ownPresses.onKeyDown(e);
     const all = entries();
     const at = all.indexOf(document.activeElement as HTMLElement);
     const go = (index: number) => all.at(index % all.length)?.focus();
@@ -83,8 +100,8 @@ export function Menu({ items, onSelect, label = 'More actions', className, ...op
   };
 
   return (
-    <span ref={root} className={className ? `dodd-menu ${className}` : 'dodd-menu'} onKeyDown={onKeyDown}>
-      <Button ref={trigger} icon="dots" label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))} />
+    <span ref={root} className={className ? `dodd-menu ${className}` : 'dodd-menu'} onClick={ownPresses.onClick} onKeyDown={onKeyDown}>
+      <Button ref={triggerRef} icon="dots" label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))} />
       {open ? (
         <div ref={list} id={id} role="menu" aria-label={label} popover="manual" data-part="list">
           {items.map((item) => (
@@ -96,6 +113,8 @@ export function Menu({ items, onSelect, label = 'More actions', className, ...op
               className="dodd-focus"
               data-part="item"
               data-tone={item.destructive ? 'destructive' : undefined}
+              onFocus={(e) => { held.current = { item: e.currentTarget, index: entries().indexOf(e.currentTarget) }; }}
+              onBlur={() => { held.current = null; }}
               onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
               onClick={() => {
                 close(); // first, so that focus the host moves in onSelect stays where it puts it
