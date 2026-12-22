@@ -154,6 +154,8 @@ export interface JobState {
   enabled: boolean;
   cron: string | null;
   timezone?: string;
+  /** The zone of definedCron, when nothing overrides it. */
+  definedTimezone?: string;
   lastRun: JobRunRow | null;
   lastSuccessAt: string | null;
   nextDueAt: string | null;

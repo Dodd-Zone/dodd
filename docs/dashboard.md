@@ -1272,7 +1272,7 @@ closes the detail; a name with no job shows "Job not found".
     recorded for one of those runs);
   - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
-    its next fire), Change schedule (writes `jobs.<name>.cron`; hourly, daily,
+    its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
     asks first, in the footer, for a Claude job. A job another scheduler runs has none
     of these.

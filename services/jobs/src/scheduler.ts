@@ -25,6 +25,7 @@ import {
   schedulerPaused,
   jobPackHeld,
   liveRunJob,
+  validTimezone,
   type JobsService,
   type JobsServiceOptions,
 } from "./service.ts";
@@ -269,16 +270,6 @@ function cancelled(): Error {
   return e;
 }
 
-/** Whether this runtime knows the IANA zone. node-cron throws on an unknown one. */
-export function validTimezone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function startScheduler(opts: SchedulerOptions = {}): Promise<SchedulerHandle> {
   const { signal, drainMs, cronSchedule, leaseOwned, ...serviceOpts } = opts;
   const schedule: CronSchedule = cronSchedule ?? ((expr, fn, o) => cron.schedule(expr, fn, o));
@@ -292,7 +283,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
   /** The run executing now, so stop() can wait for it to be recorded. */
   let active: { name: string; id?: number; abort: AbortController; done: Promise<void> } | null = null;
   /** name -> the expression registered with node-cron and its task. */
-  const registered = new Map<string, { expr: string; task: { stop(): unknown } }>();
+  const registered = new Map<string, { expr: string; timezone: string; task: { stop(): unknown } }>();
   let sync: ReturnType<typeof setInterval> | undefined;
   let sweep: ReturnType<typeof setInterval> | undefined;
   let closed = false;
@@ -500,7 +491,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
         },
         { timezone: cfg.timezone },
       );
-      registered.set(cfg.name, { expr, task });
+      registered.set(cfg.name, { expr, timezone: cfg.timezone, task });
       // Hand-edited schedules can have an already-handled weekly period but an
       // obsolete daily next_due. Registration must not itself settle missed fires.
       for (const item of planRuns([cfg], svc.store, new Date(), runnable)) {
@@ -532,11 +523,11 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
         try {
           const expr = scheduleOf(cfg, true);
           const cur = registered.get(cfg.name);
-          if (cur && cur.expr === expr) continue;
+          if (cur && cur.expr === expr && cur.timezone === cfg.timezone) continue;
           if (!cur && expr === null) continue;
           cur?.task.stop();
           registered.delete(cfg.name);
-          log(`schedule changed for ${cfg.name}: '${cur?.expr ?? "none"}' -> '${expr ?? "none"}'`);
+          log(`schedule changed for ${cfg.name}: '${cur ? `${cur.expr} (${cur.timezone})` : "none"}' -> '${expr ? `${expr} (${cfg.timezone})` : "none"}'`);
           if (expr !== null) register(cfg, expr);
           else scheduleOf(cfg); // log why it is now unscheduled
         } catch (e) {
