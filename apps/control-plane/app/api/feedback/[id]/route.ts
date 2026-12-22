@@ -1,7 +1,8 @@
 // GET  /api/feedback/:id — the report
 // POST /api/feedback/:id { action: "keep" | "reject", expected } — the dashboard's own page only.
 // `expected` is the `digest` the report was shown with: 409 with `reason` (changed, or decided with
-// `at`) when it isn't as shown, and nothing is done. Reject deletes an agent's report for good.
+// `at`) when it isn't as shown, and nothing is done. Reject deletes an agent's report for good, and a
+// report that can't be read (its digest is in the list's `unread`).
 
 import { NextResponse } from "next/server";
 import { decideFeedback, getFeedback } from "@dodd/tasks/feedback";
@@ -35,7 +36,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const kept = decideFeedback(STATE_ROOT, id, action, expected);
     log.info("decided", { id, action });
-    return NextResponse.json(kept ? shownReport(kept) : { id, deleted: true });
+    if (kept && kept !== "unread") return NextResponse.json(shownReport(kept));
+    return NextResponse.json({ id, deleted: true, ...(kept === "unread" ? { note: "Its text couldn't be shown." } : {}) });
   } catch (e) {
     return feedbackRefusal(e);
   }

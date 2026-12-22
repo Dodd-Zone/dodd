@@ -2,6 +2,7 @@
 // workspace. The agent's tool is in services/mcp/src/feedback.selftest.ts.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -135,6 +136,7 @@ async function main() {
         assert.match(res.body.error, /couldn't be saved \(ENOSPC\)/);
         assert.ok(!res.body.error.includes(root));
         assert.equal((await decide(waiting.id, { action: "keep", expected: store.feedbackDigest(waiting) })).status, 500);
+        assert.deepEqual(store.getFeedback(stateDir, waiting.id), waiting);
       } finally {
         fs.writeSync = real;
         syncBuiltinESMExports();
@@ -184,11 +186,112 @@ async function main() {
       fs.mkdirSync(left);
       const res = await found();
       assert.equal(res.all, 3);
-      assert.deepEqual(res.unread, [{ source: `feedback/${bad}`, reason: "it is damaged or from a newer Dodd" }]);
+      assert.deepEqual(res.unread.map((u) => [u.source, u.reason]), [[`feedback/${bad}`, "it is damaged or from a newer Dodd"]]);
       const direct = await one.GET(new Request(base), at(bad));
       assert.deepEqual([direct.status, (await direct.text()).includes("made-up-secret")], [500, false]);
       assert.equal((await send({ kind: "idea", happened: "after" })).status, 201);
       assert.ok(!fs.existsSync(left));
+    });
+
+    const report = (id: string) => join(folder, id, "report.json");
+    const clear = () => fs.rmSync(folder, { recursive: true, force: true });
+
+    await check("an address that could lead to another site is refused, and the resolved one is kept", async () => {
+      for (const record of ["/..//example.com", "/.//example.com", "/%2e%2e//example.com", "/a/..//example.com", "/api/tasks", "/x/../api/tasks", "/tasks\u200b", "/tasks\u202e", "/tasks list"]) {
+        const res = await send({ kind: "idea", happened: "x", record });
+        assert.equal(res.status, 400, `${JSON.stringify(record)}: ${res.body.record}`);
+      }
+      const res = await send({ kind: "idea", happened: "x", record: "/projects/../tasks?task=AA-1&q=é#notes" });
+      assert.equal(res.body.record, "/tasks?task=AA-1&q=%C3%A9#notes");
+    });
+
+    await check("a report needs something to see; its title and page name carry nothing hidden", async () => {
+      for (const happened of ["\u200b\u200b", " \n\u3164\n\u2800 ", "\u202e\u200d"]) {
+        assert.equal((await send({ kind: "idea", happened })).status, 400, JSON.stringify(happened));
+      }
+      const happened = "\u200b\n\u202e \nThe\u202e list\tis empty\r\nSecond line";
+      const res = await send({ kind: "idea", happened, page: "Ta\u202esks\nand\u200b more" });
+      assert.deepEqual([res.body.happened, res.body.title, res.body.page], [happened, "The list is empty", "Tasks and more"]);
+      assert.equal((await send({ kind: "idea", happened: "x", page: "\u200b\u3164" })).body.page, null);
+    });
+
+    await check("what a stopped write left of a report is removed when it is decided, and after an hour by the list", async () => {
+      clear();
+      const waiting = agent("Half written once");
+      const copy = (name: string, hours: number) => {
+        const file = join(folder, waiting.id, name);
+        fs.writeFileSync(file, "made-up-secret-copy");
+        fs.utimesSync(file, new Date(Date.now() - hours * 3600_000), new Date(Date.now() - hours * 3600_000));
+        return file;
+      };
+      const old = copy("report.json.1.1.tmp", 2), fresh = copy("report.json.2.2.tmp", 0);
+      const aside = join(folder, ".tmp-F-cccccccccccc");
+      fs.mkdirSync(aside);
+      fs.utimesSync(aside, new Date(Date.now() - 7200_000), new Date(Date.now() - 7200_000));
+      assert.equal((await found()).all, 1);
+      assert.deepEqual([fs.existsSync(old), fs.existsSync(fresh), fs.existsSync(aside)], [false, true, false]);
+      // A decision removes it, also one that is refused.
+      assert.equal((await decide(waiting.id, { action: "keep", expected: "0".repeat(64) })).status, 409);
+      assert.equal(fs.existsSync(fresh), false);
+    });
+
+    await check("a folder that can't be deleted neither denies a rejection nor stops later saves", async () => {
+      clear();
+      const waiting = agent("Held open");
+      const real = fs.rmSync;
+      fs.rmSync = ((target: fs.PathLike, options?: fs.RmOptions) => {
+        if (String(target).includes(".tmp-")) throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+        real(target, options);
+      }) as typeof fs.rmSync;
+      syncBuiltinESMExports();
+      try {
+        const res = await decide(waiting.id, { action: "reject", expected: store.feedbackDigest(waiting) });
+        assert.deepEqual([res.status, res.body], [200, { id: waiting.id, deleted: true }]);
+        assert.equal((await found()).all, 0);
+        assert.equal((await send({ kind: "idea", happened: "Saved all the same" })).status, 201);
+      } finally {
+        fs.rmSync = real;
+        syncBuiltinESMExports();
+      }
+      assert.equal(stored().filter((n) => n.startsWith(".tmp-")).length, 1);
+      assert.equal((await send({ kind: "idea", happened: "Cleaned now" })).status, 201);
+      assert.equal(stored().filter((n) => n.startsWith(".tmp-")).length, 0);
+    });
+
+    await check("Keep keeps fields it doesn't know, also inside by and image", async () => {
+      clear();
+      const waiting = agent("From a later Dodd");
+      const raw = JSON.parse(fs.readFileSync(report(waiting.id), "utf8"));
+      Object.assign(raw, { extra: 1, by: { ...raw.by, model: "m" }, image: { type: "image/png", bytes: 1, width: 2 } });
+      fs.writeFileSync(report(waiting.id), JSON.stringify(raw));
+      const shown = (await found()).reports[0];
+      assert.equal((await decide(waiting.id, { action: "keep", expected: shown.digest })).status, 200);
+      const kept = JSON.parse(fs.readFileSync(report(waiting.id), "utf8"));
+      assert.deepEqual([kept.extra, kept.by.model, kept.image.width, kept.state], [1, "m", 2, "kept"]);
+    });
+
+    await check("a report that can't be read is named and can be rejected as it is, an empty folder too", async () => {
+      clear();
+      const newer = "F-111111111111", damaged = "F-222222222222", empty = "F-333333333333";
+      for (const id of [newer, damaged, empty]) fs.mkdirSync(join(folder, id), { recursive: true });
+      fs.writeFileSync(report(newer), JSON.stringify({ schema: 2, id: newer }));
+      fs.writeFileSync(report(damaged), "{");
+      const { unread } = await found();
+      const of = (id: string) => unread.find((u) => u.id === id);
+      assert.deepEqual([of(newer).reason, of(damaged).reason, of(empty).reason], ["it was made by a newer Dodd", "it is damaged or from a newer Dodd", "it is damaged or from a newer Dodd"]);
+      assert.equal(of(newer).digest, createHash("sha256").update(fs.readFileSync(report(newer))).digest("hex"));
+      assert.equal((await one.GET(new Request(base), at(empty))).status, 500);
+      assert.equal((await decide(damaged, { action: "keep", expected: of(damaged).digest })).status, 400);
+      const shownBefore = of(damaged).digest;
+      fs.writeFileSync(report(damaged), "{{");
+      const stale = await decide(damaged, { action: "reject", expected: shownBefore });
+      assert.deepEqual([stale.status, stale.body.reason], [409, "changed"]);
+      for (const id of [newer, damaged, empty]) {
+        const digest = (await found()).unread.find((u) => u.id === id).digest;
+        const res = await decide(id, { action: "reject", expected: digest });
+        assert.deepEqual([res.status, res.body], [200, { id, deleted: true, note: "Its text couldn't be shown." }]);
+      }
+      assert.deepEqual([stored(), (await found()).unread], [[], []]);
     });
 
     console.log(`[feedback selftest] ${passed} passed`);

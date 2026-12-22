@@ -25,10 +25,10 @@ export function registerFeedbackTools(server: McpServer, stateDir: string, deps:
     {
       title: "Report a problem with Dodd",
       description:
-        "Write down something wrong or missing in Dodd itself (not in the user's project). The report waits until the user keeps or rejects it; nothing is sent anywhere. Leave out secrets and personal data.",
+        "Write down something wrong or missing in Dodd itself (not in the user's project). The report waits until the user keeps or rejects it; nothing is sent anywhere. Leave out secrets and personal data. Not for: something already reported, work to do (that is a task), something learned (that is a lesson).",
       inputSchema: {
         kind: z.enum(FEEDBACK_KINDS),
-        happened: z.string().min(1).max(FEEDBACK_LIMITS.text).describe("What happened. The first line is the title."),
+        happened: z.string().min(1).max(FEEDBACK_LIMITS.text).describe("What happened. The first line with text is the title."),
         expected: z.string().max(FEEDBACK_LIMITS.text).optional().describe("What you expected."),
         page: z.string().max(FEEDBACK_LIMITS.page).optional().describe("The dashboard page's name, e.g. Tasks."),
         record: z.string().max(FEEDBACK_LIMITS.record).optional().describe("A dashboard address, e.g. /tasks?task=T-0001."),

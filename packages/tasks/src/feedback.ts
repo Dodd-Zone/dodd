@@ -3,7 +3,7 @@
 // details are kept as the user left them, in that one file: never log them or put them in an error text.
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync,readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
@@ -25,7 +25,7 @@ const ReportSchema = z.looseObject({
   kind: z.enum(FEEDBACK_KINDS),
   happened: z.string(),
   expected: textOrNull,
-  by: z.object({ who: z.enum(["me", "agent"]), label: textOrNull, session: textOrNull }),
+  by: z.looseObject({ who: z.enum(["me", "agent"]), label: textOrNull, session: textOrNull }),
   /** An agent's report waits for the owner; the owner's own is kept at once. */
   state: z.enum(["waiting", "kept"]),
   /** When the owner kept an agent's report. */
@@ -34,13 +34,14 @@ const ReportSchema = z.looseObject({
   page: textOrNull,
   record: textOrNull,
   details: textOrNull,
-  image: z.object({ type: z.enum(["image/png", "image/jpeg", "image/webp"]), bytes: z.number() }).nullable(),
+  image: z.looseObject({ type: z.enum(["image/png", "image/jpeg", "image/webp"]), bytes: z.number() }).nullable(),
   task: textOrNull,
 });
 export type FeedbackReport = z.infer<typeof ReportSchema>;
 export type FeedbackFields = Pick<FeedbackReport, "kind" | "happened" | "expected" | "page" | "record" | "details">;
 export interface FeedbackImage { type: FeedbackImageType; data: Uint8Array }
-export interface FeedbackUnread { source: string; reason: string }
+/** `id` and `digest` of a report that can't be read: the owner can still reject it, as the bytes it has now. */
+export interface FeedbackUnread { source: string; reason: string; id?: string; digest?: string }
 
 export class FeedbackError extends Error {
   /** invalid: the request; full: too many wait; changed, decided: not as it was shown; unavailable: the disk. */
@@ -51,8 +52,26 @@ export class FeedbackError extends Error {
 }
 const invalid = (message: string) => new FeedbackError("invalid", message);
 
-/** An address of the dashboard: a path, never another site's ("//host", "/\host", a scheme). */
-const isDashboardAddress = (s: string) => /^\/(?!\/)[^\s\\\x00-\x1f\x7f]*$/.test(s);
+/** White space and what shows nothing: controls, direction marks, zero-width characters, fillers. */
+const UNSEEN = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+const seen = (s: string) => s.replace(UNSEEN, "") !== "";
+/** One line without what would hide or turn it, as `clean` of the review list does. */
+const oneLine = (s: string) => s.replace(/[\p{Cc}\s]+/gu, " ").replace(/(?!\p{Join_Control})\p{Cf}/gu, "").trim();
+
+/** A report's title: its first line with something to see. */
+export function feedbackTitle(happened: string): string {
+  const title = oneLine(happened.split(/[\r\n\u2028\u2029]+/).find(seen) ?? "");
+  return title.length > 300 ? `${title.slice(0, 299)}…` : title;
+}
+
+/** The address as a browser resolves it, or null when it isn't a page of the dashboard. */
+function dashboardAddress(s: string): string | null {
+  if (!s.startsWith("/") || s.replace(UNSEEN, "") !== s) return null;
+  // A made-up host: what resolves to another one leaves the dashboard.
+  const url = URL.parse(s, "http://dodd.invalid");
+  if (!url || url.host !== "dodd.invalid" || url.pathname.startsWith("//") || /^\/api(\/|$)/i.test(url.pathname)) return null;
+  return url.pathname + url.search + url.hash;
+}
 
 /** A new report's fields, or why they are refused. The texts are kept exactly as given. */
 export function parseNewFeedback(input: Record<string, unknown>): FeedbackFields {
@@ -66,15 +85,17 @@ export function parseNewFeedback(input: Record<string, unknown>): FeedbackFields
   const kind = FEEDBACK_KINDS.find((k) => k === input.kind);
   if (!kind) throw invalid(`The kind is one of: ${FEEDBACK_KINDS.join(", ")}.`);
   const happened = optional("happened", "What happened", FEEDBACK_LIMITS.text);
-  if (!happened?.trim()) throw invalid("Write what happened.");
+  if (!happened || !seen(happened)) throw invalid("Write what happened.");
   const expected = optional("expected", "What you expected", FEEDBACK_LIMITS.text);
-  const record = optional("record", "The record", FEEDBACK_LIMITS.record);
-  if (record !== null && !isDashboardAddress(record)) throw invalid("The record must be an address of the dashboard, like /tasks?task=T-0001.");
+  const given = optional("record", "The record", FEEDBACK_LIMITS.record);
+  const record = given === null ? null : dashboardAddress(given);
+  if (given !== null && record === null) throw invalid("The record must be an address of the dashboard, like /tasks?task=T-0001.");
+  const page = oneLine(optional("page", "The page", FEEDBACK_LIMITS.page) ?? "");
   return {
     kind,
     happened,
     expected: expected?.trim() ? expected : null,
-    page: optional("page", "The page", FEEDBACK_LIMITS.page),
+    page: seen(page) ? page : null,
     record,
     details: optional("details", "Technical details", FEEDBACK_LIMITS.details),
   };
@@ -85,13 +106,52 @@ const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? "";
 
 function readReport(root: string, id: string): FeedbackReport {
   const file = join(root, id, "report.json");
-  if (!lstatSync(join(root, id)).isDirectory() || !lstatSync(file).isFile()) throw new SyntaxError("not a report");
-  const report = ReportSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  // ENOENT inside a folder that is there is a damaged report like any other.
+  if (!lstatSync(join(root, id)).isDirectory() || !existsSync(file) || !lstatSync(file).isFile()) throw new SyntaxError("not a report");
+  const stored = JSON.parse(readFileSync(file, "utf8")) as { schema?: unknown } | null;
+  if (typeof stored?.schema === "number" && stored.schema > 1) throw new NewerReport();
+  const report = ReportSchema.parse(stored);
   if (report.id !== id) throw new SyntaxError("not a report");
   return report;
 }
+class NewerReport extends Error {}
 /** Why a report can't be read. Never the parser's own words: they quote the file. */
-const unreadable = (e: unknown) => (codeOf(e) ? "it can't be read" : "it is damaged or from a newer Dodd");
+const unreadable = (e: unknown) =>
+  e instanceof NewerReport ? "it was made by a newer Dodd" : codeOf(e) ? "it can't be read" : "it is damaged or from a newer Dodd";
+
+/** What rejecting an unreadable report is bound to: its bytes, none when there is no file. Undefined
+ *  when they can't be read now, so that a file held for a moment is never deleted unseen. */
+function bytesDigest(root: string, id: string): string | undefined {
+  const file = join(root, id, "report.json");
+  try {
+    const there = lstatSync(join(root, id)).isDirectory() && existsSync(file) && lstatSync(file).isFile();
+    return createHash("sha256").update(there ? readFileSync(file) : "").digest("hex");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Removes what it can. What is held open now is left to the next cleaning. */
+function discard(target: string): void {
+  try {
+    rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    /* left for later */
+  }
+}
+
+/** A stopped write leaves a second copy of the details beside a report: `report.json.<…>.tmp`. */
+function discardCopies(dir: string, olderThan = 0): void {
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.startsWith("report.json.") || !name.endsWith(".tmp")) continue;
+      if (!olderThan || Date.now() - lstatSync(join(dir, name)).mtimeMs > olderThan) discard(join(dir, name));
+    }
+  } catch {
+    /* the folder went meanwhile, or can't be read: the report says so itself */
+  }
+}
+const HOUR = 3600_000;
 
 /** Every report, newest first. A damaged one is named and hides no other. */
 export function readFeedback(stateDir: string): { reports: FeedbackReport[]; unread: FeedbackUnread[] } {
@@ -103,12 +163,21 @@ export function readFeedback(stateDir: string): { reports: FeedbackReport[]; unr
   } catch (e) {
     if (codeOf(e) !== "ENOENT") unread.push({ source: "feedback", reason: "the folder can't be read" });
   }
+  for (const name of names.filter((n) => n.startsWith(".tmp-"))) {
+    // No lock here: only what is too old to be a write under way.
+    try {
+      if (Date.now() - lstatSync(join(root, name)).mtimeMs > HOUR) discard(join(root, name));
+    } catch {
+      /* gone meanwhile */
+    }
+  }
   for (const id of names.filter((n) => ID.test(n))) {
+    discardCopies(join(root, id), HOUR);
     try {
       reports.push(readReport(root, id));
     } catch (e) {
       // Rejected while the list was read: not there is not damaged.
-      if (existsSync(join(root, id))) unread.push({ source: `feedback/${id}`, reason: unreadable(e) });
+      if (existsSync(join(root, id))) unread.push({ source: `feedback/${id}`, reason: unreadable(e), id, digest: bytesDigest(root, id) });
     }
   }
   reports.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
@@ -121,7 +190,7 @@ export function getFeedback(stateDir: string, id: string): FeedbackReport | null
   try {
     return readReport(folder(stateDir), id);
   } catch (e) {
-    if (codeOf(e) === "ENOENT") return null;
+    if (!existsSync(join(folder(stateDir), id))) return null;
     throw new FeedbackError("unavailable", `The report ${id} can't be read: ${unreadable(e)}.`);
   }
 }
@@ -155,8 +224,6 @@ function move(from: string, to: string): void {
   }
 }
 
-const remove = (target: string) => rmSync(target, { recursive: true, force: true, maxRetries: 3 });
-
 /** One write at a time over all processes. A failure of the disk says its code only: its message names paths. */
 function write<T>(stateDir: string, what: string, operation: (root: string) => T): T {
   try {
@@ -164,7 +231,7 @@ function write<T>(stateDir: string, what: string, operation: (root: string) => T
       const root = folder(stateDir);
       mkdirSync(root, { recursive: true });
       // Under the lock no write is under way, so these are left from one that was stopped.
-      for (const name of readdirSync(root)) if (name.startsWith(".tmp-")) remove(join(root, name));
+      for (const name of readdirSync(root)) if (name.startsWith(".tmp-")) discard(join(root, name));
       return operation(root);
     });
   } catch (e) {
@@ -194,33 +261,49 @@ export function addFeedback(stateDir: string, fields: FeedbackFields, by: Feedba
       writeFileAtomic(join(aside, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
       move(aside, join(root, id));
     } finally {
-      remove(aside);
+      discard(aside);
     }
     return report;
   });
 }
 
-/** Keep or reject a waiting report of an agent, as it was shown. Reject deletes it for good: null. */
-export function decideFeedback(stateDir: string, id: string, action: "keep" | "reject", expected: string, now = new Date()): FeedbackReport | null {
+/** Keep or reject a waiting report of an agent, as it was shown. Reject deletes it for good: null, or
+ *  "unread" when it couldn't be read, which is the only thing to do with such a report. */
+export function decideFeedback(stateDir: string, id: string, action: "keep" | "reject", expected: string, now = new Date()): FeedbackReport | "unread" | null {
   return write(stateDir, "The decision couldn't be saved", (root) => {
-    const report = getFeedback(stateDir, id);
-    if (!report) throw new FeedbackError("changed", "This report isn't there any more. Nothing was done.");
+    const dir = join(root, id);
+    const changed = (message: string) => new FeedbackError("changed", message);
+    if (!ID.test(id) || !existsSync(dir)) throw changed("This report isn't there any more. Nothing was done.");
+    discardCopies(dir);
+    /** Once it is moved the report is rejected, whether or not its files can be deleted right now. */
+    const reject = () => {
+      const aside = join(root, `.tmp-${id}`);
+      move(dir, aside);
+      discard(aside);
+    };
+    let report: FeedbackReport;
+    try {
+      report = readReport(root, id);
+    } catch (e) {
+      if (action === "keep") throw invalid(`This report can't be kept: ${unreadable(e)}.`);
+      const digest = bytesDigest(root, id);
+      if (!digest) throw new FeedbackError("unavailable", `The report ${id} can't be read just now. Nothing was done.`);
+      if (digest !== expected) throw changed("This report changed since it was shown. Look at it again; nothing was done.");
+      reject();
+      return "unread";
+    }
     if (report.by.who !== "agent" && action === "reject") throw invalid("Your own report can't be rejected.");
     if (report.state !== "waiting") throw new FeedbackError("decided", "This report was already kept. Nothing was done.", report.keptAt);
-    if (feedbackDigest(report) !== expected) throw new FeedbackError("changed", "This report changed since it was shown. Look at it again; nothing was done.");
+    if (feedbackDigest(report) !== expected) throw changed("This report changed since it was shown. Look at it again; nothing was done.");
     if (action === "reject") {
-      const aside = join(root, `.tmp-${id}`);
-      move(join(root, id), aside);
-      remove(aside);
+      reject();
       return null;
     }
     const kept: FeedbackReport = { ...report, state: "kept", keptAt: now.toISOString() };
-    const dir = join(root, id);
     try {
       writeFileAtomic(join(dir, "report.json"), `${JSON.stringify(kept, null, 2)}\n`);
     } finally {
-      // A write that failed half way must not leave a second copy of the details.
-      for (const name of readdirSync(dir)) if (name.endsWith(".tmp")) remove(join(dir, name));
+      discardCopies(dir); // a write that failed half way
     }
     return kept;
   });

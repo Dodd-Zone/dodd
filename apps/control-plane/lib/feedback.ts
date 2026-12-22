@@ -3,12 +3,12 @@
 
 import { NextResponse } from "next/server";
 import { StoreBusyError } from "@dodd/tasks";
-import { FEEDBACK_LIMITS, FeedbackError, feedbackDigest, type FeedbackImage, type FeedbackReport } from "@dodd/tasks/feedback";
+import { FEEDBACK_LIMITS, FeedbackError, feedbackDigest, feedbackTitle, type FeedbackImage, type FeedbackReport } from "@dodd/tasks/feedback";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { sniffImage } from "@/lib/project-branding";
 
 /** A report as a route gives it: `digest` goes back as `expected` with Keep and Reject. */
-export const shownReport = (report: FeedbackReport) => ({ ...report, digest: feedbackDigest(report) });
+export const shownReport = (report: FeedbackReport) => ({ ...report, title: feedbackTitle(report.happened), digest: feedbackDigest(report) });
 
 /** Writing is the owner's: only the dashboard's own page. Returns the refusal, or null. */
 export function notFromThePage(req: Request): NextResponse | null {
