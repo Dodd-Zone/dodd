@@ -193,6 +193,21 @@ try {
   const long = "0123456789/".repeat(10000);
   names("the file beside a very long argument", ["lock"], "mcp__filesystem__write_file", { path: path.join(ws, "dodd.packs.lock.json"), content: long });
   names("the folder of a path longer than any file system takes", ["lessons"], "mcp__filesystem__write_file", { path: path.join(ws, ".dodd", "lessons", long) });
+  {
+    // Counted, not timed: the number of lookups does not grow with the names in an argument.
+    const native = fs.realpathSync.native;
+    let lookups = 0;
+    fs.realpathSync.native = (...args) => (lookups++, native(...args));
+    const names16k = "a/".repeat(16000);
+    let out;
+    try {
+      out = hookModule.runLessons("tool", { session_id: "pg", cwd: ws, tool_name: "mcp__filesystem__write_file", tool_input: { path: "dodd.packs.lock.json", other: [names16k, names16k, names16k, names16k] } }, { env: { ...ENV, DODD_HOME: ws }, guardsOnly: true });
+    } finally {
+      fs.realpathSync.native = native;
+    }
+    check("the lock beside four arguments of 16,000 names each", JSON.stringify(out ?? "").includes("writes the pack lock"), JSON.stringify(out));
+    check("few lookups for them", lookups > 0 && lookups < 500, lookups);
+  }
   names("the commands of an MCP shell", ["grant", "lock", "trust"], "mcp__shell__run", { command: `${LOCK} && dodd packs trust acme/pack --write ${PLAN} && ${GRANT}` });
   names("the page, the switch and the file of a browser tool", ["lessonsPage", "activationPage", "switch", "lock"], "mcp__playwright__browser_run", { url: "http://localhost:38472/review/lessons", next: "/review/activation", element: "Turn off", save: path.join(ws, "dodd.packs.lock.json") });
   names("the routes of an MCP fetch", ["approve", "approveSkill", "apply"], "mcp__fetch__fetch", { urls: ["http://localhost:38472/api/knowledge-updates", "http://localhost:38472/api/activation", "http://localhost:38472/api/lessons"], body: '{"action":"apply","then":"approve"}' });

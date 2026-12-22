@@ -830,8 +830,9 @@ names `pack-grant` together with a yes or a confirm asks.
 
 It also covers the pack lock and the pack trust record: writing, moving or deleting
 `dodd.packs.lock.json` or `dodd.packs.trust.json`, and `dodd packs lock` or
-`dodd packs trust` with `--write`, in any order of their options. The preview,
-reading either file and `dodd packs untrust` don't ask.
+`dodd packs trust` with `--write`, in any order of their options (through an MCP
+tool: in a single-line argument). The preview, reading either file and
+`dodd packs untrust` don't ask.
 
 **A question names every reason that applies**, each once, joined with ` | `. The
 order is fixed: the checks run in the same order for every call, and the state files

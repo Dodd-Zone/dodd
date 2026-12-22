@@ -614,29 +614,43 @@ function literalRouteSearch(command) {
 }
 
 const PATH_LIMIT = 32767;
+/** Errors that every longer path below the same name gives too: the name is missing, or the text is no path. */
+const NO_PATH = new Set(["ENOENT", "ENOTDIR", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE"]);
+const WALK_LIMIT = 256;
 /** A path as the file system sees it: resolved, the deepest existing folder's real
- *  path (symlinks and junctions followed), lower-cased where names are case-insensitive. */
+ *  path (symlinks and junctions followed), lower-cased where names are case-insensitive.
+ *  Throws when more than WALK_LIMIT names in a row can't be read for another reason. */
 function realTarget(p) {
-  let dir = path.resolve(p);
-  const rest = [];
-  // No system opens a path longer than PATH_LIMIT, so its end is only text: take it off at once, not name by name.
-  if (dir.length > PATH_LIMIT) {
-    const cut = dir.lastIndexOf(path.sep, PATH_LIMIT);
-    rest.push(dir.slice(cut + 1));
-    dir = dir.slice(0, cut + 1);
+  const full = path.resolve(p);
+  const { root } = path.parse(full);
+  // No system opens a path longer than PATH_LIMIT, so its end is only text.
+  const cut = full.length > PATH_LIMIT ? Math.max(root.length, full.lastIndexOf(path.sep, PATH_LIMIT)) : full.length;
+  const names = full.slice(root.length, cut).split(path.sep);
+  const upTo = (n) => root + names.slice(0, n).join(path.sep);
+  let known = names.length;
+  // A long path: halve the way to its first missing name, so that a lookup is not made for each name below it.
+  if (known > 32) {
+    let first = known + 1;
+    for (let low = 0; low < first; ) {
+      const mid = (low + first) >> 1;
+      try {
+        fs.realpathSync.native(upTo(mid));
+        low = mid + 1;
+      } catch (e) {
+        if (NO_PATH.has(e?.code)) first = mid;
+        else low = mid + 1;
+      }
+    }
+    known = Math.max(first - 1, 0);
   }
-  for (;;) {
+  let dir = full;
+  for (let n = known; n >= 0; n--) {
+    if (known - n > WALK_LIMIT) throw new Error("path not readable");
     try {
-      dir = path.join(fs.realpathSync.native(dir), ...rest);
+      dir = path.join(fs.realpathSync.native(upTo(n)), full.slice(upTo(n).length));
       break;
     } catch {
-      const up = path.dirname(dir);
-      if (up === dir) {
-        dir = path.join(dir, ...rest);
-        break;
-      }
-      rest.unshift(path.basename(dir));
-      dir = up;
+      // one name up; a root that can't be read leaves the text as it is
     }
   }
   return process.platform === "win32" || process.platform === "darwin" ? dir.toLowerCase() : dir;
@@ -752,10 +766,13 @@ function disposablePath(p, live) {
   } catch {
     return false;
   }
-  const t = realTarget(p);
-  const l = realTarget(live);
+  let t, l, tmp;
+  try {
+    [t, l, tmp] = [p, live, os.tmpdir()].map(realTarget);
+  } catch {
+    return false;
+  }
   if (within(t, l) || within(l, t)) return false;
-  const tmp = realTarget(os.tmpdir());
   if (t !== tmp && within(t, tmp)) return true;
   const parts = t.split(path.sep);
   const i = parts.lastIndexOf(".wt");
