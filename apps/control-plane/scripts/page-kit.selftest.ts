@@ -93,10 +93,10 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   assert.match(draw({}, "?q=zzz").html, /No items match these filters.*Clear filters/s);
   assert.match(draw({ rows: [ITEMS[2]!] }).html, /No items match these filters.*Show all items/s, "nothing to clear: the first values hide it");
   const failed = draw({ rows: [], error: { name: "items", reason: "no such folder" } });
-  assert.match(failed.html, /Items could not be read.*no such folder/s);
+  assert.match(failed.html, /Items can&#x27;t be read.*no such folder/s);
   assert.deepEqual([failed.count, /No items/.test(failed.html)], ["–", false]);
   const part = draw({ partial: [{ name: "a.md", reason: "bad header", item: true }, { name: "b.md", reason: "bad header", item: true }] });
-  assert.match(part.html, /2 items could not be read/);
+  assert.match(part.html, /2 items can&#x27;t be read/);
   assert.equal(part.rows, 2);
   assert.doesNotMatch(draw({ rows: [], partial: [{ name: "a.md", reason: "bad header", item: true }] }).html, /No items/);
 });

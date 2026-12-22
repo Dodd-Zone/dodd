@@ -51,8 +51,8 @@ test("the Tasks list", async () => {
     const cut = (part: string) => html.split(part).slice(1);
     return {
       html,
-      rows: cut('class="dodd-row"'),
-      titles: cut('class="dodd-row"').map((row) => /data-part="name"[^>]*>([^<]*)/.exec(row)![1]),
+      rows: cut('class="dodd-row dodd-row-dated'),
+      titles: cut('class="dodd-row dodd-row-dated').map((row) => /data-part="name"[^>]*>([^<]*)/.exec(row)![1]),
       count: /data-part="count"[^>]*>([^<]*)/.exec(html)?.[1],
       groups: cut('data-variant="group"').map((g) => /data-part="label".*?<\/h2>/.exec(g)![0].replace(/^[^>]*>|<[^>]*>/g, "").replace("&#x27;", "'")),
       chips: [...html.matchAll(/aria-label="([^"]*), remove this filter"/g)].map((m) => m[1]),
@@ -100,7 +100,8 @@ test("the Tasks list", async () => {
     ["project=Old+atlas", ["Rotate keys", "Draft the notes", "Vendor answer"]],
     ["owner=agent", ["Draft the notes", "Run the checks"]],
     ["status=doing,waiting", ["Draft the notes", "Vendor answer"]],
-    ["status=done", ["Ship it", "Second pipeline"]],
+    ["status=done", ["Ship it"]],
+    ["status=closed", ["Ship it", "Second pipeline"]],
     ["status=dropped", ["Second pipeline"]],
     ["q=registrar", ["Renew the domain"]],
     ["q=atlas+rotate", ["Rotate keys"]],
@@ -109,7 +110,7 @@ test("the Tasks list", async () => {
     ["due=week", ["Draft the notes", "Plan the week"]],
     ["due=none", ["Run the checks", "Renew the domain"]],
     ["status=done&closed=7d", ["Ship it"]],
-    ["status=done&closed=30d", ["Ship it", "Second pipeline"]],
+    ["status=closed&closed=30d", ["Ship it", "Second pipeline"]],
     ["label=ops", ["Rotate keys", "Plan the week"]],
     ["only=planned", ["Plan the week"]],
     ["owner=agent&status=todo&only=ready", ["Run the checks"]],
@@ -123,6 +124,7 @@ test("the Tasks list", async () => {
 
   // What has no control says what it is, and can be taken away.
   assert.deepEqual(draw("due=overdue&label=ops").chips, ["Due: overdue", "Label: ops"]);
+  assert.deepEqual([draw("status=done").chosen[2], draw("status=closed").chosen[2]], ["Status: Done", "Status: Closed"]);
   assert.deepEqual(draw("status=done&closed=14d").chips, ["Closed: last 14 days"]);
   assert.deepEqual([draw("only=ready").chips, draw("project=ATLAS").chips], [["Only: ready for an agent"], []]);
 
@@ -131,6 +133,8 @@ test("the Tasks list", async () => {
   assert.deepEqual(draw("group=priority").groups, ["Can't be read · 1", "p1 (urgent) · 1", "p2 · 1", "No priority · 4"]);
   assert.deepEqual(draw("group=owner").groups, ["Can't be read · 1", "Me · 4", "Agent · 2"]);
   assert.deepEqual(draw("group=none").groups, []);
+  // Under a status filter a header counts the rows it shows: they need not be open ones.
+  assert.deepEqual([draw("status=closed").groups, draw("status=doing").groups, draw("status=all&project=ATLAS").groups], [["ATLAS · 2"], ["ATLAS · 1"], ["ATLAS · 5"]]);
 
   // More than one page of rows, and a link to a task far down: its row is there.
   const many = Array.from({ length: 130 }, (_, i) => task(`Task ${i}`, "todo", { project: i < 70 ? "ATLAS" : "HOME", due: `2027-01-${String(1 + (i % 28)).padStart(2, "0")}` }));
@@ -142,10 +146,18 @@ test("the Tasks list", async () => {
   assert.equal(linked.rows.length, Number(linked.count!.split(" ")[0]));
 
   // Nothing at all, nothing found, and settings that were ignored.
-  assert.match(draw("", []).html, /No tasks yet/);
+  assert.match(draw("", []).html, /No tasks yet.*<button[^>]*>.*Create task/s);
   assert.match(draw("q=zzz").html, /No tasks match these filters.*Clear filters/s);
   assert.match(draw("", ROWS, { problems: [{ text: "The task settings can't be read", name: "content/tasks/settings.yaml", reason: "line 2" }] }).html, /task settings can(&#x27;|')t be read[\s\S]*settings\.yaml[\s\S]*line 2/);
   // The board draws the same found tasks and says its own counts.
+  assert.doesNotMatch(draw("view=board&group=status").html, /tk-lane-head/, "its columns are the statuses already");
+  assert.match(draw("view=board&group=owner").html, /tk-lane-head/);
+  // The views are links to the same list, and today's date is marked.
+  const views = (query: string) => [...draw(query).html.matchAll(/<a ([^>]*)>(?:<svg.*?<\/svg>)(List|Board)</g)].map(([, tag, name]) => [name, /href="([^"]*)"/.exec(tag!)![1]!.replaceAll("&amp;", "&"), tag!.includes('aria-current="page"')]);
+  assert.deepEqual(views("owner=me"), [["List", "/tasks?owner=me", true], ["Board", "/tasks?owner=me&view=board", false]]);
+  assert.deepEqual(views("view=board&group=owner"), [["List", "/tasks", false], ["Board", "/tasks?view=board", true]]);
+  const dated = ROWS.map((t) => (t.title === "Plan the week" ? { ...t, due: TODAY } : t));
+  assert.equal(draw("", dated).html.match(/dodd-row-today/g)?.length, 2);
   const board = draw("view=board&owner=agent");
   assert.deepEqual([board.count, board.rows.length, board.html.match(/class="tk-card"/g)?.length, board.chosen[2]], [undefined, 0, 2, "Status: All"]);
 });

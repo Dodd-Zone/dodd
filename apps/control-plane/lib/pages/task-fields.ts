@@ -28,7 +28,7 @@ export interface TasksView {
 
 /** The words of `status` that stand for several statuses. They win over a status of the settings with the same id. */
 const OPEN = "open";
-const DONE = "done";
+const CLOSED = "closed";
 const CLOSED_DAYS = [7, 14, 30];
 
 export const TASK_GROUPS = ["project", "status", "priority", "owner"] as const;
@@ -60,7 +60,10 @@ export function taskFields(view: TasksView | undefined, board = false): ListFiel
   /** What a file that can't be read answers to a filter: nothing. */
   const known = (of: (t: Task) => string | string[]) => (t: Task) => (t.broken ? [] : of(t));
   const formerly = new Map(projects.map((p) => [p.value, p.labels ?? []]));
-  const closed = statuses.filter((s) => s.category === "closed").map((s) => s.label);
+  const ids = new Set(statuses.map((s) => s.id));
+  const first = statuses.find((s) => s.category === "open")?.id ?? "";
+  /** One that the settings don't have counts as open everywhere, so it is with the first of those: the list agrees with the counts. */
+  const statusIn = (t: Task) => (ids.has(t.status) ? t.status : isOpen(t) ? first : "");
   return {
     q: search("Search tasks", (t) => [t.id, t.key, t.title, t.project, projects.find((p) => p.value === projectOf(t))?.name, ...(t.labels ?? []), t.body]),
     project: several(
@@ -74,11 +77,11 @@ export function taskFields(view: TasksView | undefined, board = false): ListFiel
       "Status",
       [
         { value: OPEN, label: "Open" },
-        ...statuses.filter((s) => s.id !== OPEN && s.id !== DONE).map((s) => ({ value: s.id, label: s.label })),
-        { value: DONE, label: closed.join(" or ") || "Done" },
+        ...statuses.filter((s) => s.id !== OPEN && s.id !== CLOSED).map((s) => ({ value: s.id, label: s.label })),
+        { value: CLOSED, label: "Closed" },
       ],
       // Open as long as nobody can say otherwise: a file that can't be read is on the page as it opens.
-      (t) => [isOpen(t) ? OPEN : DONE, ...(t.broken || t.status === OPEN || t.status === DONE ? [] : [t.status])],
+      (t) => [isOpen(t) ? OPEN : CLOSED, ...(t.broken || t.status === OPEN || t.status === CLOSED ? [] : [statusIn(t)])],
       board ? "" : OPEN,
     ),
     due: linked("Due", { overdue: "overdue", today: "today", week: "this week", none: "no date" }, known((t) => {

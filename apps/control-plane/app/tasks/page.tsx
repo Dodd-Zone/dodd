@@ -7,8 +7,7 @@ import { Suspense } from "react";
 import { RecordTitle } from "@/components/shell/RecordTitle";
 import { TasksList } from "@/components/tasks/TasksList";
 import { PageHeading } from "@/components/ui/PageFrame";
-import { tasksRedirect } from "@/lib/old-addresses";
-import { loadTasksPage } from "@/lib/pages/tasks";
+import { loadTasksPage, tasksAddress } from "@/lib/pages/tasks";
 import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +29,7 @@ async function Due() {
 
 export default async function TasksPage({ searchParams }: { searchParams: Query }) {
   const query = Object.entries(await searchParams).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v]));
-  const now = tasksRedirect(new URLSearchParams(query));
+  const now = tasksAddress(new URLSearchParams(query));
   if (now) redirect(now);
   return (
     <>

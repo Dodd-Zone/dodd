@@ -12,7 +12,7 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
 
   // V60-81: the search typed but not yet committed (no Enter, no blur) goes with the view switch.
   if (!phone) {
-    const view = (name) => page.getByRole("radio", { name, exact: true }).check();
+    const view = (name) => page.getByRole("navigation", { name: "View" }).getByRole("link", { name, exact: true }).click();
     await go("/tasks");
     await search.fill("Orbit");
     await view("Board");
@@ -38,14 +38,14 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
 
   // V60-81: the old address of the finished tasks, with one of them open, still leads to them; Clear filters brings the open ones back.
   {
-    await go("/tasks?status=done");
+    await go("/tasks?status=closed");
     const finished = await links(page).allTextContents();
     assert.ok(finished.length > 0);
     for (const row of await rows(page).allInnerTexts()) assert.match(row, /Done|Dropped/);
     await rows(page).first().click();
     await eventually(() => assert.ok(asked("task")));
     await go(`/tasks?view=list&show=done&task=${asked("task")}`);
-    await eventually(async () => assert.deepEqual([await links(page).allTextContents(), asked("status")], [finished, "done"], "an old link to the finished list opened something else"));
+    await eventually(async () => assert.deepEqual([await links(page).allTextContents(), asked("status")], [finished, "closed"], "an old link to the finished list opened something else"));
     if (!phone) { // on a phone the open task covers the filters
       await page.getByRole("button", { name: /^Filters/ }).click(); // beside an open task the filters are folded
       await page.getByRole("button", { name: "Clear", exact: true }).click();

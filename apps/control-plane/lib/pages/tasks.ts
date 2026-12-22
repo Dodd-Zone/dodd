@@ -5,12 +5,16 @@
 import { DEFAULT_SETTINGS } from "@dodd/tasks";
 import { labelChoices, projectChoices, taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { taskChipsFor } from "@/lib/data/task-chips";
+import { tasksRedirect } from "@/lib/old-addresses";
 import { pageLoader } from "./page-view";
 import { matching } from "./list-spec";
 import { taskFields, type TasksView } from "./task-fields";
 
 const { statuses, priorities } = DEFAULT_SETTINGS;
 const blank: TasksView = { rows: [], today: "", timeZone: "UTC", statuses, priorities, projects: [], labels: [], chips: {}, problems: [] };
+
+/** Where an address from before this page leads now, or null when it is one of this page. */
+export const tasksAddress = (query: URLSearchParams) => tasksRedirect(query, taskStore().settings().statuses);
 
 export const loadTasksPage = pageLoader("Tasks", blank, () => {
   const store = taskStore();
@@ -28,7 +32,7 @@ export const loadTasksPage = pageLoader("Tasks", blank, () => {
     chips: taskChipsFor(rows),
     problems: [
       ...(identityError ? [{ text: "Some project files can't be read", name: "content/projects", reason: identityError }] : []),
-      ...(error && error !== identityError ? [{ text: "The task settings can't be read. The built-in statuses and priorities are used.", name: "content/tasks/settings.yaml", reason: error }] : []),
+      ...(error && error !== identityError ? [{ text: "The task settings can't be read. The built-in statuses are used, so a status of your own for finished tasks counts as open, and numbers can be too high. Correct content/tasks/settings.yaml.", name: "content/tasks/settings.yaml", reason: error }] : []),
     ],
   };
   // As many as the list shows at /tasks?due=...: its own filter says which.

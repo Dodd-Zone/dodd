@@ -533,4 +533,4 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 }
 
 /* Today's quick add line, under the toolbar until Create task has its dialog (RD-29). */
-.dodd-page [data-part='create'] { margin-block: var(--space-5); }
+.dodd-page [data-part='create'] { margin-block: var(--dodd-space-md); }

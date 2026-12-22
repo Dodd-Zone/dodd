@@ -20,6 +20,7 @@ import { useGroupFolds } from "./use-group-folds";
 import { useListAddress } from "./use-list-address";
 import { useListFocus } from "./use-list-focus";
 import { useListSteps, type OpenRecord } from "./use-list-steps";
+import { usePhone } from "./use-phone";
 import { usePageRefresh } from "./use-page-refresh";
 import { usePageView, type Loading } from "./use-page-view";
 
@@ -32,13 +33,13 @@ export interface RowClock {
 type RowOf<V extends { rows: unknown[] }> = V["rows"][number];
 
 /**
- * `head` gets every row of the group, also those the filters hide, so its progress does not change with them. `order`: the groups that
- * have a place of their own; the others come after them, as their rows do. `keep`: the name under which this browser keeps which
- * groups are closed.
+ * `head` gets every row of the group, also those the filters hide, so its progress does not change with them, and the ones that are found.
+ * `order`: the groups that have a place of their own; the others come after them, as their rows do. `keep`: the name under which this
+ * browser keeps which groups are closed.
  */
 export interface ListGroups<R> {
   of: (row: R) => string;
-  head: (id: string, rows: R[]) => Omit<GroupHeaderProps, "children">;
+  head: (id: string, rows: R[], found: R[]) => Omit<GroupHeaderProps, "children">;
   order?: readonly string[];
   keep?: string;
 }
@@ -65,9 +66,11 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   notes?: (view: V) => ReactNode;
   /** What stands in place of the rows when there is no record at all. Default: "No roadmaps yet". */
   none?: string;
+  /** The button under it that makes the first record. */
+  start?: ReactNode;
   pageSize?: number;
-  /** The rows without content of the first load: about as many as come, and `note` if they have a second line. */
-  skeleton?: Pick<SkeletonOptions, "rows" | "note">;
+  /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
+  skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
   /** What else stands in the toolbar. */
   toolbar?: Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
@@ -78,9 +81,10 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, notes, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, notes, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
+  const phone = usePhone();
   const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
   // The last view stays until the next one is there, and a refresh that fails keeps the rows that were read before, under the alert.
   const [view, setView] = useState(arrived);
@@ -147,7 +151,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
       <div data-part="list">
         <RegisterToolbar
           label={`Filter ${many}`}
-          search={box ? <SearchField ref={search} label={box[1].label} placeholder={box[1].label} value={String(values[box[0]])} onChange={(e) => set({ [box[0]]: e.target.value })} /> : undefined}
+          search={box ? <SearchField ref={search} label={box[1].label} placeholder={phone ? "Search" : box[1].label} value={String(values[box[0]])} onChange={(e) => set({ [box[0]]: e.target.value })} /> : undefined}
           filters={control("filter")}
           sort={control("sort")[0]?.control}
           active={changed.filter(([, field]) => field.kind === "filter").length}
@@ -170,17 +174,18 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           </div>
         ) : null}
         {view?.error ? (
-          <InlineAlert key="error" tone="error" text={good ? `${Many} could not be read again. These are the ones from before.` : `${Many} could not be read`} sources={[view.error]} {...alert} />
+          <InlineAlert key="error" tone="error" text={good ? `${Many} can't be read now. These are the ones from before.` : `${Many} can't be read`} sources={[view.error]} {...alert} />
         ) : null}
         {good ? notes?.(good) : null}
         {partial.length && !view?.error ? (
-          <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} could not be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
+          <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} can't be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
         ) : null}
-        {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...skeleton} />}
+        {!view && headed ? <div data-part="head" aria-hidden="true" /> : null}
+        {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...empty} />}
         <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch}>
           {drawn.map(({ id, rows }) => {
             if (!groups) return rowList(Many, rows);
-            const head = groups.head(id, scope.filter((r) => groups.of(r) === id));
+            const head = groups.head(id, scope.filter((r) => groups.of(r) === id), grouped.get(id)!);
             const folds = groups.keep ? { open: isOpen(id), onOpenChange: (open: boolean) => {
               fold(id, open);
               // Its rows count again, or no longer do: the others stay as they are.
@@ -189,7 +194,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
             return <GroupHeader key={id} {...head} {...folds}>{rowList(String(head.label), rows)}</GroupHeader>;
           })}
           {draw && good && found.length ? draw(found, good) : null}
-          {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} /> : null}
+          {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length ? (
             <EmptyState
               text={`No ${many} match these filters`}

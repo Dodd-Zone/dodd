@@ -6,12 +6,13 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Button, ChoiceChips, InlineAlert, Menu, TaskRow, type GroupHeaderProps, type StatusName } from "@dodd/ui";
+import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps, type StatusName } from "@dodd/ui";
 import { categoryOfTask, isOpen, type TaskCategory } from "@dodd/tasks/derive";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
-import { NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
-import { matching, specOf } from "@/lib/pages/list-spec";
+import { ViewTabs } from "@/components/page/ViewTabs";
+import { filterHref, NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
+import { isSet, matching, specOf } from "@/lib/pages/list-spec";
 import { groupOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
 import { counted, firstNames } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
@@ -34,17 +35,20 @@ function statusOf(t: Task, view: TasksView, { now, timeZone }: RowClock): { kind
   return { kind: t.status === "dropped" ? "skipped" : KIND[is], label: view.statuses.find((s) => s.id === t.status)?.label ?? t.status };
 }
 
-/** A group's header: its name, how many of all its tasks are open, and how far it is. What was dropped was never done, so it is not in the progress. */
-function headOf(view: TasksView, by: TaskGroup, id: string, tasks: Task[]): Omit<GroupHeaderProps, "children"> {
-  if (id === UNREADABLE) return { label: "Can't be read", level: 2, count: tasks.length };
+/**
+ * A group's header: its name, how many of all its tasks are open, and how far it is. What was dropped was never done, so it is not in the
+ * progress. `found`: the rows it shows, where the owner chose a status. They are its count then, as they need not be open.
+ */
+function headOf(view: TasksView, by: TaskGroup, id: string, tasks: Task[], found?: Task[]): Omit<GroupHeaderProps, "children"> {
+  if (id === UNREADABLE) return { label: "Can't be read", level: 2, count: (found ?? tasks).length };
   const names = { project: "No project", status: id, priority: "No priority", owner: id === "ai" ? "Agent" : "Me" };
   const known = by === "project" ? view.projects.find((p) => p.value === id && p.group === "project")?.value : by === "status" ? view.statuses.find((s) => s.id === id)?.label : by === "priority" ? view.priorities.find((p) => p.id === id)?.label : undefined;
   const label = known ?? (id === NONE || by === "owner" ? names[by] : id);
-  if (by === "status") return { label, level: 2, count: tasks.length };
+  if (by === "status") return { label, level: 2, count: (found ?? tasks).length };
   const kept = tasks.filter((t) => t.status !== "dropped").map(categoryOfTask);
   const is = (category: TaskCategory) => kept.filter((c) => c === category).length;
   return {
-    label, mono: by === "project" && Boolean(known), level: 2, count: tasks.filter(isOpen).length,
+    label, mono: by === "project" && Boolean(known), level: 2, count: (found ?? tasks.filter(isOpen)).length,
     progress: { total: kept.length, done: is("closed"), running: is("active"), waiting: is("waiting"), blocked: is("blocked") },
   };
 }
@@ -70,7 +74,8 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
   const shape = readFilters(SHAPE, query);
   const board = shape.view === "board";
   const usual = board ? NONE : "project";
-  const group = (shape.group || usual) as TaskGroup | typeof NONE;
+  // Every status is a column of the board already, so lanes by status would say it twice.
+  const group = ((!(board && shape.group === "status") && shape.group) || usual) as TaskGroup | typeof NONE;
   const refresh = () => router.refresh();
   const hrefOf = (id: string) => {
     const q = new URLSearchParams(query);
@@ -84,7 +89,13 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
   };
 
   const show = (view: string) => writeFilters(SHAPE, { view, group: "" });
-  const views = <ChoiceChips aria-label="View" options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]} value={shape.view} onValueChange={show} />;
+  const viewAt = (view: string) => filterHref(SHAPE, `${path}?${query}`, { view, group: "" });
+  const views = <ViewTabs views={[{ id: "list", label: "List", icon: "list", href: viewAt("list") }, { id: "board", label: "Board", icon: "layout-kanban", href: viewAt("board") }]} current={shape.view} onSelect={show} />;
+  /** The status filter is not where it begins, so what a group shows need not be its open tasks. */
+  const byStatus = (read: TasksView) => {
+    const { status } = taskFields(read, board);
+    return isSet(status!, readFilters(specOf({ status: status! }), query).status!);
+  };
   const choices = [...TASK_GROUPS, NONE].filter((g) => g !== group && !(board && g === "status"));
 
   return (
@@ -97,13 +108,15 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       groups={(read) => (group === NONE ? undefined : {
         of: groupOf(read, group),
         order: [UNREADABLE, ...(group === "owner" ? ["me", "ai"] : group === "project" ? read.projects.map((p) => p.value) : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
-        head: (id, tasks) => headOf(read, group, id, tasks),
+        head: (id, tasks, found) => headOf(read, group, id, tasks, byStatus(read) ? found : undefined),
         keep: `tasks:${group}`,
       })}
+      skeleton={{ rows: 12, group: !board && group !== NONE }}
+      start={<Button icon="plus" onClick={() => setAdding(true)}>Create task</Button>}
       record={{ id: task.value, of: (t) => t.id, open: task.open }}
       row={(t, clock, read) => (
         <TaskRow
-          key={t.id} {...clock} href={hrefOf(t.id)} linkProps={{ onClick: press(t.id) }} selected={t.id === task.value} recordKey={t.key ?? t.id}
+          key={t.id} {...clock} className={t.due === dateInZone(clock.now, clock.timeZone) ? "dodd-row-dated dodd-row-today" : "dodd-row-dated"} href={hrefOf(t.id)} linkProps={{ onClick: press(t.id) }} selected={t.id === task.value} recordKey={t.key ?? t.id}
           title={t.broken ? fileOf(t) : t.title} fault={t.broken ? "File can't be read" : undefined}
           owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={statusOf(t, read, clock)}
         />
@@ -116,8 +129,8 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
           <span data-part="middle">
             <Menu
               items={[
-                { id: "view", icon: "list", label: board ? "Show as a list" : "Show as a board" },
-                ...choices.map((g) => ({ id: g, icon: "list" as const, label: g === NONE ? "No groups" : `Group by ${g}` })),
+                { id: "view", icon: board ? "list" : "layout-kanban", label: board ? "Show as a list" : "Show as a board" },
+                ...choices.map((g) => ({ id: g, icon: "folders" as const, label: g === NONE ? "No groups" : `Group by ${g}` })),
                 { id: "settings", icon: "settings", label: "Task settings" },
               ]}
               onSelect={(id) => {

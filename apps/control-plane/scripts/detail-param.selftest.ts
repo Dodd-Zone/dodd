@@ -18,6 +18,7 @@
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { DEFAULT_SETTINGS } from "@dodd/tasks";
 import { WORK_SCOPES } from "@dodd/tasks/selectors";
 import { filterHref, many, one, projectFilter, readFilters, text, writeFilters } from "../lib/filter-params";
 import { SCOPE_REDIRECTS, tasksRedirect } from "../lib/old-addresses";
@@ -262,7 +263,7 @@ const TASKS = {
   group: one(["project", "status", "priority", "owner", "none"], "project"),
   project: projectFilter(["CSA", "META"]),
   owner: many(["me", "agent"]),
-  status: many(["todo", "doing", "waiting", "blocked", "done", "dropped", "open", "all"], ["open"]),
+  status: many(["todo", "doing", "waiting", "blocked", "done", "dropped", "open", "closed", "all"], ["open"]),
   due: one(["overdue", "today", "week", "none"]),
   only: one(["ready", "planned"]),
   q: text(),
@@ -326,7 +327,7 @@ const REDIRECTS: [string, string | null][] = [
   ["unfiled=1", "/tasks?project=none"],
   ["view=list&scope=overdue&unfiled=1", "/tasks?due=overdue&project=none"],
   ["show=all", "/tasks?status=all"],
-  ["view=list&show=done&task=T-0003", "/tasks?task=T-0003&status=done"],
+  ["view=list&show=done&task=T-0003", "/tasks?task=T-0003&status=closed"],
   ["view=list&scope=ready&show=all", "/tasks?owner=agent&status=todo&only=ready"],
   ["view=today&scope=overdue", "/tasks?due=overdue"],
   ["owner=ai&label=ui&q=run&group=priority&project=CSA", "/tasks?owner=agent&label=ui&q=run&group=priority&project=CSA"],
@@ -337,10 +338,10 @@ const REDIRECTS: [string, string | null][] = [
 
 check("old Tasks addresses have their new ones, once, and the new page reads them in full", () => {
   for (const [from, to] of REDIRECTS) {
-    assert.equal(tasksRedirect(from), to, from || "(bare)");
+    assert.equal(tasksRedirect(from, DEFAULT_SETTINGS.statuses), to, from || "(bare)");
     if (to === null) continue;
     const query = to.split("?")[1] ?? "";
-    assert.equal(tasksRedirect(query), null, `${to} redirects again`);
+    assert.equal(tasksRedirect(query, DEFAULT_SETTINGS.statuses), null, `${to} redirects again`);
     const kept = new URL(filterHref(TASKS, to), ORIGIN).searchParams;
     for (const [name, value] of new URLSearchParams(query)) assert.equal(kept.get(name), value, `${to}: ${name} is not read`);
   }
@@ -373,7 +374,8 @@ check("an overlay Inspector is a modal dialog at every width", () => {
 
 check("without overlay the Inspector is still the panel beside the list (until the width says otherwise)", () => {
   const m = renderToStaticMarkup(h(Inspector, { title: "T-0003", open: true, onClose: () => {}, children: "detail" }));
-  assert.match(m, /^<aside[^>]*role="complementary"/);
+  // The same element as the sheet: with another one the open record is drawn anew at 1240px, and typed text is gone.
+  assert.match(m, /^<div[^>]*class="c-inspector"[^>]*role="complementary"/);
   assert.doesNotMatch(m, /data-overlay|aria-modal/);
 });
 

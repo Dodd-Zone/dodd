@@ -53,6 +53,9 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   for (const words of ["ATLAS-143", "Agent", "3 days overdue", "P1", "Waiting"]) assert.ok((await said("ATLAS-143")).includes(words), `"${words}" in "${await said("ATLAS-143")}"`);
   assert.match(await said("NOVA-89"), /3 days overdue.*Late|Late.*3 days overdue/, "not started and past its day");
   assert.match(await said("ATLAS-148"), /Today/);
+  const look = (words, part) => row(page, words).locator(part).evaluate((e) => { const { color, fontFamily } = getComputedStyle(e); return { color, fontFamily }; });
+  const [title, today, later] = [await look("ATLAS-148", "a[data-part='title']"), await look("ATLAS-148", "time"), await look("ATLAS-154", "time")];
+  assert.deepEqual([today, later.fontFamily, later.color !== title.color], [title, title.fontFamily, true], "a date is words, and today's is as bright as the title");
   assert.equal(await rows(page).locator("a, button").count(), 24, "one row is one link");
   await expectAccessible(page);
   if (!phone) {
@@ -137,7 +140,7 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
 flow("tasks.address", desktop, async ({ page, go }) => {
   for (const [q, n] of [
     ["?q=payout", 2], ["?q=atlas+key", 1], ["?project=ATLAS", 9], ["?project=ATLAS,NOVA", 16], ["?project=none", 0], ["?owner=me", 12], ["?owner=agent", 12],
-    ["?status=doing", 4], ["?status=doing,waiting", 6], ["?status=done", 37], ["?status=done&project=KITE", 26], ["?due=overdue", 3], ["?due=today", 3], ["?due=none", 2],
+    ["?status=doing", 4], ["?status=doing,waiting", 6], ["?status=done", 36], ["?status=closed", 37], ["?status=closed&project=KITE", 26], ["?due=overdue", 3], ["?due=today", 3], ["?due=none", 2],
     ["?label=urgent", 5], ["?status=done&closed=7d&project=ATLAS", 2], ["?only=ready", 0],
     // Addresses from before this page: the same tasks as the count beside the link says.
     ["?scope=overdue&view=list", 3], ["?unfiled=1", 0],
@@ -169,7 +172,7 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   await eventually(() => assert.equal(query(page), "?project=ORBIT&owner=agent&status=todo&sort=title"));
   const found = await links(page).allTextContents();
   assert.deepEqual(found, ["Compare delivery times by region", "Replay events lost in the queue move"]);
-  assert.deepEqual(await headers(page), ["ORBIT · 8"], "the header counts the whole group");
+  assert.deepEqual(await headers(page), ["ORBIT · 2"], "under a status filter the header counts the rows it shows");
   await page.reload();
   await settle(page);
   assert.deepEqual(await links(page).allTextContents(), found, "a reload shows the same");
@@ -223,7 +226,7 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
   await eventually(async () => assert.match(await row(page, "NOVA-84").innerText(), /Today/));
   assert.deepEqual([await comment.inputValue(), await top()], ["Half a sent", was]);
 
-  // Notes that are not saved yet: another task changes, then this very file. The text stays, and the page says there is a newer one.
+  // Notes that are not saved yet: another task changes, then this very file. The text stays.
   const notes = page.getByLabel("Notes");
   await notes.fill("My own unsaved words");
   writeTask(ws, numbers["NOVA-95"], { key: "NOVA-95", title: "Renamed outside", project: "NOVA", priority: "p2", due: 6 });
@@ -237,9 +240,14 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
   await panel(page).getByText("Renamed outside").first().waitFor();
   await row(page, "Backfill, by somebody else").click();
   await eventually(async () => assert.equal(await notes.inputValue(), "My own unsaved words"));
+  // The task was read again, so the page says that the file has newer notes, and asks which to keep.
+  const asks = panel(page).getByRole("alert").filter({ hasText: "These notes were changed somewhere else" });
+  await asks.waitFor();
+  await panel(page).getByRole("button", { name: "Keep mine" }).waitFor();
   await page.reload();
   await settle(page);
   await eventually(async () => assert.equal(await page.getByLabel("Notes").inputValue(), "My own unsaved words", "typed text survives a reload"));
+  await asks.waitFor();
   assert.equal(await page.evaluate(() => history.length), length, "going from task to task is no step of Back");
 
   // The keys: ↑ and ↓ from a row, j and k from anywhere, one after the other, in the same entry.
@@ -254,9 +262,28 @@ flow("tasks.panel", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await panel(page).getByText(names[at], { exact: true }).count() > 0, true, `${key} opens "${names[at]}"`));
   }
   assert.deepEqual([asked(page, "task"), await page.evaluate(() => history.length)], [id("ATLAS-148"), entries]);
+  // Past the last row a key does nothing here, so the page scrolls as ever.
+  const stopped = (key) => page.evaluate((key) => !document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })), key);
+  await links(page).last().focus();
+  assert.equal(await stopped("ArrowDown"), false, "past the last row");
+  await links(page).nth(1).focus();
   await page.keyboard.press("Escape");
   await eventually(() => assert.equal(asked(page, "task"), null));
   assert.equal(writeTasks(ws)["NOVA-84"], numbers["NOVA-84"]); // as it was
+});
+
+// Up to 1240px the open task lies over the list. It is the same panel there: what is typed, the focus and the place in the text stay.
+flow("tasks.narrower", desktop, async ({ page, go }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await go(url(`?task=${id("ATLAS-142")}`));
+  const comment = page.getByPlaceholder(/Add a comment/i);
+  await comment.fill("Half a sent");
+  await comment.press("ArrowLeft");
+  for (const [width, role] of [[1200, "dialog"], [1440, "complementary"]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await eventually(async () => assert.equal(await panel(page).getAttribute("role"), role));
+    assert.deepEqual(await comment.evaluate((e) => [e.value, e === document.activeElement, e.selectionStart]), ["Half a sent", true, 10], `at ${width}px`);
+  }
 });
 
 // Check 7: groups stay open or closed in this browser, and a link to a task in a closed one shows it.

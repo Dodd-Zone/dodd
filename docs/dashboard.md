@@ -585,18 +585,18 @@ URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left o
 | `group` | `project` (first), `status`, `priority`, `owner`, `none` |
 | `project` | one or more keys, comma separated, aliases included; `none` for tasks without a project |
 | `owner` | `me`, `agent` |
-| `status` | `open` (first), `done` (every closed status), `all`, or one or more status ids |
+| `status` | `open` (first), `closed` (every closed status), `all`, or one or more status ids |
 | `sort` | `due` (first), `priority`, `updated`, `created`, `title` |
 | `q` | words in the id, key, title, project, labels or notes |
 | `task` | the open task |
 | `due` | `overdue`, `today`, `week` (today to 7 days ahead), `none` |
-| `closed` | `7d`, `14d`, `30d`: closed in the last days, with `status=done` |
+| `closed` | `7d`, `14d`, `30d`: closed in the last days, with `status=closed` |
 | `label` | one label |
 | `only` | `ready` (has a `## Brief` for an agent), `planned` (planned for today or earlier) |
 
 `due`, `closed`, `label` and `only` have no control: a link sets them, and the page shows each as a chip that takes it
-away. Addresses from before (`scope=`, `show=`, `unfiled=1`, `view=today`, `view=week`, `owner=ai`) lead to these
-(`lib/old-addresses.ts`), and the list shows as many tasks as the count beside the link says.
+away. Addresses from before (`scope=`, `show=`, `unfiled=1`, `view=today`, `view=week`, `owner=ai`) lead to these, with
+the workspace's own statuses (`lib/old-addresses.ts`), and the list shows as many tasks as the count beside the link says.
 
 **The task inspector** (the shared Inspector, `components/ui/Inspector.tsx`): the title and
 the key, id and status under it; the fields, notes, comments and facts in the body; Edit

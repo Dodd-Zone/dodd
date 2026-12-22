@@ -194,6 +194,28 @@ void (async () => {
   assert.equal(list.match(/T-0002-broken\.md broken,Ship it today of/g)?.length, 2, list);
   assert.equal(tasks, 1, "one read of the task store per request");
 
+  // A workspace with statuses of its own, two for work in progress and no `doing`: every old link lists as many tasks as its count says.
+  put("content/tasks/settings.yaml", `statuses:\n${[["todo", "open"], ["building", "active"], ["review", "active"], ["waiting", "waiting"], ["blocked", "blocked"], ["done", "closed"], ["archived", "closed"]].map(([id, category]) => `  - { id: ${id}, label: ${id}, category: ${category} }`).join("\n")}\npriorities: []\n`);
+  for (const [i, status] of ["todo", "building", "review", "waiting", "blocked", "done", "archived", "unheard-of"].entries()) {
+    put(`content/tasks/T-010${i}-x.md`, `---\nid: T-010${i}\ntitle: Is ${status}\nstatus: ${status}\nowner: ai\ndue: 2020-01-0${i + 1}\n---\n\n## Brief\nDo it.\n`);
+  }
+  const { tasksAddress } = await import("../lib/pages/tasks");
+  const { tasksAt } = await import("./lib/tasks-at");
+  const { selectScope, scopeHref, WORK_SCOPES } = await import("@dodd/tasks/selectors");
+  const { taskStore } = await import("../lib/data/tasks");
+  const all = taskStore().list().filter((t) => !t.broken);
+  const { statuses } = taskStore().settings();
+  assert.equal(tasksAddress(new URLSearchParams("scope=in-progress&view=list")), "/tasks?status=building,review");
+  const names = (list: { title: string }[]) => list.map((t) => t.title).sort();
+  for (const scope of WORK_SCOPES) assert.deepEqual(names(tasksAt(scopeHref(scope), all, "2026-12-22", [], statuses)), names(selectScope(all, scope, "2026-12-22")), scope);
+  assert.equal(selectScope(all, "in-progress", "2026-12-22").length, 2);
+  assert.deepEqual([names(tasksAt("/tasks?show=done", all, "2026-12-22", [], statuses)), names(tasksAt("/tasks?status=done", all, "2026-12-22", [], statuses))], [["Is archived", "Is done"], ["Is done"]]);
+
+  // Settings that can't be used: the page says what that means for its numbers, and what to do.
+  put("content/tasks/settings.yaml", "statuses: [\n");
+  const said = (await loadTasksPage()).problems.map((p) => `${p.text} ${p.name}`).join();
+  assert.match(said, /can't be read.*finished tasks counts as open, and numbers can be too high\. Correct content\/tasks\/settings\.yaml/);
+
   feed.close();
   console.log("page-reads selftest: ok");
   process.exit(0);
