@@ -80,7 +80,7 @@
 
   /* A long title makes the bar taller instead of being cut; the line under it stays one line. */
   .topbar h1 { white-space: normal; overflow-wrap: anywhere; }
-  .topbar p { color: var(--dodd-color-text-muted); overflow: clip; overflow-clip-margin: 14px; }
+  .topbar p { color: var(--dodd-color-text-muted); overflow: clip; overflow-clip-margin: 20px; }
   /* A finger's size around the one line of text; nothing else in the bar can be pressed there. */
-  .topbar p a { padding-block: 14px; }
+  .topbar p a { padding-block: 20px var(--dodd-space-sm); }
 }

@@ -55,6 +55,17 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
   await expectAccessible(page);
   if (!phone) await expectKeyboard(page);
 
+  if (phone) {
+    const clean = writeLabels(ws, ["OLD"]);
+    try {
+      await go(url());
+      const label = page.getByRole("link", { name: "Open OLD" });
+      await label.waitFor();
+      assert.ok((await label.boundingBox()).height >= 44, "the link of a label has the size of a finger");
+    } finally {
+      clean();
+    }
+  }
   await go(url("?status=all&sort=name"));
   assert.deepEqual(await expectCount(page), [12, 12]);
   assert.equal((await links(page).allTextContents())[0], "Billing exports");
