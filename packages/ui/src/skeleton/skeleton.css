@@ -1,0 +1,51 @@
+/* Loading skeleton: rows without content. Needs tokens.css, and row.css and key.css, which give the rows their height and columns. It stands still.
+   Knobs: --skeleton-bar (the height of a bar). Parts: bar, name, note, main, cell. */
+.dodd-skeleton {
+  --_bar: var(--skeleton-bar, calc(var(--dodd-space-md) + var(--dodd-space-xs) / 2));
+  --_width: calc(2 * var(--dodd-space-xl));
+  position: relative;
+}
+
+.dodd-skeleton > [data-part='name'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dodd-skeleton [data-part='bar'] {
+  display: block;
+  flex: 0 1 auto;
+  width: 100%;
+  min-width: calc(2 * var(--dodd-space-xl));
+  height: var(--_bar);
+  margin-block: calc((var(--dodd-type-meta-line) - var(--_bar)) / 2); /* as high as a line of text */
+  border-radius: var(--dodd-radius-sm);
+  background: var(--dodd-color-raised);
+}
+
+/* Titles are not all of one length. */
+.dodd-skeleton [data-part='main'] > [data-part='bar'] { width: min(100%, 224px); margin-block: calc((var(--dodd-type-row-title-line) - var(--_bar)) / 2); }
+.dodd-skeleton .dodd-row:nth-child(4n + 2) [data-part='main'] > [data-part='bar'] { width: min(100%, 288px); }
+.dodd-skeleton .dodd-row:nth-child(4n + 3) [data-part='main'] > [data-part='bar'] { width: min(100%, 192px); }
+.dodd-skeleton [data-part='note'] { display: flex; align-items: center; height: var(--dodd-type-meta-line); }
+.dodd-skeleton [data-part='note'] > [data-part='bar'] { width: min(60%, 320px); }
+
+/* A card is as high as what its lines hold. */
+@container (max-width: 750px) {
+  .dodd-skeleton [data-part='cell'] > [data-part='bar'] { width: var(--_width); min-width: 0; }
+  .dodd-skeleton [data-part='cell'][data-holds='tag'] { height: calc(var(--dodd-type-mono-line) + 2 * var(--dodd-space-xs)); }
+  .dodd-skeleton [data-part='cell'][data-holds='nothing'] { display: none; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-skeleton [data-part='cell'][data-holds='link'] { height: var(--dodd-size-control-phone); }
+}
+
+/* The dots between the entries of a card stand between words only. */
+.dodd-skeleton [data-part='cell']::before { visibility: hidden; }
+
+@media (forced-colors: active) {
+  .dodd-skeleton [data-part='bar'] { forced-color-adjust: none; background: GrayText; }
+}

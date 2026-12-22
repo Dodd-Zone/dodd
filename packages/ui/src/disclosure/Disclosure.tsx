@@ -29,17 +29,23 @@ export function Disclosure({ children, detail, open, defaultOpen, onOpenChange, 
     if (!shown && focused !== header.current && root.current?.contains(focused)) header.current?.focus({ preventScroll: true });
   }, [shown]);
 
+  /** The browser changed the fold by itself: the host may still say no. */
+  const follow = (fold: HTMLDetailsElement) => {
+    if (fold.open === shown) return;
+    const next = fold.open;
+    fold.open = shown;
+    setShown(next);
+  };
+  // Opened or closed before the page's script was ready.
+  useLayoutEffect(() => { if (root.current) follow(root.current); }, []);
+
   const parts = {
     root: {
       ref: root,
       open: shown,
-      // The browser opens it by itself for a search in the page or a link to something inside. The host may still say no.
+      // For a search in the page, or a link to something inside.
       onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => {
-        const { currentTarget: fold } = e;
-        if (e.target !== fold || fold.open === shown) return;
-        const next = fold.open;
-        fold.open = shown;
-        setShown(next);
+        if (e.target === e.currentTarget) follow(e.currentTarget);
       },
     },
     header: {
