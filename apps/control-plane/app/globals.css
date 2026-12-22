@@ -37,6 +37,7 @@
 @import "@dodd/ui/skeleton.css";
 @import "@dodd/ui/inline-alert.css";
 @import "@dodd/ui/text-link.css";
+@import "@dodd/ui/menu.css";
 @import "./styles/tokens.css";
 @import "./styles/primitives.css";
 @import "./styles/text.css";

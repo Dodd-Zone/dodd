@@ -27,8 +27,8 @@ export const loadTasksPage = pageLoader("Tasks", blank, () => {
     labels: labelChoices(rows),
     chips: taskChipsFor(rows),
     problems: [
-      ...(identityError ? [identityError] : []),
-      ...(error && error !== identityError ? [`content/tasks/settings.yaml is ignored (the built-in statuses and priorities are used): ${error}`] : []),
+      ...(identityError ? [{ text: "Some project files can't be read", name: "content/projects", reason: identityError }] : []),
+      ...(error && error !== identityError ? [{ text: "The task settings can't be read. The built-in statuses and priorities are used.", name: "content/tasks/settings.yaml", reason: error }] : []),
     ],
   };
   // As many as the list shows at /tasks?due=...: its own filter says which.

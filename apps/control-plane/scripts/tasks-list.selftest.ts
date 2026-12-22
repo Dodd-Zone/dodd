@@ -144,7 +144,7 @@ test("the Tasks list", async () => {
   // Nothing at all, nothing found, and settings that were ignored.
   assert.match(draw("", []).html, /No tasks yet/);
   assert.match(draw("q=zzz").html, /No tasks match these filters.*Clear filters/s);
-  assert.match(draw("", ROWS, { problems: ["content/tasks/settings.yaml is ignored"] }).html, /settings\.yaml is ignored/);
+  assert.match(draw("", ROWS, { problems: [{ text: "The task settings can't be read", name: "content/tasks/settings.yaml", reason: "line 2" }] }).html, /task settings can(&#x27;|')t be read[\s\S]*settings\.yaml[\s\S]*line 2/);
   // The board draws the same found tasks and says its own counts.
   const board = draw("view=board&owner=agent");
   assert.deepEqual([board.count, board.rows.length, board.html.match(/class="tk-card"/g)?.length, board.chosen[2]], [undefined, 0, 2, "Status: All"]);

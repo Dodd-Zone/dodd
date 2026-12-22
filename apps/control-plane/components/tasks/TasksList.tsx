@@ -132,7 +132,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       notes={(read) => (
         <>
           <Unreadable view={read} board={board} query={query} />
-          {read.problems.map((text) => <InlineAlert key={text} tone="partial" text={text} />)}
+          {read.problems.map(({ text, ...source }) => <InlineAlert key={text} tone="partial" text={text} sources={[source]} />)}
           {adding ? (
             <div ref={line} data-part="create">
               <QuickAdd projects={read.projects} labels={read.labels} onCreated={(t) => { refresh(); task.open(t.id); }} />

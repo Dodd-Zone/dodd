@@ -22,8 +22,8 @@ export interface TasksView {
   labels: string[];
   /** Chips that installed packages add to a task's panel, by task id. */
   chips: Record<string, DashboardTaskChip[]>;
-  /** Why content/tasks/settings.yaml was ignored, or a project's identity could not be read. */
-  problems: string[];
+  /** What of the task settings and the project files is not used: `text` says what that means for the page, `reason` what is wrong. */
+  problems: { text: string; name: string; reason: string }[];
 }
 
 /** The words of `status` that stand for several statuses. They win over a status of the settings with the same id. */

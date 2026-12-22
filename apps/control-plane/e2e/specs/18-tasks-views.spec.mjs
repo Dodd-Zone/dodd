@@ -5,11 +5,13 @@ import assert from "node:assert/strict";
 import { rows } from "../lib/list-page.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const SIZES = [[1280, 720], [1366, 768], [1536, 864]];
+const SIZES = [[1024, 768], [1280, 720], [1366, 768], [1536, 864], [1700, 900], [1920, 1080]];
 
 /** The height of the toolbar, and where the page's first item starts (the board, or the first group of the list). */
 const above = () => ({
   toolbar: Math.round(document.querySelector(".dodd-toolbar").getBoundingClientRect().height),
+  /** How far the toolbar's line ends from where the first item ends. */
+  short: Math.round(Math.abs(document.querySelector(".tk-board, .dodd-page [data-part='rows'] > *").getBoundingClientRect().right - document.querySelector(".dodd-toolbar > [data-part='tools']").getBoundingClientRect().right)),
   first: Math.round(document.querySelector(".tk-board, .dodd-page [data-part='rows'] > *").getBoundingClientRect().top),
 });
 
@@ -24,6 +26,7 @@ flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go 
       await at(true);
       const opened = await page.evaluate(above);
       assert.ok(closed.toolbar <= 60 && opened.toolbar <= 60, `${view} at ${width}: a toolbar of ${closed.toolbar}px, ${opened.toolbar}px with a task open`);
+      assert.ok(closed.short <= 1 && opened.short <= 1, `${view} at ${width}: the toolbar ends ${closed.short}px and ${opened.short}px from the rows`);
       assert.equal(opened.first, closed.first, `${view} at ${width}: the first item moved from ${closed.first} to ${opened.first} when a task opened`);
       if (view === "board") {
         const cue = await page.evaluate(() => {

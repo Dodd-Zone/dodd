@@ -55,6 +55,12 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await said("ATLAS-148"), /Today/);
   assert.equal(await rows(page).locator("a, button").count(), 24, "one row is one link");
   await expectAccessible(page);
+  if (!phone) {
+    await page.getByRole("button", { name: "More actions" }).click();
+    const items = await page.getByRole("menuitem").evaluateAll((all) => all.map((e) => { const b = e.getBoundingClientRect(); return { left: Math.round(b.left), top: b.top, height: b.height }; }));
+    assert.ok(items.length > 4 && items.every((b, i) => b.left === items[0].left && b.height >= 28 && (!i || b.top > items[i - 1].top)), `one item under the other: ${JSON.stringify(items)}`);
+    await page.keyboard.press("Escape");
+  }
 
   // A row opens its task; it is chosen in the list, and closing goes back to it.
   const first = await links(page).first().textContent();
