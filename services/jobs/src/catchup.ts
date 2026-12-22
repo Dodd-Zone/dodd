@@ -26,6 +26,17 @@ export interface PlanItem {
   detail?: string;
 }
 
+/** Whether this runtime knows the IANA zone. node-cron throws on an unknown one; cron-parser
+ *  accepts some, such as UTC+4 and local, so it can't be the judge. */
+export function validTimezone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** isEnabled is the caller's effective-enabled check (dodd.config.yaml over the definition default). */
 export function planRuns(
   jobs: JobConfig[],
@@ -45,6 +56,12 @@ export function planRuns(
       cron = toCron(cfg);
     } catch (e) {
       out.push({ job: cfg.name, reason: "error", detail: (e as Error).message });
+      continue;
+    }
+
+    // The scheduler doesn't register such a job, so it has no fire to catch up either.
+    if (!validTimezone(cfg.timezone)) {
+      out.push({ job: cfg.name, reason: "error", cron, detail: `unknown time zone '${cfg.timezone}'` });
       continue;
     }
 

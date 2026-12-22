@@ -25,11 +25,10 @@ import {
   schedulerPaused,
   jobPackHeld,
   liveRunJob,
-  validTimezone,
   type JobsService,
   type JobsServiceOptions,
 } from "./service.ts";
-import { planRuns, nextFireIso, refreshHandledNextDue, seedForward } from "./catchup.ts";
+import { planRuns, nextFireIso, refreshHandledNextDue, seedForward, validTimezone } from "./catchup.ts";
 import { executeJob } from "./execute.ts";
 import { clearStaleLock } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
