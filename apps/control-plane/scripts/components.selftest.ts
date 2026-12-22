@@ -24,6 +24,7 @@
 //     order, proportional over max, a sentence for assistive technology).
 // Run: node --import tsx scripts/components.selftest.ts
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { resolveNav } from "../lib/nav";
@@ -219,6 +220,16 @@ check("RailNav: the mark, six destinations and the owner; no key boxes, no page 
   const nav = resolveNav().destinations;
   const m = html(h(RailNav, { nav, current: "work", badges: { review: 2 }, owner: "D. Chen", date: "Dec 14, 2026" }));
   assert.match(m, /class="rail-brand"[\s\S]*?<span class="rail-wordmark">Dōdd<\/span><span class="rail-sub">Workspace<\/span>/);
+  // The logo: a platinum ring under an emerald macron with square ends, never one colour. The menu and the tab icon draw exactly this.
+  const drawing = (ring: string, macron: string) =>
+    `<circle cx="48" cy="54" r="25" stroke="${ring}" stroke-width="10"/><line x1="35.5" y1="14" x2="60.5" y2="14" stroke="${macron}" stroke-width="8" stroke-linecap="square"/></svg>`;
+  const plain = (svg: string) => svg.replace(/><\/(circle|line|rect)>/g, "/>").replace(/>\s+</g, "><").trim();
+  const mark = plain(m.match(/<svg class="dodd-mark"[\s\S]*?<\/svg>/)?.[0] ?? "");
+  assert.match(mark, /^<svg [^>]*viewBox="0 0 96 96"/);
+  assert.equal(mark.slice(mark.indexOf(">") + 1), drawing("var(--brand-color-primary)", "var(--brand-color-accent)"));
+  const icon = plain(readFileSync(new URL("../app/icon.svg", import.meta.url), "utf8"));
+  assert.match(icon, /^<svg [^>]*viewBox="0 0 96 96"/);
+  assert.equal(icon.slice(icon.indexOf(">") + 1), `<rect width="96" height="96" rx="14" fill="#151c1e"/>${drawing("#dfeae8", "#42dda0")}`);
   assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["today", "work", "review", "knowledge", "activity", "system"]);
   assert.doesNotMatch(m, /<kbd/, "the number keys work without boxes drawn");
   assert.doesNotMatch(m, /ri-sub|data-page="tasks"/, "a destination's pages are tabs, not rail rows");

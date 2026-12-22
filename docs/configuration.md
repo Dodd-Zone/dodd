@@ -146,7 +146,13 @@ request.
   its module directory. For a pack module, the pack host must also allow the pack
   to load. When it holds the pack, the launcher reports the reason and exits.
 - The shared action entry point passes the workspace, core and port explicitly to
-  the adapter for `start`, `stop`, `open` and `check`.
+  the adapter for `start`, `stop`, `open` and `check`. An adapter refuses a verb it does
+  not know with a non-zero exit.
+- **Optional verb `status`**, for `dodd status`: print one JSON object on stdout within ten
+  seconds and exit 0, without changing anything:
+  `{"schema":"dodd.adapter-status/1","components":[{"name":"tunnel","state":"running","pid":1234,"port":null,"uptimeMs":60000,"detail":null}]}`.
+  `name` and `state` are lower-case words; `running` and `ready` are healthy, `off` means
+  switched off. Report the adapter's own parts only, with no secrets, tokens or public names.
 - Both the Status page and `dodd update` use the configured adapter. If its check
   reports a missing or stale receipt after an upgrade, the updater waits for its
   optional `buildEntry` before starting the dashboard. It passes that Node

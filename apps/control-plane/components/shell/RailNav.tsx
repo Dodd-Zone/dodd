@@ -10,12 +10,12 @@ import Link from "next/link";
 import { Icon } from "@/components/ui/Icon";
 import type { NavDestination } from "@/lib/nav";
 
-/** The Dodd mark: a ring under a bar (the ō of Dōdd). Decorative. */
-export function DoddMark({ size = 22 }: { size?: number }) {
+/** The Dodd mark: a platinum ring under a short emerald macron (the ō of Dōdd). The shape is the master mark's; app/icon.svg draws it on a tile. Decorative. */
+export function DoddMark({ size = 32 }: { size?: number }) {
   return (
-    <svg className="dodd-mark" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true" focusable="false">
-      <path d="M7 3.5h10" strokeLinecap="round" />
-      <circle cx="12" cy="14" r="6.5" />
+    <svg className="dodd-mark" width={size} height={size} viewBox="0 0 96 96" fill="none" aria-hidden="true" focusable="false">
+      <circle cx="48" cy="54" r="25" stroke="var(--brand-color-primary)" strokeWidth="10" />
+      <line x1="35.5" y1="14" x2="60.5" y2="14" stroke="var(--brand-color-accent)" strokeWidth="8" strokeLinecap="square" />
     </svg>
   );
 }

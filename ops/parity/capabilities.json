@@ -619,6 +619,12 @@
       "profile": "shared"
     },
     {
+      "id": "action:status",
+      "kind": "action",
+      "source": "ops/scripts/dodd.mjs",
+      "profile": "shared"
+    },
+    {
       "id": "action:stop",
       "kind": "action",
       "source": "ops/scripts/dodd.mjs",
