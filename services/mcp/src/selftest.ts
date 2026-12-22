@@ -244,6 +244,15 @@ try {
     const rmBrief = (((await call("dodd_brief")) as Result).content[0].text ?? "") as string;
     delete process.env.DODD_DASHBOARD_URL;
     check("dodd_brief from the files has the roadmap line with its ready step", /Roadmaps: 1 active, 1 step ready/.test(rmBrief), rmBrief);
+    const set = (args: Record<string, unknown>) => call("roadmap_step_update", { slug: "2026-ready-check", stream: "main", step_id: "1.1", ...args });
+    const refused = (await set({ status: "done", note: "Merged #12" })) as Result;
+    check("roadmap_step_update: done without proof is refused and writes nothing", refused.isError === true && /needs proof/.test(refused.content[0].text ?? "") && readFileSync(streamFile, "utf8") === streamText, JSON.stringify(refused));
+    await set({ status: "done", note: "Proof: opened it" });
+    const proven = await step();
+    check("roadmap_step_update: done with proof is written", proven.status === "done" && proven.unproven === undefined, JSON.stringify(proven));
+    await set({ status: "dropped", note: "Dropped by the owner" });
+    const droppedRm = body(await call("roadmap_get", { slug: "2026-ready-check", only_open: true }));
+    check("roadmap_get: a dropped step is not open, done or in the total", droppedRm.streams[0].phases.length === 0 && droppedRm.counts.dropped === 1 && droppedRm.counts.total === 0 && droppedRm.counts.done === 0, JSON.stringify(droppedRm.counts));
     rmSync(rmDir, { recursive: true, force: true });
     await call("task_update", { id: gate.id, status: gateBefore.status, ...(gateBefore.waiting_on ? { waiting_on: gateBefore.waiting_on } : {}) }); // put the shared fixture back
   }

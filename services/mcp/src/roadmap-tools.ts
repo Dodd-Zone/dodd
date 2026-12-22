@@ -23,7 +23,7 @@ export function registerRoadmapTools(
     {
       title: "List roadmaps",
       description:
-        "List high-level roadmaps in content/roadmaps/ with derived status (draft, active, complete), stream names, progress counts, waiting-on-owner count, drift count and ready-step count (steps whose blocking tasks or dependencies have closed).",
+        "List high-level roadmaps in content/roadmaps/ with derived status (draft, active, complete), stream names, progress counts (dropped steps apart, never as progress), waiting-on-owner count, drift count, steps done without proof (unprovenCount) and ready-step count (steps whose blocking tasks or dependencies have closed).",
       inputSchema: {
         status: z.enum(["active", "draft", "complete", "all"]).optional().describe("Filter by derived status (default all)."),
       },
@@ -42,11 +42,11 @@ export function registerRoadmapTools(
     {
       title: "Read one roadmap",
       description:
-        "Read a roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, and `ready: true` on a step whose blockers have all closed), waitingOnOwner items, and milestones. Readiness is derived on read; the stream file is not rewritten.",
+        "Read a roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` on a step whose blockers have all closed, and `unproven: true` on a done step whose note has no `Proof:`), waitingOnOwner items, and milestones. Readiness is derived on read; the stream file is not rewritten.",
       inputSchema: {
         slug: z.string().min(1).describe("Roadmap folder name under content/roadmaps/."),
         stream: z.string().optional().describe("Optional stream id to filter to."),
-        only_open: z.boolean().optional().describe("When true, omit steps whose effectiveStatus is done."),
+        only_open: z.boolean().optional().describe("When true, omit steps that are done or dropped."),
       },
       annotations: { readOnlyHint: true },
     },
@@ -59,7 +59,7 @@ export function registerRoadmapTools(
             ? {
                 ...s,
                 phases: s.phases
-                  .map((p) => ({ ...p, items: p.items.filter((it) => it.effectiveStatus !== "done") }))
+                  .map((p) => ({ ...p, items: p.items.filter((it) => it.effectiveStatus !== "done" && it.effectiveStatus !== "dropped") }))
                   .filter((p) => p.items.length > 0),
               }
             : s,
@@ -73,12 +73,12 @@ export function registerRoadmapTools(
     {
       title: "Update a roadmap step",
       description:
-        "Atomically update a step's status, note, task link, or links in its stream file and stamp stream.updated.",
+        "Atomically update a step's status, note, task link, or links in its stream file and stamp stream.updated. `done` is refused without proof: the note (this one or the step's own) must hold \"Proof: <what was checked>\". `dropped` means decided against: say who decided and when in the note.",
       inputSchema: {
         slug: z.string().min(1).describe("Roadmap folder name under content/roadmaps/."),
         stream: z.string().min(1).describe("Stream id containing the step."),
         step_id: z.string().min(1).describe("Step id, step number, task id, or exact title."),
-        status: z.enum(["done", "doing", "waiting", "blocked", "todo"]).optional(),
+        status: z.enum(["done", "doing", "waiting", "blocked", "todo", "dropped"]).optional(),
         note: z.string().max(1000).optional(),
         task: z.string().regex(/^T-\d{4,}$/).optional(),
         links: z.array(z.string().url()).max(20).optional(),
@@ -106,7 +106,7 @@ export function registerRoadmapTools(
     {
       title: "Reconcile roadmap steps with closed tasks",
       description:
-        "Update any roadmap step whose linked Dodd task is closed (done/dropped) to status 'done' in its stream file and report remaining drifts.",
+        "Update any roadmap step whose linked Dodd task is closed to 'done' or 'dropped', as the task ended, in its stream file and report remaining drifts. A step it marks done still reads as unproven until its note has \"Proof:\".",
       inputSchema: {
         slug: z.string().min(1).describe("Roadmap folder name under content/roadmaps/."),
       },

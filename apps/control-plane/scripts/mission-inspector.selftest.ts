@@ -86,6 +86,14 @@ void (async () => {
     assert.deepEqual(lib.countCheckpoints(undefined), { done: 0, total: 0 });
   });
 
+  check("a dropped checkpoint is neither done nor open, and is not in the total", () => {
+    const [first, ...rest] = by.get(A)!;
+    const list = [{ ...first, status: "dropped" as const }, ...rest];
+    assert.equal(lib.countCheckpoints(list).total, lib.countCheckpoints(by.get(A)).total - 1);
+    assert.equal(lib.countCheckpoints(list).done + lib.unresolved(list).length, list.length - 1);
+    assert.ok(!lib.unresolved(list).includes(list[0]) && !lib.dependencyPath(list).includes(list[0]));
+  });
+
   check("the dependency path is the open steps with an unresolved blocker", () => {
     assert.deepEqual(lib.dependencyPath(by.get(A)!).map((c) => c.title), ["Rollback dry-run", "Evidence retention"]);
   });

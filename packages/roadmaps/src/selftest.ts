@@ -390,11 +390,65 @@ phases:
     streamId: "alpha",
     stepId: "1.3",
     status: "done",
-    note: "Updated via MCP helper",
+    note: "Updated via MCP helper. Proof: opened the page",
   });
   assert.equal(upd.updated, true);
+  const alphaFile = join(rmDir, "streams", "alpha.yaml");
+  const beforeRefusal = readFileSync(alphaFile, "utf8");
+  for (const note of [undefined, "Merged in #12", "Waterproof: yes", "Proof:  "]) {
+    assert.throws(
+      () => updateRoadmapStep({ contentDir, stateDir, slug: "2026-test-program", streamId: "alpha", stepId: "1.1", status: "done", note }),
+      /needs proof/, `done without proof is refused: ${note}`,
+    );
+  }
+  assert.equal(readFileSync(alphaFile, "utf8"), beforeRefusal, "a refused update writes nothing");
   const synced = syncRoadmap({ contentDir, stateDir, slug: "2026-test-program" });
   assert.equal(synced.updatedCount, 1); // step 1.1 had closed task t1 while stream said doing
+  const afterSync = getRoadmap(contentDir, stateDir, "2026-test-program")!.streams[0].phases[0].items;
+  assert.equal(afterSync[0].status, "done");
+  assert.equal(afterSync[0].unproven, true, "a task that closed does not prove its step");
+  assert.equal(afterSync[2].unproven, undefined, "a note with Proof: does");
+
+  // Dropped is neither done nor open: no count treats it as progress, and it releases nothing by itself.
+  {
+    const dropped = store.create({ title: "Dropped task", status: "dropped", owner: "ai", project: "META" });
+    const dir = join(contentDir, "roadmaps", "2026-dropped");
+    const file = join(dir, "roadmap.json");
+    mkdirSync(dir, { recursive: true });
+    const items = [
+      { step: "1", title: "Its task was dropped", status: "doing", task: dropped.id },
+      { step: "2", title: "An older sync wrote done", status: "done", task: dropped.id },
+      { step: "3", title: "Done on its own proof", status: "done", task: dropped.id, note: "Proof: tried it" },
+      { step: "4", title: "Dropped by hand", status: "dropped" },
+      { step: "5", title: "Waits on a dropped step", status: "blocked", blocked_by: ["1"] },
+      { step: "6", title: "Waits on a dropped task", status: "todo", blocked_by: [dropped.id] },
+    ];
+    writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items }] }));
+    const read = () => getRoadmap(contentDir, stateDir, "2026-dropped")!;
+    const rm = read();
+    const got = rm.streams[0].phases[0].items;
+    assert.deepEqual(got.map((i) => i.effectiveStatus), ["dropped", "dropped", "done", "dropped", "blocked", "todo"]);
+    assert.deepEqual([rm.counts.done, rm.counts.dropped, rm.counts.total, rm.counts.pct], [1, 3, 3, 33]);
+    assert.equal(rm.driftCount, 2, "steps 1 and 2 disagree with their dropped task");
+    assert.equal(rm.unprovenCount, 0);
+    assert.ok(!got[4].ready && !got[5].ready);
+    for (const i of [4, 5]) assert.match(got[i].blockers![0].reason!, /was dropped/);
+    assert.equal(rm.status, "active");
+
+    assert.deepEqual(syncRoadmap({ contentDir, stateDir, slug: "2026-dropped" }), { updatedCount: 2, remainingDrifts: 0 });
+    assert.deepEqual(read().streams[0].phases[0].items.map((i) => i.status), ["dropped", "dropped", "done", "dropped", "blocked", "todo"]);
+
+    writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items: items.slice(0, 4) }] }));
+    assert.equal(read().status, "complete", "nothing is left to do");
+    assert.equal(read().streams[0].phases[0].complete, true);
+
+    // A query row is the task itself: it has no note, so it is never asked for proof.
+    writeFileSync(file, JSON.stringify({ title: "Query", phases: [{ id: "1", title: "One", query: { project: "META", includeClosed: true } }] }));
+    const rows = read().streams[0].phases[0].items;
+    assert.equal(rows.find((r) => r.id === dropped.id)?.effectiveStatus, "dropped");
+    assert.equal(rows.find((r) => r.id === t1.id)?.effectiveStatus, "done");
+    assert.ok(rows.every((r) => !r.unproven));
+  }
 
   const probs = auditRoadmaps(contentDir, stateDir);
   assert.ok(probs.some((p) => p.slug === "2026-traversal-check" && p.kind === "error"));
