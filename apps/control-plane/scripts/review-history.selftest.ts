@@ -56,7 +56,7 @@ function restore(to: Snapshot) {
 }
 
 let passed = 0;
-const check = async (name: string, fn: () => unknown) => { await fn(); passed += 1; console.log(`  ok  ${name}`); };
+const check = async (name: string, fn: () => unknown) => { await fn(); passed += 1; console.log(`[review-history selftest] OK   ${name}`); };
 const key = (r: ReviewHistoryRow) => `${r.id} ${r.decidedAt}`;
 
 async function main() {
