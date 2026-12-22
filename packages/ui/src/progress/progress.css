@@ -1,0 +1,79 @@
+/* Progress bar: a 4px bar in parts, with the number beside it. Needs tokens.css and focus.css.
+   Knobs: --progress-label-width (one width in a list, so the bars line up), --progress-figure-width.
+   Parts: label, bar, segment, figure, spoken (for assistive technology), legend, entry. */
+.dodd-progress {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dodd-space-sm) var(--dodd-space-md);
+  min-width: 0;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.dodd-progress > [data-part='label'] {
+  flex: 0 1 var(--progress-label-width, auto);
+  min-width: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  overflow-wrap: break-word;
+}
+
+.dodd-progress > [data-part='bar'] {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--dodd-border-selected-bar);
+  min-width: var(--dodd-space-xxl);
+  height: var(--dodd-space-xs);
+  overflow: hidden;
+  border-radius: var(--dodd-radius-sm);
+}
+
+/* One of a hundred still shows. */
+.dodd-progress [data-part='segment'] { flex: 0 1 0; min-width: var(--dodd-space-xs); background: var(--dodd-color-separator); }
+.dodd-progress [data-part='segment'][data-state='done'] { background: var(--dodd-color-emerald); }
+.dodd-progress [data-part='segment'][data-state='running'] { background: var(--dodd-color-blue); }
+.dodd-progress [data-part='segment'][data-state='waiting'] { background: var(--dodd-color-amber); }
+.dodd-progress [data-part='segment'][data-state='blocked'] { background: var(--dodd-color-coral); }
+
+.dodd-progress > [data-part='figure'] {
+  flex: none;
+  min-width: var(--progress-figure-width, 0);
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: inherit;
+  text-align: end;
+}
+
+.dodd-progress > [data-part='spoken'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dodd-progress > [data-part='legend'] { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.dodd-progress [data-part='entry'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); color: var(--dodd-color-text-muted); }
+.dodd-progress [data-part='entry'][data-state='done'] { color: var(--dodd-color-emerald); }
+.dodd-progress [data-part='entry'][data-state='running'] { color: var(--dodd-color-blue); }
+.dodd-progress [data-part='entry'][data-state='waiting'] { color: var(--dodd-color-amber); }
+.dodd-progress [data-part='entry'][data-state='blocked'] { color: var(--dodd-color-coral); }
+
+@media (hover: hover) {
+  .dodd-progress[href]:hover > [data-part='label'] { text-decoration: underline; text-underline-offset: var(--dodd-space-xs); }
+  .dodd-progress[href]:hover > [data-part='figure'] { color: var(--dodd-color-text); }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-progress[href] { align-content: center; min-height: var(--dodd-size-control-phone); }
+}
+
+/* Fills go under forced colours: what is done stays solid, the rest is an outline. */
+@media (forced-colors: active) {
+  .dodd-progress [data-part='segment'] { box-sizing: border-box; border: var(--dodd-border-width) solid CanvasText; }
+  .dodd-progress [data-part='segment'][data-state='done'] { background: CanvasText; }
+}
