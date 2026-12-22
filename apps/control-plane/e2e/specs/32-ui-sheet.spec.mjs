@@ -28,6 +28,23 @@ const countWatchers = (page) => page.evaluate(() => {
 });
 const watchers = (page) => page.evaluate(() => globalThis.watchers());
 
+/**
+ * Back six times in a row, with no press between, on something its host keeps open. How many of them can be refused is the browser's
+ * decision. Whatever it is: the host hears each one until the browser no longer asks, and from then on none, so Back is no trap.
+ */
+const backsInARow = async (page, events, settled = async () => {}) => {
+  const before = (await events()).length;
+  const heard = [];
+  for (let i = 0; i < 6; i += 1) {
+    await keys(page, "Escape");
+    await settled();
+    heard.push((await events()).length - before);
+  }
+  const last = heard.at(-1);
+  assert.ok(last >= 1 && last < 6, `the host heard ${last} of 6`);
+  assert.deepEqual(heard, heard.map((_, i) => Math.min(i + 1, last)), "none is lost on the way");
+};
+
 describe("Back beside a control", { concurrency: true }, () => {
   check("closes a list or a menu, chooses nothing and stays on the page", async ({ page, ex, events }) => {
     await standStill(page);
@@ -108,6 +125,8 @@ describe("Back beside a control", { concurrency: true }, () => {
     const unsaved = panel.getByRole("button", { name: "Type something" });
     await standStill(page);
     const menu = panel.getByRole("button", { name: "Task actions" });
+    const typed = panel.getByRole("textbox", { name: "Note" });
+    await typed.fill("Half a thought");
     for (const asked of [1, 2, 3]) {
       await unsaved.click();
       await keys(page, "Escape");
@@ -118,12 +137,13 @@ describe("Back beside a control", { concurrency: true }, () => {
     await keys(page, "Escape");
     assert.deepEqual([await expanded(menu), (await events()).length], ["false", 3], "after three refusals Back closes only the menu");
     await unsaved.click();
-    await keys(page, "Escape", "Escape", "Escape", "Escape");
-    assert.equal((await events()).length, 5, "the second one in a row can't be refused, and the others are free");
+    await backsInARow(page, events);
     await page.clock.runFor(600);
+    const before = (await events()).length;
     await unsaved.click();
     await keys(page, "Escape");
-    assert.equal((await events()).length, 6, "after a press it is asked again");
+    assert.equal((await events()).length, before + 1, "after a press it is asked again");
+    assert.equal(await typed.inputValue(), "Half a thought", "nothing typed is lost");
   });
 
   check("a browser without close watchers: Escape closes as before", async ({ page, ex }) => {
@@ -220,14 +240,16 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     const example = ex("sheet", "kept-open-by-its-host");
     await example.getByRole("button", { name: "Edit" }).click();
     const sheet = example.getByRole("dialog", { name: "Unsaved text" });
-    await keys(page, "Escape", "Escape"); // the second one can't be refused: the browser closes the dialog
-    await example.locator("dialog[closedby=none]").waitFor();
-    assert.ok(await sheet.evaluate((e) => e.matches(":modal")), "shown again");
-    await keys(page, "Escape");
-    assert.deepEqual([await events(), await sheet.isVisible()], [["asked", "asked"], true]);
+    const typed = sheet.getByRole("textbox", { name: "Note" });
+    await typed.fill("Half a thought");
+    // One that can't be refused closes the dialog, and it is shown again.
+    await backsInARow(page, events, () => sheet.waitFor());
+    assert.ok(await sheet.evaluate((e) => e.matches(":modal")), "still over the page");
+    const before = (await events()).length;
     await sheet.getByText("Unsaved text").click();
     await keys(page, "Escape");
-    assert.equal((await events()).length, 3);
+    await sheet.waitFor();
+    assert.deepEqual([(await events()).length, await typed.inputValue()], [before + 1, "Half a thought"], "after a press it is asked again, and nothing typed is lost");
     await sheet.getByRole("button", { name: "Discard" }).click();
     assert.equal(await sheet.count(), 0);
   }, { view: "phone" });

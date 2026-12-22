@@ -326,7 +326,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 | **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
 
 - **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
-  alone when nobody pressed anything since the last time, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
+  alone when the browser no longer lets it be refused, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
 - **You decide by the window's width:** a Sheet is one at every width, 1920px too. `usePhone()` is true at 760px and less; where it is false, show the same content in a `<dialog>` or a box of your own.
   Select, MultiSelect and Combobox do that by themselves.
 - **Without `sheet.css`** a sheet is a bare box at the top of the page and a long list runs out of the window. A Select needs that file too and shows it only on a phone, so look there once.
@@ -334,8 +334,8 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 - A Sheet is open while it is rendered. `onClose` gets the press on its button or beside it; without one it was Escape or Back. The focus goes back to
   where it was. To move it somewhere else in the same step, first call `close()` on the Sheet's ref: until then the page takes no focus.
 - `useCloseRequest` is about Back. Handle Escape as before and call `preventDefault`, then it does not count twice.
-- A host may keep something open, for example for unsaved text. It is asked for each Back that follows a press. A second Back in a row can't be refused: the host hears of it, and one more leaves the page, so nobody is
-  caught in it. After the next press it is asked again.
+- A host may keep something open, for example for unsaved text. It hears of the first Back after each press, and what is typed stays. Of several in
+  a row it hears until the browser no longer lets it refuse, which is the browser's decision (often at the second one); from then on Back leaves the page until the next press. So nobody is caught in it.
 - Do not open a panel and a list or menu in it in the same step, such as with `defaultOpen`: the browser may count both as one, and one Back closes both. Open the inner one at the next press.
 - It rests on `CloseWatcher`. A browser without it leaves the page on Back, as before, and everything else works.
 - To test it, use `escapeIsBack` in `apps/control-plane/e2e/lib/device.mjs`: `page.goBack` is not Back on a phone.

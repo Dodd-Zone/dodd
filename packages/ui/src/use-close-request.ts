@@ -33,7 +33,7 @@ export function useCloseRequest(open: boolean, onRequest: () => void): void {
         now.current();
       };
       watcher.onclose = () => {
-        // Nobody pressed anything since the last Back, so the browser no longer asks. If the host still keeps this open, the next press starts it anew.
+        // The browser lets nobody refuse for ever, and this time it did not ask. If the host still keeps this open, the next press starts it anew.
         for (const press of PRESSES) document.addEventListener(press, watch, true);
         now.current();
       };
