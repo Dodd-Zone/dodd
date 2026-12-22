@@ -174,7 +174,7 @@ written; a patch that does not set `due` or `scheduled` still saves, and one tha
 (or `null` to clear it).
 
 **A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
-an empty or cut-off file) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
+an empty or cut-off file, blank lines before the opening `---`) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
 The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
 "Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
 A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
@@ -602,9 +602,15 @@ the workspace the server runs for (`DODD_HOME`):
 - **The folder** (`packages/lessons/src/session-home.mjs`, shared with the
   checkpoint hook), first match wins:
   1. the `home` given: the folder there that already records this session, else
-     a new one. When another mission's folder records the session, the write is
-     refused and names that folder; leave out `home` to write there;
-  2. the folder that already records this session;
+     a new one. The mission's name is taken as it is on disk, also when the file
+     system ignores letter case. When another mission's folder records the session,
+     the write is refused and names that folder. Leaving out `home` writes to that
+     folder and **replaces** the file of this kind there, so read the file first and
+     carry over its content; a summary or handoff that names other sessions is
+     refused unless the new text names them too (see "Checks");
+  2. the folder that already records this session. A folder reached through a link
+     counts only when there is no other; nothing is written to it, so name a mission
+     without a link as `home`;
   3. the session's task (the presence record's `task`, else a task whose
      `sessions:` lists the id): its first `links:` entry that names a mission;
   4. the parent session's home (presence `parent`);
@@ -621,8 +627,19 @@ the workspace the server runs for (`DODD_HOME`):
   - a `schema: 3` summary or a `schema: 2` interaction log must pass its schema;
   - only these file names, only inside a session folder, at most 64 KB
     (a checkpoint 12 KB);
+  - **a shared summary or handoff keeps its sessions.** When the file there names
+    sessions besides the caller (`session_id`, `session_ids`), the new text must
+    name all of them, or the write is refused, in a dry run too, and lists the
+    missing ids. When the sessions of the file there cannot all be read, the new text
+    must also hold everything below that file's frontmatter, unchanged (the whole old
+    text when its frontmatter cannot be read either). A text this tool cannot take
+    (too long, or it looks like a credential) has to be edited in the file by hand. The check covers who is
+    named, not what the text says: carrying over the content is the caller's job.
+    An `interaction-log.md` that names only other sessions is refused outright;
   - no link on the way from `content/` to the file, whether it points outside
-    `content/` or to another folder in it (`content/` itself may be a link).
+    `content/` or to another folder in it (`content/` itself may be a link). On
+    Windows a short name or a stream suffix in place of the folder's name is
+    refused as well.
 - **A checkpoint** goes to the session's local
   `.dodd/sessions/<id>/checkpoint.md`, never into `content/`, and is never
   committed. Harnesses without the pre-compaction hook use it before `/compact`.
@@ -789,7 +806,7 @@ workspace points at the core checkout.
 | --- | --- |
 | `dodd_brief` | A short picture of now: today's tasks, Needs you, job health, untracked sessions, active missions. The whole response, including optional summary lines and the footer, stays within 3000 characters: each section keeps its place and shrinks to counts (most urgent rows first, "and N more") before anything is cut, so jobs, sessions and active missions survive a long task list. Fetched from the dashboard's `/api/brief` when its `x-dodd-workspace` header (an opaque hash of the real paths of the dashboard's content and state folders) names this server's own workspace, so a second content tree whose `.dodd` links to the same state folder is another workspace; built from files if the dashboard is down or serves another workspace (a standalone server for a second workspace reaching the default dashboard), so another workspace's tasks and next actions never show here, and then job health, Needs you and sessions read "unknown" with the reason in the footer, never as all clear. Worktrees that need the owner come through Needs you from the Worktrees pack, when it is installed. An open PR counts as needing attention only after 7 days with no activity. It never runs git itself ([worktrees.md](worktrees.md), "Attention report"). Each task group shows its count (`Overdue: 3`), and that count is the work scope of the same name ([dashboard.md](dashboard.md), "Work scopes"): `task_list` with `scope` returns those records. A task in two groups is listed once and the second group says how many are "listed above". A "Next actions" section lists what sessions left to do next (their `presence_set` `next` line, with the task and session; up to three, newest first), so a new session sees what to resume; sessions that left none are not listed. |
 | `task_list` | Filtered task list. `scope` (the work scopes in [dashboard.md](dashboard.md), "Work scopes") returns the records behind a count the brief or the dashboard shows. `project` takes a key, name or alias and lists the tasks still filed under an alias the project absorbed; `unfiled: true` lists the tasks with no project. |
-| `task_get` | One task with its comments. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, its presence record, then the session's log; with no record, Claude Code). A record that names Claude Code for a version 7 id is passed over, since those are never Claude Code's. A session whose command isn't known is listed in `resume_unknown`. |
+| `task_get` | One task with its comments. `resume` gives the command that reopens each linked session, for the agent it ran in (from the task's worker, its presence record, then the session's log; with no record, Claude Code). A record that names Claude Code for a version 7 id is passed over, since Claude Code gives out version 4 ids. A session whose command isn't known is listed in `resume_unknown`. |
 | `task_create` | Create a task. |
 | `task_update` | Update fields. Takes `if_updated`. |
 | `task_comment` | Add a comment, optionally with the session id. |

@@ -30,7 +30,7 @@ import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { activationsFile, createBaseline } from "./activation.mjs";
 import { extractFromLog, extractImprovements, isSchema3Summary, listLogs, parseLog, validateCandidate, validateLog } from "./logs.mjs";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
-import { parseHome } from "./session-home.mjs";
+import { findSessionFolder, parseHome, resolveSessionHome } from "./session-home.mjs";
 import { listSessionFolders, parseSessionPath } from "./session-roots.mjs";
 import { listMemoryCandidates, memoryDirFor, projectKey } from "./memory.mjs";
 import { acceptCandidate, addCandidate, applyEscalation, escalationReport, mergeCandidate, mutateQueue, readQueue, rejectCandidate, runIntake, suggestCandidate, suggestCandidates } from "./queue.mjs";
@@ -1122,6 +1122,31 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("trim: a cwd glob matches a folder, with or without trailing slashes, in any case", cwdMatches(lesson(["C:/Work/App/"]), "c:\\work\\app\\sub") && cwdMatches(lesson(["/work/x///"]), "/work/x") && !cwdMatches(lesson(["/work/x/"]), "/work/xy"));
   const cost = scaling(([home, glob]) => { parseHome(home); cwdMatches(lesson([glob]), "/a"); }, (n) => [`missions/a${"/".repeat(n)}x`, `/a${"/".repeat(n)}`], 1 << 12);
   check("trim: a run of slashes in a home or a glob scales linearly", cost.linear, cost.text);
+}
+
+// ---- session home: folders behind a link, and the mission's name as it is on disk
+{
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-session-home-"));
+  const content = path.join(ws, "content");
+  const sid = "cccc0001-0000-1111-2222-333344445555";
+  const record = (...dir) => {
+    fs.mkdirSync(path.join(...dir), { recursive: true });
+    fs.writeFileSync(path.join(...dir, "summary.md"), `---\nsession_id: ${sid}\n---\n`);
+  };
+  const outside = path.join(ws, "outside");
+  record(outside, "old");
+  fs.mkdirSync(path.join(content, "missions", "alias"), { recursive: true });
+  fs.symlinkSync(outside, path.join(content, "missions", "alias", "sessions"), "junction");
+  fs.mkdirSync(path.join(content, "missions", "remote"), { recursive: true });
+  check("session home: a folder behind a link is found when there is no other", findSessionFolder(content, sid)?.rel === "missions/alias/sessions/old" && findSessionFolder(content, sid, { noLinks: true }) === null);
+  check("session home: a folder behind a link does not stand against a named home", resolveSessionHome(ws, { sessionId: sid, home: "missions/remote" }).elsewhere === undefined);
+  record(content, "missions", "remote", "sessions", "real");
+  check("session home: a real folder wins over one behind a link that sorts first", findSessionFolder(content, sid)?.rel === "missions/remote/sessions/real" && resolveSessionHome(ws, { sessionId: sid }).folder?.rel === "missions/remote/sessions/real");
+  if (fs.existsSync(path.join(content, "missions", "REMOTE"))) {
+    const cased = resolveSessionHome(ws, { sessionId: sid, home: "missions/Remote" });
+    check("session home: another letter case takes the mission's name on disk and finds its folder", cased.home === "missions/remote" && cased.folder?.rel === "missions/remote/sessions/real" && !cased.elsewhere, JSON.stringify(cased));
+  }
+  fs.rmSync(ws, { recursive: true, force: true });
 }
 
 await import("./intake-integrity.selftest.mjs");
