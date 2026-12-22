@@ -1077,7 +1077,7 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
   superseded. The rule is `updateOutcome` in `ops/scripts/lib/update-receipts.mjs`, which compares the folders on their real paths.
   Readers outside the dashboard get the same answer from `node ops/scripts/update-status.mjs --ws <workspace> [--json]` (read-only;
   `--core <checkout>` checks another install's core); the health widget uses it (docs/widget.md).
-- **Not on this PC:** packs that the shared lock names and this machine does not have.
+- **Notes on packs:** a pack that the shared lock names and this machine does not have, or a page that is off because its optional pack is missing.
 - **Keyboard:** the "Single-key shortcuts" switch turns `n`, `1`-`7`, `j`, `k` and the other single-key shortcuts off in this browser (stored
   there as `dodd.shortcuts`, not in the workspace; see "Keyboard" below).
 

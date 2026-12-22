@@ -140,7 +140,7 @@ test("the list as it is drawn", async () => {
   const draw = (s: InstallStatus | null, states: PackStateRow[], query = "tab=versions") => {
     const view = {
       rows: versionRows(s, states, [], {}, NOW), about: {}, core: [], packsRead: true, checkedAt: null, partial: [], counts: {}, asOf: new Date(NOW).toISOString(),
-      install: s && { staging: s.staging, running: null, alerts: installAlerts(s), migrations: [], migrated: 3, unreleased: [], noneUnreleased: "Nothing", history: historyRows(s, NOW), absent: [] },
+      install: s && { staging: s.staging, running: null, alerts: installAlerts(s), migrations: [], migrated: 3, unreleased: [], noneUnreleased: "Nothing", history: historyRows(s, NOW), packNotes: [] },
     } satisfies VersionsPage & object;
     return renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: "/system" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(VersionsList, { view })))));
   };

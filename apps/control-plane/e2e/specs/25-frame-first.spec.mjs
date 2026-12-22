@@ -284,7 +284,7 @@ test("a failed source leaves the frame and the page whole", async () => {
     const foot = await footOf(page);
     await eventually(async () => assert.match(await foot.textContent(), /^\? unread reports · \d+ active mission/), { timeout: 15_000 });
     await eventually(async () => assert.match((await counters(page)).phoneTab, /^\d/), { timeout: 5000 });
-    assert.equal(await page.locator("main").getByText("fx-notes").first().isVisible(), true, "the page is there");
+    await page.locator("main").getByRole("link", { name: "fx-notes-pack" }).waitFor({ timeout: 15_000 }); // the page is there
     assert.equal(await page.locator(".dodd-phone-tabs").isVisible(), true);
     assert.deepEqual(problems, []);
   } finally {

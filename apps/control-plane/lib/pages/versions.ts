@@ -30,8 +30,8 @@ export interface VersionsPage {
     unreleased: FoldRow[];
     noneUnreleased: string;
     history: FoldRow[];
-    /** Packs that the shared list names and this PC does not have. */
-    absent: { pack: string; message: string }[];
+    /** What the shared list or the manifests say of a pack without a fault: it is not on this PC, or a page of it is off. */
+    packNotes: { pack: string; message: string }[];
   } | null;
   /** False: the workspace's settings, which name the packs, could not be read. */
   packsRead: boolean;
@@ -91,7 +91,7 @@ export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, co
       unreleased: unreleasedRows(s.lastCheck),
       noneUnreleased: unreleasedEmptyText(s.lastCheck),
       history: historyRows(s, now),
-      absent: s.packNotes,
+      packNotes: s.packNotes,
     },
     packsRead: !settings,
     checkedAt: s?.lastCheck?.checkedAt ?? null,

@@ -58,9 +58,9 @@ export function VersionSections({ page: { install, rows, packsRead }, clock }: {
           <Section title="Update history" action={<TextLink as={Link} href="/system?job=release-check" kind="more" label="View the release check job" />}>
             <Folds rows={install.history} clock={clock} />
           </Section>
-          {install.absent.length ? (
-            <Section title="Not on this PC">
-              <Facts rows={install.absent.map((p) => ({ label: p.pack, value: p.message }))} />
+          {install.packNotes.length ? (
+            <Section title="Notes on packs">
+              <Facts rows={install.packNotes.map((p) => ({ label: p.pack, value: p.message }))} />
             </Section>
           ) : null}
         </>

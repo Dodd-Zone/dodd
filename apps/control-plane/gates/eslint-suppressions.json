@@ -802,7 +802,7 @@
   },
   "apps/control-plane/components/system/PackAbout.tsx": {
     "dodd/legacy-class": {
-      "count": 33
+      "count": 32
     }
   },
   "apps/control-plane/components/tasks/PathList.tsx": {
