@@ -8,7 +8,9 @@
 
 import { replaceTokens } from "@dodd/core-lib/token-shapes";
 
-const SECRET_KV = /\b([\w.-]*(?:token|secret|passw(?:or)?d|pwd|cookie|api[_-]?key|private[_-]?key|auth|bearer|credential)[\w.-]*)(\s*[=:]\s*)(["']?)([^\s"',;&]{6,})/gi;
+// A name is looked at once, from its first character: a start at every word inside it would take the square of a
+// text's length, minutes for a megabyte in one piece.
+const SECRET_KV = /(?<![\w.-])(?=[\w.-]*(?:token|secret|passw(?:or)?d|pwd|cookie|api[_-]?key|private[_-]?key|auth|bearer|credential))([\w.-]+)(\s*[=:]\s*)(["']?)([^\s"',;&]{6,})/gi;
 const SECRET_SCHEME = /\b(Bearer|Basic)\s+[\w.~+\/=-]{8,}/gi;
 const SECRET_JWT = [{ id: "token-jwt", re: /\beyJ[\w-]{8,}(?:\.[\w-]+){0,2}/g }];
 const SECRET_RUN = /[A-Za-z0-9+\/=_]{32,}/g;

@@ -75,16 +75,9 @@ function withoutT3Note(text) {
   return cut ? '' : rest;
 }
 
-// The mask takes the square of a text's length: a megabyte pasted in one piece would hold the whole list.
-const TITLE_READ = 2000;
-
-/** A text as a title. Masked before it is cut to its length, and without the word the first cut went through:
- *  a piece of a secret is one the mask doesn't know. */
-function titleOf(value) {
-  const text = String(value);
-  if (text.length <= TITLE_READ) return maskSecrets(text).slice(0, 240);
-  const head = maskSecrets(text.slice(0, TITLE_READ));
-  return (head.length > 240 ? head : `${head.slice(0, head.search(/\S*$/))}•••`).slice(0, 240);
+/** A text as a title. Masked as a whole, so that the cut leaves no piece of a secret that the mask doesn't know. */
+function titleOf(text) {
+  return maskSecrets(text).slice(0, 240);
 }
 
 // Where a session ran, from what the harness writes about itself: Claude Code's
