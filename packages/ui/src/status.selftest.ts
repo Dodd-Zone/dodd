@@ -7,6 +7,7 @@ import {
   CountBadge, elapsed, iconSvg, keyHtml, OwnerMark, RiskMark, STATUS_KINDS, STATUS_TONES, statusHtml, statusOf, tagHtml, TAG_KINDS, timeHtml, timeWords,
   TIME_FORMATS, WorkingNow, type CountBadgeProps, type TimeFormat, type TimeInput,
 } from './index.ts';
+import { textInMarkup as text } from './markup-text.ts';
 
 let passed = 0;
 const test = (name: string, fn: () => void) => {
@@ -14,7 +15,6 @@ const test = (name: string, fn: () => void) => {
   passed += 1;
   console.log(`ok - ${name}`);
 };
-const text = (html: string) => html.replace(/<[^>]*>/g, '');
 
 test('examples: every plain form is byte for byte the React output, and no name is used twice', () => {
   const plain = new Set(['Status', 'Key', 'Tag', 'Time']);

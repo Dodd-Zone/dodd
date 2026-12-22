@@ -8,6 +8,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { localDate } from "../../core-lib/src/local-date.mjs";
 import { stateDirOf } from "./names.mjs";
 import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { extractFromLog, intakeProblems, listLogs, parseLog, validateCandidate } from "./logs.mjs";
@@ -245,7 +246,7 @@ export function runIntake(ws, { memDir = null, now = Date.now(), ...given } = {}
         // Whole milliseconds: file times can be finer than the baseline's Date.now(), so a
         // memory written in the same millisecond as the first intake still counts as existing.
         if (Math.floor(m.mtimeMs) <= q.memoryBaseline) continue;
-        const source = { kind: "memory", path: `memory: ${path.basename(m.file)}`, memFile: m.file, date: new Date(m.mtimeMs).toISOString().slice(0, 10) };
+        const source = { kind: "memory", path: `memory: ${path.basename(m.file)}`, memFile: m.file, date: localDate(new Date(m.mtimeMs)) };
         const done = collect(q, sourceCandidate(q, { source, draft: memoryToDraft(m), status: "deferred", expiryDays, now }), { ...opts, ws, ids, counts });
         if (done === "new") counts.memories++;
       }
@@ -407,7 +408,7 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
         now,
         expiryDays,
         claim: cid, // a facts candidate is its own claim: its signature
-        source: { kind: "facts", path: ".dodd/sessions/*/facts.jsonl", session: null, date: new Date(now).toISOString().slice(0, 10) },
+        source: { kind: "facts", path: ".dodd/sessions/*/facts.jsonl", session: null, date: localDate(new Date(now)) },
         draft,
         why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)`,
       });

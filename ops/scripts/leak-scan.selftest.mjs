@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { denylistLookup, denylistSources, loadRules, mainCheckoutOf, parseDenylist } from './lib/leak-rules.mjs';
+import { allowEntry, denylistLookup, denylistSources, loadRules, mainCheckoutOf, parseAllowlist, parseDenylist } from './lib/leak-rules.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -159,6 +159,17 @@ try {
   const terms = (text) => parseDenylist(text).map((r) => r.re.source);
   check('parseDenylist: a trailing comma ends the term, with LF, CRLF and a blank line before the next term', JSON.stringify(terms('termfour,\ntermfive')) === JSON.stringify(['termfour', 'termfive']) && JSON.stringify(terms('termfour,\r\ntermfive\r\n')) === JSON.stringify(['termfour', 'termfive']) && JSON.stringify(terms('termfour,\n\ntermfive,')) === JSON.stringify(['termfour', 'termfive']), [terms('termfour,\ntermfive'), terms('termfour,\r\ntermfive\r\n'), terms('termfour,\n\ntermfive,')]);
   check('parseDenylist: commas inside comments and directives make no terms; real lines still split', JSON.stringify(parsed.map((r) => r.re.source)) === JSON.stringify(['termone', 'termtwo', 'termthree', 'regex[0-9]+']), parsed.map((r) => r.re.source));
+  const refusal = (() => { try { parseDenylist('fine\n/zorblaxcorp(/'); return ''; } catch (e) { return `${e.stack} ${e.cause}`; } })();
+  check('parseDenylist: a line that is no valid expression is refused without quoting it', /not a valid regular expression/.test(refusal) && !refusal.includes('zorblax'), refusal);
+
+  // parseAllowlist: the entries of .leak-scan-allow.json
+  const allow = parseAllowlist(JSON.stringify([{ path: 'a/*.md', rule: 'email', reason: 'x' }, { path: 'b/**', rule: '*', reason: 'y' }]));
+  check('parseAllowlist: a rule or * in a matching path is allowed, nothing else', Boolean(allowEntry(allow, 'a/x.md', 'email') && allowEntry(allow, 'b/c/d', 'denylist')) && !allowEntry(allow, 'a/x.md', 'denylist') && !allowEntry(allow, 'a/b/x.md', 'email'));
+  const refusedList = (text) => { try { parseAllowlist(text); return false; } catch { return true; } };
+  check('parseAllowlist: text that is no list of path, rule and reason is refused', ['{', '{}', '[{"path":"a","rule":"*"}]', '[null]'].every(refusedList));
+  fs.writeFileSync(path.join(lone, '.leak-scan-allow.json'), '[{"path":"a.txt","rule":"*"}]');
+  const r8 = run(['--root', lone]);
+  check('CLI with an allowlist entry without a reason: exit 1, said so', r8.status === 1 && /needs path, rule and reason/.test(r8.stderr), r8.stdout + r8.stderr);
 } finally {
   try {
     fs.rmSync(TMP, { recursive: true, force: true });
