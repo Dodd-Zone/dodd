@@ -15,6 +15,7 @@ import { tallyWaiting, waitingText, type WaitingTally } from "@dodd/roadmaps/wai
 import type { ProjectChoice, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
+import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { TaskDetail } from "@/components/tasks/TaskDetail";
 import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
@@ -93,10 +94,7 @@ function CustomSections({
               <Icon name="warning" size={13} /> {sec.error}
             </p>
           ) : (
-            <div
-              className="rm-md-body md-body"
-              dangerouslySetInnerHTML={{ __html: renderedSections[sec.id] ?? "" }}
-            />
+            <RenderedMarkdown as="div" className="rm-md-body md-body" html={renderedSections[sec.id] ?? ""} />
           )}
         </details>
       ))}
