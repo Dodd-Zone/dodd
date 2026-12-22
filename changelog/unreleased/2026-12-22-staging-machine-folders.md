@@ -1,5 +1,5 @@
 ---
-type: Security
+type: Fixed
 summary: "The staging copy leaves out this PC's remote-access folder — `staging.mjs refresh` no longer copies `.dodd/remote/` or `.dodd/run/` (what the running programs write about themselves) into the staging workspace, and `staging-keep.txt` cannot bring them back."
 ---
 

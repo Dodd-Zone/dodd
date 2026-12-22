@@ -584,7 +584,7 @@ const DB_FILE = /\.(db|sqlite3?)$/i;
 const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.config.yaml'].some((n) => fs.existsSync(path.join(dir, n)));
 
 /** State folders that belong to the running workspace on this machine and never go into a
- *  copy: remote/ holds its remote access, credentials included; run/ holds what its
+ *  copy: remote/ holds its remote access; run/ holds what its
  *  processes write about themselves (owner, control and lease files), which would describe
  *  the real workspace's processes to the copy. Dodd creates run/ again when it needs it. */
 const MACHINE_ONLY = new Set(['remote', 'run']);
