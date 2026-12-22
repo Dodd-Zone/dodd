@@ -80,6 +80,7 @@ import {
   scopeHref,
   selectOpenQuestions,
   presenceNextActions,
+  inScope,
 } from "./index.ts";
 
 let pass = 0;
@@ -185,6 +186,13 @@ try {
   check("brief is read from the body", briefOf(ai.body) === "Summarise the three PRs.");
   check("an AI task with a brief is ready for an agent", isReadyForAgent(ai));
   check("an AI task without a brief is not", !isReadyForAgent(store.create({ title: "No brief", owner: "ai" })));
+  {
+    const D = "2026-12-22";
+    const on = (scheduled?: string) => ({ ...ai, scheduled });
+    check("a task scheduled for a later day is not ready yet", !isReadyForAgent(on("2026-12-23"), D) && !inScope(on("2027-01-01"), "ready", D));
+    check("a task scheduled for today, for an earlier day or for no day is ready", [D, "2026-12-01", undefined].every((s) => isReadyForAgent(on(s), D) && inScope(on(s), "ready", D)));
+    check("overdue and ready follows the same day", !inScope({ ...on("2026-12-23"), due: "2026-12-20" }, "overdue-ready", D) && inScope({ ...on(D), due: "2026-12-20" }, "overdue-ready", D));
+  }
   check("checklist progress", JSON.stringify(checklistOf("- [x] a\n- [ ] b\n```\n- [ ] in code\n```\n")) === '{"done":1,"total":2}');
   const od = store.create({ title: "Overdue", due: "2000-01-01" });
   const dt = store.create({ title: "Due today", due: today });

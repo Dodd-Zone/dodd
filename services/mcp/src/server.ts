@@ -246,7 +246,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         unfiled: z.boolean().optional().describe("Only tasks with no project (a project named 'none' is a project, not this)."),
         label: z.string().optional(),
         query: z.string().optional().describe("Case-insensitive text in the title or body."),
-        ready_for_agent: z.boolean().optional().describe("Only AI tasks that have a brief and are still todo."),
+        ready_for_agent: z.boolean().optional().describe("Only AI tasks that have a brief, are still todo and are not scheduled for a later day."),
         scope: z.enum(WORK_SCOPES).optional().describe(`The records behind a count the brief or the dashboard shows, by its name: ${WORK_SCOPES.map((s) => `${s} (${SCOPE_DEFS[s].label})`).join("; ")}.`),
         due_by: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Only tasks due on or before this date."),
         limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
