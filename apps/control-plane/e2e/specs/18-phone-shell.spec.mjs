@@ -98,7 +98,7 @@ flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
     const clearance = await page.evaluate(() => {
       const focused = document.activeElement;
       if (!focused.closest("main")) return null;
-      return document.querySelector(".phone-tabs").getBoundingClientRect().top - focused.getBoundingClientRect().bottom;
+      return document.querySelector(".dodd-phone-tabs").getBoundingClientRect().top - focused.getBoundingClientRect().bottom;
     });
     if (clearance == null) continue;
     controls++;

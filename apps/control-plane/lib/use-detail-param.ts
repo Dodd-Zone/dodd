@@ -35,8 +35,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 type Router = ReturnType<typeof useRouter>;
-type Entry = { url: string | null; key: string };
-type NavigationLike = {
+export type Entry = { url: string | null; key: string };
+export type NavigationLike = {
   currentEntry: { index: number; key: string } | null;
   entries(): Entry[];
   traverseTo(key: string): { committed: Promise<unknown>; finished: Promise<unknown> };

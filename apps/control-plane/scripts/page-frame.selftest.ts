@@ -19,6 +19,7 @@ void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { PageHeading, PageTabs, RegisterLayout } = await import("../components/ui/PageFrame");
   const { Inspector } = await import("../components/ui/Inspector");
+  const { pageBefore } = await import("../lib/page-back");
 
   let passed = 0;
   const failed: string[] = [];
@@ -40,18 +41,33 @@ void (async () => {
     assert.equal(count(m, /<h1 /g), 1);
     assert.match(m, /<h1 class="pf-title">Review<\/h1>/);
     assert.match(m, /<p class="pf-sub"><span>Changes that wait for you<\/span><\/p>/);
-    assert.doesNotMatch(m, /pf-back/);
+    assert.doesNotMatch(m, /dodd-phone-back/);
   });
 
-  check("PageHeading: Back is a link whose name says where it goes and contains its visible word", () => {
+  check("Back returns to the page before when it was one of ours, else to the page above", () => {
+    const base = "http://127.0.0.1:1";
+    const nav = (...urls: (string | null)[]) => ({
+      currentEntry: { index: urls.length - 1, key: `k${urls.length - 1}` },
+      entries: () => urls.map((u, i) => ({ url: u && new URL(u, base).href, key: `k${i}` })),
+      traverseTo: () => assert.fail("only looked up"),
+    });
+    const before = (here: string, ...urls: (string | null)[]) => pageBefore(nav(...urls, here), new URL(here, base).href)?.key ?? null;
+    assert.equal(before("/projects/ATLAS", "/", "/missions?mission=m"), "k1", "the mission it was opened from, not the list of projects");
+    assert.equal(before("/projects/ATLAS?tab=context", "/projects/ATLAS"), "k0", "a tab change is a page before too");
+    assert.equal(before("/projects/ATLAS"), null, "opened from a message: the link's own page");
+    for (const prev of ["https://example.com/", "/api/files?path=a.md", "/projects/ATLAS", null]) assert.equal(before("/projects/ATLAS", prev), null, String(prev));
+    assert.equal(pageBefore(undefined, `${base}/projects/ATLAS`), null, "a browser without the Navigation API");
+  });
+
+  check("PageHeading: Back is a link to the page above, named by its visible word", () => {
     const m = html(h(PageHeading, { title: "T-0161", back: { href: "/tasks?view=list", label: "Tasks" } }));
-    assert.match(m, /<a class="pf-back" aria-label="Back to Tasks" href="\/tasks\?view=list"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>Tasks<\/span><\/a>/);
-    assert.ok(m.indexOf("pf-back") < m.indexOf("<h1"), "Back comes first in the reading order");
+    assert.match(m, /<a class="dodd-phone-back dodd-focus" data-part="back" href="\/tasks\?view=list"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>Back<\/span><\/a>/);
+    assert.ok(m.indexOf("dodd-phone-back") < m.indexOf("<h1"), "Back comes first in the reading order");
   });
 
   check("PageHeading: before the top bar mounts, the heading stays in the page for screen readers only", () => {
     const m = html(h(PageHeading, { title: "Tasks", sub: "6 open" }));
-    assert.match(m, /^<div class="sr-only"><div class="pf-head"><h1 class="pf-title">Tasks<\/h1>/);
+    assert.match(m, /^<div class="sr-only"><div class="pf-head" data-part="heading"><h1 class="pf-title">Tasks<\/h1>/);
     assert.doesNotMatch(m, /page-tools|ask-btn|tb-search/, "no page tools in the heading");
   });
 
@@ -113,10 +129,12 @@ void (async () => {
     }
   });
 
-  check("page-frame.css: the title wraps on phones, the context has two lines and wide lists scroll separately", () => {
-    const phone = rules.slice(rules.lastIndexOf("@media (max-width: 760px)"));
+  // The phone's top bar and tab bar: @dodd/ui tokens, one 760px block.
+  const phone = readFileSync(new URL("../app/styles/dodd-phone.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+  check("page-frame.css: the title wraps on phones, the context has two lines on a wide screen and wide lists scroll separately", () => {
     assert.match(rules.match(/\.pf-title \{[^}]*\}/)![0], /text-overflow: ellipsis/);
-    assert.match(phone.match(/\.pf-title \{[^}]*\}/)![0], /overflow-wrap: anywhere/);
+    assert.match(phone.match(/\.topbar h1 \{[^}]*\}/)![0], /white-space: normal;\s*overflow-wrap: anywhere/);
     const sub = rules.match(/\.pf-sub \{[^}]*\}/)![0];
     assert.match(sub, /overflow-wrap: anywhere/);
     assert.match(sub, /line-clamp: 2;/);
@@ -127,12 +145,12 @@ void (async () => {
 
   check("page-frame.css: the 1240px and 760px boundaries; 44px phone targets", () => {
     assert.match(rules, /@media \(min-width: 1241px\)[\s\S]*?pf-register\[data-inspector\]/);
-    const phone = rules.slice(rules.indexOf("@media (max-width: 760px)"));
-    assert.ok(phone.length > 0, "a phone block");
-    assert.match(phone, /\.pf-back \{[^}]*display: inline-flex/);
-    assert.match(rules.match(/\.pf-back \{[^}]*\}/)![0], /min-width: 44px; min-height: 44px/);
-    assert.match(phone, /\.pf-tabs \.c-tab \{ min-height: 44px/);
-    assert.match(rules.match(/\.pf-back \{[^}]*\}/)![0], /display: none/, "Back is phone only");
+    assert.match(rules.slice(rules.indexOf("@media (max-width: 760px)")), /\.pf-tabs \.c-tab \{ min-height: 44px/);
+    const [wide, narrow] = phone.split("@media (max-width: 760px)");
+    assert.match(wide!, /\.dodd-phone-back \{ display: none; \}/, "Back is phone only");
+    assert.match(narrow!, /\.dodd-phone-back \{[^}]*display: inline-flex;[^}]*min-width: 44px;\s*min-height: 44px/);
+    assert.match(narrow!, /\[data-part='tab'\] \{[^}]*min-height: 48px/);
+    assert.doesNotMatch(phone, /#[0-9a-fA-F]{3,8}\b|\brgba?\(/, "no literal colours");
   });
 
   // The v0.52 phone bug hunt (B04, B05, H1): content was cut without a sign because a

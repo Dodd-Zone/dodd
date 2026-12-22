@@ -6,7 +6,7 @@ import { flow } from "../lib/spec.mjs";
 flow("palette", { parallel: true }, async ({ page, phone, go }) => {
   await go("/tasks");
   if (phone) {
-    await page.locator(".phone-tabs").getByRole("button", { name: /more/i }).click();
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
     await page.getByRole("dialog").last().getByRole("button", { name: /search|ask or jump|jump/i }).first().click();
   } else {
     await page.keyboard.press("Control+k");
@@ -24,7 +24,7 @@ flow("palette", { parallel: true }, async ({ page, phone, go }) => {
   // Escape closes a freshly opened palette.
   await go("/tasks");
   if (phone) {
-    await page.locator(".phone-tabs").getByRole("button", { name: /more/i }).click();
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
     await page.getByRole("dialog").last().getByRole("button", { name: /search|ask or jump|jump/i }).first().click();
   } else {
     await page.keyboard.press("Control+k");

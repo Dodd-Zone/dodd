@@ -18,7 +18,7 @@ import { Icon } from "@dodd/ui/icons/react";
 import { Tooltip } from "@dodd/ui/tooltip";
 import type { DestinationId, NavDestination } from "@/lib/nav";
 
-const ICONS: Record<DestinationId, IconName> = {
+export const DESTINATION_ICONS: Record<DestinationId, IconName> = {
   today: "layout-dashboard",
   review: "clipboard-search",
   projects: "folders",
@@ -102,7 +102,7 @@ export function RailNav({
                     // A destination with pages marks itself "true": its tab row marks the page.
                     aria-current={inHere ? (d.children.length ? "true" : "page") : undefined}
                   >
-                    <Icon name={ICONS[d.group]} size={20} />
+                    <Icon name={DESTINATION_ICONS[d.group]} size={20} />
                     <span data-part="label">{d.label}</span>
                     {count ? <CountBadge count={count.count} partial={count.partial} max={collapsed ? 99 : undefined} label="waiting for a decision" /> : null}
                   </Link>,
@@ -133,18 +133,5 @@ export function RailNav({
         </div>
       </div>
     </aside>
-  );
-}
-
-/** The count on a phone tab (Review: what needs a decision); the menu uses CountBadge. The digits are decoration; the sentence is what a screen reader reads. */
-export function DestinationBadge({ n, partial }: { n: number | null; partial?: boolean }) {
-  if (n == null || n <= 0) return null;
-  // A partial count is "at least": the plus sign says so on screen, the words say so to a screen reader.
-  const shown = n > 99 ? "99+" : partial ? `${n}+` : String(n);
-  return (
-    <>
-      <span className="nav-badge" aria-hidden="true">{shown}</span>
-      <span className="sr-only">, {partial ? "at least " : ""}{n} waiting for a decision</span>
-    </>
   );
 }

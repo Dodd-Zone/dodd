@@ -111,9 +111,11 @@ search and Quick capture show only their icons.
 destination's pages as links, the current one underlined in emerald. Inbound and Dodd
 status show their counts. A page under a tab (Task settings, a pack page) marks that tab.
 
-**Phone (760px and below).** No rail. The top bar is the page header (title, context
-line, and Back on a detail page) and draws no search or capture: the title and context
-line share one line when they fit, and the context line stops at two lines. The
+**Phone (760px and below; `app/styles/dodd-phone.css`, component sheet 0009).** No rail. The top bar is
+the page header and draws no search or capture: the mark at the left, the title and its context line at
+the right. A long title wraps; the context line is one line. On a detail page Back takes the
+place of the mark: it returns to the page before when that was one of the dashboard's, else to the page above
+(`lib/page-back.ts`). The
 destination's pages are one 44px scrolling row of 32px chips with 44px hit areas and an
 end fade; a page under a tab (a project, Task settings) hides it, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
 Today, Review (with the same count), Capture (the capture dialog), Work and More, and

@@ -10,7 +10,7 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, kind, ph
   const title = `E2E capture from the ${kind} ${Date.now() % 100000}`;
   await go("/tasks");
   if (phone) {
-    await page.locator(".phone-tabs").getByRole("button", { name: /capture/i }).click();
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }).click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     await dialog.locator("input, textarea").first().fill(title);

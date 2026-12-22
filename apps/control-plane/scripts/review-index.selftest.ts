@@ -505,11 +505,11 @@ check("the count is wired from the server signals to the rail badge, partial or 
   assert.match(read("lib/data/server.ts"), /reviewBadge\(\)/);
   assert.match(read("lib/data/server.ts"), /reviewItems: count, reviewPartial: partial/);
   const shell = read("components/shell/Shell.tsx");
-  assert.match(shell, /review: signals\.reviewItems/);
+  assert.ok(shell.includes("const waiting = { review: { count: signals.reviewItems, partial: signals.reviewPartial } };"), "the count and the partial flag, once");
   const railNav = shell.match(/<RailNav\b[\s\S]*?\/>/)?.[0] ?? "";
-  assert.ok(railNav.includes("counts={{ review: { count: signals.reviewItems, partial: signals.reviewPartial } }}"), "the rail gets the count and the partial flag");
+  assert.ok(railNav.includes("counts={waiting}"), "the rail gets both");
   const phoneTabs = shell.match(/<PhoneTabs\b[\s\S]*?\/>/)?.[0] ?? "";
-  assert.ok(phoneTabs.includes("partial={{ review: signals.reviewPartial }}"), "and so do the phone tabs");
+  assert.ok(phoneTabs.includes("waiting={waiting}"), "and so do the phone tabs");
   assert.match(read("app/review/page.tsx"), /await getReviewIndex\(\)/);
   const data = read("lib/data/review.ts");
   assert.ok(data.includes("createReviewReader({ workspaceRoot: WORKSPACE_ROOT })"), "the dashboard binds the reader to this workspace");

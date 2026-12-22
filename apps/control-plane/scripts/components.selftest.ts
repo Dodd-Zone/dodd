@@ -171,9 +171,9 @@ check("LineDiff: says so when the diff fell back", () => {
 check("PhoneTabs: five tabs, current destination marked, More opens a dialog", () => {
   const nav = resolveNav().destinations;
   const m = html(h(PhoneTabs, { nav, current: "work", currentPage: "tasks", badges: {}, packs: [], onCapture: () => {} }));
-  const labels = [...m.matchAll(/class="phone-tab"[^>]*>.*?<span>([^<]+)<\/span>/g)].map((x) => x[1]);
+  const labels = [...m.matchAll(/data-part="tab"[^>]*>.*?<span data-part="label">([^<]+)<\/span>/g)].map((x) => x[1]);
   assert.deepEqual(labels, ["Today", "Review", "Capture", "Work", "More"]);
-  assert.match(m, /<a class="phone-tab" data-current="true" aria-current="page" href="\/tasks">/);
+  assert.match(m, /<a class="dodd-focus" data-part="tab" data-page="work" data-current="true" aria-current="page" href="\/tasks">/);
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1, "one current tab");
   assert.match(m, /aria-haspopup="dialog" aria-expanded="false"/);
   assert.doesNotMatch(m, /role="dialog"/, "More is closed until opened");
@@ -185,22 +185,25 @@ const rail = (props: Partial<Parameters<typeof RailNav>[0]> = {}) => html(h(Rail
 
 check("a Review count is read as a sentence, on the phone tab and in the menu, and absent at zero", () => {
   const nav = resolveNav().destinations;
-  const tabs = html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: { review: 3 }, packs: [], onCapture: () => {} }));
-  assert.match(tabs.slice(tabs.indexOf('href="/review"')), /<span class="nav-badge" aria-hidden="true">3<\/span><span class="sr-only">, 3 waiting for a decision<\/span>/);
+  const tab = (count: number | null, partial = false) =>
+    html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: {}, waiting: { review: { count, partial } }, packs: [], onCapture: () => {} })).match(/data-page="review"[\s\S]*?<\/a>/)![0];
+  assert.match(tab(3), /<span data-part="label">Review<\/span>.*aria-hidden="true">3<\/span><span data-part="name">3 waiting for a decision</);
+  assert.match(tab(120), />99\+<\/span><span data-part="name">120 waiting for a decision</, "a tab is narrow; its name keeps the number");
+  assert.match(tab(null), />–<\/span><span data-part="name">count waiting for a decision unavailable</, "a failed read says so");
+  assert.doesNotMatch(tab(0), /waiting for a decision/);
   const badge = (count: number | null, partial = false) => rail({ counts: { review: { count, partial } } }).match(/data-page="review"[\s\S]*?<\/a>/)![0];
   assert.match(badge(3), /aria-hidden="true">3<\/span><span data-part="name">3 waiting for a decision</);
   assert.doesNotMatch(badge(0), /waiting for a decision/);
   assert.match(badge(null), />–<\/span><span data-part="name">count waiting for a decision unavailable</, "a failed read says so");
   assert.doesNotMatch(rail(), /dodd-count-badge/, "a destination nobody counts has no badge");
-  for (const badges of [{}, { review: 0 }, { review: null }]) assert.doesNotMatch(html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges, packs: [], onCapture: () => {} })), /waiting for a decision/);
 });
 
 check("a partial Review count is 'at least', on screen and to a screen reader; a full one is not", () => {
   const nav = resolveNav().destinations;
   assert.match(rail({ counts: { review: { count: 12, partial: true } } }), /aria-hidden="true">12\+<\/span><span data-part="name">at least 12 waiting for a decision</);
   assert.doesNotMatch(rail({ counts: { review: { count: 12, partial: false } } }), /at least/);
-  const tabs = html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: { review: 6 }, partial: { review: true }, packs: [], onCapture: () => {} }));
-  assert.match(tabs.slice(tabs.indexOf('href="/review"')), /6\+<\/span><span class="sr-only">, at least 6 waiting for a decision/);
+  const tabs = html(h(PhoneTabs, { nav, current: "today", currentPage: "", badges: {}, waiting: { review: { count: 6, partial: true } }, packs: [], onCapture: () => {} }));
+  assert.match(tabs.slice(tabs.indexOf('href="/review"')), /6\+<\/span><span data-part="name">at least 6 waiting for a decision/);
 });
 
 check("Select: the trigger's name contains its visible value (WCAG 2.5.3)", () => {

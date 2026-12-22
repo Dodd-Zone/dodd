@@ -1,9 +1,9 @@
 "use client";
 
 // The phone shell (760px and below; shell.css shows it and hides the rail): a
-// tab bar fixed along the bottom, over the safe area, and the More sheet
-// (frames 0150, 0135): Today, Review, Capture, Work, More (Today, Work,
-// Capture, More without Review). The tab and More model is lib/nav.ts
+// tab bar fixed along the bottom, over the safe area (component sheet 0009,
+// frame 0039; app/styles/dodd-phone.css), and the More sheet: Today, Review with
+// its count, Capture, Work, More (Today, Work, Capture, More without Review). The tab and More model is lib/nav.ts
 // (phoneTabs, moreSections), pinned by scripts/nav.selftest.ts.
 //
 // More (frame 0186) starts with the two actions a phone would otherwise lose,
@@ -16,10 +16,15 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { CountBadge } from "@dodd/ui/count-badge";
+import type { IconName } from "@dodd/ui/icons";
+import { Icon as TabIcon } from "@dodd/ui/icons/react";
 import { Icon } from "@/components/ui/Icon";
-import { moreSections, phoneTabs, type MoreSection, type NavDestination } from "@/lib/nav";
+import { moreSections, phoneTabs, type DestinationId, type MoreSection, type NavDestination } from "@/lib/nav";
 import { useModalFocus } from "@/lib/use-modal-focus";
-import { DestinationBadge } from "@/components/shell/RailNav";
+import { DESTINATION_ICONS, type RailCount } from "@/components/shell/RailNav";
+
+const TAB_ICONS: Record<string, IconName> = { ...DESTINATION_ICONS, capture: "plus", more: "dots" };
 
 export interface PhonePackGroup {
   id: string;
@@ -188,7 +193,7 @@ export function PhoneTabs({
   current,
   currentPage,
   badges,
-  partial,
+  waiting = {},
   packs,
   owner,
   date,
@@ -198,8 +203,8 @@ export function PhoneTabs({
   onRefresh,
 }: Common & {
   nav: NavDestination[];
-  /** Destinations whose count is "at least": part of what it counts could not be read. */
-  partial?: Record<string, boolean>;
+  /** What waits for the owner at a destination, as in the menu. */
+  waiting?: Partial<Record<DestinationId, RailCount>>;
   onCapture: () => void;
   onSearch: () => void;
   onRefresh: () => void;
@@ -214,36 +219,38 @@ export function PhoneTabs({
 
   return (
     <>
-      <nav className="phone-tabs" aria-label="Pages">
-        {tabs.map((t) =>
-          t.kind === "page" ? (
-            <Link
-              key={t.id}
-              href={t.href}
-              className="phone-tab"
-              data-current={current === t.id || undefined}
-              aria-current={current === t.id ? "page" : undefined}
-            >
-              <Icon name={t.icon} />
-              <span>{t.label}</span>
-              <DestinationBadge n={badges[t.id] ?? null} partial={partial?.[t.id]} />
+      <nav className="dodd-phone-tabs" aria-label="Pages">
+        {tabs.map((t) => {
+          const count = t.kind === "page" ? waiting[t.id as DestinationId] : undefined;
+          const face = (
+            <>
+              <TabIcon name={TAB_ICONS[t.id]} size={20} />
+              <span data-part="caption">
+                <span data-part="label">{t.label}</span>
+                {count ? <CountBadge count={count.count} partial={count.partial} max={99} label="waiting for a decision" /> : null}
+              </span>
+            </>
+          );
+          const shared = { className: "dodd-focus", "data-part": "tab" };
+          return t.kind === "page" ? (
+            <Link key={t.id} {...shared} href={t.href} data-page={t.id} data-current={current === t.id || undefined} aria-current={current === t.id ? "page" : undefined}>
+              {face}
             </Link>
           ) : (
             <button
               key={t.id}
               type="button"
-              className="phone-tab"
+              {...shared}
               data-action={t.id}
               data-current={(t.id === "more" && moreCurrent) || undefined}
               aria-haspopup={t.id === "more" ? "dialog" : undefined}
               aria-expanded={t.id === "more" ? moreOpen : undefined}
               onClick={() => (t.id === "capture" ? onCapture() : setMoreOpen(true))}
             >
-              <Icon name={t.icon} />
-              <span>{t.label}</span>
+              {face}
             </button>
-          ),
-        )}
+          );
+        })}
       </nav>
 
       {moreOpen ? (

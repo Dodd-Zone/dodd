@@ -22,7 +22,7 @@ flow("empty", { server: "empty", parallel: true }, async ({ page, phone, go, wri
   const title = `Empty workspace note from the ${phone ? "phone" : "desktop"}`;
   await go("/tasks");
   if (phone) {
-    await page.locator(".phone-tabs").getByRole("button", { name: /capture/i }).click();
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }).click();
     const input = page.getByRole("dialog").locator("input, textarea").first();
     await input.fill(title);
     await write(() => input.press("Enter"));
