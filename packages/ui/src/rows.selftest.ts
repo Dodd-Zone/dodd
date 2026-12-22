@@ -66,7 +66,8 @@ test('Row: selected is said, and the props of the host reach the link', () => {
 test('Row list: widths for its columns, from a preset or its own', () => {
   const list = (layout?: unknown) => /<ul[^>]*>/.exec(rowListHtml({ label: ' ', layout: layout as RowLayout, rows: [] }))![0];
   assert.equal(list(), '<ul class="dodd-rows" role="list" aria-label="Records">');
-  assert.match(list({ lead: 10, key: 20, progress: 30, status: 40, cells: [50, { width: 60, end: true }], statusFirst: true }), /data-status-first="" style="--key-width:20px;--_lead:10px;--_progress:30px;--_status:40px;--_c1:50px;--_c2:60px;--_j2:end"/);
+  assert.match(list({ lead: 10, key: 20, progress: 30, figure: 35, status: 40, cells: [50, { width: 60, end: true }], statusFirst: true }), /data-status-first="" style="--key-width:20px;--_lead:10px;--_progress:30px;--progress-figure-width:35px;--_status:40px;--_c1:50px;--_c2:60px;--_j2:end"/);
+  assert.match(list({ wide: true }), /data-wide=""/);
   for (const name of Object.keys(ROW_LAYOUTS)) assert.match(list(name), /style="--key-width/);
   for (const bad of ['constructor', 'grid']) assert.throws(() => list(bad), /unknown row layout/);
   for (const bad of [NaN, -1, '5px;color:red']) assert.throws(() => list({ key: bad }), /a row column needs a width/);

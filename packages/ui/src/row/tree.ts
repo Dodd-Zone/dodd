@@ -48,18 +48,22 @@ export interface RowLayout {
   lead?: number;
   key?: number;
   progress?: number;
+  /** The width of the figure beside the bar, so that the bars are equally long: "120 of 120" needs more than "5/8". */
+  figure?: number;
   cells?: readonly RowColumn[];
   status?: number;
   /** In a narrow place the status stands beside the key, not under the title: for rows with a long line of metadata. */
   statusFirst?: boolean;
+  /** Too much for one line in a list narrower than 960px: the metadata stands under the title there. */
+  wide?: boolean;
 }
 
 /** The layouts of the presets. */
 export const ROW_LAYOUTS = {
   task: { key: 96, cells: [72, 112, 40], status: 96 },
   agenda: { lead: 96, key: 96, cells: [72], status: 96 },
-  project: { key: 64, cells: [{ width: 64, end: true }, { width: 72, end: true }, { width: 80, end: true }, { width: 80, end: true }, { width: 88, end: true }], status: 120, statusFirst: true },
-  mission: { key: 64, progress: 144, cells: [128, { width: 88, end: true }, { width: 64, end: true }], status: 80 },
+  project: { key: 64, cells: [{ width: 64, end: true }, { width: 72, end: true }, { width: 80, end: true }, { width: 80, end: true }, { width: 88, end: true }], status: 120, statusFirst: true, wide: true },
+  mission: { key: 64, progress: 168, figure: 68, cells: [128, { width: 88, end: true }, { width: 64, end: true }], status: 80, wide: true },
 } as const satisfies Record<string, RowLayout>;
 export type RowPreset = keyof typeof ROW_LAYOUTS;
 
@@ -116,9 +120,9 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
 export function rowListTree({ label, layout = {}, className }: RowListOptions, rows: readonly El[]): El {
   const given: RowLayout | undefined = typeof layout === 'string' ? (Object.hasOwn(ROW_LAYOUTS, layout) ? ROW_LAYOUTS[layout] : undefined) : layout;
   if (!given) throw new Error(`unknown row layout: ${String(layout)}`);
-  const { lead, key, progress, cells = [], status, statusFirst } = given;
+  const { lead, key, progress, figure, cells = [], status, statusFirst, wide } = given;
   const columns = cells.map((column) => (typeof column === 'number' ? { width: column, end: false } : column));
-  const widths: [string, number | undefined][] = [['--key-width', key], ['--_lead', lead], ['--_progress', progress], ['--_status', status], ...columns.map((c, i): [string, number] => [`--_c${i + 1}`, c.width])];
+  const widths: [string, number | undefined][] = [['--key-width', key], ['--_lead', lead], ['--_progress', progress], ['--progress-figure-width', figure], ['--_status', status], ...columns.map((c, i): [string, number] => [`--_c${i + 1}`, c.width])];
   const style = widths.flatMap(([name, width]) => {
     if (width === undefined) return [];
     if (!Number.isFinite(width) || width < 0) throw new Error(`a row column needs a width in px, not ${String(width)}`);
@@ -127,7 +131,7 @@ export function rowListTree({ label, layout = {}, className }: RowListOptions, r
   columns.forEach((c, i) => { if (c.end) style.push(`--_j${i + 1}:end`); });
   return el('ul', [
     ['class', className ? `dodd-rows ${className}` : 'dodd-rows'], ['role', 'list'], ['aria-label', textOr(label, 'Records')],
-    ...flag('data-status-first', statusFirst), ...(style.length ? [['style', style.join(';')] as const] : []),
+    ...flag('data-status-first', statusFirst), ...flag('data-wide', wide), ...(style.length ? [['style', style.join(';')] as const] : []),
   ], rows);
 }
 

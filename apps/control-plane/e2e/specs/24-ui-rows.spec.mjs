@@ -13,6 +13,7 @@ const same = (numbers) => new Set(numbers).size === 1;
 describe("Rows", { concurrency: true }, () => {
   check("a press anywhere on the row opens it once; a press on a control never does", async ({ page, ex, events }) => {
     const row = ex("row", "with-controls").locator(".dodd-row");
+    await row.scrollIntoViewIfNeeded();
     const [box] = await boxes(row);
     const drain = async () => { const all = await events(); await page.evaluate(() => { globalThis.doddEvents.length = 0; }); return all; };
     await page.mouse.click(box.x + box.width / 2, box.bottom - 3);
@@ -110,8 +111,12 @@ describe("Rows", { concurrency: true }, () => {
         const ends = await boxes(list.locator(".dodd-row > [data-part=status]"));
         assert.ok(ends.every((end) => near(end.right, outer.right - 12, 1)), `${name}: the last column ends at the edge`);
         const mains = await boxes(list.locator("[data-part=main]"));
-        assert.ok(mains.every((main) => main.width >= 90), `${name}: ${mains.map((m) => m.width)}`);
+        assert.ok(mains.every((main) => main.width >= 140), `${name}: ${mains.map((m) => m.width)}`);
+        const under = (await boxes(list.locator("[data-part=cell]").first()))[0].y > mains[0].y + 20;
+        assert.equal(under, width <= 1024 && ["project", "mission"].includes(name), `${name}: metadata under the title`);
       }
+      const bars = await boxes(ex("row-preset", "mission").locator("[data-part=bar]"));
+      assert.ok(same(bars.map((b) => Math.round(b.width))), JSON.stringify(bars));
       const groups = ex("group-header", "groups-of-tasks");
       for (const part of ["key", "main", "status"]) assert.ok(same(await lefts(groups, part)), `groups: ${part} ${await lefts(groups, part)}`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
@@ -136,6 +141,10 @@ describe("Rows", { concurrency: true }, () => {
     assert.deepEqual(task, [...task].sort((a, b) => a - b));
     const [key, main, status] = await tops(ex("row-preset", "project").locator(".dodd-row").first(), ["key", "main", "status"]);
     assert.ok(near(key, status, 4) && main > status, JSON.stringify([key, main, status]));
+    // The box of a title is as small as its text; its target is the card.
+    const card = ex("row-preset", "task").locator(".dodd-row").first();
+    await card.scrollIntoViewIfNeeded();
+    assert.equal(await card.evaluate((e) => { const r = e.getBoundingClientRect(); return [[4, 4], [r.width - 4, 4], [4, r.height - 4], [r.width / 2, r.height - 4]].every(([x, y]) => document.elementFromPoint(r.x + x, r.y + y) === e.querySelector("a")); }), true);
   }, { view: "phone" });
 
   check("a narrow list on a wide screen is a list of cards too", async ({ ex }) => {
@@ -155,6 +164,7 @@ describe("Rows", { concurrency: true }, () => {
   check("disclosure: the whole header toggles, by pointer and by keyboard, and says its state", async ({ page, ex, events }) => {
     const fold = ex("disclosure", "closed").locator("details");
     const header = fold.locator("summary");
+    await header.scrollIntoViewIfNeeded();
     const [box] = await boxes(header);
     assert.ok(box.height >= 44);
     await page.mouse.click(box.right - 3, box.y + 3);
