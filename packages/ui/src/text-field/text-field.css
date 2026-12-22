@@ -6,7 +6,8 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: var(--_height);
+  /* Higher when its text is: some people read at twice the size. */
+  min-height: var(--_height);
   margin: 0;
   padding: 0 var(--_padding);
   border: var(--dodd-border-width) solid var(--dodd-color-outline);
@@ -20,8 +21,6 @@
 
 textarea.dodd-input {
   display: block;
-  height: auto;
-  min-height: var(--_height);
   padding-block: var(--_padding);
   resize: none;
 }
