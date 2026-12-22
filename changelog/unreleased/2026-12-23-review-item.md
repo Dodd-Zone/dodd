@@ -17,4 +17,6 @@ nearly every message has. Accept then needs a yes that it was read.
 kept as text) and `sessions` (session ids), at most 10 each. Questions without them are
 stored as before, and an older Dodd ignores the fields.
 
+`dodd open --path` accepts an address with two values in its query.
+
 No page uses the new route or fields yet.
