@@ -299,6 +299,8 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
     const lastRun = svc.store.getLastRun(cfg.name);
     const enabled = isJobEnabled(svc, cfg);
     const nextDueAt = st?.nextDueAt ?? null;
+    // Only the jobs this service schedules are judged by their own definition; for the others, what the workspace set.
+    const scheduleError = cron && (cfg.managedBy === "jobs" || override || cfg.timezone !== defined.timezone) ? cronError(cron, cfg.timezone) : null;
     return {
       name: cfg.name,
       // The workspace's jobs.<name>.category / .group win over the definition's
@@ -317,7 +319,8 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
       definedTimezone: defined.timezone,
       lastRun,
       lastSuccessAt: st?.lastSuccessAt ?? null,
-      nextDueAt,
+      // A job off its schedule has no next run to promise. A due time that has passed stays: it says how late the job is.
+      nextDueAt: scheduleError && nextDueAt && Date.parse(nextDueAt) > now.getTime() ? null : nextDueAt,
       graceMin: cfg.graceMin,
       late: isLate({ managedBy: cfg.managedBy, enabled, nextDueAt, graceMin: cfg.graceMin, lastRun }, now),
       recent,
@@ -326,7 +329,7 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
       timezoneOverride: timezoneOverride(defined.name, ws),
       note: jobNote(cfg.name, ws),
       definedCron,
-      scheduleError: cron && (override || cfg.timezone !== defined.timezone) ? cronError(cron, cfg.timezone) : null,
+      scheduleError,
       consecutiveFailures: failureStreak(recent),
       agent: cfg.runner === "claude" ? {
         harness: String((cfg as JobConfig & { agentHarness?: string }).agentHarness ?? "claude-code"),

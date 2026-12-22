@@ -163,6 +163,12 @@ export async function runOne(
     log(`${name}: skipped (disabled)`);
     return;
   }
+  // A zone saved in the config after this fire was planned or queued. The job is off its schedule now, and the week
+  // check below throws on such a zone. next_due stays, as for a job the planner leaves out.
+  if (!validTimezone(cfg.timezone)) {
+    log(`${name}: not run, unknown timezone '${cfg.timezone}'`);
+    return;
+  }
   // Pause-all (scheduler.paused, the Pulse switch): the fire is recorded as a
   // skip with the reason, so the history shows what the pause cost and a
   // resume does not mistake it for a missed fire to catch up.
@@ -327,6 +333,9 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     active = { name, id, abort, done };
     try {
       await done;
+    } catch (e) {
+      // One job's fault never ends the boot plan, or the scheduler would not start.
+      log(`${name}: ERROR ${(e as Error).message}`);
     } finally {
       active = null;
     }
