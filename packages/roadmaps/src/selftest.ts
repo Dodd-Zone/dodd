@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askDecision, claimAnswer, getDecision, openTaskStore, taskResolver } from "@dodd/tasks";
+import { hasProof } from "./proof.ts";
 import { auditRoadmaps, getRoadmap, listRoadmaps, roadmapsBriefLine, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
 
 const ws = mkdtempSync(join(tmpdir(), "dodd-roadmaps-test-"));
@@ -395,13 +396,16 @@ phases:
   assert.equal(upd.updated, true);
   const alphaFile = join(rmDir, "streams", "alpha.yaml");
   const beforeRefusal = readFileSync(alphaFile, "utf8");
-  for (const note of [undefined, "Merged in #12", "Waterproof: yes", "Proof:  ", "No proof: nobody has tried it", "Needs proof: TBD", "Proof: none yet", "Proof: TBD"]) {
+  for (const note of [undefined, "Merged in #12", "Waterproof: yes", "Proof:  ", "No proof: nobody has tried it", "Needs proof: TBD", "Proof: none yet", "Proof: TBD", "Proof: pending release", "Proof: not yet", "Proof: not checked by anyone", "Proof: -", "Not proof: merged"]) {
     assert.throws(
       () => updateRoadmapStep({ contentDir, stateDir, slug: "2026-test-program", streamId: "alpha", stepId: "1.1", status: "done", note }),
       /needs proof/, `done without proof is refused: ${note}`,
     );
   }
   assert.equal(readFileSync(alphaFile, "utf8"), beforeRefusal, "a refused update writes nothing");
+  for (const note of ["Proof: opened the page", "Proof: pending release. Released; Proof: installed and opened", "Proof: pending list is empty, checked in the page", "Proof: TODO page shows 3 rows, opened it", "Proof:\n40 of 40 tests pass"]) {
+    assert.equal(hasProof(note), true, `real proof counts: ${note}`);
+  }
   const synced = syncRoadmap({ contentDir, stateDir, slug: "2026-test-program" });
   assert.equal(synced.updatedCount, 1); // step 1.1 had closed task t1 while stream said doing
   const afterSync = getRoadmap(contentDir, stateDir, "2026-test-program")!.streams[0].phases[0].items;
