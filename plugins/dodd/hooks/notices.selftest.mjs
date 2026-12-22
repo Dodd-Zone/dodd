@@ -194,6 +194,8 @@ try {
   const ask = holdDecision({ tool_name: "Bash", tool_input: { command: "gh pr merge 71 --repo o/x --merge" } }, { holdFor });
   check("guard: with a hold, gh pr merge on that repo -> ask with the reason", ask?.decision === "ask" && /release 1\.2\.0 of o\/x/.test(ask.reason));
   check("guard: every spelling of the repo is the same repo", ["/", ".git", ".git/", ".git//", "//.git"].every((end) => ["o/x", "https://github.com/O/x"].every((repo) => prMerges(`gh pr merge 71 --repo ${repo}${end}`)[0].repo === "o/x")));
+  check("guard: a GitHub address as --repo or -R is the same repo", ["o/x", "github.com/o/x", "GitHub.com/O/x", "https://github.com/o/x", "https://www.github.com/o/x.git", "git@github.com:o/x.git", "ssh://git@github.com:22/o/x"].every((v) =>
+    [`--repo ${v}`, `--repo=${v}`, `-R ${v}`, `-R${v}`].every((flag) => holdDecision({ tool_name: "Bash", tool_input: { command: `gh pr merge 71 ${flag} --merge` } }, { holdFor })?.decision === "ask")));
   check("guard: another repo -> allowed", holdDecision({ tool_name: "Bash", tool_input: { command: "gh pr merge 71 --repo o/y" } }, { holdFor }) === null);
   check("guard: no --repo uses the directory's repo", holdDecision({ tool_name: "PowerShell", tool_input: { command: "gh pr merge 71" } }, { holdFor, cwdRepo: () => "o/x" })?.decision === "ask");
 
