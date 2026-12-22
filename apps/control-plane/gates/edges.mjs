@@ -1,0 +1,109 @@
+// P1, coloured left edges (gates/README.md). A left border or a left inset shadow in any colour but the
+// separator ones counts. One case is allowed (D43): the 2px accent bar on the selected row.
+import postcss from 'postcss';
+
+const LENGTH = /^-?(\d*\.)?\d+([a-z]+|%)?$|^(thin|medium|thick)$|^calc\(|^var\(--[\w-]*(width|space|-bar)[\w-]*\)$/;
+const STYLE = /^(none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)$/;
+const isZero = (value) => /^0(\.0+)?([a-z]+|%)?$/.test(value);
+/** A length that cannot be a colour. A var() can be either, so its place in the shadow decides. */
+const isMeasure = (value) => /^-?(\d*\.)?\d+([a-z]+)?$|^calc\(/.test(value);
+/** As wide as a separator. */
+const isThin = (value) => /^(1px|thin|var\(--dodd-border-width\))$/.test(value);
+
+/** Split on a separator that is not inside brackets. */
+function split(value, separator) {
+  const parts = [''];
+  let depth = 0;
+  for (const char of value) {
+    if (char === '(') depth += 1;
+    if (char === ')') depth -= 1;
+    if (depth === 0 && separator.test(char)) parts.push('');
+    else parts[parts.length - 1] += char;
+  }
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/** The colour the rule's other declarations give its left border; the later one wins. */
+function leftColour(siblings) {
+  let colour = 'currentcolor';
+  for (const { prop, value } of siblings) {
+    const tokens = split(value, /\s/);
+    if (prop === 'border' || prop === 'border-left' || prop === 'border-inline-start') {
+      colour = tokens.find((token) => !LENGTH.test(token) && !STYLE.test(token)) ?? colour;
+    }
+    // top right bottom left: the fourth value, or the second when there is no fourth.
+    if (prop === 'border-color') colour = tokens[3] ?? tokens[1] ?? tokens[0];
+  }
+  return colour;
+}
+
+/** The left bars one declaration draws, as { width, colour }; width is null when it only sets a colour. */
+function bars(prop, value, siblings) {
+  if (prop === 'border-left-color' || prop === 'border-inline-start-color') return [{ width: null, colour: value }];
+  if (prop === 'border-left-width' || prop === 'border-inline-start-width') {
+    // A left colour in the same rule is reported by itself.
+    if (isZero(value) || isThin(value) || siblings.some((other) => /^border-(left|inline-start)-color$/.test(other.prop))) return [];
+    return [{ width: value, colour: leftColour(siblings) }];
+  }
+  if (prop === 'border-left' || prop === 'border-inline-start') {
+    const tokens = split(value, /\s/);
+    const width = tokens.find((token) => LENGTH.test(token)) ?? 'medium';
+    const style = tokens.find((token) => STYLE.test(token));
+    if (isZero(width) || style === 'none' || style === 'hidden') return [];
+    return [{ width, colour: tokens.find((token) => !LENGTH.test(token) && !STYLE.test(token)) ?? 'currentcolor' }];
+  }
+  if (prop !== 'box-shadow') return [];
+  return split(value, /,/).flatMap((layer) => {
+    const tokens = split(layer, /\s/);
+    if (!tokens.includes('inset')) return [];
+    const parts = tokens.filter((token) => token !== 'inset');
+    // The colour ends the layer, or starts it; everything else is x, y, blur and spread.
+    const colourAt = !isMeasure(parts.at(-1) ?? '0') ? parts.length - 1 : !isMeasure(parts[0]) && !LENGTH.test(parts[0]) ? 0 : -1;
+    const [x, ...rest] = parts.filter((_, at) => at !== colourAt);
+    if (x === undefined || isZero(x) || x.startsWith('-') || !rest.every(isZero)) return [];
+    return [{ width: x, colour: parts[colourAt] ?? 'currentcolor' }];
+  });
+}
+
+/** A selector as the markers are matched: what `:not(...)` excludes does not count, and quotes are alike. */
+const bare = (selector) => selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replaceAll("'", '"');
+
+const selects = (selector, rules) =>
+  !/:(hover|focus)/.test(selector) &&
+  rules.selectedSelectors.some((marker) => (marker.startsWith('.') ? new RegExp(`\\${marker}(?![\\w-])`).test(selector) : selector.includes(marker)));
+
+/** { problems, allowed }: the coloured left edges of one stylesheet, and how many are the permitted bar. */
+export function colouredEdges(css, file, rules) {
+  const problems = [];
+  let allowed = 0;
+  postcss.parse(css, { from: file }).walkDecls((decl) => {
+    const selectors = (decl.parent?.selectors ?? []).map(bare);
+    const siblings = (decl.parent?.nodes ?? []).filter((node) => node.type === 'decl');
+    for (const { width, colour } of bars(decl.prop.toLowerCase(), decl.value, siblings)) {
+      if (rules.neutral.includes(colour)) continue;
+      const onSelected = selectors.length > 0 && selectors.every((selector) => selects(selector, rules));
+      if (onSelected && rules.allowedWidth.includes(width) && rules.allowedColours.includes(colour)) {
+        allowed += 1;
+        continue;
+      }
+      problems.push({
+        file,
+        rule: 'coloured-edge',
+        line: decl.source.start.line,
+        message: `coloured left edge (${decl.prop}: ${decl.value}); only the 2px accent bar on the selected row is allowed (D43)`,
+        // Reported apart: an edge that marks a row as selected or active, the case the hand audit counted.
+        onRow: selectors.some((selector) => /\[(data|aria)-(selected|active|current)|\.(selected|active)(?![\w-])/.test(selector)),
+      });
+    }
+  });
+  return { problems, allowed };
+}
+
+/** The same edge written as an inline style in code. */
+export function inlineEdges(text, file) {
+  return text.split('\n').flatMap((line, index) =>
+    /\bborder(Left|InlineStart)(Color)?\s*:|\bboxShadow\s*:[^,}]*\binset\b/.test(line)
+      ? [{ file, rule: 'coloured-edge', line: index + 1, message: 'left edge as an inline style; use a stylesheet so it can be checked' }]
+      : [],
+  );
+}

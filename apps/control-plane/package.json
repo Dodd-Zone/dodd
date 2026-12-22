@@ -9,9 +9,11 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 38472",
     "typecheck": "node scripts/typecheck.mjs",
+    "gates": "node gates/gates.mjs",
+    "gates:prune": "node gates/gates.mjs prune",
     "acceptance": "node ../../ops/scripts/acceptance-runner.mjs",
     "e2e": "node e2e/run.mjs",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs scripts/typecheck.selftest.mjs scripts/pack-routes.selftest.mjs --rs scripts/decision-claim-routes.selftest.ts scripts/project-access.selftest.ts scripts/decision-routes.selftest.ts scripts/state-outcomes.acceptance.selftest.ts scripts/pack-state.selftest.ts scripts/provider-loading.selftest.ts scripts/project-hub.selftest.ts scripts/local-day.selftest.ts scripts/render-routes.selftest.ts scripts/producer-state.selftest.ts scripts/slug-safety.selftest.ts scripts/move-inbox-confinement.selftest.ts scripts/task-action.selftest.ts scripts/task-writes.selftest.ts scripts/pack-snapshot.selftest.ts scripts/job-late.selftest.ts scripts/fs-browse.selftest.ts --std scripts/mcp-bridge-launch.selftest.ts scripts/activation-page.selftest.ts scripts/instrumentation-runs.selftest.ts scripts/mcp-launch.selftest.ts scripts/session-readers.selftest.mjs scripts/dashboard-startup.selftest.ts scripts/frontmatter-safety.selftest.ts scripts/proposals-gh.selftest.ts scripts/zone-time.selftest.ts scripts/project-routes.selftest.ts scripts/render-safety.selftest.ts scripts/today.selftest.ts scripts/project-branding.selftest.ts scripts/projects-view.selftest.ts scripts/middleware.selftest.ts scripts/frontmatter-patch.selftest.ts scripts/project-register.selftest.ts scripts/status-jobs.selftest.ts scripts/related-review.selftest.ts scripts/registry-removed.selftest.ts scripts/task-links.selftest.ts scripts/latest-request.selftest.ts scripts/runtime-import-meta.selftest.mjs ../../ops/scripts/acceptance-runner.selftest.mjs"
+    "selftest": "node ../../ops/scripts/run-scripts.mjs scripts/typecheck.selftest.mjs scripts/pack-routes.selftest.mjs --rs scripts/decision-claim-routes.selftest.ts scripts/project-access.selftest.ts scripts/decision-routes.selftest.ts scripts/state-outcomes.acceptance.selftest.ts scripts/pack-state.selftest.ts scripts/provider-loading.selftest.ts scripts/project-hub.selftest.ts scripts/page-reads.selftest.ts scripts/local-day.selftest.ts scripts/render-routes.selftest.ts scripts/producer-state.selftest.ts scripts/slug-safety.selftest.ts scripts/move-inbox-confinement.selftest.ts scripts/task-action.selftest.ts scripts/task-writes.selftest.ts scripts/pack-snapshot.selftest.ts scripts/job-late.selftest.ts scripts/fs-browse.selftest.ts --std scripts/mcp-bridge-launch.selftest.ts scripts/activation-page.selftest.ts scripts/instrumentation-runs.selftest.ts scripts/mcp-launch.selftest.ts scripts/session-readers.selftest.mjs scripts/dashboard-startup.selftest.ts scripts/frontmatter-safety.selftest.ts scripts/proposals-gh.selftest.ts scripts/zone-time.selftest.ts scripts/project-routes.selftest.ts scripts/render-safety.selftest.ts scripts/today.selftest.ts scripts/project-branding.selftest.ts scripts/projects-view.selftest.ts scripts/middleware.selftest.ts scripts/frontmatter-patch.selftest.ts scripts/project-register.selftest.ts scripts/status-jobs.selftest.ts scripts/related-review.selftest.ts scripts/registry-removed.selftest.ts scripts/task-links.selftest.ts scripts/latest-request.selftest.ts scripts/gates.selftest.mjs scripts/runtime-import-meta.selftest.mjs ../../ops/scripts/acceptance-runner.selftest.mjs"
   },
   "dependencies": {
     "@dodd/core-lib": "workspace:*",
@@ -36,8 +38,12 @@
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "axe-core": "4.14.1",
+    "eslint": "^10.17.0",
     "playwright-core": "1.66.0",
+    "postcss": "^8.5.23",
+    "stylelint": "^17.16.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

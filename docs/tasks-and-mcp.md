@@ -622,8 +622,10 @@ the workspace the server runs for (`DODD_HOME`):
   - a token shape (the leak scan's secret rules, `packages/lessons/src/secrets.mjs`)
     refuses the write, naming the rule and line, never the value;
   - a credential-named key with a real-looking value is a warning;
-  - a frontmatter naming another session is refused, and a missing `session_id`
-    is added;
+  - a frontmatter that names sessions, the caller not among them, is refused. All of
+    it is read, in any list form YAML allows. A missing `session_id` is added; when both
+    id keys are there and the caller can't be found by line, the write is refused and
+    names the row to add;
   - a `schema: 3` summary or a `schema: 2` interaction log must pass its schema;
   - only these file names, only inside a session folder, at most 64 KB
     (a checkpoint 12 KB);
@@ -632,7 +634,9 @@ the workspace the server runs for (`DODD_HOME`):
     name all of them, or the write is refused, in a dry run too, and lists the
     missing ids. When the sessions of the file there cannot all be read, the new text
     must also hold everything below that file's frontmatter, unchanged (the whole old
-    text when its frontmatter cannot be read either). A text this tool cannot take
+    text, below new frontmatter, when its frontmatter cannot be read either). Broken
+    YAML counts as read only when plain `key: <id>` rows are all that can name a
+    session. A text this tool cannot take
     (too long, or it looks like a credential) has to be edited in the file by hand. The check covers who is
     named, not what the text says: carrying over the content is the caller's job.
     An `interaction-log.md` that names only other sessions is refused outright;
