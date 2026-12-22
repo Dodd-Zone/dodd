@@ -56,7 +56,7 @@ function git(dir, args, { timeoutMs = 30_000 } = {}) {
   // Nothing from the caller's git setup: no GIT_DIR, no injected or user config, no credentials, no prompt.
   for (const k of Object.keys(env)) if (/^(GIT_|SSH_ASKPASS$|GH_TOKEN$|GITHUB_TOKEN$)/i.test(k)) delete env[k];
   Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: NO_CONFIG, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:file', GIT_ATTR_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' });
-  const r = spawnSync('git', ['--git-dir', dir, ...args], { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 26, windowsHide: true });
+  const r = spawnSync('git', ['--git-dir', dir, '-c', 'fetch.fsckObjects=true', '-c', 'gc.auto=0', ...args], { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 26, windowsHide: true });
   if (r.error) throw new Error(`git ${args[0]} could not run (${r.error.code ?? r.error.message})`);
   return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim().split('\n')[0] ?? '' };
 }
@@ -77,7 +77,7 @@ export function cleanStageMerge({ dir, url, head, reviewed }) {
     must(dir, ['init', '--quiet', '--bare', '--template=']);
   }
   const STAGE = 'refs/carry/stage';
-  must(dir, ['-c', 'fetch.fsckObjects=true', '-c', 'gc.auto=0', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', url, `+refs/heads/${INTEGRATION_BRANCH}:${STAGE}`, `+${head}:refs/carry/head`], { timeoutMs: 40_000 });
+  must(dir, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', url, `+refs/heads/${INTEGRATION_BRANCH}:${STAGE}`, `+${head}:refs/carry/head`], { timeoutMs: 40_000 });
   const parents = must(dir, ['rev-list', '--no-walk', '--parents', head]).split(' ').slice(1);
   if (parents.length !== 2) return { ok: false, why: `the head has ${parents.length} parent(s), not two` };
   if (parents[0] !== reviewed) return { ok: false, why: `the head's first parent is ${parents[0].slice(0, 7)}, not the approved ${reviewed.slice(0, 7)}` };
