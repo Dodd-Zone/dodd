@@ -435,7 +435,7 @@ function saveClaim(stateDir: string, id: string, payload: { kind: "answer"; choi
       if (!publishClaim(stateDir, claim)) throw new DecisionConflictError(getDecision(stateDir, id) ?? q);
       const saved = getDecision(stateDir, id)!;
       writeNumberedMirror(stateDir, saved); // the complete claim is authoritative
-      recordActivity(stateDir, { kind: "decision.answered", ref: id, title: q.question, detail: payload.kind === "answer" ? payload.choice : payload.reason });
+      recordActivity(stateDir, { kind: payload.kind === "answer" ? "decision.answered" : "decision.withdrawn", ref: id, title: q.question, detail: payload.kind === "answer" ? payload.choice : payload.reason });
       republishOutcome(stateDir, saved);
       return saved;
     } catch (error) {

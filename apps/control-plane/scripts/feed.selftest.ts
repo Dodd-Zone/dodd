@@ -146,7 +146,7 @@ async function main() {
     await triggerJob(service, "notes-digest");
     const cli = run(["src/cli.ts", "disable", "notes-digest"]);
     assert.equal(cli.status, 0, cli.stderr);
-    assert.deepEqual(logged().filter((l) => l.kind === "inbox.captured" || l.kind === "job.enabled").map((l) => [l.kind, l.actor, l.via ?? null]), [["inbox.captured", "scheduler", null], ["job.enabled", "cli", null]]);
+    assert.deepEqual(logged().filter((l) => l.kind === "inbox.captured" || l.kind.startsWith("job.")).map((l) => [l.kind, l.actor, l.via ?? null]), [["inbox.captured", "scheduler", null], ["job.disabled", "cli", null]]);
     const me = (await all({ who: ["me"] })).rows.map((r) => r.title.replace(/^[A-Z]+-\d+ /, "")).sort();
     assert.deepEqual(me, ["Guess the port", "Guess the port", "Idea p-one", "Launch", "Made on the page", "Skill claude/one"].filter((t, i, a) => a.indexOf(t) === i));
   });
@@ -228,6 +228,59 @@ async function main() {
     }
     assert.deepEqual(seen, whole);
     assert.deepEqual((await get("?type=task&who=me&project=AA&q=page")).body.rows.map((r) => r.title.replace(/^[A-Z]+-\d+ /, "")), ["Made on the page"]);
+  });
+
+  await check("a row says what happened and to which record, by the real writers", async () => {
+    const wait = () => new Promise((done) => setTimeout(done, 5));
+    const rows = async () => (await all()).rows;
+    const of = async (ref: string) => (await rows()).filter((r) => r.ref === ref).map((r) => [r.event, r.change]).reverse();
+
+    // A comment that reads like a change of status, on a task of a project called "notes".
+    const task = store.create({ title: "Events", project: "notes" });
+    await wait();
+    tasks.addComment(store, contentDir, stateDir, task.id, { text: "-> done", author: { kind: "me" } });
+    for (const status of ["doing", "blocked", "done", "todo"]) {
+      await wait();
+      store.update(task.id, { status });
+    }
+    assert.deepEqual(await of(task.id), [
+      ["task.created", null], ["task.comment", null],
+      ["task.status", { from: "todo", to: "doing" }], ["task.status", { from: "doing", to: "blocked" }],
+      ["task.closed", { from: "blocked", to: "done" }], ["task.reopened", { from: "done", to: "todo" }],
+    ]);
+
+    // A custom property alone, then the note's name used again: the rows of the old note open nothing.
+    const note = tasks.captureNote(contentDir, "Reused name");
+    await wait();
+    tasks.updateNote(contentDir, note.id, { fields: { mood: "good" } });
+    assert.deepEqual(await of(note.id), [["inbox.captured", null], ["inbox.edited", { fields: ["mood"] }]]);
+    const open = `/inbox?note=${encodeURIComponent(note.id)}`;
+    const hrefs = async () => (await rows()).filter((r) => r.ref === note.id).map((r) => r.href).reverse();
+    assert.deepEqual(await hrefs(), [open, open]);
+    await wait();
+    tasks.trashNote(contentDir, note.id);
+    await wait();
+    assert.equal(tasks.captureNote(contentDir, "Reused name").id, note.id);
+    assert.deepEqual(await hrefs(), [null, null, "/inbox", open]);
+
+    // Two questions with one beginning, and an answer that is withdrawn later.
+    const ask = (end: string) => tasks.askDecision(stateDir, { question: `${"Which of the two ".repeat(20)}${end}`, options: ["Yes", "No"], asked_by: { kind: "session", ref: "someone" } });
+    const [first, second] = [ask("first?"), ask("second?")];
+    const both = (await rows()).filter((r) => r.ref === first.id || r.ref === second.id);
+    assert.deepEqual([new Set(both.map((r) => r.title)).size, both.map((r) => r.ref).sort()], [1, [first.id, second.id].sort()]);
+    const claim = (n: string) => ({ expected: tasks.answerPreconditionOf(tasks.getDecision(stateDir, first.id)!), requestId: `request-${n}` });
+    await wait();
+    tasks.claimAnswer(stateDir, first.id, { ...claim("one"), choice: "Yes" });
+    await wait();
+    tasks.claimWithdrawal(stateDir, first.id, { ...claim("two"), reason: "changed my mind" });
+    assert.deepEqual((await of(first.id)).map(([event]) => event), ["decision.asked", "decision.answered", "decision.withdrawn"]);
+
+    for (const reason of ["open 'C:\\Users\\name\\my files\\a.json'", "open '/home/user/ws/b.json'", "open '\\\\server\\share\\c.json'"]) {
+      service.store.recordSkip({ jobName: "notes-digest", trigger: "manual", reason });
+      await wait();
+    }
+    const skipped = (await rows()).filter((r) => r.event === "job.skipped").map((r) => [r.ref, r.detail]).reverse();
+    assert.deepEqual(skipped, ["a", "b", "c"].map((name) => ["notes-digest", `open '${name}.json'`]));
   });
 
   await check("today's Activity page reads the same log and job runs as before", async () => {
