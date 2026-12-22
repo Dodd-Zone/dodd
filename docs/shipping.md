@@ -1596,8 +1596,11 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
   It copies the workspace without `.git` (nothing in staging can push to
   the workspace repo), `node_modules`, run locks, SQLite side files or nested
   workspace copies under `.dodd/` (`upgrade-backups/`, a staging preview: the state
-  backup leaves them out too). Databases go through SQLite's online backup, while
-  prod keeps writing them; a destination of about 255 characters or more (which
+  backup leaves them out too). It also leaves out `.dodd/remote/` (this machine's
+  remote access), `.dodd/run/` and `.dodd/services/` (what the running programs
+  write about themselves), and `staging-keep.txt` cannot bring them back: it keeps no
+  file from those folders and none that a link leads to outside the copy. Databases go
+  through SQLite's online backup, while prod keeps writing them; a destination of about 255 characters or more (which
   SQLite cannot open on Windows) goes through a short temporary path. Prod paths in
   the config files (`CLAUDE.md`, the top-level yaml and json files,
   `content/tasks/settings.yaml`, each `content/projects/**/project.yaml`) become dev
@@ -1631,7 +1634,8 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
   opened there by mistake cannot repoint the user-level `dodd` plugin. The Dodd
   MCP server is registered for your user against the prod workspace, so its
   `task_*` tools write prod tasks wherever a session runs.
-- **Secrets:** the copy has the workspace's `.env` files, so a node job run from
+- **Secrets:** the copy leaves out this machine's remote-access folder
+  (`.dodd/remote/`). It has the workspace's `.env` files, so a node job run from
   staging reaches the real services. It is a local folder like the workspace;
   `refresh` replaces it.
 
