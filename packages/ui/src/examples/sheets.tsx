@@ -33,7 +33,7 @@ function Kept(): ReactElement {
   return (
     <>
       <Button onClick={() => setOpen(true)}>Edit</Button>
-      {open ? <Sheet title="Unsaved text" onClose={() => emit('asked')}><Button onClick={() => setOpen(false)}>Discard</Button></Sheet> : null}
+      {open ? <Sheet title="Unsaved text" onClose={() => emit('asked')}><Field label="Note"><TextField /></Field><Button onClick={() => setOpen(false)}>Discard</Button></Sheet> : null}
     </>
   );
 }
@@ -96,6 +96,7 @@ function Panel(): ReactElement {
         <section className="ex-panel ex-stack" aria-label="Task" onKeyDown={onKeyDown}>
           <Menu label="Task actions" items={[{ id: 'copy', label: 'Copy link', icon: 'copy' }]} onSelect={emit} />
           <Select label="Priority" options={[{ value: 'p1', label: 'P1' }, { value: 'p2', label: 'P2' }]} defaultValue="p2" />
+          <TextField aria-label="Note" />
           <Button onClick={() => setUnsaved(true)}>Type something</Button>
           <Button onClick={() => setOpen(false)}>Take it away</Button>
         </section>

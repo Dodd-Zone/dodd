@@ -94,7 +94,7 @@ export function Sheet({ title, onClose, done = 'Close', cross = false, actions, 
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         e.stopPropagation();
-        if (!e.cancelable) return; // there was no press since the last time: the browser closes it, see below
+        if (!e.cancelable) return; // it was refused too often, or nobody pressed anything since: the browser closes it, see below
         e.preventDefault();
         onClose();
       }}
