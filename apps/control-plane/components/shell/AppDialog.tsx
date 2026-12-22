@@ -21,7 +21,7 @@ interface Request {
   title: string;
   confirmLabel: string;
   cancelLabel: string;
-  /** A notice that came up while the reader was typing. */
+  /** It came up by itself, while the reader was typing. */
   typing: boolean;
   resolve: (ok: boolean) => void;
 }
@@ -31,7 +31,7 @@ const waiting: Request[] = [];
 
 function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
   return new Promise((resolve) => {
-    const req = { ...r, typing: r.kind === "notice" && !!document.activeElement?.matches(TYPING), resolve };
+    const req = { ...r, typing: !!document.activeElement?.matches(TYPING), resolve };
     if (push) push(req);
     else waiting.push(req); // before the host mounts
   });
@@ -50,7 +50,6 @@ export function AppDialogHost() {
   const current = queue[0] ?? null;
   const okRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     push = (r) => setQueue((q) => [...q, r]);
@@ -68,19 +67,20 @@ export function AppDialogHost() {
   const dialogRef = useModalFocus<HTMLDivElement>(!!current, () => answer(false));
 
   // A confirmation opens on Cancel, so a stray Enter does not reject, post or
-  // write anything; a notice opens on its one button. One that comes up
-  // while the reader types opens on the dialog itself: on the button, the next
-  // space or Enter would close it unread.
+  // write anything; a notice opens on its one button. Either one that
+  // comes up while the reader types opens on the dialog itself: on a button,
+  // the next space or Enter would answer it unread.
   useEffect(() => {
-    if (current) (current.typing ? boxRef.current : (cancelRef.current ?? okRef.current))?.focus();
-  }, [current]);
+    if (current) (current.typing ? dialogRef.current : (cancelRef.current ?? okRef.current))?.focus();
+  }, [current, dialogRef]);
 
   if (!current) return null;
   const lines = current.message.split(/\n{2,}/);
   return (
     <div
       ref={dialogRef}
-      className="modal-backdrop"
+      className="modal-backdrop st-focus"
+      tabIndex={-1}
       role={current.kind === "confirm" ? "alertdialog" : "dialog"}
       aria-modal="true"
       aria-labelledby="app-dialog-title"
@@ -89,7 +89,7 @@ export function AppDialogHost() {
         if (e.target === e.currentTarget) answer(false);
       }}
     >
-      <div ref={boxRef} className="modal app-dialog st-focus" tabIndex={-1}>
+      <div className="modal app-dialog">
         <div className="capture-header">
           <strong id="app-dialog-title">{current.title}</strong>
         </div>

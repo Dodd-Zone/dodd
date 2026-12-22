@@ -95,6 +95,19 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await page.waitForTimeout(300);
   assert.equal(await field.inputValue(), `E2E inline next ${stamp}`, "the inline field after the save is not just what was typed after it");
   await eventually(async () => assert.equal(await count(`E2E inline ${stamp}`), 1, "the inline note is saved once"));
+
+  // A question that comes up while the reader types isn't answered by the keys meant for the field, a held Enter included.
+  await field.focus();
+  await page.getByRole("button", { name: "Archive note" }).first().evaluate((b) => b.click()); // the focus stays in the field
+  const question = page.getByRole("alertdialog").filter({ hasText: "Archive this note?" });
+  await question.waitFor();
+  for (let i = 0; i < 3; i += 1) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.keyboard.type(" on ");
+  await page.waitForTimeout(300);
+  assert.equal(await question.count(), 1, "typing on answered a question");
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
 });
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {

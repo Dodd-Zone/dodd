@@ -121,7 +121,7 @@ export function useModalFocus<T extends HTMLElement>(
       const last = items[items.length - 1];
       const active = document.activeElement;
       const inside = active instanceof Node && dialog.contains(active);
-      if (e.shiftKey ? !inside || active === first : !inside || active === last) {
+      if (e.shiftKey ? !inside || active === first || active === dialog : !inside || active === last) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
       }
