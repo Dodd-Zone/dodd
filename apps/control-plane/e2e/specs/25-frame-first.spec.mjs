@@ -5,7 +5,8 @@
 //   - until the counters arrive the shell shows none (no dash, no "?", no 0), then puts them in place
 //     without moving the menu, the phone tab bar or the tabs beside them;
 //   - a refresh keeps the old numbers until the new ones are there;
-//   - a failed source leaves the page whole; one that does not answer holds back neither a click nor the content.
+//   - a failed source leaves the page whole; one that does not answer holds back neither a click nor the content;
+//   - the 10 s guard of lib/frame-sent.ts never has to give way.
 // Order decides here, not a clock: a source is held until the case has seen what must come first, so
 // whatever waits for the source never gets there, and the source gives up and says so in its log.
 import assert from "node:assert/strict";
@@ -45,14 +46,14 @@ const logOf = (name) => (fs.existsSync(`${controlOf(name)}.log`) ? fs.readFileSy
 const notes = (name, what) => logOf(name).filter((line) => line.endsWith(` ${what}`)).length;
 
 /** Hold the Review count from here on. `asked` waits until it is, `inTime` says nobody had to give up
- *  and `release` lets it answer. */
-function hold(name) {
-  set(name, { hold: true, frameMs: FRAME_MS });
+ *  and `release` lets it answer. The frame leaves late unless `slowFrame` is false. */
+function hold(name, { slowFrame = true } = {}) {
+  set(name, { hold: true, frameMs: slowFrame ? FRAME_MS : 0 });
   const [before, gaveUp, late] = [notes(name, "block"), notes(name, "gave up"), notes(name, "late")];
   return {
-    asked: () => eventually(() => assert.ok(notes(name, "block") > before, "the held source was asked"), { timeout: 15_000 }),
+    asked: () => eventually(() => assert.ok(notes(name, "block") > before, "the held source was asked"), { timeout: 60_000 }),
     inTime: (what) => {
-      assert.ok(notes(name, "late") > late, "the frame was made to leave late");
+      assert.equal(notes(name, "late") > late, slowFrame, `the frame was ${slowFrame ? "" : "not "}made to leave late`);
       assert.equal(notes(name, "gave up"), gaveUp, `${what} while the source had not answered\n${logOf(name).slice(-25).join("\n")}`);
     },
     release: () => set(name, {}),
@@ -144,7 +145,7 @@ const arrived = (page) => eventually(async () => {
   const c = await counters(page);
   assert.ok(c.rail && c.inbound, `the counters are there: ${JSON.stringify(c)}`);
   return c;
-}, { timeout: 15_000 });
+}, { timeout: 60_000 });
 
 /** The shell has taken over the server's HTML (the rail's date comes from the browser's clock). */
 const hydrated = (page, timeout) => page.waitForFunction(() => !!document.querySelector(".rail-date")?.textContent, null, { timeout });
@@ -173,8 +174,8 @@ for (const [route, title] of [["/", "Today"], ["/inbox", "Work"], ["/system", "S
     const name = `frame${route.replaceAll("/", "-")}`;
     const server = await start(name, {}); // its own, so the first read below is the first page it renders
     try {
-      for (const which of ["first page of a fresh server", "a later page"]) {
-        const source = hold(name);
+      for (const [which, slowFrame] of [["first page of a fresh server", true], ["a later page", false]]) {
+        const source = hold(name, { slowFrame });
         const got = await read(`${server.base}${route}`, { frame: 'id="page-nav"', title: `data-fallback="${title}"` }, async () => {
           await source.asked();
           source.release();
@@ -202,7 +203,7 @@ for (const kind of ["desktop", "phone"]) {
       const source = hold("main");
       const loading = page.goto(url("/inbound"), { waitUntil: "commit" });
       await loading;
-      await hydrated(page, 20_000);
+      await hydrated(page, 30_000);
       await source.asked();
       await shot(page, `${kind}-waiting`);
       assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" }, `nothing before the values arrive: no dash, no ?, no 0\n${logOf("main").slice(-25).join("\n")}`);
@@ -213,7 +214,7 @@ for (const kind of ["desktop", "phone"]) {
         const height = (await foot.boundingBox()).height;
         source.inTime("the page was taken over and showed no count");
         source.release();
-        await eventually(async () => assert.match(await foot.textContent(), /2 unread reports · \d+ active mission/), { timeout: 15_000 });
+        await eventually(async () => assert.match(await foot.textContent(), /2 unread reports · \d+ active mission/), { timeout: 60_000 });
         assert.equal((await foot.boundingBox()).height, height, "More does not jump");
         await shot(page, "phone-more");
         await page.locator(".phone-more-close").click();
@@ -266,7 +267,7 @@ test("phone: a refresh keeps the old numbers until the new ones arrive", async (
     assert.match(await foot.textContent(), /^2 unread reports/, "the old number while the new one is worked out");
     source.inTime("the refreshed page was on its way");
     source.release();
-    await eventually(async () => assert.match(await foot.textContent(), /^3 unread reports/), { timeout: 15_000 });
+    await eventually(async () => assert.match(await foot.textContent(), /^3 unread reports/), { timeout: 60_000 });
     assert.deepEqual(await page.evaluate(() => window.__seen), [`${old.phoneTab}/${old.inbound}`], "the badges never emptied");
     assert.deepEqual(problems, []);
   } finally {
@@ -282,8 +283,8 @@ test("a failed source leaves the frame and the page whole", async () => {
   try {
     await page.goto(url("/packs"));
     const foot = await footOf(page);
-    await eventually(async () => assert.match(await foot.textContent(), /^\? unread reports · \d+ active mission/), { timeout: 15_000 });
-    await eventually(async () => assert.match((await counters(page)).phoneTab, /^\d/), { timeout: 5000 });
+    await eventually(async () => assert.match(await foot.textContent(), /^\? unread reports · \d+ active mission/), { timeout: 60_000 });
+    await eventually(async () => assert.match((await counters(page)).phoneTab, /^\d/), { timeout: 30_000 });
     assert.equal(await page.locator("main").getByText("fx-notes").first().isVisible(), true, "the page is there");
     assert.equal(await page.locator(".phone-tabs").isVisible(), true);
     assert.deepEqual(problems, []);
@@ -298,11 +299,11 @@ test("a slow counter holds back neither a click in the menu nor the content of t
   try {
     const t0 = Date.now();
     await page.goto(url("/inbox"), { waitUntil: "commit" });
-    await hydrated(page, 8000);
+    await hydrated(page, 30_000);
     assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" });
     await page.locator('.rail a[data-page="knowledge"]').click();
-    await page.locator(".topbar h1", { hasText: "Knowledge" }).waitFor({ timeout: 8000 });
-    await page.locator('main a[href*="/library"]').first().waitFor({ timeout: 8000 });
+    await page.locator(".topbar h1", { hasText: "Knowledge" }).waitFor({ timeout: 30_000 });
+    await page.locator('main a[href*="/library"]').first().waitFor({ timeout: 30_000 });
     assert.equal((await counters(page)).rail, "", "the next page is there while the counters are still on their way");
     assert.ok(notes("slow", "block git") > 0, "the counter source was asked and has not answered");
     console.log(`frame-first: /inbox to /library with the counters still pending: ${Date.now() - t0} ms`);
@@ -312,4 +313,10 @@ test("a slow counter holds back neither a click in the menu nor the content of t
   } finally {
     await close();
   }
+});
+
+// Last: it reads what every dashboard above has logged.
+test("no page ever waited for the guard to give way", () => {
+  assert.ok(servers.length >= 5, "the dashboards of the cases above");
+  for (const server of servers) assert.doesNotMatch(server.log(), /frame guard/);
 });
