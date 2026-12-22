@@ -285,7 +285,8 @@ try {
   const runHttpAndBridge = async () => {
     // The configured port is one this test holds: a launcher that ignored `--port 0` could not listen,
     // and the OS never hands out a port in use. Comparing with fixed port numbers would fail by chance.
-    const held = net.createServer();
+    // Another program on the machine may look at a new listening port: hang up, or close() waits for its connection.
+    const held = net.createServer((s) => { s.destroy(); });
     await new Promise<void>((ok, fail) => { held.once("error", fail); held.listen(0, "127.0.0.1", ok); });
     cleanups.push(() => new Promise<void>((ok) => { held.close(() => ok()); }));
     const heldPort = String((held.address() as net.AddressInfo).port);

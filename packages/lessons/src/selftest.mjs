@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { selftestEnv } from "../../core-lib/src/test-env.mjs";
 import {
   CAPS,
   HEADER,
@@ -107,10 +108,8 @@ function writeLesson(ws, id, over = {}, raw) {
 }
 // Hook runs never see a real workspace: DODD_HOME and its legacy alias are blanked,
 // so the hook resolves only the temp workspace given as cwd.
-const HOOK_ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS_SELFCHECK: "" };
-// The hook's own switches are the test's to set: an owner's profile may turn the tool hook off.
-delete HOOK_ENV.DODD_LESSONS_TOOL;
-delete HOOK_ENV.DODD_LESSONS;
+// The hooks' own switches are the test's to set: an owner's profile or a harness may turn some off.
+const HOOK_ENV = selftestEnv(process.env, { DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS_SELFCHECK: "" });
 /** `mode` is one argument or a list of them (["tool", "--guards-only"]). */
 function runHook(mode, input, env = {}) {
   approveAll(findWorkspace(input?.cwd, {}));
