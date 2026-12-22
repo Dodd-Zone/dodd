@@ -13,6 +13,7 @@ import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs'
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
 import { Button, BUTTON_VARIANTS, copyButtonHtml, COPY_STATES, CopyButton, Icon, iconSvg, iconNodes, isIconName, isSafeHref, Path, pathHtml, shortenPath, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
 import { actionExamples } from './examples/actions.tsx';
+import { LinkButton, LINK_BUTTON_VARIANTS, linkButtonHtml, type LinkButtonProps } from './index.ts';
 // The self-test of each component family, one line each. CI runs the script as one command, without a shell.
 import './status.selftest.ts';
 import './numbers.selftest.ts';
@@ -378,6 +379,38 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   const as = (href: string, kind?: 'external') => renderToStaticMarkup(createElement(TextLink, { href, label: 'x', kind, as: Router }));
   assert.match(as('/tasks'), /data-router="yes"/);
   assert.ok(!as('https://x.test', 'external').includes('data-router') && !as('javascript:x').includes('data-router'));
+});
+
+test('Link button: a link with the parts of Button, the same in React and plain HTML, and only safe addresses', () => {
+  const react = (props: LinkButtonProps) => renderToStaticMarkup(createElement(LinkButton, props));
+  assert.equal(linkButtonHtml({ href: '#a', label: 'A & B' }), '<span class="dodd-button" data-variant="secondary" data-size="control" data-content="text" data-state="idle"><a class="dodd-focus" data-part="control" href="#a"><span data-part="content"><span data-part="label">A &amp; B</span></span></a></span>');
+  for (const variant of LINK_BUTTON_VARIANTS) {
+    for (const size of ['control', 'phone'] as const) {
+      for (const more of [{}, { icon: 'plus' as const }, { external: true }, { name: 'Open Atlas', className: 'wide' }]) {
+        const options = { href: '/atlas', label: 'Open', variant, size, ...more };
+        assert.equal(react(options), linkButtonHtml(options), JSON.stringify(options));
+      }
+    }
+  }
+  const out = linkButtonHtml({ href: 'https://x.test', label: 'Open', name: 'Open the board', external: true });
+  assert.match(out, /target="_blank" rel="noopener noreferrer" aria-label="Open the board, opens in a new tab">.*>Open<\/span><svg[^>]*aria-hidden="true"/);
+  assert.match(linkButtonHtml({ href: 'https://x.test', label: 'X', external: true }), /aria-label="X, opens in a new tab"/);
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'java\u0001script:alert(1)']) {
+    const options = { href: bad, label: 'Open', name: 'Open Atlas', external: true };
+    for (const html of [linkButtonHtml(options), react(options)]) {
+      assert.match(html, /data-state="disabled"><a class="dodd-focus" data-part="control"><span data-part="content"><span data-part="label">Open</, JSON.stringify(bad));
+      assert.ok(!/href=|target=|rel=|<svg|aria-label/.test(html), html);
+    }
+  }
+  assert.match(linkButtonHtml({ href: '/tasks', label: ' ', name: 'Tasks' }), /href="\/tasks"><span data-part="content"><span data-part="label">\/tasks</);
+  for (const name of ['Show', ' ', '']) assert.throws(() => linkButtonHtml({ href: '#', label: 'Open', name }), /must contain the label/, name);
+  assert.throws(() => linkButtonHtml({ href: '#', label: 'x', variant: 'destructive' as never }), /unknown variant/);
+  // Native props go to the link, and a router link takes over inside the app only.
+  assert.match(react({ href: '#a', label: 'x', id: 'go', className: 'wide' }), /^<span class="dodd-button wide"[^>]*><a class="dodd-focus" data-part="control" href="#a" id="go">/);
+  const Router = (props: object) => createElement('a', { 'data-router': 'yes', ...props });
+  const as = (href: string, external?: boolean) => react({ href, label: 'x', external, as: Router });
+  assert.match(as('/tasks'), /<a data-router="yes" class="dodd-focus" data-part="control" href="\/tasks">/);
+  assert.ok(!as('https://x.test', true).includes('data-router') && !as('javascript:x').includes('data-router'));
 });
 
 test('Path: the end of a path, in its own separators', () => {

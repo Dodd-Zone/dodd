@@ -210,6 +210,20 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 `src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 
+### Link button
+
+`<LinkButton href="/roadmap" label="Open the roadmap" />` (`@dodd/ui/link-button`) and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes
+somewhere and must look like a button. It is a real `<a>` with the classes and parts of `Button`, styled by `button.css`; there is no CSS of its own.
+
+| Props | Knobs | Parts |
+| --- | --- | --- |
+| `href`, `label`, `variant` (`secondary`, the default; `primary`; `quiet`; no `destructive`), `size` as `Button`, `icon`, `external`, `name`, `className`, `as` for the host's router link; the rest goes to the `<a>` | As **Button** | `control`, `content`, `label` |
+
+- There is no busy state and no `disabledReason`: a link that can't be used isn't drawn.
+- It takes the addresses a text link takes. Any other one leaves an `<a>` without `href` that looks disabled and can't be followed.
+- `external` opens a new tab, adds the `external-link` icon and says "opens in a new tab" in the name.
+- `name` is a longer accessible name. It must contain the label, or the component throws. A blank `label` gives way to the address, which is then the name.
+
 ## Inputs
 
 The same contract. A **Field** gives one input its label, help and error; the inputs inside take them by themselves, ids included.
