@@ -17,9 +17,10 @@ const short = (text: string) => (text.length > 60 ? `${text.slice(0, 60)}…` : 
 /**
  * The fields of a form with one Save: `stored` is what was read, `names` what each field is called in the bar. What is typed stays through every
  * reading and every failure; a field nobody has touched shows the new state. Leaving with something unsaved asks first.
- * `bar` goes into <DraftBar>. `save` gets only the fields that changed.
+ * `bar` goes into <DraftBar>. `save` gets only the fields that changed, and in `from` what stood in them when that began: the page passes
+ * it on, so that the server refuses to replace something newer that nobody here has seen.
  */
-export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>) => Promise<unknown>) {
+export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<unknown>) {
   const { change, busy, error, forget } = useChange();
   const param = useContext(RecordContext)?.param;
   const [typed, setTyped] = useState<Record<string, Typed>>({});
@@ -37,8 +38,9 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
   }, [saved]);
 
   const onSave = async () => {
-    const sent = Object.fromEntries(changed.map((name) => [name, typed[name]!.now]));
-    if (!changed.length || busy || !(await change(() => save(sent as Partial<F>)))) return;
+    if (!changed.length || moved.length || busy) return;
+    const [sent, from] = (["now", "from"] as const).map((key) => Object.fromEntries(changed.map((name) => [name, typed[name]![key]]))) as [Record<string, string>, Record<string, string>];
+    if (!(await change(() => save(sent as Partial<F>, from as Partial<F>)))) return;
     // What was typed in the meantime is not saved yet.
     setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name, field]) => field.now !== sent[name]).map(([name, field]) => [name, { now: field.now, from: sent[name] ?? field.from }])));
     setSaved(true);
@@ -62,7 +64,7 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
     set: (name: keyof F & string, now: string) => {
       if (error) forget();
       setSaved(false);
-      setTyped({ ...typed, [name]: { ...(changed.includes(name) ? typed[name]! : { from: stored[name]! }), now } });
+      setTyped((was) => ({ ...was, [name]: { ...(was[name] && was[name].now !== stored[name] ? was[name] : { from: stored[name]! }), now } }));
     },
     save: () => void onSave(),
     bar,

@@ -76,7 +76,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const fields = typeof of === "function" ? of(good ?? undefined) : of;
   const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const { values, set } = useListAddress(fields, fixed, Boolean(good));
-  const { now, refreshing, refresh } = usePageRefresh(view?.asOf, view ? events : undefined);
+  const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined);
   const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good), record?.id);
   const search = useRef<HTMLInputElement>(null);
 
@@ -100,7 +100,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   }).filter(({ rows }) => rows.length);
   const shown = Math.min(limit, found.length);
   useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
-  const host = useMemo(() => ({ list, rows: good?.rows ?? [], asOf: good?.asOf }), [list, good]);
+  const host = useMemo(() => ({ list, rows: good?.rows ?? [], asOf: good?.asOf, changed: again }), [list, good, again]);
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));

@@ -32,9 +32,12 @@ export const loadExampleRecord = recordLoader<ExampleRecord>("example-record", a
   return found ? { ...found, partial: id === "T-0004" ? [{ name: "steps.yaml", reason: "Line 3 is not valid YAML" }] : [] } : null;
 });
 
-/** Null when it is done, else why not. A note or a title with the word "refuse" is refused. `gone` takes a record away, and gives it back. */
-export function changeExampleRecord(id: string, change: Change): string | null {
-  if (!all().some((r) => r.id === id) || (changes.get(id)?.gone && change.gone === undefined)) return "The task is gone";
+/** Null when it is done, else why not. A note or a title with the word "refuse" is refused. `gone` takes a record away, and gives it
+ *  back. `expected`: what the page has shown; where something else stands there by now, nothing is replaced. */
+export function changeExampleRecord(id: string, change: Change, expected: Change = {}): string | null {
+  const now = all().find((r) => r.id === id);
+  if (!now || (changes.get(id)?.gone && change.gone === undefined)) return "The task is gone";
+  if (Object.entries(expected).some(([name, value]) => now[name as keyof ExampleRecord] !== value)) return "It was changed elsewhere";
   if ([change.note, change.title].some((text) => text?.includes("refuse"))) return "The file is locked";
   changes.set(id, { ...changes.get(id), ...change });
   return null;

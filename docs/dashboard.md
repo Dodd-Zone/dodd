@@ -502,14 +502,28 @@ const MISSION: RecordKind<Mission, MissionRow> = {
 };
 const mission = useRecordPanel(MISSION);
 <ListPage … row={(m, clock) => <MissionRow key={m.slug} {...clock} {...mission.link(m.slug)} />} record={mission.record} panel={mission.panel} />
-// app/missions/[slug]/page.tsx draws the same sections: <RecordPage kind={MISSION} id={slug} view={loadMission(slug)} trail={…} />
+
+// The same sections at an address of their own. A server page can't pass functions, so this stands in the client file beside MISSION:
+export const MissionPage = ({ slug, view }: { slug: string; view: Loading<Mission> }) =>
+  <RecordPage kind={MISSION} id={slug} view={view} trail={(m) => [{ href: "/missions", label: "Missions" }, …]} />;
+// app/missions/[slug]/page.tsx
+const slug = idOf((await params).slug); // Next hands "%20" over as it stands
+return <MissionPage slug={slug} view={loadMission(slug)} />;
 ```
 
 - **The kit does the rest:** the address and Back, the open row, ↑/↓ (which replace the history entry), focus and scroll,
   and loading, missing, failed and partly read. The record is read again whenever its list is.
 - **A change** goes through `useChange()`: `await change(() => moveMission(…))`. Afterwards the record, its row and the
-  counts are read again, also after a failure. A title that can be edited is the kind's `rename`.
-- **A form** is a `useDraft()` with a `<DraftBar>`. What is typed stays through every reading and a failed save, a field that was
+  counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
+  edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title) => … : undefined)`.
+- **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
+  so that it can call `useChange()`.
+- **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.
+- **A form** is `const { values, set, save, bar } = useDraft(stored, names, (changed, from) => …)` with a `<DraftBar bar={bar} />`: `stored` is
+  what was read, `names` what the bar calls each field, `changed` only the fields that were changed. **Every page passes `from`
+  on**, which is what stood in those fields when somebody began to type, and its route refuses when something else stands there by now
+  (`if_updated` for a task, `expected` elsewhere). Without that a save replaces what another window or an agent wrote, and nobody sees it.
+- What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
 - **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page.

@@ -15,8 +15,8 @@ import type { ExampleRecord } from "./example-record";
 
 const STATUS = { todo: "To do", doing: "Doing", waiting: "Waiting", done: "Done" };
 
-/** On a real page this is a function of lib/api-client.ts. */
-async function send(change: { id: string } & Partial<ExampleRecord>) {
+/** On a real page this is a function of lib/api-client.ts. `expected`: what stood there when somebody began to change it. */
+async function send(change: { id: string; expected: Partial<ExampleRecord> } & Partial<ExampleRecord>) {
   const res = await fetch("/page-kit-record/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
   if (!res.ok) throw new Error((await res.json()).error);
 }
@@ -30,7 +30,7 @@ const TASK: RecordKind<ExampleRecord, ExampleTask> = {
   of: (row) => row.id,
   known: (row) => ({ title: row.title, recordKey: row.id, status: STATUS[row.status] }),
   header: (task) => ({ title: task.title, recordKey: task.id, status: STATUS[task.status], facts: [task.project] }),
-  rename: (task, title) => send({ id: task.id, title }),
+  rename: (task) => (task.owner === "me" ? (title) => send({ id: task.id, title, expected: { title: task.title } }) : undefined),
   sections: (task, at) => (
     <>
       <PanelSection title="Status" {...at}><Finish task={task} /></PanelSection>
@@ -45,14 +45,14 @@ function Finish({ task }: { task: ExampleRecord }) {
   const done = task.status === "done";
   return (
     <>
-      <div><Button busy={busy} onClick={() => void change(() => send({ id: task.id, status: done ? "todo" : "done" }))}>{done ? "Open again" : "Mark as done"}</Button></div>
-      {error ? <InlineAlert tone="error" text={error} /> : null}
+      <div><Button busy={busy} onClick={() => void change(() => send({ id: task.id, status: done ? "todo" : "done", expected: { status: task.status } }))}>{done ? "Open again" : "Mark as done"}</Button></div>
+      {error ? <InlineAlert tone="error" text={`Could not change the status: ${error}`} /> : null}
     </>
   );
 }
 
 function Details({ task }: { task: ExampleRecord }) {
-  const { values, set, bar } = useDraft({ note: task.note, place: task.place }, { note: "note", place: "place" }, (changed) => send({ id: task.id, ...changed }));
+  const { values, set, bar } = useDraft({ note: task.note, place: task.place }, { note: "note", place: "place" }, (changed, expected) => send({ id: task.id, ...changed, expected }));
   return (
     <>
       <Field label="Note"><TextField value={values.note} onChange={(e) => set("note", e.target.value)} /></Field>

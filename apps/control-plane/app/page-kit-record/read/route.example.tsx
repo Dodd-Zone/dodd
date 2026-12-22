@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 export const GET = recordRoute(loadExampleRecord);
 
 export async function POST(req: Request) {
-  const { id, ...change } = await req.json();
-  const error = changeExampleRecord(id, change);
+  const { id, expected, ...change } = await req.json();
+  const error = changeExampleRecord(id, change, expected);
   return Response.json({ error }, { status: error ? 409 : 200 });
 }

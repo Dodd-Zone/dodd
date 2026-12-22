@@ -26,13 +26,25 @@
 /* The record as a page of its own: the header's ground and lines go from edge to edge, what is in them stands in line with the top bar. */
 main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-space-xxl); }
 .dodd-record > [data-part='all'] { margin: 0; padding-inline: var(--frame-px); }
+.dodd-record .dodd-field { max-width: 760px; }
+@media (min-width: 761px) {
+  .dodd-record > .dodd-panel > [data-part='header'] { --record-header-ground: var(--dodd-color-sidebar); --record-header-line: var(--dodd-border-width); }
+  .dodd-record > .dodd-panel .dodd-panel-section:first-child { border-top-width: 0; }
+  .dodd-record > .dodd-panel > [data-part='body'] > [data-part='notice']:last-child { padding-top: var(--dodd-space-lg); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-record > [data-part='all'] > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
 
 /* While it is read: the room of a header with one line of facts and a title of one line, so that what stands below does not jump. */
 .dodd-panel { --title-button: 0px; --title-room: max(var(--dodd-type-section-title-line), var(--title-button)); --header-room: calc(2 * var(--dodd-space-lg) + var(--dodd-type-meta-line) + var(--dodd-space-sm) + var(--title-room)); }
 .dodd-panel.dodd-renamable { --title-button: calc(var(--dodd-type-section-title-line) + 2 * var(--dodd-space-xs)); }
 .dodd-panel[data-state='loading'] > [data-part='header'] { min-height: var(--header-room); }
-@media (min-width: 761px) {
-  .dodd-record > .dodd-panel { --title-button: var(--dodd-type-page-title-line); --header-room: calc(2 * (var(--dodd-space-lg) + var(--dodd-space-xs)) + var(--title-button) + var(--dodd-space-xs) + var(--dodd-type-meta-line)); }
+/* A title that will be a button stands where the button's words will. */
+.dodd-panel.dodd-renamable[data-state='loading'] > [data-part='header'] [data-part='title'] { display: grid; align-content: center; min-height: var(--title-button); }
+/* From here the header of a record's page is one line, 760px of its own (record-header.css) and the rail. */
+@media (min-width: 969px) {
+  .dodd-record > .dodd-panel { --title-button: var(--dodd-type-page-title-line); --header-room: calc(2 * (var(--dodd-space-lg) + var(--dodd-space-xs)) + var(--title-button) + var(--dodd-space-xs) + var(--dodd-type-meta-line) + var(--dodd-border-width)); }
   .dodd-record > .dodd-panel.dodd-renamable { --title-button: calc(var(--dodd-type-page-title-line) + 2 * var(--dodd-space-xs)); }
 }
 @media (max-width: 760px), (pointer: coarse) {

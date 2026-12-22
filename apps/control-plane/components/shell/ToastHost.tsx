@@ -26,8 +26,9 @@ export function ToastHost() {
       const covered = seen!.scale > 1.01 ? 0 : window.innerHeight - seen!.height - seen!.offsetTop;
       document.documentElement.style.setProperty("--keyboard", `${covered > 100 ? Math.round(covered) : 0}px`);
     };
-    seen?.addEventListener("resize", measure);
-    return () => seen?.removeEventListener("resize", measure);
+    // Its place changes also when the page is pushed up under the keyboard.
+    for (const name of ["resize", "scroll"]) seen?.addEventListener(name, measure);
+    return () => { for (const name of ["resize", "scroll"]) seen?.removeEventListener(name, measure); };
   }, []);
   return <Toasts toasts={toasts} onDismiss={dismiss} />;
 }

@@ -9,13 +9,15 @@ import { usePageView, type Loading } from "./use-page-view";
 interface Kept<T> {
   id: string;
   view: RecordView<T>;
-  /** The last one that could be read. It stays when a later read fails, with everything typed into it. */
+  /** The last one that could be read. It stays when a later read fails or finds it gone, with everything typed into it. */
   good: RecordView<T> | null;
 }
 
 export interface ReadRecord<T> {
   record: RecordView<T> | null;
   state: PanelState;
+  /** It is not there any more, and `record` is from before. */
+  gone: boolean;
   error?: PageError;
   asOf?: string;
   reading: boolean;
@@ -31,7 +33,7 @@ export function useRecord<T extends object>(from: string, id: string, { first, l
   const [kept, setKept] = useState<Kept<T> | null>(null);
   const [reading, setReading] = useState(false);
   const take = useCallback((view: RecordView<T>) => {
-    setKept((was) => ({ id, view, good: view.missing ? null : view.error ? (was?.id === id ? was.good : null) : view }));
+    setKept((was) => ({ id, view, good: view.missing || view.error ? (was?.id === id ? was.good : null) : view }));
   }, [id]);
 
   const given: RecordView<T> | null = usePageView<T>(first, {} as T);
@@ -79,6 +81,7 @@ export function useRecord<T extends object>(from: string, id: string, { first, l
   }, [read, listAsOf, loaded]);
 
   const mine = kept?.id === id ? kept : null;
-  const state = !mine ? "loading" : mine.view.missing ? "missing" : mine.view.error ? "error" : "ready";
-  return { record: mine?.good ?? null, state, error: mine?.view.error, asOf: mine?.view.asOf, reading, read };
+  const gone = Boolean(mine?.view.missing && mine.good);
+  const state = !mine ? "loading" : gone || mine.view.error ? "error" : mine.view.missing ? "missing" : "ready";
+  return { record: mine?.good ?? null, state, gone, error: mine?.view.error, asOf: mine?.view.asOf, reading, read };
 }

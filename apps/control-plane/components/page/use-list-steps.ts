@@ -29,6 +29,19 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     if (drawn) all()[at]?.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
+  // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
+  // to takes it after that, unless another step came first.
+  const stepped = useRef<string>(null);
+  useEffect(() => {
+    if (!drawn || stepped.current !== id) return;
+    const row = all()[at];
+    setTimeout(() => {
+      if (stepped.current !== id) return;
+      stepped.current = null;
+      row?.focus({ preventScroll: true });
+    }, 0);
+  }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each step
+
   const press = (e: KeyboardEvent) => {
     if (!record || e.defaultPrevented || document.querySelector('[aria-modal="true"], dialog[open]')) return;
     const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
@@ -43,12 +56,15 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     const side = down ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
     const ahead = from ? shown.filter((a) => a !== from && from.compareDocumentPosition(a) & side) : shown;
     const next = down ? ahead[0] : from ? ahead.at(-1) : undefined;
+    if (!next) return; // past the last row, or no rows at all (a board): the page scrolls as it does without this
     e.preventDefault();
-    if (!next) return;
     next.focus({ preventScroll: true });
     next.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
     const to = ids[links.indexOf(next)];
-    if (id !== null && to !== undefined && window.matchMedia(BESIDE).matches) record.open(to);
+    if (id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
+      stepped.current = to;
+      record.open(to);
+    }
   };
   const latest = useRef(press);
   useEffect(() => { latest.current = press; });
