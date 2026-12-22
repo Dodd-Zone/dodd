@@ -57,7 +57,7 @@ let kept = 0;
 let none = 0;
 let values = 0;
 let cut = 0;
-for (let n = 0; n < 120000 && !bad; n++) {
+for (let n = 0; n < 150000 && !bad; n++) {
   // Every second text begins with a host and has up to three endings.
   const url = n % 2 ? randomText(ALPHABET.slice(0, 15), 1) + randomText(ALPHABET, 4) + randomText(["", "/", ".git", ".git/"], 3) : randomText(ALPHABET, 7);
   const now = repoFromRemoteUrl(url);
@@ -74,7 +74,7 @@ for (let n = 0; n < 120000 && !bad; n++) {
   if (repoValue(url) !== address.toLowerCase()) bad = JSON.stringify([url, repoValue(url), address]);
   (/[?#]/.test(url) ? cut++ : values++);
 }
-check("120,000 generated URLs give the reference result, with every ending read as none", !bad, bad);
+check("150,000 generated URLs give the reference result, with every ending read as none", !bad, bad);
 check("the generated URLs include named repos of every kind, and former results of both kinds", named > 3000 && endings > 200 && hosts > 200 && kept > 1000 && none > 1000 && values > 1000 && cut > 200, `${named}, ${endings}, ${hosts}, ${kept}, ${none}, ${values}, ${cut}`);
 
 const FORMS = ["https://github.com/Owner/na.me", `https://user${"@"}github.com/Owner/na.me`, "git@github.com:Owner/na.me", "git@github-work:Owner/na.me", "ssh://git@github.com/Owner/na.me",
