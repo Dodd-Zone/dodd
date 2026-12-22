@@ -1,5 +1,5 @@
 /* Combobox: a text field that finds the options, with what is chosen in it. Needs tokens.css, focus.css, text-field.css (the frame),
-   select.css (the list) and button.css. Knobs: --combobox-gap (between the chips). Parts: frame, chip, chosen, remove, control, spoken;
+   select.css (the list), sheet.css and button.css. Knobs: --combobox-gap (between the chips). Parts: frame, chip, chosen, remove, control, spoken;
    the list has those of Select, and in a sheet also search. */
 .dodd-combobox {
   position: relative;
@@ -19,7 +19,7 @@
   cursor: text;
 }
 .dodd-combobox:dir(rtl) > [data-part='frame'] { padding: 0 var(--_inset) 0 calc(var(--_inset) + var(--dodd-size-icon-sm) + var(--_gap)); }
-.dodd-combobox > [data-part='frame']:has(> [data-part='chip']) { flex-wrap: wrap; height: auto; padding-block: calc(var(--dodd-space-xs) + var(--dodd-border-width)); }
+.dodd-combobox > [data-part='frame']:has(> [data-part='chip']) { flex-wrap: wrap; padding-block: calc(var(--dodd-space-xs) + var(--dodd-border-width)); }
 
 .dodd-combobox > [data-part='frame'] > svg {
   position: absolute;
