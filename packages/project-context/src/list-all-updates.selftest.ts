@@ -175,7 +175,7 @@ test("undecided records nobody can decide are counted: unavailable ones and thos
   x.receipt(damaged.p.id, "not a receipt"); // it says nothing, so it doesn't count as applied
   const moved = x.service().listAllUpdates();
   assert.deepEqual(moved.undecided, { unavailable: 1, unregistered: 0 }, "the one with a damaged receipt");
-  assert.deepEqual(moved.updates.flatMap((u) => (u.declinable ? [[u.id, u.declinable]] : [])).sort(), [[waiting.p.id, { digest: waiting.p.nextDigest, set: false }], [set.p.id, { digest: set.p.revisionSetDigest, set: true }]].sort(), "the single one and the set can still be declined");
+  assert.deepEqual(moved.updates.flatMap((u) => (u.declinable ? [[u.id, u.declinable]] : [])).sort(), [[waiting.p.id, { digest: waiting.p.nextDigest, set: false, file: "gone" }], [set.p.id, { digest: set.p.revisionSetDigest, set: true, file: "gone" }]].sort(), "the single one and the set can still be declined");
   assert.equal(moved.updates.filter((u) => u.status === "unavailable").length, 5, "all five are listed as unavailable, as before");
 
   x.put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");

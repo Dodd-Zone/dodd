@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -499,6 +500,11 @@ try {
       const second = f.service.askUpdateChanges({ ...args, note: "€".repeat(800) });
       assert.deepEqual(reads(), Array(3).fill(["proposed", second]));
       assert.match(fs.readFileSync(file, "utf8"), /Say why\./, "the first one is kept");
+      // A line that was cut inside a character, and one of NUL bytes: each hides only itself.
+      fs.appendFileSync(file, Buffer.concat([Buffer.from('{"note":"'), Buffer.from("€").subarray(0, 2), Buffer.from("\n"), Buffer.alloc(16)]));
+      assert.deepEqual(reads(), Array(3).fill(["proposed", second]));
+      const third = f.service.askUpdateChanges({ ...args, note: "And the port." });
+      assert.deepEqual(reads(), Array(3).fill(["proposed", third]));
       fs.writeFileSync(file, "x".repeat(513 * 1024));
       assert.deepEqual(reads(), Array(3).fill(["proposed", undefined]), "a file that can't be read hides no update");
       fails(() => f.service.askUpdateChanges({ ...args, note: "Again." }), "update_unavailable");
@@ -508,6 +514,77 @@ try {
       fails(() => f.service.askUpdateChanges({ ...args, note: "Too late." }), "update_conflict");
       assert.deepEqual(contentOf(f.root), before);
     }
+  });
+  test("a note and a receipt are written whole when a write takes only a part, and a failed cleanup changes no decision", () => {
+    const f = fixture(), p = f.propose(), args = { project: "AA", proposalId: p.id, expected: p.nextDigest };
+    const write = fs.writeSync, remove = fs.rmSync;
+    const part = ((fd: number, data: Uint8Array | string, ...rest: number[]) => {
+      if (typeof data === "string") return write(fd, Buffer.from(data).subarray(0, 7)); // one call, a part of it, no error
+      return write(fd, data, rest[0], Math.min(7, rest[1]));
+    }) as typeof fs.writeSync;
+    fs.writeSync = part; syncBuiltinESMExports();
+    try { f.service.askUpdateChanges({ ...args, note: "Say why." }); } finally { fs.writeSync = write; syncBuiltinESMExports(); }
+    assert.equal(f.service.getUpdate(args).changesAsked?.note, "Say why.");
+    fs.writeSync = part; syncBuiltinESMExports();
+    fs.rmSync = ((file: fs.PathLike, o?: fs.RmOptions) => { if (String(file).endsWith(".tmp")) throw Object.assign(new Error("in use"), { code: "EPERM" }); remove(file, o); }) as typeof fs.rmSync;
+    try { assert.equal(f.service.declineUpdate({ ...args, reason: "No." }).alreadyDeclined, false); } finally { fs.writeSync = write; fs.rmSync = remove; syncBuiltinESMExports(); }
+    assert.deepEqual([f.service.getUpdate(args).status, f.service.getUpdate(args).declined?.reason], ["declined", "No."]);
+  });
+  test("one file whose apply was interrupted: declined only when Apply can't finish it, under Apply's lock, and it says so", () => {
+    const setup = (text: string | null) => {
+      const f = fixture(), p = f.propose(), args = { project: "AA", proposalId: p.id, expected: p.nextDigest, reason: "Too late." }, receipt = path.join(f.root, ".dodd/knowledge-updates", `${p.id}.receipt.json`);
+      fs.writeFileSync(receipt, JSON.stringify({ status: "intent", nextDigest: p.nextDigest }));
+      if (text === null) fs.rmSync(f.file); else fs.writeFileSync(f.file, text);
+      return { f, p, args, receipt, apply: () => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), listed: () => f.service.listAllUpdates().updates.find((u) => u.id === p.id)! };
+    };
+    for (const text of ["# Notes\nOriginal guidance.\n", "# Notes\nReviewed guidance.\n"]) {
+      const x = setup(text), before = fs.readFileSync(x.receipt, "utf8");
+      assert.throws(() => x.f.service.declineUpdate(x.args), /Apply it again to finish/);
+      assert.equal(fs.readFileSync(x.receipt, "utf8"), before);
+      assert.equal(x.apply().status, "applied", "what the sentence says works");
+    }
+    for (const [text, file] of [["Someone else's text.\n", undefined], [null, "gone"], ["x".repeat(1024 * 1024 + 1), "large"]] as const) {
+      const x = setup(text), before = contentOf(x.f.root), waits = x.listed(), name = String(file);
+      assert.deepEqual([waits.status, waits.declinable, waits.review?.changedElsewhere], file ? ["unavailable", { digest: x.p.nextDigest, set: false, file, begun: true }, undefined] : ["interrupted", undefined, true], name);
+      assert.equal(x.f.service.listAllUpdates().undecided, undefined);
+      assert.throws(x.apply, ProjectContextError);
+      const physical = file === "gone" ? path.join(fs.realpathSync(path.dirname(x.f.file)), path.basename(x.f.file)) : fs.realpathSync(x.f.file);
+      const lock = path.join(x.f.root, ".dodd/knowledge-updates", `${hash(process.platform === "win32" ? physical.toLowerCase() : physical)}.lock`);
+      fs.writeFileSync(lock, "");
+      fails(() => x.f.service.declineUpdate(x.args), "update_busy");
+      fs.rmSync(lock);
+      const done = x.f.service.declineUpdate(x.args);
+      assert.deepEqual([done.alreadyDeclined, done.declined.reason, done.declined.warning], [false, "Too late.", "Applying it had begun, so part of it may be written."], name);
+      assert.deepEqual([x.listed().status, x.listed().declined, x.f.service.declineUpdate(x.args)], ["declined", done.declined, { ...done, alreadyDeclined: true }]);
+      assert.deepEqual([contentOf(x.f.root), fs.existsSync(lock)], [before, false]);
+      fails(x.apply, "update_conflict");
+    }
+    // A set needs Reconcile, and that needs its files.
+    const g = relatedFixture();
+    fs.writeFileSync(g.receipt, JSON.stringify({ status: "intent", revisionSetDigest: g.proposal.revisionSetDigest, files: g.proposal.files.map((x) => ({ path: x.path, nextDigest: x.nextDigest, outcome: "pending" })) }));
+    fs.rmSync(g.second);
+    assert.throws(() => g.service.declineUpdate({ ...g.scope, expected: g.proposal.revisionSetDigest }), /bring it back, then reconcile/);
+    assert.deepEqual(g.service.listAllUpdates().undecided, { unavailable: 0, unregistered: 0, interrupted: 1 });
+    fs.writeFileSync(g.second, "Original method.\n");
+    assert.throws(() => g.service.declineUpdate({ ...g.scope, expected: g.proposal.revisionSetDigest }), /Reconcile it first/);
+    assert.equal(g.service.reconcileUpdate(g.scope).status, "returned_to_review");
+  });
+  test("a declined update opens from its record when its file is gone; one of a file the project may not see stays closed", () => {
+    const f = relatedFixture(), p = f.propose(), single = { project: "AA", proposalId: p.id };
+    for (const [args, expected] of [[single, p.nextDigest], [f.scope, f.proposal.revisionSetDigest]] as const) f.service.declineUpdate({ ...args, expected, reason: "No." });
+    fs.rmSync(f.file);
+    for (const [args, reviewedDigest] of [[single, p.nextDigest], [f.scope, f.proposal.revisionSetDigest]] as const) {
+      const u = f.service.getUpdate(args), files = "files" in u ? u.files : [u];
+      assert.deepEqual([u.status, u.declined?.reason, files[0].currentDigest, files[0].diff.added.length > 0], ["declined", "No.", "", true]);
+      assert.throws(() => f.service.applyUpdate({ ...args, reviewedDigest, confirmed: true }), (e: unknown) => e instanceof ProjectContextError && e.code === "update_conflict" && /was declined/.test(e.message));
+      fails(() => f.service.getUpdate({ ...args, project: "BB" }), "update_unavailable");
+    }
+    for (const s of f.registry.sources) s.owner = "BB";
+    f.save();
+    for (const args of [single, f.scope]) fails(() => f.service.getUpdate(args), "update_unavailable");
+    const waiting = fixture(), open = waiting.propose();
+    fs.rmSync(waiting.file);
+    fails(() => waiting.service.getUpdate({ project: "AA", proposalId: open.id }), "update_unavailable");
   });
   console.log(`${count}/${count} update checks passed`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
