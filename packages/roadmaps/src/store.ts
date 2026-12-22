@@ -36,6 +36,8 @@ const VALID_STATUSES = new Set<RoadmapItemStatus>(["done", "doing", "waiting", "
 const VALID_VIEWS = new Set<RoadmapViewType>(["phases", "timeline", "matrix", "dependencies"]);
 const VALID_KINDS = new Set<RoadmapKind>(["program", "phased-migration", "release-train", "milestone-timeline"]);
 const STALE_MS = 48 * 3_600_000;
+/** An active stream or roadmap that nobody has touched for this long: Health and the brief say so. */
+const STALLED_MS = 14 * 86_400_000;
 
 interface PresenceRow {
   session: string;
@@ -343,6 +345,12 @@ function isStale(updated: string | undefined, nowMs: number): boolean {
   if (!updated) return false;
   const ts = Date.parse(updated);
   return Number.isFinite(ts) && nowMs - ts > STALE_MS;
+}
+
+/** The latest of `dates` when it is older than STALLED_MS; undefined with no readable date (nothing to judge by). */
+function stalledSince(dates: readonly (string | undefined)[], nowMs: number): string | undefined {
+  const last = Math.max(...dates.map((d) => Date.parse(d ?? "")).filter(Number.isFinite));
+  return Number.isFinite(last) && nowMs - last > STALLED_MS ? new Date(last).toISOString() : undefined;
 }
 
 function readPrCache(stateDir: string): Map<string, PrStatusSnapshot> {
@@ -801,6 +809,11 @@ function readRoadmapDir(
       .filter((u): u is string => !!u)
       .sort((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))
       .pop();
+  // Work on a step's task moves the roadmap even when nobody edits its files.
+  const stalled =
+    status === "active"
+      ? stalledSince([updated, ...resolvedStreams.map((s) => s.updated), ...allTasks.filter((t) => taskUse.has(t.id)).map((t) => t.updated)], nowMs)
+      : undefined;
 
   return {
     slug,
@@ -822,6 +835,7 @@ function readRoadmapDir(
     driftCount,
     readyCount: resolvedStreams.reduce((n, st) => n + st.readyCount, 0),
     unprovenCount: resolvedStreams.flatMap((st) => st.phases).flatMap((p) => p.items).filter((i) => i.unproven).length,
+    ...(stalled ? { stalledSince: stalled } : {}),
     mtime,
     ...(parseError ? { error: parseError } : {}),
   };
@@ -860,6 +874,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         driftCount: r.driftCount,
         readyCount: r.readyCount,
         unprovenCount: r.unprovenCount,
+        ...(r.stalledSince ? { stalledSince: r.stalledSince } : {}),
         counts: r.counts,
         mtime: r.mtime,
         ...(r.error ? { error: r.error } : {}),
@@ -1049,7 +1064,6 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
   const prCache = readPrCache(stateDir);
   const nowMs = Date.now();
-  const STALE_ACTIVE_MS = 14 * 86_400_000;
   const problems: RoadmapHealthProblem[] = [];
 
   for (const slug of slugs) {
@@ -1075,7 +1089,7 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
       }
       if (rm.status === "active" && s.updated) {
         const ts = Date.parse(s.updated);
-        if (Number.isFinite(ts) && nowMs - ts > STALE_ACTIVE_MS) {
+        if (Number.isFinite(ts) && nowMs - ts > STALLED_MS) {
           problems.push({
             slug,
             kind: "stale-stream",

@@ -219,6 +219,8 @@ export interface ResolvedRoadmap {
   readyCount: number;
   /** Steps that are done without proof (ResolvedRoadmapItem.unproven). */
   unprovenCount: number;
+  /** Set on an active roadmap where nothing has moved for STALLED_MS: when it last did. */
+  stalledSince?: string;
   mtime: number;
   error?: string;
 }
@@ -241,6 +243,8 @@ export interface RoadmapSummary {
   driftCount: number;
   readyCount: number;
   unprovenCount: number;
+  /** Set on an active roadmap where nothing has moved for STALLED_MS: when it last did. */
+  stalledSince?: string;
   counts: StatusCounts;
   mtime: number;
   error?: string;

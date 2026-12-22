@@ -23,7 +23,7 @@ export function registerRoadmapTools(
     {
       title: "List roadmaps",
       description:
-        "List high-level roadmaps in content/roadmaps/ with derived status (draft, active, complete), stream names, progress counts (dropped steps apart, never as progress), waiting-on-owner count, drift count, steps done without proof (unprovenCount) and ready-step count (steps whose blocking tasks or dependencies have closed).",
+        "List high-level roadmaps in content/roadmaps/ with derived status (draft, active, complete), stream names, progress counts (dropped steps apart, never as progress), waiting-on-owner count, drift count, steps done without proof (unprovenCount), ready-step count (steps whose blocking tasks or dependencies have closed) and, on an active roadmap where nothing has moved for 14 days, when it last did (stalledSince).",
       inputSchema: {
         status: z.enum(["active", "draft", "complete", "all"]).optional().describe("Filter by derived status (default all)."),
       },

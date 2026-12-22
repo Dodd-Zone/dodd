@@ -80,6 +80,7 @@ import {
   scopeHref,
   selectOpenQuestions,
   presenceNextActions,
+  inScope,
 } from "./index.ts";
 
 let pass = 0;

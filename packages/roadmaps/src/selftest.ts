@@ -577,6 +577,36 @@ phases:
     assert.deepEqual(stored(), ["doing", "waiting"]);
   }
 
+  // Stalled: active, and neither its files nor a task its steps link to moved for 14 days.
+  {
+    const dir = join(contentDir, "roadmaps", "2026-stalled");
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const write = (updated: string | undefined, extra: object = {}, item: object = {}) => {
+      mkdirSync(dir, { recursive: true });
+      const phases = [{ id: "1", title: "One", items: [{ id: "a", title: "A", status: "doing", ...item }] }];
+      writeFileSync(join(dir, "roadmap.json"), JSON.stringify({ title: "Stalled", ...(updated ? { updated } : {}), phases, ...extra }));
+      return listRoadmaps(contentDir, stateDir).find((r) => r.slug === "2026-stalled")!;
+    };
+    const line = () => roadmapsBriefLine(listRoadmaps(contentDir, stateDir));
+    const old = ago(15);
+    assert.equal(write(old).stalledSince, old);
+    assert.match(line(), /, 1 stalled \(2026-stalled\)/);
+    assert.equal(getRoadmap(contentDir, stateDir, "2026-stalled")!.stalledSince, old);
+    const moving = [
+      ["edited 13 days ago", write(ago(13))],
+      ["a linked task moved today", write(old, {}, { task: store.create({ title: "Moves", owner: "ai", project: "META" }).id })],
+      ["no date to judge by", write(undefined)],
+      ["on hold", write(old, { status: "on-hold" })],
+      ["finished", write(old, {}, { status: "done", note: "Proof: tried it" })],
+    ] as const;
+    for (const [why, r] of moving) assert.equal(r.stalledSince, undefined, why);
+    write(ago(1));
+    assert.doesNotMatch(line(), /stalled/);
+    const named = (n: number) => roadmapsBriefLine(Array.from({ length: n }, (_, i) => ({ ...write(old), slug: `r${i + 1}` })));
+    assert.match(named(3), /3 stalled \(r1, r2, …\)/);
+    rmSync(dir, { recursive: true, force: true });
+  }
+
   const probs = auditRoadmaps(contentDir, stateDir);
   assert.ok(probs.some((p) => p.slug === "2026-traversal-check" && p.kind === "error"));
 
