@@ -16,6 +16,7 @@ import path from 'node:path';
 import catalog from '../../../packages/core-lib/src/pack-catalog.json' with { type: 'json' };
 import { LOCK_FILE_NAME, MAX_DOCUMENT_BYTES, TRUSTED_SOURCES, isValidPackId, readPacksLockFile } from '../../../packages/core-lib/src/pack-host.mjs';
 import { compareVersions } from '../../../packages/core-lib/src/version.mjs';
+import { checkoutOrigin } from './pack-provenance.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
 
 export const TRUST_FILE_NAME = 'dodd.packs.trust.json';
@@ -55,8 +56,12 @@ function keysInText(text) {
 }
 const keysIn = (v) => (v !== null && typeof v === 'object' ? Object.values(v).reduce((n, x) => n + keysIn(x), Array.isArray(v) ? 0 : Object.keys(v).length) : 0);
 
-/** Parse the trust file's text: { ok: true, records: Map(id -> record) } or { ok: false, errors: [text] }. */
-export function parseTrust(text) {
+/**
+ * Parse the trust file's text: { ok: true, records: Map(id -> record) } or { ok: false, errors: [text] }.
+ * `toRemove` is for `untrust` alone: a later core's catalog can take an id the owner already trusts, and taking that
+ * record out must still work. Every other mistake stops `untrust` too.
+ */
+export function parseTrust(text, { toRemove = false } = {}) {
   const no = (...errors) => ({ ok: false, errors });
   let doc;
   // JSON.parse's own message quotes the text around the mistake, so it is not passed on.
@@ -73,7 +78,7 @@ export function parseTrust(text) {
     const valid = isValidPackId(id);
     const at = valid ? `packs.${id}` : `record ${i + 1} of 'packs'`;
     if (!valid) return errors.push(`${at}: its key is not a pack id`);
-    if (reserved.has(id)) return errors.push(`${at}: this id belongs to a Dodd-Zone pack`);
+    if (reserved.has(id) && !toRemove) return errors.push(`${at}: this id belongs to a Dodd-Zone pack now; run dodd packs untrust ${id}`);
     if (!isObject(r)) return errors.push(`${at}: must be a record`);
     if (Object.keys(r).some((k) => !Object.hasOwn(FIELDS, k))) errors.push(`${at}: has an unknown key`);
     const wrong = Object.entries(FIELDS).filter(([k, [ok]]) => !ok(r[k]));
@@ -88,9 +93,9 @@ export function parseTrust(text) {
 
 /**
  * Read a workspace's trust file: { present, text, ok, records, errors }. No file is ok and empty. `records` is
- * empty whenever `ok` is false, so a caller that forgets to look at `ok` still trusts nothing.
+ * empty whenever `ok` is false, so a caller that forgets to look at `ok` still trusts nothing. `options` is parseTrust's.
  */
-export function readTrust(workspaceRoot) {
+export function readTrust(workspaceRoot, options) {
   const file = path.join(workspaceRoot, TRUST_FILE_NAME);
   const broken = (text, errors) => ({ present: true, text, ok: false, records: new Map(), errors });
   let text;
@@ -102,33 +107,47 @@ export function readTrust(workspaceRoot) {
   } catch (e) {
     return e.code === 'ENOENT' ? { present: false, text: null, ok: true, records: new Map(), errors: [] } : broken(null, [`it cannot be read (${e.code})`]);
   }
-  const p = parseTrust(text);
+  const p = parseTrust(text, options);
   return p.ok ? { present: true, text, ok: true, records: p.records, errors: [] } : broken(text, p.errors);
 }
 
 /** One sentence for a broken file, for every place that shows it. */
 export const brokenTrustText = (trust) => `${TRUST_FILE_NAME} is broken, so no repository in it is trusted: ${trust.errors.slice(0, 3).join('; ')}`;
 
-/** The file's text for `records`: sorted ids and versions, fixed key order. Throws when it would not read back. */
-export function stringifyTrust(records) {
+/** The file's text for `records`: sorted ids and versions, fixed key order. */
+function trustText(records) {
   const packs = {};
   for (const id of [...records.keys()].sort()) {
     const r = records.get(id);
     packs[id] = Object.fromEntries(Object.keys(FIELDS).map((k) => [k, r[k]]));
     packs[id].releases = Object.fromEntries(Object.entries(r.releases).sort(([a], [b]) => compareVersions(a, b)));
   }
-  const text = `${JSON.stringify({ schema: TRUST_SCHEMA, packs }, null, 2)}\n`;
-  const back = parseTrust(text);
-  if (!back.ok) throw new Error(`not writing an invalid ${TRUST_FILE_NAME}: ${back.errors.join('; ')}`);
-  return text;
+  return `${JSON.stringify({ schema: TRUST_SCHEMA, packs }, null, 2)}\n`;
 }
+const tooLarge = (text) => Buffer.byteLength(text) > MAX_DOCUMENT_BYTES;
 
-export const writeTrust = (workspaceRoot, records) => writeReceiptAtomic(path.join(workspaceRoot, TRUST_FILE_NAME), stringifyTrust(records));
+/** Write the file. Throws, and leaves the old one, when readTrust would not read the new one back. `options` is parseTrust's. */
+export function writeTrust(workspaceRoot, records, options) {
+  const text = trustText(records);
+  const back = tooLarge(text) ? { ok: false, errors: ['it is too large'] } : parseTrust(text, options);
+  if (!back.ok) throw new Error(`not writing an invalid ${TRUST_FILE_NAME}: ${back.errors.join('; ')}`);
+  writeReceiptAtomic(path.join(workspaceRoot, TRUST_FILE_NAME), text);
+}
 
 /** The `sources` table for verifyRelease (pack-provenance.mjs): this one repository and nothing else. */
 export function communitySource(repository) {
   const [owner, repo] = repository.split('/');
   return { community: { kind: 'github', host: 'github.com', owner, repo } };
+}
+
+/**
+ * Where an installed copy is from, for a pack trusted from `repository`: { from: repository | elsewhere | unknown,
+ * where }. It is what the copy's own checkout says, not a check of its files. `unknown` is a folder without a
+ * checkout or an origin of its own, or with an SSH alias that this machine cannot resolve.
+ */
+export function copyOrigin(dir, repository, { exec } = {}) {
+  const o = checkoutOrigin(dir, { sources: communitySource(repository), exec });
+  return !o || o.unresolved ? { from: 'unknown', where: null } : { from: o.ok ? 'repository' : 'elsewhere', where: o.where };
 }
 
 /** The calendar day of a record's time on this machine, as 2026-01-31. */
@@ -166,10 +185,11 @@ export function contradiction(id, record, facts) {
     return refuse('repository-replaced', `${repository} is not the repository you trusted: GitHub's ID for it is ${facts.repositoryId}, and the record says ${record.repositoryId}. It was deleted and made again, or someone else has the name now. `
       + `If you know why and still want it, run dodd packs untrust ${id} and trust it again`);
   }
-  const moved = Object.entries(record.releases).find(([v, commit]) => facts.tags[v] && facts.tags[v] !== commit);
+  // A tag that names no commit any more (null) has changed as well. A deleted one is goneFrom's.
+  const moved = Object.entries(record.releases).find(([v, commit]) => Object.hasOwn(facts.tags, v) && facts.tags[v] !== commit);
   if (moved) {
     const [v, commit] = moved;
-    return refuse('release-changed', `v${v} of ${repository} is commit ${facts.tags[v].slice(0, 12)} now, and it was ${commit.slice(0, 12)} when Dodd last saw it. A release never changes after it is out, so nothing from this repository is used. Ask its author what happened`);
+    return refuse('release-changed', `v${v} of ${repository} is ${facts.tags[v] ? `commit ${facts.tags[v].slice(0, 12)}` : 'no commit'} now, and it was ${commit.slice(0, 12)} when Dodd last saw it. A release never changes after it is out, so nothing from this repository is used. Ask its author what happened`);
   }
   if (record.attested && facts.attestation.state !== 'verified') {
     const what = `v${facts.version} of ${repository}`;
@@ -181,11 +201,20 @@ export function contradiction(id, record, facts) {
 }
 
 /**
- * What trusting the repository in `facts` would write. `trust` is readTrust's result, `reserved` the ids that
- * belong to Dodd-Zone packs. Returns a refusal, or { ok: true, action: add | update | keep, id, changes, planId,
- * records(now) }. The plan ID covers the file and every fact, so a change to either gives another one.
+ * The versions in a record whose tag the repository no longer has. This is shown and does not refuse: no other files
+ * are offered under that version, and withdrawing a bad release this way is normal. A refusal would leave the owner
+ * only `untrust`, which forgets the commits seen so far. The record keeps them, so a version that comes back with
+ * another commit is `release-changed`.
  */
-export function planTrust({ trust, facts, reserved }) {
+const goneFrom = (record, facts) => Object.keys(record.releases).filter((v) => !Object.hasOwn(facts.tags, v));
+
+/**
+ * What trusting the repository in `facts` would write. `trust` is readTrust's result, `reserved` the ids that
+ * belong to Dodd-Zone packs, `installed` the copies of this pack here ([{ version, from, where }], see copyOrigin).
+ * Returns a refusal, or { ok: true, action: add | update | keep, id, changes, gone, installed, planId, records(now) }.
+ * The plan ID covers the file, every fact and the copies, so a change to any of them gives another one.
+ */
+export function planTrust({ trust, facts, reserved, installed = [] }) {
   if (!trust.ok) return refuse('trust-invalid', `${brokenTrustText(trust)}. Fix it, or move it aside and trust each repository again`);
   const { id, repository } = facts;
   if (isDoddZone(repository)) return refuse('dodd-zone-repository', `${repository} is a Dodd-Zone repository. Dodd trusts those already, and a trust record cannot change that`);
@@ -211,9 +240,13 @@ export function planTrust({ trust, facts, reserved }) {
     repository, repositoryId: facts.repositoryId, attested, releases: { ...current?.releases, ...facts.releases },
   };
   // Without the attestation's reason: it can quote a line of gh with a temporary path in it.
-  const planId = createHash('sha256').update(JSON.stringify({ file: trust.text, facts: { ...facts, attestation: facts.attestation.state } })).digest('hex');
+  const planId = createHash('sha256').update(JSON.stringify({ file: trust.text, facts: { ...facts, attestation: facts.attestation.state }, installed })).digest('hex');
+  const records = (now) => new Map([...trust.records, [id, { ...record, trustedAt: current?.trustedAt ?? now, trustedBy: current ? current.trustedBy : facts.account }]]);
+  if (tooLarge(trustText(records(new Date(0).toISOString())))) {
+    return refuse('trust-too-large', `${repository} has ${Object.keys(record.releases).length} releases. With them ${TRUST_FILE_NAME} would be larger than ${MAX_DOCUMENT_BYTES / 1048576} MB, which Dodd does not read, so nothing is written`);
+  }
   return {
-    ok: true, action: !current ? 'add' : changes.length ? 'update' : 'keep', id, since: current?.trustedAt ?? null, changes, planId,
-    records: (now) => new Map([...trust.records, [id, { ...record, trustedAt: current?.trustedAt ?? now, trustedBy: current ? current.trustedBy : facts.account }]]),
+    ok: true, action: !current ? 'add' : changes.length ? 'update' : 'keep', id, since: current?.trustedAt ?? null, changes,
+    gone: current ? goneFrom(current, facts) : [], installed, planId, records,
   };
 }

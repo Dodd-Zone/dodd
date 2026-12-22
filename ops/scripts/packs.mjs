@@ -47,8 +47,8 @@ import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { releaseLock, takeLock } from '../../packages/core-lib/src/locks.mjs';
 import { checkPacks } from './lib/pack-check.mjs';
 import { applyMove, planAdd, planInstall } from './lib/pack-install.mjs';
-import { TRUST_FILE_NAME, brokenTrustText, dayOf, planTrust, readTrust, reservedPackIds, trustView, writeTrust } from './lib/pack-trust.mjs';
-import { readRepository } from './lib/pack-trust-read.mjs';
+import { TRUST_FILE_NAME, brokenTrustText, copyOrigin, dayOf, planTrust, readTrust, reservedPackIds, trustView, writeTrust } from './lib/pack-trust.mjs';
+import { clean, readRepository } from './lib/pack-trust-read.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import net from 'node:net';
 import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
@@ -212,8 +212,7 @@ function writeUnderLock({ ws, adopt, remove, expectedPlan, afterWrite, gatherOpt
 // ------------------------------------------------------------------ trust in repositories outside Dodd-Zone
 
 /** Ids that belong to Dodd-Zone packs here: the catalog's, every release the lock pins and every installed release. */
-function doddZoneIds(options) {
-  const g = gatherPacks(options);
+function doddZoneIds(g) {
   const pins = g.lock.parsed?.ok ? [...g.lock.parsed.lock.packs].filter(([, e]) => e.origin === 'release').map(([id]) => id) : [];
   return new Set([...reservedPackIds(), ...pins, ...g.packs.filter((p) => p.provenance?.ok).map((p) => p.id)]);
 }
@@ -228,14 +227,19 @@ export async function trustRepository({ repository, url = null, expectedPlan = n
   const { exec, fetchImpl, attest, token, env } = options;
   const read = await readRepository({ repository, url, coreRoot, coreVersion: options.coreVersion ?? readCoreVersion(coreRoot), exec, fetchImpl, attest, token, env });
   if (!read.ok) return read;
-  const plan = () => planTrust({ trust: readTrust(ws), facts: read.facts, reserved: doddZoneIds(options) });
-  if (expectedPlan === null) return { ...plan(), facts: read.facts };
+  const { facts } = read;
+  const plan = () => {
+    const g = gatherPacks(options);
+    const installed = g.packs.filter((p) => p.id === facts.id).map((p) => ({ version: p.version && clean(p.version, 40), ...copyOrigin(p.dir, facts.repository, { exec }) }));
+    return planTrust({ trust: readTrust(ws), facts, reserved: doddZoneIds(g), installed });
+  };
+  if (expectedPlan === null) return { ...plan(), facts };
   return underWriteLock(ws, snapshot, () => {
     const p = plan();
     if (!p.ok) return p;
-    if (p.planId !== expectedPlan) return refuse('plan-changed', `the repository, ${TRUST_FILE_NAME} or your sign-in changed since the preview: run dodd packs trust ${repository} again and look at the new plan`, { planId: p.planId });
+    if (p.planId !== expectedPlan) return refuse('plan-changed', `the repository, ${TRUST_FILE_NAME}, an installed copy or your sign-in changed since the preview: run dodd packs trust ${repository} again and look at the new plan`, { planId: p.planId });
     if (p.action !== 'keep') writeTrust(ws, p.records(new Date().toISOString()));
-    return { ...p, facts: read.facts };
+    return { ...p, facts };
   });
 }
 
@@ -251,12 +255,12 @@ async function switchOff(ws, id) {
 export async function untrustPack({ id, stop = false, snapshot = processSnapshot, ...options }) {
   const ws = path.resolve(options.workspaceRoot);
   const r = underWriteLock(ws, snapshot, () => {
-    const trust = readTrust(ws);
+    const trust = readTrust(ws, { toRemove: true });
     if (!trust.ok) return refuse('trust-invalid', `${brokenTrustText(trust)}. Fix it or move it aside`);
     const record = trust.records.get(id);
     if (!record) return refuse('not-trusted', 'no repository is trusted for a pack with that id');
     trust.records.delete(id);
-    writeTrust(ws, trust.records);
+    writeTrust(ws, trust.records, { toRemove: true });
     return { ok: true, code: 'untrusted', id, message: `${record.repository} is no longer trusted for the pack '${id}'. An installed copy keeps running as it is and gets no updates from there.` };
   });
   if (!r.ok || !stop) return r;
@@ -275,20 +279,28 @@ export async function untrustPack({ id, stop = false, snapshot = processSnapshot
 // ------------------------------------------------------------------ output
 
 const CHANGELOG_TEXT = { steps: 'with upgrade steps', 'no-steps': 'without upgrade steps' };
+const COPY_TEXT = {
+  repository: () => 'its Git origin is this repository',
+  elsewhere: (c) => `from another place (${c.where}). Trust in this repository says nothing about that copy`,
+  unknown: () => 'where it is from is not checked, because it has no Git origin of its own that Dodd can read',
+};
 const ATTESTED_TEXT = { verified: 'yes: GitHub Actions built its release file from this commit', missing: 'no', 'not-checked': 'not checked' };
 
 function printTrust(p, flags, out) {
   const { facts: f } = p;
   const { about: a } = f;
   const since = p.since && dayOf(p.since);
-  if (p.action === 'keep') return out(`${f.repository} is already trusted for the pack '${p.id}', since ${since}, and its releases still match. Nothing to write.`);
+  const gone = p.gone.length ? `${p.gone.join(', ')}: the repository has no such tag any more, so Dodd cannot compare it. It keeps the commit it saw` : null;
+  if (p.action === 'keep') return out(`${f.repository} is already trusted for the pack '${p.id}', since ${since}${gone ? '' : ', and its releases still match'}. Nothing to write.${gone ? `\nReleases gone: ${gone}.` : ''}`);
   const row = (name, text) => out(`  ${name.padEnd(12)}${text}`);
   out(p.action === 'add' ? `Trust ${f.repository} for the pack '${p.id}'?\n` : `Update the trust record of ${f.repository} for the pack '${p.id}'? It is trusted since ${since}.\n`);
   if (p.changes.length) row('Changes', p.changes.join('; '));
+  if (gone) row('Gone', gone);
   row('Repository', `github.com/${f.repository}, ${a.private ? 'private' : 'public'}, GitHub ID ${f.repositoryId}`);
   row('Pack', `${p.id}${a.label ? `, "${a.label}"` : ''}${a.description ? `: ${a.description}` : ''}`);
   row('Author', a.author);
   row('Release', `v${f.version}, commit ${f.commit.slice(0, 12)}${a.skipped.length ? `. Newer ones do not run on this core: ${a.skipped.slice(0, 3).join('; ')}` : ''}`);
+  for (const c of p.installed) row('Installed', `${c.version ? `v${c.version}` : 'without a version'}, ${COPY_TEXT[c.from](c)}`);
   row('Adds', a.adds.join('; ') || 'nothing it declares');
   row('Asks for', a.asks.join('; ') || 'nothing');
   row('Licence', a.licence ?? 'none found');
