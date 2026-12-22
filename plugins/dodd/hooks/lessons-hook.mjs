@@ -874,10 +874,10 @@ function onlyNamesActivation(command) {
 
 /** Options with which a reader runs a program or writes a file, also shortened, and an assignment before it. */
 const READER_RUNS_RE = /^\s*\w+=|--(?:pre\b|com|co?\b|op|ou|o\b|ext)|(?:^|\s)-[A-Za-z]*[Oo]/;
-/** Filters of a read. sed only prints lines by number or replaces text, with nothing but file names after it. */
-const FILTER_RE = /^(?:(?:cut|tr)(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?: [\w./:][\w./:-]*| 2>\/dev\/null)*$|awk(?: -F\S)? '\{print \$\d+\}'$)/;
-/** What may stand beside a read: a folder change, and a switch set to a number. */
-const READ_STEP_RE = /^(?:cd "?[\w./:-]+"?|export [A-Z_]+=\d+)?$/;
+/** The programs of a read, written out. sed only prints lines by number or replaces text, with nothing but file names after it. */
+const READ_RE = /^(?:(?:cat|head|tail|grep|wc|ls|echo|cut|tr|git (?:show|diff|log|grep|status))(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?: [\w./:][\w./:-]*| 2>\/dev\/null)*$|awk(?: -F\S)? '\{print \$\d+\}'$)/;
+/** What may stand beside a read: a folder change, and a switch such as MSYS_NO_PATHCONV=1. */
+const READ_STEP_RE = /^(?:cd "?[\w./:-]+"?|export [A-Z]+_NO_[A-Z]+=1)?$/;
 /** Does the command only read the grant code, with no yes or confirm and no other way to the grant? Running it asks. */
 function onlyReadsGrantCode(command) {
   const text = command.includes("<<") ? null : withPlainVariables(command);
@@ -885,8 +885,8 @@ function onlyReadsGrantCode(command) {
   if (text === null || [command, text].some((t) => /yes|confirm/i.test(plain(t))) || /["']/.test(text.replace(SHELL_TOKEN_RE, ""))) return false;
   const named = (s) => GRANT_NAME_RE.test(plain(s));
   return segmentsOf(text).map((s) => s.trim().replace(/^git -C [\w./:-]+ /, "git ")).every((s) => READ_STEP_RE.test(s)
-    || (((!/^(?:sed|find|printf|uniq|less)\b|^\S*[\\/]/.test(s) && readOnlySegment(s)) || FILTER_RE.test(s)) && ![s, unquote(s)].some((t) => READER_RUNS_RE.test(t))
-      && !/[`$&(<>\\|#\n]/.test(withoutStrings(s.replace(/2>&1|2>\/dev\/null/g, "")))
+    || (READ_RE.test(s) && ![s, unquote(s)].some((t) => READER_RUNS_RE.test(t))
+      && !/[`$&(<>\\|#\n{]|\s[*?[]/.test(withoutStrings(s.replace(/2>&1|2>\/dev\/null/g, "")))
       && !named(s.replace(/\bpack-grant(?:-cli\b|\.mjs\b)/g, "_"))));
 }
 
