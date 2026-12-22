@@ -41,7 +41,7 @@ flow("Add project validation and color selection", {}, async ({ page, go }) => {
 });
 
 flow("Owner options use their visible names", {}, async ({ page, go }) => {
-  await go("/tasks?view=list&task=T-0008");
+  await go("/tasks?task=T-0008");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const group = page.getByRole("radiogroup", { name: "Who does it" });
   for (const name of ["Me", "AI"]) {

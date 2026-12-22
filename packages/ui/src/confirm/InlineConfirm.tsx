@@ -1,8 +1,9 @@
 'use client';
-import { cloneElement, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from 'react';
+import { cloneElement, useContext, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from 'react';
 import { Button, type ButtonProps } from '../button/Button.tsx';
 import { spinnerTree } from '../button/spinner.ts';
 import { ownPresses, useMergedRef } from '../host-events.ts';
+import { OpenQuestions } from '../open-questions.ts';
 import { toReact } from '../react.ts';
 import { useOpen, type OpenProps } from '../use-open.ts';
 import { usePressGuard } from '../use-press-guard.ts';
@@ -19,7 +20,7 @@ export interface InlineConfirmProps extends OpenProps {
   /** The action is running. Set it in `onConfirm`; `busyLabel` then takes the place of the question. */
   busy?: boolean;
   busyLabel?: string;
-  /** The id of the record the action is for. An open question closes when it changes, so the answer cannot reach another record. */
+  /** The id of the record the action is for. An open question closes when it changes, so the answer cannot reach another record. A Side panel does that by itself, for its own record. */
   record?: string;
   /** The button that asks, shown while there is no question. Without one the host opens the question itself, with `open`. */
   trigger?: ReactElement<ButtonProps>;
@@ -27,9 +28,9 @@ export interface InlineConfirmProps extends OpenProps {
   className?: string;
 }
 
-/** Whether the question is still open for the record it was opened for. When that changes it is closed at once, and `close` tells the host. */
-function useSameRecord(asked: boolean, record: string | undefined, close: () => void): boolean {
-  const [seen, setSeen] = useState({ asked, record, stale: false });
+/** Whether the question is still open for the record it was opened for. When that changes it is closed at once, and `close` tells the host. `left`: it came up open, but was asked about the record before. */
+function useSameRecord(asked: boolean, record: string | undefined, left: () => boolean, close: () => void): boolean {
+  const [seen, setSeen] = useState(() => ({ asked, record, stale: left() }));
   if (seen.asked !== asked || seen.record !== record) {
     setSeen({ asked, record, stale: asked && (seen.stale || (seen.asked && seen.record !== record)) });
   }
@@ -44,8 +45,13 @@ let justTold = false;
 
 /** A question that goes away while it is open, such as with the record it stood in, tells its host that it is closed. Otherwise the next one would come up open, and its answer would reach another record. */
 function useToldWhenGone(root: RefObject<HTMLElement | null>, asked: boolean, close: () => void): void {
+  const panel = useContext(OpenQuestions);
   const last = useRef<{ element: HTMLElement | null; asked: boolean; close: () => void }>({ element: null, asked, close });
-  useLayoutEffect(() => { last.current = { element: root.current, asked, close }; });
+  useLayoutEffect(() => {
+    last.current = { element: root.current, asked, close };
+    if (asked) panel?.asked.set(last, panel.record);
+    else panel?.asked.delete(last);
+  });
   useEffect(() => () => {
     const { element, asked, close } = last.current;
     // Strict mode runs this once for a question that stays on the page.
@@ -63,7 +69,9 @@ function useToldWhenGone(root: RefObject<HTMLElement | null>, asked: boolean, cl
 export function InlineConfirm(props: InlineConfirmProps): ReactElement | null {
   const { question, confirmLabel, cancelLabel = 'Cancel', tone = 'plain', layout = 'row', busy = false, busyLabel = 'Working…', record, trigger, onConfirm, className } = props;
   const [asked, setOpen] = useOpen(props);
-  const open = useSameRecord(asked, record, () => setOpen(false));
+  const panel = useContext(OpenQuestions);
+  const left = () => props.open === true && panel !== null && [...panel.asked.values()].some((of) => of !== panel.record);
+  const open = useSameRecord(asked, record, left, () => setOpen(false));
   const view = busy ? 'busy' : open ? 'confirming' : 'idle';
   const id = useId();
   const root = useRef<HTMLDivElement>(null);

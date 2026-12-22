@@ -1,6 +1,6 @@
 "use client";
 
-// The small marks a task carries in any view: its key, status dot and tag, project and priority chips.
+// The small marks a task carries in any view: its key, status tag, project and priority chips.
 
 import type { Task } from "@/lib/tasks-client";
 import { categoryOfTask } from "@dodd/tasks/derive";
@@ -12,10 +12,6 @@ import { StatusTag as KitTag, type TagTone } from "@/components/ui/StatusTag";
 /** The key a person reads: CSA-12 when the task is in a project, else T-0042. */
 export function TaskRef({ t }: { t: Task }) {
   return <span className="tk-row-id" title={t.key ? `${t.key} (file ${t.id})` : t.id}>{t.key ?? t.id}</span>;
-}
-
-export function StatusDot({ t }: { t: Task }) {
-  return <span className="tk-status-dot" data-status={t.status} data-cat={categoryOfTask(t)} aria-label={t.status} />;
 }
 
 export function ProjectChip({ t, meta }: { t: Task; meta: TaskMeta }) {

@@ -1,28 +1,11 @@
-// Client side of the Tasks page's filter bar and grouping: which tasks show,
-// how they are split into groups (project lanes on the board, sections in the
-// list and on Today), and how a project is named and colored. Pure: no fetch.
+// Client side of the board's lanes: how tasks are split into groups, and how a project
+// is named and colored. The list's filters and groups are lib/pages/task-fields.ts. Pure: no fetch.
 
 import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
-import { localDate } from "@dodd/tasks/derive";
-import { SCOPE_DEFS, WORK_SCOPES, countScope, inProject, inScope, projectKeyOfChoices, storedProject, type ProjectKeyOf, type WorkScope } from "@dodd/tasks/selectors";
+import { projectKeyOfChoices } from "@dodd/tasks/selectors";
 
 export type GroupBy = "none" | "project" | "status" | "priority" | "owner";
-/** "" is every task; the others are the shared work scopes (@dodd/tasks/selectors), the same records every count links to. */
-export type TaskScope = "" | WorkScope;
-
-export const TASK_SCOPES: { value: TaskScope; label: string }[] = [
-  { value: "", label: "Any task" },
-  ...WORK_SCOPES.map((value) => ({ value, label: SCOPE_DEFS[value].label })),
-];
-
-export const GROUP_OPTIONS: { value: GroupBy; label: string }[] = [
-  { value: "none", label: "No grouping" },
-  { value: "project", label: "Group by project" },
-  { value: "status", label: "Group by status" },
-  { value: "priority", label: "Group by priority" },
-  { value: "owner", label: "Group by owner" },
-];
 
 /** What the settings say, as the views need it. */
 export interface TaskMeta {
@@ -31,49 +14,6 @@ export interface TaskMeta {
   projects: ProjectChoice[];
   /** Chips installed packages add to tasks, by task id (lib/data/task-chips.ts). */
   chips?: Record<string, DashboardTaskChip[]>;
-}
-
-export interface TaskFilter {
-  /** "" all, else a project value (a canonical key, or a label no project claims); "none" is a project like any other. */
-  project: string;
-  /** Only tasks with no project (?unfiled=1). */
-  unfiled?: boolean;
-  label: string;
-  owner: string;
-  q: string;
-  scope?: TaskScope;
-}
-
-/** The project picker's value for "No project": not a string a project value can be (it holds a NUL). */
-export const NO_PROJECT_OPTION = "\u0000unfiled";
-
-/** `projectOf` maps a stored label to its project (projectKeyOfChoices over the page's project choices), so
- *  tasks still filed under an alias a project absorbed are listed under that project. */
-export function filterTasks(tasks: Task[], f: TaskFilter, today = localDate(), projectOf: ProjectKeyOf = storedProject): Task[] {
-  const needle = f.q.toLowerCase().trim();
-  return tasks.filter(
-    (t) =>
-      (!f.scope || inScope(t, f.scope, today)) &&
-      inProject(t, { project: f.project, unfiled: f.unfiled }, projectOf) &&
-      (!f.label || (t.labels ?? []).includes(f.label)) &&
-      (!f.owner || t.owner === f.owner) &&
-      (!needle || `${t.id} ${t.key ?? ""} ${t.title} ${t.body} ${(t.labels ?? []).join(" ")}`.toLowerCase().includes(needle)),
-  );
-}
-
-/** The Tasks page's list and header counts. Every date rule uses `data.today`, the workspace's date the
- *  server sent (lib/data/tasks.ts workspaceToday), never the browser's clock, so Tasks and Today agree. */
-export function tasksPageView(data: { tasks: Task[]; today: string }, f: TaskFilter, projectOf: ProjectKeyOf = storedProject) {
-  const today = data.today;
-  const shown = filterTasks(data.tasks, f, today, projectOf);
-  return {
-    today,
-    shown,
-    open: countScope(shown, "open", today),
-    overdue: countScope(shown, "overdue", today),
-    ai: countScope(shown, "ready", today),
-    allOpen: countScope(data.tasks, "open", today),
-  };
 }
 
 export interface TaskGroup {

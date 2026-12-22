@@ -39,15 +39,16 @@ function Projects({ first = [] }: { first?: string[] }): ReactElement {
   return <Field label="Projects" help="Those that take part."><Combobox multiple placeholder="Add project…" options={PROJECTS} value={value} onValueChange={(v) => { emit(`projects:${v.join()}`); setValue(v); }} /></Field>;
 }
 
-/** The options are read when the list opens for the first time, and one more comes later. */
-function Arrives(): ReactElement {
+/** The options are read when the list opens for the first time, one more comes later, and a search may find none of them. */
+function Arrives({ first }: { first?: string }): ReactElement {
   const [options, setOptions] = useState<ListOption[] | null>(null);
   return (
     <div className="ex-input">
-      <Combobox aria-label="Task" options={options ?? []} loading={!options} onValueChange={(v) => emit(`task:${v}`)} />
+      <Combobox aria-label="Task" defaultValue={first} options={options ?? []} loading={!options} onValueChange={(v) => emit(`task:${v}`)} />
       <div className="ex-cluster">
         <Button onClick={() => setOptions(PROJECTS)}>Loaded</Button>
         <Button onClick={() => setOptions([{ value: 'first', label: 'Added first' }, ...PROJECTS])}>One more</Button>
+        <Button onClick={() => setOptions([])}>None</Button>
       </div>
     </div>
   );
@@ -119,6 +120,7 @@ const selects: Example[] = [
   { name: 'disabled', node: box(<Select aria-label="Priority" disabled options={PRIORITY} defaultValue="p2" />) },
   { name: 'disabled options, keys and hints', node: box(<Select aria-label="Project" options={[...PROJECTS.map((o, i) => ({ ...o, hint: String(9 - i) })), { value: 'old', label: 'Archive', disabled: true }, { value: 'late', label: 'Later' }]} defaultValue="nova" />) },
   { name: 'loading', node: box(<Select aria-label="Project" options={[]} loading />) },
+  { name: 'loading, with a value from a link', node: <Select label="Project" options={[]} loading value={['p-1029', 'p-1044']} /> },
   { name: 'no options', node: box(<Select aria-label="Project" options={[]} empty="No projects yet" />) },
   { name: '200 options', node: box(<Select aria-label="Task" options={MANY} defaultValue="t150" onValueChange={(v) => emit(`task:${v}`)} />) },
   { name: 'long text', node: box(<Select aria-label="Task" options={[{ value: 'a', label: LONG }, { value: 'b', label: LONG.replaceAll(' ', '_') }, { value: 'c', label: 'Short' }]} defaultValue="a" />) },
@@ -149,6 +151,7 @@ const combos: Example[] = [
   { name: 'error', node: box(<Field label="Project" error="Choose a project." required><Combobox options={PROJECTS} /></Field>) },
   { name: 'disabled', node: box(<><Combobox aria-label="Project" disabled options={PROJECTS} defaultValue="atlas" /><Combobox aria-label="Projects" multiple disabled options={PROJECTS} defaultValue={['atlas']} /></>) },
   { name: 'loading, then loaded', node: <Arrives /> },
+  { name: 'chosen, options on their way', node: <Arrives first="orbit" /> },
   { name: 'closed by its host', node: box(<HostCloses />) },
   { name: '200 options', node: box(<Combobox aria-label="Task" options={MANY} onValueChange={(v) => emit(`task:${v}`)} />) },
   { name: 'long text', node: box(<Combobox aria-label="Tasks" multiple options={[{ value: 'a', label: LONG }, { value: 'b', label: LONG.replaceAll(' ', '_') }, { value: 'c', label: 'Short' }]} defaultValue={['a', 'b', 'gone from the list']} />) },

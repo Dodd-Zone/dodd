@@ -297,7 +297,7 @@ flow("inbox.unreadable", desktop, async ({ page, go }) => {
   const retry = () => page.getByRole("button", { name: "Retry" }).press("Enter");
   try {
     await go(url());
-    await page.getByText("2 notes could not be read: quick-idea.md, untitled-3.md").waitFor();
+    await page.getByText("2 notes can't be read: quick-idea.md, untitled-3.md").waitFor();
     assert.deepEqual(await expectCount(page), [18, 23]);
     await page.getByText("Details").click();
     await page.getByText("content/inbox/quick-idea.md can't be read: a text with a colon needs quotes (line 2).").waitFor();
@@ -310,12 +310,12 @@ flow("inbox.unreadable", desktop, async ({ page, go }) => {
     }
     await page.keyboard.press("Escape");
     clean(); // the list follows by itself; Retry is pressed below
-    await eventually(async () => assert.equal(await page.getByText("could not be read").count(), 0));
+    await eventually(async () => assert.equal(await page.getByText("2 notes can't be read").count(), 0));
 
     fs.renameSync(inbox, away);
     fs.writeFileSync(inbox, "");
     await go(url());
-    await page.getByText("Notes could not be read").waitFor();
+    await page.getByText("Notes can't be read", { exact: true }).waitFor();
     assert.equal(await page.getByText("Inbox is empty").count(), 0);
     fs.rmSync(inbox);
     await retry();

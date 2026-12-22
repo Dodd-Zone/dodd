@@ -6,13 +6,13 @@
    ============================================================= */
 
 /* ---- Frame padding: one gutter and one title position for every page ----
-   A page's outermost box pads itself with these (.jv-page, .tk-main, .missions,
+   A page's outermost box pads itself with these (.jv-page, .missions,
    .projects, .rm-page, .sessions-shell, .today, .libhead, .sys-head). */
 :root { --frame-px: 28px; --frame-pt: 14px; --frame-max: 1720px; }
 @media (max-width: 760px) { :root { --frame-px: 16px; } }
 
 /* Cap the page around both panes. Each register still owns its inspector track. */
-.tk-page, .today, .sessions-shell, .rm-page, .projects, .missions, .libpage,
+.today, .sessions-shell, .rm-page, .projects, .missions, .libpage,
 .act-page, .jobs-page, .pk-register { max-width: var(--frame-max); }
 
 /* ---- Page tabs: links to the page's own sections ---- */

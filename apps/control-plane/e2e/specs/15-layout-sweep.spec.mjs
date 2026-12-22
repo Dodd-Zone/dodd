@@ -8,7 +8,7 @@ import { expectNotClipped, expectReachable } from "../lib/assertions.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const ROUTES = [
-  "/", "/tasks", "/tasks?view=week", "/tasks?view=board", "/tasks?view=list", "/tasks/settings", "/inbox", "/review", "/review/activation", "/missions",
+  "/", "/tasks", "/tasks?view=board", "/tasks?group=status&status=all", "/tasks/settings", "/inbox", "/review", "/review/activation", "/missions",
   "/roadmaps", "/roadmaps/2026-q4-atlas-recovery", "/library", "/library/lessons", "/library/proposals", "/projects", "/projects/ATLAS", "/projects/ATLAS?tab=settings",
   "/inbound", "/sessions", "/system", "/status", "/packs/fx-notes-pack", "/does-not-exist",
 ];

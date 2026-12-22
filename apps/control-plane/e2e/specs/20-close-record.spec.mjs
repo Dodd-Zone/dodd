@@ -1,6 +1,7 @@
 // Case 20, address.close: closing a record goes back to the page of the dashboard it was opened from, and
 // never leaves the dashboard (D17, lib/use-detail-param.ts), in a real browser with its own history.
 import assert from "node:assert/strict";
+import { focused, links, rows } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -70,13 +71,13 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   if (phone) return; // the record covers the list, so there is no moving between records
 
   // A filter changed while the record is open stays when it closes: the list's old entry is not gone back to.
-  await go("/tasks?view=list");
-  await page.locator(`[data-register-row="${id}"] a.rg-row-link`).click();
+  await go("/tasks?sort=created&group=none");
+  await rows(page).filter({ hasText: title }).click();
   await opened();
   const search = page.getByRole("searchbox", { name: "Search tasks" });
   await search.fill(title);
   await eventually(() => assert.equal(new URL(page.url()).searchParams.get("q"), title));
-  await page.locator("button.rg-ins-close").filter({ visible: true }).first().click();
+  await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
   const searchKept = async () => {
     const url = new URL(page.url());
     assert.deepEqual([url.pathname, url.searchParams.get("task"), url.searchParams.get("q")], ["/tasks", null, title]);
@@ -87,10 +88,7 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   await searchKept();
 
   // Moving between records replaces the entry: one close (and one Back) returns to the list.
-  for (const [list, row, close] of [
-    ["/tasks?view=list", "[data-register-row] a.rg-row-link", "button.rg-ins-close"],
-    ["/inbox", ".dodd-page .dodd-row a", "button.c-inspector-close"],
-  ]) {
+  for (const [list, row] of [["/tasks", ".dodd-page .dodd-row a[data-part='title']"], ["/inbox", ".dodd-page .dodd-row a[data-part='title']"]]) {
     await go("/missions");
     await go(list);
     const length = await page.evaluate(() => window.navigation.currentEntry.index);
@@ -100,7 +98,7 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
       await settle(page);
     }
     assert.equal(await page.evaluate(() => window.navigation.currentEntry.index), length + 1, `${list}: one entry for three records`);
-    await page.locator(close).filter({ visible: true }).first().click();
+    await page.locator("button.c-inspector-close").filter({ visible: true }).first().click();
     await at(list);
   }
 });
@@ -119,42 +117,54 @@ async function seed(page, base, title, extra = {}) {
 
 // The first arrow key on a list that names no record yet must not take the list's own history entry: Escape
 // would then go to the page before the list.
-for (const [name, list, param] of [["tasks", "/tasks?view=list", "task"], ["missions", "/missions", "mission"]]) {
-  flow(`address.keys.${name}`, { kinds: ["desktop"] }, async ({ page, base, go }) => {
-    await go("/");
-    await go(list);
-    await page.locator("[data-register-row]").first().focus();
-    await page.keyboard.press("ArrowDown");
-    await eventually(() => assert.ok(new URL(page.url()).searchParams.get(param), "the arrow key names a record"));
-    await settle(page);
-    await page.keyboard.press("Escape");
-    await eventually(() => assert.equal(page.url(), `${base}${list}`));
-    await page.waitForTimeout(500); // a navigation back would have landed by now
-    assert.equal(page.url(), `${base}${list}`);
-  });
-}
+flow("address.keys.missions", { kinds: ["desktop"] }, async ({ page, base, go }) => {
+  await go("/");
+  await go("/missions");
+  await page.locator("[data-register-row]").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await eventually(() => assert.ok(new URL(page.url()).searchParams.get("mission"), "the arrow key names a record"));
+  await settle(page);
+  await page.keyboard.press("Escape");
+  await eventually(() => assert.equal(page.url(), `${base}/missions`));
+  await page.waitForTimeout(500); // a navigation back would have landed by now
+  assert.equal(page.url(), `${base}/missions`);
+});
 
-// The board loads a task on click (the list does not). On a slow load, typing in the search drops that move; the
-// next click on the same card opens it.
-flow("address.dropped-click", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
+// On the Tasks list the arrows move only the focus until a task is open; then the open task moves along, in one history entry.
+flow("address.keys.tasks", { kinds: ["desktop"] }, async ({ page, base, go }) => {
+  await go("/");
+  await go("/tasks");
+  const names = await links(page).allTextContents();
+  await links(page).first().focus();
+  await page.keyboard.press("ArrowDown");
+  assert.deepEqual([await focused(page), page.url()], [names[1], `${base}/tasks`]);
+  const task = () => new URL(page.url()).searchParams.get("task");
+  await page.keyboard.press("Enter");
+  await eventually(() => assert.ok(task(), "Enter opens the task"));
+  const second = task();
+  await page.keyboard.press("ArrowDown");
+  await eventually(() => assert.notEqual(task(), second, "the arrow key names the next task"));
+  await eventually(async () => assert.equal(await focused(page), names[2]));
+  await settle(page);
+  await page.keyboard.press("Escape");
+  await eventually(() => assert.equal(page.url(), `${base}/tasks`));
+  await page.waitForTimeout(500); // a navigation back would have landed by now
+  assert.equal(page.url(), `${base}/tasks`);
+});
+
+// The board opens a task without asking the server for the page again, and it stays open while the search is typed.
+flow("address.board-click", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
   const title = `Clicked twice ${Date.now()}`;
   const id = await seed(page, base, title);
   await go("/tasks?view=board");
-  const card = page.locator("button.tk-card-open", { hasText: title });
-  const slow = /[?&]task=/;
-  await page.route(slow, async (route) => {
-    await new Promise((r) => setTimeout(r, 3000));
-    await route.continue().catch(() => {});
-  });
-  const asked = page.waitForRequest((r) => slow.test(r.url()));
-  await card.click();
-  await asked;
+  const asked = [];
+  page.on("request", (r) => { if (r.headers().rsc && /[?&]task=/.test(r.url())) asked.push(r.url()); });
+  await page.locator("button.tk-card-open", { hasText: title }).click();
+  await page.locator(".c-inspector", { hasText: id }).waitFor({ state: "visible" });
+  assert.deepEqual(asked, [], "opening a card reads nothing again");
   await page.getByRole("searchbox", { name: "Search tasks" }).fill(title);
   await eventually(() => assert.equal(new URL(page.url()).searchParams.get("q"), title));
-  assert.equal(new URL(page.url()).searchParams.get("task"), null, "the first click has not landed");
-  await page.unroute(slow, { behavior: "ignoreErrors" });
-  await card.click();
-  await eventually(() => assert.equal(new URL(page.url()).searchParams.get("task"), id, "the second click opens the card"));
+  assert.equal(new URL(page.url()).searchParams.get("task"), id, "the card stays open");
 });
 
 // Going back restores what was rendered before and drops a refresh still in flight, so close reads the page again.
@@ -176,10 +186,10 @@ flow("address.stale-shallow", { server: "rw" }, async ({ page, phone, base, go }
   const id = await seed(page, base, title);
   // From outside the dashboard, so close rewrites the address instead of going back.
   await page.goto("about:blank");
-  await go(`/tasks?view=list&task=${id}`);
+  await go(`/tasks?task=${id}`);
   await page.locator("button[aria-label='Delete task']").click();
   await page.locator(".app-dialog .abtn--primary").click();
-  await eventually(() => assert.equal(page.url(), `${base}/tasks?view=list`));
+  await eventually(() => assert.equal(page.url(), `${base}/tasks`));
   await eventuallyLong(async () => assert.equal(await page.locator("main").getByText(title, { exact: true }).count(), 0, "the list still shows the deleted task"));
 });
 
@@ -189,7 +199,7 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
   await go(FROM_MISSION);
   await page.getByRole("link", { name: title, exact: true }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  const status = page.locator("button[aria-label^='Status:']");
+  const status = page.locator(".c-inspector button[aria-label^='Status:']");
   await status.waitFor({ state: "visible" });
   await settle(page);
   // Hold the page's own re-reads, so the close always lands while the one after the save is in flight.

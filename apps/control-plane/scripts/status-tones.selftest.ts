@@ -44,7 +44,6 @@ check("late and overdue are amber, never coral", () => {
   assert.equal(late["--c"], "var(--warn)");
   assert.equal(late["--t"], "var(--warn-weak)");
   assert.equal(decls("tasks.css", ".tk-late").color, "var(--warn)");
-  assert.equal(decls("tasks.css", ".tk-reg-due[data-late]").color, "var(--warn)");
   assert.match(decls("tasks.css", '.wk-col[data-kind="overdue"]')["border-color"], /var\(--warn\)/);
   assert.equal(decls("tasks.css", '.wk-col[data-kind="overdue"] .wk-col-h').color, "var(--warn)");
   for (const f of ["status.css", "tasks.css"]) assert.doesNotMatch(read(`../app/styles/${f}`), /(late|overdue)[^{}]*\{[^}]*--danger/, f);

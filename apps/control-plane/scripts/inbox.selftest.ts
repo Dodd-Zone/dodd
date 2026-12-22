@@ -55,7 +55,7 @@ test("the Inbox list and its panel", async () => {
   assert.match(draw("", []).html, /Inbox is empty/);
   assert.doesNotMatch(draw("", []).html, /Show all notes/);
   assert.match(draw("q=nothing").html, /No notes match these filters/);
-  assert.match(draw("", ROWS, ["quick-idea.md", "untitled-3.md"].map((name) => ({ name, reason: "why", item: true }))).html, /2 notes could not be read: quick-idea\.md, untitled-3\.md</);
+  assert.match(draw("", ROWS, ["quick-idea.md", "untitled-3.md"].map((name) => ({ name, reason: "why", item: true }))).html, /2 notes can&#x27;t be read: quick-idea\.md, untitled-3\.md</);
 
   const open = draw("note=inbox/a.md");
   for (const words of ["Captured note", "Call the vendor: more about a", "Process note", "Archive note", "Delete note Call the vendor", "/library?item=inbox%2Fa.md"]) assert.ok(open.panel.includes(words), words);

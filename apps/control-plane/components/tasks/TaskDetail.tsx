@@ -20,12 +20,12 @@
 // Here the parts are put together: panel/ draws them, writes/ holds the saves, the draft and the conflict.
 //
 // One frame everywhere: the page frame's Inspector (components/ui/Inspector.tsx:
-// beside the Tasks register above 1240px, a sheet below it, a full page with
+// beside the Tasks list above 1240px, a sheet below it, a full page with
 // Back on a phone), with the controls in its footer. Today and a roadmap have
-// no register, so they pass overlay (always the sheet) and keep ?task= in their
+// no list beside it, so they pass overlay (always the sheet) and keep ?task= in their
 // address (lib/use-detail-param.ts), as Tasks does.
 
-import { useCallback, useRef, useState } from "react";
+import { useState } from "react";
 import { TaskActions } from "@/components/tasks/panel/TaskActions";
 import { TaskEditForm } from "@/components/tasks/panel/TaskEditForm";
 import { TaskFacts } from "@/components/tasks/panel/TaskFacts";
@@ -41,7 +41,6 @@ import { useTaskSaves } from "@/components/tasks/writes/use-task-saves";
 import { TaskComments } from "@/components/tasks/TaskComments";
 import { TaskRead } from "@/components/tasks/TaskRead";
 import { Icon } from "@/components/ui/Icon";
-import { useRegister } from "@/components/register/RegisterSplit";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 
@@ -67,22 +66,11 @@ export function TaskDetail({
   priorities: TaskPriorityDef[];
   onClose: () => void;
   onChanged: () => void;
-  /** Always true: RegisterLayout reads it from the element to know the inspector is open. */
+  /** Always true: RegisterLayout (a roadmap) reads it from the element to know the inspector is open. */
   open: true;
-  /** A sheet over the page at every width (Today, a roadmap: no register column). */
+  /** A sheet over the page at every width (Today, a roadmap: no list beside it). */
   overlay?: boolean;
 }) {
-  // Inside the Tasks register (R4's RegisterSplit) the task is its inspector pane; Today and a roadmap keep the v1 sheet.
-  const reg = useRegister();
-  const inRegister = Boolean(reg) && !overlay;
-  // The register shows its first row when the address names none. Before an edit, name it, so a change that
-  // reorders the list (a new due date) cannot swap the inspector to another task mid-edit (review #32-1).
-  const regRef = useRef(reg);
-  regRef.current = reg;
-  const pin = useCallback(() => {
-    const r = regRef.current;
-    if (r && r.implicit && r.selectedId === id) r.select(id);
-  }, [id]);
   const [newProject, setNewProject] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const notes = useTaskNotes(id, initial);
@@ -91,19 +79,18 @@ export function TaskDetail({
   const { editing, setEditing, titleRef, editButtonRef } = edit;
   const record = useTaskRecord(id, initial, notes, edit);
   const { task, missing, taskRef, resumable } = record;
-  const saves = useTaskSaves({ id, notes, record, pin, onChanged, onClose });
+  const saves = useTaskSaves({ id, notes, record, onChanged, onClose });
   const { saving, error, setError, remove } = saves;
   const fields = useFieldEdits(saves);
   const finishEditing = useFinishEditing({ notes, edit, saves, fields });
 
-  if (missing || !task) return <TaskMissing id={id} missing={missing} inRegister={inRegister} overlay={overlay} onClose={onClose} />;
+  if (missing || !task) return <TaskMissing id={id} missing={missing} overlay={overlay} onClose={onClose} />;
 
   const notesConflict = hasNotesConflict(body, base, task.body);
   return (
     <TaskFrame
       task={task}
       statuses={statuses}
-      inRegister={inRegister}
       overlay={overlay}
       onClose={onClose}
       actions={
@@ -115,7 +102,6 @@ export function TaskDetail({
           titleError={fields.titleError}
           notesConflict={notesConflict}
           dirty={dirty}
-          pin={pin}
           setEditing={setEditing}
           onDone={finishEditing}
           remove={remove}

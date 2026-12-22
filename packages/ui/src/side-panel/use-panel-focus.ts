@@ -1,11 +1,16 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from 'react';
 import { useLostFocus } from '../use-lost-focus.ts';
-import { giveBack, holdBack, placeOf, type Place } from './behind.ts';
+import { giveBack, holdBack, openerOf, placeOf, type Place } from './behind.ts';
 import type { PanelForm } from './use-panel-form.ts';
 
 const nowhere = () => !document.activeElement || document.activeElement === document.body;
 const FIELD = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit]), textarea, select, [contenteditable]:not([contenteditable=false])';
+const SHEET = '.dodd-panel[aria-modal="true"]';
 const OTHER_DIALOG = 'dialog[open], [aria-modal="true"], [popover="auto"]:popover-open, [popover=""]:popover-open';
+
+/** Whether another dialog lies over `panel`. Of two sheets it is the one that stands later in the page; a sheet always lies over a column. */
+const liesOver = (other: Element, panel: Element, form: PanelForm) =>
+  other !== panel && !other.contains(panel) && !(form === 'sheet' && other.matches(SHEET) && other.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING);
 
 interface PanelFocus {
   root: RefObject<HTMLElement | null>;
@@ -24,16 +29,21 @@ interface PanelFocus {
 export function usePanelFocus({ root, target, list, record, form, alone, takeFocus, onClose }: PanelFocus) {
   const opener = useRef<Element | null>(null);
   const place = useRef<Place | undefined>(undefined);
+  const pressed = useRef<Element | null>(null);
   const shown = useRef<string | null>(null);
   const stood = useRef(form);
   const lost = useRef(false);
   const now = useRef({ list, alone, onClose, form });
   now.current = { list, alone, onClose, form };
+  // While drawing: once the page has changed, the item of the menu that opened this record is gone, and nothing says whose it was.
+  if (shown.current !== record && typeof document !== 'undefined') pressed.current = nowhere() ? null : openerOf(document.activeElement);
 
   useLayoutEffect(() => {
     const panel = root.current!;
     const active = document.activeElement;
-    if (!nowhere() && !panel.contains(active)) opener.current = active;
+    const from = nowhere() ? pressed.current : openerOf(active);
+    pressed.current = null;
+    if (from?.isConnected && !panel.contains(from)) opener.current = from;
     if (shown.current !== record) place.current = undefined;
     // On every change, because the row is no longer marked, or gone, by the time the panel closes.
     place.current = placeOf(list?.current, opener.current) ?? place.current;
@@ -50,9 +60,11 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
   useLayoutEffect(() => {
     const panel = root.current!;
     return () => {
-      const ours = nowhere() || panel.contains(document.activeElement);
+      const had = nowhere() ? null : document.activeElement;
       // Once the page has changed: the list may only be there then.
       queueMicrotask(() => {
+        // Also what went away together with the panel, such as the item of a menu that is drawn at the end of the page.
+        const ours = !had || panel.contains(had) || !had.isConnected;
         if (ours && !panel.isConnected && !now.current.alone && (nowhere() || !document.activeElement!.isConnected)) giveBack(now.current.list?.current, place.current, opener.current);
       });
     };
@@ -66,8 +78,9 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
       const panel = root.current!;
       // A key that is held down says it again and again: it left a field, and must not go on to close the panel.
       if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || e.isComposing || !onClose) return;
-      if (!nowhere() && !panel.contains(active) && !(form === 'panel' && list?.current?.contains(active))) return;
-      if (Array.from(document.querySelectorAll(OTHER_DIALOG)).some((other) => other !== panel && !other.contains(panel))) return;
+      // From the list too, and for a sheet from another sheet under it.
+      if (!nowhere() && !panel.contains(active) && !(form === 'panel' ? list?.current?.contains(active) : form === 'sheet' && active!.closest(SHEET))) return;
+      if (Array.from(document.querySelectorAll(OTHER_DIALOG)).some((other) => liesOver(other, panel, form))) return;
       e.preventDefault();
       // What was typed must not go with one press: the first one only leaves the field.
       if (panel.contains(active) && active!.matches(FIELD)) target.current?.focus({ preventScroll: true });
