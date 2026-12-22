@@ -6,7 +6,7 @@ summary: "The staging copy leaves out this PC's remote-access folder — `stagin
 ## What changed
 
 - `staging.mjs refresh` names the folders it left out, and the entries of `staging-keep.txt` it did
-  not keep for this reason.
+  not keep for this reason. It also no longer keeps a file that a link leads to outside the staging copy.
 - A `pack-services.mjs stop` on the copy can no longer stop the real workspace's pack services: the copy
   no longer has their process IDs.
 - The same holds for an older copy of a workspace inside the workspace (`.dodd/remote/` at any depth).

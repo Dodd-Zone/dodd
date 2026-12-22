@@ -307,7 +307,7 @@ const commands = {
     const kept = Object.keys(own.keep).filter((r) => !r.startsWith('.staging-dropped'));
     if (kept.length) console.log(`  kept from the old copy (${KEEP_FILE}): ${kept.join(', ')}`);
     if (own.dropped.length) console.log(`  only on staging, not in ${KEEP_FILE}, saved to .staging-dropped/: ${own.dropped.join(', ')}`);
-    if (own.refused.length) console.log(`  listed in ${KEEP_FILE} but never kept, because it belongs to this machine's running workspace: ${own.refused.join(', ')}`);
+    if (own.refused.length) console.log(`  listed in ${KEEP_FILE} but not kept, because it belongs to this machine's running workspace or a link leads out of the copy: ${own.refused.join(', ')}`);
     if (swapped.leftover) console.log(`  note: the old copy could not be deleted; remove ${swapped.leftover} yourself`);
     console.log(`  ${stats.files} files, ${stats.dbs} database(s) by online backup, ${rewritten} file(s) pointed at dev${stats.skipped.length ? `; skipped ${stats.skipped.length}: ${stats.skipped.join(', ')}` : ''}`);
     if (stats.nested.length) console.log(`  nested workspace copies not copied (the state backup leaves them out too): ${stats.nested.join(', ')}`);

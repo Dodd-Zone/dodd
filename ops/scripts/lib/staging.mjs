@@ -518,8 +518,10 @@ export function stagingOwnFiles(stagingWs, prodWs) {
     if (path.isAbsolute(norm) || norm.startsWith('..')) continue;
     const f = path.join(stagingWs, norm);
     if (!fs.existsSync(f) || !fs.statSync(f).isFile()) continue;
-    // Judged by the listed name and by the file it really is (a link, also out of the copy; a Windows short name).
-    if (machineOnly(norm) || machineOnly(path.relative(root, fs.realpathSync.native(f)))) refused.push(norm);
+    // Judged by the listed name and by the file it really is: a link, or a Windows short name,
+    // can lead to a machine-only folder, and a link can lead out of the copy.
+    const rel = path.relative(root, fs.realpathSync.native(f));
+    if (rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || machineOnly(norm) || machineOnly(rel)) refused.push(norm);
     else keep[norm] = fs.readFileSync(f);
   }
   for (const e of fs.readdirSync(stagingWs, { withFileTypes: true })) {
@@ -589,8 +591,8 @@ const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.c
  *  could stop the real ones. Dodd creates run/ and services/ again when it needs them. */
 const MACHINE_ONLY = new Set(['remote', 'run', 'services']);
 
-/** Is this path one of those folders, or inside one? At any depth: a link can lead into the real
- *  workspace, and a workspace can hold an older copy of itself. */
+/** Is this path one of those folders, or inside one? At any depth: a workspace can hold
+ *  an older copy of itself. */
 export const machineOnly = (file) => {
   const names = path.normalize(file).toLowerCase().split(path.sep);
   return names.some((name, i) => (name === '.dodd' || name === '.jarvis') && MACHINE_ONLY.has(names[i + 1]));

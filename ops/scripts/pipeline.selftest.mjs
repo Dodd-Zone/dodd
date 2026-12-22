@@ -456,24 +456,27 @@ try {
   }));
 
   // What a refresh carries over: the keep list's files, and staging-only top-level files to .staging-dropped/.
-  fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n.dodd/remote/tunnel-token\n.DODD/./Run/control-token\nlinked/tunnel-token\nto-real/tunnel-token\nto-state/remote/tunnel-token\nto-ws/.dodd/remote/tunnel-token\n');
+  fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n.dodd/remote/tunnel-token\n.DODD/./Run/control-token\nlinked/tunnel-token\nto-real/tunnel-token\nto-state/remote/tunnel-token\nto-ws/.dodd/remote/tunnel-token\nto-ws/content/remote/keep\nto-notes/plan.md\nto-file.md\n');
   for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token']) {
     fs.mkdirSync(path.dirname(path.join(st, rel)), { recursive: true });
     fs.writeFileSync(path.join(st, rel), 'x');
   }
   // Links inside the copy, and out of it into the real workspace.
-  const links = { linked: path.join(st, '.dodd', 'remote'), 'to-real': path.join(ws, '.dodd', 'remote'), 'to-state': path.join(ws, '.dodd'), 'to-ws': ws };
-  for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(st, name), 'junction');
-  fs.writeFileSync(path.join(st, 'project-context.yaml'), 'version: 1\n');
+  const links = { linked: path.join(st, '.dodd', 'remote'), 'to-real': path.join(ws, '.dodd', 'remote'), 'to-state': path.join(ws, '.dodd'), 'to-ws': ws, 'to-notes': path.join(st, 'notes') };
   fs.mkdirSync(path.join(st, 'notes'), { recursive: true });
+  for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(st, name), 'junction'); // a symlink where there are no junctions
+  // A link to a single file needs special rights on Windows.
+  if (process.platform !== 'win32') { links['to-file.md'] = path.join(ws, 'start.bat'); fs.symlinkSync(links['to-file.md'], path.join(st, 'to-file.md')); }
+  fs.writeFileSync(path.join(st, 'project-context.yaml'), 'version: 1\n');
   fs.writeFileSync(path.join(st, 'notes', 'plan.md'), 'plan\n');
   fs.writeFileSync(path.join(st, 'scratch.txt'), 'only here\n');
   const own = stagingOwnFiles(st, ws);
   const keys = Object.keys(own.keep).map((k) => k.split(path.sep).join('/')).sort();
-  check('a refresh keeps the listed files and the list, and saves other staging-only files', keys.join() === '.staging-dropped/scratch.txt,notes/plan.md,project-context.yaml,staging-keep.txt' && own.dropped.join() === 'scratch.txt', keys.join());
+  check('a refresh keeps the listed files and the list, and saves other staging-only files', keys.join() === '.staging-dropped/scratch.txt,notes/plan.md,project-context.yaml,staging-keep.txt,to-notes/plan.md' && own.dropped.join() === 'scratch.txt', keys.join());
   // .DODD is a second folder where names are case-sensitive, and absent there.
   const refused = own.refused.map((k) => k.split(path.sep).join('/').toLowerCase());
   check('the keep list cannot bring back remote access or process state, by name or through a link', ['.dodd/remote/tunnel-token', 'linked/tunnel-token', 'to-real/tunnel-token', 'to-state/remote/tunnel-token', 'to-ws/.dodd/remote/tunnel-token'].every((f) => refused.includes(f)) && refused.includes('.dodd/run/control-token') === fs.existsSync(path.join(st, '.DODD')), own.refused.join());
+  check('the keep list keeps no file that a link leads to outside the copy', refused.includes('to-ws/content/remote/keep') && (process.platform === 'win32' || refused.includes('to-file.md')) && !refused.includes('to-notes/plan.md'), own.refused.join());
   for (const name of Object.keys(links)) fs.unlinkSync(path.join(st, name));
   check('files prod also has, and the staging launchers, are not carried over', !keys.includes('.env') && !keys.some((k) => /start\.bat/.test(k)));
 
@@ -553,7 +556,7 @@ try {
     }
     fs.writeFileSync(path.join(RL.stagingWs, KEEP_FILE), '.dodd/remote/old-token\n');
     const again = refresh();
-    check('a refresh removes them from an older copy, also when the keep list names them', again.status === 0 && machineState.every((d) => !fs.existsSync(d)) && /never kept.*old-token/.test(again.stdout), `${again.stdout}${again.stderr}`.slice(0, 600));
+    check('a refresh removes them from an older copy, also when the keep list names them', again.status === 0 && machineState.every((d) => !fs.existsSync(d)) && /not kept.*old-token/.test(again.stdout), `${again.stdout}${again.stderr}`.slice(0, 600));
 
     // A failed refresh keeps the old copy: a "database" that is not SQLite stops the copy half way.
     fs.writeFileSync(path.join(RL.stagingWs, 'only-on-staging.txt'), 'old copy');
