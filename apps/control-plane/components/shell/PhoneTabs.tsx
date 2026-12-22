@@ -39,8 +39,8 @@ interface Common {
   owner: string;
   /** Today's date ("" until the browser's clock is read). */
   date: string;
-  /** The workspace counts at the foot of More (null: the source could not be read). */
-  counts: { unreadReports: number | null; activeMissions: number | null };
+  /** The workspace counts at the foot of More (null: not arrived yet; a null count: the source could not be read). */
+  counts: { unreadReports: number | null; activeMissions: number | null } | null;
 }
 
 const count = (n: number | null, one: string, many: string) => (n == null ? `? ${many}` : `${n} ${n === 1 ? one : many}`);
@@ -168,8 +168,9 @@ export function MoreSheet({
           </section>
         ) : null}
         <div className="phone-more-foot">
+          {/* Before the counts arrive the line is empty but keeps its height. */}
           <span>
-            {count(counts.unreadReports, "unread report", "unread reports")} · {count(counts.activeMissions, "active mission", "active missions")}
+            {counts ? `${count(counts.unreadReports, "unread report", "unread reports")} · ${count(counts.activeMissions, "active mission", "active missions")}` : "\u00a0"}
           </span>
           <span className="rail-owner">
             <span className="rail-dot" aria-hidden="true" />
