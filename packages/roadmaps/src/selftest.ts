@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { askDecision, claimAnswer, getDecision, openTaskStore, taskResolver } from "@dodd/tasks";
 import { hasProof } from "./proof.ts";
-import { auditRoadmaps, getRoadmap, listRoadmaps, roadmapsBriefLine, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
+import { auditRoadmaps, countsAsWaiting, getRoadmap, listRoadmaps, roadmapsBriefLine, sumWaiting, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
 
 const ws = mkdtempSync(join(tmpdir(), "dodd-roadmaps-test-"));
 const contentDir = join(ws, "content");
@@ -760,6 +760,58 @@ phases:
       { stream: "stream-4", reason: "Stream file must be a mapping" },
     ]);
     for (const e of [...broken, ...errors("listed")]) assert.ok(!e.reason.includes(basename(ws)) && !(e.file ?? "").includes(basename(ws)), e.reason);
+  }
+
+  // Closed by hand: `status: complete` with a `closed` date reads as complete, also with open steps.
+  {
+    const root = join(ws, "closed-ws");
+    const content = join(root, "content");
+    const state = join(root, ".dodd");
+    const gone = openTaskStore({ contentDir: content, stateDir: state }).create({ title: "Gone", status: "done", owner: "me" });
+    // An open step last touched long ago, an owner action, and an owner action whose task is closed.
+    const stream = `stream: a\ntitle: A\nupdated: "2026-11-01T00:00:00Z"\nowner_actions:\n  - title: Decide\n  - title: Old\n    task: ${gone.id}\nphases:\n  - id: "1"\n    title: P\n    items:\n      - title: Built\n        status: done\n      - title: Left open\n        status: doing\n`;
+    const roadmap = (slug: string, yaml: string, readme = "") => {
+      const dir = join(content, "roadmaps", slug);
+      mkdirSync(join(dir, "streams"), { recursive: true });
+      writeFileSync(join(dir, "roadmap.yaml"), `title: ${slug}\n${yaml}`);
+      if (readme) writeFileSync(join(dir, "README.md"), `---\n${readme}\n---\n`);
+      writeFileSync(join(dir, "streams", "a.yaml"), stream);
+    };
+    const day = "closed: 2026-12-19\n";
+    roadmap("in-yaml", `status: complete\n${day}`);
+    roadmap("in-readme", "", "status: complete\nclosed: 2026-12-19");
+    roadmap("one-each", "status: complete\n", "closed: 2026-12-19");
+    roadmap("no-date", "status: complete\n");
+    roadmap("not-a-date", "status: complete\nclosed: soon\n");
+    roadmap("no-such-day", "status: complete\nclosed: 2026-02-30\n");
+    roadmap("yaml-date-wins", "status: complete\nclosed: soon\n", "closed: 2026-12-19");
+    roadmap("yaml-status-wins", "status: active\n", "status: complete\nclosed: 2026-12-19");
+    roadmap("date-only", day);
+    roadmap("on-hold", `status: on-hold\n${day}`);
+    roadmap("archived", `status: archived\n${day}`);
+
+    const listed = listRoadmaps(content, state);
+    const closedByHand = ["in-readme", "in-yaml", "one-each"];
+    const expected: Record<string, string> = {
+      "in-yaml": "complete", "in-readme": "complete", "one-each": "complete", "no-date": "active", "not-a-date": "active",
+      "no-such-day": "active", "yaml-date-wins": "active", "yaml-status-wins": "active", "date-only": "active",
+      "on-hold": "on-hold", archived: "archived",
+    };
+    assert.deepEqual(Object.fromEntries(listed.map((r) => [r.slug, r.status])), expected);
+    for (const slug of closedByHand) {
+      const row = listed.find((r) => r.slug === slug)!;
+      assert.deepEqual([row.counts.done, row.counts.doing, row.counts.total], [1, 1, 2], `${slug}: the open step stays counted`);
+      assert.equal(row.stalledSince, undefined, `${slug}: a closed roadmap is never stalled`);
+      assert.equal(row.waitingCount, 1, `${slug}: its own row still shows the owner action`);
+      assert.equal(countsAsWaiting(row), false, slug);
+      assert.equal(getRoadmap(content, state, slug)!.streams[0].phases[0].items.length, 2, `${slug}: the open step stays on its page`);
+    }
+    assert.ok(listed.find((r) => r.slug === "no-date")!.stalledSince, "the same roadmap without the date is stalled");
+    assert.equal(sumWaiting(listed.filter((r) => closedByHand.includes(r.slug))).total, 0);
+    assert.equal(roadmapsBriefLine(listed.filter((r) => closedByHand.includes(r.slug))), "");
+    const problems = auditRoadmaps(content, state);
+    assert.deepEqual(problems.filter((p) => closedByHand.includes(p.slug)), [], "no stale stream or owner action to clean up");
+    assert.ok(problems.some((p) => p.slug === "no-date" && p.kind === "stale-action"));
   }
 
   const probs = auditRoadmaps(contentDir, stateDir);

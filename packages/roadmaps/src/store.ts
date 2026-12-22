@@ -398,12 +398,21 @@ function allSettled(c: StatusCounts): boolean {
   return c.total + c.dropped > 0 && c.done === c.total;
 }
 
-/** `released`: steps stored as blocked that readiness now reports as todo. They count as blocked here, so a
+/** A real calendar day written as YYYY-MM-DD. */
+function isDay(v: string | undefined): boolean {
+  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const at = Date.parse(`${v}T00:00:00Z`);
+  return Number.isFinite(at) && new Date(at).toISOString().startsWith(v);
+}
+
+/** `closed`: the day a person closed the roadmap. With `status: complete` it reads as complete, also with open
+ *  steps; `complete` without it leaves the steps to decide, so a forgotten word hides no open work.
+ *  `released`: steps stored as blocked that readiness now reports as todo. They count as blocked here, so a
  *  roadmap does not fall back from active to draft because what it waited on closed. */
-function deriveRoadmapStatus(explicit: string | undefined, counts: StatusCounts, released = 0): string {
+function deriveRoadmapStatus(explicit: string | undefined, closed: string | undefined, counts: StatusCounts, released = 0): string {
   const norm = explicit?.trim().toLowerCase();
   if (norm === "archived" || norm === "on-hold") return norm;
-  if (allSettled(counts)) return "complete";
+  if (allSettled(counts) || (norm === "complete" && isDay(closed))) return "complete";
   if (counts.doing > 0 || counts.done > 0 || counts.waiting > 0 || counts.blocked > 0 || released > 0) return "active";
   return "draft";
 }
@@ -883,7 +892,7 @@ function readRoadmapDir(
 
   const totalCounts = sumCounts(resolvedStreams.map((s) => s.counts));
   const title = str(cfg.title) ?? str(fm.title) ?? h1 ?? slug;
-  const status = deriveRoadmapStatus(str(cfg.status) ?? str(fm.status), totalCounts, released);
+  const status = deriveRoadmapStatus(str(cfg.status) ?? str(fm.status), str(cfg.closed) ?? str(fm.closed), totalCounts, released);
   const summary = str(cfg.summary) ?? str(fm.summary);
   const updated =
     str(cfg.updated) ??

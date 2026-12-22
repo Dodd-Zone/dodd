@@ -910,6 +910,17 @@ Without that line, a roadmap belongs to the one project that all its missions sh
 
 `roadmap_list` also returns `streamErrors` when a stream can't be read: one `{ stream, file, reason }` for each, with `file` relative to the roadmap's folder (absent for a stream written in `roadmap.yaml` itself).
 
+### Closing a roadmap by hand
+
+A roadmap is complete when nothing is left but done and dropped steps. To close one that still has open steps, write both lines in `roadmap.yaml` or in the README's frontmatter (the yaml wins, as for the other fields):
+
+```yaml
+status: complete
+closed: 2026-12-19   # the day it was closed, YYYY-MM-DD
+```
+
+`status: complete` without a `closed` date, or with one that is not a date, changes nothing: the steps decide, so a forgotten word never hides open work. `closed` alone changes nothing either. The open steps stay on the roadmap's page and in its counts. Like every complete roadmap it is never stalled, and its owner actions and open questions stay on its own row and page but leave the counts across roadmaps and the brief. An older Dodd ignores `closed` and reads such a roadmap by its steps.
+
 ### Content index limits and measurements
 
 Both tools exclude evidence, brain, task and machine-state folders, hidden entries,
