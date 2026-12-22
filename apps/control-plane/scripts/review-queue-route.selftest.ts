@@ -135,6 +135,7 @@ async function main() {
   put(".dodd/presence/session-just-seen.json", { session: "session-just-seen", lastSeen: new Date().toISOString(), lastEvent: "tool" });
 
   const { loadReviewQueue } = await import("../lib/data/review-queue");
+  const { loadReviewItem } = await import("../lib/data/review-item");
   const { reviewRequest } = await import("../lib/review-queue");
   type Item = Awaited<ReturnType<typeof loadReviewQueue>>["items"][number];
   type Action = Item["actions"][number];
@@ -160,15 +161,16 @@ async function main() {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
-      "@dodd/lessons": ["ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "broadPrompts", "currentSetPreview", "heldOrder", "lessonFromCandidate", "parseFrontmatter", "readQueue", "shownDigest", "validateLesson"],
+      "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "broadPrompts", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
       "@dodd/activation": ["PendingGroup", "currentSetPreview"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
       "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore"],
-      "@/lib/review-reader": ["readReviewInput"], "@/lib/data/review-queue": ["loadReviewQueue"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
+      "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"],
+      "@/lib/review-reader": ["ReviewSources", "readReviewInput"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
       "@/lib/activation-view": ["KIND_WORD", "STATE_WORD", "approvalOf", "groupName"],
-      "@/lib/review-queue": ["InboundRecord", "ReviewAskedBy", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "isAnswer", "roadmapOwnerActions"],
+      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAskedBy", "ReviewEvidence", "ReviewItemView", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions"],
     };
     const problems = (text: string): string[] => {
       const found: string[] = [];
@@ -184,7 +186,7 @@ async function main() {
       for (const [m, name] of code.matchAll(/\bstore\s*(?:\.\s*(\w+)|\[)/g)) if (!["settings", "list"].includes(name)) found.push(m);
       return found;
     };
-    for (const rel of ["lib/review-queue.ts", "lib/data/review-queue.ts", "app/api/review/queue/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
+    for (const rel of ["lib/review-queue.ts", "lib/data/review-queue.ts", "lib/data/review-item.ts", "app/api/review/queue/route.ts", "app/api/review/item/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
     for (const bad of [
       'import * as lessons from "@dodd/lessons";', 'import lessons from "@dodd/lessons";', 'import lessons, { readQueue } from "@dodd/lessons";', 'import {\n  readQueue,\n  rejectCandidate as readAll,\n} from "@dodd/lessons";',
       'export * from "@dodd/lessons";', 'export { acceptCandidate } from "@dodd/lessons";', 'import { triggerJobByName } from "@/lib/jobs";', 'import { getJobsService } from "@/lib/jobs";', 'import { spawnSync } from "node:child_process";',
@@ -400,6 +402,101 @@ async function main() {
     const old = await send(reviewRequest(anyway, { ...given, preview: "0".repeat(64) }));
     assert.deepEqual([old.status, old.body.reason], [409, "changed"]);
     assert.equal((await send(reviewRequest(anyway, given))).status, 200);
+    restore(clean);
+  });
+
+  // ---- one item in full
+  const itemRoute = async (id: string) => { const { GET } = await import("../app/api/review/item/route"); const r = await GET(new Request(`http://${HOST}/api/review/item?${new URLSearchParams({ id })}`)); return { status: r.status, body: await r.json() as Awaited<ReturnType<typeof loadReviewItem>> }; };
+  const full = async (id: string) => { const v = await loadReviewItem(id); assert.equal(v.status, "waiting", `${id}: ${JSON.stringify(v)}`); return v as Extract<typeof v, { status: "waiting" }>; };
+  const fact = (v: { revision: { label: string; value: string }[] }, label: string) => v.revision.find((f) => f.label === label)?.value;
+  await check("every item of the list opens in full, the same as in the list, and opening one writes nothing", async () => {
+    await loadReviewQueue(); // the parse cache is as it should be
+    const before = snapshot(), same = (i: Item) => JSON.stringify(i).replace(/"request_id":"[^"]+"/g, "");
+    for (const item of [...queue.items, ...queue.held]) {
+      const { status, body } = await itemRoute(item.id);
+      assert.equal(status, 200, item.id);
+      assert.ok(body.status === "waiting", item.id);
+      assert.equal(same(body.item), same(item));
+      assert.ok(body.revision.length > 0 && body.revision.every((f) => f.label && f.value), item.id);
+      assert.equal(body.mergeTargets.length > 0, item.actions.some((a) => a.id === "merge"), item.id);
+    }
+    assert.deepEqual(changed(before, snapshot()), []);
+  });
+  await check("a candidate shows the whole lesson Accept writes and its triggers, with what can't be seen written out", async () => {
+    const clean = snapshot(), RLO = String.fromCodePoint(0x202e), long = "Read every line. ".repeat(900).trim();
+    editItem(".dodd/lessons/queue.json", "c-new", (x) => Object.assign(x, { why: `Because${RLO}.`, draft: { ...x.draft, detail: long, triggers: { prompt: ["port", "the"], tools: ["^Bash$"], input: ["deploy"], cwd: ["D:/work"] }, guard: "deny" } }));
+    const v = await full("candidate:c-new");
+    assert.deepEqual(v.item.reach, { always: false, guard: "deny", prompts: ["the"] });
+    assert.deepEqual(["Every session", "Guard", "Words in a message", "Tools", "Tool input", "Folders"].map((l) => fact(v, l)), ["no", "refuses matching tool calls", "port, the (nearly every message has: the)", "^Bash$", "deploy", "D:/work"]);
+    assert.ok(v.summary!.includes(long) && v.summary!.includes("Because[U+202E]."), "nothing is cut or hidden");
+    const accept = v.item.actions.find((a) => a.id === "accept")!;
+    assert.equal((await send(reviewRequest(accept, { reviewed: true }))).status, 200);
+    const written = lessons.splitFrontmatter(read("content/vault/lessons/check-the-port-first/README.md"))!.body.trim();
+    assert.ok(v.summary!.endsWith(written.replace(RLO, "[U+202E]")), "it is the text that was written");
+    restore(clean);
+    assert.equal((await full("candidate:c-new")).summary, "## Lesson\n\nCheck the port first, always.", "the summary once");
+  });
+  await check("the merge targets are the ones that exist, each bound to its text: the route takes one as it is given", async () => {
+    const clean = snapshot();
+    put("content/vault/lessons/broken/README.md", "No frontmatter here.\n");
+    const v = await full("candidate:c-new"), idea1 = await full("proposal:p-1");
+    assert.deepEqual(v.mergeTargets.map((t) => t.id), ["alpha", "beta", "gamma"]);
+    assert.deepEqual(v.mergeTargets[0], { ...alpha(), title: "Title alpha" });
+    assert.deepEqual(idea1.mergeTargets.map((t) => [t.id, t.title]), [["p-2", "Name the ports"]], "not itself, and not one that is done");
+    for (const [one, target] of [[v, v.mergeTargets[1]], [idea1, idea1.mergeTargets[0]]] as const) assert.equal((await send(reviewRequest(one.item.actions.find((a) => a.id === "merge")!, { target }))).status, 200);
+    restore(clean);
+  });
+  await check("evidence: the sessions with their logs, and any other path as text that nothing opens", async () => {
+    const clean = snapshot(), other = "D:\\not there\\ports.md";
+    const q = tasks.askDecision(stateDir, { question: "Rests on what?", options: ["Yes", "No"], context: "Two **logs**.", references: ["docs/ports.md", other], sessions: [SESSION, "nobody"], asked_by: { kind: "session", ref: SESSION } });
+    const session = { ref: SESSION, label: "The ports session", href: `/sessions?session=claude-code%3A${SESSION}` };
+    const v = await full(`question:${q.id}`);
+    assert.equal(v.summary, "Two **logs**.");
+    assert.deepEqual(v.evidence, { references: [{ path: "docs/ports.md" }, { path: other }], sessions: [session, { ref: "nobody", label: "nobody", href: null }] });
+    assert.deepEqual((await full("candidate:c-new")).evidence, { references: [], sessions: [session] });
+    editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { mentions: [{ cid: "m", path: LOG, date: null }, { cid: "n", path: LOG, date: null }], draft: { ...x.draft, detail: "The longer case.", evidence: ["It took 4 s."] } }));
+    const p = await full("proposal:p-1");
+    assert.deepEqual(p.evidence, { references: [{ path: "ops-runs/dodd-improve/2026-12/2026-12-01-dodd-improve.md" }], sessions: [session] });
+    assert.equal(p.summary, "Cache the brief.\n\nThe longer case.\n\n## Evidence\n\n- It took 4 s.");
+    assert.equal(fact(p, "Raised"), "3 times");
+    restore(clean);
+  });
+  await check("revision details: what a lesson change changes, the files of a skill, the command of a check, the files of an update", async () => {
+    const beta = await full("lesson:beta");
+    assert.deepEqual([fact(beta, "Every session"), fact(beta, "Changed")], ["yes (approved: no)", "always"]);
+    assert.equal(beta.summary, "Summary for beta.\n\nBody.");
+    const one = await full("activation:skill:claude/one"), checks = await full("activation:check:AA/main"), two = await full("activation:skill:claude/two|restore");
+    assert.deepEqual([fact(one, "Approved revision"), fact(one, "Files changed"), fact(checks, "Commands"), fact(two, "Returns to revision")], ["1", "SKILL.md", "verify: pnpm test", "1"]);
+    assert.equal(fact(await full(`update:BB/${set.id}`), "Files"), "projects/bb/b-one.md, projects/bb/b-two.md");
+  });
+  await check("a decided item says so, with the time; an id nobody knows and a store that can't be read are told apart", async () => {
+    const clean = snapshot(), view = async (id: string) => { const { status, body } = await itemRoute(id); return [status, body.status, "decidedAt" in body ? body.decidedAt : undefined]; };
+    const time = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
+    assert.deepEqual(await view("candidate:c-gone"), [200, "decided", null], "decided, and the store kept no time");
+    for (const item of [...queue.items, ...queue.held]) {
+      const action = item.actions.find((a) => a.primary && !("href" in a.call)) ?? item.actions.find((a) => !("href" in a.call));
+      if (!action || action.id === "reconcile") continue;
+      const call = reviewRequest(action as Action, await inputs(item, action));
+      if (action.first) await send(action.first);
+      assert.equal((await send(call)).status, 200, item.id);
+      const [status, word, at] = await view(item.id);
+      assert.deepEqual([status, word], [200, "decided"], item.id);
+      assert.match(String(at), time, item.id);
+      restore(clean);
+    }
+    for (const id of ["candidate:never", `question:Q-000000`, "lesson:never", "activation:skill:claude/never", "inbound:feed/never", "feedback:x", "nonsense", "update:AA/x"]) assert.deepEqual(await view(id), [404, "unknown", undefined], id);
+    assert.equal((await itemRoute("")).status, 400);
+    const unread = async (id: string) => { const { status, body } = await itemRoute(id); assert.ok(status === 503 && body.status === "unread", `${id}: ${JSON.stringify(body)}`); return body.reason; };
+    put(`.dodd/decisions/${byTask.id}.json`, { ...JSON.parse(read(`.dodd/decisions/${byTask.id}.json`)), context: 7 });
+    assert.equal(await unread(`question:${byTask.id}`), "Its record is damaged, so it can't be shown.");
+    put(".dodd/lessons/queue.json", "{");
+    put(`.dodd/decisions/${byJob.id}.json`, "{");
+    fs.rmSync(lessons.activationsFile(workspace));
+    assert.equal(await unread("candidate:c-new"), "The lesson candidates can't be read.");
+    assert.equal(await unread(`question:${byJob.id}`), `The question ${byJob.id} can't be shown: its file can't be read.`);
+    assert.match(await unread("lesson:beta"), /^Lessons are paused on this machine\. /);
+    assert.deepEqual(await view("question:Q-000000"), [404, "unknown", undefined], "another question's damage says nothing about this one");
+    assert.equal((await full("proposal:p-1")).item.id, "proposal:p-1", "and the other stores aren't asked");
     restore(clean);
   });
 

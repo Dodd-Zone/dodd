@@ -1291,6 +1291,23 @@ and cleaned of invisible characters, and an option that reads like one of Dodd's
 shown as `Option 1: "…"`. "Asked by" never shows a path, and names a job only when there is one of
 that name now; when not every job definition can be read, the effect of an answer says so.
 
+`GET /api/review/item?id=<kind>:<id>` (`loadReviewItem`) gives one of these items in full, and
+reads only the store of its kind. It also only reads. `status` says what became of it:
+
+- `waiting`: the `item` as in the list, with
+  - `summary`: the whole text as Markdown, never cut. A character that can't be seen is written
+    out, for example `[U+202E]`. For a lesson candidate it is the lesson that Accept writes. It is
+    null for activation and Inbound, whose own pages show the content;
+  - `evidence`: `references` (paths, as text; nothing opens them) and `sessions` (with a link
+    when the session's log names it);
+  - `revision`: label and value pairs, such as the triggers of a lesson, the files of an update
+    and the digest it was shown as; for a lesson change also what was approved before;
+  - `mergeTargets`: what Merge can go into now, each with the `expected` that the merge sends as
+    `expectedInto`;
+- `decided`, with `decidedAt`, null when the store keeps no time;
+- `unknown` (404): nothing of that id waits, and nothing says it was decided;
+- `unread` (503): its store can't be read or is paused, and `reason` says which.
+
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
 dashboard while it runs. It is kept until something it depends on changes: the

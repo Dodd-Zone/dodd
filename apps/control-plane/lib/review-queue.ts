@@ -107,6 +107,30 @@ export interface ReviewAction {
   call: ReviewCall | { href: string };
 }
 
+// ---- one item in full (lib/data/review-item.ts)
+
+/** What an item rests on, as its source named it. A path is text only: nothing opens it, and it may be gone. */
+export interface ReviewEvidence { references: { path: string }[]; sessions: { ref: string; label: string; href: string | null }[] }
+export type ReviewItemView =
+  | {
+    status: "waiting";
+    item: ReviewQueueItem;
+    /** What is asked or proposed, whole, in the store's words (Markdown); null when the item says all there is. Characters
+     *  that can't be seen stand there as [U+202E]. The same field as in the history's item. */
+    summary: string | null;
+    evidence: ReviewEvidence;
+    /** "Revision details", in the order to show them. */
+    revision: { label: string; value: string }[];
+    /** What Merge can go into, by title; empty when the item offers no Merge. */
+    mergeTargets: ReviewTarget[];
+  }
+  /** `decidedAt`: null when the store keeps no time. */
+  | { status: "decided"; id: string; decidedAt: string | null }
+  /** Nothing of that id waits, and nothing says that it was decided. */
+  | { status: "unknown"; id: string }
+  /** Its store can't be read, or is paused: it may still wait. */
+  | { status: "unread"; id: string; reason: string };
+
 // ---- what the reads hand over, one record per item
 
 export interface QuestionRecord {
