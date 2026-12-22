@@ -174,7 +174,7 @@ written; a patch that does not set `due` or `scheduled` still saves, and one tha
 (or `null` to clear it).
 
 **A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
-an empty or cut-off file) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
+an empty or cut-off file, blank lines before the opening `---`) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
 The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
 "Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
 A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
