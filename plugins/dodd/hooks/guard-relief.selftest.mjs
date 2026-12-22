@@ -335,6 +335,8 @@ try {
     ["another setting beside the read", `${HERE} export PATH=1; cat src/pack-grant-cli.ts`],
     ["a read with such a variable in a string", `${HERE} git grep "$X" -- src/pack-grant-cli.ts`],
     ["a read with a variable that is named again", `X=a; Y=b; ${HERE} git grep "$X$Y" -e X -e Y -- src/pack-grant-cli.ts`],
+    ["a search with git grep", `${HERE} git grep -n pack-grant -- src/pack-grant-cli.ts`],
+    ["a read over two lines", `${HERE} cat \\\n  src/pack-grant-cli.ts`],
     ["a printf beside the read", `${HERE} printf -v A x; cat src/pack-grant-cli.ts`],
     ["a uniq with two files", `${HERE} uniq a.txt src/pack-grant-cli.ts`],
     ["a sort that writes", `${HERE} cat src/pack-grant-cli.ts | sort --o=a.txt`],

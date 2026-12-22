@@ -874,13 +874,13 @@ function onlyNamesActivation(command) {
 
 /** Options with which a reader runs a program or writes a file, also shortened, and an assignment before it. */
 const READER_RUNS_RE = /^\s*\w+=|--(?:pre\b|com|co?\b|op|ou|o\b|ext)|(?:^|\s)-[A-Za-z]*[Oo]/;
-/** The programs of a read, written out. sed only prints lines by number or replaces text, with nothing but file names after it. */
-const READ_RE = /^(?:(?:cat|head|tail|grep|wc|ls|echo|cut|tr|git (?:show|diff|log|grep|status))(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?: [\w./:][\w./:-]*| 2>\/dev\/null)*$|awk(?: -F\S)? '\{print \$\d+\}'$)/;
+/** The programs of a read, written out: none runs a command that stands in its options (git grep does). sed only prints lines by number or replaces text, with nothing but file names after it. */
+const READ_RE = /^(?:(?:cat|head|tail|grep|wc|ls|echo|cut|tr|git (?:show|diff|log|status))(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?: [\w./:][\w./:-]*| 2>\/dev\/null)*$|awk(?: -F\S)? '\{print \$\d+\}'$)/;
 /** What may stand beside a read: a folder change, and a switch such as MSYS_NO_PATHCONV=1. */
 const READ_STEP_RE = /^(?:cd "?[\w./:-]+"?|export [A-Z]+_NO_[A-Z]+=1)?$/;
 /** Does the command only read the grant code, with no yes or confirm and no other way to the grant? Running it asks. */
 function onlyReadsGrantCode(command) {
-  const text = command.includes("<<") ? null : withPlainVariables(command);
+  const text = command.includes("<<") || /\\\r?\n/.test(command) ? null : withPlainVariables(command);
   const plain = (s) => s.replace(/[\\'"`^$]/g, "");
   if (text === null || [command, text].some((t) => /yes|confirm/i.test(plain(t))) || /["']/.test(text.replace(SHELL_TOKEN_RE, ""))) return false;
   const named = (s) => GRANT_NAME_RE.test(plain(s));
