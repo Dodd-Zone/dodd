@@ -90,8 +90,8 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   Next steps, Project context and Health (`/library/<section>`). The old Knowledge
   tab (`/library/knowledge`) is the second half of Health now and redirects there.
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
-- **System**: Jobs (`/system`), Dodd status (`/status`) and Packs (`/packs`, every
-  installed pack; a pack's pages are under it).
+- **System**: Jobs (`/system`), Dodd status (`/status`), Packs (`/packs`, every
+  installed pack; a pack's pages are under it) and Providers (`/system?tab=providers`).
 - The rail follows the address: a mission's page marks Work, whatever project it
   belongs to. Old addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to
   Feed (with `?days=` and `?area=`).
@@ -1331,6 +1331,24 @@ closes the detail; a name with no job shows "Job not found".
     of these.
 - Module sources with `page: pulse` render below the rows. (`pulse` is the config value;
   it means System > Jobs.)
+
+**Providers** (`/system?tab=providers`): which agent tools Dodd reads, and from which homes. A home is the folder
+where a tool keeps its data. The page only reads, and opening it writes nothing.
+
+- **One group for each tool** (Claude Code, Codex, Antigravity) with its number of homes. The default home comes first, then
+  the further ones in the order of `extraHomes` in `.dodd/machine.yaml` (above, "Sessions").
+- **Each row**: the name ("Default", or the last two parts of the folder, more where two would be the same), the folder, how many
+  sessions were found, the last change of one, and the state. "Folder missing": it does not exist. "Not a session folder": it
+  exists without the tool's session folder. "Can't be read": it is there and can't be listed, or it did not answer within 5 seconds,
+  as a network folder that is gone. "Not used here": a default home that does not exist, which is no fault; one that a variable such
+  as `CLAUDE_CONFIG_DIR` puts at another place is "Folder missing". A count that is not known is "–", never 0.
+- **Each home is read by a process of its own** (`scripts/read-home.cjs`), so one that hangs holds up neither the other rows nor the
+  dashboard. Four are read at a time. A row says "Checking" until its home has answered, or has had its 5 seconds.
+- **Counts** are session files, as the tabs of Sessions count them: folders are listed and no transcript is opened.
+- **Alerts** above the list: `.dodd/machine.yaml` can't be read (the default homes still show), entries of the lists that were
+  skipped (not an absolute path, a repeat, more than 10) and homes of which a part can't be read.
+- **Folders are shown short**: `~/…` inside your home folder, from the workspace when it reads only homes of its own, else the last
+  three parts. Full paths never reach the browser.
 
 **Feed** (`/activity`, Activity's second tab; the empty window uses the state kit's empty block): up to 1000 events: task, inbox, decision, session,
 job and mission changes from `.dodd/activity/`, plus job runs from run-state, as one

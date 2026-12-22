@@ -1,0 +1,26 @@
+/* Providers (components/providers/ProvidersList.tsx): the few things its rows don't have from @dodd/ui. */
+.dodd-page:has(.homes-about) { --row-min-height: 52px; padding-bottom: 0; }
+
+/* The sentence stands in the toolbar, whose only other part here is the count. */
+.homes-about { flex: 1; order: -1; margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-page .dodd-toolbar [data-part='end']:has(> .homes-about) { flex: 1; }
+.homes-end { margin: 0; padding: var(--dodd-space-lg) var(--frame-px) var(--dodd-space-xxl); }
+
+.home-row > [data-part='lead'] { color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.dodd-row.home-row > [data-part='main'] > [data-part='title'],
+.home-row [data-part='cell']:nth-child(n + 2) { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-row-title-line) var(--dodd-type-mono-family); }
+.home-row [data-part='cell']:nth-child(3),
+.home-row [data-part='cell']:nth-child(3) > .dodd-time { color: var(--dodd-color-text-muted); }
+
+@container (width > 750px) {
+  /* One line, centred in the row's height. */
+  .dodd-page:has(.homes-about) .dodd-row { align-content: center; }
+  /* A long name takes a second line: a wider column would stand in one group only. */
+  .home-row > [data-part='lead'] { width: 120px; }
+  .home-row > [data-part='status'] { justify-content: end; }
+}
+@container (max-width: 750px) {
+  /* The count says it already. */
+  .home-row [data-part='cell']:nth-child(1),
+  .dodd-page:has(.homes-about) .dodd-skeleton [data-part='cell']:nth-child(1) { display: none; }
+}
