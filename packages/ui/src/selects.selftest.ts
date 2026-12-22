@@ -101,6 +101,8 @@ test('Sheet: a dialog with its title as its name, closed until a browser shows i
   assert.ok(id && html.includes(`<span id="${id}" data-part="title" dir="auto">Status</span>`));
   assert.match(html, /^<dialog [^>]*class="dodd-sheet mine"/);
   assert.doesNotMatch(html, /<dialog[^>]* open/);
+  const cross = render(h(Sheet, { title: 'Capture', cross: true, onClose: () => {} }));
+  assert.match(cross, /<button[^>]* aria-label="Close"/, 'a cross has the word as its name');
 });
 
 test('data that is missing or odd never throws and never leaves an empty name', () => {

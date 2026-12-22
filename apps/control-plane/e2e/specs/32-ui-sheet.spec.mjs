@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import axe from "axe-core";
-import { expectTargets } from "../lib/assertions.mjs";
-import { escapeIsBack } from "../lib/device.mjs";
-import { check } from "../lib/examples.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { escapeIsBack, LARGE } from "../lib/device.mjs";
+import { check, style } from "../lib/examples.mjs";
 
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 const expanded = (control) => control.getAttribute("aria-expanded");
@@ -101,17 +101,29 @@ describe("Back beside a control", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["priority:p1"]);
   });
 
-  check("a panel that stays open takes one Back, and the next one only after a press", async ({ page, ex, events }) => {
+  check("a panel that stays open is asked for each Back, is no trap, and does not go with the menu in it", async ({ page, ex, events }) => {
     await escapeIsBack(page);
     const panel = ex("close-request", "a-panel-of-the-page");
     await panel.getByRole("button", { name: "Open the panel" }).click();
     const unsaved = panel.getByRole("button", { name: "Type something" });
+    await standStill(page);
+    const menu = panel.getByRole("button", { name: "Task actions" });
+    for (const asked of [1, 2, 3]) {
+      await unsaved.click();
+      await keys(page, "Escape");
+      assert.equal((await events()).length, asked);
+      await page.clock.runFor(600);
+    }
+    await menu.click();
+    await keys(page, "Escape");
+    assert.deepEqual([await expanded(menu), (await events()).length], ["false", 3], "after three refusals Back closes only the menu");
     await unsaved.click();
-    await keys(page, "Escape", "Escape", "Escape");
-    assert.deepEqual(await events(), ["panel asked"]);
+    await keys(page, "Escape", "Escape", "Escape", "Escape");
+    assert.equal((await events()).length, 5, "the second one in a row can't be refused, and the others are free");
+    await page.clock.runFor(600);
     await unsaved.click();
     await keys(page, "Escape");
-    assert.deepEqual(await events(), ["panel asked", "panel asked"]);
+    assert.equal((await events()).length, 6, "after a press it is asked again");
   });
 
   check("a browser without close watchers: Escape closes as before", async ({ page, ex }) => {
@@ -166,12 +178,37 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     }, { view: "phone" });
   }
 
+  for (const [view, back] of [["phone", false], ["phone", true], ["desktop", false], ["desktop", true]]) {
+    check(`${back ? "Back" : "Escape"} in the Side panel, ${view}: only what one of its inputs or its menu opened`, async ({ page, ex, events }) => {
+      await standStill(page);
+      if (back) await escapeIsBack(page);
+      const example = ex("sheet", "in-a-side-panel");
+      await example.getByRole("button", { name: "Open the task" }).click();
+      const panel = example.locator(".dodd-panel");
+      await page.clock.runFor(600);
+      for (const control of [panel.getByRole("combobox", { name: "Priority" }), panel.getByRole("combobox", { name: "Project" }), panel.getByRole("button", { name: "Task actions" })]) {
+        const one = await control.elementHandle(); // the sheet of a Combobox has another one with its name
+        await control.click();
+        assert.equal(await one.getAttribute("aria-expanded"), "true");
+        const inside = panel.locator("dialog[open], [popover]:popover-open").last();
+        assert.ok(await inside.evaluate((e) => !e.closest("[inert]")), "the panel does not take it out of reach");
+        await keys(page, "Escape");
+        assert.deepEqual([await one.getAttribute("aria-expanded"), await one.evaluate((e) => e === document.activeElement), await panel.count(), await events()], ["false", true, 1, []]);
+        await page.clock.runFor(600);
+      }
+      await panel.getByRole("combobox", { name: "Priority" }).click();
+      await panel.getByRole("option", { name: "P1" }).click();
+      if (!back) await keys(page, "Escape");
+      assert.deepEqual([await events(), await panel.count()], back ? [["priority:p1"], 1] : [["priority:p1", "record closed"], 0]);
+    }, { view });
+  }
+
   check("closed by the browser without asking: the component is closed too, and opens again", async ({ page, ex }) => {
     const example = ex("select", "closed");
     const control = example.locator("[data-part=control]");
     const sheet = example.getByRole("dialog");
     await control.click();
-    await sheet.evaluate((e) => e.close());
+    await sheet.evaluate((e) => HTMLDialogElement.prototype.close.call(e)); // past the component, as the browser does it
     await sheet.waitFor({ state: "detached" });
     assert.deepEqual([await expanded(control), await focused(control)], ["false", true]);
     await keys(page, "Enter");
@@ -254,6 +291,86 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await form.locator("[data-part=search]").fill("orb");
     await keys(page, "Enter");
     assert.deepEqual(await events(), ["form:project"]);
+  }, { view: "phone" });
+
+  check("longer than the window: its title and buttons stay, the first field has the focus, and a keyboard hides no field", async ({ page, ex, events }) => {
+    const example = ex("sheet", "longer-than-the-window");
+    await example.getByRole("button", { name: "Report" }).focus();
+    await keys(page, "Enter");
+    const sheet = example.getByRole("dialog", { name: "Unsaved feedback report" });
+    assert.ok(await focused(sheet.getByRole("textbox", { name: "What happened" })), "not the button that discards");
+    const shown = (e, seen) => { const { top, bottom } = e.getBoundingClientRect(); return top >= 0 && bottom <= seen; };
+    const last = sheet.getByRole("textbox", { name: "Contact" });
+    await last.focus();
+    for (const part of [sheet.getByText("Unsaved feedback report"), sheet.getByRole("button", { name: "Discard text" }), sheet.getByRole("button", { name: "Keep writing" }), last]) assert.ok(await part.evaluate(shown, 780));
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => 480 });
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    assert.ok(await last.evaluate(shown, 480), "above the keyboard");
+    await sheet.getByRole("button", { name: "Keep writing" }).click();
+    assert.deepEqual(await events(), ["kept"]);
+  }, { view: "phone" });
+
+  check("text at twice its size: the title keeps a readable width and no button is cut off", async ({ page, ex }) => {
+    await page.addStyleTag({ content: LARGE });
+    for (const [name, opener] of [["longer-than-the-window", "Report"], ["with-a-text-field", "Add a note"]]) {
+      const example = ex("sheet", name);
+      await example.getByRole("button", { name: opener }).click();
+      const sheet = example.getByRole("dialog");
+      const at = await sheet.locator("[data-part=head]").evaluate((head) => {
+        const box = (e) => { const { left, right, top, bottom, width } = e.getBoundingClientRect(); return { left, right, top, bottom, width }; };
+        return { title: box(head.querySelector("[data-part=title]")), buttons: [...head.querySelectorAll("button")].map(box), end: innerWidth };
+      });
+      assert.ok(at.title.width >= 200, `${name}: the title is ${at.title.width}px wide`);
+      for (const b of at.buttons) {
+        assert.ok(b.left >= 0 && b.right <= at.end, `${name}: a button ends at ${b.right}`);
+        assert.ok(b.top >= at.title.bottom || b.left >= at.title.right, `${name}: a button lies over the title`);
+      }
+      await expectNotClipped(page, { scope: ".dodd-sheet" });
+      await keys(page, "Escape");
+    }
+  }, { view: "phone" });
+
+  check("in a clickable row its presses are its own, and a cross has a name", async ({ page, ex, events }) => {
+    const example = ex("sheet", "in-a-clickable-row");
+    const opener = example.getByRole("button", { name: "Capture" });
+    await opener.focus();
+    await keys(page, "Enter");
+    const sheet = example.getByRole("dialog", { name: "Capture" });
+    const close = sheet.getByRole("button", { name: "Close", exact: true });
+    assert.ok(await focused(close), "nothing else in it can have the focus");
+    await expectTargets(page, { min: 44, scope: ".dodd-sheet" });
+    await sheet.getByText("Nothing to press in here.").click();
+    assert.deepEqual(await events(), []);
+    await close.focus();
+    await keys(page, "Enter");
+    assert.deepEqual([await events(), await sheet.count()], [["closed"], 0]);
+    await opener.focus();
+    await keys(page, "Enter");
+    await page.mouse.click(180, 40);
+    assert.deepEqual(await events(), ["closed", "closed"]);
+  }, { view: "phone" });
+
+  check("a host that keeps its list open is asked once for each Back or press", async ({ page, ex, events }) => {
+    await standStill(page);
+    await escapeIsBack(page);
+    const example = ex("sheet", "of-a-list-that-stays-open");
+    await example.locator("[data-part=control]").click();
+    await keys(page, "Escape");
+    await example.locator("dialog[closedby=none]").waitFor(); // closed, refused and shown again
+    assert.deepEqual(await events(), ["open:true", "open:false"]);
+    await page.clock.runFor(600);
+    await example.getByRole("button", { name: "Close" }).click();
+    await example.locator("dialog[closedby=none]").waitFor();
+    assert.deepEqual(await events(), ["open:true", "open:false", "open:false"]);
+  }, { view: "phone" });
+
+  check("the ring is on the active option, not around the list too", async ({ page, ex }) => {
+    const example = ex("select", "closed");
+    await example.locator("[data-part=control]").focus();
+    await keys(page, "Enter", "ArrowDown");
+    assert.deepEqual([await style(example.getByRole("listbox"), "outlineStyle"), await style(example.getByRole("option", { name: "P3" }), "outlineStyle")], ["none", "solid"]);
   }, { view: "phone" });
 
   check("by itself, for other components: its name, its first focus, its ways to close and its targets", async ({ page, ex, events }) => {
