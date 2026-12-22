@@ -132,10 +132,17 @@ export async function loadTies(): Promise<Ties> {
   const repos = new Map<string, string[]>();
   read("project", "The projects' files can't be read.", undefined, () => {
     let invalid = 0;
-    const { canonical } = readProjectDocuments(WORKSPACE_ROOT, () => { invalid += 1; });
+    const { canonical, legacy } = readProjectDocuments(WORKSPACE_ROOT, () => { invalid += 1; });
     if (invalid) unread.push({ source: "project", reason: `${invalid} project file${invalid === 1 ? "" : "s"} can't be read.` });
-    for (const { manifest } of canonical) {
-      for (const { remote } of manifest.repos ?? []) repos.set(remote.toLowerCase(), [...(repos.get(remote.toLowerCase()) ?? []), manifest.key]);
+    const add = (key: string, remote: unknown) => {
+      const repo = typeof remote === "string" ? remote.toLowerCase() : "", keys = repos.get(repo) ?? [];
+      if (repo && !keys.includes(key)) repos.set(repo, [...keys, key]);
+    };
+    for (const { manifest } of canonical) for (const { remote } of manifest.repos ?? []) add(manifest.key, remote);
+    // An older Worktrees profile names its project by `project` and isn't checked by a schema here.
+    for (const { data } of legacy) {
+      const { project, repos: listed } = data as { project?: unknown; repos?: unknown }, key = typeof project === "string" ? projectKey(project) : null;
+      if (key && Array.isArray(listed)) for (const repo of listed) add(key, (repo as { remote?: unknown } | null)?.remote);
     }
   });
 

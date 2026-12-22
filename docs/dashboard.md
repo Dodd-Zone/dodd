@@ -1260,7 +1260,8 @@ left out, as is a step without an id.
   use it.
 - `working` holds the sessions working now (the last 10 minutes), each on the task "Today"
   would show it on, with that task's project, missions and steps. A session without a task is
-  at the projects whose `project.yaml` lists the repository of its checkout, else nowhere. A
+  at the projects whose `project.yaml` (an older Worktrees profile too) lists the repository of its
+  checkout, else nowhere. A
   child session (`presence_set` `parent`) is left out while its parent works on the same task.
 
 The read never waits for Inbound, whose requests are at none of these places; a tab that isn't

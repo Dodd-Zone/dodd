@@ -31,6 +31,10 @@ async function main() {
   put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
   for (const m of [ALPHA, BETA]) put(`content/missions/${m}/README.md`, `---\nstatus: active\n---\n\n# ${m}\n`);
   put("content/projects/atlas/project.yaml", "version: 1\nkey: AA\nname: Atlas\nrepos:\n  - {id: core, remote: Example/Atlas}\n");
+  // Older Worktrees profiles name their project by `project`; nothing checks what else they hold.
+  put("content/projects/beacon/project.yaml", "project: BB\nrepos:\n  - {name: app, remote: Example/Beacon}\n  - {name: old, remote: 7}\n  - null\n");
+  put("content/projects/other/project.yaml", "project: NOBODY\nrepos:\n  - {name: app, remote: example/unknown}\n");
+  put("content/projects/odd/project.yaml", "project: AA\nrepos: none\n");
   for (const [mission, slug, session] of [["general", "mine", MINE], ["general", "both", BOTH], [ALPHA, "inside", IN_ALPHA]]) {
     put(`content/${log(mission, slug)}`, `---\nsession_id: ${session}\nharness: claude-code\nstatus: completed\n---\n\n# The ${slug} session\n`);
   }
@@ -73,6 +77,7 @@ async function main() {
   const other = agent(5, { task: asking.id, parent, harness: "codex" });
   const inRepo = agent(6, { repo: "example/atlas", branch: "feat/loose" });
   agent(7, { repo: "example/unknown" });
+  const inOlder = agent(10, { repo: "Example/Beacon" });
   agent(8, { task: asking.id, lastEvent: "stop" });
   const gone = agent(9, { task: asking.id, lastSeen: minutes(60 * 30) });
 
@@ -117,7 +122,7 @@ async function main() {
     assert.deepEqual(sessions(ties.missions[ALPHA].working), [parent, other].sort());
     assert.deepEqual(sessions(ties.steps["first/b"].working), [parent]);
     assert.deepEqual(sessions(ties.steps["second/z"].working), [other]);
-    assert.equal(ties.projects.BB.working.length, 0);
+    assert.deepEqual(sessions(ties.projects.BB.working), [inOlder], "an older project file lists the repository");
     assert.ok(!sessions(ties.projects.AA.working).includes(gone));
     assert.deepEqual(ties.steps["first/b"].working[0], {
       session: parent, where: "claude-code", href: `/sessions?session=claude-code%3A${parent}`,
