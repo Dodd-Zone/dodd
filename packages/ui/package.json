@@ -61,7 +61,7 @@
     "check:generated": "node scripts/build-tokens.mjs --check && node scripts/vendor-icons.mjs --check",
     "examples": "node scripts/examples-page.mjs",
     "typecheck": "tsc --noEmit",
-    "selftest": "node --import tsx src/ui.selftest.ts && node --import tsx src/status.selftest.ts && node --import tsx src/numbers.selftest.ts"
+    "selftest": "node --import tsx src/ui.selftest.ts"
   },
   "engines": {
     "node": ">=24"

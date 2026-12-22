@@ -51,6 +51,13 @@ describe("Numbers", { concurrency: true }, () => {
     assert.ok((await widths("one-of-two-hundred")).every((w) => w >= 4));
   });
 
+  check("every number is set in tabular figures", async ({ page }) => {
+    const numbers = page.locator(".dodd-metric [data-part=value], .dodd-metric [data-part=trend], .dodd-value-widget [data-part=value], .dodd-progress [data-part=figure], .dodd-progress [data-part=entry]");
+    const variants = await numbers.evaluateAll((els) => els.map((e) => getComputedStyle(e).fontVariantNumeric));
+    assert.ok(variants.length > 30, String(variants.length));
+    assert.deepEqual(new Set(variants), new Set(["tabular-nums"]));
+  });
+
   check("steps: a list with the current one marked", async ({ ex }) => {
     const list = ex("steps", "the-third-of-five").getByRole("list", { name: "Release" });
     assert.equal(await list.getByRole("listitem").count(), 5);
