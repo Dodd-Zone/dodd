@@ -30,7 +30,11 @@ const check = async (name: string, fn: () => unknown) => { await fn(); passed +=
 async function main() {
   put("dodd.config.yaml", "moduleRoots: [mods]\njobs:\n  nightly:\n    enabled: true\n");
   put("mods/feed/dodd.module.yaml", "name: feed\ncontributes:\n  inbound:\n    - { id: feed, label: The feed, reader: rows-file, renderer: github, cache: feed.json }\n");
-  put("mods/feed/jobs/nightly/config.yaml", 'name: nightly\ndescription: Made up.\nfrequency: daily\ntime: "03:00"\ntimezone: UTC\ndisplay: { name: "Nightly", label: "N", color: "#22d3ee" }\nrunner: node\nexec:\n  command: node\n  args: ["run.mjs"]\n  base: job\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutputs: []\n');
+  put("mods/feed/jobs/nightly/config.yaml", 'name: nightly\ndescription: Made up.\nfrequency: daily\ntime: "03:00"\ntimezone: UTC\ndisplay: { name: "Nightly", label: "N", color: "#22d3ee" }\nrunner: node\nexec:\n  command: node\n  args: ["run.mjs"]\n  base: job\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutput: ops-runs/nightly.md\n');
+  // A tab only a fetch can fill: nothing here ever loads it.
+  put("mods/remote/dodd.module.yaml", 'name: remote\ncontributes:\n  inbound:\n    - { id: pulls, label: Pull requests, reader: gh-search, renderer: github }\n');
+  put("mods/feed/jobs/nightly/run.mjs", "");
+  put("mods/feed/jobs/broken/config.yaml", "name: broken\n");
   put(".dodd/cache/feed.json", { fetchedAt: new Date().toISOString(), rows: [{ source: "feed", srcLabel: "The feed", type: "deploy", key: "deploy-1", title: "Approve the deploy", age_iso: new Date().toISOString(), decision: { kind: "approval", label: "Approve" } }] });
   put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
 
@@ -70,7 +74,7 @@ async function main() {
     assert.equal(c.detail.waitingByKind.reduce((n, k) => n + k.count, 0), c.total.waiting.now);
     assert.equal(c.total.waiting.pastPartial, true, "lesson changes, activation and Inbound keep nothing closed");
     assert.equal(c.projects.find((p) => p.key === "AA")!.decided, 1);
-    assert.deepEqual(c.unread, []);
+    assert.deepEqual(c.unread.map((u) => u.source).sort(), ["inbound", "jobs"], "the tab never loaded and the broken job definition");
   });
 
   await check("overdue and due today are the Tasks list's, and failing is the run history's", async () => {
@@ -78,6 +82,7 @@ async function main() {
     assert.deepEqual([c.total.open.now, c.total.overdue.now, c.total.dueToday.now], [countScope(list, "open", today), countScope(list, "overdue", today), countScope(list, "due-today", today)]);
     assert.deepEqual(c.detail.dueToday, { agent: 1, tomorrow: 0 });
     assert.equal(c.total.failingJobs.now, 1);
+    assert.equal(c.total.failingJobs.partial, true, "a job that doesn't load may be failing too");
     assert.equal(c.total.failingJobs.yesterday, 1);
     assert.equal(c.detail.latestFailure!.label, "Nightly");
     assert.deepEqual(c.projects.map((p) => p.key), ["AA", "BB"]);
@@ -95,10 +100,10 @@ async function main() {
   });
 
   await check("Inbound is never fetched: what isn't loaded is named, and waiting is at least", async () => {
-    put("mods/remote/dodd.module.yaml", "name: remote\ncontributes:\n  inbound:\n    - { id: pulls, label: Pull requests, reader: gh-search, renderer: github, query: \"is:pr\" }\n");
     const c = await counts();
     assert.equal(fs.existsSync(ghCalls), false, "gh was called");
-    assert.equal(c.total.waiting.partial, c.unread.some((u) => u.source === "inbound"));
+    assert.equal(c.total.waiting.partial, true);
+    assert.deepEqual(c.unread.filter((u) => u.source === "inbound").map((u) => u.reason), ["Pull requests isn't loaded yet."]);
   });
 
   await check("a source that can't be read is null and named without a path", async () => {

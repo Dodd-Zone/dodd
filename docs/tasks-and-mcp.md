@@ -263,7 +263,7 @@ the same moment are both kept; when the lock stays taken, the add is refused as 
 
 `buildCounts()` (`@dodd/tasks/counts`) is the one counter for waiting, overdue, due today, open and failing jobs,
 in total and per project. It takes plain lists (tasks, waiting items with opening and closing times, job runs) and
-the owner's time zone, and reads nothing itself. No page uses it yet.
+the owner's time zone, and reads nothing itself. The dashboard serves it as `GET /api/counts`; no page uses it yet.
 
 **Each number** has `now`, `yesterday` and `days` (14 values, oldest first, today last). `now` is the current state,
 so it matches the Tasks list with the same filter. A day before today is the state at the end of that day in the
@@ -306,6 +306,12 @@ name the project: answered questions, and lesson and knowledge update decisions.
 included, and `failedRuns`, the runs that ended failed on each day. `due` leaves out only the status `dropped`: the
 task settings can't tell another closed status that means "not done" from one that means done. `flow` is the tasks
 opened (`created`) and closed (`done_at`, else `updated`) per day.
+
+**`GET /api/counts`** reads the sources and answers with these numbers, with `Cache-Control: no-store`. Waiting is what
+the Review list can decide, plus what was closed where the store keeps both times; lesson changes, activation and
+Inbound keep nothing closed, so waiting always has `pastPartial: true`. The waiting items are read again only when a
+file they come from changes. It never fetches Inbound: a tab not loaded yet is named in `unread` and makes waiting
+partial. A job definition that doesn't load makes failing jobs partial.
 
 ## The brain dump (inbox)
 

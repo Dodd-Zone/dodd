@@ -52,7 +52,8 @@ function readJobs(now: Date): CountsInput["jobs"] {
       const job = effectiveJob(service, defined);
       return { job: job.name, label: job.display?.name ?? job.name, enabled: job.managedBy === "jobs" && isJobEnabled(service, job), runs: runs.get(job.name) ?? [] };
     });
-    return { items };
+    // A job whose definition doesn't load is in no list, so the count may be short.
+    return { items, unread: service.errors.length ? [{ source: "jobs", reason: "A job's definition can't be read." }] : [] };
   } catch {
     return { items: null, unread: [{ source: "jobs", reason: "The job runs can't be read." }] };
   }
