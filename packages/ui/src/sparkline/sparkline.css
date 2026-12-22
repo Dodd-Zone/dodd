@@ -1,5 +1,5 @@
 /* Sparkline: a line of days that ends in a dot. Needs tokens.css. Knobs: --sparkline-width, --sparkline-height.
-   Parts: line, end, empty. The box keeps its size with a line, without one and while loading. Colours are not knobs. */
+   Parts: line, dot, end, empty. The box keeps its size with a line, without one and while loading. Colours are not knobs. */
 .dodd-sparkline {
   display: inline-flex;
   flex: none;
@@ -30,6 +30,8 @@
   vector-effect: non-scaling-stroke;
 }
 
+/* A day between two days without a number. */
+.dodd-sparkline [data-part='dot'] { stroke-width: 4px; }
 .dodd-sparkline [data-part='end'] { stroke-width: 5px; }
 
 .dodd-sparkline > [data-part='empty'] {

@@ -38,6 +38,9 @@ const metrics: Example[] = [
   metric('loading', { ...sessions, value: undefined, loading: true }),
   metric('no history', { label: 'Open tasks', value: 128, href: '#open-tasks' }),
   metric('no history, stale', { label: 'Open tasks', value: 128, href: '#open-tasks', stale: at('2026-12-22T09:23:00Z') }),
+  metric('no history, with a note', { label: 'Open tasks', value: 128, href: '#open-tasks', note: 'in 4 projects' }),
+  metric('a change, as a line', { ...done, layout: 'line' }),
+  metric('stale, time unknown', { ...sessions, stale: at('soon') }),
   metric('no history, as a card', { label: 'Waiting on me', value: 2, href: '#waiting', tone: 'amber', layout: 'card', note: '1 decision · 1 review' }),
   metric('long text', { ...overdue, label: 'Overdue tasks in every project that has a named owner', value: '1 204 118', note: 'the average of the last seven days was twenty-four' }),
   { component: 'Metric', name: 'four in a row, two on a phone', node: <div className="ex-cards">{cards.map((m) => <Metric key={m.label} {...m} as={(p) => <a {...p} onClick={() => emit(m.label)} />} />)}</div> },
@@ -50,6 +53,7 @@ const sparklines: Example[] = [
   spark('blue', { values: [...DONE].reverse(), tone: 'blue', label: 'Runs' }),
   spark('coral', { values: SPIKE, tone: 'coral', label: 'Failing' }),
   spark('a day without a number', { values: [3, 4, null, 5, null, null, 2, 3], label: 'Runs' }),
+  spark('no number for two days', { values: [3, 4, 2, 5, null, null], label: 'Runs' }),
   spark('one point', { values: [4] }),
   spark('all zeros', { values: Array(14).fill(0) }),
   spark('no data', { values: [] }),
@@ -64,6 +68,7 @@ const values: Example[] = [
   value('default', { value: '02:00 · 3.2 GB' }),
   value('unit and time', { value: 1.8, unit: 'days', asOf: at('2026-12-22T02:00:00Z') }),
   value('time on another day', { value: 0, unit: 'errors', asOf: at('2026-12-20T02:00:00Z') }),
+  value('time unknown', { value: 0, unit: 'errors', asOf: at('soon') }),
   value('loading', { state: 'loading' }),
   value('invalid', { value: NaN }),
   value('revoked', { value: 'secret', state: 'revoked' }),
@@ -81,6 +86,7 @@ const bars: Example[] = [
   progress('finished', { label: 'Payout ledger', total: 6, done: 6, showLabel: true }),
   progress('nothing to do', { label: 'Steps', total: 0 }),
   progress('unavailable', { label: 'Steps', total: null }),
+  progress('more parts than the total', { label: 'Steps', total: 2, done: 3, legend: true }),
   progress('long text', { label: 'Reconcile every partner settlement before the freeze', total: 12, done: 4, waiting: 2, showLabel: true, legend: true }),
 ].map((e) => ({ ...e, node: <div className="ex-wide">{e.node}</div>, html: `<div class="ex-wide">${e.html}</div>` }));
 
@@ -92,6 +98,7 @@ const stages: Example[] = [
   steps('the third of five', {}),
   steps('not started', { current: null }),
   steps('all done', { current: 5 }),
+  steps('past the end', { current: 9 }),
   steps('long text', { steps: ['Agree the checks with everybody involved', 'Build it in small steps that can be reviewed', 'Ship'], current: 1 }),
 ];
 

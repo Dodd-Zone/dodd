@@ -34,10 +34,11 @@
 }
 
 .dodd-metric[data-layout='card'] > .dodd-sparkline { grid-area: spark; }
-.dodd-metric > [data-part='label'] { overflow-wrap: break-word; }
+.dodd-metric > [data-part='label'] { grid-area: label; overflow-wrap: break-word; }
 .dodd-metric > [data-part='note'] { grid-area: note; color: var(--dodd-color-text-muted); overflow-wrap: break-word; }
 
 .dodd-metric > [data-part='figure'] {
+  grid-area: figure;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -81,7 +82,7 @@
   font-variant-numeric: inherit;
 }
 
-.dodd-metric[data-layout='line'] [data-part='state']::before { content: '· '; }
+.dodd-metric[data-layout='line'] :is([data-part='state'], [data-part='note'])::before { content: '· '; }
 
 @media (hover: hover) {
   .dodd-metric[data-layout='card'][href]:hover { background: var(--dodd-color-raised); }

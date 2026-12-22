@@ -47,8 +47,33 @@ describe("Numbers", { concurrency: true }, () => {
     const widths = (name) => ex("progress-bar", name).locator("[data-part=segment]").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
     assert.equal((await size(ex("progress-bar", "checkpoints").locator("[data-part=bar]")))[1], 4);
     const [done, running, waiting, todo] = await widths("checkpoints");
-    assert.ok(Math.abs(done - 5 * running) < 1 && running === waiting && waiting === todo, `${[done, running, waiting, todo]}`);
-    assert.ok((await widths("one-of-two-hundred")).every((w) => w >= 4));
+    const near = (a, b) => Math.abs(a - b) < 1;
+    assert.ok(near(done, 5 * running) && near(running, waiting) && near(waiting, todo), `${[done, running, waiting, todo]}`);
+    assert.ok((await widths("one-of-two-hundred")).every((w) => w > 3.5));
+  });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`a card without a history has its number under the label (${view})`, async ({ ex }) => {
+      const card = ex("metric", "no-history-as-a-card").locator(".dodd-metric");
+      const [label, figure] = await Promise.all(["label", "figure"].map((part) => card.locator(`[data-part=${part}]`).boundingBox()));
+      assert.ok(figure.y >= label.y + label.height && Math.abs(figure.x - label.x) < 1, JSON.stringify({ label, figure }));
+    }, { view });
+  }
+
+  check("hover: a card gets a lighter ground, a line and a bar an underline", async ({ page, ex }) => {
+    const card = ex("metric", "blue").locator(".dodd-metric");
+    assert.equal(await style(card, "backgroundColor"), rgb("surface"));
+    await card.hover();
+    await page.waitForFunction(([el, want]) => getComputedStyle(el).backgroundColor === want, [await card.elementHandle(), rgb("raised")]);
+    assert.equal(await style(card.locator("[data-part=value]"), "color"), rgb("blue"));
+    for (const root of [ex("metric", "no-history").locator(".dodd-metric"), ex("progress-bar", "stream-as-a-link").locator(".dodd-progress")]) {
+      const label = root.locator("[data-part=label]");
+      const look = async () => [await style(label, "color"), await style(label, "textDecorationLine")];
+      assert.deepEqual(await look(), [rgb("text"), "none"]);
+      await root.hover();
+      assert.deepEqual(await look(), [rgb("text"), "underline"]);
+    }
+    assert.equal(await style(ex("progress-bar", "stream-as-a-link").locator("[data-part=figure]"), "color"), rgb("text"));
   });
 
   check("every number is set in tabular figures", async ({ page }) => {

@@ -34,13 +34,14 @@ test('Metric: says in words how it moved and whether that is good', () => {
   assert.equal(part(metric({ better: 'down', note: '7d avg 24' }), 'note'), 'lower is better · 7d avg 24');
   assert.equal(part(metric({ better: 'up' }), 'note'), undefined);
   assert.ok(!metric({ change: { by: NaN, since: 'x' } }).includes('trend'));
+  for (const bad of [{ better: 'lower' }, { better: null }, { tone: 'muted' }, { tone: 'red' }, { layout: 'grid' }]) assert.throws(() => metric(bad as never), new RegExp(`unknown metric ${Object.keys(bad)[0]}: ${Object.values(bad)[0]}`));
 });
 
 test('Metric: one link, never an unsafe one', () => {
   const html = metric({ change: { by: 1, since: 'since yesterday' } });
   assert.match(html, /^<a class="dodd-metric dodd-focus" [^>]*href="#overdue">/);
   assert.equal(html.match(/<a |<button|tabindex/g)?.length, 1);
-  assert.match(metric({ href: 'javascript:x' }), /^<span class="dodd-metric" (?!.*href)/);
+  for (const href of ['javascript:x', null, undefined, 5]) assert.match(metric({ href: href as never }), /^<span class="dodd-metric" (?!.*href)/);
 });
 
 test('Metric: without a history it is a plain linked count', () => {
@@ -48,6 +49,10 @@ test('Metric: without a history it is a plain linked count', () => {
   assert.match(html, /^<a [^>]*data-layout="line"/);
   assert.deepEqual([part(html, 'value'), part(html, 'state')], ['128', 'no history yet']);
   for (const history of [[], [null, null], null]) assert.match(metric({ history }), /data-layout="line"/);
+  const noted = metric({ history: undefined, better: 'down', note: 'in 4 projects' });
+  assert.deepEqual([part(noted, 'state'), part(noted, 'note')], ['no history yet', 'lower is better · in 4 projects'], 'a line keeps its note');
+  const moved = metric({ layout: 'line', history: undefined, change: { by: 2, since: 'since yesterday' } });
+  assert.deepEqual([part(moved, 'spoken'), part(moved, 'state')], ['up 2 since yesterday', undefined], 'and its change');
   const card = metric({ history: undefined, layout: 'card' });
   assert.ok(card.includes('data-layout="card"') && !card.includes('dodd-sparkline') && !card.includes('no history'));
 });
@@ -69,7 +74,8 @@ test('Metric: unavailable, loading and stale never read as zero, or as a fresh n
   const stale = metric({ stale: at('2026-12-22T09:23:00Z'), change: { by: 2, since: 'since yesterday' } });
   assert.deepEqual([part(stale, 'value'), part(stale, 'state')], ['21', 'updated 42 min ago · stale']);
   assert.ok(!stale.includes('trend') && stale.includes('dodd-sparkline" data-tone="muted"'));
-  assert.equal(part(metric({ stale: at('soon') }), 'state'), 'stale');
+  assert.equal(part(metric({ stale: at('2026-12-22T10:08:00Z') }), 'state'), 'updated just now · stale');
+  for (const when of ['soon', '2026-12-22T10:10:01Z']) assert.equal(part(metric({ stale: at(when) }), 'state'), 'update time unknown · stale');
 });
 
 const spark = (values: SparklineOptions['values'], options: Partial<SparklineOptions> = {}) => sparklineHtml({ values, ...options });
@@ -84,13 +90,15 @@ test('Sparkline: the line, its end dot and its text', () => {
 
 test('Sparkline: one point, all zeros, a flat line, gaps, huge numbers and no data', () => {
   assert.deepEqual(drawn(spark([4])), ['M100 50h0', 'M100 50h0']);
-  assert.match(spark([4]), /Last day: lowest 4, highest 4, latest 4/);
+  assert.match(spark([4]), /Last day: lowest 4, highest 4, latest 4"/);
+  assert.match(spark([1, null, 3, null, null]), /Last 5 days: lowest 1, highest 3, latest 3 \(2 days old\), 3 days without a number"/);
+  assert.match(spark([null, 3]), /latest 3, 1 day without a number"/);
   assert.deepEqual(drawn(spark([0, 0, 0]))[0], 'M0 100h0L50 100L100 100');
   assert.deepEqual(drawn(spark([7, 7]))[0], 'M0 50h0L100 50');
-  assert.deepEqual(drawn(spark([1, null, 3, NaN, 2])), ['M0 100h0M50 0h0M100 50h0', 'M100 50h0']);
+  assert.deepEqual(drawn(spark([1, null, 3, NaN, 2])), ['M0 100h0M50 0h0M100 50h0', 'M0 100h0M50 0h0', 'M100 50h0'], 'a day alone is a dot');
   assert.deepEqual(drawn(spark([1, 2, null])), ['M0 100h0L50 0', 'M50 0h0'], 'the dot is on the last day that has a number');
-  assert.ok(!/NaN|Infinity/.test(drawn(spark([-Number.MAX_VALUE, Number.MAX_VALUE])).join()));
-  for (const values of [[], [null], null, undefined, [NaN]]) assert.equal(part(spark(values), 'empty'), 'No history yet');
+  for (const ends of [[-Number.MAX_VALUE, Number.MAX_VALUE], [0, Number.MIN_VALUE], [-Number.MIN_VALUE, 0]]) assert.equal(drawn(spark(ends))[0], 'M0 100h0L100 0', String(ends));
+  for (const values of [[], [null], null, undefined, [NaN], 'soon' as never, 5 as never]) assert.equal(part(spark(values), 'empty'), 'No history yet');
   assert.equal(part(spark([1, 2], { loading: true }), 'empty'), 'Loading…');
 });
 
@@ -100,8 +108,10 @@ test('Value widget: unit and time, and a value that is gone is not in the page',
   const text = (html: string) => html.replace(/<[^>]*>/g, '|').replace(/\|+/g, '|');
   assert.equal(text(value({ value: 1.8, unit: 'days', asOf: at('2026-12-22T02:00:00Z') })), '|Last backup|1.8 days|· as of |06:00|');
   assert.equal(text(value({ value: 0, asOf: at('2026-12-20T02:00:00Z') })), '|Last backup|0|· as of |20 Dec 06:00|');
-  assert.equal(text(value({ value: 1, asOf: at('2026-12-22T10:20:00Z') })), '|Last backup|1|· as of |22 Dec 2026, 14:20|', 'a clock that runs ahead');
-  assert.equal(text(value({ value: 1, asOf: at('soon') })), '|Last backup|1|');
+  assert.equal(text(value({ value: 1, asOf: at('2026-12-22T10:20:00Z') })), '|Last backup|1|· as of an unknown time|');
+  assert.equal(text(value({ value: 1, asOf: at('2026-12-22T10:08:00Z') })), '|Last backup|1|· as of |22 Dec 2026, 14:08|', 'a clock that runs a little ahead');
+  for (const when of ['soon', '', null]) assert.equal(text(value({ value: 1, asOf: at(when as never) })), '|Last backup|1|· as of an unknown time|');
+  assert.equal(text(value({ value: 1, asOf: null })), '|Last backup|1|');
   for (const bad of [undefined, null, NaN, '', ' ']) assert.match(value({ value: bad }), /data-state="invalid".*Value unavailable/);
   for (const state of ['loading', 'invalid', 'revoked'] as const) assert.ok(!value({ value: 'secret', unit: 'secret', asOf: at(NOW), state }).match(/secret|as of/), state);
   assert.match(value({ value: 'secret', state: 'revoked' }), /Removed by the project/);
@@ -122,23 +132,40 @@ test('Progress bar: parts, number and sentence', () => {
 
 test('Progress bar: nothing to do, unknown, more parts than the total, odd numbers', () => {
   assert.deepEqual([part(progress({ total: 0 }), 'figure'), part(progress({ total: 0, figure: 'percent' }), 'figure')], ['0/0', '–']);
-  for (const total of [null, undefined, NaN, -1]) {
-    const html = progress({ total, done: 3 });
-    assert.deepEqual([part(html, 'figure'), part(html, 'spoken'), segments(html)], ['–', 'Steps: progress unavailable', ['todo 1']]);
+  const odd: object[] = [
+    ...[null, undefined, NaN, -1, 8.5, '8', Infinity].map((total) => ({ total, done: 3 })),
+    ...[null, NaN, -1, 1.9, '3', Infinity].flatMap((n) => [{ done: n }, { done: 3, blocked: n }]),
+    { total: 2, done: 3 }, { total: 4, done: 3, running: 1, blocked: 1 }, { total: 0, waiting: 1 },
+  ];
+  for (const options of odd) for (const figure of ['fraction', 'percent'] as const) {
+    const html = progress({ ...options, figure, legend: true });
+    assert.deepEqual([part(html, 'figure'), part(html, 'spoken'), segments(html)], ['–', 'Steps: progress unavailable', ['todo 1']], JSON.stringify(options));
+    assert.ok(!html.includes('legend'));
   }
-  assert.equal(part(progress({ total: 2, done: 3, blocked: 1 }), 'figure'), '3/4');
+  assert.deepEqual(segments(progress({ total: 4 })), ['todo 4'], 'a count left out is 0');
+  assert.throws(() => progress({ figure: 'ratio' as never }), /unknown progress figure: ratio/);
   assert.equal(part(progress({ total: 200, done: 199, figure: 'percent' }), 'figure'), '99%');
-  assert.deepEqual(segments(progress({ total: 4, done: -1, running: NaN, waiting: 1.9 })), ['waiting 1', 'todo 3']);
 });
 
 test('Steps: done, current and upcoming, and the ends', () => {
-  const states = (current: number | null) => [...stepsHtml({ label: 'Release', steps: ['a', 'b', 'c'], current }).matchAll(/data-state="([a-z]+)"/g)].map((m) => m[1]).join(' ');
+  const states = (current: unknown) => [...stepsHtml({ label: 'Release', steps: ['a', 'b', 'c'], current: current as never }).matchAll(/data-state="([a-z]+)"/g)].map((m) => m[1]).join(' ');
   assert.equal(states(1), 'done current upcoming');
-  assert.deepEqual([states(null), states(-1), states(3), states(9)], ['upcoming upcoming upcoming', 'upcoming upcoming upcoming', 'done done done', 'done done done']);
+  assert.equal(states(3), 'done done done');
+  for (const odd of [null, -1, undefined, 9, 4, -2, 1.5, NaN, Infinity, '2', {}]) assert.equal(states(odd), 'upcoming upcoming upcoming', String(odd));
   const html = stepsHtml({ label: 'Release', steps: ['a', 'b', 'c'], current: 1 });
   assert.match(html, /^<ol class="dodd-steps" role="list" aria-label="Release">/);
   assert.equal(html.match(/aria-current="step"/g)?.length, 1);
   assert.equal(html.match(/data-part="spoken">done</g)?.length, 1);
+});
+
+test('no text from data makes a component throw', () => {
+  for (const missing of [null, undefined, NaN, {}, true] as never[]) {
+    assert.equal(part(metric({ label: missing, note: missing, change: { by: 1, since: missing } }), 'label'), '–');
+    assert.equal(part(value({ label: missing, unit: missing, value: 1 }), 'label'), '–');
+    assert.equal(part(progress({ label: missing, showLabel: true }), 'label'), '–');
+    assert.match(stepsHtml({ label: missing, steps: [missing], current: 0 }), /aria-label="–".*>–</);
+  }
+  assert.equal(part(metric({ label: 5 as never }), 'label'), '5');
 });
 
 console.log(`${passed} tests passed`);
