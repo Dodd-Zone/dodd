@@ -136,7 +136,7 @@ const QUESTION: DecisionChoice[] = [
   { id: 'dismiss', label: 'Dismiss', effect: 'The question is withdrawn', tone: 'quiet', confirm: 'Withdraw this question? ATLAS-142 goes on without an answer.' },
 ];
 const PROPOSAL: DecisionChoice[] = [
-  { id: 'merge', label: 'Merge', effect: 'It becomes a part of the other idea', tone: 'primary', blocked: 'Pick the idea to merge into' },
+  { id: 'merge', label: 'Merge', effect: 'It becomes a part of “Prefer idempotency keys”', tone: 'primary' },
   { id: 'task', label: 'Make a task', effect: 'A task in this workspace' },
   { id: 'reject', label: 'Reject', effect: 'It is not offered again', tone: 'destructive', confirm: 'Reject this proposal? It is not offered again.' },
 ];
@@ -182,11 +182,20 @@ function LiveReview(): ReactElement {
     </div>
   );
 }
+/** A host that asks something of its own before it says `busy`. The test says when that is over. */
+function LateBusy(): ReactElement {
+  return (
+    <DecisionBar
+      label="Decision, late busy" choices={LESSON} checks={REVIEWED} note={NOTE}
+      onDecide={async (d) => { emit(`late ${d.choice}`); await new Promise<void>((done) => { (globalThis as { doddWorked?: () => void }).doddWorked = done; }); }}
+    />
+  );
+}
 const decisions: Example[] = [
   decision('open', {}),
   decision('question', { choices: QUESTION, checks: undefined, note: undefined }),
   { component: 'Decision bar', name: 'in a narrow place', frame: 'ex-full', node: <div className="ex-phone"><DecisionBar label="Decision, narrow" choices={LESSON} checks={REVIEWED} note={NOTE} onDecide={nothing} /></div> },
-  decision('needs more of the host', { choices: PROPOSAL, checks: undefined, note: undefined, children: <div className="ex-input"><Select label="Merge into" options={[{ value: 'keys', label: 'Prefer idempotency keys' }]} /></div> }),
+  decision('needs more of the host', { choices: PROPOSAL, checks: undefined, note: undefined, children: <div className="ex-input"><Select label="Merge into" defaultValue="keys" options={[{ value: 'keys', label: 'Prefer idempotency keys' }]} /></div> }),
   decision('question about a note', { choices: [{ ...LESSON[2], tone: undefined, confirm: 'Send it back to the agent?' }, LESSON[1]], checks: undefined }),
   decision('blocked', { choices: [{ ...LESSON[0], blocked: 'Needs core 0.66' }, LESSON[1]], checks: undefined, note: undefined }),
   decision('busy', { state: 'busy', revisionLabel: 'r4' }),
@@ -194,6 +203,7 @@ const decisions: Example[] = [
   decision('already applied', { state: 'already', after: { waiting: 1, onNext: () => emit('next') } }),
   { component: 'Decision bar', name: 'stale', frame: 'ex-wide', node: <Moved /> },
   decision('failed', { state: 'failed', message: 'Could not apply this decision: the store is busy' }),
+  { component: 'Decision bar', name: 'a host that is late', frame: 'ex-wide', node: <LateBusy /> },
   decision('uncertain', { state: 'uncertain', onCheck: () => emit('check') }),
   { component: 'Decision bar', name: 'long and missing words', frame: 'ex-full', node: <div className="ex-phone"><DecisionBar label="Decision, long" choices={[{ id: 'a', label: LONG, effect: LONG, tone: 'primary', needs: ['long'] }, { id: 'b', label: ' ', effect: ' ' }]} checks={[{ id: 'long', label: LONG }]} onDecide={nothing} /></div> },
   { component: 'Decision bar', name: 'review, live', frame: 'ex-full', node: <LiveReview /> },

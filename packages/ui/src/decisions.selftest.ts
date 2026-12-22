@@ -85,7 +85,7 @@ test('Decision bar: choices are offered only while nothing is decided', () => {
   assert.equal(textInMarkup(bar({ state: 'already' })), 'Already applied. Nothing was written again');
   assert.equal(textInMarkup(bar({ state: 'uncertain', onCheck: () => {} })), 'No answer came, so it is not known whether this was appliedCheck again');
   assert.ok(bar({ state: 'failed', message: ' ' }).includes('Could not apply this decision'));
-  assert.ok(!bar({ state: 'failed' }).includes('Retry'), 'nothing was decided here yet');
+  assert.ok(!bar({ state: 'failed' }).includes('Try “'), 'nothing was decided here yet');
   assert.throws(() => bar({ state: 'done' as never }), /unknown state done/);
 });
 

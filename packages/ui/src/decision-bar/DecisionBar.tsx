@@ -37,7 +37,7 @@ export interface DecisionChoice {
   needsNote?: boolean;
   /** A text of its own, beside its button. It can't be chosen while that is empty. */
   field?: DecisionText;
-  /** Why it can't be chosen now: "Needs core 0.66", "Pick the idea to merge into". */
+  /** Why nobody can choose it here: "Needs core 0.66". Not for a step that somebody still has to do. */
   blocked?: string | null;
   /** Asked before it is decided: "Reject this proposal? It is not offered again." */
   confirm?: string;
@@ -55,8 +55,8 @@ export interface Decision {
 
 export interface DecisionBarProps {
   choices: readonly DecisionChoice[];
-  /** The one thing the bar does. Set `state` to `busy` in it. */
-  onDecide: (decision: Decision) => void;
+  /** The one thing the bar does. Set `state` to `busy` in it, and return the promise of the work: until it settles, nothing more is sent. */
+  onDecide: (decision: Decision) => void | Promise<unknown>;
   /** `uncertain`: no answer came, so it may have been applied. The choices are then not offered again. */
   state?: DecisionState;
   /** In place of the state's own words: what was applied, why it failed. */
@@ -75,7 +75,7 @@ export interface DecisionBarProps {
   checks?: readonly { id: string; label: string }[];
   /** One text for all choices. */
   note?: DecisionText;
-  /** More that a choice may need, such as the picker of a merge target. Say what is missing in the choice's `blocked`. */
+  /** More that belongs to a choice, such as the picker of a merge target. Say what is picked in the choice's `effect`. */
   children?: ReactNode;
   /** Looks up what became of a decision, in the state `uncertain`. */
   onCheck?: () => void;
@@ -109,6 +109,7 @@ function Bar(props: DecisionBarProps): ReactElement {
   const [noted, setNoted] = useState('');
   /** The choice whose question is open. */
   const [asked, setAsked] = useState<string | null>(null);
+  /** The choice that was sent, until something is ticked or typed: it can be tried again only as it was. */
   const [last, setLast] = useState<string | null>(null);
   /** The failure was of the revision before. */
   const [over, setOver] = useState(false);
@@ -138,11 +139,12 @@ function Bar(props: DecisionBarProps): ReactElement {
     return undefined;
   };
   const decide = (choice: DecisionChoice) => {
-    if (sent.current || missing(choice)) return; // a second press before the page has changed
+    if (sent.current || missing(choice)) return; // a second press before the page has changed, or while the host still works on the first
     sent.current = true;
-    queueMicrotask(() => { sent.current = false; });
     setLast(choice.id);
-    onDecide({ choice: choice.id, revision, checks: ticked.filter((t) => checks.some((c) => c.id === t)), note: noted.trim(), text: choice.field ? (texts[choice.id] ?? '').trim() : '' });
+    const decision = { choice: choice.id, revision, checks: ticked.filter((t) => checks.some((c) => c.id === t)), note: noted.trim(), text: choice.field ? (texts[choice.id] ?? '').trim() : '' };
+    // An error of the host is still reported as its own.
+    void (async () => { try { await onDecide(decision); } finally { sent.current = false; } })();
   };
 
   // A question whose choice lost what it needs is not asked any more.
@@ -168,7 +170,7 @@ function Bar(props: DecisionBarProps): ReactElement {
     return (
       <div key={choice.id} data-part="choice" data-tone={tone} data-lacks={needs === undefined ? undefined : true} data-wide={field || asking !== null ? true : undefined} hidden={asking !== null && asking !== choice.id}>
         <span id={effectId} data-part="effect" dir="auto">{textOr(choice.effect, 'What this does is not known')}</span>
-        {field ? <Textarea rows={1} aria-label={field.label} placeholder={field.placeholder} value={texts[choice.id] ?? ''} onChange={(e) => setTexts({ ...texts, [choice.id]: e.target.value })} /> : null}
+        {field ? <Textarea rows={1} aria-label={field.label} placeholder={field.placeholder} value={texts[choice.id] ?? ''} onChange={(e) => { setLast(null); setTexts({ ...texts, [choice.id]: e.target.value }); }} /> : null}
         {confirm ? (
           <InlineConfirm
             question={confirm} confirmLabel={textOr(choice.label, 'Confirm')} tone={tone === 'destructive' ? 'destructive' : 'plain'} trigger={button}
@@ -179,11 +181,13 @@ function Bar(props: DecisionBarProps): ReactElement {
     );
   };
 
-  const repeats = choices.find((c) => c.id === last);
+  // What is picked in the `children` is not known here, so with them only the choices themselves send again.
+  const repeats = children ? undefined : choices.find((c) => c.id === last && !missing(c));
   /** As many choices as stand side by side where there is room; one alone is not as wide as the bar. */
   const columns = Math.max(2, choices.filter((c) => c.tone !== 'quiet' && !c.field).length);
   const tick = (check: string, on: boolean) => {
     setAsked(null);
+    setLast(null);
     setTicked(on ? [...ticked, check] : ticked.filter((t) => t !== check));
   };
   const line = phase === 'busy' ? textOr(message, 'Applying decision…')
@@ -220,13 +224,16 @@ function Bar(props: DecisionBarProps): ReactElement {
       </div>
       <AppliedConfirmation {...after} text={phase === 'applied' || phase === 'already' ? (message ?? '') : null} already={phase === 'already'} />
       {phase === 'failed' ? (
-        <InlineAlert tone="error" text={textOr(message, 'Could not apply this decision')} focusAfter={root} onRetry={repeats && !missing(repeats) ? () => decide(repeats) : undefined} />
+        <InlineAlert
+          tone="error" text={textOr(message, 'Could not apply this decision')} focusAfter={root}
+          action={repeats ? <Button onClick={(e) => { if (!tooSoon(e)) decide(repeats); }}>{`Try ${quoted(repeats.label)} again`}</Button> : undefined}
+        />
       ) : null}
       {offers && (checks.length || note || children) ? (
         <div data-part="needs">
           {checks.map((c) => <Checkbox key={c.id} label={c.label} checked={ticked.includes(c.id)} onChange={(e) => tick(c.id, e.target.checked)} />)}
           {children}
-          {note ? <Textarea rows={1} aria-label={note.label} placeholder={note.placeholder} value={noted} onChange={(e) => setNoted(e.target.value)} /> : null}
+          {note ? <Textarea rows={1} aria-label={note.label} placeholder={note.placeholder} value={noted} onChange={(e) => { setLast(null); setNoted(e.target.value); }} /> : null}
         </div>
       ) : null}
       {offers ? <div data-part="choices" style={{ '--_columns': columns } as CSSProperties}>{choices.map(draw)}</div> : null}

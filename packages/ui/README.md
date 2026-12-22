@@ -616,12 +616,17 @@ React only. The choices for one record, for the `footer` of a Side panel or the 
 | **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
 
 - `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
-- States of the host: `open`, `busy`, `applied`, `already` (nothing was written again), `failed` (everything typed and ticked stays, with Retry) and
+  Return the promise of the work (an `async` function does): until it settles, the bar sends nothing more, also when `busy` comes late.
+- States of the host: `open`, `busy`, `applied`, `already` (nothing was written again), `failed` (everything typed and ticked stays, and "Try “Decline” again"
+  sends the same once more, until something is ticked or typed; with `children` there is no such button, as the bar can't see what changed in them) and
   `uncertain` (no answer came: only "Check again", never a second decision). The bar adds two of its own: a question, and a changed revision.
 - `state` and `message` belong to one record, and only the host knows which: keep them with its id, `state={sent?.id === item.id ? sent.state : 'open'}`. Otherwise the next record stands there as applied, or shows the error of the one before.
 - When `revision` changes, the ticks go and the choices wait until somebody presses Review. A typed text stays. When `record` changes, everything goes.
-- Give every choice an `effect`. What it still needs stands under its button, in words; on a phone in place of the effect. `blocked` is amber, with a sign.
+- Give every choice an `effect`. What it still needs stands under its button, in words; on a phone in place of the effect.
+- `blocked` says that nobody can do this here ("Needs core 0.66"), in amber, with a sign. It is not for a step that somebody still has to do, such as
+  "Pick the idea to merge into": begin such a picker with the best match and name it in the `effect`, or leave the choice out until something is picked.
 - `onAnnounced` comes 2 seconds after the words, and not after a press on Next. Open the next item in it, not in `onDecide`.
+  Keep the decided record open until then, also when it has left your list. Otherwise the panel says that the record is missing, and nobody sees the result.
 - The way on in `after.action` is a `LinkButton`.
 - Applied confirmation alone: keep it mounted with `text={null}`, or the words are not announced. A count that is not known is no "Queue clear".
 

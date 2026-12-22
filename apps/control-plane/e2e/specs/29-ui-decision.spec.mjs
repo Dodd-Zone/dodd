@@ -314,7 +314,7 @@ describe("Decision bar", { concurrency: true }, () => {
     await bar.getByRole("alert").filter({ hasText: "the store is busy" }).waitFor();
     assert.deepEqual([await tick.isChecked(), await note.inputValue()], [true, "Good example"]);
     await settled(page);
-    await button("Retry").dblclick();
+    await button("Try “Approve” again").dblclick();
     assert.deepEqual(await events(), Array(2).fill("approve r4 reviewed Good example"));
     await hasFocus(bar, "the bar");
     await decided(page, { state: "uncertain" });
@@ -325,6 +325,46 @@ describe("Decision bar", { concurrency: true }, () => {
     await decided(page, { state: "already" });
     await says(bar, "Already applied. Nothing was written again");
     assert.equal((await events()).at(-1), "check");
+  });
+
+  check("after a failure the button names what it sends, and goes as soon as something is ticked or typed", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { bar, tick, note, button } = review(ex);
+    const again = button("Try “Decline” again");
+    const decline = async () => { await settled(page); await button("Decline").click(); await settled(page); await button("Decline").click(); };
+    const fail = async () => { await decided(page, { state: "failed", message: "The store is busy" }); await again.waitFor(); await settled(page); };
+    await decline();
+    await fail();
+    await again.click();
+    assert.deepEqual(await events(), ["decline r4", "decline r4"], "the same, without its question");
+    await fail();
+    await tick.check();
+    await again.waitFor({ state: "detached" });
+    assert.equal(await bar.getByRole("alert").textContent(), "Error: The store is busy", "only the button goes");
+    await decline();
+    await fail();
+    await note.press("a");
+    await again.waitFor({ state: "detached" });
+    assert.deepEqual([await focused(note), await note.inputValue()], [true, "a"]);
+    await button("Decline").click();
+    await hasFocus(button("Cancel"), "the question, which is asked again");
+    assert.equal((await events()).length, 3);
+  });
+
+  check("while the host still works on one decision no other is sent, also before it says so", async ({ page, ex, events }) => {
+    await standStill(page);
+    const bar = ex("decision-bar", "a-host-that-is-late");
+    const button = (name) => bar.getByRole("button", { name, exact: true });
+    await bar.getByRole("checkbox").check();
+    await settled(page);
+    await button("Approve").click();
+    await settled(page);
+    await button("Decline").click();
+    assert.deepEqual(await events(), ["late approve"]);
+    await page.evaluate(() => globalThis.doddWorked());
+    await settled(page);
+    await button("Decline").click();
+    assert.deepEqual(await events(), ["late approve", "late decline"]);
   });
 
   check("a question comes in the place of the choices; Escape gives them back and does not close the panel", async ({ page, ex, events }) => {
