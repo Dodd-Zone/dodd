@@ -14,13 +14,9 @@ export const metadata = pageMeta("/projects");
 async function Counts() {
   const { counts: { projects, attention, unfiled }, error } = await loadProjectsPage();
   if (error || projects === null) return null;
-  return (
-    <>
-      {counted(projects, "project")}
-      {attention ? ` · ${attention} ${attention === 1 ? "needs" : "need"} attention` : null}
-      {unfiled ? <> · <Link href="/tasks?unfiled=1">{counted(unfiled, "task")} without a project</Link></> : null}
-    </>
-  );
+  const all = `${counted(projects, "project")}${attention ? ` · ${attention} ${attention === 1 ? "needs" : "need"} attention` : ""}`;
+  if (!unfiled) return all;
+  return <><span data-part="wide">{all} · </span><Link href="/tasks?unfiled=1">{counted(unfiled, "task")} without a project</Link></>;
 }
 
 export default function ProjectsPage() {

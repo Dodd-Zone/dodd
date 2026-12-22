@@ -26,6 +26,8 @@ after(() => {
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 const url = (query = "") => `${dashboard.base}/projects${query}`;
+/** With the key: a click right after the button appeared is taken for the second half of a double click. */
+const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter");
 const line = (page) => page.locator(".topbar p");
 
 flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
@@ -35,7 +37,7 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
   });
   await openList(page, go, url());
   assert.deepEqual(await expectCount(page), [10, 12]);
-  await eventually(async () => assert.equal(await line(page).innerText(), "12 projects · 3 need attention · 6 tasks without a project"));
+  await eventually(async () => assert.equal(await line(page).innerText(), phone ? "6 tasks without a project" : "12 projects · 3 need attention · 6 tasks without a project"));
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   assert.deepEqual((await links(page).allTextContents()).slice(0, 5), ["Payments platform", "Invoice tax engine", "Webhook delivery", "Identity service", "Metrics pipeline"]);
@@ -58,7 +60,13 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal((await links(page).allTextContents())[0], "Billing exports");
   await go(url("?q=ledger&status=paused"));
   assert.deepEqual([await expectCount(page), await links(page).allTextContents()], [[1, 12], ["Ledger archive"]]);
-  await line(page).getByRole("link", { name: "6 tasks without a project" }).click();
+  const loose = line(page).getByRole("link", { name: "6 tasks without a project" });
+  if (phone) {
+    // The whole of a finger's size opens it, not only the words.
+    const box = await loose.boundingBox();
+    assert.ok(box.height >= 44, `the link is ${box.height}px high`);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + 4);
+  } else await loose.click();
   await page.waitForURL("**/tasks?unfiled=1");
 });
 
@@ -88,8 +96,8 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
     clean();
     fs.renameSync(decisions, `${decisions}-away`);
     fs.writeFileSync(decisions, "");
-    await page.getByRole("button", { name: "Retry" }).click();
-    await page.getByText("Some of this page could not be read").waitFor();
+    await retry(page);
+    await page.getByText("Some of this page could not be read: Decisions").waitFor();
     assert.deepEqual(await expectCount(page), [10, 12]);
     const first = await rows(page).first().innerText();
     for (const words of ["– decisions", "1 overdue", "Needs attention"]) assert.ok(first.includes(words), `"${words}" in "${first}"`);
@@ -109,6 +117,6 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
   await page.getByText("Projects could not be read").waitFor();
   assert.equal(await page.getByText("No projects yet").count(), 0);
   fs.rmSync(path.dirname(twin), { recursive: true });
-  await page.getByRole("button", { name: "Retry" }).click();
+  await retry(page);
   assert.deepEqual(await expectCount(page), [10, 12]);
 });

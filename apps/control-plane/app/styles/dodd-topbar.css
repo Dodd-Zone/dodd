@@ -38,6 +38,8 @@
 /* Inline: a link that is a box of its own is cut whole, with everything after it. */
 .topbar p a { display: inline; color: inherit; font: inherit; text-decoration: none; }
 .topbar p a:hover { color: var(--dodd-color-text); text-decoration: underline; }
+/* What the line leaves out where it has little room, so that a link after it is not cut off. */
+@media (max-width: 1024px) { .topbar p > [data-part='wide'] { display: none; } }
 
 /* ---- Search and Capture ---- */
 .topbar > [data-part='tools'] { display: flex; flex: none; align-items: center; gap: var(--dodd-space-md); }

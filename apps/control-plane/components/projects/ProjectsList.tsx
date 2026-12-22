@@ -32,7 +32,7 @@ function OtherLabels({ labels }: Pick<ProjectsPage, "labels">) {
       tone="warning"
       text={`${counted(tasks, "task")} ${tasks === 1 ? "uses" : "use"} ${labels.length === 1 ? "a project label that is not a project" : "project labels that are not projects"}: ${firstNames(labels.map((l) => l.label), LINKED)}`}
       sources={labels.length > LINKED ? labels.map(({ label, open }) => ({ name: label, reason: counted(open, "open task") })) : undefined}
-      action={labels.slice(0, LINKED).map(({ label }) => <TextLink key={label} as={Link} href={`/tasks?project=${encodeURIComponent(label)}`} label={`Tasks under ${label}`} />)}
+      action={labels.slice(0, LINKED).map(({ label }) => <TextLink key={label} as={Link} href={`/tasks?project=${encodeURIComponent(label)}`} kind="filter" label={`Open ${label}`} />)}
     />
   );
 }

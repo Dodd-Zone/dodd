@@ -129,7 +129,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
         ) : null}
         {good ? notes?.(good) : null}
         {partial.length && !view?.error ? (
-          <InlineAlert key="partial" tone="partial" text={partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many} could not be read: ${firstNames(partial.map((p) => p.name))}` : "Some of this page could not be read"} sources={partial} {...alert} />
+          <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} could not be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
         ) : null}
         {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...skeleton} />}
         <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch}>
