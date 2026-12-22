@@ -56,6 +56,8 @@
 }
 
 .dodd-rail > [data-part='footer'] { display: flex; flex-direction: column; align-items: flex-start; gap: var(--dodd-space-md); margin-top: auto; }
+/* At the edge that it moves; centred in the narrow menu. */
+.dodd-rail[data-state='expanded'] > [data-part='footer'] > .dodd-button { align-self: flex-end; }
 
 .dodd-rail [data-part='owner'] {
   display: flex;

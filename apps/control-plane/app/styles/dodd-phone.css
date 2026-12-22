@@ -37,6 +37,8 @@
   .dodd-phone-tabs > [data-current] { color: var(--dodd-color-text); }
   .dodd-phone-tabs > [data-current] > svg { color: var(--dodd-color-emerald); }
   .dodd-phone-tabs [data-part='caption'] { display: flex; align-items: center; gap: var(--dodd-space-xs); }
+  /* The room of a count that hasn't arrived, so the word doesn't move when it does. */
+  .dodd-phone-tabs [data-part='count-room'] { flex: none; width: var(--dodd-size-icon-md); }
   /* As tall as the word beside it, so every icon stands at one height. */
   .dodd-phone-tabs .dodd-count-badge { min-height: 16px; margin-block: calc(-1 * var(--dodd-border-width)); }
 

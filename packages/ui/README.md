@@ -207,7 +207,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
   confirms. The half second runs from when the question appears; a refused press does not start it again, so repeated taps confirm in the end.
   Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. A Side panel does that by itself, for its own record. One confirm for
-  several rows also needs `key={record}`: without it, asking about the next row while a question is open closes the new question too. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  several rows also needs `key={record}` and a host that keeps which record it asks about: `open={askedFor === id}`, and on closing
+  `setAskedFor((now) => (now === id ? null : now))`. With a plain yes or no, the question that goes away closes the next one too. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
   One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
 

@@ -28,8 +28,8 @@ function Row({ children }: { children: ReactNode }): ReactElement {
   return <div className="ex-row"><span>Record</span>{children}</div>;
 }
 
-/** One question kept mounted while the record under it changes. `controlled`: the host holds the open state. `deaf`: and never closes it when asked to. `keyed`: a new question for each record, as in a list. */
-function Records({ name, controlled = false, deaf = false, keyed = false }: { name: string; controlled?: boolean; deaf?: boolean; keyed?: boolean }): ReactElement {
+/** One question kept mounted while the record under it changes. `controlled`: the host holds the open state. `deaf`: and never closes it when asked to. */
+function Records({ name, controlled = false, deaf = false }: { name: string; controlled?: boolean; deaf?: boolean }): ReactElement {
   const [record, setRecord] = useState('A');
   const [open, setOpen] = useState(false);
   useHostAction(name, (next: { record: string; open?: boolean }) => {
@@ -40,8 +40,26 @@ function Records({ name, controlled = false, deaf = false, keyed = false }: { na
   return (
     <Row>
       <InlineConfirm
-        key={keyed ? record : undefined}
         question="Delete it?" confirmLabel="Delete" tone="destructive" record={record} {...(controlled ? { open } : {})}
+        onOpenChange={change} onConfirm={() => emit(`delete ${record}`)} trigger={<Button variant="destructive">Remove</Button>}
+      />
+    </Row>
+  );
+}
+
+/** One confirm for several rows: a new question for each record, and the host keeps which record it asks about. */
+function KeyedRecords(): ReactElement {
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  const [record, setRecord] = useState('A');
+  useHostAction('recordKeyed', (next: string) => { setRecord(next); setAskedFor(next); });
+  const change = (next: boolean) => {
+    emit(`${record} ${next ? 'opens' : 'closes'}`);
+    setAskedFor((now) => (next ? record : now === record ? null : now));
+  };
+  return (
+    <Row>
+      <InlineConfirm
+        key={record} question="Delete it?" confirmLabel="Delete" tone="destructive" record={record} open={askedFor === record}
         onOpenChange={change} onConfirm={() => emit(`delete ${record}`)} trigger={<Button variant="destructive">Remove</Button>}
       />
     </Row>
@@ -124,7 +142,7 @@ export const cases: Readonly<Record<string, ReactElement>> = {
   record: <Records name="record" />,
   'record-controlled': <Records name="recordControlled" controlled />,
   'record-kept-open': <Records name="recordKeptOpen" controlled deaf />,
-  'record-keyed': <Records name="recordKeyed" controlled keyed />,
+  'record-keyed': <KeyedRecords />,
   menu: <HostMenu />,
   row: <ClickableRow />,
   swap: <Tooltip text="Opens the panel" className="mine"><Swaps /></Tooltip>,

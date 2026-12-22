@@ -155,7 +155,13 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
 }
 
 /** The destination's pages as tabs, under the top bar (Work, Knowledge, Activity, System). `address` is the pathname, with its query for a `?tab=` page. */
-export function DestinationTabs({ nav, address, badges }: { nav: NavDestination[]; address: string; badges: Record<string, number | null> }) {
+export function DestinationTabs({ nav, address, badges, awaiting }: {
+  nav: NavDestination[];
+  address: string;
+  badges: Record<string, number | null>;
+  /** The tab whose count has not arrived yet: it keeps one digit's width, so the row does not move when it does. */
+  awaiting?: string;
+}) {
   const dest = nav.find((d) => d.id === activeDestinationId(nav, address));
   if (!dest || dest.children.length < 2) return null;
   const current = activePageId(dest.children, address);
@@ -164,10 +170,12 @@ export function DestinationTabs({ nav, address, badges }: { nav: NavDestination[
     <TabStrip className="dodd-tabs" label={`${dest.label} pages`} current={current}>
       {dest.children.map((p) => {
         const n = badges[p.id];
+        // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
+        const count = n != null && n > 0 ? (n > 99 ? "99+" : n) : p.id === awaiting ? "\u2007" : null;
         return (
           <Link key={p.id} href={p.href} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
-            {n != null && n > 0 ? <span data-part="count">{n > 99 ? "99+" : n}</span> : null}
+            {count != null ? <span data-part="count">{count}</span> : null}
           </Link>
         );
       })}

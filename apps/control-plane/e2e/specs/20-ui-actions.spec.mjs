@@ -815,11 +815,13 @@ describe("Inline confirm under a fast hand", { concurrency: true }, () => {
 
   check("one confirm for several rows, keyed by the record, asks about the next row at once", async ({ ex, host, events }) => {
     const confirm = ex("record-keyed").getByRole("button", { name: "Delete" });
-    await host("recordKeyed", { record: "A", open: true });
+    await host("recordKeyed", "A");
     await confirm.waitFor();
-    await host("recordKeyed", { record: "B", open: true });
+    await host("recordKeyed", "B");
+    // The question about A says that it went away, and the one about B stays.
+    await eventually(async () => assert.deepEqual(await events(), ["A closes"]));
     await confirm.press("Enter");
-    await eventually(async () => assert.deepEqual(await events(), ["delete B", "B closes"]));
+    await eventually(async () => assert.deepEqual(await events(), ["A closes", "delete B", "B closes"]));
   }, { cases: true });
 
   for (const [name, action] of [["record", "record"], ["record-controlled", "recordControlled"]]) {
