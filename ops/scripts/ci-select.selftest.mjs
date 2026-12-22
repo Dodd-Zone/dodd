@@ -186,6 +186,14 @@ function resolvePackage(spec) {
   const pj = pkgJson[m[1]];
   const sub = m[2] ? `.${m[2]}` : '.';
   let target = typeof pj.exports === 'string' && sub === '.' ? pj.exports : pj.exports?.[sub];
+  // A pattern ("./*.css": "./src/*/*.css"), as Node picks it: an own line wins, then the longest part before the star, then the longest key.
+  if (target === undefined && pj.exports && typeof pj.exports === 'object') {
+    const key = Object.keys(pj.exports).filter((k) => {
+      const [before, after, more] = k.split('*');
+      return after !== undefined && more === undefined && sub.length >= k.length && sub.startsWith(before) && sub.endsWith(after);
+    }).sort((a, b) => b.indexOf('*') - a.indexOf('*') || b.length - a.length)[0];
+    if (key && typeof pj.exports[key] === 'string') target = pj.exports[key].replaceAll('*', () => sub.slice(key.indexOf('*'), sub.length - (key.length - key.indexOf('*') - 1)));
+  }
   while (target && typeof target === 'object') target = target.import ?? target.default ?? target.types ?? Object.values(target)[0];
   target ??= sub === '.' ? pj.main ?? 'src/index' : sub;
   return resolveFile(path.join(ROOT, pkgDirs[m[1]], target));
