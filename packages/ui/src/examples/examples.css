@@ -17,6 +17,10 @@ section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(--dodd-
 @media (max-width: 760px) { .ex-cards { grid-template-columns: 1fr 1fr; gap: var(--dodd-space-md); } }
 .ex-bar { width: 520px; max-width: 100%; }
 .ex:has(.ex-bar, .ex-cards, .ex-rows), .ex:has(.ex-bar, .ex-cards, .ex-rows) > .ex-node { max-width: 100%; }
+.ex-chart { width: 680px; max-width: 100%; }
+.ex:has(.ex-chart), .ex:has(.ex-chart) > .ex-node { max-width: 100%; }
+.ex-streams { --progress-label-width: 160px; margin: 0; padding: 0; list-style: none; }
+.ex-streams > li { padding: var(--dodd-space-md) 0; border-top: 1px solid var(--dodd-color-separator); }
 .ex-rows { display: grid; gap: var(--dodd-space-lg); margin: 0; padding: 0; list-style: none; }
 .ex-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-md) var(--dodd-space-xl); }
 .ex-rows .dodd-progress { width: 200px; }

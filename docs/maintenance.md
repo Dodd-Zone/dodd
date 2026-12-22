@@ -45,7 +45,7 @@ pnpm --filter @dodd/project-context selftest
 pnpm --filter @dodd/mcp selftest
 pnpm --filter @dodd/lessons selftest
 pnpm --filter @dodd/activation selftest     # approved skill, check and app revisions (docs/activation.md)
-pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status, the action, status, label and number components (packages/ui/README.md)
+pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status, the action, status, label, number and chart components (packages/ui/README.md)
 node ops/scripts/migrations.selftest.mjs
 node packages/core-lib/src/inbound-contract.selftest.mjs   # Inbound row and decision identity, cache ownership, saved links, outward target recheck (synthetic)
 node packages/core-lib/src/outward-action.selftest.mjs   # outward action: account and repository rechecked right before the write (fake gh, fake write)

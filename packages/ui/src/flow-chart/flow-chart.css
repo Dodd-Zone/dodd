@@ -1,0 +1,128 @@
+/* Flow chart: two bars a day, opened as an outline and closed filled. Needs tokens.css and focus.css.
+   Knobs: --flow-chart-height (of the plot), --flow-chart-padding, --flow-chart-bar, --flow-chart-gap (between the two bars of a day).
+   Parts: head, totals, total, period, legend, entry, swatch, body, axis, plot, line, bar, missing, empty, dates, list (for assistive technology).
+   The chart keeps its size without numbers and while loading. The faint lines are decoration: the axis has their numbers. */
+.dodd-flow-chart {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 680px;
+  padding: var(--flow-chart-padding, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  font-variant-numeric: tabular-nums;
+}
+
+.dodd-flow-chart > [data-part='head'] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.dodd-flow-chart [data-part='totals'] { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-xs); }
+
+.dodd-flow-chart [data-part='total'] {
+  border-radius: var(--dodd-radius-sm);
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  font-variant-numeric: inherit;
+  text-underline-offset: var(--dodd-space-xs);
+}
+
+.dodd-flow-chart [data-part='total'][data-series='closed'] { color: var(--dodd-color-emerald); }
+.dodd-flow-chart [data-part='legend'] { display: inline-flex; gap: var(--dodd-space-lg); color: var(--dodd-color-text-secondary); }
+.dodd-flow-chart [data-part='entry'] { display: inline-flex; align-items: center; gap: calc(var(--dodd-space-xs) * 1.5); }
+
+.dodd-flow-chart [data-part='swatch'] { box-sizing: border-box; width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: var(--dodd-radius-sm); color: var(--dodd-color-text-secondary); }
+.dodd-flow-chart [data-part='swatch'][data-series='closed'] { border-width: 5px; color: var(--dodd-color-emerald); }
+
+/* Half a line of text above and below the plot, so that each number of the axis stands on its line. */
+.dodd-flow-chart > [data-part='body'] {
+  display: flex;
+  align-items: center;
+  gap: var(--dodd-space-md);
+  height: var(--flow-chart-height, 128px);
+  margin-block: calc(var(--dodd-space-lg) + var(--dodd-type-mono-line) / 2) var(--dodd-space-sm);
+}
+
+.dodd-flow-chart [data-part='axis'] {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+  height: calc(100% + var(--dodd-type-mono-line));
+  text-align: end;
+}
+
+.dodd-flow-chart :is([data-part='axis'], [data-part='dates']) {
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: inherit;
+}
+
+.dodd-flow-chart [data-part='plot'] {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator);
+  container-type: inline-size;
+}
+
+.dodd-flow-chart svg {
+  --_bar: var(--flow-chart-bar, 8px);
+  --_half: calc(var(--flow-chart-gap, 4px) / 2);
+  display: block;
+  overflow: hidden;
+}
+
+/* 14 days in the width of a phone. */
+@container (max-width: 360px) {
+  .dodd-flow-chart svg { --_bar: var(--flow-chart-bar, 6px); --_half: calc(var(--flow-chart-gap, 2px) / 2); }
+}
+
+.dodd-flow-chart [data-part='line'] { color: var(--dodd-color-separator); stroke: currentColor; shape-rendering: crispEdges; }
+
+/* A bar reaches 3px below the plot, which cuts it off: only its top is round, and an outline stands on the line. The smallest is 2px high. */
+.dodd-flow-chart [data-part='bar'] {
+  --_share: 0%;
+  y: calc(100% - max(var(--_share), 2px));
+  width: var(--_bar);
+  height: calc(max(var(--_share), 2px) + 3px);
+  rx: 2px;
+  color: var(--dodd-color-emerald);
+  fill: currentColor;
+  transform: translateX(var(--_half));
+}
+
+.dodd-flow-chart [data-part='bar'][data-series='opened'] {
+  y: calc(100% - max(var(--_share), 2px) + 0.75px);
+  width: calc(var(--_bar) - 1.5px);
+  color: var(--dodd-color-text-secondary);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  transform: translateX(calc(0.75px - var(--_bar) - var(--_half)));
+}
+
+/* A day without a number: a dash above the line, where a zero has nothing. */
+.dodd-flow-chart [data-part='missing'] { y: calc(100% - 8px); width: var(--_bar); height: 2px; color: var(--dodd-color-text-muted); fill: currentColor; transform: translateX(var(--_half)); }
+.dodd-flow-chart [data-part='missing'][data-series='opened'] { transform: translateX(calc(0px - var(--_bar) - var(--_half))); }
+
+.dodd-flow-chart [data-part='empty'] { flex: 1; text-align: center; }
+.dodd-flow-chart > [data-part='dates'] { display: flex; justify-content: space-between; min-height: var(--dodd-type-mono-line); }
+
+.dodd-flow-chart > [data-part='list'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (hover: hover) {
+  .dodd-flow-chart a[data-part='total']:hover { text-decoration-thickness: var(--dodd-border-selected-bar); }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-flow-chart a[data-part='total'] { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
