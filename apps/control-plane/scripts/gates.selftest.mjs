@@ -143,7 +143,7 @@ try {
   write(known, { B1: 'one', B3: 'new' });
   write(`${gates}/policy.json`, { ...policy, code: { ...policy.code, rawElements: ['button'], uiDirs: [...policy.code.uiDirs, 'apps/**'] } });
   const failed = await against(async () => []);
-  for (const part of [/stylelint-suppressions\.json: a\.css: color-no-hex: 2 at the base, 3 now/, /known-bugs\.json: B3 added/,
+  for (const part of [/stylelint-suppressions\.json: color-no-hex: 2 at the base, 3 now over all files.*a\.css 2 -> 3/, /known-bugs\.json: B3 added/,
     /policy\.json: code\.rawElements: "input" removed/, /policy\.json: code\.uiDirs: "apps\/\*\*" added/, /color-no-hex: the base's bad\.css/]) {
     assert.match(failed, part);
   }
