@@ -128,7 +128,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
           <Unreadable view={read} board={board} query={query} />
           {read.problems.map((text) => <InlineAlert key={text} tone="partial" text={text} />)}
           {adding ? (
-            <div ref={line} className="tk-create">
+            <div ref={line} data-part="create">
               <QuickAdd projects={read.projects} labels={read.labels} onCreated={(t) => { refresh(); task.open(t.id); }} />
             </div>
           ) : null}
