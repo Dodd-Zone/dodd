@@ -11,7 +11,7 @@ const put = (file, body) => {
   fs.writeFileSync(file, typeof body === "string" ? body : `${JSON.stringify(body, null, 2)}\n`);
 };
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
-const git = (dir, ...args) => execFileSync("git", ["-C", dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { stdio: "ignore", windowsHide: true });
+const git = (dir, ...args) => execFileSync("git", ["-C", dir, "-c", "user.name=Fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { stdio: "ignore", windowsHide: true });
 
 /** A pack at `version`; `newer` is a release that its tags know already. */
 function pack(ws, id, version, { newer, host = ">=0.41.0 <1.0.0", pages = [], jobs = [] } = {}) {
