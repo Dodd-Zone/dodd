@@ -520,8 +520,8 @@ export function stagingOwnFiles(stagingWs, prodWs) {
     if (!fs.existsSync(f) || !fs.statSync(f).isFile()) continue;
     // Judged by the listed name and by the file it really is: a link, or a Windows short name,
     // can lead to a machine-only folder, and a link can lead out of the copy.
-    const rel = path.relative(root, fs.realpathSync.native(f));
-    if (rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || machineOnly(norm) || machineOnly(rel)) refused.push(norm);
+    const target = path.relative(root, fs.realpathSync.native(f));
+    if (target.split(path.sep)[0] === '..' || path.isAbsolute(target) || machineOnly(norm) || machineOnly(target)) refused.push(norm);
     else keep[norm] = fs.readFileSync(f);
   }
   for (const e of fs.readdirSync(stagingWs, { withFileTypes: true })) {
