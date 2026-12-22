@@ -455,7 +455,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `header`, `body`, `notice`, `footer`, `spoken` |
+| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `header`, `reading`, `body`, `notice`, `footer`, `spoken` |
 | **Record header** | `record` (React only), `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
 | **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
 | **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
@@ -477,8 +477,10 @@ The same contract. One record, in the same elements everywhere: a column beside 
   {value ? <SidePanel record={value} list={list} onClose={close} title={…}>…</SidePanel> : null}
   ```
 - **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
-  them. The sections and the footer are only drawn while the state is `ready`: nobody decides on a record that could not be read.
-- **Another `record`** starts at its top, with everything in it drawn anew: what somebody typed or was asked for one record does not stand under the next. Keep a draft in the host if it has to come back.
+  them. The sections and the footer are not drawn before the record has been read: nobody decides on a record that is not there yet.
+- **Reading it again** takes nothing away. Set `loading` for the same `record` and keep passing the same `children`: what somebody is typing stays, a thin line at the upper edge and `aria-busy` show the reading,
+  and with `error` the notice stands above what is there. Only `missing` takes the record away. Whether a decision may still be sent after an `error` is for the host to say.
+- **Another `record`** starts at its top, with everything in it drawn anew: what somebody typed or was asked for one record does not stand under the next. Keep a draft in the host if it has to come back, also after Back.
   An open question closes with its record and tells the host, also one whose open state you hold, and it stays closed until you have heard it.
 - **A window that turns** or changes its size keeps the place in the record, also where the panel becomes a sheet or a part of the page.
 - **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
@@ -491,7 +493,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
 - No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets
   `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
 - A Record header without a panel takes a `record` too: its key is not enough, because the missions of one project share it.
-- A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, Escape drops what was typed. Set `renaming` while it is saved; a `renameError`
+- A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, also when another record comes or Back closes the panel; Escape drops what was typed. Bind `onRename` to the record it is passed with: `(title) => save(task.id, title)`. Set `renaming` while it is saved; a `renameError`
   keeps what was typed.
 - `status` is a word, a kind with its label, or a control of the host, such as a button that changes it. It stands in the same place and keeps its own look.
 - Local tabs are views of one record. Pages with an address of their own are links, in `tabs` of the header. Every Tab panel stays in the page, so nothing typed in one is lost.

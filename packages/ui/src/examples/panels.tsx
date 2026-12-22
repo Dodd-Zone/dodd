@@ -1,5 +1,6 @@
 // One example per form and state of the side panel, the record header, the local tabs and the section header (sheet 07 Detail and decisions), with made-up data.
-import { useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '../button/Button.tsx';
 import { Checkbox } from '../choice/Choice.tsx';
 import { InlineConfirm } from '../confirm/InlineConfirm.tsx';
@@ -90,24 +91,24 @@ const pages = (
   </nav>
 );
 const record = (name: string, props: RecordHeaderProps, frame = 'ex-full'): Example => ({ component: 'Record header', name, frame, node: <RecordHeader {...props} /> });
-/** A title saved as the test says. */
+/** Two missions with the same key; a title is saved as the test says. */
 function LiveTitle(): ReactElement {
-  const [title, setTitle] = useState('Verify webhook retry backoff limits');
-  const [saving, setSaving] = useState(false);
+  const [titles, setTitles] = useState<Record<string, string>>({ one: 'Verify webhook retry backoff limits', two: 'Retry once more' });
+  const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState('one');
   (globalThis as { doddMission?: (record: string) => void }).doddMission = setRecord;
   const rename = (next: string) => {
     emit(`rename ${next}`);
     setError(null);
-    setSaving(true);
+    setSaving(record);
     (globalThis as { doddTitle?: (end: string) => void }).doddTitle = (end) => {
-      setSaving(false);
-      if (end === 'saved') setTitle(next);
+      setSaving(null);
+      if (end === 'saved') setTitles((before) => ({ ...before, [record]: next }));
       else setError(end);
     };
   };
-  return <RecordHeader record={record} recordKey="ATLAS-142" status="Doing" title={title} onRename={rename} renaming={saving} renameError={error} />;
+  return <RecordHeader record={record} recordKey="ATLAS-142" status="Doing" title={titles[record]} onRename={rename} renaming={saving === record} renameError={error} />;
 }
 const MISSION = { recordKey: 'ATLAS', title: 'Payouts reliability', status: 'Active', facts: ['Started 2 Dec', 'last activity 12 min ago'] };
 const headers: Example[] = [
@@ -175,7 +176,9 @@ const phone = (name: string, content: ReactNode): Example => ({
   ),
 });
 
-type Live = { doddPanel?: (next: { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean; late?: boolean }) => void };
+/** What the test tells the host. These stay from record to record: `hideTitle`; `slow`, each record is read first; `late`, it closes a question a second later; `back`, the record is an entry of the history; `answer`, a text field in the footer. */
+interface Told { state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean; late?: boolean; back?: boolean; answer?: boolean }
+type Live = { doddPanel?: (next: Told) => void };
 /** Takes itself away: the panel hears nothing of it. */
 function Hint(): ReactElement | null {
   const [there, setThere] = useState(true);
@@ -186,7 +189,7 @@ const ROWS = ['Verify webhook retry backoff limits', 'Rotate the staging tokens'
 function BesideAList(): ReactElement {
   const [rows, setRows] = useState(ROWS);
   const [open, setOpen] = useState<string | null>(null);
-  const [read, setRead] = useState<{ state?: PanelState; title?: string; retrying?: boolean; footer?: boolean; field?: boolean; hideTitle?: boolean; slow?: boolean; late?: boolean }>({});
+  const [read, setRead] = useState<Told>({});
   const [asks, setAsks] = useState(false);
   const [stops, setStops] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -195,6 +198,18 @@ function BesideAList(): ReactElement {
   const shown = rows.find((row) => row.id === open);
   (globalThis as Live).doddPanel = (next) => setRead((before) => ({ ...before, ...next }));
   const close = () => { emit('close'); setOpen(null); setAsks(false); };
+  const openRow = (id: string) => {
+    emit(`open ${id}`);
+    if (read.back) history[open ? 'replaceState' : 'pushState'](null, '', `#${id}`);
+    setRead(({ hideTitle, slow, late, back, answer }) => ({ hideTitle, slow, late, back, answer, state: slow ? 'loading' : undefined }));
+    setOpen(id);
+  };
+  useEffect(() => {
+    if (!read.back) return;
+    const onBack = () => setOpen(location.hash.slice(1) || null);
+    addEventListener('popstate', onBack);
+    return () => removeEventListener('popstate', onBack);
+  }, [read.back]);
   /** A host that keeps it elsewhere, such as in the address, closes a question a moment later. */
   const soon = (set: (open: boolean) => void) => (next: boolean) => { if (next || !read.late) set(next); else setTimeout(set, 1000, false); };
   return (
@@ -204,7 +219,7 @@ function BesideAList(): ReactElement {
           {rows.map((row) => (
             <Row
               key={row.id} recordKey={row.id} title={row.title} href={`#${row.id}`} selected={row.id === open}
-              linkProps={{ onClick: (e) => { e.preventDefault(); refuseSecondPress(e.nativeEvent); emit(`open ${row.id}`); setRead(({ hideTitle, slow, late }) => ({ hideTitle, slow, late, state: slow ? 'loading' : undefined })); setOpen(row.id); } }}
+              linkProps={{ onClick: (e) => { e.preventDefault(); refuseSecondPress(e.nativeEvent); openRow(row.id); } }}
             />
           ))}
         </RowList>
@@ -214,9 +229,9 @@ function BesideAList(): ReactElement {
         <SidePanel
           record={shown.id} recordKey={shown.id} status="Doing" title={read.title ?? shown.title} fullPage="#full" list={list} onClose={close}
           hideTitle={read.hideTitle} state={read.state} retrying={read.retrying} onRetry={() => { emit('retry'); setRead((before) => ({ ...before, retrying: true })); }} sources={[{ name: 'tasks/ATLAS-142.md', reason: 'timed out after 10 s' }]}
-          onRename={(title) => { emit(`rename ${title}`); setRead((before) => ({ ...before, title })); }}
+          onRename={(title) => { emit(`rename ${shown.id} ${title}`); setRows((all) => all.map((row) => (row.id === shown.id ? { ...row, title } : row))); }}
           footer={read.footer === false ? undefined : (
-            <div className="ex-end"><InlineConfirm
+            <div className={read.answer ? 'ex-stack' : 'ex-end'}>{read.answer ? <Textarea aria-label="Answer" rows={1} /> : null}<InlineConfirm
               question="Move to trash?" confirmLabel="Move" tone="destructive" layout="stacked" open={asks} onOpenChange={soon(setAsks)} trigger={<Button variant="destructive">Delete</Button>}
               onConfirm={() => { emit(`delete ${shown.id}`); setRows(rows.filter((row) => row !== shown)); setOpen(null); setAsks(false); }}
             /></div>
@@ -231,14 +246,29 @@ function BesideAList(): ReactElement {
     </div>
   );
 }
+/** A menu of the host that draws its items at the end of the page, as the dashboard's pickers do. One that `stays` leaves it open. */
+function MenuAtTheEnd({ label, items }: { label: string; items: { name: string; stays?: boolean; act: () => void }[] }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (open) menu.current?.querySelector('button')?.focus(); }, [open]);
+  return (
+    <>
+      <Button aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>{label}</Button>
+      {open ? createPortal(<div ref={menu} id={id} role="menu" aria-label={label} className="ex-at-end">{items.map(({ name, stays, act }) => <button key={name} type="button" role="menuitem" onClick={() => { if (!stays) setOpen(false); act(); }}>{name}</button>)}</div>, document.body) : null}
+    </>
+  );
+}
 /** A page without a list opens its record in a sheet, in a wide window too, and another one over that. */
 function OverThePage(): ReactElement {
+  const [seen, setSeen] = useState(0);
   const [open, setOpen] = useState(false);
   const [linked, setLinked] = useState(false);
   return (
     <>
       <Button onClick={(e) => { refuseSecondPress(e.nativeEvent); setOpen(true); }}>Open ATLAS-142</Button>
-      {open ? <SidePanel {...TASK} record="ATLAS-142" form="sheet" onClose={() => { emit('close sheet'); setOpen(false); }} footer={remove}>{task}<PanelSection title="Linked"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); setLinked(true); }}>Open ATLAS-143</Button></PanelSection></SidePanel> : null}
+      <MenuAtTheEnd label="More of ATLAS-142" items={[{ name: 'Open it', act: () => setOpen(true) }]} />
+      {open ? <SidePanel {...TASK} record="ATLAS-142" form="sheet" onClose={() => { emit('close sheet'); setOpen(false); }} footer={remove}>{task}<PanelSection title="Linked"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); setLinked(true); }}>Open ATLAS-143</Button><MenuAtTheEnd label={`Actions, ${seen} seen`} items={[{ name: 'Seen', stays: true, act: () => setSeen(seen + 1) }, { name: 'Archive', act: () => setOpen(false) }]} /></PanelSection></SidePanel> : null}
       {linked ? <SidePanel record="ATLAS-143" recordKey="ATLAS-143" title="Rotate the staging tokens" form="sheet" onClose={() => { emit('close linked'); setLinked(false); }} /> : null}
     </>
   );

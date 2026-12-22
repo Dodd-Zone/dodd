@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from 'react';
 import { useLostFocus } from '../use-lost-focus.ts';
-import { giveBack, holdBack, placeOf, type Place } from './behind.ts';
+import { giveBack, holdBack, openerOf, placeOf, type Place } from './behind.ts';
 import type { PanelForm } from './use-panel-form.ts';
 
 const nowhere = () => !document.activeElement || document.activeElement === document.body;
@@ -29,16 +29,21 @@ interface PanelFocus {
 export function usePanelFocus({ root, target, list, record, form, alone, takeFocus, onClose }: PanelFocus) {
   const opener = useRef<Element | null>(null);
   const place = useRef<Place | undefined>(undefined);
+  const pressed = useRef<Element | null>(null);
   const shown = useRef<string | null>(null);
   const stood = useRef(form);
   const lost = useRef(false);
   const now = useRef({ list, alone, onClose, form });
   now.current = { list, alone, onClose, form };
+  // While drawing: once the page has changed, the item of the menu that opened this record is gone, and nothing says whose it was.
+  if (shown.current !== record && typeof document !== 'undefined') pressed.current = nowhere() ? null : openerOf(document.activeElement);
 
   useLayoutEffect(() => {
     const panel = root.current!;
     const active = document.activeElement;
-    if (!nowhere() && !panel.contains(active)) opener.current = active;
+    const from = nowhere() ? pressed.current : openerOf(active);
+    pressed.current = null;
+    if (from?.isConnected && !panel.contains(from)) opener.current = from;
     if (shown.current !== record) place.current = undefined;
     // On every change, because the row is no longer marked, or gone, by the time the panel closes.
     place.current = placeOf(list?.current, opener.current) ?? place.current;

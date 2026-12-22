@@ -35,6 +35,16 @@ export function holdBack(panel: Element): () => void {
 
 const ROW = '.dodd-row [data-part="title"][href]';
 const rowsOf = (list: Element | null | undefined) => Array.from(list?.querySelectorAll<HTMLElement>(ROW) ?? []);
+const LAYER = '[role="menu"], [role="listbox"], [popover]';
+/** What somebody pressed. An item of a menu or a list goes away with it, so there it is the button that opened the menu; null where nothing says which one that is. */
+export function openerOf(el: Element | null): Element | null {
+  const layer = el?.closest(LAYER);
+  if (!layer) return el;
+  const id = CSS.escape(layer.id);
+  const button = layer.id ? document.querySelector(`[aria-controls~="${id}"], [popovertarget="${id}"]`) : null;
+  return button && !layer.contains(button) ? openerOf(button) : null;
+}
+
 export interface Place { row: HTMLElement; index: number }
 
 /** The row whose record is open, and the how manieth it is. */
