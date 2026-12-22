@@ -270,17 +270,20 @@ check("RailNav: the current destination is the page (Today, Review) or holds it 
 
 check("DestinationTabs: the destination's pages as links, the current one marked; none for Today", () => {
   const nav = resolveNav().destinations;
-  const m = html(h(DestinationTabs, { nav, pathname: "/library/lessons", badges: {} }));
-  assert.match(m, /<nav aria-label="Knowledge pages" class="dest-tabs">/);
+  const m = html(h(DestinationTabs, { nav, address: "/library/lessons", badges: {} }));
+  assert.match(m, /<nav aria-label="Knowledge pages" class="dodd-tabs">/);
   assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "proposals", "next", "project-context", "health"]);
   assert.match(m, /href="\/library\/lessons" aria-current="page"|aria-current="page"[^>]*href="\/library\/lessons"/);
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1);
-  const work = html(h(DestinationTabs, { nav, pathname: "/tasks/settings", badges: { inbound: 120 } }));
+  const work = html(h(DestinationTabs, { nav, address: "/tasks/settings", badges: { inbound: 120 } }));
   assert.match(work, /data-page="tasks"[^>]*aria-current="page"/, "a page under a tab marks that tab");
-  assert.match(work, /data-page="inbound"[\s\S]*?<span class="dest-tab-count">99\+<\/span>/);
-  assert.equal(html(h(DestinationTabs, { nav, pathname: "/", badges: {} })), "");
-  assert.equal(html(h(DestinationTabs, { nav, pathname: "/review", badges: {} })), "");
-  assert.equal(html(h(DestinationTabs, { nav, pathname: "/projects/ATLAS", badges: {} })), "", "Projects has no tabs");
+  assert.match(work, /data-page="inbound"[\s\S]*?<span data-part="count">99\+<\/span>/);
+  assert.equal(html(h(DestinationTabs, { nav, address: "/", badges: {} })), "");
+  assert.equal(html(h(DestinationTabs, { nav, address: "/review", badges: {} })), "");
+  assert.equal(html(h(DestinationTabs, { nav, address: "/projects/ATLAS", badges: {} })), "", "Projects has no tabs");
+  // A page that is a `?tab=` of another's address marks its own tab.
+  const byQuery = nav.map((d) => (d.id === "system" ? { ...d, children: [...d.children, { ...d.children[0]!, id: "versions", href: "/system?tab=versions", tab: "versions" }] } : d));
+  assert.match(html(h(DestinationTabs, { nav: byQuery, address: "/system?tab=versions", badges: {} })), /data-page="versions"[^>]*aria-current="page"/);
 });
 
 const more = (packs: { id: string; label: string; pages: { id: string; label: string; href: string }[] }[], counts = { unreadReports: 2, activeMissions: 1 }) =>

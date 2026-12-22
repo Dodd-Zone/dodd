@@ -40,7 +40,7 @@ export function ProjectFrame({ project: p, tab, branding, switcher, notice, extr
           </>
         }
         sub={facts}
-        back={{ href: "/projects", label: "Projects" }}
+        trail={[{ href: "/projects", label: "Projects" }]}
       />
       <PageTabs label={`${p.name} sections`} current={tab} tabs={[
         { id: "overview", label: "Overview", href: `/projects/${p.key}?tab=overview` },

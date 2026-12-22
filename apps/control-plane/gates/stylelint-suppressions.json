@@ -55,7 +55,7 @@
   },
   "apps/control-plane/app/styles/library-lessons.css": {
     "selector-disallowed-list": {
-      "count": 99
+      "count": 98
     }
   },
   "apps/control-plane/app/styles/library-register.css": {
@@ -73,17 +73,17 @@
   },
   "apps/control-plane/app/styles/missions.css": {
     "selector-disallowed-list": {
-      "count": 111
+      "count": 109
     }
   },
   "apps/control-plane/app/styles/packs.css": {
     "selector-disallowed-list": {
-      "count": 53
+      "count": 49
     }
   },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
-      "count": 23
+      "count": 13
     }
   },
   "apps/control-plane/app/styles/primitives.css": {
@@ -111,7 +111,7 @@
   },
   "apps/control-plane/app/styles/review.css": {
     "selector-disallowed-list": {
-      "count": 312
+      "count": 306
     }
   },
   "apps/control-plane/app/styles/roadmaps.css": {
@@ -131,11 +131,8 @@
     }
   },
   "apps/control-plane/app/styles/shell.css": {
-    "color-named": {
-      "count": 2
-    },
     "selector-disallowed-list": {
-      "count": 65
+      "count": 34
     }
   },
   "apps/control-plane/app/styles/state-kit.css": {
@@ -163,12 +160,12 @@
   },
   "apps/control-plane/app/styles/tasks.css": {
     "selector-disallowed-list": {
-      "count": 473
+      "count": 469
     }
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
-      "count": 40
+      "count": 39
     }
   },
   "apps/control-plane/app/styles/today.css": {

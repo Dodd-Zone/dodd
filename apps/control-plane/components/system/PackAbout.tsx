@@ -7,8 +7,8 @@
 // since each pack script loads its own env file (docs/modules-and-packs.md).
 // Turning a pack off or on has one home, Dodd status (Q96).
 //
-// PackHostBar is the frame a pack's pages share (0188, 0181): Back to Packs,
-// the pack and its version, and About and its pages as one switch.
+// PackHostBar is the frame a pack's pages share (0188, 0181): the pack
+// and its version, and About and its pages as one switch.
 
 import Link from "next/link";
 import { discoverJobDefinitions, jobSources } from "@dodd/jobs";
@@ -217,14 +217,10 @@ export function PackAboutBody({ data, level = 3 }: { data: PackAboutData; level?
   );
 }
 
-/** The host frame of a pack's own pages: Back to Packs, the pack, and About and its pages as one switch. */
+/** The host frame of a pack's own pages: the pack, and About and its pages as one switch. */
 export function PackHostBar({ pack, current }: { pack: { id: string; label: string; version: string | null; pages: { id: string; label: string; href: string }[] }; current: string }) {
   return (
     <nav className="pk-host" aria-label={`${pack.label} pages`}>
-      <Link href="/packs" className="pk-host-back">
-        <Icon name="chevron" size={14} />
-        <span>Packs</span>
-      </Link>
       <code className="pk-host-id">
         {pack.id}
         {pack.version ? ` ${pack.version}` : ""}

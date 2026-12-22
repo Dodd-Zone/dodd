@@ -1,10 +1,9 @@
 "use client";
 
-// The top bar and the destination tabs (v0.53 shell, frames 0149/0150; owner
-// decisions Q83 and Q90). One 56px bar on every page: the page title, its
-// context line in mono, "Search workspace… Ctrl K" (the palette) and the
-// platinum Quick capture (the capture dialog). Under it, on Work, Knowledge,
-// Activity and System, the row of that destination's pages as tabs.
+// The top bar and the destination tabs (component sheet 0009, parts 2 to 4; app/styles/dodd-topbar.css). One bar on
+// every page: the page's title with one line beside it, the trail above it on a nested page (Trail.tsx), "Search
+// everything" with Ctrl K (the palette) and Capture (the capture dialog). Under it, on Work, Knowledge, Activity and
+// System, that destination's pages as text tabs.
 //
 // The title and context line belong to the page: its PageHeading renders
 // PageTitle, which moves into the bar's slot with a portal once it has
@@ -20,18 +19,19 @@
 //
 // On a phone (760px and below; component sheet 0009, frames 0039 and 0040, app/styles/dodd-phone.css)
 // the bar is the page header: the mark, or Back on a detail page, and the title with its context
-// line at the right. Back is the page before when that was one of ours (lib/page-back.ts). Search and capture are not drawn there (the tab
-// bar's Capture and More's search replace them; 0150 erratum). The tab row is
-// one horizontally scrolling chip row.
+// line at the right. Back is the page before when that was one of ours (lib/page-back.ts), else the last page of
+// the trail. Search and Capture are not drawn there (the tab bar's Capture and More's search replace them). The
+// tabs are one row that scrolls sideways.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Icon as UiIcon } from "@dodd/ui/icons/react";
+import { Button } from "@dodd/ui/button";
+import { Icon } from "@dodd/ui/icons/react";
 import { navigating } from "@/components/shell/navigating";
 import { DoddMark } from "@/components/shell/RailNav";
-import { Icon } from "@/components/ui/Icon";
+import { Trail, type Crumb } from "@/components/shell/Trail";
 import { TabStrip } from "@/components/ui/TabStrip";
 import { goBack } from "@/lib/page-back";
 import { activeDestinationId, activePageId, isTabPath, type NavDestination } from "@/lib/nav";
@@ -63,18 +63,15 @@ export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch
         <span>Dōdd</span>
       </Link>
       {/* The page's PageTitle lands here; empty, it shows the destination (CSS ::before). */}
-      <div className="tb-slot" data-part="slot" ref={ctx?.setSlot} data-fallback={title} />
-      <div className="tb-tools">
-        <button type="button" className="tb-search" onClick={onSearch} title="Search, jump to a page, or run a command">
+      <div data-part="slot" ref={ctx?.setSlot} data-fallback={title} />
+      <div data-part="tools">
+        {/* `tb-search` is only a name: ops/scripts/acceptance-runner.mjs opens the palette by it. */}
+        <button type="button" className="tb-search dodd-focus" data-part="search" onClick={onSearch} aria-label="Search everything" aria-keyshortcuts="Control+K">
           <Icon name="search" />
-          <span>Search workspace…</span>
+          <span>Search everything</span>
           <kbd>Ctrl K</kbd>
         </button>
-        {/* At 1024px and below only the icon shows; the name stays for screen readers. */}
-        <button type="button" className="c-btn c-btn--open tb-capture" onClick={() => onCapture()} aria-label="Quick capture" title="Capture a thought to the Inbox (n)">
-          <Icon name="plus" />
-          <span aria-hidden="true">Quick capture</span>
-        </button>
+        <Button icon="plus" onClick={() => onCapture()} aria-keyshortcuts="n">Capture</Button>
       </div>
     </header>
   );
@@ -110,7 +107,7 @@ function onBack(e: MouseEvent<HTMLAnchorElement>, href: string) {
 }
 
 /** The page's title and context line, in the top bar. Rendered by PageHeading. */
-export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactNode; back?: { href: string; label: string } }) {
+export function PageTitle({ title, sub, trail = [] }: { title: ReactNode; sub?: ReactNode; trail?: Crumb[] }) {
   const ctx = useContext(TopBarCtx);
   // false for the server render and the hydration render, so both draw the same in-page heading.
   const [mounted, setMounted] = useState(false);
@@ -119,19 +116,21 @@ export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactN
   const nav = ctx?.nav ?? [];
   const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
   const shown = isTabPath(dest, pathname) ? dest!.label : title;
+  const back = trail.at(-1);
   const titleRef = useTruncatedTitle<HTMLHeadingElement>(typeof shown === "string" ? shown : "");
   const subRef = useTruncatedTitle<HTMLParagraphElement>("");
   const heading = (
-    <div className="pf-head" data-part="heading">
+    <div data-part="heading">
+      {back ? <Trail crumbs={trail} /> : null}
       {back ? (
         <Link className="dodd-phone-back dodd-focus" data-part="back" href={back.href} onClick={(e) => onBack(e, back.href)}>
-          <UiIcon name="chevron-left" />
+          <Icon name="chevron-left" />
           <span>Back</span>
         </Link>
       ) : null}
-      <h1 className="pf-title" ref={titleRef}>{shown}</h1>
+      <h1 ref={titleRef}>{shown}</h1>
       {sub ? (
-        <p className="pf-sub" ref={subRef}>
+        <p ref={subRef}>
           <span>{sub}</span>
         </p>
       ) : null}
@@ -142,20 +141,20 @@ export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactN
   return <div className="sr-only">{heading}</div>;
 }
 
-/** The destination's pages as tabs, under the top bar (Work, Knowledge, Activity, System). */
-export function DestinationTabs({ nav, pathname, badges }: { nav: NavDestination[]; pathname: string; badges: Record<string, number | null> }) {
-  const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
+/** The destination's pages as tabs, under the top bar (Work, Knowledge, Activity, System). `address` is the pathname, with its query for a `?tab=` page. */
+export function DestinationTabs({ nav, address, badges }: { nav: NavDestination[]; address: string; badges: Record<string, number | null> }) {
+  const dest = nav.find((d) => d.id === activeDestinationId(nav, address));
   if (!dest || dest.children.length < 2) return null;
-  const current = activePageId(dest.children, pathname);
-  // A page under a tab (/projects/ATLAS, /tasks/settings) is a detail: on a phone its Back is the way out, so the chip row hides (shell.css).
+  const current = activePageId(dest.children, address);
+  // A page with a trail (/tasks/settings, /packs/<pack>) hides them: the trail, or Back on a phone, is its way out (dodd-topbar.css).
   return (
-    <TabStrip className="dest-tabs" label={`${dest.label} pages`} current={current} detail={!isTabPath(dest, pathname)}>
+    <TabStrip className="dodd-tabs" label={`${dest.label} pages`} current={current}>
       {dest.children.map((p) => {
         const n = badges[p.id];
         return (
-          <Link key={p.id} href={p.href} className="dest-tab" data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
+          <Link key={p.id} href={p.href} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
-            {n != null && n > 0 ? <span className="dest-tab-count">{n > 99 ? "99+" : n}</span> : null}
+            {n != null && n > 0 ? <span data-part="count">{n > 99 ? "99+" : n}</span> : null}
           </Link>
         );
       })}

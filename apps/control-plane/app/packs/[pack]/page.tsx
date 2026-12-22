@@ -1,6 +1,6 @@
 // A pack's About page (/packs/<pack>): the pack's About (components/system/PackAbout.tsx,
 // the same body System > Packs shows as its inspector) in the host frame its pages
-// share (0188): Back to Packs, and About and its pages as one switch. A pack that is
+// share (0188): the trail to Packs, and About and its pages as one switch. A pack that is
 // turned off or unavailable says so; an unknown pack is this segment's 404.
 
 import { notFound } from "next/navigation";
@@ -23,7 +23,7 @@ export default async function PackAboutPage({ params }: { params: Promise<{ pack
       <PageHeading
         title={host.label}
         sub={data.kind === "pack" ? `About${data.pack.version ? ` · ${data.pack.version}` : ""}` : data.row.state === "disabled" ? "Turned off" : "Unavailable"}
-        back={{ href: "/packs", label: "Packs" }}
+        trail={[{ href: "/packs", label: "Packs" }]}
       />
       <div className="sys-body">
         <div className="pulse-page pk-hosted">

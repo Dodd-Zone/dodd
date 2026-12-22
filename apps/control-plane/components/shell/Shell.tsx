@@ -1,15 +1,15 @@
 "use client";
 
 // The persistent Dodd shell: the menu of seven destinations on the left (RailNav,
-// 208px, or 64px when collapsed); the canvas with the 56px top bar (the page's
-// title and context line, search, Quick capture), the destination's tab row,
+// 208px, or 64px when collapsed); the canvas with the top bar (the page's
+// title, its line and trail, search, Capture), the destination's tabs,
 // then the page. On a phone the rail gives way to the tab bar (PhoneTabs) and
 // the top bar is the page header. Marked a client component because it owns
 // active-page highlighting (usePathname) and the keyboard shortcuts. The
 // palette opens from the top bar's search, from More on a phone, and with
 // Ctrl K. Page content renders into {children}.
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
@@ -85,6 +85,7 @@ function ShellInner({
 }) {
   const [collapsed, setCollapsed] = useState(startCollapsed);
   const pathname = usePathname();
+  const query = useSearchParams().toString();
   const router = useRouter();
   const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh } = useShellUI();
   // The page a click is taking you to, until it arrives. The nav pill moves
@@ -96,7 +97,8 @@ function ShellInner({
   // a link announces it with the "dodd:navigating" event (see navigating()).
   const [pending, setPending] = useState<{ path: string; from: string } | null>(null);
   const pendingPath = pending?.path ?? null;
-  const here = pendingPath ?? pathname;
+  // With its query: a page can be the `?tab=` of an address (lib/nav.ts).
+  const here = pendingPath ?? (query ? `${pathname}?${query}` : pathname);
   // The destination the page belongs to, and the page inside it (Work > Inbound).
   const current = activeDestinationId(nav, here);
   const currentPage = activePageId(nav.find((d) => d.id === current)?.children ?? [], here);
@@ -129,7 +131,7 @@ function ShellInner({
       if (url.origin !== window.location.origin || url.href === window.location.href) return;
       // Only dashboard pages: an /api/ download or a file link never "arrives".
       if (!activeDestinationId(nav, url.pathname)) return;
-      setPending({ path: url.pathname, from: window.location.href });
+      setPending({ path: url.pathname + url.search, from: window.location.href });
     };
     // Capture phase: next/link calls preventDefault on its own click, so a
     // bubbling listener would see every in-app link as already handled.
@@ -216,7 +218,7 @@ function ShellInner({
       <div className="canvas">
         {/* ============== TOP BAR + DESTINATION TABS ============== */}
         <TopBar title={fallbackTitle(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
-        <DestinationTabs nav={nav} pathname={here} badges={badges} />
+        <DestinationTabs nav={nav} address={here} badges={badges} />
         {/* ============== PAGES ============== */}
         <main id="main-content" className="page-container" tabIndex={-1}>{children}</main>
       </div>

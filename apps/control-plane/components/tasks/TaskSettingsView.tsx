@@ -203,7 +203,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       <PageHeading
         title="Task settings"
         sub={`${count(projects.length, "project")} · ${count(statuses.length, "status", "statuses")} · ${count(priorities.length, "priority", "priorities")}`}
-        back={{ href: "/tasks", label: "Tasks" }}
+        trail={[{ href: "/tasks", label: "Tasks" }]}
       />
       <HowThisWorks>
         The projects tasks are filed under, their statuses and priorities, and the trash. Changes are a draft until you save.
@@ -224,7 +224,6 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       <div className="ts-layout">
       {/* Frame 0155: the sections in a side list (a chip row on a phone, 0156), each with its count. */}
       <nav className="ts-nav" aria-label="Task settings sections">
-        <Link href="/tasks" className="ts-back"><Icon name="chevron" size={14} /> Back to tasks</Link>
         {[
           { id: "ts-projects", label: "Projects", n: projects.length },
           { id: "ts-default", label: "Default project" },

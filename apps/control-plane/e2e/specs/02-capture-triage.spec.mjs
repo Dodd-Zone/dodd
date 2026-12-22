@@ -1,4 +1,4 @@
-// Case 2, capture.triage: a brain dump captured with Quick capture (desktop) or the Capture tab (phone)
+// Case 2, capture.triage: a brain dump captured with Capture (desktop) or the Capture tab (phone)
 // reads back as the same one-line note in the Inbox; processing a note makes a task, the note leaves
 // the Inbox, and both survive a reload.
 import assert from "node:assert/strict";
@@ -17,8 +17,8 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, kind, ph
     await write(() => dialog.locator("input, textarea").first().press("Enter"));
     await dialog.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => {});
   } else {
-    // Quick capture in the top bar opens the same brain dump (Q83).
-    await page.getByRole("button", { name: "Quick capture" }).click();
+    // Capture in the top bar opens the same brain dump (Q83).
+    await page.getByRole("button", { name: "Capture", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     await dialog.locator("input, textarea").first().fill(title);

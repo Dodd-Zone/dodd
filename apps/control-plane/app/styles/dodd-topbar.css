@@ -1,0 +1,120 @@
+/* The top bar, the trail and the tabs: component sheet 0009, parts 2 to 4, frame 0035 (components/shell/TopBar.tsx,
+   Trail.tsx, components/ui/TabStrip.tsx). Built on the @dodd/ui tokens; the Capture button brings its own style.
+   On a phone dodd-phone.css turns the bar into the page header. */
+.topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dodd-space-xl);
+  min-height: 56px;
+  padding: var(--dodd-space-sm) var(--frame-px);
+  border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator);
+  background: var(--dodd-color-canvas);
+}
+
+.topbar > [data-part='slot'] { flex: 1; min-width: 0; }
+.topbar :is(h1, [data-part='slot']:empty::before) {
+  margin: 0;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family);
+  letter-spacing: var(--dodd-type-page-title-tracking);
+}
+
+.topbar > [data-part='slot']:empty::before { display: block; content: attr(data-fallback); }
+
+/* The title takes the width it needs, up to the whole bar; the line beside it gives way first. */
+.topbar [data-part='heading'] { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; column-gap: var(--dodd-space-lg); }
+.topbar :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar p { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.topbar p a { color: inherit; text-decoration: none; }
+.topbar p a:hover { color: var(--dodd-color-text); text-decoration: underline; }
+
+/* ---- Search and Capture ---- */
+.topbar > [data-part='tools'] { display: flex; flex: none; align-items: center; gap: var(--dodd-space-md); }
+
+.topbar [data-part='search'] {
+  display: flex;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  box-sizing: border-box;
+  width: 256px;
+  height: 32px;
+  padding: 0 var(--dodd-space-md);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  text-align: start;
+  cursor: pointer;
+}
+
+.topbar [data-part='search'] > span { flex: 1; }
+.topbar [data-part='search'] > kbd { padding: 0; border: 0; background: none; color: inherit; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+
+@media (hover: hover) {
+  .topbar [data-part='search']:hover { border-color: var(--dodd-color-text-muted); color: var(--dodd-color-text-secondary); }
+}
+
+/* ---- Trail: above the title of a nested page ---- */
+.dodd-trail { grid-column: 1 / -1; min-width: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-trail > ol { display: flex; align-items: center; gap: var(--dodd-space-xs); margin: 0; padding: 0; list-style: none; }
+.dodd-trail li { display: flex; align-items: center; gap: var(--dodd-space-xs); min-width: 0; }
+.dodd-trail li > svg { flex: none; }
+.dodd-trail li > a { overflow: hidden; border-radius: var(--dodd-radius-sm); color: inherit; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.dodd-trail li > a:hover { color: var(--dodd-color-text); text-decoration: underline; }
+.dodd-trail [data-part='more'] { display: none; }
+
+/* ---- Tabs: a destination's pages, a project's and Review's sections. Square text tabs, the open one underlined ---- */
+.dodd-tabs { display: flex; flex: none; gap: var(--dodd-space-xl); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); overflow-x: auto; scrollbar-width: none; }
+
+.dodd-tabs > a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 38px;
+  padding: 2px 0 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.dodd-tabs > a:hover { color: var(--dodd-color-text); }
+.dodd-tabs > [aria-current='page'] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
+.dodd-tabs > a:focus-visible { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: calc(-1 * var(--dodd-focus-width)); }
+.dodd-tabs [data-part='count'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); font-variant-numeric: tabular-nums; }
+.dodd-tabs [data-tone='warn'] { color: var(--dodd-color-amber); }
+.canvas > .dodd-tabs { padding-inline: var(--frame-px); }
+
+/* The bar and its tabs are one block, with the line under the tabs. A page that brings its own (a project, Review) draws
+   them at its top, over the page's padding. */
+main .dodd-tabs { margin: calc(-1 * var(--frame-pt)) calc(-1 * var(--frame-px)) 0; padding-inline: var(--frame-px); }
+@media (min-width: 761px) {
+  .canvas:has(.dodd-tabs) > .topbar { padding-block: 20px var(--dodd-space-md); border-bottom: 0; }
+}
+
+@media (max-width: 1024px) {
+  .topbar [data-part='search'] { width: auto; }
+  .topbar [data-part='search'] > span { display: none; }
+  .dodd-trail [data-part='middle'] { display: none; }
+  .dodd-trail [data-part='more'] { display: flex; }
+}
+
+/* A nested page has a trail (Back on a phone) in place of the destination's tabs. */
+.canvas:has(.dodd-trail) > .dodd-tabs { display: none; }
+@media (min-width: 761px) {
+  .canvas:has(.dodd-trail):not(:has(main .dodd-tabs)) > .topbar { padding-block: var(--dodd-space-sm); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+}
+
+/* On a phone the row scrolls, with a fade at the end that hides more. */
+@media (max-width: 760px) {
+  .dodd-tabs > a { min-height: 44px; }
+  .dodd-tabs[data-earlier-tabs] { --fade-start: 16px; }
+  .dodd-tabs[data-more-tabs] { --fade-end: 16px; }
+  .dodd-tabs:is([data-earlier-tabs], [data-more-tabs]) { mask-image: linear-gradient(to right, transparent, var(--dodd-color-text) var(--fade-start, 0px), var(--dodd-color-text) calc(100% - var(--fade-end, 0px)), transparent); }
+}

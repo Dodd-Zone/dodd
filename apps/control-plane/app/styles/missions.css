@@ -6,7 +6,6 @@
    ============================================================= */
 
 .missions { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: var(--frame-pt) var(--frame-px) 0; }
-.missions .pf-tabs { margin-bottom: 0; }
 .missions-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 12px calc(var(--frame-px) * -1) 0; border-top: 1px solid var(--line); }
 .missions-body > .rg-split { flex: 1 1 auto; min-height: 0; height: auto; }
 
@@ -120,7 +119,6 @@
 
 @media (max-width: 760px) {
   .missions { height: auto; padding-block: 0; }
-  .missions-head .pf-tabs { display: none; }
   .missions-body { margin-top: 0; }
   .mr-wrap { display: none; }
   .mr-cards { display: grid; }

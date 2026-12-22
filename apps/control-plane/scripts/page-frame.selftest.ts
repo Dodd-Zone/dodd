@@ -1,7 +1,7 @@
 // Self-test: page frame primitives (components/ui/PageFrame.tsx), rendered to
 // static markup, and the rules their stylesheet keeps (contract-responsive):
-//   - PageHeading: one h1; Back only when given, named for its target, a link;
-//     no page tools (search and Quick capture are the top bar's); outside the
+//   - PageHeading: one h1; the trail, and Back to its last page, only when given;
+//     no page tools (search and Capture are the top bar's); outside the
 //     shell (server render) the heading stays in the page, visually hidden;
 //   - PageTabs: a labelled <nav> of links, query kept, exactly the current tab
 //     marked aria-current (a link list, not role=tab: they are addresses);
@@ -38,10 +38,10 @@ void (async () => {
 
   check("PageHeading: one h1, the line under it, no Back unless given", () => {
     const m = html(h(PageHeading, { title: "Review", sub: "Changes that wait for you" }));
-    assert.equal(count(m, /<h1 /g), 1);
-    assert.match(m, /<h1 class="pf-title">Review<\/h1>/);
-    assert.match(m, /<p class="pf-sub"><span>Changes that wait for you<\/span><\/p>/);
-    assert.doesNotMatch(m, /dodd-phone-back/);
+    assert.equal(count(m, /<h1/g), 1);
+    assert.match(m, /<h1>Review<\/h1>/);
+    assert.match(m, /<p><span>Changes that wait for you<\/span><\/p>/);
+    assert.doesNotMatch(m, /dodd-phone-back|dodd-trail/);
   });
 
   check("Back returns to the page before when it was one of ours, else to the page above", () => {
@@ -60,14 +60,24 @@ void (async () => {
   });
 
   check("PageHeading: Back is a link to the page above, named by its visible word", () => {
-    const m = html(h(PageHeading, { title: "T-0161", back: { href: "/tasks?view=list", label: "Tasks" } }));
+    const m = html(h(PageHeading, { title: "T-0161", trail: [{ href: "/tasks?view=list", label: "Tasks" }] }));
     assert.match(m, /<a class="dodd-phone-back dodd-focus" data-part="back" href="\/tasks\?view=list"><svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>Back<\/span><\/a>/);
     assert.ok(m.indexOf("dodd-phone-back") < m.indexOf("<h1"), "Back comes first in the reading order");
   });
 
+  check("PageHeading: the trail links every page above, outermost first; the title is its last level", () => {
+    const crumbs = [["/projects", "Projects"], ["/projects/ATLAS", "ATLAS"], ["/missions/m", "Payouts"]].map(([href, label]) => ({ href: href!, label: label! }));
+    const trail = (n: number) => html(h(PageHeading, { title: "ATLAS-142", trail: crumbs.slice(0, n) })).match(/<nav class="dodd-trail"[\s\S]*?<\/nav>/)![0];
+    assert.match(trail(1), /aria-label="Location"/);
+    assert.deepEqual([...trail(3).matchAll(/href="([^"]+)"[^>]*>([^<]+)</g)].map((a) => [a[1], a[2]]), crumbs.map((c) => [c.href, c.label]));
+    assert.equal(count(trail(2), /<svg/g), 1, "an arrow between two pages, none after the last");
+    assert.doesNotMatch(trail(2), /…|data-part/, "two pages always fit");
+    assert.match(trail(3), /<li data-part="middle">[\s\S]*?Payouts[\s\S]*?<li data-part="more">…<\/li>/, "past the second page a narrow window shows …");
+  });
+
   check("PageHeading: before the top bar mounts, the heading stays in the page for screen readers only", () => {
     const m = html(h(PageHeading, { title: "Tasks", sub: "6 open" }));
-    assert.match(m, /^<div class="sr-only"><div class="pf-head" data-part="heading"><h1 class="pf-title">Tasks<\/h1>/);
+    assert.match(m, /^<div class="sr-only"><div data-part="heading"><h1>Tasks<\/h1>/);
     assert.doesNotMatch(m, /page-tools|ask-btn|tb-search/, "no page tools in the heading");
   });
 
@@ -77,11 +87,11 @@ void (async () => {
       { id: "history", label: "History", href: "/review?tab=history" },
     ];
     const m = html(h(PageTabs, { label: "Review lists", tabs, current: "history" }));
-    assert.match(m, /<nav aria-label="Review lists" class="pf-tabs c-tablist">/);
+    assert.match(m, /<nav aria-label="Review lists" class="dodd-tabs pf-tabs">/);
     assert.equal(count(m, /<a /g), 2);
     assert.match(m, /href="\/review\?tab=history"/);
     assert.equal(count(m, /aria-current="page"/g), 1);
-    assert.match(m, /<span class="c-tab-badge">4<\/span>/);
+    assert.match(m, /<span data-part="count">4<\/span>/);
     assert.doesNotMatch(m, /role="tab"/, "addresses are links, not in-place tabs");
   });
 
@@ -132,25 +142,22 @@ void (async () => {
   // The phone's top bar and tab bar: @dodd/ui tokens, one 760px block.
   const phone = readFileSync(new URL("../app/styles/dodd-phone.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-  check("page-frame.css: the title wraps on phones, the context has two lines on a wide screen and wide lists scroll separately", () => {
-    assert.match(rules.match(/\.pf-title \{[^}]*\}/)![0], /text-overflow: ellipsis/);
+  const bar = readFileSync(new URL("../app/styles/dodd-topbar.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+  check("the title and the line beside it stay on one line, the title wraps on phones, and wide lists scroll separately", () => {
+    assert.match(bar, /\.topbar :is\(h1, p\) \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
     assert.match(phone.match(/\.topbar h1 \{[^}]*\}/)![0], /white-space: normal;\s*overflow-wrap: anywhere/);
-    const sub = rules.match(/\.pf-sub \{[^}]*\}/)![0];
-    assert.match(sub, /overflow-wrap: anywhere/);
-    assert.match(sub, /line-clamp: 2;/);
-    assert.doesNotMatch(sub, /white-space: nowrap/);
     assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /overflow-x: auto/);
     assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /min-width: 0/);
   });
 
   check("page-frame.css: the 1240px and 760px boundaries; 44px phone targets", () => {
     assert.match(rules, /@media \(min-width: 1241px\)[\s\S]*?pf-register\[data-inspector\]/);
-    assert.match(rules.slice(rules.indexOf("@media (max-width: 760px)")), /\.pf-tabs \.c-tab \{ min-height: 44px/);
+    assert.match(bar.slice(bar.lastIndexOf("@media (max-width: 760px)")), /\.dodd-tabs > a \{ min-height: 44px/);
     const [wide, narrow] = phone.split("@media (max-width: 760px)");
     assert.match(wide!, /\.dodd-phone-back \{ display: none; \}/, "Back is phone only");
     assert.match(narrow!, /\.dodd-phone-back \{[^}]*display: inline-flex;[^}]*min-width: 44px;\s*min-height: 44px/);
     assert.match(narrow!, /\[data-part='tab'\] \{[^}]*min-height: 48px/);
-    assert.match(narrow!, /\.topbar p a \{ display: inline; \}/, "a link in the line does not cut it early");
     assert.doesNotMatch(phone, /#[0-9a-fA-F]{3,8}\b|\brgba?\(/, "no literal colours");
   });
 

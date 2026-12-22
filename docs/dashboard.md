@@ -96,34 +96,36 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   (`lib/rail-cookie.ts`), so the first HTML already has the right width; staging and the real
   dashboard on one PC share it.
 
-**Top bar.** One 56px bar on every page: the page's title (18px) and its context line
-in mono after a slash, then "Search workspace… Ctrl K" (the palette) and Quick capture
-(platinum; opens the capture dialog, as `n` does). A page's `PageHeading` gives the
-title and context line; the shell draws them in the bar (`TopBar.tsx`, `PageTitle`).
-A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
+**Top bar** (`app/styles/dodd-topbar.css`, component sheet 0009). One bar on every page: the page's title with
+one line beside it, then "Search everything" with Ctrl K (the palette) and Capture (the capture dialog, as `n`
+does). A page's `PageHeading` gives the title and the line; the shell draws them in the bar (`TopBar.tsx`,
+`PageTitle`). A page that is one of its destination's tabs (`/tasks`, `/library/lessons`) is titled
 with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
 `/tasks/settings`) keeps its own title. Before the page hydrates, the bar shows the
-destination's name and the h1 stays in the page for screen readers. The context line wraps
-to two lines. A cut title shows its whole text as a tooltip. At 1024px and below
-search and Quick capture show only their icons.
+destination's name and the h1 stays in the page for screen readers. A title or line that does not fit
+is cut and shows its whole text as a tooltip. At 1024px and below search shows only its icon.
 
-**Destination tabs.** Under the bar on Work, Knowledge, Activity and System: the
+**Tabs.** Under the title on Work, Knowledge, Activity and System: the
 destination's pages as links, the current one underlined in emerald. Inbound and Dodd
-status show their counts. A page under a tab (Task settings, a pack page) marks that tab.
+status show their counts. Review and a project bring their own tabs in the same place and look (`.dodd-tabs`).
+
+**Trail.** A page inside another one (a project, a roadmap, a pack's page, Task settings, a lesson change, a knowledge
+update) gives `PageHeading` its `trail`, the pages above it, outermost first. They stand as links over the title
+(`Trail.tsx`) in place of the destination's tabs, so such a page needs no "Back to …" link of its own. In a window of 1024px or
+less, everything after the second page shortens to "…".
 
 **Phone (760px and below; `app/styles/dodd-phone.css`, component sheet 0009).** No rail. The top bar is
 the page header and draws no search or capture: the mark at the left, the title and its context line at
 the right. A long title wraps; the context line is one line. On a detail page Back takes the
 place of the mark: it returns to the page before when that was one of the dashboard's, else to the page above
 (`lib/page-back.ts`). The
-destination's pages are one 44px scrolling row of 32px chips with 44px hit areas and an
-end fade; a page under a tab (a project, Task settings) hides it, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
+tabs are one scrolling row, 44px high, with a fade at its end; a page with a trail has none, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
 Today, Review (with the same count), Capture (the capture dialog), Work and More, and
 every page ends with room for it. More (a modal sheet, frame 0186) has Search, jump or
 run a command and Refresh this page; the pages of Knowledge, Activity and System; Installed
 packs (each pack's pages with the pack's id, or its About page); Work's Task settings; and
 at the foot the unread reports, active missions and incidents (`?` when a count could not
-be read) and the owner with the date. Work's own pages are its chip row.
+be read) and the owner with the date. Work's own pages are its tabs.
 
 **One frame.** Every page pads itself with the same two values (`--frame-px`, `--frame-pt`, in
 `app/styles/page-frame.css`: 28px sides and 14px top, 16px sides on a phone), so the title sits
@@ -135,7 +137,7 @@ in the same place on every page. List pages stay left-aligned and stop growing a
 The look is Carbon, the v0.50 design system.
 - **Dark only.** There is no light theme; the dashboard ignores the OS setting.
 - **Emerald** marks what is interactive and selected, and fills the one committing
-  action on a screen. **Platinum** fills Quick capture and the primary open action (Q89). Coral, amber, emerald and blue mean only blocked,
+  action on a screen. **Platinum** fills the primary open action (Q89). Coral, amber, emerald and blue mean only blocked,
   attention, done and active, and always come with an icon and a word, so a status
   reads with the color removed. Violet marks protected files and proposals.
 - **Shape.** Flat panels, fine dividers, 5px corners. No glows and no gradients.
@@ -624,8 +626,8 @@ or outside those places (not looked at) now, with a copy button.
 
 ### Task settings `/tasks/settings`
 
-The Settings button on the Tasks page. The heading is the shared page heading; on a
-phone it has Back to Tasks, on a desktop a Back to tasks button. It edits `content/tasks/settings.yaml`
+The Settings button on the Tasks page. The heading is the shared page heading, with a trail to
+Tasks. It edits `content/tasks/settings.yaml`
 (`docs/tasks-and-mcp.md`): projects (name, description, content folder, color, working
 directory and other directories, with the path picker; the key of
 a saved project is fixed; a project its `project.yaml` registers is read-only here, with a
@@ -1151,7 +1153,7 @@ on and release. `?pack=<id>` opens the pack's About as the inspector. Each pack 
   names. Secrets are listed by name only and not checked here, since a pack's
   scripts load their own env files. Turning a pack off or on lives on Dodd status.
 - **Its pages** (`/packs/<pack>/<page>`), declared in `contributes.pages`, in the
-  host frame every pack page shares: Back to Packs, the pack and its version, and
+  host frame every pack page shares: the trail to Packs, the pack and its version, and
   About and its pages as one switch. Each shows the module sources it lists, drawn
   as on System, or the snapshot the pack wrote. An unknown pack or page answers 404
   with a page of its own that points to Packs and Dodd status.
@@ -1190,8 +1192,7 @@ tall as the space under the tabs, so its footer with the box and the approval is
 ### Review `/review`
 The page uses the shared page frame (frames 0160 for the layout with the rows of 0165, 0163;
 phone 0165, 0130): a heading row (on a phone, the top bar), the tabs **Needs decision**,
-**Activation** (`/review/activation`) and **History** with counts, and **Later** as a placeholder
-until the decision engine exists. Under the tabs a filter by kind (`?kind=notice|update|lesson|activation|inbound`)
+**Activation** (`/review/activation`) and **History** with counts. Under the tabs a filter by kind (`?kind=notice|update|lesson|activation|inbound`)
 shows each kind that has items with its count. The list is a register under a column header:
 the kind as a tag (Notice for the two paused items, Knowledge update, Lesson, Activation,
 Inbound), the record key and title, a status chip, where it applies and a short time that never
@@ -1333,7 +1334,7 @@ Filter with:
 
 | Action | Where | Writes |
 | --- | --- | --- |
-| Brain dump | Quick capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, roadmap, decision, learning, lesson) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. A broken Library link opens the full form with its slug. |
+| Brain dump | Capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, roadmap, decision, learning, lesson) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. A broken Library link opens the full form with its slug. |
 
 Capture opens on Inbox when that kind is available. The slug is derived from the
 title unless you enter a slug. In the Library inbox, Process asks what to make
@@ -1455,7 +1456,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 13 | `palette` | Ctrl K, More, Search, query, Enter, Escape |
 | 14 | `empty` | Every main route in the empty workspace, and capture |
 | 15 | `layout.sweep` | 25 routes at four widths: clipping and reachability |
-| 16 | `shell`, `shell.collapse`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Quick capture, keys 1-7, the phone header and chip row, a detail page without chips, More; Quick capture at 768 |
+| 16 | `shell`, `shell.collapse`, `shell.bar` | Every old and new address (final address, h1 in the top bar, rail destination, tab), the rail and bar sizes, search and Capture, the trail, keys 1-7, the phone header and tabs, a detail page without tabs, More; the bar at 768 |
 | 17 | `tasks.drafts` | The task editor under held-back saves: typing during a notes or field save, a notes conflict and its choice, one press of Done, an empty title |
 | 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
 
@@ -1508,7 +1509,7 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | Key | Where | Action |
 | --- | --- | --- |
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
-| `n` | global | Quick capture (the brain dump) |
+| `n` | global | Capture (the brain dump) |
 | `1`-`7` | global | Go to the nth rail destination (Today 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
 | `j` / `k` | Today | Next / previous stop, while focus is inside the open agenda (Tab to a row first) |
 | Enter | Today | Run the selected stop's primary action |

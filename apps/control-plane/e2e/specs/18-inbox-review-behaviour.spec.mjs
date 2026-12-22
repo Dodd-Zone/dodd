@@ -29,11 +29,11 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   };
   const count = async (part) => (await texts()).filter((t) => t.includes(part)).length;
 
-  // Quick capture (the top bar on a desktop, the Capture tab on a phone): keep typing straight after Enter, as a person
+  // Capture (the top bar on a desktop, the Capture tab on a phone): keep typing straight after Enter, as a person
   // does, while the first note saves. What is typed is the next note: never the first note again, never lost.
   await go("/inbox");
   if (phone) await page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }).click();
-  else await page.getByRole("button", { name: "Quick capture" }).click();
+  else await page.getByRole("button", { name: "Capture", exact: true }).click();
   const box = page.locator("#capture-text");
   await box.waitFor();
   await box.fill(`E2E first ${stamp}`);

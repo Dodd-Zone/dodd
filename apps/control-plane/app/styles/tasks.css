@@ -376,9 +376,6 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .ts-nav-item:hover { background: var(--surface-2); color: var(--fg); }
 .ts-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ts-nav-n { margin-left: auto; font: 12px var(--font-mono); color: var(--fg-3); }
-.ts-back { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-bottom: var(--space-4); padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); color: var(--fg); text-decoration: none; font-size: 13px; align-self: flex-start; }
-.ts-back .i { transform: rotate(180deg); }
-.ts-back:hover { background: var(--surface-2); }
 .ts-body { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
 .ts-sec { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); scroll-margin-top: var(--space-6); min-width: 0; }
 .ts-sec > header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
@@ -544,7 +541,6 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
   /* The side list becomes one chip row that scrolls sideways (0156). */
   .ts-nav { position: static; flex-direction: row; gap: 6px; overflow-x: auto; scrollbar-width: none; }
   .ts-nav-item { flex: none; border: 1px solid var(--line-strong); background: var(--surface-1); }
-  .ts-back { display: none; }
 }
 @media (max-width: 760px) {
   /* The app is the phone's scroller, so the page must not be one (a sticky bar sticks to its nearest scroller, B06). */

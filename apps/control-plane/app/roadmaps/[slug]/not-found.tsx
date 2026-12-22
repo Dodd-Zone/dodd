@@ -8,12 +8,12 @@ import { EmptyBlock } from "@/components/ui/StateBlocks";
 export default function RoadmapNotFound() {
   return (
     <div className="rm-page">
-      <PageHeading title="Roadmap not found" back={{ href: "/roadmaps", label: "Roadmaps" }} />
+      <PageHeading title="Roadmap not found" trail={[{ href: "/roadmaps", label: "Roadmaps" }]} />
       <EmptyBlock
         title="No roadmap at this address"
         actions={
           <Link href="/roadmaps" className="a-link">
-            ← Back to Roadmaps
+            Open Roadmaps
           </Link>
         }
       >
