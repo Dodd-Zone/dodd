@@ -34,16 +34,19 @@ export async function collectStatus({ ws, port, strategy, env, adapter = null })
   if (found.state === 'elsewhere') found = { ...await dashboardState(ws, found.port), port: found.port };
   const at = found.port ?? port;
   const running = found.answers === true;
-  const status = { schema: 'dodd.status/1', workspace: ws, state: running ? 'running' : ['starting', 'running'].includes(found.state) ? 'not-answering' : 'stopped',
+  const status = { schema: 'dodd.status/1', workspace: ws, state: running ? 'running' : ['starting', 'running'].includes(found.state) ? 'not-answering' : found.state === 'silent' ? 'unknown' : 'stopped',
     running, healthy: false, url: `http://localhost:${at}`, port: at, strategy, mode: null, components: [], note: null };
   if (found.state === 'other') status.note = `Port ${at} serves the dashboard of another workspace.`;
   if (found.state === 'foreign') status.note = `Port ${at} is used by another program.`;
-  if (status.state === 'stopped') return status;
+  if (found.state === 'silent') status.note = 'It can be a Dodd dashboard that is busy or still starting, or another program.';
+  if (['stopped', 'unknown'].includes(status.state)) return status;
 
   const answer = running ? await httpJson(at, '/api/health', { timeoutMs: 15_000, headers: { host: `127.0.0.1:${at}` } }) : null;
   const health = answer?.body?.schema === 'dodd.health/1' ? answer.body.roles : null;
   const live = await readStatus(ws);
-  const roles = live?.source === 'control' ? live.roles : {};
+  // A copied folder also carries the address and token of the original's supervisor, and its answer names no
+  // workspace: only one that runs the dashboard on this port is this workspace's.
+  const roles = live?.source === 'control' && live.roles?.web?.port === at ? live.roles : {};
   const supervised = (name, r) => row(name, r.unhealthy ? 'unhealthy' : r.state, r, r.refused?.code ?? null);
   // The three every install has: from the supervisor when it runs them, else from the dashboard's own report.
   const mcpPort = plannedMcpPort(env, at);
@@ -79,6 +82,7 @@ export function uptime(ms) {
 }
 
 export function statusText(s) {
+  if (s.state === 'unknown') return `Cannot tell whether Dodd runs for this workspace: port ${s.port} is in use, but nothing answered there in time.\n${s.note}`;
   if (s.state === 'stopped') return [`Dodd does not run for this workspace (port ${s.port}).`, ...(s.note ? [s.note] : [])].join('\n');
   const table = [['COMPONENT', 'STATE', 'PID', 'PORT', 'UPTIME', ''], ...s.components.map((c) => [c.name, c.state, c.pid ?? '-', c.port ?? '-', uptime(c.uptimeMs), c.detail ?? ''])]
     .map((r) => r.map(String));

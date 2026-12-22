@@ -397,7 +397,7 @@ leaves nothing running. `dodd stop` stops it like any other start.
 | `dodd start --background` | Starts it. 0: the dashboard answers, or already ran. 2: a port or another start is in the way. Anything else: it did not start. |
 | `dodd logs` | The last 50 lines of the background log; `--lines <n>` for more, `-f` to follow it, across log files too. |
 | `dodd logs --component <name>` | One component's log: `dashboard`, `mcp`, `scheduler`, or `pack-<id>` for a pack service. Only with the stock launcher, where the supervisor writes one log per role, for a foreground start as well. A launch adapter (remote access) and a staging copy have one log for everything. |
-| `dodd status` | What runs now: each component with its state, pid, port and uptime, and one health line. `--json` for scripts. 0: the dashboard answers for this workspace. 3: it does not run, or does not answer yet. 2: the status could not be read. A component that is down is listed and does not change the 0 (`healthy` is false in the JSON). |
+| `dodd status` | What runs now: each component with its state, pid, port and uptime, and one health line. `--json` for scripts. 0: the dashboard answers for this workspace. 3: it does not run, does not answer yet, or the port is in use and nothing answers there in time. 2: the status could not be read. A component that is down is listed and does not change the 0 (`healthy` is false in the JSON). |
 | `dodd stop` | Stops the dashboard, what runs beside it and the background process. |
 
 `dodd status` works for a foreground start too. It reports only what answers now, never a

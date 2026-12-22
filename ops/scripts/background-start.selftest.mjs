@@ -360,12 +360,24 @@ async function adapter() {
   const original = async () => { const now = processSnapshot(); return up.rows.every((x) => sameProcess(x, now.get(x.pid))) && await listening(port); };
   r = await dodd(CORE, copied, ['stop', ...at]);
   check("a copied workspace: stop on the original's port leaves the original running", await original(), r);
+  r = await dodd(CORE, copied, ['status', ...at]);
+  check("a copied workspace: status does not call the original's Dodd its own", r.status === 3 && /does not run for this workspace/.test(r.output) && /another workspace/.test(r.output) && !r.output.includes('COMPONENT'), r);
   r = await dodd(CORE, copied, ['logs', '--lines', '1']);
   check('a copied workspace: logs says that no background start runs here', r.status === 0 && /does not run in the background now/.test(r.output), r);
   const copyPort = await freePort();
   r = await dodd(CORE, copied, ['start', '-d', '--port', String(copyPort)]);
   check('a copied workspace: it starts its own Dodd beside the original', r.status === 0 && await listening(copyPort) && tree(copied)?.record.runner.pid !== up.record.runner.pid && await original(), r);
   const copyTree = tree(copied);
+  // The original's supervisor, as the copied control address and token reach it.
+  const supervisor = http.createServer((req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ schema: 'dodd.supervisor.status/1', roles: { web: { state: 'ready', pid: first.pid, port }, scheduler: { state: 'ready', pid: first.mcp } } })); }).listen(0, '127.0.0.1');
+  await new Promise((resolve) => supervisor.once('listening', resolve));
+  write(path.join(copied, '.dodd/run/status.json'), JSON.stringify({ supervisor: { controlPort: supervisor.address().port } }));
+  write(path.join(copied, '.dodd/run/control-token'), 'fixture');
+  r = await dodd(CORE, copied, ['status', '--json', '--port', String(copyPort)]);
+  const parts = JSON.parse(r.output).components;
+  check("a copied workspace: status lists its own parts, not the original supervisor's", r.status === 0 && parts.find((c) => c.name === 'dashboard').pid === readJson(path.join(copied, '.dodd/fixture-dashboard.json')).pid && !parts.some((c) => [first.pid, first.mcp].includes(c.pid)), r);
+  for (const name of ['status.json', 'control-token']) fs.rmSync(path.join(copied, '.dodd/run', name));
+  await new Promise((resolve) => supervisor.close(resolve));
   r = await dodd(CORE, copied, ['stop', '--port', String(copyPort)]);
   check('a copied workspace: stop ends its own Dodd only', r.status === 0 && await gone(copyTree?.rows ?? []) && await original(), r);
 
@@ -472,6 +484,8 @@ async function adapter() {
   const said = [], tell = (line) => said.push(line);
   const code = await alreadyRunning(ws, port, { say: tell, warn: tell });
   check('a dashboard that answers late is not called another program', code === 2 && /did not answer in time/.test(said.join()) && !/used by another program/.test(said.join()), said);
+  r = await run('status', ...at);
+  check('status says that it cannot tell when nothing answers in time', r.status === 3 && /Cannot tell/.test(r.output) && !/does not run|another program is/.test(r.output), r);
   slow.closeAllConnections();
   await new Promise((resolve) => slow.close(resolve));
 
