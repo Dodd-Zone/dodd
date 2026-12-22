@@ -181,14 +181,17 @@ describe("Reading", { concurrency: true }, () => {
     assert.equal(await style(ex("document", "with-details-and-its-source").locator("ul"), "direction"), "ltr");
   });
 
-  check("document: code and tables have a name, headings go below the title of the page, and a box in a list has no bullet", async ({ ex }) => {
+  check("document: code and tables have a name, headings go below the title of the page, and a box in a list has no bullet", async ({ page, ex }) => {
     const doc = ex("document", "every-kind-of-block");
     assert.deepEqual([await doc.getByRole("group", { name: "Code" }).count(), await doc.getByRole("group", { name: "Table" }).count()], [1, 1]);
     const marks = (words) => style(doc.getByRole("listitem").filter({ hasText: words }), "listStyleType");
     assert.deepEqual([await marks("Written"), await marks("With space around it"), await marks("Not a box")], ["none", "none", "disc"]);
     const below = ex("document", "below-the-title-of-a-page");
-    await below.getByRole("heading", { level: 2, name: "Retry policy" }).waitFor();
-    await below.getByRole("heading", { level: 3, name: "Limits" }).waitFor();
+    // Asked of the browser itself, which is what a screen reader gets: Playwright goes by the tag alone.
+    const cdp = await page.context().newCDPSession(page);
+    const { result } = await cdp.send("Runtime.evaluate", { expression: `document.querySelector('[data-component="document"] [data-example="below-the-title-of-a-page"]')` });
+    const { nodes } = await cdp.send("Accessibility.queryAXTree", { objectId: result.objectId, role: "heading" });
+    assert.deepEqual(nodes.map((n) => [n.name.value, n.properties.find((p) => p.name === "level").value.value]), [["Retry policy", 2], ["Limits", 3]]);
     assert.equal(await style(below.locator("h1"), "fontSize"), "20px");
   });
 
