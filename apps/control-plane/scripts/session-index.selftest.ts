@@ -8,10 +8,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { mock } from "node:test";
 import { fileURLToPath } from "node:url";
-import { sessionIndex, type IndexFile } from "../lib/data/session-index";
+import { INDEX_VERSION, sessionIndex, type IndexFile } from "../lib/data/session-index";
 import { excerptOf, matchQuery, searchTerms } from "../lib/session-search";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "sessions-index.cjs");
@@ -47,7 +48,7 @@ function build(dir: string, files: IndexFile[], extra: object = {}, closeEarly =
     child.stdout.on("data", (d) => { said += String(d); });
     child.stdin.on("error", () => {});
     child.on("close", (code) => resolve({ code, said: said.trim() }));
-    child.stdin.write(JSON.stringify({ dir, files, keep: [], ...extra }) + "\n");
+    child.stdin.write(JSON.stringify({ dir, files, keep: [], version: INDEX_VERSION, ...extra }) + "\n");
     if (closeEarly) child.stdin.end();
   });
 }
@@ -260,6 +261,63 @@ const CASES: [string, () => Promise<void>][] = [
     const key = `ghp_${"a1B2".repeat(9)}`;
     assert.ok(!excerptOf(`the tern uses ${key} and API_KEY=hunter2hunter2`, ["tern"]).match(/a1B2|hunter2/));
     assert.equal(excerptOf("eastern tern", ["tern"]), "eastern tern");
+  }],
+
+  ["a secret is masked before it is stored", async () => {
+    const dir = newDir();
+    const key = `ghp_${"a1B2".repeat(9)}`;
+    const told = put("told", lines([me(0, "The bunting uses this key"), me(1, `Here it is: ${key} for the bunting`), claude(2, `I put API_KEY=hunter2hunter2 into the bunting's settings`)]));
+    // Read in pieces, with the first cut in the middle of the key.
+    const cut = fs.readFileSync(told.file, "utf8").indexOf(key) + 12;
+    for (const batchBytes of [undefined, cut]) {
+      await built(dir, [told], { batchBytes, rebuild: true });
+      assert.deepEqual(textsOf(dir, "told"), ["The bunting uses this key", "Here it is: ••• for the bunting", "I put API_KEY=••• into the bunting's settings"]);
+      assert.deepEqual(find(dir, "bunting"), { told: 3 });
+      for (const typed of [key, key.slice(0, 12), "ghp", "g ghp_a", "a1B2", "hunter2hunter2", "hunt"]) assert.deepEqual(find(dir, typed), {}, `${typed} is not found`);
+      const bytes = Buffer.concat(fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f)))).toString("latin1").toLowerCase();
+      assert.ok(bytes.includes("bunting"), "the index files are the ones read here");
+      for (const part of ["ghp_", "a1b2", "hunter2"]) assert.ok(!bytes.includes(part), `${part} is not in the index files`);
+    }
+    // An index built with another mask is not used, and built again although no session changed.
+    assert.equal(
+      createHash("sha256").update(["../lib/mask-secrets.mjs", "../../../packages/core-lib/src/token-shapes.mjs"].map((f) => fs.readFileSync(path.join(path.dirname(SCRIPT), f), "utf8").replaceAll("\r\n", "\n")).join("")).digest("hex").slice(0, 16),
+      "47533ae0b7ff148e",
+      "the mask changed: raise INDEX_VERSION (lib/data/session-index.ts) when it masks anything else than before, then write the new value here",
+    );
+    const db = new DatabaseSync(path.join(dir, "index.db"));
+    db.exec(`PRAGMA user_version = ${INDEX_VERSION - 1}`);
+    db.close();
+    const index = sessionIndex(dir, SCRIPT);
+    const known = index.read((v) => v.sessions());
+    assert.equal(known, null, "an index of another version answers nothing");
+    index.update([told], [], known);
+    await idle(index);
+    assert.deepEqual([index.reason(), find(dir, "bunting")], [null, { told: 3 }]);
+  }],
+
+  ["the builder has a lower priority from its start", async () => {
+    const { PRIORITY_NORMAL, PRIORITY_BELOW_NORMAL } = os.constants.priority;
+    // A child starts with the priority of its parent, so this process must have the normal one for the check to say anything.
+    const before = os.getPriority();
+    try { os.setPriority(PRIORITY_NORMAL); } catch { /* started with a lower one, and not allowed to raise it */ }
+    const child = spawn(process.execPath, [SCRIPT], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+    const plain = spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "ignore", "inherit"], windowsHide: true });
+    const closed = Promise.all([child, plain].map((c) => new Promise((resolve) => c.on("close", resolve))));
+    try {
+      const own = os.getPriority();
+      // It has no job yet, so it is waiting while it is asked.
+      for (let i = 0; os.getPriority(child.pid!) < PRIORITY_BELOW_NORMAL; i++) {
+        assert.ok(i < 400, `the builder's priority is ${os.getPriority(child.pid!)}`);
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.equal(os.getPriority(plain.pid!), own, "another child keeps the priority of this process");
+      if (own >= PRIORITY_BELOW_NORMAL) console.log("   this process has a lower priority itself, so the check proves nothing here");
+    } finally {
+      child.stdin.end();
+      plain.stdin.end();
+      await closed;
+      try { os.setPriority(before); } catch { /* it stays normal */ }
+    }
   }],
 
   ["a question while the index is written, and one before it is complete", async () => {

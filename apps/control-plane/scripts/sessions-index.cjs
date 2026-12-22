@@ -9,23 +9,29 @@
 //   keep   the homes that cannot be read in full right now: what the index
 //          holds of them stays although `files` does not name it
 //   rebuild  start from nothing (the reader found the index damaged)
+//   version  INDEX_VERSION of the reader; an index of another version is built again
 // (batchBytes, stopAt and maxPages are for the self-test.)
 // It ends with one word on stdout: done, busy (another builder is at work),
 // full (the disk), unsupported (no SQLite or no FTS5) or failed. Never a path or
 // a text. It also ends when stdin closes, so it does not outlive the dashboard.
 //
-// The index is private text: a copy of what was said, nothing else. It can be
-// deleted at any time and is built again. Each session is read from where the
+// The index is private text: a copy of what was said, nothing else, with
+// secrets masked before they are stored. It can be deleted at any time and is
+// built again. Each session is read from where the
 // last run stopped; text and position are saved in one transaction, so a run
 // stopped at any point goes on without gaps or doubles.
 
-const fs = require('fs');
 const os = require('os');
+// First of all, so that nothing of this process competes with the dashboard or
+// with the owner's work: "below normal" on Windows, nice 10 on Linux and macOS.
+try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here: it runs as it is */ }
+
+const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
+const { maskSecrets } = require('../lib/mask-secrets.mjs');
 const { claudeSaid, codexSaid } = require('./sessions-said.cjs');
 
-const VERSION = 1;
 /** Message ids are <session number> * SEQ + <place in the session>: a hit names its session without a join. */
 const SEQ = 2 ** 24;
 const READ_BYTES = 1 << 20;
@@ -45,8 +51,7 @@ const SCHEMA = `
   CREATE TABLE messages (id INTEGER PRIMARY KEY, text TEXT NOT NULL);
   CREATE VIRTUAL TABLE words USING fts5(text, content='messages', content_rowid='id', prefix='1 2 3',
     tokenize="unicode61 remove_diacritics 2 categories 'L* N* Co So'");
-  INSERT INTO words(words, rank) VALUES ('secure-delete', 1);
-  PRAGMA user_version = ${VERSION};`;
+  INSERT INTO words(words, rank) VALUES ('secure-delete', 1);`;
 
 const problem = (error) => (error && typeof error.errcode === 'number' ? error.errcode & 0xff : 0);
 const isBusy = (e) => problem(e) === 5;
@@ -65,8 +70,8 @@ function openIndex(DatabaseSync, job) {
     db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON');
     const version = db.prepare('PRAGMA user_version').get().user_version;
     const empty = !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
-    if (empty) db.exec(`BEGIN; ${SCHEMA} COMMIT`);
-    else if (version !== VERSION) throw Object.assign(new Error('another version'), { stale: true });
+    if (empty) db.exec(`BEGIN; ${SCHEMA} PRAGMA user_version = ${Number(job.version)}; COMMIT`);
+    else if (version !== job.version) throw Object.assign(new Error('another version'), { stale: true });
     if (job.maxPages) db.exec(`PRAGMA max_page_count = ${Number(job.maxPages)}`);
     return db;
   } catch (error) {
@@ -156,7 +161,9 @@ async function fill(db, job) {
           if (last !== null && at > last && at - last <= PAUSE_MS) active += at - last;
           if (last === null || at > last) last = at;
         }
-        const said = (f.tool === 'codex' ? codexSaid(obj) : claudeSaid(obj, f.child)).replaceAll('\0', ' ');
+        // Masked as a whole message, before anything of it is stored: a secret must not lie in a second
+        // file, and a search for the beginnings of words must not find it letter by letter.
+        const said = maskSecrets((f.tool === 'codex' ? codexSaid(obj) : claudeSaid(obj, f.child)).replaceAll('\0', ' '));
         if (!said) return;
         const id = no * SEQ + seq++;
         say.run(id, said);
@@ -247,8 +254,6 @@ process.stdin.on('data', (chunk) => {
   const end = input.indexOf('\n');
   if (end === -1) return;
   started = true;
-  // The dashboard and everything else on this machine come first.
-  try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* not allowed here: it runs as it is */ }
   build(JSON.parse(input.slice(0, end)))
     .catch((error) => (isFull(error) ? 'full' : 'failed'))
     .then((result) => process.stdout.write(result + '\n', () => process.exit(0)));

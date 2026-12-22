@@ -252,10 +252,13 @@ address. Both routes give a signed-in owner the same over remote access.
 `lib/data/session-index.ts`) holds what was said in the Claude Code and Codex
 sessions and their subagents: no tool calls, results, thinking or text a harness
 adds (`sessions-said.cjs`). It is a SQLite file (FTS5) in
-`.dodd/cache/sessions-index/`. One child process with lower priority keeps it up
-to date. It starts when somebody asks and a session changed, never by a timer,
+`.dodd/cache/sessions-index/`. Secrets are masked before a text is stored. One
+child process keeps it up to date and gives itself a lower priority. It starts
+when somebody asks and a session changed, never by a timer or when Dodd starts,
 and reads only the new end of a file. No question waits for it. The text of a
-session whose file is gone is overwritten in the index, not only hidden.
+session whose file is gone is overwritten in the index, not only hidden. After a
+change of the mask, of the tables or of what counts as said, raise
+`INDEX_VERSION`: the index is then built again.
 
 ## Data on disk
 
