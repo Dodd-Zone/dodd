@@ -359,7 +359,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
 - **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
   to the open row in `list`, to the row that took its place, to what opened the panel, or to the list.
 - **Escape** closes the topmost thing. A question, a menu or a dialog inside handles its own; in a text field the first press only leaves the field. A host's own overlay calls `preventDefault()`.
-- **A double click** opens once: in the press that opens a record, call `refuseSecondPress(event.nativeEvent)`, or its second press can land on what then stands there.
+- **A double click** opens once: in the press that opens a record, call `refuseSecondPress(event.nativeEvent)`, or its second press can land on what then stands there, or take focus from it.
 - **On a phone** the host hides its list (`usePanelForm()` says when), draws Back in its top bar and sets `--panel-bottom` to the height of its tab bar. The footer stands above that bar and above
   the keyboard. The panel has no ✕ there. Where the top bar already shows the title, pass `hideTitle`: the panel keeps its name for assistive technology.
 - No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets

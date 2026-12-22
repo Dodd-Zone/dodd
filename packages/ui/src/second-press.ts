@@ -13,10 +13,16 @@ export function refuseSecondPress(press: MouseEvent): void {
   const at = press.timeStamp;
   const refuse = (next: MouseEvent) => {
     // The time of the press itself, not of its handling, so a slow page can't let it through.
-    if (next.timeStamp - at >= SETTLE_MS) return removeEventListener('click', refuse, true);
+    if (next.timeStamp - at >= SETTLE_MS) {
+      removeEventListener('mousedown', refuse, true);
+      removeEventListener('click', refuse, true);
+      return;
+    }
     if (next.detail === 0 || Math.hypot(next.clientX - press.clientX, next.clientY - press.clientY) > NEAR_PX) return;
     next.preventDefault();
-    next.stopImmediatePropagation();
+    if (next.type === 'click') next.stopImmediatePropagation();
   };
+  // Focus moves when the button goes down, before the click: what the first press gave focus to keeps it.
+  addEventListener('mousedown', refuse, true);
   addEventListener('click', refuse, true);
 }
