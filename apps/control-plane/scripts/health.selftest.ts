@@ -1,6 +1,7 @@
 // GET /api/health/content on made-up workspaces (lib/health-checks.ts, lib/data/health.ts,
 // ops/scripts/lib/markdown-link-check.mjs): every check's group, count, item and address; a clean
 // workspace; a source that can't be read; which links are broken; the 7-day limit; doctor's number.
+// Also: what was not read is never "passing", and no file call follows a link out of the workspace.
 // Temp folders only. Each workspace is read in its own process, as a fresh dashboard would.
 //
 //   node --conditions=react-server --import tsx scripts/health.selftest.ts
@@ -48,6 +49,16 @@ const byId = (h: Health, id: string) => h.checks.find((c) => c.id === id)!;
 const md = (front: string, body = "") => `---\n${front}\n---\n${body}`;
 const lessonFile = (id: string, extra: string) => md(`type: lesson\nid: ${id}\ntitle: Lesson ${id}\ncategory: action\nstatus: active\nseverity: low\ncreated: 2020-01-01\ntriggers:\n  prompt: [made up]\n${extra}`, `# Lesson ${id}\n`);
 const today = new Date().toISOString().slice(0, 10);
+/** A file that can't be read, on every system: a link (a junction on Windows) to nothing. */
+const unreadable = (ws: string, rel: string) => {
+  fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+  fs.symlinkSync(path.join(ws, "nothing-there"), path.join(ws, rel), "junction");
+};
+const approve = async (ws: string) => {
+  const { approveCurrentLessons, currentSetPreview } = await import("@dodd/lessons");
+  approveCurrentLessons(ws, { expected: Object.fromEntries(currentSetPreview(ws).approve.map((l) => [l.id, l.digest])) });
+};
+const unknown = (h: Health) => h.checks.filter((c) => c.count === null).map((c) => c.id).sort();
 
 async function main() {
  try {
@@ -72,8 +83,7 @@ async function main() {
   fs.symlinkSync(outside, path.join(broken, ".claude", "skills", "outside"), "junction");
 
   // Only approved lessons are checked for age, as on today's page.
-  const { approveCurrentLessons, currentSetPreview } = await import("@dodd/lessons");
-  approveCurrentLessons(broken, { expected: Object.fromEntries(currentSetPreview(broken).approve.map((l) => [l.id, l.digest])) });
+  await approve(broken);
 
   const problems = read(broken);
   await check("every problem is in its group with a count, an item and an address", () => {
@@ -88,10 +98,10 @@ async function main() {
       ["lessons", "agents", /^\/library\/lessons\?lesson=no-summary$/],
       ["inbox-old", "agents", /^\/inbox\?note=inbox%2F2020-01-03-idea\.md$/],
       ["roadmaps", "agents", /^\/roadmaps\/road$/],
-      ["project-files", "agents", /^\/projects/],
+      ["project-files", "agents", /^\/projects$/],
       ["known-issues", "info", /^\/library\?item=vault%2Flearnings%2Fknown-issues/],
       ["loaded-size", "info", /^$/],
-      ["activation", "info", /^\/review\?tab=history&kind=activation$/],
+      ["activation", "info", /^$/],
     ];
     for (const [id, group, href] of expected) {
       const c = byId(problems, id);
@@ -116,8 +126,197 @@ async function main() {
     const h = read(workspace({ "CLAUDE.md": "Rules.\n", "content/projects": "a file where the folder belongs\n" }));
     const c = byId(h, "project-files");
     assert.deepEqual([c.count, c.group, c.items], [null, "agents", []]);
+    assert.deepEqual(unknown(h), ["file-links", "project-files", "wiki-links"]);
     assert.deepEqual(h.unread.map((u) => u.source), ["projects"]);
-    assert.equal(h.counts.passing, h.checks.length - 1);
+    assert.equal(h.counts.passing, h.checks.length - 3);
+  });
+
+  await check("a content folder that can't be read makes its checks unknown and names itself; the others stay", () => {
+    const links = ["file-links", "wiki-links"];
+    const folders: Record<string, string[]> = {
+      missions: ["mission-status", "session-logs"],
+      vault: ["known-issues", "lessons", "lessons-unverified", "vault-sources"],
+      "ops-runs": ["reports-unread"],
+      inbox: ["inbox-old"],
+      roadmaps: ["roadmaps"],
+    };
+    for (const [folder, ids] of Object.entries(folders)) {
+      const h = read(workspace({ "CLAUDE.md": "Rules.\n", [`content/${folder}`]: "a file where the folder belongs\n" }));
+      assert.deepEqual(unknown(h), [...ids, ...links].sort(), folder);
+      assert.deepEqual(h.unread, [{ source: folder, reason: `The folder content/${folder} can't be read.` }], folder);
+    }
+    const bare = temp();
+    fs.writeFileSync(path.join(bare, "CLAUDE.md"), "Rules.\n");
+    const h = read(bare);
+    assert.deepEqual(h.checks.filter((c) => c.count !== null).map((c) => c.id), ["loaded-size", "activation"], "no content folder");
+    assert.equal(h.unread[0].source, "content");
+    const empty = read(workspace({ "CLAUDE.md": "Rules.\n" }));
+    assert.deepEqual([unknown(empty), empty.unread], [[], []], "folders that aren't there are empty");
+  });
+
+  await check("a file that can't be read, or with damaged front matter, keeps its check from passing and is named", () => {
+    const damagedMd = "---\ntitle: [never closed\n---\nText.\n";
+    const ws = workspace({
+      "CLAUDE.md": "Rules.\n",
+      "content/inbox/2020-01-03-idea.md": damagedMd,
+      "content/vault/learnings/odd/README.md": damagedMd,
+      "content/ops-runs/nightly/2020-01/2020-01-05-nightly.md": damagedMd,
+      "content/missions/beta/README.md": "---\nstatus: active\ntitle: never closed\n",
+    });
+    unreadable(ws, "content/missions/alpha/sessions/2020-01-02-quiet/summary.md");
+    unreadable(ws, "content/vault/learnings/known-issues/README.md");
+    const h = read(ws);
+    for (const id of ["vault-sources", "known-issues", "session-logs"]) assert.notEqual(byId(h, id).group, "passing", id);
+    assert.equal(byId(h, "known-issues").count, null);
+    assert.equal(byId(h, "vault-sources").count, null);
+    // What was found stays: the damaged report is still an unread one, the damaged mission has no status.
+    assert.deepEqual([byId(h, "reports-unread").count, byId(h, "mission-status").count], [1, 1]);
+    const named = h.unread.map((u) => u.source).join(" | ");
+    for (const part of ["2020-01-03-idea", "2020-01-05-nightly", "odd", "known-issues", "2020-01-02-quiet", "beta"]) assert.ok(named.includes(part), `${part} in ${named}`);
+    assert.ok(!JSON.stringify(h.unread).includes(path.basename(ws)), "no path of this computer");
+    assert.equal(byId(h, "inbox-old").count, 1, "the damaged note keeps the date of its name");
+  });
+
+  await check("lessons that were never approved, or a damaged approval, are not \"verified\"", async () => {
+    const lessons = { "CLAUDE.md": "Rules.\n", "content/vault/lessons/old-one/README.md": lessonFile("old-one", "summary: Old.\nlast_verified: 2020-01-01") };
+    const never = read(workspace(lessons));
+    const damagedState = workspace(lessons);
+    await approve(damagedState);
+    fs.writeFileSync(path.join(damagedState, ".dodd", "lessons", "activations.json"), "{ not json");
+    for (const [name, h] of [["never", never], ["damaged", read(damagedState)]] as const) {
+      const c = byId(h, "lessons-unverified");
+      assert.deepEqual([c.count, c.group], [null, "needs-you"], name);
+      assert.match(c.fixes, /You approve/, name);
+      assert.ok(!/agent/i.test(c.fixes), name);
+      assert.notEqual(byId(h, "lessons").group, "passing", name);
+      assert.ok(h.unread.some((u) => u.source === "lessons" && /approv/.test(u.reason)), name);
+    }
+  });
+
+  await check("a damaged activation state is unknown, and withheld items have no address", () => {
+    const held = byId(problems, "activation");
+    assert.deepEqual([held.items[0].href, held.items[0].detail], [null, "It is a link that leads out of its folder"]);
+    assert.ok(!held.fixes.includes("Review history"));
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", ".dodd/activation/state.json": "{ not json" });
+    const c = byId(read(ws), "activation");
+    assert.deepEqual([c.count, c.group], [null, "info"]);
+  });
+
+  await check("a report with an impossible date counts by the date of its file; a project with a broken file links to the list", () => {
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/ops-runs/nightly/2020-01/odd.md": md('title: Odd date\ndate: "2026-13-45"', "Body.\n") });
+    fs.utimesSync(path.join(ws, "content/ops-runs/nightly/2020-01/odd.md"), new Date("2020-02-02T12:00:00Z"), new Date("2020-02-02T12:00:00Z"));
+    assert.deepEqual(byId(read(ws), "reports-unread").items.map((i) => [i.title, i.since]), [["Odd date", "2020-02-02"]]);
+    assert.equal(byId(problems, "project-files").items[0].href, "/projects");
+    assert.match(byId(problems, "reports-unread").meaning, /not marked read/);
+  });
+
+  await check("a session with a faulty log and no summary is one item at a file that exists", () => {
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/missions/alpha/README.md": md("title: Alpha\nstatus: active"),
+      "content/missions/alpha/sessions/2020-01-02-quiet/interaction-log.md": md("type: interaction-log\nschema: 2", "```yaml\nfriction: [\n```\n") });
+    const c = byId(read(ws), "session-logs");
+    assert.equal(c.count, 1, JSON.stringify(c.items));
+    assert.match(c.items[0].detail!, /No summary.*; /);
+    assert.ok(fs.existsSync(path.join(ws, "content", new URL(c.items[0].href!, "http://x").searchParams.get("item")!)));
+  });
+
+  await check("titles are visible text, and an address that wouldn't open is left out", () => {
+    const ws = workspace({
+      "CLAUDE.md": "Rules.\n",
+      "content/README.md": "[gone](gone.md)\n",
+      "content/ops-runs/nightly/2020-01/2020-01-05-a.md": md("title: 2027", "Body.\n"),
+      "content/ops-runs/nightly/2020-01/2020-01-06-b.md": md('title: "Se\\u200Ben\\u202E one"', "Body.\n"),
+      "content/roadmaps/my road/README.md": md("title: My road\nstatus: active"),
+      "content/roadmaps/my road/streams/1-broken.json": "{ not json",
+    });
+    const h = read(ws);
+    assert.deepEqual(byId(h, "reports-unread").items.map((i) => i.title), ["2027", "Seen one"]);
+    assert.equal(byId(h, "file-links").items[0].href, null);
+    assert.deepEqual(byId(h, "roadmaps").items.map((i) => i.href), [null]);
+  });
+
+  await check("links: no file call follows an address that leads out of the workspace", async () => {
+    const { brokenMarkdownLinks } = await import("../../../ops/scripts/lib/markdown-link-check.mjs");
+    const away = temp();
+    fs.writeFileSync(path.join(away, "private.md"), "# A private title\n");
+    const ws = workspace({ "CLAUDE.md": "# Rules\n", "content/a/inside.md": "x\n" });
+    const up = path.relative(path.join(ws, "content", "a"), away).replace(/\\/g, "/");
+    const bs = String.fromCharCode(92);
+    fs.writeFileSync(path.join(ws, "content/top.md"), `[u](${bs}${bs}host${bs}share${bs}n.md) [e](%5C%5Chost%5Cshare%5Cn.md)\n`);
+    fs.writeFileSync(path.join(ws, "content/a/page.md"), [
+      `[out](${up}/private.md#nope) [gone](${up}/nope.md) [u](../${bs}${bs}host${bs}share${bs}n.md) [e](..%2F%5C%5Chost%5Cshare%5Cn.md)`,
+      "[through](door/private.md#nope) [door](door) [rules](../../CLAUDE.md#rules) [bad](../../CLAUDE.md#none)",
+    ].join("\n"));
+    fs.symlinkSync(away, path.join(ws, "content/a/door"), "junction");
+    const allowed = [ws, fs.realpathSync.native(ws)];
+    const asked: string[] = [];
+    const names = ["statSync", "lstatSync", "readFileSync", "readdirSync", "existsSync", "readlinkSync", "openSync"] as const;
+    const real = names.map((n) => fs[n]);
+    names.forEach((n, i) => { (fs as any)[n] = (p: unknown, ...rest: unknown[]) => { asked.push(String(p)); return (real[i] as any)(p, ...rest); }; });
+    let got;
+    try { got = brokenMarkdownLinks(ws); } finally { names.forEach((n, i) => { (fs as any)[n] = real[i]; }); }
+    // Where "\" is a letter like any other, such a name is an ordinary missing file of the workspace.
+    const targets = got.broken.map((b) => b.target).filter((t) => path.sep === bs || !(t.includes(bs) || t.includes("%5C")));
+    assert.deepEqual(targets, ["../../CLAUDE.md#none"]);
+    assert.ok(!JSON.stringify(got).includes("A private title"));
+    const outside = asked.filter((p) => !allowed.some((root) => !path.relative(root, p).startsWith("..") && !path.isAbsolute(path.relative(root, p))));
+    assert.deepEqual(outside, []);
+    assert.ok(asked.length > 5);
+  });
+
+  await check("links: the workspace may be spelled in other letter case than its folders", async () => {
+    const { brokenMarkdownLinks } = await import("../../../ops/scripts/lib/markdown-link-check.mjs");
+    const ws = workspace({ "content/a/page.md": "[ok](other.md)\n", "content/a/other.md": "x\n" });
+    // Where the file system knows two spellings as one folder, ask by the other one.
+    const spelled = fs.existsSync(ws.toUpperCase()) ? ws.toUpperCase() : ws;
+    assert.deepEqual(brokenMarkdownLinks(spelled).broken, []);
+  });
+
+  await check("links: brackets, spaces, every title form, list-line code, escapes, entities, #top and a BOM", async () => {
+    const { brokenMarkdownLinks } = await import("../../../ops/scripts/lib/markdown-link-check.mjs");
+    const ws = workspace({
+      "content/a/page.md": [
+        "[p](paren(1).md) [s](<with space.md> 'a title') [t](amp.md#a--b (title)) [e](a&amp;b.md) [top](amp.md#top) [bom](bom.md#first)",
+        "[r]: <with space.md>",
+        "- ```js\n  [code](nope-1.md)\n  ```",
+        "\\[words](nope-2.md) [words\\](nope-3.md)",
+        "[p2](gone(1).md) [s2](<no file.md>)",
+        "[r2]: <also gone.md>",
+      ].join("\n"),
+      "content/a/paren(1).md": "x\n",
+      "content/a/with space.md": "x\n",
+      "content/a/a&b.md": "x\n",
+      "content/a/amp.md": "# A &amp; B\n",
+      "content/a/bom.md": "\uFEFF# First\n",
+      "content/a/huge.md": "x".repeat(2 * 1024 * 1024 + 1),
+      "content/a/going/x.md": "x\n",
+    });
+    const real = fs.readdirSync;
+    (fs as any).readdirSync = (p: string, ...rest: unknown[]) => {
+      if (String(p).endsWith("going")) throw Object.assign(new Error("gone"), { code: "ENOENT" });
+      return (real as any)(p, ...rest);
+    };
+    let got;
+    try { got = brokenMarkdownLinks(ws); } finally { (fs as any).readdirSync = real; }
+    assert.deepEqual(got.broken.map((b) => b.target).sort(), ["also gone.md", "gone(1).md", "no file.md"]);
+    assert.deepEqual(got.unread, [{ file: "a/huge.md", why: "too-large" }]);
+  });
+
+  await check("links: hostile and long files take neither long nor the square of their length", async () => {
+    const { brokenMarkdownLinks, brokenMarkdownLinksAsync } = await import("../../../ops/scripts/lib/markdown-link-check.mjs");
+    const open = "](".repeat(50 * 1024);
+    const hostile = workspace({ "content/a/heading.md": `# ${open}\n\n${open}\n`, "content/a/spaces.md": `#${" ".repeat(100_000)}\u2028\n` });
+    let from = performance.now();
+    brokenMarkdownLinks(hostile);
+    assert.ok(performance.now() - from < 1500, `${Math.round(performance.now() - from)} ms`);
+    const long = workspace({ "content/a/long.md": "## A heading [with](x.md) words\n`code` and [a link](long.md#a-heading-with-words).\n\n".repeat(11_000) });
+    let longest = 0, done = false;
+    from = performance.now();
+    const tick = () => { const now = performance.now(); longest = Math.max(longest, now - from); from = now; if (!done) setImmediate(tick); };
+    setImmediate(tick);
+    await brokenMarkdownLinksAsync(long);
+    done = true;
+    console.log(`     longest piece for 1 MB: ${Math.round(longest)} ms`);
+    assert.ok(longest < 750, `${Math.round(longest)} ms`);
   });
 
   await check("links: files, folders, headings, encodings, code, references and letter case", async () => {

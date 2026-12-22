@@ -34,7 +34,7 @@ const AGENTS = "Agents fix this in the monthly maintenance.";
 
 /** In the order the page shows them: id, group, severity, title, meaning, who fixes it and how. */
 const CHECKS = [
-  ["reports-unread", "needs-you", "warn", "Unread reports older than 7 days", "Reports from more than a week ago that nobody has opened.", "You read them or mark them read in the Library."],
+  ["reports-unread", "needs-you", "warn", "Unread reports older than 7 days", "Reports from more than a week ago that are not marked read.", "You read them or mark them read in the Library."],
   ["review-waiting", "needs-you", "warn", "Review items waiting more than 7 days", "Decisions that have waited for you for more than a week.", "You decide them in Review."],
   ["lessons-unverified", "needs-you", "warn", "Lessons not verified for a long time", "Lessons that nobody has checked against the facts for a long time.", "You check each one and mark it verified, or ask an agent to."],
   ["wiki-links", "agents", "warn", "Broken wiki-links", "Links to a page that doesn't exist.", AGENTS],
@@ -48,7 +48,7 @@ const CHECKS = [
   ["project-files", "agents", "bad", "Project files that can't be read", "A project whose settings file doesn't load.", "An agent repairs the file."],
   ["known-issues", "info", "info", "Known issues not seen recently", "Issues still marked open that haven't come up for a long time.", "The monthly maintenance asks whether to close them."],
   ["loaded-size", "info", "info", "What every session loads", "Files that each session reads first are missing, unapproved or too large.", "An agent shortens or repairs them; you approve outside imports."],
-  ["activation", "info", "info", "Activation not delivered", "Skills, checks or apps that are withheld from sessions.", "See Review history for the reason."],
+  ["activation", "info", "info", "Activation not delivered", "Skills, checks or apps that are withheld from sessions.", "Each row says why; an agent can repair it."],
 ] as const;
 
 export type CheckId = (typeof CHECKS)[number][0];
@@ -67,8 +67,9 @@ export function olderThanDays(since: string | null, days: number, now: number, t
 const oldestFirst = (a: HealthItem, b: HealthItem) =>
   a.since === b.since ? 0 : a.since === null ? 1 : b.since === null ? -1 : a.since < b.since ? -1 : 1;
 
-/** `found`: each check's items, null when it could not run. A check that is left out isn't listed. */
-export function buildHealth(found: Partial<Record<CheckId, HealthItem[] | null>>, unread: HealthUnread[]): Health {
+/** `found`: each check's items, null when it could not run. A check that is left out isn't listed.
+ *  `words`: who fixes a check, where that differs from the usual. */
+export function buildHealth(found: Partial<Record<CheckId, HealthItem[] | null>>, unread: HealthUnread[], words: Partial<Record<CheckId, string>> = {}): Health {
   const checks: HealthCheck[] = [];
   const counts = { needsYou: 0, agents: 0, info: 0, passing: 0 };
   for (const [id, group, severity, title, meaning, fixes] of CHECKS) {
@@ -77,7 +78,7 @@ export function buildHealth(found: Partial<Record<CheckId, HealthItem[] | null>>
     const passing = items !== null && items.length === 0;
     const sorted = [...(items ?? [])].sort(oldestFirst);
     checks.push({
-      id, title, meaning, fixes,
+      id, title, meaning, fixes: words[id] ?? fixes,
       group: passing ? "passing" : group,
       severity: passing ? "ok" : severity,
       count: items === null ? null : items.length,

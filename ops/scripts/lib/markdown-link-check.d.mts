@@ -8,7 +8,12 @@ export interface BrokenMarkdownLink {
   targetTitle: string | null;
 }
 
-export interface MarkdownLinkCheck { broken: BrokenMarkdownLink[]; files: number }
+export interface MarkdownLinkCheck {
+  broken: BrokenMarkdownLink[];
+  files: number;
+  /** Files and folders, relative to content/, that were not checked. */
+  unread: { file: string; why: "unreadable" | "too-large" }[];
+}
 
 export function brokenMarkdownLinks(ws: string, opts?: { cache?: Map<string, unknown> }): MarkdownLinkCheck;
 export function brokenMarkdownLinksAsync(ws: string, opts?: { cache?: Map<string, unknown>; sliceMs?: number }): Promise<MarkdownLinkCheck>;

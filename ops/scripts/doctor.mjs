@@ -506,8 +506,10 @@ section = 'Content';
   if (odd.length) warn('frontmatter language', `${odd.length} file(s) declare a frontmatter language other than YAML or JSON and are refused by the dashboard: ${list(odd.map((o) => `${o.rel} (---${o.language})`))}`);
   // The same count as Knowledge > Health; a warning only, never a failed install.
   try {
-    const { broken } = brokenMarkdownLinks(WS);
-    if (broken.length) warn('links between files', `${broken.length} broken link(s) between Markdown files (Knowledge > Health lists them)`);
+    const { broken, unread } = brokenMarkdownLinks(WS);
+    const left = unread.length ? `; ${unread.length} file(s) or folder(s) not checked` : '';
+    if (broken.length) warn('links between files', `${broken.length} broken link(s) between Markdown files (Knowledge > Health lists them)${left}`);
+    else if (left) warn('links between files', `no broken link found${left}`);
     else ok('links between files', 'every link between Markdown files resolves');
   } catch (e) {
     skip('links between files', `not checked: ${e.message.split('\n')[0]}`);

@@ -783,12 +783,17 @@ The monthly `maintenance-review` report includes these checks
 ([lessons.md](lessons.md), "Knowledge health").
 
 `GET /api/health/content` lists the same checks as Needs you, Agents can fix, For information or Passing, with each
-one's items and their addresses (no page uses it yet). It adds two: reports unread for more than 7 days, and relative
-links between Markdown files that lead to a missing file, to one spelled with other upper and lower case, or to a
-missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders (copies of
-outside material) and report files the content rules leave out are not checked; snapshot copies such as `*.before.md`
-are. The dashboard does this check in short pieces, so other pages are answered meanwhile. A check that can't run has `count: null` and is named in `unread`. `doctor.mjs` warns with the same number of
-broken links.
+one's items and their addresses (no page uses it yet). It adds two: reports more than 7 days old that are not marked
+read, and relative links between Markdown files that lead to a missing file, to one spelled with other upper and lower
+case, or to a missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
+(copies of outside material), report files the content rules leave out and links that lead out of the workspace are not
+checked (no file call follows those); snapshot copies such as `*.before.md` are. The dashboard does this check in short
+pieces, so other pages are answered meanwhile. `doctor.mjs` warns with the same number of broken links.
+
+A check is passing only when everything it depends on was read. A content folder that can't be read, lessons that were
+never approved (or a damaged approval) and a damaged activation state give `count: null`; a single file that can't be
+read, has damaged front matter or is over 2 MB (links only) keeps its check from passing while the items found stay.
+`unread` names each with the reason.
 
 **Lessons** (`/library/lessons`) is the learning loop's review page. One switch,
 Candidates | Lessons | Recurring (Q98), with counts; a line above it states the intake

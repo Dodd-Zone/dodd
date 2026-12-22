@@ -2,28 +2,45 @@ import "server-only";
 
 // The reads behind GET /api/health/content (lib/health-checks.ts). The checks keep the rules of
 // lib/data/content-health.ts and of knowledgeHealth(); this gives each finding a title, an address and a date.
-// A source that fails takes only its own checks with it, named by a fixed sentence. It only reads.
+// A check says "passing" only when everything it depends on was read: a source that fails takes only its
+// own checks with it, and what was not read is named. It only reads.
 
+import fs from "node:fs";
 import path from "node:path";
 import { pendingGroups } from "@dodd/activation";
+import { readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { readProjectDocuments, type InvalidProjectManifest } from "@dodd/core-lib/project-identity";
+import { loadLessons } from "@dodd/lessons";
 import { localDate } from "@dodd/tasks/derive";
 import { brokenMarkdownLinksAsync } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
-import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
-import { getContentHealth } from "@/lib/data/content-health";
+import { CONTENT_DIRS, CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { reuseWhileUnchanged } from "@/lib/content-watch";
+import { contentHealth, getContentHealth } from "@/lib/data/content-health";
+import { readDoc } from "@/lib/data/doc-cache";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
 import { getItems } from "@/lib/data/server";
 import { workspaceToday } from "@/lib/data/tasks";
 import { buildHealth, olderThanDays, type CheckId, type Health, type HealthItem, type HealthUnread } from "@/lib/health-checks";
+import { classifyItem } from "@/lib/scan";
 
 /** Unread reports and waiting decisions are flagged after this many days. */
 const WAITING_DAYS = 7;
 
 type Found = Partial<Record<CheckId, HealthItem[]>>;
 
-const item = (title: string, href: string | null, detail: string | null = null, since: string | null = null): HealthItem => ({ title, detail, href, since });
+/** A title or a detail as plain text: nothing that can't be seen, and not endless (as in the review list). */
+const clean = (value: unknown, max = 300) => {
+  const text = String(value).replace(/[\p{Cc}\s]+/gu, " ").replace(/(?!\p{Join_Control})\p{Cf}/gu, "").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+};
+const item = (title: unknown, href: string | null, detail: string | null = null, since: string | null = null): HealthItem =>
+  ({ title: clean(title), detail: detail === null ? null : clean(detail, 1000), href, since });
 const library = (id: string) => `/library?${new URLSearchParams({ item: id })}`;
 const lesson = (id: string) => `/library/lessons?${new URLSearchParams({ lesson: id })}`;
+/** The Library opens what lies in a content folder; a file directly in content/ has no address. */
+const fileAddress = (file: string) => (file.includes("/") && CONTENT_DIRS.has(file.split("/")[0]) ? library(file) : null);
+/** The addresses the Roadmaps page answers. */
+const roadmap = (slug: string) => (/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(slug) ? `/roadmaps/${encodeURIComponent(slug)}` : null);
 const KNOWN_ISSUES = "vault/learnings/known-issues/README.md";
 const HELD: Record<string, string> = {
   "outside-root": "It is a link that leads out of its folder",
@@ -32,26 +49,145 @@ const HELD: Record<string, string> = {
 };
 const linkCache = new Map<string, unknown>();
 
-async function contentChecks(now: Date): Promise<Found & { gaps: HealthItem[]; titles: Map<string, string> }> {
-  const [report, items] = await Promise.all([getContentHealth(), getItems()]);
+// ---------------------------------------------------------------- what could not be read
+
+/** `whole`: the checks can't run at all. Otherwise they ran without this file or folder. */
+interface Gap extends HealthUnread { ids: CheckId[]; whole: boolean }
+
+/** The checks that read each content folder. Links are checked across all of them. */
+const FOLDERS: Record<string, CheckId[]> = {
+  missions: ["mission-status", "session-logs"],
+  vault: ["vault-sources", "lessons", "lessons-unverified", "known-issues"],
+  "ops-runs": ["reports-unread"],
+  inbox: ["inbox-old"],
+  roadmaps: ["roadmaps"],
+  projects: ["project-files"],
+};
+const LINKS: CheckId[] = ["wiki-links", "file-links"];
+const SESSION_LOG = /^missions\/[^/]+\/sessions\/[^/]+\/(summary|interaction-log)\.md$/;
+
+/** The checks a file feeds, apart from the links. */
+function readersOf(file: string): CheckId[] {
+  if (SESSION_LOG.test(file)) return ["session-logs"];
+  if (file === KNOWN_ISSUES) return ["known-issues", "vault-sources"];
+  if (/^vault\/lessons\/[^/]+\/README\.md$/.test(file)) return ["lessons", "lessons-unverified"];
+  if (file.startsWith("vault/")) return file.endsWith("/README.md") ? ["vault-sources"] : [];
+  if (file.startsWith("roadmaps/")) return ["roadmaps"];
+  const kind = classifyItem(file)?.kind;
+  return kind === "mission" ? ["mission-status"] : kind === "report" ? ["reports-unread"] : kind === "inbox-item" ? ["inbox-old"] : [];
+}
+
+/** Front matter that was opened and can't be read; the readers treat such a file as if it had none. */
+function damaged(raw: string, data: unknown): boolean {
+  if (data && typeof data === "object" && Object.keys(data).length) return false;
+  if (!/^\uFEFF?---(?!-)/.test(raw)) return false;
+  try {
+    const parts = splitFrontmatter(raw);
+    if (parts) readData(parts, true);
+    return !parts;
+  } catch {
+    return true;
+  }
+}
+
+function findGaps(): Gap[] {
+  const gaps: Gap[] = [];
+  const all = [...new Set([...Object.values(FOLDERS).flat(), ...LINKS])];
+  try {
+    fs.readdirSync(CONTENT_ROOT);
+  } catch {
+    return [{ source: "content", reason: "The folder content/ can't be read.", ids: all, whole: true }];
+  }
+  const file = (rel: string) => {
+    const readers = readersOf(rel);
+    // What no check reads is not opened.
+    if (!readers.length && !classifyItem(rel)) return;
+    const source = /\/(README|summary|interaction-log)\.md$/.test(rel) ? path.posix.dirname(rel) : rel;
+    const doc = readDoc(path.join(CONTENT_ROOT, rel));
+    if (!doc) gaps.push({ source, reason: "This file can't be read.", ids: [...readers, "wiki-links"], whole: false });
+    else if (readers.length && damaged(doc.raw, doc.data)) {
+      gaps.push({ source, reason: "The front matter of this file is damaged.", ids: readers, whole: false });
+    }
+  };
+  for (const [folder, own] of Object.entries(FOLDERS)) {
+    const ids = [...own, ...LINKS];
+    const walk = (rel: string) => {
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(path.join(CONTENT_ROOT, rel), { withFileTypes: true });
+      } catch (e) {
+        // A folder that isn't there is empty, not unreadable.
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+        gaps.push(rel === folder
+          ? { source: folder, reason: `The folder content/${folder} can't be read.`, ids, whole: true }
+          : { source: rel, reason: "This folder can't be read.", ids, whole: false });
+        return;
+      }
+      for (const entry of entries) {
+        if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+        const at = `${rel}/${entry.name}`;
+        if (entry.isDirectory()) walk(at);
+        else if (entry.name.endsWith(".md")) file(at);
+      }
+    };
+    walk(folder);
+  }
+  return gaps;
+}
+
+// ---------------------------------------------------------------- the checks
+
+interface Gapped { folder: string; item: HealthItem }
+
+async function contentChecks(now: Date, failed: () => void): Promise<Found & { gaps: Gapped[]; titles: Map<string, string> }> {
+  // The roadmap audit can fail by itself; the rest of the report then still stands.
+  const report = await getContentHealth().catch(async () => {
+    const rest = await contentHealth(() => []);
+    failed();
+    return rest;
+  });
+  const items = await getItems();
   const titles = new Map(items.map((i) => [i.id, i.title]));
   const today = workspaceToday();
+  const reportDate = (date: string, mtime: number) => {
+    const written = /^\d{4}-\d{2}-\d{2}/.exec(date ?? "")?.[0];
+    return written && Number.isFinite(Date.parse(written)) ? written : localDate(new Date(mtime));
+  };
   return {
     titles,
     "reports-unread": items
       .filter((i) => i.kind === "report" && !i.reviewed && i.status !== "archived")
-      .map((i) => ({ i, date: /^\d{4}-\d{2}-\d{2}/.exec(i.date ?? "")?.[0] ?? localDate(new Date(i.mtime)) }))
+      .map((i) => ({ i, date: reportDate(i.date, i.mtime) }))
       .filter(({ date }) => olderThanDays(date, WAITING_DAYS, now.getTime(), today))
       .map(({ i, date }) => item(i.title, library(i.id), null, date)),
     "wiki-links": report.brokenLinks.map((b) => item(b.sourceTitle, library(b.sourceId), `[[${b.target}]] names no page`)),
     "mission-status": report.missionProblems.map((m) => item(m.title, `/missions/${encodeURIComponent(m.id.split("/")[1])}`, m.status ? `Unknown status "${m.status}"` : "No status")),
     "inbox-old": report.staleInbox.map((n) => item(n.title, `/inbox?${new URLSearchParams({ note: n.id })}`, null, n.date)),
-    roadmaps: report.roadmapProblems.map((r) => item(titles.get(`roadmaps/${r.slug}/README.md`) ?? r.slug, `/roadmaps/${encodeURIComponent(r.slug)}`, r.message)),
-    gaps: report.sessionGaps.map((s) => item(s.session, library(s.openId), `No summary (${s.mission})`, s.date || null)),
+    roadmaps: report.roadmapProblems.map((r) => item(titles.get(`roadmaps/${r.slug}/README.md`) ?? r.slug, roadmap(r.slug), r.message)),
+    gaps: report.sessionGaps.map((s) => ({ folder: path.posix.dirname(s.openId), item: item(s.session, library(s.openId), `No summary (${s.mission})`, s.date || null) })),
   };
 }
 
-function knowledgeChecks(titles: Map<string, string>): Found & { logs: HealthItem[] } {
+/** A session without a summary whose log is also faulty is one item, at an address that exists. */
+function sessionLogs(gaps: Gapped[], logs: { rel: string; errors: string[] }[], titles: Map<string, string>): HealthItem[] {
+  const byFolder = new Map(gaps.map((g) => [g.folder, { ...g.item }]));
+  const out = [...byFolder.values()];
+  for (const log of logs) {
+    const folder = path.posix.dirname(log.rel);
+    const gap = byFolder.get(folder);
+    if (gap) {
+      gap.detail = clean(`${gap.detail}; ${log.errors.join("; ")}`, 1000);
+      continue;
+    }
+    const summary = `${folder}/summary.md`;
+    const name = path.posix.basename(folder);
+    const address = fs.existsSync(path.join(CONTENT_ROOT, summary)) ? summary : log.rel;
+    out.push(item(titles.get(summary) ?? name, library(address), log.errors.join("; "), /^\d{4}-\d{2}-\d{2}/.exec(name)?.[0] ?? null));
+  }
+  return out;
+}
+
+function knowledgeChecks(titles: Map<string, string>): Found & { logs: { rel: string; errors: string[] }[] } {
   const { report: r } = getKnowledgeHealth();
   const name = (id: string) => titles.get(`vault/lessons/${id}/README.md`) ?? id;
   const kb = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
@@ -72,17 +208,29 @@ function knowledgeChecks(titles: Map<string, string>): Found & { logs: HealthIte
       ...(r.instructions.importsUnapproved ? [item("Imports from outside the workspace are not approved", null, "Start Claude in the workspace and accept the question.")] : []),
       ...(memory?.overLimit ? [item("MEMORY.md is larger than a session loads", null, `${memory.lines} lines, ${kb(memory.bytes)}`)] : []),
     ],
-    logs: r.logs.invalidV2.map((l) => {
-      const rel = l.rel.replace(/interaction-log\.md$/, "summary.md");
-      const folder = path.posix.basename(path.posix.dirname(l.rel));
-      return item(titles.get(rel) ?? folder, library(rel), l.errors.join("; "), /^\d{4}-\d{2}-\d{2}/.exec(folder)?.[0] ?? null);
-    }),
+    logs: r.logs.invalidV2,
   };
 }
 
-async function fileLinks(): Promise<HealthItem[]> {
-  return (await brokenMarkdownLinksAsync(WORKSPACE_ROOT, { cache: linkCache })).broken.map((b) =>
-    item(b.title, library(b.file), b.kind === "heading"
+/** Why lessons were not checked for age, and the words for who fixes it. */
+function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, string>> } | null {
+  const { activation, lessons, pending, problems } = loadLessons(WORKSPACE_ROOT);
+  const approve = "You approve the lessons first, under Lessons > Pending.";
+  if (activation.status === "corrupt") {
+    return { reason: "The approval state of the lessons is damaged.", fixes: { "lessons-unverified": approve, lessons: "You approve the lessons again, under Lessons > Pending." } };
+  }
+  const never = activation.status === "none" ? (activation.paused ?? 0) > 0 || problems.length > 0 : !lessons.length && pending.length > 0;
+  return never ? { reason: "No lesson has been approved on this computer.", fixes: { "lessons-unverified": approve } } : null;
+}
+
+async function fileLinks(gap: (source: string, reason: string) => void): Promise<HealthItem[]> {
+  const { broken, unread } = await brokenMarkdownLinksAsync(WORKSPACE_ROOT, { cache: linkCache });
+  for (const u of unread) {
+    gap(/\/(README|summary|interaction-log)\.md$/.test(u.file) ? path.posix.dirname(u.file) : u.file,
+      u.why === "too-large" ? "This file is over 2 MB and was not checked." : u.file.endsWith(".md") ? "This file can't be read." : "This folder can't be read.");
+  }
+  return broken.map((b) =>
+    item(b.title, fileAddress(b.file), b.kind === "heading"
       ? `No heading "${b.anchor}" in ${b.targetTitle ? `"${b.targetTitle}"` : b.target}`
       : b.kind === "case" ? `${b.target} differs in upper and lower case` : `${b.target} isn't there`));
 }
@@ -90,30 +238,39 @@ async function fileLinks(): Promise<HealthItem[]> {
 function projectFiles(): HealthItem[] {
   const invalid: InvalidProjectManifest[] = [];
   readProjectDocuments(WORKSPACE_ROOT, (file) => invalid.push(file));
-  return invalid.map((p) => item(p.names[0] ?? p.keys[0] ?? path.posix.basename(path.posix.dirname(p.file)), p.keys[0] ? `/projects/${encodeURIComponent(p.keys[0])}?tab=settings` : "/projects", "The project file doesn't load"));
+  // A project whose file doesn't load has no page of its own.
+  return invalid.map((p) => item(p.names[0] ?? p.keys[0] ?? path.posix.basename(path.posix.dirname(p.file)), "/projects", "The project file doesn't load"));
 }
 
 export async function loadHealth(now = new Date()): Promise<Health> {
   const found: Partial<Record<CheckId, HealthItem[] | null>> = {};
-  const unread: HealthUnread[] = [];
-  const failed = (source: string, reason: string, ...ids: CheckId[]) => {
-    for (const id of ids) found[id] = null;
-    unread.push({ source, reason });
-  };
+  const gaps = reuseWhileUnchanged("health-unread", [CONTENT_ROOT], findGaps);
+  const failed = (source: string, reason: string, ...ids: CheckId[]) => gaps.push({ source, reason, ids, whole: true });
   let titles = new Map<string, string>();
-  let gaps: HealthItem[] | null = null;
+  let sessionGaps: Gapped[] | null = null;
   try {
-    const { titles: t, gaps: g, ...checks } = await contentChecks(now);
-    [titles, gaps] = [t, g];
+    const { titles: t, gaps: g, ...checks } = await contentChecks(now, () => {
+      if (!gaps.some((x) => x.source === "roadmaps")) failed("roadmaps", "The roadmaps can't be checked.", "roadmaps");
+    });
+    [titles, sessionGaps] = [t, g];
     Object.assign(found, checks);
   } catch {
-    failed("content", "The content folder can't be read.", "reports-unread", "wiki-links", "mission-status", "inbox-old", "roadmaps");
+    failed("content", "The content checks couldn't run.", "reports-unread", "wiki-links", "mission-status", "inbox-old", "roadmaps");
   }
+  let fixes: Partial<Record<CheckId, string>> = {};
   try {
     const { logs, ...checks } = knowledgeChecks(titles);
     Object.assign(found, checks);
     // Both halves are needed: with one missing, the number would look complete and isn't.
-    found["session-logs"] = gaps ? [...gaps, ...logs] : null;
+    if (sessionGaps) found["session-logs"] = sessionLogs(sessionGaps, logs, titles);
+    else failed("knowledge", "The session logs can't be checked.", "session-logs");
+    const unapproved = unapprovedLessons();
+    if (unapproved) {
+      fixes = unapproved.fixes;
+      failed("lessons", unapproved.reason, "lessons-unverified");
+      // Without an approval their sources and titles weren't compared either.
+      gaps.push({ source: "lessons", reason: unapproved.reason, ids: ["lessons"], whole: false });
+    }
   } catch {
     failed("knowledge", "The lessons and session logs can't be checked.", "lessons-unverified", "lessons", "vault-sources", "known-issues", "loaded-size", "session-logs");
   }
@@ -124,9 +281,20 @@ export async function loadHealth(now = new Date()): Promise<Health> {
       failed(source, reason, id);
     }
   };
-  await single("file-links", "links", "The links between files can't be checked.", fileLinks);
+  await single("file-links", "links", "The links between files can't be checked.", () =>
+    fileLinks((source, reason) => gaps.push({ source, reason, ids: ["file-links"], whole: false })));
   await single("project-files", "projects", "The project files can't be checked.", projectFiles);
-  await single("activation", "activation", "The activation state can't be read.", () =>
-    pendingGroups(WORKSPACE_ROOT).held.map((h) => item(h.name, "/review?tab=history&kind=activation", HELD[h.reason] ?? h.reason)));
-  return buildHealth(found, unread);
+  await single("activation", "activation", "The activation state can't be read.", () => {
+    const { status, held } = pendingGroups(WORKSPACE_ROOT);
+    if (status === "corrupt") throw new Error(status);
+    // Review history doesn't hold these; the reason stands in the row.
+    return held.map((h) => item(h.name, null, HELD[h.reason] ?? h.reason));
+  });
+  // Never "passing" for what was not read.
+  const unread = new Map<string, HealthUnread>();
+  for (const { source, reason, ids, whole } of gaps) {
+    if (!unread.has(source)) unread.set(source, { source: clean(titles.get(`${source}/README.md`) ?? titles.get(`${source}/summary.md`) ?? titles.get(source) ?? source), reason });
+    for (const id of ids) if (whole || found[id]?.length === 0) found[id] = null;
+  }
+  return buildHealth(found, [...unread.values()], fixes);
 }
