@@ -9,12 +9,14 @@ import "server-only";
 // more" costs a few stat calls. The applied knowledge updates are kept apart from the rest: listing them
 // takes most of a read, and the dashboard waits for it, while tasks, questions and lessons change every
 // few minutes. A damaged record is kept as such until its file changes; a store that fails as a whole is
-// read again each time. Inbound isn't kept here: it is the feed's own rows, which the feed caches itself.
+// read again each time. Inbound isn't kept here: it is the feed's own rows, which the feed caches itself,
+// and what the archive recorded of the rows their source no longer sends.
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { listReceipts, readActivation, stateFile } from "@dodd/activation";
+import { listReceipts, readActivation, readObject, stateFile } from "@dodd/activation";
+import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
 import { readOutcome, storeFolder } from "@dodd/core-lib/outcomes";
 import { activationsFile, entryProblem, readActivationState, readProposals, readQueue } from "@dodd/lessons";
 import { createProjectContextService } from "@dodd/project-context";
@@ -22,10 +24,11 @@ import { projectResolver, readDecisions, taskResolver, type Task } from "@dodd/t
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
+import { asArchivedDecision } from "@/lib/data/inbound-archive";
 import { taskStore } from "@/lib/data/tasks";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import type { ReviewKind } from "@/lib/review-queue";
-import { activationRow, buildReviewHistory, candidateRow, currentSetRow, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { activationRow, buildReviewHistory, candidateRow, currentSetRow, document, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -52,9 +55,85 @@ interface Stored {
 
 /** One page of everything decided. */
 export async function loadReviewHistory(query: ReviewHistoryQuery = {}): Promise<ReviewHistory> {
+  const { rows, unread } = await everything();
+  return buildReviewHistory(rows, unread, query);
+}
+
+/** One decided item by its address, however far back: the decision made at `decidedAt`, or the latest
+ *  with that id. Null when nothing decided has that id. */
+export async function loadReviewHistoryItem(id: string, decidedAt?: string): Promise<ReviewHistoryItem | null> {
+  const same = (await everything()).rows.filter((r) => r.id === id && (decidedAt === undefined || r.decidedAt === decidedAt));
+  const row = buildReviewHistory(same, [], { limit: 1 }).rows[0];
+  if (!row) return null;
+  const ref = row.id.slice(row.id.indexOf(":") + 1);
+  try {
+    return { row, summary: null, files: null, filesGone: null, ...PANEL[row.kind]?.(ref, row) };
+  } catch {
+    return { row, summary: null, files: null, filesGone: null }; // the record went or broke since it was listed
+  }
+}
+
+async function everything(): Promise<{ rows: ReviewHistoryRow[]; unread: ReviewHistoryUnread[] }> {
   const stored = [records.get(), updates.get()];
   const inbound = await archivedRequests();
-  return buildReviewHistory([...stored.flatMap((s) => s.rows), ...inbound.rows], [...stored.flatMap((s) => s.unread), ...inbound.unread], query);
+  return { rows: [...stored.flatMap((s) => s.rows), ...inbound.rows], unread: [...stored.flatMap((s) => s.unread), ...inbound.unread] };
+}
+
+/** What the panel shows beside the row, per kind, read from the one record. */
+const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Partial<ReviewHistoryItem>>> = {
+  question: (ref) => {
+    const q = readDecisions(STATE_ROOT).decisions.find((d) => d.id === ref);
+    return { summary: document([q?.question, q?.context]) };
+  },
+  candidate: (ref) => ({ summary: document([readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
+  proposal: (ref) => ({ summary: document([readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
+  lesson: (ref, row) => {
+    const state = readActivationState(WORKSPACE_ROOT);
+    const entry = state.status === "ok" ? state.lessons[ref] as { record: { summary: string }; approvedAt: string } | undefined : undefined;
+    // The state keeps the latest approval only.
+    return { summary: entry && Date.parse(entry.approvedAt) === Date.parse(row.decidedAt ?? "") ? document([entry.record.summary]) : null };
+  },
+  update: (ref) => {
+    const id = ref.slice(ref.lastIndexOf("/") + 1);
+    const gone = { filesGone: "The record of this update is gone: only its outcome is kept." };
+    const file = path.join(UPDATES, `${id}.json`);
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !fs.existsSync(file)) return gone;
+    const record = readJson(file) as { reason: string; files?: ReviewHistoryFile[]; path: string; before: string; after: string };
+    const files = (record.files ?? [record]).map((f) => ({ path: f.path, before: f.before, after: f.after }));
+    return { summary: document([record.reason]), files: files as ReviewHistoryFile[] };
+  },
+  activation: (ref, row) => {
+    const group = ref.replace(/\|restore$/, ""), state = readActivation(WORKSPACE_ROOT);
+    const entry = state.status === "ok" ? state.state.groups[group] : undefined;
+    const receipt = listReceipts(WORKSPACE_ROOT).find((r) => r.group === group && r.action !== "baseline" && Date.parse(r.at) === Date.parse(row.decidedAt ?? ""));
+    // The first approval of the whole set has no receipt of its own here.
+    if (!entry || !receipt) return { filesGone: "No single change is kept for this approval." };
+    const revisions = [entry, ...entry.previous], at = revisions.findIndex((r) => r.receipt === receipt.id);
+    const now = revisions[at], was = revisions[at + 1];
+    if (!now || (!was && now.revision > 1)) return { filesGone: "The revision before this one isn't kept any more." };
+    return approvedFiles(was, now);
+  },
+};
+
+type Approved = { members?: { path: string; sha256: string }[]; commands?: { label: string; command: string }[] };
+
+/** What an approval changed: the files of a skill or app, the commands of a check. */
+function approvedFiles(was: Approved | undefined, now: Approved): Partial<ReviewHistoryItem> {
+  if (now.commands) {
+    const text = (r: Approved | undefined) => (r?.commands?.length ? r.commands.map((c) => `${c.label}: ${c.command}`).join("\n") : null);
+    return { files: [{ path: "commands", before: text(was), after: text(now) }] };
+  }
+  const before = new Map((was?.members ?? []).map((m) => [m.path, m.sha256])), after = new Map((now.members ?? []).map((m) => [m.path, m.sha256]));
+  let missing = false;
+  const text = (sha: string | undefined) => {
+    if (!sha) return null;
+    const bytes = readObject(WORKSPACE_ROOT, sha);
+    if (!bytes) missing = true;
+    return bytes?.toString("utf8") ?? null;
+  };
+  const files = [...new Set([...before.keys(), ...after.keys()])].sort().filter((p) => before.get(p) !== after.get(p))
+    .map((p) => ({ path: p, before: text(before.get(p)), after: text(after.get(p)) }));
+  return missing ? { filesGone: "Some of the approved files aren't kept any more." } : { files };
 }
 
 /** Everything but the applied updates. It looks whether an update's private record is still there, so it depends on their folder. */
@@ -280,11 +359,12 @@ function readUpdates(): Stored {
   return stored;
 }
 
-/** The Inbound decision requests that are archived and that their source still sends. The archive keeps only a
- *  key and the times, so without the source's row nothing says that an entry was a decision. */
+/** The archived Inbound decision requests. A row its source still sends speaks for itself; for one it no longer
+ *  sends, what the archive recorded stands in. An entry an older Dodd wrote records nothing, and is listed
+ *  only while the source sends the row. */
 async function archivedRequests(): Promise<{ rows: ReviewHistoryRow[]; unread: ReviewHistoryUnread[] }> {
   const rows: ReviewHistoryRow[] = [], unread: ReviewHistoryUnread[] = [];
-  let archive: Record<string, { archivedAt?: string }>;
+  let archive: Record<string, { archivedAt?: string; decision?: unknown }>;
   try {
     const data = fs.existsSync(ARCHIVE) ? readJson(ARCHIVE) : {};
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("not an archive");
@@ -293,6 +373,11 @@ async function archivedRequests(): Promise<{ rows: ReviewHistoryRow[]; unread: R
     return { rows, unread: [{ source: "inbound", reason: "The Inbound archive can't be read." }] };
   }
   if (!Object.keys(archive).length) return { rows, unread }; // nothing archived: the feed isn't asked
+  const sent = new Set<string>();
+  const recorded = (id: string, url: string | null) => {
+    const decision = asArchivedDecision(archive[id]?.decision), item = parseInboundItemId(id), archivedAt = archive[id]?.archivedAt;
+    if (decision && item && archivedAt) rows.push(inboundRow({ source: item.source, sourceLabel: decision.source, key: item.key, title: decision.title, ask: decision.label, url, archivedAt }));
+  };
   try {
     const feed = await withDeadline("Inbound feed", buildInboundFeed(), INBOUND_WAIT_MS);
     for (const { id, label } of feed.tabs) {
@@ -300,11 +385,16 @@ async function archivedRequests(): Promise<{ rows: ReviewHistoryRow[]; unread: R
       if (source?.error) unread.push({ source: "inbound", reason: `${label} can't be read.` });
       for (const r of source?.rows ?? []) {
         const entry = r.id ? archive[r.id] : undefined;
-        if (r.decision && r.archived && entry?.archivedAt) rows.push(inboundRow({ source: id, sourceLabel: label, key: r.key, title: r.title ?? "", ask: r.decision.label, url: r.url ?? null, archivedAt: entry.archivedAt }));
+        if (!entry) continue;
+        sent.add(r.id!);
+        if (!r.archived || !entry.archivedAt) continue; // it came back after new activity: it waits again
+        if (r.decision) rows.push(inboundRow({ source: id, sourceLabel: label, key: r.key, title: r.title ?? "", ask: r.decision.label, url: r.url ?? null, archivedAt: entry.archivedAt }));
+        else recorded(r.id!, r.url ?? null);
       }
     }
   } catch {
-    unread.push({ source: "inbound", reason: "Inbound didn't answer: archived requests aren't listed." });
+    unread.push({ source: "inbound", reason: "Inbound didn't answer: some archived requests may be missing." });
   }
+  for (const id of Object.keys(archive)) if (!sent.has(id)) recorded(id, null);
   return { rows, unread };
 }

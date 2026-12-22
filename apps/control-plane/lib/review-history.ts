@@ -164,6 +164,25 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
 
 export interface ArchivedRequest { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; archivedAt: string }
 
+/** A file a decision applied. `null`: it wasn't there before, or after. */
+export interface ReviewHistoryFile { path: string; before: string | null; after: string | null }
+
+/** One decided item, for the panel of the page. */
+export interface ReviewHistoryItem {
+  row: ReviewHistoryRow;
+  /** What was asked or proposed, in the store's words (Markdown); null when the row says all that is kept. */
+  summary: string | null;
+  /** The files the decision applied; null when it applied none, or when they aren't kept (`filesGone` then says so). */
+  files: ReviewHistoryFile[] | null;
+  filesGone: string | null;
+}
+
+/** A longer text for the panel: its line breaks stay, control characters go, and it is cut. */
+export function document(parts: (string | null | undefined)[]): string | null {
+  const text = parts.filter(Boolean).join("\n\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
+  return (text.length > 8000 ? `${text.slice(0, 7999)}…` : text) || null;
+}
+
 export function inboundRow(r: ArchivedRequest): ReviewHistoryRow {
   const url = web(r.url);
   return row("inbound", `${r.source}/${r.key}`, {

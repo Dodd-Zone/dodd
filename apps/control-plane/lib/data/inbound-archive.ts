@@ -10,7 +10,9 @@ import "server-only";
 //
 // State, not cache: it lives in .dodd/inbound/archive.json beside the
 // scheduler state, because losing it un-archives everything. Keyed by
-// "<source>:<row key>".
+// "<source>:<row key>". Where the row asked for a decision, the entry also
+// records what it asked, so the Review history keeps it after the source stops
+// sending the row. An older Dodd ignores that field.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -23,6 +25,25 @@ export interface ArchiveEntry {
   archivedAt: string;
   /** The row's age_iso when it was archived; later activity un-archives it. */
   activityAt: string | null;
+  /** What the row asked, as Dodd read it when it was archived; absent for routine rows and older entries. */
+  decision?: ArchivedDecision;
+}
+
+/** The decision request behind an archived row: what it asked, its title and the source's name. */
+export interface ArchivedDecision {
+  label: string | null;
+  title: string;
+  source: string;
+}
+
+const line = (s: string, max: number) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
+
+/** A recorded decision, cut and cleaned, or null. Both what is written and what is read pass through it. */
+export function asArchivedDecision(v: unknown): ArchivedDecision | null {
+  const d = v as Record<string, unknown> | null | undefined;
+  if (!d || typeof d !== "object" || typeof d.title !== "string" || typeof d.source !== "string") return null;
+  if (d.label !== null && typeof d.label !== "string") return null;
+  return { label: d.label === null ? null : line(d.label, 80) || null, title: line(d.title, 200), source: line(d.source, 80) };
 }
 
 export type ArchiveStore = Record<string, ArchiveEntry>;
@@ -67,7 +88,7 @@ export function isReturned(store: ArchiveStore, source: string, key: string, age
   return Number.isFinite(at) && Number.isFinite(was) && at > was && now - at < RETURNED_DAYS * 24 * 3600 * 1000;
 }
 
-/** An entry as the archive stores it, or null: what Undo may write back. */
+/** An entry as Undo may write it back, or null. It takes the times only: a request never says what a row asked. */
 export function asArchiveEntry(v: unknown): ArchiveEntry | null {
   if (!v || typeof v !== "object") return null;
   const e = v as Record<string, unknown>;
@@ -78,13 +99,15 @@ export function asArchiveEntry(v: unknown): ArchiveEntry | null {
 
 /** Archive or restore one row; returns the entry it replaced (null when there was none), so an Undo can put it back.
  *  Restoring with `previous` writes that entry back (a row that had returned after new activity returns again)
- *  instead of deleting it. */
-export function setArchived(source: string, key: string, archived: boolean, activityAt: string | null, previous: ArchiveEntry | null = null): ArchiveEntry | null {
+ *  instead of deleting it. `decision` is what the row asks as Dodd reads it now: null for a routine row,
+ *  undefined when it couldn't be read, and then what the replaced entry recorded stays. */
+export function setArchived(source: string, key: string, archived: boolean, activityAt: string | null, previous: ArchiveEntry | null = null, decision?: ArchivedDecision | null): ArchiveEntry | null {
   const store = readArchive();
   const id = archiveKey(source, key);
   const before = store[id] ?? null;
-  if (archived) store[id] = { archivedAt: new Date().toISOString(), activityAt };
-  else if (previous) store[id] = previous;
+  const asked = asArchivedDecision(decision === undefined ? before?.decision : decision);
+  const entry = archived ? { archivedAt: new Date().toISOString(), activityAt } : previous;
+  if (entry) store[id] = asked ? { ...entry, decision: asked } : entry;
   else delete store[id];
   const cutoff = Date.now() - KEEP_MS;
   for (const [k, e] of Object.entries(store)) {

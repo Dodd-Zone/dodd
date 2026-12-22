@@ -65,7 +65,7 @@ async function main() {
   put("mods/feed/dodd.module.yaml", "name: feed\ncontributes:\n  inbound:\n    - { id: feed, label: The feed, reader: rows-file, renderer: github, cache: feed.json }\n");
   put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
 
-  const { loadReviewHistory } = await import("../lib/data/review-history");
+  const { loadReviewHistory, loadReviewHistoryItem } = await import("../lib/data/review-history");
   const { GET } = await import("../app/api/review/history/route");
   const get = async (query = "") => {
     const r = await GET(new Request(`http://${HOST}/api/review/history${query}`));
@@ -253,7 +253,8 @@ async function main() {
     assert.equal((await get()).status, 200);
     assert.deepEqual(changed(before, snapshot()), []);
     const READS: Record<string, string[]> = {
-      "@dodd/activation": ["listReceipts", "readActivation", "stateFile", "Receipt"], "@dodd/core-lib/outcomes": ["readOutcome", "storeFolder", "Outcome"],
+      "@dodd/activation": ["listReceipts", "readActivation", "readObject", "stateFile", "Receipt"], "@dodd/core-lib/outcomes": ["readOutcome", "storeFolder", "Outcome"],
+      "@dodd/core-lib/inbound-contract": ["parseInboundItemId"], "@/lib/data/inbound-archive": ["asArchivedDecision"],
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
       "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory"],
@@ -290,7 +291,8 @@ async function main() {
       ["update", "1 applied knowledge update can't be read.", [`update:AA/${single.id}`], () => put(`.dodd/knowledge-updates/${single.id}.json`, "{")],
       ["update", "Which applied updates can be restored can't be checked.", [], () => put("project-context.yaml", "version: [")],
       ["inbound", "The Inbound archive can't be read.", ofKind("inbound"), () => put(".dodd/inbound/archive.json", "{")],
-      ["inbound", "The feed can't be read.", ofKind("inbound"), () => put(".dodd/cache/feed.json", "{")],
+      // What the archive recorded stands in for the rows the feed can't send.
+      ["inbound", "The feed can't be read.", [], () => put(".dodd/cache/feed.json", "{")],
     ];
     for (const [source, reason, lost, breakIt] of cases) {
       breakIt();
@@ -307,6 +309,64 @@ async function main() {
       restore(clean);
     }
     assert.deepEqual((await loadReviewHistory()).rows.map((r) => r.id).sort(), all);
+  });
+
+  // ---- the archive records what a row asked, and one item is read by its address
+  await check("what an archived row asked is recorded from the item, never from the request, and listed once, also after its source stops sending it", async () => {
+    const clean = snapshot();
+    type Entry = { decision?: object };
+    const archive = () => JSON.parse(read(".dodd/inbound/archive.json")) as Record<string, Entry>;
+    const recorded = { label: "Approve", title: "Approve the deploy", source: "The feed" };
+    assert.deepEqual([archive()["feed:deploy-1"].decision, "decision" in archive()["feed:mail-1"]], [recorded, false]);
+    const forged = { label: "Forged", title: "Forged", source: "Forged" };
+    await send({ path: "/api/inbound/archive", body: { source: "feed", key: "deploy-1", archived: false, previous: { archivedAt: DAY(12), activityAt: DAY(9), decision: forged } } });
+    await send({ path: "/api/inbound/archive", body: { source: "feed", key: "mail-1", archived: true, activityAt: DAY(9), decision: forged } });
+    assert.deepEqual([archive()["feed:deploy-1"].decision, "decision" in archive()["feed:mail-1"]], [recorded, false]);
+
+    const listed = async () => (await loadReviewHistory()).rows.filter((r) => r.kind === "inbound");
+    const whileSent = await listed();
+    assert.equal(whileSent.length, 1, "once, though both the source and the archive know it");
+    put(".dodd/cache/feed.json", { fetchedAt: new Date().toISOString(), rows: [] });
+    assert.deepEqual(await listed(), [{ ...whileSent[0], target: { label: "The feed", href: "/inbound?tab=feed" } }]);
+    // Archiving it again when the source says nothing keeps what was recorded.
+    await send({ path: "/api/inbound/archive", body: { source: "feed", key: "deploy-1", archived: true, activityAt: DAY(9) } });
+    assert.deepEqual(archive()["feed:deploy-1"].decision, recorded);
+    // An entry an older Dodd wrote records nothing: it is listed only while the source sends the row.
+    put(".dodd/inbound/archive.json", { "feed:deploy-1": { archivedAt: DAY(12), activityAt: DAY(9) } });
+    assert.deepEqual([await listed(), (await loadReviewHistory()).unread], [[], []]);
+    restore(clean);
+  });
+
+  await check("one decided item by its address: its summary and applied files, or why they are gone", async () => {
+    const clean = snapshot();
+    const item = async (id: string, when?: string) => (await loadReviewHistoryItem(id, when))!;
+    const panel = async (id: string) => (({ row, ...rest }) => (assert.equal(row.id, id), rest))(await item(id));
+    const none = { files: null, filesGone: null };
+    assert.deepEqual(await panel(`update:BB/${set.id}`), { summary: "Two notes", files: ["b-one", "b-two"].map((n) => ({ path: `projects/bb/${n}.md`, before: BASE_TEXT, after: NEXT })), filesGone: null });
+    assert.deepEqual(await panel(`question:${byTask.id}`), { summary: "Use the new port?", ...none });
+    assert.deepEqual(await panel("candidate:c-take"), { summary: "Check the port first, always.", ...none });
+    assert.deepEqual(await panel("proposal:p-task"), { summary: "Idea task.", ...none });
+    assert.deepEqual(await panel("lesson:beta"), { summary: "Summary for beta.", ...none });
+    assert.deepEqual(await panel("inbound:feed/deploy-1"), { summary: null, ...none });
+    const approved = async (id: string) => (await item(id)).files!.map((f) => [f.path, /First\.|Second\./.exec(f.before ?? "")?.[0], /First\.|Second\./.exec(f.after ?? "")?.[0]]);
+    assert.deepEqual(await approved("activation:skill:claude/two"), [["SKILL.md", "First.", "Second."]]);
+    assert.deepEqual(await approved("activation:skill:claude/two|restore"), [["SKILL.md", "Second.", "First."]]);
+    assert.deepEqual((await item("activation:check:AA/main")).files, [{ path: "commands", before: null, after: "verify: pnpm test" }]);
+    assert.deepEqual((await panel("activation:activation-paused")), { summary: null, files: null, filesGone: "No single change is kept for this approval." });
+
+    const older = (await item("activation:skill:claude/one")).row;
+    skill("one", "Third.");
+    approve("skill:claude/one");
+    assert.equal((await item(older.id)).row.detail, "Revision 3 approved", "without a time: the latest");
+    assert.equal((await item(older.id, older.decidedAt!)).row.detail, "Revision 2 approved");
+    assert.deepEqual([await loadReviewHistoryItem(older.id, DAY(1)), await loadReviewHistoryItem("question:Q-nothing"), await loadReviewHistoryItem("nothing")], [null, null, null]);
+
+    for (const end of [".json", ".receipt.json"]) fs.rmSync(at(`.dodd/knowledge-updates/${single.id}${end}`));
+    assert.deepEqual(await panel(`update:AA/${single.id}`), { summary: null, files: null, filesGone: "The record of this update is gone: only its outcome is kept." });
+    const before = snapshot();
+    await item(`update:BB/${set.id}`);
+    assert.deepEqual(changed(before, snapshot()), []);
+    restore(clean);
   });
 
   // ---- what is read again

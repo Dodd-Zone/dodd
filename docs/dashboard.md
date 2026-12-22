@@ -906,7 +906,9 @@ Archiving a row means it is done in Dodd; it changes nothing at the source. A no
 register confirms "Archived in Dodd · source unchanged" and offers **Undo**, which writes back
 the archive entry the row had before (a row that had returned is marked Returned again). It returns if the item gets new activity, and for
 three days after that the row is marked **Returned** (a banner above the register counts them and **Show them** lists only those).
-The archive lives in `.dodd/inbound/archive.json`. A row whose source marked it as an
+The archive lives in `.dodd/inbound/archive.json`. Where the row asked for a decision, its
+entry also records what it asked (`decision`: the label, the title and the source's name),
+read from the source when the row is archived; the Review history uses it. A row whose source marked it as an
 owner decision shows **Owner decision**; it is the same record as the item in Review.
 Its inspector links to Review and warns that archiving it here removes it from Inbound and Review
 until it is restored or shows new activity, without resolving the decision; the archive notice
@@ -1261,12 +1263,18 @@ The list says only what the stores keep:
   requests don't record who.
 - A lesson's approval state keeps the latest approval of each lesson only, and an approved
   removal leaves no record.
-- An archived Inbound request is listed while its source still sends the row, and the archive
-  drops entries after 120 days.
+- An archived Inbound request is listed from the source's row while the source sends it, and
+  from what the archive recorded after that. A request archived before the archive recorded it
+  is listed only while its source sends the row. The archive drops entries after 120 days.
 - Skills, checks and apps keep a limited number of earlier revisions.
 - Where a private record is gone, its shared outcome under `content/outcomes/` stands in,
   with less in it.
 - The outcomes `declined` and `kept` are reserved: nothing records them yet.
+
+`loadReviewHistoryItem(id, decidedAt?)` reads one decided item by its address, however far
+back: the row, the summary and, for an applied update or an approval of a skill, check or
+app, the files before and after. Where those aren't kept any more, `filesGone` says so.
+Without `decidedAt` it is the latest decision with that id.
 
 A store that can't be read is named in `unread` and `partial` is true. The stores are read
 again only after one of their files changed, the applied updates apart from the rest: saying
