@@ -84,9 +84,9 @@ export const POWERSHELLS = WIN ? ["pwsh.exe", "powershell.exe"].filter((file) =>
 export const passesPowerShell51 = (value) => value !== "" && !value.includes('"') && !/\s.*\\$/.test(value);
 /** As Codex starts a hook: PowerShell with these lines after the command, elsewhere a POSIX shell (codex-rs/hooks/src/engine/command_runner.rs). */
 export const runAsCodex = (line, options, powershell = POWERSHELLS[0]) =>
-  WIN ? start(powershell, ["-NoProfile", "-Command", `${line}\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1`], options) : start(POSIX_SHELL, ["-c", line], options);
-/** As Claude Code starts the status line: a POSIX shell, on Windows Git Bash. */
-export const runInPosixShell = (line, options) => start(POSIX_SHELL, ["-c", line], options);
+  WIN ? start(powershell, ["-NoProfile", "-Command", `${line}\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1`], options) : runInPosixShell(line, options);
+/** As Claude Code starts the status line: a POSIX shell, on Windows Git Bash. Node's shell option starts it with -c and the line. */
+export const runInPosixShell = (line, options) => start(line, [], { ...options, shell: POSIX_SHELL });
 /** A POSIX shell that reads the line as a script, so Git Bash's rule for its own command line plays no part. */
 export const runAsScript = (line, options) => start(POSIX_SHELL, [], { ...options, input: line });
 

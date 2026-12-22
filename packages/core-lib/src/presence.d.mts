@@ -38,7 +38,7 @@ export function isSessionId(s: unknown): s is string;
 export function presenceDir(stateDir: string): string;
 export function presenceFile(stateDir: string, session: string): string;
 export function readPresence(stateDir: string, session: string): PresenceRecord | null;
-export function gitInfo(cwd: string): { worktree: string | null; gitDir: string | null; branch: string | null; repo: string | null };
+export function gitInfo(cwd: string, readRepo?: (address: string) => string | null): { worktree: string | null; gitDir: string | null; branch: string | null; repo: string | null };
 export function presenceState(rec: PresenceRecord | null | undefined, now?: number): PresenceState;
 export function touchPresence(
   stateDir: string,

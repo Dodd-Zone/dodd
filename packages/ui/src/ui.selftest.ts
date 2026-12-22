@@ -1,10 +1,11 @@
 // Hermetic self-test: tokens, contrast, focus, icons and status. Run with `pnpm --filter @dodd/ui selftest`.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative, sep } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
@@ -17,13 +18,21 @@ import './status.selftest.ts';
 import './numbers.selftest.ts';
 import './charts.selftest.ts';
 import './inputs.selftest.ts';
+import './selects.selftest.ts';
 import './rows.selftest.ts';
+import './lists.selftest.ts';
+import './feedback.selftest.ts';
+import './panels.selftest.ts';
+import './reading.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
 console.error = (...args: unknown[]) => assert.fail(`console.error: ${args.map(String).join(' ')}`);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
+const packageRequire = createRequire(import.meta.url);
+/** The file a user of the package gets for `@dodd/ui/<entry>`, from the package folder. Throws when there is none. */
+const entry = (name: string) => relative(root, packageRequire.resolve(`@dodd/ui/${name}`)).split(sep).join('/');
 let passed = 0;
 const test = (name: string, fn: () => void) => {
   fn();
@@ -194,7 +203,7 @@ test('contrast: the control outline and the focus ring reach 3:1 on every ground
 });
 
 // The CSS of everything that is drawn: status glyphs, marks with an icon, and the lines, dots and bars of the number components.
-const GRAPHICS = ['status', 'owner-mark', 'working-now', 'risk-mark', 'metric', 'sparkline', 'progress', 'steps', 'run-dots', 'health-strip', 'flow-chart'];
+const GRAPHICS = ['status', 'owner-mark', 'working-now', 'risk-mark', 'metric', 'sparkline', 'progress', 'steps', 'run-dots', 'health-strip', 'flow-chart', 'toast', 'inline-alert', 'freshness', 'save-bar'];
 /** The one drawn colour that may be fainter: the empty part of a bar, the dash between steps and the lines behind a chart. The number, or the order, says it in text. */
 const DECORATIVE = 'separator';
 
@@ -235,7 +244,28 @@ test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in
   // Nothing styles plain :focus, removes an outline or draws the ring as a shadow.
   assert.equal(css.match(/:focus(?!-visible)|outline:\s*(?:none|0)|box-shadow|#[0-9a-f]{3,8}\b/i), null);
   for (const m of css.matchAll(/var\((--dodd-[a-z0-9-]+)/g)) assert.ok(m[1] in cssVariables, `${m[1]} is not a token`);
-  assert.equal(JSON.parse(read('package.json')).exports['./focus.css'], './src/focus/focus.css');
+  assert.equal(entry('focus.css'), 'src/focus/focus.css');
+});
+
+test('package entries: the listed ones keep their files, a new component needs no line, nothing internal is reachable', () => {
+  const listed: Record<string, string | null> = JSON.parse(read('package.json')).exports;
+  const names = Object.keys(listed).filter((name) => name !== '.' && !name.includes('*') && listed[name] !== null);
+  for (const name of names) assert.equal(`./${entry(name.slice(2))}`, listed[name], name);
+  // The patterns reach <name>/index.ts, <name>/html.ts and <name>/<name>.css. A file they reach that has no line
+  // is only right in a component folder with an index.ts, and then under that component's name.
+  const targets = new Set(Object.values(listed));
+  const files = readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).map((f) => f.split(sep).join('/'));
+  for (const f of files) {
+    const name = f.slice(0, f.lastIndexOf('/'));
+    const as = f === `${name}/index.ts` ? name : f === `${name}/html.ts` ? `${name}/html` : f === `${name}/${name}.css` ? `${name}.css` : null;
+    if (!name || !as || targets.has(`./src/${f}`) || listed[`./${as}`] === null) continue;
+    assert.ok(!name.includes('/') && files.includes(`${name}/index.ts`), `${f} is reachable as @dodd/ui/${as}`);
+    assert.equal(entry(as), `src/${f}`);
+  }
+  for (const name of ['use-press-guard', 'use-press-guard.ts', 'key/tree', 'key/tree.ts', 'time/words', 'examples', 'examples.css', 'examples/actions', 'src/key/tree.ts', 'package.json', 'scripts/build-tokens.mjs']) {
+    if (listed[`./${name}`]) continue; // its own line makes it public on purpose
+    assert.throws(() => entry(name), `@dodd/ui/${name} is reachable`);
+  }
 });
 
 // The contract of the component list: tokens only, documented knobs, stable part names.
@@ -249,10 +279,16 @@ Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-
 Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-strip', 'flow-chart': 'flow-chart' });
 
 // Rows and lists.
-Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure' });
+Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton' });
+
+// Feedback and forms.
+Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
+
+// Reading.
+Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code' });
 
 // Inputs.
-Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });
+Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', select: 'select', combobox: 'combobox' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
@@ -267,7 +303,7 @@ test('component CSS: colours from tokens only, every knob and part named in the 
     }
     for (const [, part] of rules.matchAll(/data-part='([a-z-]+)'/g)) assert.ok(header.slice(header.indexOf('Parts:')).includes(part), `${name}: part ${part} is not documented`);
     assert.ok(!/outline:\s*(?:none|0)/.test(rules), `${name}: removes the focus ring`);
-    assert.equal(JSON.parse(read('package.json')).exports[`./${name}.css`], `./src/${name}/${name}.css`);
+    assert.equal(entry(`${name}.css`), `src/${name}/${name}.css`);
   }
 });
 
@@ -379,7 +415,7 @@ test('Path: the end of a path, in its own separators', () => {
 test('Path and Copy button: the full value is what is named, shown in the tooltip and copied', () => {
   const full = 'D:\\work & play\\atlas\\projects\\project.yaml';
   const html = pathHtml({ path: full });
-  const escaped = full.replace('&', '&amp;');
+  const escaped = full.replaceAll('&', '&amp;');
   assert.ok(html.includes(`data-copy="${escaped}"`) && html.includes(`<span data-part="full">${escaped}</span>`) && html.includes(`aria-hidden="true">${escaped}</span>`));
   assert.match(html, /<span data-part="text" aria-hidden="true">/);
   assert.match(html, /<span class="dodd-copy-hidden" data-part="live" role="status"><\/span>/);
@@ -395,6 +431,11 @@ test('Path and Copy button: the full value is what is named, shown in the toolti
   assert.throws(() => copyButtonHtml({ value: 'a', label: ' ' }), /needs a label/);
   assert.throws(() => copyButtonHtml({ value: 'a', state: 'done' as never }), /unknown copy state/);
   assert.equal(renderToStaticMarkup(createElement(CopyButton, { value: 'a' })), copyButtonHtml({ value: 'a' }));
+  for (const [state, words] of [['copied', 'Copied'], ['failed', 'Copy failed']] as const) {
+    const said = copyButtonHtml({ value: 'a', state });
+    assert.ok(!/<button.*<\/button>/.exec(said)![0].includes(words), 'the words are not in the button, whose size they would change');
+    assert.match(said, new RegExp(`data-result="${state}" popover="manual" aria-hidden="true">${words}</span><span [^>]*role="status">${words}<`));
+  }
 });
 
 test('Path: hidden characters are shown by their code, right-to-left names stay apart, the copied value is exact', () => {

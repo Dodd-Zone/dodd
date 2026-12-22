@@ -56,6 +56,9 @@ export const SELF_PROTECTED = [
   'ops/scripts/council-*.mjs',
   'ops/scripts/lib/council.mjs',
   'ops/scripts/lib/council-pass.mjs',
+  'ops/scripts/lib/council-scan.mjs',
+  'ops/scripts/lib/pr-objects.mjs',
+  'ops/scripts/lib/leak-rules.mjs',
   'ops/scripts/lib/ci-attest.mjs',
   'ops/scripts/evidence.mjs',
 ];

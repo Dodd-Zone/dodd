@@ -6,9 +6,10 @@ const SETTLE_MS = 500;
 /**
  * For a control that can appear under the pointer: tells whether a press came too soon after `shown` turned true
  * to be meant for it, such as the second press of a double-click on the button it replaced. Keys always count.
+ * Where controls change places more than once, pass a text that changes with them.
  */
-export function usePressGuard(shown: boolean): (e: MouseEvent) => boolean {
-  const since = useRef(0);
+export function usePressGuard(shown: boolean | string): (e: MouseEvent) => boolean {
+  const since = useRef(-Infinity); // not 0, which is when the page began
   useLayoutEffect(() => {
     if (shown) since.current = performance.now();
   }, [shown]);

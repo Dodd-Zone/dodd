@@ -1,0 +1,14 @@
+/* Show more: the button under a list, and the words at its end. Needs tokens.css, focus.css and button.css.
+   Knobs: --show-more-padding (above and below). Parts: end. */
+.dodd-show-more {
+  display: flex;
+  align-items: center;
+  padding-block: var(--show-more-padding, var(--dodd-space-md));
+}
+
+.dodd-show-more > [data-part='end'] {
+  border-radius: var(--dodd-radius-sm);
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-size-control) var(--dodd-type-meta-family);
+}
+.dodd-show-more[data-state='end'] > [data-part='end'] { padding-inline: var(--dodd-space-sm); }

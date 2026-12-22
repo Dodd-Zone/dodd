@@ -18,18 +18,19 @@ export const STATUS_LABEL: Record<StatusKind, string> = {
 };
 
 /** States that say what they mean in another status's glyph and colour (D33); a lock and a question mark stand for the two that have none. */
-export const STATUS_TONES = ['healthy', 'attention', 'off', 'protected', 'unknown'] as const;
+export const STATUS_TONES = ['healthy', 'active', 'attention', 'off', 'protected', 'unknown'] as const;
 export type StatusTone = (typeof STATUS_TONES)[number];
 export type StatusName = StatusKind | StatusTone;
 
 export const TONE_LABEL: Record<StatusTone, string> = {
   healthy: 'Healthy',
+  active: 'Active',
   attention: 'Needs attention',
   off: 'Off',
   protected: 'Protected',
   unknown: 'Unknown',
 };
-const TONE_GLYPH: Partial<Record<StatusTone, StatusKind>> = { healthy: 'done', attention: 'late', off: 'skipped' };
+const TONE_GLYPH: Partial<Record<StatusTone, StatusKind>> = { healthy: 'done', active: 'running', attention: 'late', off: 'skipped' };
 
 /** Dodd's own drawings on a 16 grid (not pack icons), stroked 1.5 px, round caps, `currentColor`. */
 type Shape = readonly [tag: string, attrs: ReadonlyArray<readonly [string, string]>];

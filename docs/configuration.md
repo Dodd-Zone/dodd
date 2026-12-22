@@ -148,6 +148,21 @@ request.
 - The shared action entry point passes the workspace, core and port explicitly to
   the adapter for `start`, `stop`, `open` and `check`. An adapter refuses a verb it does
   not know with a non-zero exit.
+- **`dodd start`** prints `Starting Dodd` before it reads the config (not with `--plan` or
+  `--json`). It runs the adapter's `check` first and runs `start` only after `ready`. A
+  refusal prints the state word (`busy`, `receipt-missing`, `receipt-stale`,
+  `config-error`) on stdout, and the reason and the adapter's own error text on stderr, with
+  secrets masked. A `check` that leaves a process holding stderr makes `start` wait 15 seconds.
+- **Optional file `launch-adapter.json`**, beside the adapter's entry:
+  `{"schema":"dodd.launch-adapter/1","checksOnStart":true}`. `dodd start` then runs the
+  adapter once, without the separate `check`. Core reads it only when the pack is a
+  contract pack, `dodd.packs.lock.json` pins it, and the pinned identity covers both this
+  file and the entry: list them, and every file the launcher loads, in a contribution's
+  `files`. Without that, with a link in its place, or with anything else in it, the
+  separate check stays. Declare it only when `start` makes every check `check` makes
+  before it starts anything: on a refusal it prints the same state word alone on a stdout
+  line and the reason on stderr, exits with the code `check` would, and leaves no process
+  or port behind. `check` and `prepare` are unchanged. Older cores ignore the file.
 - **Optional verb `status`**, for `dodd status`: print one JSON object on stdout within ten
   seconds and exit 0, without changing anything:
   `{"schema":"dodd.adapter-status/1","components":[{"name":"tunnel","state":"running","pid":1234,"port":null,"uptimeMs":60000,"detail":null}]}`.
@@ -423,7 +438,8 @@ work fields and PR drift".
 
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
-| `LEAK_SCAN_DENYLIST`, `LEAK_SCAN_DENYLIST_FILE`, `LEAK_SCAN_SHOW` | `ops/scripts/leak-scan.mjs` | none | Org terms that must not appear in the core, and whether to print matches. |
+| `LEAK_SCAN_DENYLIST`, `LEAK_SCAN_DENYLIST_FILE`, `LEAK_SCAN_SHOW` | `ops/scripts/leak-scan.mjs`; `council-scan.mjs` reads `LEAK_SCAN_DENYLIST_FILE` only | none | Org terms that must not appear in the core, and whether to print matches. |
+| `LEAK_SCAN_DENYLIST_MIN_TERMS` | `council-scan.mjs`, `council-status.mjs` | none | The number of words the file in `LEAK_SCAN_DENYLIST_FILE` must at least have. A council PASS needs both ([shipping.md](shipping.md), "Content check before a PASS"). |
 
 ### Variables that do nothing
 

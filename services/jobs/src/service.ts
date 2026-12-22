@@ -7,7 +7,7 @@
 import { dirname, join } from "node:path";
 import { configFileOf, repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
 import cron from "node-cron";
-import parser from "cron-parser";
+import { CronExpressionParser } from "cron-parser";
 import {
   effectiveEnabled,
   isSchedulerPaused,
@@ -31,7 +31,7 @@ import type { RenderContext } from "./render.ts";
 import { INTERRUPTED_CLEANUP_NOT_VERIFIED, RUN_LOCK_BUSY, openRunStore, type RunStore, type RunRow, type JobStateRow } from "@dodd/run-state";
 import { CANCELLED_AT_SHUTDOWN, isHeld, readLock, type RunResult } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
-import { isSeedRecord, nextFireIso, planRuns, validTimezone } from "./catchup.ts";
+import { isSeedRecord, nextFireIso, plannerCron, planRuns, validTimezone } from "./catchup.ts";
 import { REFUSED_PREFIX, executeJob, type JobRunner } from "./execute.ts";
 import { recordActivity } from "@dodd/tasks";
 
@@ -570,7 +570,7 @@ export function cronError(expr: string, timezone: string): string | null {
   if (!cron.validate(e)) return `not a valid cron expression: '${e}'`;
   if (!validTimezone(timezone)) return unknownZone(timezone);
   try {
-    parser.parseExpression(e, { tz: timezone }).next();
+    CronExpressionParser.parse(plannerCron(e), { tz: timezone }).next();
   } catch (err) {
     return `cannot plan '${e}': ${(err as Error).message}`;
   }

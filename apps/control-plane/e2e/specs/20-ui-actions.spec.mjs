@@ -311,6 +311,33 @@ describe("Copy button", { concurrency: true }, () => {
     assert.equal(await style(example.locator("[data-result=failed]"), "color"), rgb("coral"));
     assert.deepEqual(await events(), ["failed"]);
   });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`nothing beside it moves while it says what happened (${view})`, async ({ page, ex }) => {
+      const near = page.locator("[data-component=row] .dodd-row", { has: page.getByRole("button", { name: "Copy name" }) }).first();
+      const copy = near.getByRole("button", { name: "Copy name" });
+      const beside = [near.getByRole("switch"), copy, near.getByRole("button", { name: "More actions" })];
+      await copy.scrollIntoViewIfNeeded();
+      const places = async () => Promise.all(beside.map(box));
+      const before = await places();
+      await copy.click();
+      const words = near.locator("[data-result=copied]");
+      await words.waitFor();
+      assert.deepEqual(await places(), before, "while it says Copied");
+      const said = await box(words);
+      assert.ok(said.x >= 0 && said.x + said.width <= await page.evaluate(() => innerWidth) && said.y >= before[1].y + before[1].height, "the words stand under it, inside the window");
+      await words.waitFor({ state: "detached" });
+      assert.deepEqual(await places(), before, "after it");
+      const refused = ex("copy-button", "clipboard-refused");
+      const idle = await box(refused.locator(".dodd-copy"));
+      await refused.getByRole("button").click();
+      await refused.locator("[data-result=failed]").waitFor();
+      const failed = await box(refused.locator(".dodd-copy"));
+      assert.deepEqual([failed.width, failed.height], [idle.width, idle.height], "Copy failed");
+      const plain = await Promise.all(["idle", "copied", "failed"].map((state) => box(page.locator(`[data-component=plain] [data-example=copy-button-${state}] .dodd-copy`))));
+      assert.ok(plain.every((b) => b.width === idle.width && b.height === idle.height), JSON.stringify(plain));
+    }, { view });
+  }
 });
 
 describe("The browser's own clipboard", { concurrency: true }, () => {
@@ -576,7 +603,7 @@ describe("Menu", { concurrency: true }, () => {
     assert.equal(await style(item("Task settings"), "backgroundColor"), "rgba(0, 0, 0, 0)");
     assert.equal(await style(item("Move to trash"), "color"), rgb("coral"));
     await inWindow(page, list);
-    await page.locator("h1").click();
+    await page.locator("main > h1").click();
     await list.waitFor({ state: "detached" });
     await button.click();
     await button.click();
@@ -795,8 +822,8 @@ describe("the whole page", { concurrency: true }, () => {
     assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`), []);
   }, { reducedMotion: "reduce" });
   check("phone, 360px: 44px targets, nothing cut, nothing wider than the screen", async ({ page }) => {
-    // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures.
-    await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title]" });
+    // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures. The checkboxes of a document are drawings: they are disabled.
+    await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title], .dodd-document li input" });
     await expectNotClipped(page);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   }, { view: "phone" });

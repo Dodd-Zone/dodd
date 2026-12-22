@@ -7,13 +7,16 @@
 // address. That also fixes placeholders like `<path>` or `<message>` written
 // outside backticks, which the browser used to swallow as unknown elements.
 // Link and image addresses keep http(s), mailto, anchors and relative paths;
-// anything else (javascript:, data:text/html) becomes "#".
+// anything else (javascript:, data:text/html) becomes "#". A picture from another
+// website becomes a placeholder that loads it after a click (lib/outside-pictures.ts).
 
-import { marked } from "marked";
+import { marked, type Token, type Tokens } from "marked";
+import { outsideAddress, placeholderHtml, type OutsidePicture } from "./outside-pictures";
 
 const PLAIN_TAGS = new Set(["details", "summary", "br", "hr", "kbd", "sub", "sup", "mark", "s", "b", "i", "em", "strong", "u", "small", "code"]);
 const SAFE_URL = /^(https?:|mailto:|#|\/(?!\/)|\.{1,2}\/|[^:/?#]+(?:[/?#]|$))/i;
-const SAFE_IMG = /^(https?:|data:image\/(?:png|jpe?g|gif|webp);|\/(?!\/)|\.{1,2}\/|[^:/?#]+(?:[/?#]|$))/i;
+// No http(s): a whole address on another host never reaches an <img>.
+const SAFE_IMG = /^(data:image\/(?:png|jpe?g|gif|webp);|\/(?!\/)|\.{1,2}\/|[^:/?#]+(?:[/?#]|$))/i;
 
 const escapeTag = (s: string) => s.replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
@@ -80,12 +83,83 @@ export function safeHtml(html: string): string {
     });
 }
 
+type PictureToken = OutsidePicture & { type: "outsidePicture"; raw: string };
+
+/** The plain words of some tokens: a description, or what a link says. */
+const words = (tokens: Token[]): string =>
+  (tokens as Tokens.Generic[]).map((t) => (t.type === "wikilink" ? t.display : t.tokens ? words(t.tokens) : t.type === "br" ? " " : (t.text ?? ""))).join("");
+
+/** Nothing else stands on the line of `tokens[i]`. */
+function alone(tokens: Token[], i: number): boolean {
+  const ends = (t: Token | undefined, newline: RegExp) => !t || t.type === "br" || (t.type === "text" && newline.test(t.text));
+  return ends(tokens[i - 1], /\n[ \t]*$/) && ends(tokens[i + 1], /^[ \t]*\n/);
+}
+
+/** Swaps every picture from another website for its placeholder. A button must not be inside a link, so a
+ *  link (`[..](..)`, or a raw <a> up to its </a>) keeps words and its placeholders follow it. */
+function holdPictures(all: Token[]): Token[] {
+  let held: PictureToken[] | null = null; // inside a link: its pictures so far
+  let inMarkdownLink = false;
+  const release = (tokens: Token[], at: number): number => {
+    const pictures = held ?? [];
+    held = null;
+    tokens.splice(at, 0, ...pictures);
+    return pictures.length;
+  };
+  const read = (tokens: Token[], hasLines = false): void => {
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i] as Tokens.Generic;
+      if (t.type === "image") {
+        const address = outsideAddress(t.href) ?? outsideAddress(effectiveUrl(t.href));
+        if (address === null) continue;
+        const description = words(t.tokens ?? []).replace(/\s+/g, " ").trim();
+        const picture: PictureToken = { type: "outsidePicture", raw: t.raw, address, description, title: t.title, place: hasLines && !held && alone(tokens, i) ? "box" : "line" };
+        if (held) {
+          held.push(picture);
+          picture.named = !inMarkdownLink;
+          tokens[i] = { type: "text", raw: t.raw, text: inMarkdownLink ? "" : description || "Picture" };
+        } else tokens[i] = picture;
+      } else if (t.type === "link" && inMarkdownLink) {
+        read(t.tokens ?? []); // `marked` accepts a link in a link; the outer one holds the pictures
+      } else if (t.type === "link") {
+        const first = (held ??= []).length;
+        inMarkdownLink = true;
+        read((t.tokens ??= []));
+        inMarkdownLink = false;
+        const own = held.slice(first);
+        if (own.length && !words(t.tokens).trim()) {
+          const text = own.map((p) => p.description).filter(Boolean).join(" ") || "Picture";
+          t.tokens.push({ type: "text", raw: text, text });
+          for (const p of own) p.named = true;
+        }
+        i += release(tokens, i + 1);
+      } else if (t.type === "html") {
+        if (inMarkdownLink) continue;
+        for (const [, close] of safeHtml(t.text).matchAll(/<(\/?)a\b/g)) {
+          if (close) i += release(tokens, i + 1);
+          else held ??= [];
+        }
+      } else if (t.type === "table") {
+        for (const cell of [t.header, ...t.rows].flat()) read(cell.tokens);
+      } else if (t.type === "list") read(t.items);
+      else if (t.tokens) read(t.tokens, t.type === "paragraph" || t.type === "text");
+    }
+  };
+  read(all);
+  release(all, all.length); // a raw link that was never closed
+  return all;
+}
+
 marked.use({
+  hooks: { processAllTokens: holdPictures },
+  extensions: [{ name: "outsidePicture", renderer: (token) => placeholderHtml(token as unknown as PictureToken) }],
   walkTokens(token) {
     // `marked` writes the address into the attribute without escaping `&`, so escape it here:
     // the browser then sees literal text, never a decoded entity.
     if (token.type === "link") token.href = escapeAmp(safeUrl(token.href));
     if (token.type === "image") token.href = escapeAmp(safeUrl(token.href, true));
+    // `marked` takes the text after a raw <code>, <kbd>, <pre> or <script> for finished HTML. Here it is text as anywhere else.
+    if (token.type === "text") token.escaped = false;
   },
   renderer: {
     html(token) {

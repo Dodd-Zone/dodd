@@ -10,7 +10,7 @@ export type CopyResult = Exclude<CopyState, 'idle'>;
 /** What a press did, in words. A failure is said as loudly as a success. */
 const WORDS: Record<CopyState, string> = { idle: '', copied: 'Copied', failed: 'Copy failed' };
 
-/** The result in place of the icon. Hidden from assistive technology, which hears it from the live region. */
+/** The result in words, in place of the icon of a Path. Hidden from assistive technology, which hears it from the live region. */
 export function copyResult(state: CopyResult): El {
   return el('span', [['class', 'dodd-copy-result'], ['data-part', 'result'], ['data-result', state], ['aria-hidden', 'true']], [
     ...(state === 'copied' ? [glyphTree('done')] : []),
@@ -32,7 +32,7 @@ export interface CopyButtonOptions {
   className?: string;
 }
 
-/** Parts: control, label, result, tip, live. The value is in `data-copy`, where a plain host's script reads it. */
+/** Parts: control, label, glyph, result, tip, live. The button keeps its size: the words stand in a box under it. The value is in `data-copy`, where a plain host's script reads it. */
 export function copyButtonTree({ value, label = 'Copy', state = 'idle', className }: CopyButtonOptions): El {
   const name = label.trim();
   if (!name) throw new Error('a copy button needs a label');
@@ -41,9 +41,10 @@ export function copyButtonTree({ value, label = 'Copy', state = 'idle', classNam
     el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control'], ['data-copy', value]], [
       // The name is hidden text, so it stays the same while the result is shown.
       el('span', [['class', 'dodd-copy-hidden'], ['data-part', 'label']], name),
-      state === 'idle' ? iconTree('copy') : copyResult(state),
+      state === 'idle' ? iconTree('copy') : el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [glyphTree(state === 'copied' ? 'done' : 'failed')]),
     ]),
     tipTree(name),
+    ...(state === 'idle' ? [] : [el('span', [['class', 'dodd-tip'], ['data-part', 'result'], ['data-result', state], ['popover', 'manual'], ['aria-hidden', 'true']], WORDS[state])]),
     copyLive(state),
   ]);
 }
