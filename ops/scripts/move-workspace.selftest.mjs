@@ -301,6 +301,9 @@ try {
     if (!withPack) {
       const stopped = undo3('--require', heldOpen('held-core.cjs', newCore));
       check(`${label}: --rollback stops where a folder is held open, after the workspace is back`, stopped.status !== 0 && stopped.stderr.includes('EBUSY') && fs.existsSync(path.join(ws, 'CLAUDE.md')) && fs.existsSync(newCore) && !fs.existsSync(core), stopped.stdout + stopped.stderr);
+      // An older version leaves no note that the files are restored: then they are again, where they are now.
+      const record = path.join(T, `bk-${path.basename(L)}`, 'manifest.json');
+      put(record, JSON.stringify({ ...JSON.parse(read(record)), filesRestored: undefined }));
     }
     const rb3 = undo3();
     check(`${label}: --rollback puts every folder and file back, and removes the folders it made`,
