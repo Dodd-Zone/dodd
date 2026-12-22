@@ -97,6 +97,22 @@ function ChangingOptions(): ReactElement {
   );
 }
 
+/** Its default option comes after the others, as when a list is loaded in two steps. */
+function LateDefault(): ReactElement {
+  const [options, setOptions] = useState(OWNER.slice(1));
+  return (
+    <form className="ex-stack" aria-label="Late default" onSubmit={(e) => { e.preventDefault(); emit(posted(e.currentTarget)); }}>
+      <Field label="Owner" group><ChoiceChips name="owner" options={options} defaultValue="all" /></Field>
+      <div className="ex-cluster">
+        <Button onClick={() => setOptions(OWNER)}>Load the default</Button>
+        <Button onClick={() => setOptions(OWNER.slice(1))}>Take it away</Button>
+        <Button type="reset">Reset</Button>
+        <Button type="submit">Post</Button>
+      </div>
+    </form>
+  );
+}
+
 /** Every input of this family in one native form, none of them controlled. */
 function NativeForm(): ReactElement {
   const title = useRef<HTMLInputElement>(null);
@@ -169,6 +185,7 @@ const chips: Example[] = [
   { name: 'controlled by a host that says no', node: <Field label="Owner" group><ChoiceChips options={OWNER} value="all" onValueChange={(v) => emit(`asked:${v}`)} /></Field> },
   { name: 'disabled', node: <Field label="Due" group><ChoiceChips options={[{ value: 'open', label: 'Open' }, { value: 'overdue', label: 'Overdue', disabled: true }]} value={null} onValueChange={noop} /></Field> },
   { name: 'all disabled', node: <Field label="Due" group><ChoiceChips disabled options={DUE} defaultValue="open" /></Field> },
+  { name: 'a default that comes late', node: <LateDefault /> },
   { name: 'long text', node: box(<Field label="Kind" group><ChoiceChips options={[{ value: 'a', label: LONG }, { value: 'b', label: 'Idea' }]} defaultValue="a" /></Field>) },
 ].map((e) => ({ component: 'Choice chips', ...e }));
 

@@ -217,7 +217,8 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Two groups with the same `name` in one form are one group to the browser: choosing in one clears the other.
 - After a form reset, a controlled Switch, Checkbox or Radio group shows its first state until the host renders again: reset the host's state too.
 - An uncontrolled group keeps its choice while other options come and go. When the chosen option itself goes, nothing is chosen; when the option
-  of `defaultValue` comes back, it is chosen again. A choice that has to outlive its option belongs to the host (`value`).
+  of `defaultValue` comes back, it is chosen again. An option of `defaultValue` that comes after somebody has picked another one does not
+  replace that pick; it is what a form reset goes back to. A choice that has to outlive its option belongs to the host (`value`).
 - An input without a Field needs an `aria-label` (Search field and Switch have `label` for it). One that nothing names throws;
   a name that is passed but blank gives "Unnamed field".
 - `group` on a Field is for a RadioGroup, ChoiceChips or CheckboxGroup. A Checkbox has its own label.
