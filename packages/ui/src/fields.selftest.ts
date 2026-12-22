@@ -32,6 +32,16 @@ test('a sample shows only a colour that was read, so data can write no style', (
   assert.doesNotMatch(render(h(ColourField, { 'aria-label': 'Colour', value: 'red;background:url(x)' })), /style=/);
 });
 
+test('a name keeps the space that is on its way to the next word', () => {
+  assert.match(render(h(EditableCollection, { label: 'Statuses', noun: 'status', items: [{ id: 'a', name: 'In ' }], onRename: () => undefined })), /value="In "/);
+});
+
+test('what takes the place of another one is the end of the chain, and a circle never hangs', () => {
+  const shown = (items: { id: string; name: string; replacement?: string }[]) => Array.from(render(h(EditableCollection, { label: 'S', noun: 'status', items, onRemove: () => undefined })).matchAll(/data-part="value"[^>]*>([^<]*)</g), (m) => m[1]);
+  assert.deepEqual(shown([{ id: 'a', name: 'A', replacement: 'b' }, { id: 'b', name: 'B', replacement: 'c' }, { id: 'c', name: 'C' }]), ['C', 'C']);
+  assert.doesNotThrow(() => shown([{ id: 'a', name: 'A', replacement: 'b' }, { id: 'b', name: 'B', replacement: 'a' }]));
+});
+
 test('a value that is missing or odd never throws', () => {
   for (const value of [null, undefined, 7, {}]) {
     const odd = value as never;

@@ -42,6 +42,18 @@ export interface EditableCollectionProps extends Omit<ComponentPropsWithRef<'div
 }
 
 const nameOf = (item: { name: string }) => textOr(item.name, 'the new one');
+/** The id of what takes the place of an item in the end: the one that was chosen may go too. */
+const standIn = (item: CollectionItem, items: readonly CollectionItem[]): string | null => {
+  const seen = new Set([item.id]);
+  let id = item.replacement;
+  while (id !== undefined && !seen.has(id)) {
+    seen.add(id);
+    const next = items.find((i) => i.id === id)?.replacement;
+    if (next === undefined) return id;
+    id = next;
+  }
+  return id ?? null;
+};
 
 /**
  * Editable collection: things of one kind in an order of their own, such as statuses. It keeps nothing: every change goes to the host, which
@@ -136,16 +148,18 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
   const row = (item: CollectionItem, at: number) => {
     const name = nameOf(item);
     const [usedBy, error] = [textOf(item.usedBy), textOf(item.error)];
+    const replaces = items.filter((i) => i.id !== item.id && i.replacement !== undefined && standIn(i, items) === item.id).map(nameOf).join(', ');
+    const use = [usedBy && `used by ${usedBy}`, replaces && `in the place of ${replaces}`].filter(Boolean).join(' and ');
     const goes = item.replacement !== undefined;
     const open = goes || asking === item.id;
     const press = (e: MouseEvent) => {
       refuseSecondPress(e.nativeEvent); // the next row takes its place
       if (goes) onRestore?.(item.id);
       else if (open) setAsking(null);
-      else if (!usedBy) remove(at);
+      else if (!use) remove(at);
       else {
         setAsking(item.id);
-        setSaid(`${name} is used by ${usedBy}. Choose a replacement.`);
+        setSaid(`${name} is ${use}. Choose a replacement.`);
       }
     };
     return (
@@ -162,7 +176,7 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
               aria-label={`${noun[0].toUpperCase()}${noun.slice(1)} name`}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? `${id}-${at}` : undefined}
-              value={textOf(item.name)}
+              value={typeof item.name === 'string' ? item.name : textOf(item.name)}
               readOnly={!onRename}
               onChange={(e) => onRename?.(item.id, e.target.value)}
             />
@@ -173,14 +187,14 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
         </div>
         {open ? (
           <div data-part="replace">
-            <span data-part="used">{`Used by ${usedBy || 'others'} · ${goes ? 'replaced by' : 'choose a replacement'}`}</span>
+            <span data-part="used">{`${use ? use[0].toUpperCase() + use.slice(1) : 'Used by others'} · ${goes ? 'replaced by' : 'choose a replacement'}`}</span>
             <span data-part="choice">
               <Select
                 aria-label={`Replacement for ${name}`}
                 placeholder={`Choose a ${noun}`}
                 empty={`There is no other ${noun}`}
                 options={items.filter((i) => i.id !== item.id && i.replacement === undefined).map((i) => ({ value: i.id, label: nameOf(i) }))}
-                value={item.replacement ?? null}
+                value={standIn(item, items)}
                 onValueChange={(next) => remove(at, next)}
               />
             </span>
@@ -191,7 +205,7 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
   };
 
   const Heading = `h${headingLevel}` as const;
-  const add = onAdd ? <Button icon="plus" className="dodd-collection-add" onClick={() => { expect(items.length); onAdd(); }}>{`Add ${noun}`}</Button> : null;
+  const add = onAdd ? <Button icon="plus" className="dodd-collection-add" onClick={(e) => { refuseSecondPress(e.nativeEvent); expect(items.length); onAdd(); }}>{`Add ${noun}`}</Button> : null;
   return (
     <div {...rest} ref={rootRef} className={className ? `dodd-collection ${className}` : 'dodd-collection'}>
       {hideLabel ? null : <div data-part="head"><Heading id={`${id}-title`} data-part="title" dir="auto">{title}</Heading>{add}</div>}

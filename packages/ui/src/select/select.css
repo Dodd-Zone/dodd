@@ -92,6 +92,7 @@
 .dodd-options [data-part='list']:empty { display: none; }
 
 .dodd-options [data-part='option'] {
+  position: relative;
   display: flex;
   align-items: center;
   gap: calc(var(--dodd-space-sm) + var(--dodd-space-xs) / 2);

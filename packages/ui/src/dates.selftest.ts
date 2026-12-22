@@ -4,7 +4,7 @@ import { createElement as h } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { addMonths, dayName, dayOfValue, parseDate, shortDate, weeksOf } from './date-picker/calendar.ts';
 import { dateExamples } from './examples/dates.tsx';
-import { DatePicker, TimePicker } from './index.ts';
+import { DatePicker, TimePicker, type DatePickerProps } from './index.ts';
 import { parseTime } from './time-picker/clock.ts';
 import { isoDay } from './time/words.ts';
 
@@ -35,9 +35,11 @@ test('a typed date: many ways to write it, the day before the month, and nothing
   for (const text of ['', '32 Dec', '30 Feb', '12/24', '24 De', '24 Foo', '2027-02-29', '24', 'soon', '1 Dec 1', '2026-13-01', '0/0']) assert.equal(read(text), null, text);
 });
 
-test('without a year it is the nearest such day, also over the end of a year and for 29 February', () => {
+test('without a year it is the first such day from two months ago on, also over the end of a year and for 29 February', () => {
   assert.equal(parseDate('5 Jan', day('2026-12-22')), '2027-01-05');
   assert.equal(parseDate('30 Dec', day('2027-01-02')), '2026-12-30');
+  assert.equal(parseDate('15 Oct', day('2027-03-01')), '2027-10-15');
+  assert.deepEqual(['2 Jan', '1 Jan', '31 Dec'].map((t) => parseDate(t, day('2027-03-02'))), ['2027-01-02', '2028-01-01', '2027-12-31']);
   assert.equal(parseDate('29 Feb', day('2027-12-01')), '2028-02-29');
   assert.equal(parseDate('29 Feb', day('2026-06-01')), null);
 });
@@ -52,10 +54,24 @@ test('months: their ends, leap years, six weeks from a Monday', () => {
 });
 
 test('a date is shown without the year in the year of today; what is shown reads back as the same day', () => {
-  assert.deepEqual([shortDate(day('2026-12-24'), day('2026-01-01')), shortDate(day('2027-12-24'), day('2026-12-31'))], ['24 Dec', '24 Dec 2027']);
+  assert.deepEqual([shortDate(day('2026-12-24'), day('2026-03-01')), shortDate(day('2027-12-24'), day('2026-12-31'))], ['24 Dec', '24 Dec 2027']);
+  assert.deepEqual([shortDate(day('2026-12-24'), day('2026-01-01')), shortDate(day('2026-03-01'), day('2026-12-22'))], ['24 Dec 2026', '1 Mar 2026'], 'without the year these would be last Christmas and next March');
+  for (const today of ['2026-12-22', '2026-12-31', '2027-01-01', '2027-03-01', '2028-02-29'].map(day)) {
+    for (let d = today - 800; d < today + 800; d += 1) assert.equal(parseDate(shortDate(d, today), today), isoDay(d), `${isoDay(d)} on ${isoDay(today)}`);
+  }
   const html = render(h(DatePicker, { 'aria-label': 'Due', today: '2026-12-20', value: '2026-12-18', overdue: true }));
   assert.equal(shown(html), '18 Dec · overdue');
   assert.match(html, /data-attention="true"/);
+});
+
+test('a required date can not be cleared, an empty field shows no date, and there is no min or max', () => {
+  const open = (props: Partial<DatePickerProps>) => render(h(DatePicker, { 'aria-label': 'Due', today: '2026-12-20', value: '2026-12-18', defaultOpen: true, ...props }));
+  assert.match(open({}), />Clear</);
+  for (const props of [{ required: true }, { 'aria-required': true }, { value: '' }]) assert.doesNotMatch(open(props), />Clear</);
+  assert.match(open({ value: '' }), /placeholder="No date"/);
+  // @ts-expect-error -- they would do nothing
+  const props: DatePickerProps = { min: '2026-12-01' };
+  assert.ok(props);
 });
 
 test('a typed time', () => {

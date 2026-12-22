@@ -14,7 +14,7 @@ export function parseColour(text: string): string | null {
 
 /**
  * Colour field: a colour as "#3DDC97", with a sample of it. `className` goes to the wrapper, every other prop to the `<input>`. Style it
- * with `colour-field.css`, `typed-field.css` and the CSS of Combobox.
+ * with `colour-field.css` and the CSS of Combobox.
  */
 export function ColourField({ className, ...rest }: ColourFieldProps): ReactElement {
   return (

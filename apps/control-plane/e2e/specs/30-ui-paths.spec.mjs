@@ -49,9 +49,9 @@ describe("Path picker", { concurrency: true }, () => {
     const option = (name) => example.getByRole("option", { name, exact: true });
     await control.click();
     await page.clock.runFor(600);
-    await option("brand").dblclick();
+    await option("brand folder").dblclick();
     assert.deepEqual([await expanded(control), await texts(example), await focused(control)], ["true", BRAND, true]);
-    assert.equal(await style(option("icons").locator("[data-part=text]"), "fontFamily"), await style(option("atlas-logo.svg").locator("[data-part=text]"), "fontFamily"));
+    assert.equal(await style(option("icons folder").locator("[data-part=text]"), "fontFamily"), await style(option("atlas-logo.svg file").locator("[data-part=text]"), "fontFamily"));
     await page.clock.runFor(600);
     await option("Other places").click();
     assert.deepEqual(await example.getByRole("option").allTextContents(), ["Documentsdocs", "Notesnotes"]);
@@ -116,6 +116,34 @@ describe("Path picker", { concurrency: true }, () => {
     await form.getByRole("button", { name: "Add" }).click();
     assert.deepEqual((await events()).filter((e) => e.startsWith("folder=")), ["folder=docs/guides", "folder=docs/brand"]);
   });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`a folder typed to its end is taken by Enter and by going on, and opened by a press, ${view}`, async ({ page, ex, events }) => {
+      const form = ex("path-picker", "folders-only");
+      const control = form.locator("[data-part=control]");
+      const field = view === "phone" ? form.locator("[data-part=search]") : control;
+      const sent = async () => {
+        await form.getByRole("button", { name: "Add" }).click();
+        return (await events()).filter((e) => e.startsWith("folder=")).at(-1);
+      };
+      await control.click();
+      await field.fill("docs/guides");
+      assert.deepEqual([await active(field), await texts(form)], ["Use “docs/guides”", ["Use “docs/guides”", "guides"]]);
+      await keys(page, "Enter");
+      assert.deepEqual([await expanded(control), await control.inputValue(), await sent()], ["false", "docs/guides", "folder=docs/guides"]);
+      await control.focus();
+      await keys(page, "ArrowDown");
+      await field.fill("docs/brand");
+      if (view === "phone") await form.getByRole("button", { name: "Done" }).click();
+      else await keys(page, "Tab");
+      assert.equal(await sent(), "folder=docs/brand");
+      await control.focus();
+      await keys(page, "ArrowDown");
+      await field.fill("docs/guides");
+      await form.getByRole("option", { name: "guides folder", exact: true }).click();
+      assert.deepEqual([await expanded(control), await field.inputValue()], ["true", "docs/guides/"], "a press goes into it");
+    }, { view });
+  }
 
   check("missing in amber with its words, an error of the host, disabled", async ({ page, ex }) => {
     const example = ex("path-picker", "missing");

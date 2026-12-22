@@ -33,6 +33,8 @@ export interface RowOption extends ListOption {
   opens?: boolean;
   /** Its label is a name of a file or the like. */
   code?: boolean;
+  /** A word for a screen reader, where only an icon says what it is: "folder". */
+  kind?: string;
 }
 
 /** How a list closed: by a choice, by Escape, or because somebody went on to something else. */
@@ -233,6 +235,7 @@ export function useOptionList(props: OptionList) {
         {key ? <span data-part="key" dir="auto">{key}</span> : null}
         <span data-part="text" data-code={o.code} dir="auto">{labelOf(o)}</span>
         {hint ? <span data-part="hint" dir="auto">{hint}</span> : null}
+        {o.kind ? <span data-part="said"> {o.kind}</span> : null}
         {o.opens ? <span data-part="lead"><Icon name="chevron-right" /></span> : several ? null : <Icon name="check" />}
       </div>
     );

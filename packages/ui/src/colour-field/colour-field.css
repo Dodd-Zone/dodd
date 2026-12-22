@@ -1,4 +1,4 @@
-/* Colour field: a typed colour with a sample of it. Needs typed-field.css and what that needs. No knobs. Parts: frame, sample, control. */
+/* Colour field: a typed colour with a sample of it. Needs combobox.css and what that needs. No knobs. Parts: frame, sample, control. */
 .dodd-colour-field.dodd-combobox > [data-part='frame'] { gap: calc(var(--dodd-space-sm) + var(--dodd-space-xs) / 2); padding-inline: calc(var(--dodd-space-md) - var(--dodd-border-width)); }
 .dodd-colour-field [data-part='sample'] {
   flex: none;

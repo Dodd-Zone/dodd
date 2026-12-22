@@ -80,12 +80,23 @@ function Statuses({ first = STATUSES, keeps = false, ...rest }: { first?: Status
   );
 }
 
+/** Enter in a name sends the form around it. */
+function StatusForm(): ReactElement {
+  return (
+    <form aria-label="Task settings" onSubmit={(e) => { e.preventDefault(); emit('sent'); }}>
+      <Statuses hideLabel />
+      <Button type="submit" variant="primary">Save</Button>
+    </form>
+  );
+}
+
 const LONG = 'A status with a very long name that somebody wrote to say everything about it at once';
 const same = (id: string, name: string): StatusItem => ({ id, name, group: 'started' });
 const collections: Example[] = [
   { name: 'statuses', node: <Statuses />, frame: 'ex-wide' },
   { name: 'replaced when it is saved', node: <Statuses keeps first={STATUSES.map((i) => (i.id === 'blocked' ? { ...i, replacement: 'backlog' } : i))} />, frame: 'ex-wide' },
   { name: 'errors and a long name', node: <Statuses hideLabel first={[same('a', ''), same('b', 'Doing'), same('c', 'Doing'), same('d', LONG)]} />, frame: 'ex-wide' },
+  { name: 'in a form', node: <StatusForm />, frame: 'ex-wide' },
   { name: 'none', node: <Statuses first={[]} removed={[]} />, frame: 'ex-wide' },
   { name: 'only to read', node: <EditableCollection label="Priorities" noun="priority" items={[{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }]} />, frame: 'ex-wide' },
 ].map((e) => ({ component: 'Editable collection', ...e }));

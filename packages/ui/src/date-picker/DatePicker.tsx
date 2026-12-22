@@ -22,14 +22,14 @@ const browserDay = (): number => {
 
 /**
  * Date picker: a day as "2026-12-24", typed ("24 Dec", "24.12.", "tomorrow") or picked. `className` goes to the wrapper, every other prop to
- * the `<input>`. Style it with `date-picker.css`, `typed-field.css` and the CSS of Combobox.
+ * the `<input>`. Style it with `date-picker.css` and the CSS of Combobox.
  */
 export function DatePicker({ today, overdue, ...rest }: DatePickerProps): ReactElement {
   const now = dayOfValue(today ?? '') ?? browserDay();
   return (
     <TypedField
       component="DatePicker"
-      placeholder="24 Dec"
+      placeholder="No date"
       {...rest}
       icon="calendar"
       parse={(text) => parseDate(text, now)}
@@ -44,7 +44,7 @@ export function DatePicker({ today, overdue, ...rest }: DatePickerProps): ReactE
   );
 }
 
-function Calendar({ draft, pick, today }: Panel & { today: number }): ReactElement {
+function Calendar({ draft, optional, pick, today }: Panel & { today: number }): ReactElement {
   const chosen = dayOfValue(draft);
   /** The day that the arrow keys are on; its month is shown. */
   const [at, setAt] = useState(chosen ?? today);
@@ -116,7 +116,7 @@ function Calendar({ draft, pick, today }: Panel & { today: number }): ReactEleme
       </div>
       <div data-part="foot">
         <Button variant="quiet" onClick={(e) => pick(isoDay(today), e)}>Today</Button>
-        {draft ? <Button variant="quiet" onClick={(e) => pick('', e)}>Clear</Button> : null}
+        {draft && optional ? <Button variant="quiet" onClick={(e) => pick('', e)}>Clear</Button> : null}
       </div>
     </div>
   );

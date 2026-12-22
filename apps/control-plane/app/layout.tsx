@@ -36,14 +36,16 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-// The layout resolves the shell's status-strip counts on the server and
-// hands them to <Shell> as props. Previously the shell fetched them itself
-// from four API routes on every page, duplicating what the page body was
-// already fetching and producing counts that disagreed with the body's.
-// Reading them here, through the same memoised sources the pages use,
-// makes agreement structural rather than coincidental.
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const signals = await getShellSignals();
+// The layout reads the shell's status-strip counts on the server and hands
+// <Shell> the promise: the frame and the page are sent without waiting for
+// them. Previously the shell fetched them itself from four API routes on every
+// page, duplicating what the page body was already fetching and producing
+// counts that disagreed with the body's. Reading them here, through the same
+// memoised sources the pages use, makes agreement structural rather than
+// coincidental.
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // null: the read failed as a whole. It must not take the frame down.
+  const signals = getShellSignals().catch(() => null);
   const settings = getWorkspaceSettings();
   const content = loadContentModel();
   const nav = resolveNav(settings.navPages);
