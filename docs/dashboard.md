@@ -465,8 +465,8 @@ a step is its title and status on one row with its task under it, and the contro
 Opening a roadmap only reads. A step's GitHub pull request links show the cached state
 (`.dodd/cache/roadmap-prs.json`, or the newer Inbound GitHub result), and the summary card
 says how long ago it was checked, or that it was not. Its **Refresh** button asks `gh`
-(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first; a merged one
-is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
+(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it says how many
+are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
 them on a timer.
 
 ### Tasks `/tasks`

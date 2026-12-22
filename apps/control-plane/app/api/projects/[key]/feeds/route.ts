@@ -11,14 +11,22 @@ import { WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { widgetFeeds } from "@/lib/project-widgets";
 
+/** The run a project already has: a second press or tab waits for it instead of sending every request twice. */
+const running = new Map<string, Promise<Record<string, unknown>>>();
+
 export async function POST(req: Request, { params }: { params: Promise<{ key: string }> }) {
   if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Only the project page itself refreshes its feeds.", code: "browser-only" }, { status: 403 });
   const { key } = await params;
   if (!PROJECT_KEY.test(key)) return NextResponse.json({ error: "bad project key" }, { status: 400 });
   const record = readProjectDocuments(WORKSPACE_ROOT, () => {}).canonical.find(({ manifest }) => manifest.key === key);
   if (!record) return NextResponse.json({ error: `no project ${key}` }, { status: 404 });
-  const feeds = widgetFeeds(record.manifest.ui?.widgets);
+  const run = running.get(key) ?? refresh(key, widgetFeeds(record.manifest.ui?.widgets)).finally(() => running.delete(key));
+  running.set(key, run);
+  return NextResponse.json(await run);
+}
+
+async function refresh(key: string, feeds: string[]): Promise<Record<string, unknown>> {
   const results = await Promise.all(feeds.map(async (name) => ({ name, state: await refreshFeed(WORKSPACE_ROOT, key, name, { force: true }) })));
   const failed = results.flatMap(({ name, state }) => (state.state === "ok" ? [] : [`${name} (${state.state === "error" ? state.reason : state.state})`]));
-  return NextResponse.json({ updated: feeds.length - failed.length, total: feeds.length, ...(failed.length ? { error: `Could not refresh: ${failed.join(", ")}.` } : {}) });
+  return { updated: feeds.length - failed.length, total: feeds.length, ...(failed.length ? { error: `Could not refresh: ${failed.join(", ")}.` } : {}) };
 }
