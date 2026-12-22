@@ -120,14 +120,16 @@ request.
 - The "Change" schedule editor on System > Jobs writes both, and "Use the default" removes both.
 - The running scheduler picks it up within 30 seconds.
 - A change never starts a run: if the new schedule makes a past fire look
-  missed, that fire is recorded as skipped. This also holds for an edit in the file, and for one made while
-  the dashboard was stopped.
+  missed, that fire is recorded as skipped. This also holds for an edit in the file, for one made while
+  the dashboard was stopped, and for a new release that moves a built-in time. An edit in the file less than
+  30 seconds before the new time can come too late for that day; one on the dashboard does not.
 
 **`jobs.<name>.timezone`**: the zone the job's schedule is read in, as an IANA name
 (`Europe/London`, `Asia/Tokyo`), instead of the definition's.
 - It works without `cron` too: the definition's schedule then runs at that hour in this zone.
 - The job's own date (`{{date}}`, the date in its report's path) follows it.
-- Clock changes are handled by the zone: 09:00 stays 09:00 in summer and in winter.
+- Clock changes are handled by the zone: 09:00 stays 09:00 in summer and in winter. A job set inside the hour that
+  is skipped in spring does not run that day; one inside the hour that comes twice in autumn runs once.
 - A name that doesn't exist takes the job off the schedule, and its row says why.
 
 **`scheduler.paused`**: `true` stops every scheduled fire.
@@ -215,7 +217,8 @@ key, for example `job:` for `jobs:`):
 
 - every Claude job is treated as off;
 - node jobs keep their definition defaults;
-- cron overrides and `scheduler.paused` are ignored;
+- cron and time zone overrides and `scheduler.paused` are ignored. A scheduler that is already running keeps the
+  schedules it has, and catches up a fire it missed once the file is repaired;
 - System > Jobs shows the error.
 
 A dashboard *started* while the file is broken also cannot read `moduleRoots`, so

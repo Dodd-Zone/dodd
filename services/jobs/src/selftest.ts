@@ -18,7 +18,7 @@ import { resolveCapabilities } from "./capabilities.ts";
 import { openRunStore, RUN_LOCK_BUSY } from "@dodd/run-state";
 import { acquireLock, releaseLock, clearStaleLock, processStartMs, type RunResult } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
-import { isScheduleChangeOnly, planRuns, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
+import { isNotYetDue, planRuns, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
 import { executeJob, localDateInTz, type JobRunner } from "./execute.ts";
 import { buildNodeInvocation, interpretNodeResult } from "./run-node.ts";
 import {
@@ -309,22 +309,89 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     s.setNextDue(cfg.name, today.nextFire!);
     const moved = { ...cfg, timezone: "Etc/GMT-1" } as unknown as JobConfig;
     const item = planRuns([moved], s, now, on)[0];
-    check("a changed schedule is told apart from a missed fire by the due time", item.reason === "catchup" && isScheduleChangeOnly(s, item, now));
+    check("a changed schedule is told apart from a missed fire by the due time", item.reason === "catchup" && isNotYetDue(s, item, now));
     s.setNextDue(cfg.name, item.prevFire!);
-    check("...a due time that passed is a missed fire", !isScheduleChangeOnly(s, item, now));
+    check("...a due time that passed is a missed fire", !isNotYetDue(s, item, now));
     s.setNextDue(cfg.name, today.nextFire!);
     const failedStore = openRunStore(join(ws, "run-state-3.db"));
     failedStore.setNextDue(cfg.name, item.nextFire!);
     failedStore.finishRun(failedStore.startRun({ jobName: cfg.name, trigger: "cron", startedAt: item.prevFire, scheduledAt: item.prevFire }), { status: "failed" });
-    check("...and a failed run is still retried at the next start", !isScheduleChangeOnly(failedStore, planRuns([moved], failedStore, now, on)[0], now));
+    check("...and a failed run is still retried at the next start", !isNotYetDue(failedStore, planRuns([moved], failedStore, now, on)[0], now));
     failedStore.close();
     s.close();
     handle = await startScheduler({ repoRoot: code, dbPath: dbPath2, cronSchedule: () => ({ stop() {} }) });
     check("a start after the edit runs nothing and records the passed fire as skipped", ran() === 1 && rows().some((r) => r.status === "skipped" && /while the scheduler was stopped/.test(r.error ?? "")), JSON.stringify(rows()));
+    await handle.stop();
+
+    // What a running scheduler does with a passed fire, each on its own store: a run for the last fire (two hours ago)
+    // unless the case has none, and a due time tomorrow.
+    globalThis.setInterval = ((fn: () => void, ms?: number) => (timers.set(ms, fn), realInterval(fn, ms))) as typeof setInterval;
+    let n = 3;
+    const startWith = async (text: string, scheduledAt = today.prevFire!) => {
+      writeFileSync(join(ws, "dodd.config.yaml"), text);
+      const path = join(ws, `run-state-${++n}.db`);
+      const st = openRunStore(path);
+      st.finishRun(st.startRun({ jobName: cfg.name, trigger: "cron", startedAt: scheduledAt, scheduledAt }), { status: "success", endedAt: scheduledAt });
+      st.setNextDue(cfg.name, today.nextFire!);
+      st.close();
+      handle = await startScheduler({ repoRoot: code, dbPath: path, cronSchedule: () => ({ stop() {} }) });
+    };
+    const checkNow = async (runs: number) => {
+      timers.get(SCHEDULE_SYNC_MS)!();
+      timers.get(SWEEP_INTERVAL_MS)!();
+      for (let i = 0; i < 100 && (ran() < runs || rows().some((r) => r.status === "running")); i++) await settle();
+      await settle();
+      return ran() === runs;
+    };
+    const threeMinutesAgo = new Date(Date.now() - 180_000);
+    const movedTo = `jobs:\n  moved:\n    cron: "${threeMinutesAgo.getUTCMinutes()} ${threeMinutesAgo.getUTCHours()} * * *"\n    timezone: UTC\n`;
+    const fireCame = () => handle!.svc.store.setNextDue(cfg.name, threeMinutesAgo.toISOString());
+
+    await startWith("{}\n");
+    writeFileSync(join(ws, "dodd.config.yaml"), movedTo);
+    fireCame(); // a save on the dashboard sets the new due time; it passed before the 30-second check came by
+    check("a schedule saved just before its new time still runs for it", await checkNow(2), JSON.stringify(rows()));
+    await handle.stop();
+
+    await startWith("{}\n");
+    writeFileSync(join(ws, "dodd.config.yaml"), `${movedTo}  broken: [\n`);
+    fireCame();
+    check("while the config file is broken nothing is run or settled, and the due time stays", (await checkNow(1)) && rows().length === 1 && handle.svc.store.getJobState(cfg.name)?.nextDueAt === threeMinutesAgo.toISOString(), JSON.stringify(rows()));
+    writeFileSync(join(ws, "dodd.config.yaml"), movedTo);
+    check("...and the repair runs the fire that came meanwhile", await checkNow(2), JSON.stringify(rows()));
+    await handle.stop();
+
+    await startWith("jobs:\n  moved:\n    enabled: false\n", new Date(Date.parse(today.prevFire!) - 86_400_000).toISOString());
+    writeFileSync(join(ws, "dodd.config.yaml"), "{}\n");
+    check("a job switched on in the file does not run for the fire that passed while it was off", (await checkNow(1)) && rows().some((r) => r.status === "skipped" && /not due/.test(r.error ?? "")), JSON.stringify(rows()));
   } finally {
+    globalThis.setInterval = realInterval;
     await handle?.stop();
     if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
   }
+}
+
+// The clocks go back: 01:30 comes twice in London on 25 October 2026, and the job runs for the first one only.
+{
+  const night = { ...daily, name: "night", cron: "30 1 * * *", timezone: "Europe/London" } as unknown as JobConfig;
+  const st = openRunStore(join(dir, "clock-change.db"));
+  const first = "2026-10-25T00:30:00.000Z";
+  const now = new Date("2026-10-25T01:45:00Z");
+  st.finishRun(st.startRun({ jobName: "night", trigger: "cron", startedAt: first, scheduledAt: first }), { status: "success", endedAt: "2026-10-25T00:31:00.000Z" });
+  st.setNextDue("night", nextFireIso(night, new Date("2026-10-25T00:31:00Z")));
+  const [again] = planRuns([night], st, now, on);
+  check("an hour that comes twice is no second fire", again.prevFire === "2026-10-25T01:30:00.000Z" && isNotYetDue(st, again, now), JSON.stringify(again));
+  st.setNextDue("night", first);
+  check("...but a night missed before it is caught up", isNotYetDue(st, again, now) === false);
+
+  // A run that takes longer than its period: the fire it covered was missed, though the due time moved on at its end.
+  const hourly = { ...daily, name: "long", cron: "0 * * * *", timezone: "UTC" } as unknown as JobConfig;
+  st.finishRun(st.startRun({ jobName: "long", trigger: "cron", startedAt: "2026-10-26T09:00:00.000Z", scheduledAt: "2026-10-26T09:00:00.000Z" }), { status: "success", endedAt: "2026-10-26T10:10:00.000Z" });
+  st.setNextDue("long", "2026-10-26T11:00:00.000Z");
+  const at = new Date("2026-10-26T10:15:00Z");
+  const [covered] = planRuns([hourly], st, at, on);
+  check("a fire that came while the last run was still going is a missed one", covered.reason === "catchup" && !isNotYetDue(st, covered, at), JSON.stringify(covered));
+  st.close();
 }
 
 // --- 2a. backfill: cost and denials are read back out of a claude run log ---

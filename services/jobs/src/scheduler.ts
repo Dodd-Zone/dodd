@@ -26,11 +26,12 @@ import {
   jobPackHeld,
   liveRunJob,
   settlePassedFires,
+  workspaceConfigError,
   validTimezone,
   type JobsService,
   type JobsServiceOptions,
 } from "./service.ts";
-import { isScheduleChangeOnly, planRuns, nextFireIso, refreshHandledNextDue, seedForward } from "./catchup.ts";
+import { isNotYetDue, planRuns, nextFireIso, refreshHandledNextDue, seedForward, type PlanItem } from "./catchup.ts";
 import { executeJob } from "./execute.ts";
 import { clearStaleLock } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
@@ -158,7 +159,9 @@ export async function runOne(
   // next_due so the Pulse view shows the true upcoming fire while it's disabled.
   if (!isJobEnabled(svc, cfg)) {
     try {
-      svc.store.setNextDue(name, nextFireIso(cfg));
+      // A broken dodd.config.yaml switches Claude jobs off by itself. Their due time stays, so the fire is caught up
+      // once the file is repaired.
+      if (!workspaceConfigError(svc)) svc.store.setNextDue(name, nextFireIso(cfg));
     } catch {
       /* non-derivable schedule; leave next_due as-is */
     }
@@ -411,6 +414,15 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     }
     if (owned.length === 0) log(`no jobs owned by services/jobs yet (flip a config's managedBy to 'jobs' to migrate it)`);
 
+    /** Record a passed fire that was never due (isNotYetDue) as skipped, and set the next one. False: it was missed. */
+    const settleNotDue = (cfg: (typeof owned)[number], item: PlanItem, why: string): boolean => {
+      if (!isNotYetDue(svc.store, item, new Date())) return false;
+      // A broken dodd.config.yaml hides the schedules set in it, so the stored due time is the only one to trust.
+      if (!workspaceConfigError(svc)) settlePassedFires(svc, [cfg], why);
+      log(`${cfg.name}: ${why}; the fire at ${item.prevFire} is not run`);
+      return true;
+    };
+
     // boot plan: seed never-seen jobs forward, catch up missed fires. A stop
     // requested meanwhile ends the loop after the run in progress is recorded.
     const plan = planRuns(owned, svc.store, new Date(), runnable);
@@ -419,10 +431,8 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
       if (p.reason === "seed") {
         seedForward(svc.store, p);
         log(`seed ${p.job} -> next ${p.nextFire}`);
-      } else if (isScheduleChangeOnly(svc.store, p, new Date())) {
+      } else if (settleNotDue(owned.find((cfg) => cfg.name === p.job)!, p, "changed while the scheduler was stopped")) {
         // Its schedule was edited while no scheduler ran: the new one's last fire was never due, so it is not run.
-        settlePassedFires(svc, owned.filter((cfg) => cfg.name === p.job), "changed while the scheduler was stopped");
-        log(`${p.job}: changed while the scheduler was stopped; the fire at ${p.prevFire} is not run`);
       } else if (p.reason === "catchup" || p.reason === "skip") {
         // both go through runOne with the missed fire date; runOne records a skip
         // for an off-week and runs otherwise.
@@ -516,9 +526,10 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     // registered and swap the cron task when they differ. A job whose override is
     // invalid is unregistered rather than left on its old time. As with an edit in Pulse,
     // the change itself never runs the job: a fire the new schedule makes look missed is
-    // recorded as skipped.
+    // recorded as skipped. One that was really due (its due time has passed) is left to the sweep.
+    // While the file is broken every schedule stays as it is: the ones set in it can't be read.
     const syncSchedules = () => {
-      if (!canDispatch()) return;
+      if (!canDispatch() || workspaceConfigError(svc)) return;
       let jobs;
       try {
         jobs = ownedJobs(effectiveJobs(svc));
@@ -539,7 +550,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
             scheduleOf(cfg); // log why it is now unscheduled
             continue;
           }
-          settlePassedFires(svc, [cfg], `schedule changed to '${expr}' (${cfg.timezone})`);
+          for (const item of planRuns([cfg], svc.store, new Date(), runnable)) settleNotDue(cfg, item, `schedule changed to '${expr}' (${cfg.timezone})`);
           register(cfg, expr);
         } catch (e) {
           log(`schedule sync failed for ${cfg.name} — ${(e as Error).message}`);
@@ -563,10 +574,13 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     // sweepShouldFire, not in a parallel planner.
     sweep = setInterval(() => {
       if (!canDispatch()) return;
+      if (workspaceConfigError(svc)) return; // which times are missed is known again once the file is repaired
       syncSchedules(); // an edit made seconds ago is settled before the plan looks at it
       let plan;
+      let jobs: typeof owned;
       try {
-        plan = planRuns(ownedJobs(effectiveJobs(svc)), svc.store, new Date(), runnable);
+        jobs = ownedJobs(effectiveJobs(svc));
+        plan = planRuns(jobs, svc.store, new Date(), runnable);
       } catch (e) {
         log(`sweep: plan failed — ${(e as Error).message}`);
         return;
@@ -587,6 +601,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
         if (!p.prevFire) continue;
         if (inFlight.has(p.job)) continue;
         if (!sweepShouldFire(svc.store, p.job, p.prevFire)) continue;
+        if (settleNotDue(jobs.find((cfg) => cfg.name === p.job)!, p, "it was not due: its next run was already set")) continue;
         // Quiet unless it actually recovers something — a sweep that logged every
         // 15 minutes would bury the one line that matters.
         log(`sweep: recovering missed ${p.reason} ${p.job} (fire ${p.prevFire})`);
