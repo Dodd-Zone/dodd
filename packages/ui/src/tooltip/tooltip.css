@@ -1,0 +1,58 @@
+/* Tooltip: a small box beside a control, above everything else on the page. Needs tokens.css.
+   Knobs: --tooltip-max-width. Parts: tip. */
+.dodd-tooltip {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+}
+
+.dodd-tip {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(var(--tooltip-max-width, 480px), calc(100vw - 2 * var(--dodd-space-sm)));
+  margin: 0;
+  padding: var(--dodd-space-xs) var(--dodd-space-sm);
+  overflow: visible;
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-raised);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.dodd-tip[data-mono] {
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+}
+
+/* Covers the gap to the control, so the pointer can move onto the tip without closing it. */
+.dodd-tip::before {
+  position: absolute;
+  inset: calc(-1 * var(--dodd-space-sm)) 0;
+  z-index: -1;
+  content: '';
+}
+
+/* Shown by the script: in the top layer, placed inside the window. */
+.dodd-tip:popover-open {
+  position: fixed;
+  inset: auto;
+}
+
+/* The plain form has no script (no data-js on its wrapper): hover and focus show the tip under the control. */
+:not([data-js]):has(> :focus-visible) > .dodd-tip {
+  position: absolute;
+  inset: calc(100% + var(--dodd-space-sm)) auto auto 0;
+  z-index: 1;
+  display: block;
+}
+
+@media (hover: hover) {
+  :not([data-js]):hover > .dodd-tip {
+    position: absolute;
+    inset: calc(100% + var(--dodd-space-sm)) auto auto 0;
+    z-index: 1;
+    display: block;
+  }
+}
