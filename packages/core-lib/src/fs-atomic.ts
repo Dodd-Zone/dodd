@@ -11,8 +11,9 @@
 // Synchronous on purpose: callers write before they respond, so a success
 // reply always means the change is on disk.
 
-import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, fchmodSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
+import { writeWhole } from "./write-whole.mjs";
 
 /** Windows refuses a rename onto a file another process holds open (an editor,
  *  antivirus, the search indexer) with EPERM/EBUSY/EACCES for a moment. */
@@ -27,13 +28,15 @@ export function writeFileAtomic(file: string, data: string | Uint8Array, encodin
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   const fd = openSync(tmp, "wx", mode ?? 0o666);
+  let whole = false;
   try {
     if (mode !== undefined) fchmodSync(fd, mode & 0o777);
-    if (typeof data === "string") writeSync(fd, data, null, encoding);
-    else writeSync(fd, data);
+    writeWhole(fd, data, encoding);
     fsyncSync(fd); // on disk before the rename makes it visible
+    whole = true;
   } finally {
     closeSync(fd);
+    if (!whole) rmSync(tmp, { force: true });
   }
   for (let attempt = 0; ; attempt++) {
     try {
