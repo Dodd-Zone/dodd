@@ -6,13 +6,19 @@
 /* On a phone the links stand in two columns, so they take the same room before and after their numbers are there. */
 @media (max-width: 760px) { .dodd-page[data-list='documents'] .dodd-page-links { display: grid; grid-template-columns: 1fr 1fr; } }
 
+/* Why "Mark all read" is off hangs under the button, over the room below: in the line it would move the search while somebody types in it.
+   While the rows are read, and over the open filters, it is there for a screen reader only. */
+.dodd-page[data-list='documents'] .dodd-toolbar [data-part='end'] .dodd-button { position: relative; }
+.dodd-page[data-list='documents'] .dodd-toolbar [data-part='end'] [data-part='reason'] { position: absolute; z-index: 1; inset: calc(100% + var(--dodd-space-xs)) 0 auto auto; width: max-content; }
+.dodd-page[data-list='documents']:is(:has(.dodd-skeleton), :has([data-part='filters'][data-open])) .dodd-toolbar [data-part='end'] [data-part='reason'] { clip-path: inset(50%); }
+
 /* A document is there to be read: its panel takes what the list does not need, up to the width of frame 0058. */
 @media (min-width: 1241px) {
   .dodd-page[data-list='documents'][data-panel] { grid-template-columns: minmax(0, 1fr) clamp(520px, 100% - 860px, 840px); }
 }
 
 /* The reader of the page before this one brings its own room, and the panel is what scrolls. */
-.c-inspector-body:has(> .dodd-document) { padding: 0; }
+.c-inspector-body:has(> .dodd-document) { padding: 0; background: var(--dodd-color-canvas); }
 .dodd-document > .dodd-alert { margin: var(--dodd-space-md) var(--dodd-space-lg); }
 .dodd-document .reader-body { overflow: visible; }
 .dodd-document #status-changer { border: 0; cursor: pointer; }

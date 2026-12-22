@@ -298,6 +298,8 @@ flow("library.mark-all-read", desktop, async ({ page, go }) => {
   try {
     await go(url("?q=2026-12-1&type=report&project=ATLAS"));
     await eventually(async () => assert.deepEqual(await links(page).allTextContents(), ["Content health 13", "Content health 11"]));
+    const line = async () => (await page.locator(".dodd-toolbar").boundingBox()).height;
+    const high = await line();
     await press("Mark all read");
     await page.getByText("Mark 2 reports read?", { exact: true }).waitFor();
     await press("Cancel");
@@ -305,6 +307,8 @@ flow("library.mark-all-read", desktop, async ({ page, go }) => {
     await press("Mark all read");
     await afterWrite(page, dashboard.base, () => page.getByRole("button", { name: "Mark read", exact: true }).press("Enter"));
     await eventually(async () => assert.equal(await rows(page).getByRole("img", { name: "Unread" }).count(), 0));
+    await page.getByText("No unread report in this list").waitFor();
+    assert.equal(await line(), high, "the reason moves nothing");
     assert.deepEqual(before.map((was, i) => [i + 1, was, header(i + 1)]).filter(([, was, now]) => was !== now).map(([i]) => i), [11, 13], "only the two that were shown");
     await page.getByRole("link", { name: `Unread reports · ${UNREAD - 2}` }).waitFor();
     assert.match(await said(page, "Content health 13"), /7h ago$/, "a report keeps its age and its place");
