@@ -235,8 +235,9 @@ export default async function TodayPage() {
   const review = await getShellSignals().then((s) => ({ count: s.reviewItems, partial: s.reviewPartial }), () => null);
 
   return (
-    <TodayView plan={plan} side={side} meta={meta} note={note} review={review} continuity={<SessionContinuity data={buildContinuity(recent.sessions)} unreadable={recent.unreadable} />} workspace={<Suspense fallback={<WorkspaceLoading />}><WorkspaceBlock /></Suspense>} pageKeys={resolveNav(getWorkspaceSettings().navPages).pages.filter((p) => p.num).length}>
-      <SourceGrid problems={contrib.problems.overview}>
+    // Without keys, React warns in development mode: a server component passes these elements to a client one.
+    <TodayView plan={plan} side={side} meta={meta} note={note} review={review} continuity={<SessionContinuity key="continuity" data={buildContinuity(recent.sessions)} unreadable={recent.unreadable} />} workspace={<Suspense key="workspace" fallback={<WorkspaceLoading />}><WorkspaceBlock /></Suspense>} pageKeys={resolveNav(getWorkspaceSettings().navPages).pages.filter((p) => p.num).length}>
+      <SourceGrid key="sources" problems={contrib.problems.overview}>
         {listPacks().flatMap(pack => pack.pages.filter(page => page.today).map(page => (
           <div key={page.href} className="src-cell">
             <SourceCard icon="file" title={page.label} link={{ label: pack.label, href: page.href }}
