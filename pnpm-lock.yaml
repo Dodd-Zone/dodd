@@ -7,6 +7,11 @@ settings:
 overrides:
   next>postcss: ^8.5.23
 
+patchedDependencies:
+  next@15.5.31:
+    hash: a2677b86ddbb3085ab002f310130678434e41515d3d933685a13c6e4f03d608f
+    path: patches/next-15.5.31.patch
+
 importers:
 
   .:
@@ -52,7 +57,7 @@ importers:
         version: 18.0.5
       next:
         specifier: ^15.5.31
-        version: 15.5.31(@types/node@22.19.20)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        version: 15.5.31(patch_hash=a2677b86ddbb3085ab002f310130678434e41515d3d933685a13c6e4f03d608f)(@types/node@22.19.20)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       react:
         specifier: ^19.0.0
         version: 19.2.7
@@ -3588,7 +3593,7 @@ snapshots:
     dependencies:
       content-type: 2.1.0
 
-  next@15.5.31(@types/node@22.19.20)(react-dom@19.2.7(react@19.2.7))(react@19.2.7):
+  next@15.5.31(patch_hash=a2677b86ddbb3085ab002f310130678434e41515d3d933685a13c6e4f03d608f)(@types/node@22.19.20)(react-dom@19.2.7(react@19.2.7))(react@19.2.7):
     dependencies:
       '@next/env': 15.5.31
       '@swc/helpers': 0.5.15

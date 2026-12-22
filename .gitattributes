@@ -13,3 +13,5 @@ packages/ui/**/*.jpeg -text
 packages/ui/**/*.gif -text
 packages/ui/**/*.webp -text
 packages/ui/**/*.ico -text
+# pnpm applies these line by line: never CRLF.
+patches/** text eol=lf

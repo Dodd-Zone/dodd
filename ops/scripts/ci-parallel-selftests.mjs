@@ -136,6 +136,7 @@ const suites = [
   { name: 'control-plane review page selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/review-view.selftest.ts'] },
   { name: 'control-plane weekly plan selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/week-plan.selftest.ts'] },
   { name: 'control-plane detail history selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/detail-param.selftest.ts'] },
+  { name: 'control-plane page answer selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/page-answer.selftest.ts'] },
   { name: 'control-plane page frame selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/page-frame.selftest.ts'] },
   { name: 'control-plane Carbon theme selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/theme.selftest.ts'] },
   { name: 'control-plane inbox selftest', cwd: '../../apps/control-plane', args: ['--import', 'tsx', 'scripts/inbox.selftest.ts'] },

@@ -1,0 +1,11 @@
+# Patches of installed packages
+
+pnpm applies these on every install (`pnpm.patchedDependencies` in `package.json`). Each one names an exact
+version: after an upgrade of that package the install stops until the patch is made again or removed.
+
+## next@15.5.31
+
+React's own fix [facebook/react#36134](https://github.com/facebook/react/pull/36134), one line in
+`pingSuspendedRoot`, for the React that Next 15.5 brings with it. Without it a page can keep its old content
+after a refresh whose answer did arrive. Next 16.5.3 already has it. When Next is upgraded, take the patch out
+if `node --import tsx scripts/page-answer.selftest.ts` (in `apps/control-plane`) passes without it.
