@@ -9,6 +9,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { addComment, listComments } from "./comments.ts";
 import { answerDecision, answerPreconditionOf, askDecision, claimAnswer, claimWithdrawal, getDecision, listDecisions, taskResolver, type Decision } from "./decisions.ts";
 import { openTaskStore } from "./store.ts";
@@ -38,9 +39,12 @@ if (mode === "deliver" || mode === "crash-before-marker") {
     }
   }
 } else if (mode === "old-comments") {
-  // An older core's comment writer: read-modify-write of <T>.jsonl, no decision lock.
-  const store = openTaskStore({ stateDir: childState, contentDir: childContent });
-  for (let i = 0; i < 15; i++) addComment(store, childContent, childState, childId, { text: `old writer ${process.pid} #${i}`, author: { kind: "agent", name: "old" } });
+  // An older core's comment writer: read-modify-write of <T>.jsonl with no lock at all.
+  const file = join(childContent, "tasks", "comments", `${childId}.jsonl`);
+  for (let i = 0; i < 15; i++) {
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trimEnd() : "";
+    writeFileAtomic(file, `${before ? `${before}\n` : ""}${JSON.stringify({ id: `C-${process.pid}-${i}`, at: new Date().toISOString(), author: { kind: "agent", name: "old" }, text: `old writer ${process.pid} #${i}` })}\n`);
+  }
 } else {
   const root = fs.mkdtempSync(join(tmpdir(), "dodd-task-delivery-"));
   const stateDir = join(root, ".dodd"), contentDir = join(root, "content"), ctx = { stateDir, contentDir };
@@ -218,11 +222,11 @@ if (mode === "deliver" || mode === "crash-before-marker") {
     const deliverers = qs.map((x) => child("deliver", x.id));
     await Promise.all([...writers, ...deliverers].map(done));
     const all = listComments(contentDir, other.id);
-    // Old writers race each other (read-modify-write, as on stage); only the
-    // delivery records are under test: every one survives, and so does every
-    // line the last old writer saw.
+    // Only the delivery records are under test: every one survives. The old writers
+    // race each other with no lock and may lose each other's lines; all that is sure
+    // is that the last write of all holds its own line, some writer's last.
     assert.equal(all.filter((c) => c.decision).length, qs.length);
-    assert.ok(all.filter((c) => c.author.name === "old").length >= 15);
+    assert.ok(all.some((c) => c.author.name === "old" && c.text.endsWith("#14")));
     fs.writeFileSync(join(contentDir, "tasks", "comments", `${other.id}.jsonl`), "");
     assert.equal(listComments(contentDir, other.id).filter((c) => c.decision).length, qs.length, "an old full rewrite of the comments file cannot drop a delivered answer");
     pass("old comment writers running alongside delivery lose no delivered answer");

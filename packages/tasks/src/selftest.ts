@@ -2,7 +2,8 @@
 //
 //   pnpm --filter @dodd/tasks selftest
 
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
+import fs, { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TaskFieldsSchema, type Task } from "./schema.ts";
@@ -66,6 +67,7 @@ import {
   answerDecision,
   answerAndDeliver,
   listDecisions,
+  taskResolver,
   withdrawDecision,
   getDecision,
   readActivity,
@@ -178,6 +180,110 @@ try {
     check("a deadline inside 7 days beats a plan for today", order(t("A", { scheduled: D }), t("B", { due: "2026-11-18" })) === "B>A");
     check("day 7 is still close, day 8 is not", focusStep(t("x", { due: "2026-11-19" }), D) === 1 && focusStep(t("y", { due: "2026-11-20" }), D) === 3);
     check("ties go to priority", order(t("low", { due: D, priority: "p3" }), t("high", { due: D, priority: "p1" })) === "high>low");
+  }
+
+  // --- a file that cannot be parsed is one broken task, not a failed list (its own workspace) ---
+  {
+    const own = mkdtempSync(join(tmpdir(), "dodd-broken-task-"));
+    try {
+      const at = { contentDir: join(own, "content"), stateDir: join(own, ".dodd") };
+      mkdirSync(at.contentDir, { recursive: true });
+      const st = openTaskStore(at);
+      const other = st.create({ title: "Fine" });
+      const bad = st.create({ title: "Conflicted" });
+      const file = join(at.contentDir, bad.path);
+      const good = readFileSync(file, "utf8");
+      const conflict = good.replace(/^status: .*$/m, "key: ZZZ-7\n<<<<<<< HEAD\nstatus: doing\n=======\nstatus: done\n>>>>>>> other");
+      const kept = () => readFileSync(file, "utf8") === conflict;
+      writeFileSync(file, conflict);
+      const shown = st.list().find((t) => t.id === bad.id);
+      check("a broken task file leaves the other tasks in the list", st.list().length === 2 && st.list().some((t) => t.id === other.id && !t.broken));
+      check("the broken file shows as an open task that names its file and says why", Boolean(shown?.broken) && shown!.title.includes(bad.path.slice("tasks/".length)) && shown!.category === "open" && shown!.body.includes(shown!.broken!));
+      check("a broken task is found by its id and by the key in its text", Boolean(st.get(bad.id)?.broken) && st.get("ZZZ-7")?.id === bad.id);
+      let refused: unknown;
+      try { st.update(bad.id, { title: "Overwrite it" }); } catch (e) { refused = e; }
+      check("an edit of a broken task is refused and leaves the file as it is", refused instanceof TaskValidationError && refused.message.includes(bad.path) && kept());
+      check("a comment on a broken task is still kept", addComment(st, at.contentDir, at.stateDir, bad.id, { text: "Conflict here.", author: { kind: "me", name: "me" } }).text === listComments(at.contentDir, bad.id)[0]?.text);
+      const scoped = openTaskStore({ ...at, scopedReads: true }).list();
+      check("a scoped read skips the broken file and says nothing about it", scoped.length === 1 && scoped[0].id === other.id);
+      const { statuses, priorities, projects } = st.settings();
+      const saved = st.saveSettings({ projects, priorities, statuses: statuses.map((x) => (x.id === "todo" ? { ...x, id: "next" } : x)) }, undefined, { statuses: { todo: "next" } });
+      check("saving settings that drop a status moves the other tasks and passes over the broken one", saved.moved === 1 && st.get(other.id)?.status === "next" && kept());
+      st.trash(bad.id);
+      check("a broken task in the trash hides neither the trash nor a new task", Boolean(st.trashed().find((t) => t.id === bad.id)?.broken) && st.create({ title: "After it" }).id === "T-0003");
+      st.restore(bad.id);
+      check("restoring it leaves the file as it was", kept());
+      // Damage that parses without an error: a save would write over the file.
+      for (const [what, text] of [
+        ["empty", ""], ["cut off", "---\nid: T-0001\ntitle: Cut\nstatus: to"], ["in a Git conflict from its first line", "<<<<<<< HEAD\n---\ntitle: A\n---\n=======\n"],
+        ["full of zero bytes", "\0".repeat(64)], ["with a list for frontmatter", "---\n- one\n- two\n---\nNotes.\n"],
+      ]) {
+        writeFileSync(file, text);
+        let error: unknown;
+        try { st.update(bad.id, { title: "Overwrite" }); } catch (e) { error = e; }
+        check(`a file that is ${what} is broken and is not written over`, Boolean(st.get(bad.id)?.broken) && error instanceof TaskValidationError && readFileSync(file, "utf8") === text);
+      }
+      writeFileSync(file, "Just notes.\n");
+      check("a file with no frontmatter at all is still a task", st.get(bad.id)?.broken === undefined && st.get(bad.id)?.body === "Just notes.\n");
+
+      // It leads every list, and the brief names it: what it was due is lost, so the overdue count alone would look fine.
+      const brief = buildBrief({ tasks: st.list(), decisions: [], missions: [], jobs: [], paused: false, untracked: { count: 0, labels: [] }, needsYou: [], source: "files only", maxChars: 700 });
+      writeFileSync(file, "");
+      const withBroken = buildBrief({ tasks: st.list(), decisions: [], missions: [], jobs: [], paused: false, untracked: { count: 0, labels: [] }, needsYou: [], source: "files only", maxChars: 700 });
+      check("a broken task is first in every list", [...st.list()].sort(compareTasks)[0].id === bad.id);
+      check("the brief names a broken task file, and only then", withBroken.includes(`Broken task files: 1 (${bad.id})`) && !brief.includes("Broken task files"), withBroken);
+
+      // A file that can't be read for a moment: a list or note made from the stand-in would replace the real one.
+      const session = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+      writeFileSync(file, ["---", `id: ${bad.id}`, "title: Kept", "status: next", "sessions:", `  - ${session(1)}`, "---", "", "The owner's notes.", ""].join("\n"));
+      const realRead = fs.readFileSync;
+      let reads = 0;
+      fs.readFileSync = ((...args: Parameters<typeof realRead>) => {
+        if (args[0] === file && !reads++) throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+        return realRead(...args);
+      }) as typeof realRead;
+      syncBuiltinESMExports();
+      let linkedNow: Task;
+      try { linkedNow = st.linkSession(bad.id, session(2)); } finally { fs.readFileSync = realRead; syncBuiltinESMExports(); }
+      check("a session linked right after a failed read keeps the sessions and notes in the file", reads > 1 && linkedNow.sessions?.length === 2 && st.get(bad.id)?.body.trim() === "The owner's notes.", JSON.stringify(linkedNow));
+      const addLine = (t: Task) => ({ body: `${t.body.trimEnd()}\nMore.\n` });
+      check("a patch can be made from the task as it is under the lock", st.update(bad.id, addLine).body.trim() === "The owner's notes.\nMore.");
+      writeFileSync(file, "");
+      let made = 0;
+      let notMade: unknown;
+      try { st.update(bad.id, (t: Task) => { made++; return addLine(t); }); } catch (e) { notMade = e; }
+      check("such a patch is never made from a broken task", notMade instanceof TaskValidationError && made === 0 && readFileSync(file, "utf8") === "");
+
+      // Its key comes from the frontmatter, quoted or not, never from the notes.
+      writeFileSync(file, '---\nkey: "QK-1"\ntitle: [\n---\nkey: ABC-1\n');
+      check("a broken task answers to the key in its frontmatter only", st.get("QK-1")?.id === bad.id && st.get("ABC-1") === null);
+
+      // A question is bound to its task for good, so a broken file must not turn into "no task".
+      const ask = (ref: string) => askDecision(at.stateDir, { question: "Go?", options: ["yes", "no"], asked_by: { kind: "task", ref } }, { resolveTask: taskResolver(st) }).task_id;
+      const failure = (fn: () => unknown) => { try { fn(); return null; } catch (e) { return e; } };
+      check("a question binds to a broken task whose key or id is known", ask("QK-1") === bad.id && ask(bad.id) === bad.id);
+      check("...and an older question about it waits for the repair", failure(() => taskResolver(st)("QK-1", new Date().toISOString())) instanceof TaskValidationError);
+      check("a key that no task has is still nobody's", ask("NOPE-1") === null);
+      writeFileSync(file, "");
+      const asked = listDecisions(at.stateDir).length;
+      check("while a broken file may hide a key, a question about an unknown key is refused and not saved", failure(() => ask("QK-1")) instanceof TaskValidationError && listDecisions(at.stateDir).length === asked);
+      check("...and one about another task still works", ask(other.id) === other.id);
+
+      // The stand-in's revision fits no file: an edit that started from it is a conflict after the repair.
+      const seen = st.get(bad.id)!.updated;
+      const conflicts = [good, good.replace(/^updated: .*\r?\n/m, ""), good.replace(/^updated: .*$/m, `updated: ${seen}`)].map((text) => {
+        writeFileSync(file, text);
+        const e = failure(() => st.update(bad.id, { body: "From the stand-in." }, seen));
+        return e instanceof TaskConflictError && readFileSync(file, "utf8") === text;
+      });
+      check("an edit made from the stand-in never lands on the repaired file", Boolean(seen) && conflicts.every(Boolean), conflicts.join());
+      const count = st.list().length;
+      check("a new task with a zero byte in its notes is refused, and no file is written", failure(() => st.create({ title: "Zero" }, "a\0b")) instanceof TaskValidationError && st.list().length === count);
+      writeFileSync(file, good);
+      check("once repaired, the task is itself again", st.get(bad.id)?.title === "Conflicted" && st.get(bad.id)?.broken === undefined);
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+    }
   }
 
   // --- derived ---
