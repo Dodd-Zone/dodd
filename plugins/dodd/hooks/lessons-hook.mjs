@@ -299,19 +299,38 @@ async function main() {
 function guardsOnly(ws, cwd, input, env = process.env) {
   const builtin = approvalGuard(input, ws, cwd, env);
   const guards = loadLessons(ws).lessons.filter((l) => l.guard);
-  if (!guards.length && !builtin) return null;
+  if (!guards.length && !builtin.length) return null;
   const gate = gateOf(guards.length ? matchTool(guards, input.tool_name, input.tool_input, cwd) : [], builtin);
   if (!gate) return null;
   if (gate.ids.length) logFired(ws, { session: input.session_id ?? null, agent: input.agent_id ?? null, event: `PreToolUse:guard-${gate.decision}`, tool: input.tool_name ?? null, cwd }, gate.ids);
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: gate.decision, permissionDecisionReason: gate.reason } };
 }
 
-/** One gate from the matching guard lessons and the built-in approval guard (deny wins), or null. */
+/** One gate from the matching guard lessons and the built-in approval guard's reasons (deny wins), or null. */
 function gateOf(guards, builtin) {
-  if (!guards.length && !builtin) return null;
+  if (!guards.length && !builtin.length) return null;
   const deny = guards.some((l) => l.guard === "deny");
-  const reason = [builtin, ...guards.map((l) => `Dodd lesson ${l.id}: ${l.summary}`)].filter(Boolean).join(" | ");
-  return { decision: deny ? "deny" : "ask", reason: reason.slice(0, 1200), ids: guards.map((l) => l.id) };
+  const reason = joinReasons([...builtin, ...guards.map((l) => `Dodd lesson ${l.id}: ${l.summary}`)]);
+  return { decision: deny ? "deny" : "ask", reason, ids: guards.map((l) => l.id) };
+}
+
+/** The longest question, and the shortest a reason gets in it: enough to say what it is about. */
+const REASON_MAX = 1200;
+const REASON_MIN = 60;
+/**
+ * Every reason in one question. Reasons too long together are cut to one common length, so each stays
+ * recognisable; when even REASON_MIN is too long, the question ends with how many more apply.
+ */
+export function joinReasons(reasons) {
+  if (reasons.length < 2) return (reasons[0] ?? "").slice(0, REASON_MAX);
+  const cut = (size) => reasons.map((r) => (r.length > size ? `${r.slice(0, size - 3)}...` : r));
+  let size = REASON_MAX;
+  while (size > REASON_MIN && cut(size).join(" | ").length > REASON_MAX) size -= 10;
+  const parts = cut(size);
+  let shown = parts.length;
+  const question = () => [...parts.slice(0, shown), ...(shown < parts.length ? [`and ${parts.length - shown} more reasons apply`] : [])].join(" | ");
+  while (question().length > REASON_MAX) shown--;
+  return question();
 }
 
 /** Shell tools: the command text is what runs, so naming a protected file, folder or API is enough to ask. */
@@ -369,8 +388,26 @@ const SHELL_KNOWLEDGE_RES = [
  * 8.3 short name. The switch itself is the user's click on Dodd status.
  */
 const SHELL_PACK_RES = [stateRe(String.raw`(machine\.ya?ml\b|m[\w-]*[*?[])`), /\bMACHIN~\d/i];
+/**
+ * `packs <word> ... --write` on one line, tested like a pattern. `dodd.mjs` takes `--ws <folder>` and `--core <folder>`
+ * out wherever they stand, so they may come before the word. A few plain searches instead of one pattern with several
+ * `.*`, so the cost grows with the length of the text only.
+ */
+function packsWrite(word) {
+  const start = new RegExp(String.raw`\bpacks(\.mjs)?\s+(--(ws|core)\s|${word}\b)`, "i");
+  const name = new RegExp(String.raw`\s${word}\b`, "i");
+  return {
+    test: (text) => text.replace(/\b(packs(?:\.mjs)?)\s+/gi, "$1 ").split(/[\r\n]+/).some((line) => {
+      const before = /^[^]*(?=--write\b)/i.exec(line)?.[0] ?? "";
+      const at = before.search(start);
+      return at >= 0 && name.test(before.slice(at));
+    }),
+  };
+}
 /** The tracked pack lock (owner decision Q70: the owner confirms each pin): the file, and `dodd packs lock --write`. */
-const SHELL_LOCK_RES = [/\bdodd\.packs\.lock\b/i, /\bpacks(\.mjs)?\s+lock\b.*--write\b/i];
+const SHELL_LOCK_RES = [/\bdodd\.packs\.lock\b/i, packsWrite("lock")];
+/** The pack trust record (the owner decides which repository may offer a pack): the file, and `dodd packs trust ... --write`. */
+const SHELL_TRUST_RES = [/\bdodd\.packs\.trust\b/i, packsWrite("trust")];
 /**
  * The same for pack grants (owner decision Q58: agents don't grant themselves tools): the grant store
  * `.dodd/pack-grants.json` and its lock `.dodd/locks/pack-grants.lock`, globs on them and the 8.3 short name.
@@ -452,6 +489,8 @@ const ACTIVATION_BROWSER_REASON = "Dodd: this browser call reaches the activatio
 const STATE_BACKUP_REASON = "Dodd: restoring a private state backup brings back the lesson and activation approvals it holds. That is the user's decision; ask them to run it.";
 const GRANT_STATE_REASON = "Dodd: this call writes the pack grant store (.dodd/pack-grants.json or its lock), which gives installed packs tasks and MCP tools. Granting is the user's decision; run `dodd pack-grant` without --yes to preview, and give the user the command.";
 const LOCK_REASON = "Dodd: this call writes the pack lock (dodd.packs.lock.json, or `dodd packs lock --write`), which decides which pack bytes may load. Pinning or adopting a pack is the user's confirmation: run `dodd packs lock --preview` and give the user the write command.";
+const TRUST_REASON = "Dodd: this call writes the pack trust record (dodd.packs.trust.json, or `dodd packs trust ... --write`): it records trust in a repository, which may then offer a pack. That is the user's decision: run `dodd packs trust <owner>/<repo>` for the preview and give the user the command it ends with.";
+const CLEANUP_REASON = "Dodd: relative state cleanup after changing directories could delete the original workspace's .dodd folder. Stop and use a fresh test fixture instead.";
 const GRANT_REASON = "Dodd: this call may grant or revoke a pack permission (`dodd pack-grant ... --yes`) in the live workspace. Agents don't grant themselves tools: show the user the preview and its command, and let them run it.";
 const BROWSER_TOOL_REASON ="Dodd: this browser call reaches the dashboard's lessons pages or API. Approving lesson changes is the user's own click on the Pending tab, not a scripted browser.";
 
@@ -574,11 +613,18 @@ function literalRouteSearch(command) {
     /^[ \t]*(?:grep|head|ls|cd)(?:[ \t]+(?:[A-Za-z0-9_./:=+-]+|2>\/dev\/null))*[ \t]*$/.test(s));
 }
 
+const PATH_LIMIT = 32767;
 /** A path as the file system sees it: resolved, the deepest existing folder's real
  *  path (symlinks and junctions followed), lower-cased where names are case-insensitive. */
 function realTarget(p) {
   let dir = path.resolve(p);
   const rest = [];
+  // No system opens a path longer than PATH_LIMIT, so its end is only text: take it off at once, not name by name.
+  if (dir.length > PATH_LIMIT) {
+    const cut = dir.lastIndexOf(path.sep, PATH_LIMIT);
+    rest.push(dir.slice(cut + 1));
+    dir = dir.slice(0, cut + 1);
+  }
   for (;;) {
     try {
       dir = path.join(fs.realpathSync.native(dir), ...rest);
@@ -598,37 +644,63 @@ function realTarget(p) {
 
 const within = (target, root) => target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 
-/** Does `file` (relative to `cwd`) name something under `dir`? Any length is resolved; a path that cannot be resolved counts as yes. */
-function targetsDir(file, dir, cwd) {
-  if (typeof file !== "string" || !file.trim()) return false;
-  try {
-    return within(realTarget(path.resolve(cwd, file)), realTarget(dir));
-  } catch {
-    return true;
-  }
-}
-/** The reason when `file` is under .dodd/lessons/ or .dodd/knowledge-updates/ (the service's fixed folder), or is
- *  the private machine registry (.dodd/machine.yaml, the pack switch's file), else "". */
-function approvalStateReason(file, ws, cwd) {
-  if (targetsDir(file, path.join(stateDirOf(ws), "lessons"), cwd)) return STATE_REASON;
-  if (targetsDir(file, path.join(ws, ".dodd", "knowledge-updates"), cwd)) return KNOWLEDGE_STATE_REASON;
-  if (targetsDir(file, path.join(stateDirOf(ws), "activation"), cwd)) return ACTIVATION_STATE_REASON;
-  if (targetsDir(file, path.join(ws, ".dodd", "machine.yaml"), cwd)) return PACK_STATE_REASON;
-  if (targetsDir(file, path.join(ws, "dodd.packs.lock.json"), cwd)) return LOCK_REASON;
+/** Every reason that applies to one of `files`, in this order: a file under .dodd/lessons/, .dodd/knowledge-updates/ (the
+ *  service's fixed folder) or .dodd/activation/, the private machine registry (the pack switch's file), the pack lock, the
+ *  pack trust record, the pack grant store and its lock, or the project grants. */
+function approvalStateReasons(files, ws, cwd) {
+  // Each path is resolved once, whatever its length; one that cannot be resolved (null) counts as every one of them.
+  const real = (...parts) => {
+    try {
+      return realTarget(path.resolve(...parts));
+    } catch {
+      return null;
+    }
+  };
+  const targets = files.filter((file) => typeof file === "string" && file.trim()).map((file) => real(cwd, file));
+  if (!targets.length) return [];
   const state = stateDirOf(ws);
-  if (targetsDir(file, path.join(state, "pack-grants.json"), cwd) || targetsDir(file, path.join(state, "locks", "pack-grants.lock"), cwd)) return GRANT_STATE_REASON;
-  if (targetsDir(file, path.join(stateDirOf(ws), "project-grants.json"), cwd)) return PROJECT_GRANT_REASON;
-  return "";
+  const hits = [
+    [path.join(state, "lessons"), STATE_REASON],
+    [path.join(ws, ".dodd", "knowledge-updates"), KNOWLEDGE_STATE_REASON],
+    [path.join(state, "activation"), ACTIVATION_STATE_REASON],
+    [path.join(ws, ".dodd", "machine.yaml"), PACK_STATE_REASON],
+    [path.join(ws, "dodd.packs.lock.json"), LOCK_REASON],
+    [path.join(ws, "dodd.packs.trust.json"), TRUST_REASON],
+    [path.join(state, "pack-grants.json"), GRANT_STATE_REASON],
+    [path.join(state, "locks", "pack-grants.lock"), GRANT_STATE_REASON],
+    [path.join(state, "project-grants.json"), PROJECT_GRANT_REASON],
+  ].filter(([file]) => {
+    const own = real(file);
+    return targets.some((target) => target === null || own === null || within(target, own));
+  });
+  return [...new Set(hits.map(([, reason]) => reason))];
 }
-/** The reason when shell text names the lesson or the knowledge update approval state, else "". */
-const shellStateReason = (text) =>
-  SHELL_STATE_RES.some((re) => re.test(text)) ? STATE_REASON
-    : SHELL_KNOWLEDGE_RES.some((re) => re.test(text)) ? KNOWLEDGE_STATE_REASON
-    : SHELL_ACTIVATION_RES.some((re) => re.test(text)) ? ACTIVATION_STATE_REASON
-      : SHELL_PACK_RES.some((re) => re.test(text)) ? PACK_STATE_REASON
-        : SHELL_LOCK_RES.some((re) => re.test(text)) ? LOCK_REASON
-        : SHELL_GRANT_RES.some((re) => re.test(text)) ? GRANT_STATE_REASON
-          : SHELL_PROJECT_GRANT_RES.some((re) => re.test(text)) ? PROJECT_GRANT_REASON : "";
+/** The same for shell text: what names each state file, in the same order. */
+const SHELL_STATE_TABLE = [
+  [SHELL_STATE_RES, STATE_REASON],
+  [SHELL_KNOWLEDGE_RES, KNOWLEDGE_STATE_REASON],
+  [SHELL_ACTIVATION_RES, ACTIVATION_STATE_REASON],
+  [SHELL_PACK_RES, PACK_STATE_REASON],
+  [SHELL_LOCK_RES, LOCK_REASON],
+  [SHELL_TRUST_RES, TRUST_REASON],
+  [SHELL_GRANT_RES, GRANT_STATE_REASON],
+  [SHELL_PROJECT_GRANT_RES, PROJECT_GRANT_REASON],
+];
+/** Every reason that one of `texts` (shell quotes removed) names. */
+const shellStateReasons = (texts) =>
+  SHELL_STATE_TABLE.filter(([res]) => texts.some((text) => res.some((re) => re.test(text)))).map(([, reason]) => reason);
+/** A command as written and, when a line of it goes on in the next one (`\`, in PowerShell a backtick), also with those lines joined. */
+function readings(command, powershell) {
+  const joined = command.replace(powershell ? /`\r?\n/g : /\\\r?\n/g, " ");
+  return joined === command ? [command] : [command, joined];
+}
+const CHANGES_FOLDER = /^(cd|pushd|set-location|sl|chdir)$/;
+/** The segments that can change what they name: each that does more than read, and a `cd` with such a one after it. */
+function actingSegments(segments) {
+  const acts = (s) => s.trim() !== "" && !readOnlySegment(s);
+  const last = segments.findLastIndex(acts);
+  return segments.filter((s, i) => acts(s) || (i < last && CHANGES_FOLDER.test(programOf(s))));
+}
 
 /**
  * Disposable copies (owner decision Q53): the state guard asks only about the live workspace. A shell
@@ -786,7 +858,8 @@ function stringsIn(value, out = [], depth = 0) {
 /**
  * The built-in guard (not a lesson, so a damaged or empty store cannot switch it
  * off): ask before a call that reaches the lesson approval state, posts to the
- * lessons approve route, or opens the user's browser.
+ * lessons approve route, or opens the user's browser. Every check runs, and the
+ * question names each reason that applies once, in the order of the checks below.
  *   - Bash, PowerShell: by the command text, segment by segment (split at ; && || |
  *     and new lines), on its skeleton (commit and echo messages emptied). A segment
  *     that only reads (ls, cat, grep, git log, ...) does not ask, nor does a literal
@@ -804,79 +877,80 @@ function stringsIn(value, out = [], depth = 0) {
  * already on the page, a process that forges the dashboard's browser headers, a
  * Codex session whose Dodd hooks are not installed and trusted, or other indirection
  * (docs/lessons.md). In Codex (codex-hook.mjs) an ask is a deny. Returns
- * the reason, or "".
+ * the reasons, a list that is empty when nothing asks.
  */
 function approvalGuard(input, ws, cwd, env = process.env) {
   const tool = String(input.tool_name ?? "");
   const args = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
+  const reasons = new Set();
+  const add = (list) => list.forEach((reason) => reasons.add(reason));
+  const when = (applies, reason) => applies && reasons.add(reason);
   if (SHELL_TOOLS.test(tool)) {
     const full = toolInputText(input.tool_input);
-    if (opensBrowser(full)) return BROWSER_REASON;
+    when(opensBrowser(full), BROWSER_REASON);
     // $( ), backticks, here-docs, xargs and pipes into a shell or a delete hide what
     // runs: naming the state anywhere in such a command asks. Commit and PR messages
     // (their `"$(cat <<'EOF' ...)"` form too) are prose and left out; other heredocs stay.
     const runs = emptyMessages(full);
-    const hidden = SHELL_INDIRECT_RE.test(runs) ? shellStateReason(unquote(runs)) : "";
-    if (hidden) return hidden;
-    const skeleton = unquote(commandSkeleton(full));
-    const segments = segmentsOf(commandSkeleton(full)).map(unquote);
     const powershell = tool === "PowerShell";
+    if (SHELL_INDIRECT_RE.test(runs)) add(shellStateReasons(readings(runs, powershell).map(unquote)));
+    const text = commandSkeleton(full);
+    const skeleton = unquote(text);
+    const segments = segmentsOf(text).map(unquote);
     // Fixture cleanup after a directory change can remove state in the
     // original cwd if the change failed. Keep the ordinary standalone and
     // git index cases separate. Only Q53 can establish a disposable chain.
-    const change = segments.findIndex((s) => /^(cd|pushd|set-location|sl|chdir)$/.test(programOf(s)));
-    if (change >= 0 && segments.slice(change + 1).some((s) =>
-      /^(rm|rmdir|rd|del|ri|remove-item)$/.test(programOf(s)) && /(?:^|\s)(?:\.[\\/])?\.dodd[\\/]*(?=\s|$)/i.test(s)
-    ) && !fileProgramRelief(full, powershell, cwd, ws, env)) {
-      return "Dodd: relative state cleanup after changing directories could delete the original workspace's .dodd folder. Stop and use a fresh test fixture instead.";
+    const change = segments.findIndex((s) => CHANGES_FOLDER.test(programOf(s)));
+    const cleanup = change >= 0 && segments.slice(change + 1).some((s) =>
+      /^(rm|rmdir|rd|del|ri|remove-item)$/.test(programOf(s)) && /(?:^|\s)(?:\.[\\/])?\.dodd[\\/]*(?=\s|$)/i.test(s));
+    // The state files of every segment, a cd into a state folder before anything that is not a read included.
+    const state = shellStateReasons(readings(text, powershell).flatMap((r) => actingSegments(segmentsOf(r).map(unquote))));
+    // Q53: a literal file command on a temp or worktree copy, clear of the live workspace, does not ask for these two.
+    if ((cleanup || state.length) && !fileProgramRelief(full, powershell, cwd, ws, env)) {
+      when(cleanup, CLEANUP_REASON);
+      add(state);
     }
-    const writes = segments.find((s) => shellStateReason(s) && !readOnlySegment(s));
-    // cd into the state folder, then anything that is not a read.
-    const into = segments.findIndex((s) => /^(cd|pushd|set-location|sl|chdir)$/.test(programOf(s)) && shellStateReason(s));
-    const state = writes ? shellStateReason(writes)
-      : into >= 0 && segments.slice(into + 1).some((s) => s.trim() && !readOnlySegment(s)) ? shellStateReason(segments[into]) : "";
-    // Q53: a literal file command on a temp or worktree copy, clear of the live workspace, does not ask.
-    if (state && !fileProgramRelief(full, powershell, cwd, ws, env)) return state;
-    const grant = grantCommandReason(full, commandSkeleton(full), powershell, ws);
-    if (grant) return grant;
-    if (APPROVE_WORD_RE.test(skeleton) && (APPROVE_ROUTE_RE.test(skeleton) || ACTIVATION_ROUTE_RE.test(skeleton))) {
-      if (tool !== "Bash" || !literalRouteSearch(full)) return APPROVE_ROUTE_RE.test(skeleton) ? ROUTE_REASON : ACTIVATION_ROUTE_REASON;
+    when(grantCommandReason(full, text, powershell, ws), GRANT_REASON);
+    if (APPROVE_WORD_RE.test(skeleton) && (tool !== "Bash" || !literalRouteSearch(full))) {
+      when(APPROVE_ROUTE_RE.test(skeleton), ROUTE_REASON);
+      when(ACTIVATION_ROUTE_RE.test(skeleton), ACTIVATION_ROUTE_REASON);
     }
-    if (segments.some((s) => STATE_BACKUP_RESTORE_RE.test(s))) return STATE_BACKUP_REASON;
-    if (KNOWLEDGE_ROUTE_RE.test(skeleton) && APPLY_ACTION_RE.test(skeleton)) return KNOWLEDGE_ROUTE_REASON;
+    when(segments.some((s) => STATE_BACKUP_RESTORE_RE.test(s)), STATE_BACKUP_REASON);
+    when(KNOWLEDGE_ROUTE_RE.test(skeleton) && APPLY_ACTION_RE.test(skeleton), KNOWLEDGE_ROUTE_REASON);
     // The pack switch route in a command that is not only a read (curl, Invoke-WebRequest, a node -e fetch...).
-    if (segments.some((s) => PACK_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s))) return PACK_ROUTE_REASON;
-    if (segments.some((s) => PROJECT_GRANT_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s))) return PROJECT_GRANT_REASON;
-    if (segments.some((s) => PROJECT_ACTION_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s))) return PROJECT_ACTION_REASON;
-    return "";
-  }
-  if (FILE_TOOLS.test(tool)) return approvalStateReason(args.file_path ?? args.notebook_path, ws, cwd);
-  if (tool.startsWith("mcp__")) {
-    if (APPLY_TOOL_RE.test(tool)) return KNOWLEDGE_ROUTE_REASON;
+    when(segments.some((s) => PACK_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s)), PACK_ROUTE_REASON);
+    when(segments.some((s) => PROJECT_GRANT_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s)), PROJECT_GRANT_REASON);
+    when(segments.some((s) => PROJECT_ACTION_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s)), PROJECT_ACTION_REASON);
+  } else if (FILE_TOOLS.test(tool)) {
+    add(approvalStateReasons([args.file_path ?? args.notebook_path], ws, cwd));
+  } else if (tool.startsWith("mcp__")) {
+    when(APPLY_TOOL_RE.test(tool), KNOWLEDGE_ROUTE_REASON);
     const strings = stringsIn(args);
+    const browser = BROWSER_TOOLS.test(tool);
+    // Multi-line strings are text, not commands or paths; a single-line one is resolved whatever its length.
+    const lines = strings.filter((v) => !/[\r\n]/.test(v));
     // A single-line MCP string (a shell tool's command) with `pack-grant` and a yes or a confirm (Q58): no relief here.
-    if (strings.some((v) => !/[\r\n]/.test(v) && GRANT_NAME_RE.test(v.replace(/[\\'"`^$]/g, "")) && /yes|confirm/i.test(v))) return GRANT_REASON;
-    if (strings.some((v) => !/[\r\n]/.test(v) && SHELL_LOCK_RES[1].test(v.replace(/[\\'"`^$]/g, "")))) return LOCK_REASON;
-    if (BROWSER_TOOLS.test(tool) && strings.some((v) => LESSONS_PAGE_RE.test(pagePath(v)))) return BROWSER_TOOL_REASON;
-    if (BROWSER_TOOLS.test(tool) && strings.some((v) => REVIEW_PAGE_RE.test(pagePath(v)))) return KNOWLEDGE_BROWSER_REASON;
-    if (BROWSER_TOOLS.test(tool) && strings.some((v) => ACTIVATION_PAGE_RE.test(pagePath(v)))) return ACTIVATION_BROWSER_REASON;
-    if (namesPackSwitch(tool, args, strings)) return PACK_ROUTE_REASON;
-    if (strings.some((v) => PACK_ROUTE_RE.test(decoded(v)))) return PACK_ROUTE_REASON;
-    if (BROWSER_TOOLS.test(tool) && strings.some((v) => PROJECT_ACCESS_PAGE_RE.test(pagePath(v)) || PROJECT_ACCESS_CLICK_RE.test(v))) return PROJECT_GRANT_REASON;
-    if (strings.some((v) => PROJECT_GRANT_ROUTE_RE.test(decoded(v)))) return PROJECT_GRANT_REASON;
-    if (strings.some((v) => PROJECT_ACTION_ROUTE_RE.test(decoded(v)))) return PROJECT_ACTION_REASON;
-    if (BROWSER_TOOLS.test(tool) && (strings.some((v) => PROJECT_CONFIRM_RE.test(v)) || (strings.some((v) => PROJECT_APP_PAGE_RE.test(pagePath(v))) && /\bsend\b/i.test(toolInputText(args))))) return PROJECT_ACTION_REASON;
-    // Multi-line strings are text, not paths; a single-line one is resolved whatever its length.
-    for (const v of strings) {
-      const reason = /[\r\n]/.test(v) ? "" : approvalStateReason(v, ws, cwd);
-      if (reason) return reason;
-    }
+    const bare = lines.map((v) => v.replace(/[\\'"`^$]/g, ""));
+    when(lines.some((v, i) => GRANT_NAME_RE.test(bare[i]) && /yes|confirm/i.test(v)), GRANT_REASON);
+    when(bare.some((v) => SHELL_LOCK_RES[1].test(v)), LOCK_REASON);
+    when(bare.some((v) => SHELL_TRUST_RES[1].test(v)), TRUST_REASON);
+    when(browser && strings.some((v) => LESSONS_PAGE_RE.test(pagePath(v))), BROWSER_TOOL_REASON);
+    when(browser && strings.some((v) => REVIEW_PAGE_RE.test(pagePath(v))), KNOWLEDGE_BROWSER_REASON);
+    when(browser && strings.some((v) => ACTIVATION_PAGE_RE.test(pagePath(v))), ACTIVATION_BROWSER_REASON);
+    when(namesPackSwitch(tool, args, strings), PACK_ROUTE_REASON);
+    when(strings.some((v) => PACK_ROUTE_RE.test(decoded(v))), PACK_ROUTE_REASON);
+    when(browser && strings.some((v) => PROJECT_ACCESS_PAGE_RE.test(pagePath(v)) || PROJECT_ACCESS_CLICK_RE.test(v)), PROJECT_GRANT_REASON);
+    when(strings.some((v) => PROJECT_GRANT_ROUTE_RE.test(decoded(v))), PROJECT_GRANT_REASON);
+    when(strings.some((v) => PROJECT_ACTION_ROUTE_RE.test(decoded(v))), PROJECT_ACTION_REASON);
+    when(browser && (strings.some((v) => PROJECT_CONFIRM_RE.test(v)) || (strings.some((v) => PROJECT_APP_PAGE_RE.test(pagePath(v))) && /\bsend\b/i.test(toolInputText(args)))), PROJECT_ACTION_REASON);
+    add(approvalStateReasons(lines, ws, cwd));
     const text = decoded(toolInputText(args));
-    if (strings.some((v) => APPROVE_ROUTE_RE.test(decoded(v))) && APPROVE_WORD_RE.test(text)) return ROUTE_REASON;
-    if (strings.some((v) => ACTIVATION_ROUTE_RE.test(decoded(v))) && APPROVE_WORD_RE.test(text)) return ACTIVATION_ROUTE_REASON;
-    if (strings.some((v) => KNOWLEDGE_ROUTE_RE.test(decoded(v))) && APPLY_ACTION_RE.test(text)) return KNOWLEDGE_ROUTE_REASON;
+    const approves = APPROVE_WORD_RE.test(text);
+    when(approves && strings.some((v) => APPROVE_ROUTE_RE.test(decoded(v))), ROUTE_REASON);
+    when(approves && strings.some((v) => ACTIVATION_ROUTE_RE.test(decoded(v))), ACTIVATION_ROUTE_REASON);
+    when(APPLY_ACTION_RE.test(text) && strings.some((v) => KNOWLEDGE_ROUTE_RE.test(decoded(v))), KNOWLEDGE_ROUTE_REASON);
   }
-  return "";
+  return [...reasons];
 }
 
 /** The one session-start line about lesson approval, or "". */

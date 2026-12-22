@@ -828,6 +828,18 @@ is not literal in the sense below, so `--yes` could be built at run time. A
 preview and `list` don't ask. Through an MCP tool, a single-line argument that
 names `pack-grant` together with a yes or a confirm asks.
 
+It also covers the pack lock and the pack trust record: writing, moving or deleting
+`dodd.packs.lock.json` or `dodd.packs.trust.json`, and `dodd packs lock` or
+`dodd packs trust` with `--write`, in any order of their options. The preview,
+reading either file and `dodd packs untrust` don't ask.
+
+**A question names every reason that applies**, each once, joined with ` | `. The
+order is fixed: the checks run in the same order for every call, and the state files
+come in the order of the guard's list, not of the command. A question has at most
+1200 characters. When the reasons are longer together, the long ones are shortened to
+one common length, so each still says what it is about; if there are too many even for
+that, the question ends with how many more apply.
+
 **Disposable copies do not ask** (owner decision Q53). The state checks above ask
 only about the live workspace (`DODD_HOME`, else the workspace found from the
 session folder). A shell command on a temp or worktree copy runs unasked only in

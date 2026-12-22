@@ -1,7 +1,8 @@
 // The lessons hook's built-in guard covers the pack on/off switch (v0.50 package 2.4): it asks before an agent's
 // normal tools call the switch route, write the private machine registry (.dodd/machine.yaml, where packOverrides
-// live) or click the switch in a browser tool, and leaves reads and ordinary dashboard checks alone. Temp workspace
-// only; nothing opens a browser.
+// live) or click the switch in a browser tool, and leaves reads and ordinary dashboard checks alone. The same for the
+// pack lock and the pack trust record. A question names every reason that applies, for each kind of call. Temp
+// workspace only; nothing opens a browser.
 //
 //   node plugins/dodd/hooks/pack-guard.selftest.mjs
 import fs from "node:fs";
@@ -9,8 +10,11 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import * as hookModule from "./lessons-hook.mjs";
 
-const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "lessons-hook.mjs");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const HOOK = path.join(HERE, "lessons-hook.mjs");
+const CODEX = path.join(HERE, "codex-hook.mjs");
 const ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" };
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-pack-guard-"));
 let pass = 0;
@@ -26,8 +30,9 @@ fs.mkdirSync(path.join(ws, ".dodd"), { recursive: true });
 fs.mkdirSync(path.join(ws, "content"), { recursive: true });
 fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "{}\n");
 
-function decide(tool, input, edit = false) {
-  const r = spawnSync(process.execPath, [HOOK, "tool", ...(edit ? ["--guards-only"] : [])], {
+function decide(tool, input, edit = false, hook = HOOK) {
+  const mode = hook === CODEX ? ["--ws", ws] : edit ? ["--guards-only"] : [];
+  const r = spawnSync(process.execPath, [hook, "tool", ...mode], {
     input: JSON.stringify({ session_id: "pg", cwd: ws, tool_name: tool, tool_input: input }),
     encoding: "utf8",
     env: ENV,
@@ -98,6 +103,117 @@ try {
   check("asks before an MCP shell running the lock write", asks("mcp__shell__run", { command: "dodd packs lock --write --expected-plan abc" }));
   check("the lock preview does not ask", silent("Bash", { command: "node ops/scripts/dodd.mjs packs lock --preview --adopt mine --ws ." }));
   check("reading the lock does not ask", silent("Bash", { command: "cat dodd.packs.lock.json" }));
+
+  // `dodd` takes --ws and --core out wherever they stand, and a long command may go over two lines.
+  for (const [name, command] of [
+    ["--ws before lock", 'dodd packs --ws "C:/My files/ws" lock --write --expected-plan abc'],
+    ["lock over two lines", "dodd packs lock --adopt mine@abc \\\n  --write --expected-plan abc"],
+  ]) check(`asks before ${name}`, /pack lock/.test(decide("Bash", { command }).reason), command);
+
+  // The pack trust record: writing it records trust in a repository, which is the owner's decision.
+  const PLAN = "--expected-plan abc";
+  for (const [name, command, tool = "Bash"] of [
+    ["dodd packs trust --write", `dodd packs trust acme/pack --write ${PLAN}`],
+    ["--write before the repository", `node ops/scripts/dodd.mjs packs trust --write ${PLAN} acme/pack`],
+    ["--write at the end", `dodd packs trust --json acme/pack --url https://example.test/pack.git ${PLAN} --write`],
+    ["--ws before trust", `dodd packs --ws "C:/My files/ws" trust acme/pack --write ${PLAN}`],
+    ["--core and --ws before trust", `dodd packs --core /opt/core --ws . trust acme/pack ${PLAN} --write`],
+    ["options before packs", `dodd --ws . --core /opt/core packs trust acme/pack --write ${PLAN}`],
+    ["packs.mjs trust --write", `node ops/scripts/packs.mjs trust acme/pack ${PLAN} --write`],
+    ["trust over two lines", `dodd packs trust acme/pack \\\n  --write ${PLAN}`],
+    ["trust over two lines in PowerShell", `dodd packs trust acme/pack \`\n  --write ${PLAN}`, "PowerShell"],
+    ["trust inside a substitution", `echo $(dodd packs trust acme/pack --write ${PLAN})`],
+    ["rewriting the trust record", "echo '{}' > dodd.packs.trust.json"],
+    ["a here-document into it", "cat > dodd.packs.trust.json <<'EOF'\n{}\nEOF"],
+    ["moving a file over it", "mv new.json dodd.packs.trust.json"],
+    ["moving it away", "mv dodd.packs.trust.json old.json"],
+    ["deleting it", "rm dodd.packs.trust.json"],
+    ["PowerShell deleting it", "Remove-Item .\\dodd.packs.trust.json", "PowerShell"],
+  ]) {
+    const r = decide(tool, { command });
+    check(`asks before ${name}`, r.decision === "ask" && /pack trust record/.test(r.reason) && !/ \| /.test(r.reason), JSON.stringify(r));
+  }
+  const trustFile = path.join(ws, "dodd.packs.trust.json");
+  const trust = decide("Write", { file_path: trustFile, content: "{}\n" }, true);
+  check("asks before a file edit of dodd.packs.trust.json", trust.decision === "ask" && /pack trust record/.test(trust.reason), JSON.stringify(trust));
+  check("asks before an Edit of it by a relative path", asks("Edit", { file_path: "./content/../dodd.packs.trust.json", old_string: "a", new_string: "b" }, true));
+  check("asks before an MCP call naming the trust record", /pack trust record/.test(decide("mcp__filesystem__move_file", { source: "new.json", destination: trustFile }).reason));
+  for (const command of [`dodd packs trust acme/pack --write ${PLAN}`, `dodd packs --ws . trust ${PLAN} acme/pack --write`]) {
+    check("asks before an MCP shell recording trust", /pack trust record/.test(decide("mcp__shell__run", { command }).reason), command);
+  }
+  check("the trust question says whose decision it is and what to do instead", /user's decision/.test(trust.reason) && /preview/.test(trust.reason) && /give the user the command/.test(trust.reason), trust.reason);
+  for (const [name, command] of [
+    ["the trust preview", "dodd packs trust acme/pack --url https://example.test/pack.git --json"],
+    ["the trust preview with --ws first", "dodd packs --ws . trust acme/pack"],
+    ["a trust preview before another command's --write", "dodd packs trust acme/pack && npx prettier --write docs"],
+    ["a trust preview in a script with another --write", "dodd packs trust acme/pack\necho $(npx prettier --write docs)"],
+    ["reading the trust record", "cat dodd.packs.trust.json"],
+    ["its history", "git log -p dodd.packs.trust.json"],
+    ["dodd packs untrust", "dodd packs untrust acme --stop"],
+    ["a search for the command", 'grep -rn "packs trust acme/pack --write" docs'],
+  ]) check(`${name} does not ask`, silent("Bash", { command }), command);
+  check("an MCP shell showing the trust preview does not ask", silent("mcp__shell__run", { command: "dodd packs trust acme/pack" }));
+  check("an MCP shell taking trust away does not ask", silent("mcp__shell__run", { command: "dodd packs untrust acme" }));
+
+  // A question names every reason that applies, each once, in the order of the checks.
+  const WORDS = {
+    browser: "opens the user's browser", lessons: "lesson approval state", knowledge: "knowledge update approval", activation: "activation approval state",
+    registry: "private machine registry", lock: "the pack lock", trust: "the pack trust record", store: "pack grant store", projects: "project app's grants",
+    cleanup: "relative state cleanup", grant: "grant or revoke a pack", approve: "lessons approve route", approveSkill: "an approval to /api/activation",
+    backup: "private state backup", apply: "apply a knowledge update", switch: "pack on/off switch", actions: "project app's actions",
+    lessonsPage: "dashboard's lessons page", updatesPage: "update review page", activationPage: "activation Review page",
+  };
+  const named = (reason) => reason.split(" | ").map((r) => Object.keys(WORDS).filter((k) => r.includes(WORDS[k])).join("+") || r);
+  const names = (name, expected, tool, input, edit, hook) => {
+    const r = decide(tool, input, edit, hook);
+    check(`names ${name}`, r.decision === (hook ? "deny" : "ask") && named(r.reason).join() === expected.join(), `${r.decision}: ${named(r.reason)}`);
+    return r;
+  };
+  const GRANT = "dodd pack-grant tool acme read --yes --confirm abc123";
+  const LOCK = `dodd packs lock --write ${PLAN}`;
+  const post = (route, body = "") => `curl -X POST http://127.0.0.1:38472/api/${route} -d '${body}'`;
+  for (const [name, expected, command] of [
+    ["the pack lock and the pack grant", ["lock", "grant"], `${LOCK} && ${GRANT}`],
+    ["the same for the other order", ["lock", "grant"], `${GRANT} && ${LOCK}`],
+    ["one reason once", ["lock"], `${LOCK}; rm dodd.packs.lock.json`],
+    ["the files of every segment", ["registry", "lock", "trust"], "rm dodd.packs.trust.json; ls; rm dodd.packs.lock.json\nrm .dodd/machine.yaml"],
+    ["several files in one segment", ["lessons", "registry", "store"], "rm .dodd/pack-grants.json .dodd/machine.yaml .dodd/lessons/activations.json"],
+    ["a folder changed into and a file", ["knowledge", "projects"], "cd .dodd/knowledge-updates && rm x.json ../project-grants.json"],
+    ["everything a substitution names", ["activation", "lock", "grant"], `rm $(echo x) dodd.packs.lock.json .dodd/activation/state.json; ${GRANT}`],
+    ["a cleanup and a file", ["cleanup", "registry"], "cd /srv/fixture; rm -rf .dodd; rm /srv/ws/.dodd/machine.yaml"],
+    ["the browser and a file", ["browser", "registry"], "rm .dodd/machine.yaml; dodd open"],
+    ["both approve routes", ["approve", "approveSkill"], `${post("activation", '{"action":"approve"}')}; ${post("lessons", '{"action":"approve"}')}`],
+    ["the other routes and the backup", ["backup", "apply", "switch", "projects", "actions"],
+      [post("projects/AA/app/actions"), post("projects/AA/app/grants"), post("packs/acme/enabled"), post("knowledge-updates", '{"action":"apply"}'), "node ops/scripts/state-backup.mjs restore --from D:/b"].join("; ")],
+  ]) names(name, expected, "Bash", { command });
+  names("the reasons in PowerShell", ["registry", "trust"], "PowerShell", { command: "Remove-Item dodd.packs.trust.json; Set-Content .dodd\\machine.yaml 'version: 1'" });
+  const registryFile = path.join(ws, ".dodd", "machine.yaml");
+  const mcp = names("every file an MCP call holds", ["registry", "trust"], "mcp__filesystem__edit_files", { files: [{ path: trustFile }, { path: registryFile }, { path: trustFile }] });
+  check("the order of the arguments does not change the text", decide("mcp__filesystem__edit_files", { files: [{ path: registryFile }, { path: trustFile }] }).reason === mcp.reason);
+  const long = "0123456789/".repeat(10000);
+  names("the file beside a very long argument", ["lock"], "mcp__filesystem__write_file", { path: path.join(ws, "dodd.packs.lock.json"), content: long });
+  names("the folder of a path longer than any file system takes", ["lessons"], "mcp__filesystem__write_file", { path: path.join(ws, ".dodd", "lessons", long) });
+  names("the commands of an MCP shell", ["grant", "lock", "trust"], "mcp__shell__run", { command: `${LOCK} && dodd packs trust acme/pack --write ${PLAN} && ${GRANT}` });
+  names("the page, the switch and the file of a browser tool", ["lessonsPage", "activationPage", "switch", "lock"], "mcp__playwright__browser_run", { url: "http://localhost:38472/review/lessons", next: "/review/activation", element: "Turn off", save: path.join(ws, "dodd.packs.lock.json") });
+  names("the routes of an MCP fetch", ["approve", "approveSkill", "apply"], "mcp__fetch__fetch", { urls: ["http://localhost:38472/api/knowledge-updates", "http://localhost:38472/api/activation", "http://localhost:38472/api/lessons"], body: '{"action":"apply","then":"approve"}' });
+  names("one reason for a file edit", ["lock"], "Write", { file_path: path.join(ws, "dodd.packs.lock.json"), content: "dodd.packs.trust.json" }, true);
+  const codex = names("both reasons in Codex, as a deny", ["lock", "grant"], "Bash", { command: `${LOCK} && ${GRANT}` }, false, CODEX);
+  check("Codex says why it is blocked", codex.reason.includes("Codex hooks cannot ask"), codex.reason);
+
+  // The length limit: long reasons get shorter together, and none goes without a trace.
+  const files = [".dodd/lessons/a", ".dodd/knowledge-updates/a", ".dodd/activation/a", ".dodd/machine.yaml", "dodd.packs.lock.json", "dodd.packs.trust.json", ".dodd/pack-grants.json", ".dodd/project-grants.json"];
+  const all = names("sixteen reasons in one command", ["browser", "lessons", "knowledge", "activation", "registry", "lock", "trust", "store", "projects", "grant", "approve", "approveSkill", "backup", "apply", "switch", "actions"], "Bash", {
+    command: [`rm ${files.join(" ")}`, GRANT, post("lessons", "approve"), post("activation"), post("knowledge-updates", "action=apply"), post("packs/acme/enabled"), post("projects/AA/app/actions"), "node ops/scripts/state-backup.mjs restore", "dodd open"].join("; "),
+  });
+  check("the question stays within 1200 characters", all.reason.length <= 1200, all.reason.length);
+  const { joinReasons = () => "" } = hookModule;
+  check("two reasons within the limit are not shortened", joinReasons(["a".repeat(600), "b".repeat(597)]) === `${"a".repeat(600)} | ${"b".repeat(597)}`);
+  check("one reason is cut at the limit, as before", joinReasons(["a".repeat(1300)]) === "a".repeat(1200));
+  const uneven = joinReasons(["short", "b".repeat(1190), "c".repeat(1190)]);
+  check("a short reason stays whole beside long ones", uneven.startsWith("short | b") && uneven.length <= 1200 && uneven.length > 1100 && uneven.endsWith("c..."), uneven.length);
+  const many = joinReasons(Array.from({ length: 40 }, (_, i) => `Dodd lesson number-${i}: ${"x".repeat(200)}`));
+  const shown = many.split(" | ").length - 1;
+  check("more reasons than fit are counted", many.length <= 1200 && shown >= 15 && many.endsWith(` | and ${40 - shown} more reasons apply`), many.slice(-60));
 
   // Reads and ordinary checks do not ask.
   check("reading the machine registry does not ask", silent("Bash", { command: "cat .dodd/machine.yaml" }));

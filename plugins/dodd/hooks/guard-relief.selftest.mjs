@@ -50,7 +50,7 @@ const J = fwd(link);
 const Tb = tmpWs; // native separators, for PowerShell
 const Lb = live;
 
-function decide(tool, input, { cwd = live, env = {}, edit = false } = {}) {
+function answer(tool, input, { cwd = live, env = {}, edit = false } = {}) {
   const r = spawnSync(process.execPath, [HOOK, "tool", ...(edit ? ["--guards-only"] : [])], {
     input: JSON.stringify({ session_id: "gr", cwd, tool_name: tool, tool_input: input }),
     encoding: "utf8",
@@ -63,8 +63,9 @@ function decide(tool, input, { cwd = live, env = {}, edit = false } = {}) {
   } catch {
     out = null;
   }
-  return out?.hookSpecificOutput?.permissionDecision ?? "none";
+  return out?.hookSpecificOutput ?? {};
 }
+const decide = (tool, input, opts) => answer(tool, input, opts).permissionDecision ?? "none";
 const fakeTemp = { TEMP: altTemp, TMP: altTemp, TMPDIR: altTemp };
 const asks = (name, tool, input, opts) => {
   const d = decide(tool, input, opts);
@@ -303,6 +304,20 @@ try {
   silent("a glob on file names", "Bash", bash("rm -f dist/*.map"));
   silent("git grep -O with a plain pager", "Bash", bash("git grep -Oless foo"));
   silent("relief still holds for a literal temp path", "Bash", bash(`rm -rf ${T}/.dodd/lessons`));
+
+  // ---- The relief covers only the state-file reasons: another reason in the same command is still named ----
+  const reasons = (name, words, command) => {
+    const r = answer("Bash", bash(command));
+    const parts = (r.permissionDecisionReason ?? "").split(" | ");
+    check(`names: ${name}`, r.permissionDecision === "ask" && parts.length === words.length && words.every((w, i) => parts[i].includes(w)), JSON.stringify(r));
+  };
+  reasons("only the route beside temp state", ["lessons approve route"], `mkdir -p ${T}/.dodd/lessons ${T}/api/lessons/approve`);
+  reasons("only the restore beside temp state", ["private state backup"], `echo state-backup restore > ${T}/.dodd/lessons/a`);
+  reasons("only the grant beside temp state", ["grant or revoke a pack"], `touch ${T}/.dodd/lessons/pack-grant-yes`);
+  reasons("the state and the grant without relief", ["lesson approval state", "grant or revoke a pack"], `rm -rf ${T}/.dodd/lessons && dodd pack-grant tool acme read --yes --confirm abc123`);
+  reasons("a temp and a live file", ["lesson approval state", "private machine registry"], `rm -rf ${T}/.dodd/lessons ${L}/.dodd/machine.yaml`);
+  silent("a temp copy of the pack trust record", "Bash", bash(`cp ${T}/a.json ${T}/dodd.packs.trust.json`));
+  asks("the live pack trust record", "Bash", bash(`cp ${T}/a.json ${L}/dodd.packs.trust.json`));
 } finally {
   try {
     fs.unlinkSync(link); // remove the link itself, never its target
