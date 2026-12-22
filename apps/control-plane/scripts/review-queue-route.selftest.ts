@@ -1001,12 +1001,17 @@ async function main() {
   });
   await check("a job that isn't found is said to be missing only when every job definition could be read", async () => {
     const clean = snapshot(), effect = async (id: string) => (await loadReviewQueue()).items.find((i) => i.id === `question:${id}`)!.effect;
+    // The dashboard keeps its list of modules for two seconds. It is asked anew after each change here: otherwise it
+    // depends on the clock whether the next check still sees the damaged file.
+    const { recheckContributions } = await import("../lib/data/contributions");
     assert.match(await effect(byJob.id), /no job of that name was found/);
     for (const [file, text] of [["mods/feed/dodd.module.yaml", "name: ["], ["dodd.config.yaml", "modules: ["]]) {
       put(file, text);
+      recheckContributions();
       assert.match(await effect(byJob.id), /not every job definition can be read/, file);
       assert.match(await effect(byRealJob.id), /goes to the job's next run/, file);
       restore(clean);
+      recheckContributions();
     }
     recheckContributions(); // else the damaged module files may count for two more seconds
   });
