@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { describeCron } from "../lib/format/display";
 import { CORE_SOURCE, inJobOrder, OTHER_GROUP, purposeOf, sourceForDir } from "../lib/job-groups";
-import { jobFails, jobRunner, jobStatus, jobSummary } from "../lib/job-health";
+import { SCHEDULER_REASONS, SCHEDULER_STATES } from "@dodd/core-lib/embedded-scheduler";
+import { jobFails, jobRunner, jobStatus, jobSummary, whyOff } from "../lib/job-health";
 import { scheduleWords, shiftCron, wouldRun } from "../lib/job-schedule";
 import type { JobState } from "../lib/types";
 
@@ -31,8 +32,9 @@ test("a job's state is one rule", () => {
   assert.equal(says({ lastRun: { status: "running" }, enabled: false }), "Running off", "Run now on a job that is off");
   assert.equal(says({ late: true }), "Late on");
   assert.equal(says({ late: true }, false), "On on", "nothing was due to start it");
-  assert.equal(says({ lastRun: { status: "success", degraded: true } }), "Degraded on");
+  assert.equal(says({ lastRun: { status: "success", degraded: true } }), "Check result on");
   assert.equal(says({ scheduleError: "no such zone" }), "Not scheduled on");
+  assert.equal(says({ scheduleError: "no such zone", late: true }), "Not scheduled on", "why it is late");
   assert.equal(says(null), "State unknown");
   assert.equal(says({}, true, "frequency: Required"), "Can't be read");
 });
@@ -44,6 +46,15 @@ test("failing is what the counter of failing jobs counts", () => {
     const counted = enabled && managedBy === "jobs" && status === "failed";
     assert.deepEqual([jobFails(st), jobStatus({ state: st }, true).is.includes("failing")], [counted, counted], `${enabled} ${managedBy} ${status}`);
   }
+});
+
+test("why no job starts by itself, in words for people", () => {
+  for (const state of SCHEDULER_STATES) for (const reason of [null, "other", ...SCHEDULER_REASONS]) {
+    const why = whyOff({ state, reason });
+    assert.match(why, /^[A-Z].*\.$/, `${state} ${reason}`);
+    assert.doesNotMatch(why, /DODD_|sqlite|lease|dispatch|pid/i, `${state} ${reason}`);
+  }
+  assert.notEqual(whyOff({ state: "disabled", reason: "DODD_SCHEDULER=0" }), whyOff({ state: "unknown", reason: null }), "what is not known is not blamed on a setting");
 });
 
 test("what runs a job, and what it does", () => {
@@ -93,7 +104,7 @@ test("a schedule at the time it is here", () => {
 
 test("by source and purpose, whatever the state is", () => {
   const packs = [{ id: "mail", label: "inbound-mail", dir: "C:\\org\\packages\\inbound-mail" }, { id: "acme", label: "acme-pack", dir: "C:/org/packages/acme/" }];
-  const job = (name: string, dir: string, category?: string) => ({ name, source: sourceForDir(dir, packs), state: category === undefined ? null : { display: { category } } });
+  const job = (name: string, dir: string, category?: string) => ({ name, source: sourceForDir(dir, packs), about: category === undefined ? null : { display: { category } } });
   const all = [
     job("support-read", "c:/ORG/packages/inbound-mail/modules/m/jobs/s", "Sources"), job("digest", "C:\\org\\core\\modules\\a\\jobs\\d", "Reports"), job("lost", "C:\\org\\core\\modules\\a\\jobs\\l"),
     job("ci", "C:\\org\\packages\\acme\\modules\\c\\jobs\\ci", "CI"), job("brief", "C:\\org\\core\\modules\\a\\jobs\\b", " Reports "), job("lookalike", "C:\\org\\packages\\acme-old\\modules\\c\\jobs\\x", "Knowledge"),

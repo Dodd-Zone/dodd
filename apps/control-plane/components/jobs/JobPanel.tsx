@@ -5,15 +5,29 @@ import { JobDetail } from "@/components/pulse/JobDetail";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { useSplitMode } from "@/components/register/RegisterSplit";
 import type { JobsView, ListedJob } from "@/lib/pages/jobs";
+import type { TypedJob, TypeJob } from "./use-typed-jobs";
 
-/** The open job beside the list: today's panel. `job`: what the list has under this name now. It is not taken away from under an unsaved note. */
-export function JobPanel({ id, job, view, onClose, onChanged }: { id: string; job?: ListedJob; view: JobsView; onClose: () => void; onChanged: () => void }) {
-  const [last, setLast] = useState(job);
-  const [typed, setTyped] = useState(false);
-  if (job && job !== last) setLast(job);
+interface JobPanelProps {
+  id: string;
+  /** What the list has under this name now. */
+  job?: ListedJob;
+  view: JobsView;
+  typed?: TypedJob;
+  onType: TypeJob;
+  onClose: () => void;
+  onChanged: () => void;
+}
+
+/** The open job beside the list: today's panel. What was read last stays while the state can't be read, and while something typed is not saved. */
+export function JobPanel({ id, job, view, typed, onType, onClose, onChanged }: JobPanelProps) {
+  const [last, setLast] = useState(job?.state ? job : typed?.job);
+  if (job?.state && job !== last) setLast(job);
   const panel = { mode: useSplitMode(), onClose, backLabel: "Jobs" };
-  const shown = job ?? (typed ? last : undefined);
-  if (shown) return <JobDetail job={shown} gone={!job} panel={panel} onTyped={setTyped} onChanged={onChanged} schedulerOff={!view.scheduler.running} paused={view.paused === true} />;
+  const written = typed?.note !== undefined || typed?.schedule !== undefined;
+  const unread = job && !job.state && last ? { ...last, invalid: job.invalid } : undefined;
+  const shown = unread ?? job ?? (written ? last : undefined);
+  const away = unread ? "unread" : job ? undefined : "gone";
+  if (shown) return <JobDetail job={shown} away={away} panel={panel} typed={typed} onType={onType} onChanged={onChanged} schedulerOff={!view.scheduler.running} paused={view.paused === true} />;
   return (
     <RegisterInspector recordKey={id} title="Job not found" {...panel}>
       <p className="pulse-dim jd-pad" role="status">

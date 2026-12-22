@@ -1,7 +1,7 @@
 // Self-test: what the Jobs page reads (lib/pages/jobs.ts), over a made-up workspace.
 //   - every job of the core and the packs, with its state, by source, purpose and name; nothing is written;
 //   - a definition that can't be used is named, without a path of this PC, and the rest stays;
-//   - without the run history the jobs stay, and what is not known is not said;
+//   - without the run history the jobs stay in their groups with what their definitions say, and what is not known is not said;
 //   - folders that can't be read are an error, not an empty page.
 // Run: node --conditions=react-server --import tsx scripts/jobs-read.selftest.ts
 import assert from "node:assert/strict";
@@ -21,12 +21,13 @@ const files = () => fs.readdirSync(root, { recursive: true, withFileTypes: true 
 
 test("the Jobs page reads what is there", async () => {
   // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
-  const { definition, modulesOf, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
+  const { configFile, definition, modulesOf, openRuns, writeJobs, writeRuns } = await import("../e2e/fixtures/jobs.mjs");
   writeJobs(root);
   writeRuns(root);
   const { loadJobsPage } = await import("../lib/pages/jobs");
   const { getJobsService } = await import("../lib/jobs");
-  const { jobStatus } = await import("../lib/job-health");
+  const { jobRunner, jobStatus, jobSummary } = await import("../lib/job-health");
+  const { purposeOf } = await import("../lib/job-groups");
   after(() => {
     getJobsService().close();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -55,11 +56,23 @@ test("the Jobs page reads what is there", async () => {
   assert.ok(!JSON.stringify([broken.partial, broken.rows.map((j) => j.invalid)]).includes(path.basename(root)), "no path of this PC");
   fs.writeFileSync(file, good);
 
+  // What the workspace sets for a job.
+  const config = fs.readFileSync(configFile(root), "utf8");
+  fs.writeFileSync(configFile(root), `${config}jobs:\n  daily-brief: { category: Mornings }\n  weekly-review: { timezone: Mars/Base }\n`);
+  const set = await loadJobsPage();
+  const job = (view: typeof set, id: string) => view.rows.find((j) => j.id === id)!;
+  assert.equal(purposeOf(job(set, "daily-brief")), "Mornings");
+  assert.match(job(set, "weekly-review").state!.scheduleError!, /Mars\/Base/);
+  assert.equal(jobStatus(job(set, "weekly-review"), true).label, "Not scheduled");
+
   const runs = openRuns(root);
   runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
   const blind = await loadJobsPage();
   assert.deepEqual([blind.rows.length, blind.paused, blind.partial.map((p) => p.name)], [18, null, ["Run state"]]);
   assert.ok(blind.rows.every((j) => j.state === null && jobStatus(j, true).label === "State unknown"));
+  const known = (view: typeof set) => view.rows.map((j) => [j.id, purposeOf(j), jobSummary(j.about), jobRunner(j.about!)]);
+  assert.deepEqual(known(blind), known(set), "what a job is for, what it does and what runs it are known without its state");
+  fs.writeFileSync(configFile(root), config);
   runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state");
   runs.close();
 

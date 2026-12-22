@@ -46,11 +46,11 @@ export function groupName(group: string | null | undefined): string {
 interface Placed {
   name: string;
   source: JobSource;
-  state: { display: { category?: string } } | null;
+  about: { display: { category?: string } } | null;
 }
 
 /** What a job is for: its category. */
-export const purposeOf = (job: Pick<Placed, "state">): string => groupName(job.state?.display.category);
+export const purposeOf = (job: Pick<Placed, "about">): string => groupName(job.about?.display.category);
 
 /** Core first, then the packs by name; inside each the purposes by name, "Other" last; then the jobs by name. */
 export function inJobOrder<T extends Placed>(jobs: readonly T[]): T[] {

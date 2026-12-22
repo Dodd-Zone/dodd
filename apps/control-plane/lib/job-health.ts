@@ -15,6 +15,22 @@ export function jobFails(st: { enabled: boolean; managedBy: string; lastRun: { s
   return st.enabled && st.managedBy === "jobs" && st.lastRun?.status === "failed";
 }
 
+/** A run that ended well, but a tool was refused to its agent, or the agent's report could not be read. What it made may be complete or not. */
+export const CHECK_RESULT = "Check result";
+
+const NO_LEASE = "Dodd can't tell whether another process starts them, and tries again by itself.";
+/** Why no job starts by itself, by the scheduler's reason (SCHEDULER_REASONS in @dodd/core-lib/embedded-scheduler). */
+const OFF: Record<string, string> = {
+  "DODD_SCHEDULER=0": "This dashboard was started without its scheduler. Restart it in the usual way.",
+  "supervised-not-dispatching": "The process that should start them is not working. Restart Dodd.",
+  "sqlite-unavailable": "The scheduler needs Node.js 24 or newer. Restart Dodd with it.",
+  "start-failed": "The scheduler could not start. Restart Dodd to try again.",
+  unreadable: NO_LEASE, "lease-unavailable": NO_LEASE, "lease-lost": NO_LEASE,
+};
+export function whyOff({ state, reason }: { state: string; reason: string | null }): string {
+  return OFF[reason ?? ""] ?? (state === "stopping" || state === "stopped" ? "The scheduler has stopped. Restart Dodd to start it again." : "Dodd can't say why. Restart it to try again.");
+}
+
 /** What ?status= can ask for. */
 export type JobAnswer = "failing" | "on" | "off";
 export interface JobStatus {
@@ -32,20 +48,20 @@ export function jobStatus({ state: st, invalid }: Pick<JobSummary, "state" | "in
   if (st.lastRun?.status === "running") return { kind: "running", label: "Running", is: [st.enabled ? "on" : "off"] };
   if (!st.enabled) return { kind: "off", label: "Off", is: ["off"] };
   if (jobFails(st)) return { kind: "failed", label: "Failed", is: ["failing", "on"] };
+  if (st.scheduleError) return { kind: "attention", label: "Not scheduled", is: ["on"] }; // also the reason why it is late
   if (jobIsLate(st, firing)) return { kind: "late", label: "Late", is: ["on"] };
-  if (st.scheduleError) return { kind: "attention", label: "Not scheduled", is: ["on"] };
-  if (st.lastRun?.degraded) return { kind: "attention", label: "Degraded", is: ["on"] };
+  if (st.lastRun?.degraded) return { kind: "attention", label: CHECK_RESULT, is: ["on"] };
   return { kind: "active", label: "On", is: ["on"] };
 }
 
 /** An agent job spends tokens; a script does not. The words are of its own definition: "Agent · claude", "Script · node". */
-export function jobRunner(st: Pick<JobState, "runner" | "agent">): { is: "agent" | "script"; label: string } {
+export function jobRunner(st: { runner: string; agent?: { harness: string } }): { is: "agent" | "script"; label: string } {
   const agent = (st.agent?.harness ?? (st.runner === "node" ? undefined : st.runner))?.replace(/^claude-code$/, "claude");
   return agent ? { is: "agent", label: `Agent · ${agent}` } : { is: "script", label: `Script · ${st.runner}` };
 }
 
 /** What the job does, in one line: its display.summary, else the first sentence of its description. */
-export function jobSummary(st: Pick<JobState, "display" | "description"> | null | undefined): string | undefined {
+export function jobSummary(st: (Pick<JobState, "description"> & { display: { summary?: string } }) | null | undefined): string | undefined {
   const text = st?.display.summary || st?.description?.replace(/\s+/g, " ").trim();
   if (!text || st?.display.summary) return text || undefined;
   const first = /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;

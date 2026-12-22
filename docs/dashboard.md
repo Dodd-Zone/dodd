@@ -1276,8 +1276,9 @@ next run and its last ten runs.
   (`display.category`, [jobs.md](jobs.md); "Other" without one). Inside a purpose the order is by name, so a refresh moves
   nothing. Groups fold, and the browser remembers which.
 - **State** is one rule (`lib/job-health.ts`), the same for the row, for `status=` and for a count of failing jobs:
-  Can't be read, State unknown, Runs elsewhere, Running, Off, Failed, Late, Not scheduled, Degraded, On, the first that
-  holds. *Failing* is a job that this scheduler runs, that is on and whose latest run failed. No job is Late while the
+  Can't be read, State unknown, Runs elsewhere, Running, Off, Failed, Not scheduled, Late, Check result, On, the first that
+  holds. *Check result* is a run that ended well, but a tool was refused to its agent, or the agent's report could not be read
+  (`degraded` in the run history). *Failing* is a job that this scheduler runs, that is on and whose latest run failed. No job is Late while the
   scheduler is off or the jobs are paused, since nothing was due to start it.
 - **What runs it.** "Agent · claude" spends tokens and says so; "Script · node" does not.
 - **Schedule** in words, at the time it is in the zone of the workspace (this computer): a job kept as 08:05 UTC reads "Daily at 12:05"
@@ -1288,21 +1289,26 @@ next run and its last ten runs.
   `?tab=jobs`, `?jq=`, `?jstate=` and `?jrunner=`; `?jcat=` and `?jgroup=` have no successor and are dropped.
   `?tab=activity` is Activity > Feed.
 - **Read again** every minute while the page is visible; "Updated 1 min ago" beside the title says how old it is. What is
-  open, typed or focused stays.
+  open, typed or focused stays. The page first asks `GET /api/health?scope=web`: without an answer, or with one from another
+  build, nothing is loaded and the line grows old. The next click loads the new build.
 - **Pause all jobs** asks first; **Resume all jobs** does not. What falls due while paused is skipped, and the answer names
-  what that was. Run now still works.
+  the jobs with a missed run that will not be made up, also one missed before the pause. Run now still works, and a job that
+  runs elsewhere goes on.
 - **Alerts** say what is wrong and what it does to the jobs: `dodd.config.yaml` can't be used, the scheduler is off (with
-  the number of jobs that will not start and the reason), all jobs are paused. In the normal setup a line says that another
-  process of Dodd starts the jobs, so a restart of the dashboard stops none.
+  the number of jobs that will not start and the reason; the scheduler's own words are under Details), all jobs are paused,
+  or a job that is on has a schedule that can't be used, such as an unknown time zone. A dashboard on standby says that
+  another Dodd process starts the jobs.
 - **What can't be read** is named above the rows with the reason, and the rest stays: one definition, the packs, or the
-  history of runs (then states and runs are "unknown" and "unavailable", never 0). If the jobs can't be read at all, the
+  history of runs (then states and runs are "unknown" and "unavailable", never 0; the groups and what a job does stay, from
+  its definition). If the jobs can't be read at all, the
   page says so and **Retry** reads them again.
 - **The open job** (`?job=<name>`; beside the rows above 1240px, a sheet below that, a full page with Back on a phone; a name
   with no job shows "Job not found"):
   - what the job does: the summary, then the full `description`;
   - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
-    when you leave the field. What you type stays when the list is read again, filtered or shown at another width, and
-    also when the job itself goes away;
+    when you leave the field. The page keeps what you type here and in Change schedule for each job until it is saved or
+    cancelled: when the list is read again, filtered or shown at another width, while another job is open, and when the
+    job's state can't be read or the job itself goes away. What could not be saved is said, with the name of the job;
   - "Needs attention" for a late, failed or degraded switched-on job: the failure
     streak, the error and the blocked tools;
   - facts as label and value rows: schedule, next run, source, runner, last success,

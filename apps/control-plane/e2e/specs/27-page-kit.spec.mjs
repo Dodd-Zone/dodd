@@ -123,7 +123,7 @@ flow("page-kit.states", {}, async ({ page, ctx, base, phone, go }) => {
 
 flow("page-kit.refresh", desktop, async ({ page, ctx, base, go }) => {
   await page.addInitScript(() => {
-    globalThis.EventSource = class { constructor() { globalThis.exampleChanged = () => this.onmessage?.({}); } close() {} };
+    globalThis.EventSource = class { constructor() { globalThis.exampleChanged = () => this.onmessage?.({}); globalThis.exampleBack = () => { this.onerror?.({}); this.onopen?.({}); }; } close() {} };
   });
   const changed = async (state) => { await show(ctx, base, state); await page.evaluate(() => globalThis.exampleChanged()); };
   await go(`${URL_}?status=all&sort=title`);
@@ -133,6 +133,20 @@ flow("page-kit.refresh", desktop, async ({ page, ctx, base, go }) => {
   await search(page).pressSequentially(" 2", { delay: 30 });
   await says(page, "7 of 12");
   assert.deepEqual([await search(page).inputValue(), await focused(page)], ["part 2", "Search tasks"], "typed text and focus stay");
+
+  // The events are back, but the server is not quite: Next would answer a failed refresh by loading the whole page anew.
+  await page.evaluate(() => { globalThis.same = true; });
+  const reads = /api\/health|_rsc=/;
+  await page.route(reads, (r) => r.fulfill({ status: 502, body: "Bad gateway" }), { times: 1 });
+  const refused = page.waitForResponse((r) => r.status() === 502);
+  await show(ctx, base, "ready");
+  await page.evaluate(() => globalThis.exampleBack());
+  await refused;
+  await page.waitForTimeout(500);
+  assert.deepEqual([await page.evaluate(() => globalThis.same), await search(page).inputValue(), await focused(page)], [true, "part 2", "Search tasks"], "one 502 loads nothing anew");
+  await says(page, "7 of 12");
+  await page.evaluate(() => globalThis.exampleBack());
+  await eventually(async () => assert.notEqual((await expectCount(page))[1], 12, "the next one reads it again"));
 
   await search(page).fill("");
   await changed("ready");

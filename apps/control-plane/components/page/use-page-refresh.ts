@@ -1,24 +1,23 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { sameDashboard, useRefresh } from "./use-refresh";
 
 /** Changes that come together are one refresh. */
 const TOGETHER_MS = 150;
 
 /**
- * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost. What
- * the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows.
+ * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost, if the
+ * same dashboard still answers. What the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows.
  */
 export function usePageRefresh(asOf: string | undefined, events?: string) {
-  const router = useRouter();
   const query = useSearchParams().toString();
-  const [refreshing, start] = useTransition();
+  const [refreshing, refresh] = useRefresh();
   const [tick, setTick] = useState(0);
   const [changes, setChanges] = useState(0);
   const asked = useRef(0);
   const read = useRef(0);
-  const refresh = () => start(() => router.refresh());
   const latest = useRef(refresh);
   useEffect(() => { latest.current = refresh; });
 
@@ -44,11 +43,15 @@ export function usePageRefresh(asOf: string | undefined, events?: string) {
   // Next drops a refresh on its way when the address changes (a letter typed in the search), so it is asked for again.
   useEffect(() => {
     if (changes === read.current) return;
-    const soon = setTimeout(() => {
+    let dropped = false;
+    const soon = setTimeout(async () => {
       asked.current = changes;
-      latest.current();
+      if (await sameDashboard() && !dropped) latest.current();
     }, TOGETHER_MS);
-    return () => clearTimeout(soon);
+    return () => {
+      dropped = true;
+      clearTimeout(soon);
+    };
   }, [changes, query]);
 
   return { now: Math.max(tick, asOf ? Date.parse(asOf) : 0), refreshing, refresh };

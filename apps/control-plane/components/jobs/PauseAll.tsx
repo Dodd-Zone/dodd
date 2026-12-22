@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Button, InlineAlert, InlineConfirm } from "@dodd/ui";
+import { Button, Disclosure, InlineAlert, InlineConfirm } from "@dodd/ui";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { useLastView } from "@/components/page/use-last-view";
 import { setJobsPaused } from "@/lib/api-client";
 import type { JobsView } from "@/lib/pages/jobs";
 import { counted } from "@/lib/pages/words";
+import { whyNot } from "./use-typed-jobs";
 
 interface Pause {
   /** For the toolbar: Pause all jobs, which asks first, or Resume all jobs. None where it can't be read which of them it is; an alert says so. */
@@ -15,7 +16,8 @@ interface Pause {
   setAsking: (asking: boolean) => void;
   busy: boolean;
   pauseAll: () => void;
-  said: { tone: "info" | "error"; text: string } | null;
+  /** What came of the last change. `missed`: the ids of the jobs with a run that will not be made up. */
+  said: { tone: "info" | "error"; text: string; missed?: string[] } | null;
 }
 
 /** The switch for all jobs of this scheduler. `onChanged` reads the page again. */
@@ -36,32 +38,39 @@ export function usePauseAll(view: Loading<JobsView>, onChanged: () => void): Pau
     try {
       const { paused: is, skipped } = await setJobsPaused(to);
       setNow({ since: read, paused: is });
-      if (!is && skipped.length) setSaid({ tone: "info", text: `Resumed. Skipped while paused, and not run: ${skipped.join(", ")}.` });
+      if (!is && skipped.length) setSaid({ tone: "info", text: `Resumed. Missed runs that will not be made up: ${counted(skipped.length, "job")}`, missed: skipped });
       onChanged();
     } catch (err) {
-      const why = err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err as Error).message;
-      setSaid({ tone: "error", text: `The jobs could not be ${to ? "paused" : "resumed"}. ${why}` });
+      setSaid({ tone: "error", text: `The jobs could not be ${to ? "paused" : "resumed"}. ${whyNot(err)}` });
     } finally {
       setBusy(false);
     }
   }
 
+  // One button with two names, so that the focus stays on it. A key that is still held from "Pause all" does not resume.
   // Before the jobs are read a press is kept: the question comes with them.
-  const button = failed || paused === null ? undefined : paused
-    ? <Button key="resume" busy={busy} busyLabel="Resuming…" onClick={() => void change(false)}>Resume all jobs</Button>
-    : <Button key="pause" onClick={() => setAsking(true)}>Pause all jobs</Button>;
+  const button = failed || paused === null ? undefined : (
+    <Button busy={busy} busyLabel={paused ? "Resuming…" : "Pausing…"} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }} onClick={() => (paused ? void change(false) : setAsking(true))}>
+      {paused ? "Resume all jobs" : "Pause all jobs"}
+    </Button>
+  );
   return { button, asking: asking && paused === false, setAsking, busy, said, pauseAll: () => void change(true) };
 }
 
-/** Above the rows: the question before a pause, and what a change could not do. */
-export function PauseQuestion({ asking, setAsking, busy, pauseAll, said, jobs }: Omit<Pause, "button"> & { jobs: number }) {
+/** Above the rows: the question before a pause, and what came of the last change. `on`: how many jobs start here by themselves. */
+export function PauseQuestion({ asking, setAsking, busy, pauseAll, said, rows, on, elsewhere }: Omit<Pause, "button"> & { rows: JobsView["rows"]; on: number; elsewhere: string }) {
   return (
     <>
       <InlineConfirm
         className="dodd-jobs-pause" open={asking} onOpenChange={setAsking} busy={busy} busyLabel="Saving…"
-        question={`Pause all jobs? ${counted(jobs, "job")} will not start until you resume them.`} confirmLabel="Pause all" onConfirm={pauseAll}
+        question={`Pause all jobs? ${counted(on, "job")} will not start until you resume them. Runs that fall due until then are not made up for.${elsewhere}`} confirmLabel="Pause all" onConfirm={pauseAll}
       />
-      {said ? <InlineAlert {...said} /> : null}
+      {said ? <InlineAlert tone={said.tone} text={said.text} /> : null}
+      {said?.missed ? (
+        <Disclosure label="Jobs with a missed run" detail={String(said.missed.length)}>
+          <p className="dodd-jobs-missed">{said.missed.map((id) => rows.find((j) => j.id === id)?.name ?? id).join(", ")}</p>
+        </Disclosure>
+      ) : null}
     </>
   );
 }

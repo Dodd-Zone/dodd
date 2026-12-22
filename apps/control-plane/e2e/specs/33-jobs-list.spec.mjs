@@ -39,7 +39,7 @@ const query = (page) => new URL(page.url()).search;
 const row = (page, name) => rows(page).filter({ has: page.getByRole("link", { name, exact: true }) });
 const said = async (page, name) => (await row(page, name).innerText()).replace(/\s+/g, " ").trim();
 const panel = (page) => page.locator(".rg-inspector");
-const note = (page) => panel(page).getByRole("textbox");
+const note = (page) => panel(page).locator("textarea");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const alerts = (page) => page.locator(".dodd-page .dodd-alert");
 /** The page is read again as its own clock does it: 61 s pass at once. */
@@ -75,12 +75,13 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await said(page, "session-index"), /On.*Every 15 min/);
   assert.match(await said(page, "weekly-review"), /On.*Mondays at 08:00/);
   assert.match(await said(page, "Release Check"), /On.*Daily at 12:05/, "at the time it is in this workspace");
-  assert.match(await said(page, "Maintenance Review"), /Degraded.*Monthly on the 1st at 13:30/);
+  assert.match(await said(page, "Maintenance Review"), /Check result.*Monthly on the 1st at 13:30/);
   assert.match(await said(page, "Dodd Improve"), /Off.*Would run Mondays at 14:00/);
-  assert.match(await said(page, "cloud-digest"), /Runs elsewhere/);
+  assert.match(await said(page, "cloud-digest"), /Runs elsewhere.*Runs not recorded here$/);
   assert.match(await row(page, "content-review").getByRole("img", { name: /last 10 runs/i }).getAttribute("aria-label"), /ok, failed$/);
   // No scheduler starts these jobs, and the page says what that means.
-  await page.getByText("The scheduler is off: 14 jobs are on and will not start by themselves.").waitFor();
+  await page.getByText("The scheduler is off: 14 jobs are on and will not start by themselves. This dashboard was started without its scheduler.").waitFor();
+  assert.equal(await page.getByText("DODD_SCHEDULER").isVisible(), false, "the technical words are folded away");
   assert.match(await said(page, "daily-brief"), /not scheduled/);
   assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
   await expectAccessible(page);
@@ -206,18 +207,140 @@ flow("jobs.typed", desktop, async ({ page, go }) => {
   }
 });
 
+// What is typed belongs to its job: it stays while another job is open, while the state can't be read, while the job is away, and when it
+// can't be saved. Then the job is named.
+flow("jobs.drafts", desktop, async ({ page, go }) => {
+  await page.clock.install();
+  const cron = panel(page).getByRole("textbox", { name: "Cron expression" });
+  const editor = () => panel(page).getByRole("button", { name: "Change schedule" }).click();
+  const kept = async (why) => assert.equal(await cron.inputValue(), "*/20 * * * *", why);
+  const file = path.dirname(definition(ws, "session-index"));
+  const away = path.join(root, "session-index");
+  let blind = false;
+  const see = () => { if (blind) runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state"); blind = false; };
+  try {
+    await go(url("?job=session-index"));
+    await editor();
+    await cron.fill("*/20 * * * *");
+    await row(page, "weekly-review").click();
+    await panel(page).getByText("Drafts weekly project health").first().waitFor();
+    assert.equal(await cron.count(), 0, "the other job has none");
+    await row(page, "session-index").click();
+    await kept("after another job was open");
+
+    runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away");
+    blind = true;
+    await minute(page);
+    await panel(page).getByText("The state of this job can't be read now. What stands here was read before.").waitFor();
+    await kept("while the state can't be read");
+    see();
+    await minute(page);
+    await panel(page).getByText("What stands here was read before.").waitFor({ state: "detached" });
+
+    fs.renameSync(file, away);
+    await minute(page);
+    await panel(page).getByText("This job is no longer in the workspace. What you typed is still here.").waitFor();
+    await kept("while the job is away");
+    assert.equal(await panel(page).getByRole("button", { name: "Save schedule" }).isDisabled(), true);
+    fs.renameSync(away, file);
+    await minute(page);
+    await panel(page).getByText("no longer in the workspace").waitFor({ state: "detached" });
+    await kept("when it is back");
+
+    await page.context().setOffline(true);
+    await panel(page).getByRole("button", { name: "Save schedule" }).click();
+    await panel(page).getByText("The schedule could not be changed. The dashboard did not answer.").waitFor();
+    await row(page, "weekly-review").click();
+    await alerts(page).getByText("session-index: The schedule could not be changed. The dashboard did not answer.").waitFor();
+    await note(page).fill("After the holidays");
+    await row(page, "session-index").click();
+    await alerts(page).getByText("weekly-review: The note could not be saved.").waitFor();
+    await page.context().setOffline(false);
+    await kept("after a save that failed");
+    await panel(page).getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await cron.count(), 0);
+    await editor();
+    assert.equal(await cron.inputValue(), "*/15 * * * *", "Cancel has taken it away");
+    await panel(page).getByRole("button", { name: "Cancel" }).click();
+
+    await row(page, "weekly-review").click();
+    assert.equal(await note(page).inputValue(), "After the holidays");
+    await note(page).focus();
+    await afterWrite(page, dashboard.base, () => note(page).blur());
+    assert.match(fs.readFileSync(configFile(ws), "utf8"), /note: "?After the holidays/);
+    await eventually(async () => assert.equal(await page.getByText("could not be").count(), 0));
+    assert.equal(await note(page).inputValue(), "After the holidays");
+  } finally {
+    see();
+    if (fs.existsSync(away)) fs.renameSync(away, file);
+    reset();
+  }
+});
+
+// Next answers a refresh that fails, or that another build answers, by loading the whole page anew. The one of every minute must not cause that.
+flow("jobs.lost", desktop, async ({ page, go }) => {
+  await page.clock.install();
+  const at = url("?job=weekly-review");
+  await go(at);
+  await note(page).fill("Half a senten");
+  await page.evaluate(() => { globalThis.same = true; });
+  let refreshed = 0;
+  page.on("request", (r) => { refreshed += r.url().includes("_rsc="); });
+  const line = page.locator(".topbar");
+  /** A minute passes, and what comes of it has had time to come. */
+  const passes = async (event, is) => {
+    const seen = page.waitForEvent(event, is);
+    await page.clock.fastForward(61_000);
+    await seen;
+    await page.waitForTimeout(500);
+  };
+  const kept = async (why) => {
+    assert.deepEqual([page.url(), await page.evaluate(() => globalThis.same), await note(page).inputValue(), await note(page).evaluate((e) => e === document.activeElement), refreshed], [at, true, "Half a senten", true, 0], why);
+    assert.match(await line.innerText(), /Updated\s*\d+ min ago/, `${why}: the line grows old`);
+  };
+  const health = (r) => r.url().includes("/api/health");
+
+  await page.context().setOffline(true);
+  await passes("requestfailed", health);
+  await kept("the connection is lost");
+  await page.context().setOffline(false);
+
+  await page.route(/api\/health|_rsc=/, (r) => r.fulfill({ status: 502, body: "Bad gateway" }), { times: 1 });
+  await passes("response", (r) => r.status() === 502);
+  await kept("one 502");
+
+  await page.route(/api\/health/, (r) => r.fulfill({ json: { buildId: "a-newer-one", roles: { web: { dev: false } } } }), { times: 1 });
+  await passes("response", health);
+  await kept("a new build");
+
+  runs.run("weekly-review", 0, "failed");
+  await minute(page);
+  await row(page, "weekly-review").getByText("Failed", { exact: true }).waitFor();
+  runs.run("weekly-review", 0);
+  assert.deepEqual([await page.evaluate(() => globalThis.same), await note(page).inputValue()], [true, "Half a senten"], "and then it is read again");
+});
+
 // What the scheduler does now, in words, and what that does to the rows. Before the actions: a run, and what Resume skips, make a job no longer late.
 flow("jobs.scheduler", desktop, async ({ page, go }) => {
   const stop = writeLease(ws);
   try {
     runs.due("daily-brief", -300);
     runs.due("content-health", 30);
+    runs.due("weekly-review", -300);
     await go(url());
-    await page.getByText("Another process of Dodd starts the jobs").waitFor();
-    assert.equal(await page.getByText("The scheduler is off").count(), 0);
+    await links(page).first().waitFor();
+    assert.equal(await alerts(page).count(), 0, "where all is well there is nothing to say");
     assert.match(await said(page, "daily-brief"), /Late/);
     assert.match(await said(page, "content-health"), /On.*Hourly.*in \d+ min/, "when it starts next");
     assert.match(await said(page, "Dodd Improve"), /Would run Mondays at 14:00$/, "one that is off has no next run");
+    fs.writeFileSync(configFile(ws), `${config}jobs:\n  weekly-review: { timezone: Mars/Base }\n`);
+    await go(url());
+    await page.getByText("1 job is on, but the schedule can't be used: weekly-review").waitFor();
+    assert.match(await said(page, "weekly-review"), /Not scheduled.*not scheduled/, "not only that it is late");
+    await alerts(page).filter({ hasText: "the schedule can't be used" }).getByText("Details").click();
+    await alerts(page).getByText(/Mars\/Base/).first().waitFor();
+    reset();
+    await go(url());
     await afterWrite(page, dashboard.base, async () => {
       await button(page, "Pause all jobs").press("Enter");
       await button(page, "Pause all").press("Enter");
@@ -231,9 +354,13 @@ flow("jobs.scheduler", desktop, async ({ page, go }) => {
     }
     await afterWrite(page, dashboard.base, () => button(page, "Resume all jobs").press("Enter"));
     await eventually(async () => assert.match(await said(page, "content-health"), /On.*Hourly/));
+    const missed = Number(/up: (\d+) jobs?/.exec(await alerts(page).filter({ hasText: "Resumed. Missed runs that will not be made up:" }).innerText())[1]);
+    await page.getByText("Jobs with a missed run").click();
+    assert.equal((await page.locator(".dodd-jobs-missed").innerText()).split(", ").length, missed);
   } finally {
     stop();
     runs.due("daily-brief", 600);
+    runs.due("weekly-review", 600);
     reset();
   }
 });
@@ -269,10 +396,10 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
 
     // Pause all jobs asks first, Resume does not; a change without an answer says so and can be made again.
     await button(page, "Pause all jobs").press("Enter");
-    await page.getByText("Pause all jobs? 14 jobs will not start until you resume them.").waitFor();
+    await page.getByText("Pause all jobs? 14 jobs will not start until you resume them. Runs that fall due until then are not made up for. 1 job that runs elsewhere goes on.").waitFor();
     await eventually(async () => assert.equal(await focused(page), "Cancel"));
     await page.keyboard.press("Escape");
-    await eventually(async () => assert.equal(await focused(page), "Pause all jobs", "back to the button"));
+    await eventually(async () => assert.match(await focused(page), /^Pause all jobs/, "back to the button"));
     await page.context().setOffline(true);
     await button(page, "Pause all jobs").press("Enter");
     await button(page, "Pause all").press("Enter");
@@ -281,10 +408,11 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await button(page, "Pause all jobs").press("Enter");
     await write(() => button(page, "Pause all").press("Enter"));
     await page.getByText("All jobs are paused. What falls due is skipped").waitFor();
+    await eventually(async () => assert.match(await focused(page), /^Resume all jobs/, "the focus stays on the button, which has another name now"));
     await expectAccessible(page);
     await write(() => button(page, "Resume all jobs").press("Enter"));
     await eventually(async () => assert.equal(await page.getByText("All jobs are paused.").count(), 0));
-    await button(page, "Pause all jobs").waitFor();
+    await eventually(async () => assert.match(await focused(page), /^Pause all jobs/));
   } finally {
     reset();
   }
@@ -303,7 +431,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await page.getByText("1 job could not be read: lessons-digest").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18]);
     assert.match(await said(page, "lessons-digest"), /Can't be read/);
-    await page.getByText("Details").click();
+    await alerts(page).filter({ hasText: "1 job could not be read" }).getByText("Details").click();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
     await expectAccessible(page);
     fs.writeFileSync(file, good);
@@ -315,7 +443,8 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await go(url());
     await page.getByText("Some of this page could not be read: Run state").waitFor();
     assert.deepEqual(await expectCount(page), [18, 18], "the jobs stay");
-    assert.match(await said(page, "content-review"), /State unknown Schedule unknown Runs unavailable/);
+    assert.match(await said(page, "content-review"), /Agent · claude spends tokens Checks lessons, links and stale content \? State unknown Schedule unknown Runs unavailable/, "what its definition says stays");
+    assert.equal(await page.getByRole("heading", { name: /^Knowledge/ }).count(), 1, "and so do the groups");
     await page.getByText("The scheduler is off: no job starts by itself.").waitFor();
     assert.equal(await page.getByRole("button", { name: /(Pause|Resume) all jobs/ }).count(), 0, "nobody knows which of them it would be");
     runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state");

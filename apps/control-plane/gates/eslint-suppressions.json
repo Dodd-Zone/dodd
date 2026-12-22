@@ -629,7 +629,7 @@
   },
   "apps/control-plane/components/pulse/JobDetail.tsx": {
     "dodd/legacy-class": {
-      "count": 51
+      "count": 50
     },
     "dodd/raw-button": {
       "count": 7

@@ -3,6 +3,7 @@
 
 import os from "node:os";
 import path from "node:path";
+import { loadWorkspaceConfig, type LoadedWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { listPacks } from "@/lib/data/packs";
 import { inJobOrder, sourceForDir, type JobSource } from "@/lib/job-groups";
@@ -12,9 +13,15 @@ import { schedulerRunning, schedulerState } from "@/lib/scheduler-state";
 import type { JobState, JobSummary } from "@/lib/types";
 import { pageLoader, type PageError } from "./page-view";
 
-/** `state` is null when it could not be read; `invalid` says why the definition can't be used. */
+/** What a job is and what runs it: known from its definition, too. */
+export interface JobAbout extends Pick<JobState, "description" | "runner"> {
+  display: { summary?: string; category?: string; group?: string };
+  agent?: { harness: string };
+}
+/** `state` is null when it could not be read; `invalid` says why the definition can't be used, and then there is no `about`. */
 export interface ListedJob extends Pick<JobSummary, "id" | "name" | "state" | "invalid"> {
   source: JobSource;
+  about: JobAbout | null;
 }
 export interface JobsView {
   rows: ListedJob[];
@@ -41,6 +48,14 @@ function definitions() {
   }
 }
 
+/** From the definition, with what the workspace sets, for a job whose state can't be read. */
+function fromDefinition(id: string, config: ReturnType<typeof loadJobsConfig>[string], ws: LoadedWorkspaceConfig): JobAbout {
+  const { display, description, runner } = config as unknown as JobAbout;
+  const set = ws.error ? undefined : ws.config.jobs?.[id];
+  const agent = runner === "claude" && set?.agent ? { harness: set.agent.harness } : undefined;
+  return { display: { ...display, category: set?.category?.trim() || display.category, group: set?.group?.trim() || display.group }, description, runner, agent };
+}
+
 export const loadJobsPage = pageLoader("Jobs", BLANK, () => {
   const partial: PageError[] = [];
   /** One source that fails is named, and the others stay. */
@@ -63,7 +78,9 @@ export const loadJobsPage = pageLoader("Jobs", BLANK, () => {
   const jobs = Object.entries(definitions()).map(([id, config]): ListedJob => {
     const invalid = config.invalid ? plain(String(config.invalid)) : undefined;
     if (invalid) partial.push({ name: id, reason: invalid, item: true });
-    return { id, name: String(config.name), state: states.get(id) ?? null, invalid, source: sourceForDir(typeof config.defDir === "string" ? config.defDir : null, packs) };
+    const state = states.get(id) ?? null;
+    const about = state ?? (invalid ? null : fromDefinition(id, config, loadWorkspaceConfig(WORKSPACE_ROOT)));
+    return { id, name: String(config.name), state, about, invalid, source: sourceForDir(typeof config.defDir === "string" ? config.defDir : null, packs) };
   });
   const { state = "unknown", reason = null, message = null } = schedulerState() ?? {};
   return {

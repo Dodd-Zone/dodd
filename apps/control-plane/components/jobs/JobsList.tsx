@@ -4,30 +4,31 @@
 // and, inside that, by what it is for. A row opens the job beside the list. What a row's state is, and what ?status= finds, is one rule:
 // lib/job-health.ts. Pinned by scripts/jobs-list.selftest.ts and e2e/specs/33-jobs-list.spec.mjs.
 
-import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { InlineAlert, Row, RunDots, Status, Tag, Time, type RunState } from "@dodd/ui";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
 import { useOpenRecord } from "@/components/page/use-open-record";
 import type { Loading } from "@/components/page/use-page-view";
+import { useRefresh } from "@/components/page/use-refresh";
 import { purposeOf } from "@/lib/job-groups";
-import { jobRunner, jobStatus, jobSummary } from "@/lib/job-health";
+import { jobRunner, jobStatus, jobSummary, whyOff } from "@/lib/job-health";
 import { scheduleWords, wouldRun } from "@/lib/job-schedule";
 import type { JobsView, ListedJob } from "@/lib/pages/jobs";
 import { pick, search, several, type ListFields } from "@/lib/pages/list-spec";
-import { counted } from "@/lib/pages/words";
+import { counted, firstNames } from "@/lib/pages/words";
 import type { JobRunBrief } from "@/lib/types";
 import { JobPanel } from "./JobPanel";
 import { PauseQuestion, usePauseAll } from "./PauseAll";
+import { useTypedJobs } from "./use-typed-jobs";
 
 /** Whether this scheduler starts jobs now: only then can one be late. */
 const starts = (view: JobsView) => view.scheduler.running && view.paused !== true;
 
 const fieldsOf = (view: JobsView | undefined): ListFields<ListedJob> => ({
-  q: search("Search jobs", (j) => [j.name, j.id, jobSummary(j.state), purposeOf(j), j.state?.display.group, j.source.label, j.state?.note]),
+  q: search("Search jobs", (j) => [j.name, j.id, jobSummary(j.about), purposeOf(j), j.about?.display.group, j.source.label, j.state?.note]),
   status: pick("Status", { failing: "Failing", on: "On", off: "Off" }, (j) => jobStatus(j, !view || starts(view)).is),
   source: several("Source", [...new Map((view?.rows ?? []).map((j) => [j.source.id, { value: j.source.id, label: j.source.label }])).values()], (j) => j.source.id),
-  runner: pick("Runner", { agent: "Agent", script: "Script" }, (j) => (j.state ? jobRunner(j.state).is : [])),
+  runner: pick("Runner", { agent: "Agent", script: "Script" }, (j) => (j.about ? jobRunner(j.about).is : [])),
 });
 
 const groupOf = (j: ListedJob) => `${j.source.id}/${purposeOf(j)}`;
@@ -38,7 +39,7 @@ const runState = (r: JobRunBrief): RunState => (r.lockBusy ? "skipped" : r.statu
 /** When a job starts next. One that is off, or that another scheduler runs, has no such time here. */
 function nextRun({ state: st }: ListedJob, view: JobsView, clock: RowClock): ReactNode {
   if (st?.managedBy !== "jobs" || !st.enabled) return null;
-  if (!view.scheduler.running) return "not scheduled";
+  if (!view.scheduler.running || st.scheduleError) return "not scheduled";
   if (view.paused) return "paused";
   const due = Date.parse(st.nextDueAt ?? "");
   if (Number.isNaN(due)) return "none";
@@ -50,7 +51,8 @@ function JobRow({ job, view, clock, link }: { job: ListedJob; view: JobsView; cl
   const { state: st } = job;
   const status = jobStatus(job, starts(view));
   const words = scheduleWords(st, clock.timeZone, clock.now);
-  const runner = st && jobRunner(st);
+  const about = jobSummary(job.about);
+  const runner = job.about && jobRunner(job.about);
   return (
     <Row
       {...link} className="dodd-job" title={job.name} fault={job.invalid ? status.label : undefined}
@@ -58,40 +60,47 @@ function JobRow({ job, view, clock, link }: { job: ListedJob; view: JobsView; cl
       note={(
         <>
           {runner ? <Tag kind="runner" label={runner.label} note={runner.is === "agent" ? "spends tokens" : undefined} className={runner.is === "agent" ? "dodd-job-agent" : undefined} /> : null}
-          {jobSummary(st) ? <span data-part="summary">{jobSummary(st)}</span> : null}
+          {about ? <span data-part="summary">{about}</span> : null}
         </>
       )}
       meta={[
         <Status key="status" kind={status.kind} label={status.label} />,
         !st ? "Schedule unknown" : words && st.managedBy === "jobs" && !st.enabled ? wouldRun(words) : words,
         nextRun(job, view, clock),
-        <RunDots key="runs" label={job.name} runs={st ? st.recent.slice(-10).map(runState) : null} />,
+        st && st.managedBy !== "jobs" ? <span key="runs" className="dodd-job-none">Runs not recorded here</span> : <RunDots key="runs" label={job.name} runs={st ? st.recent.slice(-10).map(runState) : null} />,
       ]}
     />
   );
 }
 
-/** What holds for all jobs at once. */
+const isOn = (j: ListedJob) => jobStatus(j, false).is.includes("on");
+/** " 1 job that runs elsewhere goes on.": a pause does not reach it. */
+function goesOn(rows: ListedJob[]): string {
+  const n = rows.filter((j) => j.state && j.state.managedBy !== "jobs").length;
+  return n ? ` ${counted(n, "job")} that ${n === 1 ? "runs elsewhere goes" : "run elsewhere go"} on.` : "";
+}
+
+/** What holds for all jobs at once, and which of them have a schedule that can't be used. */
 function SchedulerAlerts({ view: { rows, scheduler, paused, configError } }: { view: JobsView }) {
-  const on = rows.filter((j) => jobStatus(j, false).is.includes("on")).length;
-  const jobs = rows.every((j) => j.state) ? `${counted(on, "job")} ${on === 1 ? "is" : "are"} on and will not start by ${on === 1 ? "itself" : "themselves"}` : "no job starts by itself";
-  const why = scheduler.message && scheduler.reason !== "DODD_SCHEDULER=0" ? `The scheduler says: ${scheduler.message.replace(/\.$/, "")}.` : "This dashboard was started with DODD_SCHEDULER=0: restart it without that.";
+  const on = rows.filter(isOn);
+  const jobs = rows.every((j) => j.state) ? `${counted(on.length, "job")} ${on.length === 1 ? "is" : "are"} on and will not start by ${on.length === 1 ? "itself" : "themselves"}` : "no job starts by itself";
+  const wrong = on.filter((j) => j.state!.scheduleError);
   return (
     <>
       {configError ? <InlineAlert tone="error" text="dodd.config.yaml can't be used, so no agent job starts and no switch can be changed. Correct the file." sources={[{ name: "dodd.config.yaml", reason: configError }]} /> : null}
-      {!scheduler.running ? <InlineAlert tone="warning" text={`The scheduler is off: ${jobs}. ${why} Run now still works.`} /> : null}
-      {scheduler.running && scheduler.reason === "dispatched-elsewhere" ? <InlineAlert tone="info" text="Another process of Dodd starts the jobs, so a restart of this dashboard does not stop one that runs." /> : null}
-      {scheduler.running && scheduler.state === "standby" ? <InlineAlert tone="info" text="Another dashboard starts the jobs of this workspace. This one takes over when that one stops." /> : null}
-      {paused ? <InlineAlert tone="warning" text="All jobs are paused. What falls due is skipped, not made up for. Run now still works." /> : null}
+      {!scheduler.running ? <InlineAlert tone="warning" text={`The scheduler is off: ${jobs}. ${whyOff(scheduler)} Run now still works.`} sources={scheduler.message ? [{ name: "Scheduler", reason: scheduler.message }] : undefined} /> : null}
+      {scheduler.running && scheduler.state === "standby" ? <InlineAlert tone="info" text="Another Dodd process starts the jobs of this workspace. This dashboard takes over when that one stops." /> : null}
+      {paused ? <InlineAlert tone="warning" text={`All jobs are paused. What falls due is skipped, not made up for. Run now still works.${goesOn(rows)}`} /> : null}
+      {wrong.length ? <InlineAlert tone="warning" text={`${counted(wrong.length, "job")} ${wrong.length === 1 ? "is" : "are"} on, but the schedule can't be used: ${firstNames(wrong.map((j) => j.name))}`} sources={wrong.map((j) => ({ name: j.name, reason: j.state!.scheduleError }))} /> : null}
     </>
   );
 }
 
 export function JobsList({ view }: { view?: Loading<JobsView> }) {
-  const router = useRouter();
-  const refresh = () => router.refresh();
+  const [, refresh] = useRefresh();
   const { id, open, close, link } = useOpenRecord("job");
   const pause = usePauseAll(view, refresh);
+  const [typed, type] = useTypedJobs();
   return (
     <ListPage<JobsView>
       view={view}
@@ -111,11 +120,12 @@ export function JobsList({ view }: { view?: Loading<JobsView> }) {
       toolbar={{ action: pause.button }}
       notes={(read) => (
         <>
-          <PauseQuestion {...pause} jobs={read.rows.filter((j) => jobStatus(j, false).is.includes("on")).length} />
+          <PauseQuestion {...pause} rows={read.rows} on={read.rows.filter(isOn).length} elsewhere={goesOn(read.rows)} />
+          {Object.values(typed).filter((t) => t.failed && t.job.id !== id).map((t) => <InlineAlert key={t.job.id} tone="error" text={`${t.job.name}: ${t.failed!.text}`} />)}
           <SchedulerAlerts view={read} />
         </>
       )}
-      panel={id ? (read) => <JobPanel key={id} id={id} job={read.rows.find((j) => j.id === id)} view={read} onClose={close} onChanged={refresh} /> : undefined}
+      panel={id ? (read) => <JobPanel key={id} id={id} job={read.rows.find((j) => j.id === id)} view={read} typed={typed[id]} onType={type} onClose={close} onChanged={refresh} /> : undefined}
     />
   );
 }
