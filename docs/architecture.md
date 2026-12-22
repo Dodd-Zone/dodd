@@ -256,7 +256,9 @@ adds (`sessions-said.cjs`). It is a SQLite file (FTS5) in
 child process keeps it up to date and gives itself a lower priority. It starts
 when somebody asks and a session changed, never by a timer or when Dodd starts,
 and reads only the new end of a file. No question waits for it. The text of a
-session whose file is gone is overwritten in the index, not only hidden. After a
+session whose file is gone is overwritten in the index, not only hidden. Until the
+index's journal is empty too, the index holds a mark (`cleanup`), and the dashboard
+starts the builder again for it alone. A staging copy leaves `.dodd/cache/` out. After a
 change of the mask, of the tables or of what counts as said, raise
 `INDEX_VERSION`: the index is then built again.
 

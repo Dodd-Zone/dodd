@@ -10,9 +10,10 @@
 //          holds of them stays although `files` does not name it
 //   rebuild  start from nothing (the reader found the index damaged)
 //   version  INDEX_VERSION of the reader; an index of another version is built again
-// (batchBytes, stopAt and maxPages are for the self-test.)
-// It ends with one word on stdout: done, busy (another builder is at work),
-// full (the disk), unsupported (no SQLite or no FTS5) or failed. Never a path or
+// (batchBytes, stopAt, maxPages and waitMs are for the self-test.)
+// It ends with one word on stdout: done, uncleaned (all is indexed, but a deleted
+// text is still in the journal), busy (another builder is at work), full (the
+// disk), unsupported (no SQLite or no FTS5) or failed. Never a path or
 // a text. It also ends when stdin closes, so it does not outlive the dashboard.
 //
 // The index is private text: a copy of what was said, nothing else, with
@@ -51,6 +52,7 @@ const SCHEMA = `
   CREATE TABLE messages (id INTEGER PRIMARY KEY, text TEXT NOT NULL);
   CREATE VIRTUAL TABLE words USING fts5(text, content='messages', content_rowid='id', prefix='1 2 3',
     tokenize="unicode61 remove_diacritics 2 categories 'L* N* Co So'");
+  CREATE TABLE cleanup (pending INTEGER NOT NULL);
   INSERT INTO words(words, rank) VALUES ('secure-delete', 1);`;
 
 const problem = (error) => (error && typeof error.errcode === 'number' ? error.errcode & 0xff : 0);
@@ -67,7 +69,7 @@ function openIndex(DatabaseSync, job) {
   const db = new DatabaseSync(file);
   try {
     // secure_delete: a deleted text is overwritten, not left in a free page.
-    db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON');
+    db.exec(`PRAGMA busy_timeout = ${Number(job.waitMs) || 5000}; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON`);
     const version = db.prepare('PRAGMA user_version').get().user_version;
     const empty = !db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
     if (empty) db.exec(`BEGIN; ${SCHEMA} PRAGMA user_version = ${Number(job.version)}; COMMIT`);
@@ -95,6 +97,18 @@ function markOf(fd, offset) {
   return hash.digest('hex');
 }
 
+/** The journal holds a deleted text until it is written back and emptied, which has to wait for whoever reads the index. */
+function emptied(db) {
+  if (!db.prepare('SELECT 1 FROM cleanup').get()) {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    return true;
+  }
+  if (db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy) return false;
+  db.exec('DELETE FROM cleanup');
+  return true;
+}
+
+/** Brings the index up to date. False when a deleted text is still in its files. */
 async function fill(db, job) {
   const all = db.prepare('SELECT * FROM sessions');
   const add = db.prepare('INSERT INTO sessions (key, home) VALUES (?, ?)');
@@ -107,6 +121,8 @@ async function fill(db, job) {
   const rows = new Map(all.all().map((r) => [r.key, r]));
 
   const clear = (row) => {
+    // Saved together with the removal, so that a run which ends before the journal is empty is not forgotten.
+    db.exec('INSERT INTO cleanup SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM cleanup)');
     unindex.run(row.no * SEQ, (row.no + 1) * SEQ);
     unsay.run(row.no * SEQ, (row.no + 1) * SEQ);
   };
@@ -213,8 +229,7 @@ async function fill(db, job) {
       fs.closeSync(fd);
     }
   }
-  // The journal holds deleted texts until it is written back and emptied.
-  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  return emptied(db);
 }
 
 async function build(job) {
@@ -233,8 +248,7 @@ async function build(job) {
     let db;
     try {
       db = openIndex(DatabaseSync, { ...job, rebuild: job.rebuild || again });
-      await fill(db, job);
-      return 'done';
+      return (await fill(db, job)) ? 'done' : 'uncleaned';
     } catch (error) {
       if (/no such module: fts5/i.test(error.message)) return 'unsupported';
       if (again || !isDamaged(error)) throw error;

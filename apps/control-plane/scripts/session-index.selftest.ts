@@ -218,6 +218,74 @@ const CASES: [string, () => Promise<void>][] = [
     assert.deepEqual(find(dir, "ordinary"), { other: 300 });
   }],
 
+  ["a deleted text leaves the files also when a run was stopped, or somebody was reading", async () => {
+    const dir = newDir();
+    const gone = put("gone", lines(Array.from({ length: 200 }, (_, i) => me(i, `zanzibarquokka report ${i} from the northern warehouse`))));
+    const other = put("rest", lines([me(0, "ordinary words")]));
+    const passing = put("passing", lines([me(0, "a session of one moment")]));
+    await built(dir, [gone, other]);
+    // Stopped after the row is gone and before the journal is emptied: at the commit of the file that comes next.
+    assert.equal((await build(dir, [other, passing], { stopAt: 1 })).code, 9);
+    // Nothing else is to be done: the row is gone, and the one session left is known and unchanged.
+    const index = sessionIndex(dir, SCRIPT);
+    const known = index.read((v) => v.sessions());
+    assert.ok(holds(dir, "barquokka"), "its text is still in a file");
+    assert.deepEqual([...(known ?? [])].map(([key, s]) => [key, s.done, s.bytes, s.mtimeMs]), [["claude:rest", true, other.bytes, other.mtimeMs]]);
+    index.update([other], [], known);
+    assert.equal(index.building(), true, "the next question starts a builder");
+    await idle(index);
+    for (const text of ["northern warehouse", "zanzibarquokka", "barquokka", "quokka"]) assert.ok(!holds(dir, text), `${text} is gone`);
+    index.update([other], [], index.read((v) => v.sessions()));
+    assert.equal(index.building(), false, "and it is done with that");
+
+    // Somebody reads while the text is removed: the journal can't be emptied, and the builder says so.
+    await built(dir, [entry("gone"), other]);
+    const reader = new DatabaseSync(path.join(dir, "index.db"), { readOnly: true });
+    reader.exec("BEGIN");
+    reader.prepare("SELECT count(*) FROM messages").get();
+    assert.deepEqual(await build(dir, [other], { waitMs: 50 }), { code: 0, said: "uncleaned" });
+    assert.ok(holds(dir, "barquokka"));
+    reader.close();
+    await built(dir, [other]);
+    assert.ok(!holds(dir, "barquokka"));
+
+    // The dashboard tries again, after a pause.
+    const fake = path.join(tmp, "uncleaned-builder.cjs");
+    fs.writeFileSync(fake, "process.stdin.once('data', () => process.stdout.write('uncleaned\\n', () => process.exit(0)));");
+    const waiting = newDir();
+    await build(waiting, [gone, other]);
+    await build(waiting, [other, passing], { stopAt: 1 });
+    const again = sessionIndex(waiting, fake);
+    const ask = () => again.update([other], [], again.read((v) => v.sessions()));
+    ask();
+    await idle(again);
+    ask();
+    assert.deepEqual([again.building(), again.reason()], [false, null], "not at once, and the search works");
+    const now = Date.now;
+    const later = mock.method(Date, "now", () => now() + 61_000);
+    try {
+      ask();
+      assert.equal(again.building(), true, "a minute later");
+      await idle(again);
+    } finally {
+      later.mock.restore();
+    }
+  }],
+
+  ["a message of a megabyte in one piece is stored in a moment", async () => {
+    const dir = newDir();
+    const long = put("long-word", lines([me(0, `${"ibis-".repeat(200_000)} TOKEN=abcdef123456 bunting`)]));
+    const child = spawn(process.execPath, [SCRIPT], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+    const timer = setTimeout(() => child.kill(), 20_000);
+    let said = "";
+    child.stdout.on("data", (d) => { said += String(d); });
+    child.stdin.write(JSON.stringify({ dir, files: [long], keep: [], version: INDEX_VERSION }) + "\n");
+    await new Promise((resolve) => child.on("close", resolve));
+    clearTimeout(timer);
+    assert.equal(said.trim(), "done", "within 20 seconds");
+    assert.deepEqual([find(dir, "bunting"), find(dir, "abcdef")], [{ "long-word": 1 }, {}]);
+  }],
+
   ["a folder that can't be read now keeps its place", async () => {
     const dir = newDir();
     const away = put("away", lines([me(0, "far away")]), { home: path.join(tmp, "unplugged") });
@@ -281,7 +349,7 @@ const CASES: [string, () => Promise<void>][] = [
     // An index built with another mask is not used, and built again although no session changed.
     assert.equal(
       createHash("sha256").update(["../lib/mask-secrets.mjs", "../../../packages/core-lib/src/token-shapes.mjs"].map((f) => fs.readFileSync(path.join(path.dirname(SCRIPT), f), "utf8").replaceAll("\r\n", "\n")).join("")).digest("hex").slice(0, 16),
-      "47533ae0b7ff148e",
+      "e17fea547c9eb02c",
       "the mask changed: raise INDEX_VERSION (lib/data/session-index.ts) when it masks anything else than before, then write the new value here",
     );
     const db = new DatabaseSync(path.join(dir, "index.db"));

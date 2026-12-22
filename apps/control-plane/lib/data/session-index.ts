@@ -19,7 +19,7 @@ import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 
 /** Raise it when an index built before must not be used any more: other tables, another rule of what counts
  *  as said, or another mask for secrets (the self-test notices a changed mask). It is then built again. */
-export const INDEX_VERSION = 2;
+export const INDEX_VERSION = 3;
 
 /** A session or a subagent whose words the index holds. `key` is "<tool>:<session id>". */
 export interface IndexFile {
@@ -79,6 +79,8 @@ interface Builder {
   busy: boolean;
   /** The files of the last finished run: the same ones are not offered twice. */
   finished: string;
+  /** A deleted text may still be in the index files: a builder starts although nothing else changed. */
+  uncleaned: boolean;
 }
 
 // One per index in this process: Next compiles routes separately, and a route is reloaded in development.
@@ -94,7 +96,7 @@ function builderEnv(): NodeJS.ProcessEnv {
 export function sessionIndex(dir: string, script: string) {
   const file = path.join(dir, "index.db");
   let builder = builders.get(dir);
-  if (!builder) builders.set(dir, (builder = { running: false, problem: null, notBefore: 0, busy: false, finished: "" }));
+  if (!builder) builders.set(dir, (builder = { running: false, problem: null, notBefore: 0, busy: false, finished: "", uncleaned: false }));
   const state = builder;
 
   /** Ask the index. Null when there is nothing to ask: not built yet, damaged, or not possible here (`reason` says why). */
@@ -108,6 +110,7 @@ export function sessionIndex(dir: string, script: string) {
       open.exec("PRAGMA busy_timeout = 1000; BEGIN");
       // Made a moment ago and still empty, or by another version: the builder deals with it.
       if (open.prepare("PRAGMA user_version").get()?.user_version !== INDEX_VERSION) return null;
+      state.uncleaned = !!open.prepare("SELECT 1 FROM cleanup").get();
       return ask({
         sessions: () => new Map(open.prepare("SELECT key, home, done, active_ms, size, mtime FROM sessions").all().map((r) => [String(r.key), {
           done: r.done === 1, activeMs: r.active_ms === null ? null : Number(r.active_ms), bytes: Number(r.size), mtimeMs: Number(r.mtime), home: String(r.home),
@@ -129,7 +132,7 @@ export function sessionIndex(dir: string, script: string) {
     }
   }
 
-  /** Start the builder when a file is new, changed or gone. `keep`: homes that cannot be read in full now; what the index holds of them stays. */
+  /** Start the builder when a file is new, changed or gone, or a deleted text is still in the index files. `keep`: homes that cannot be read in full now; what the index holds of them stays. */
   function update(files: IndexFile[], keep: string[], known: Map<string, IndexedSession> | null): void {
     if (state.running || Date.now() < state.notBefore || !loadSqlite()) return;
     const rebuild = state.problem === "damaged";
@@ -139,7 +142,7 @@ export function sessionIndex(dir: string, script: string) {
       || [...known].some(([key, k]) => !listed.has(key) && !keep.includes(k.home));
     const offer = JSON.stringify(files.map((f) => [f.key, f.bytes, f.mtimeMs]));
     // A file that cannot be read stays unfinished; it is offered again when something changes.
-    if (!rebuild && (!changed || (known && offer === state.finished))) return;
+    if (!rebuild && !state.uncleaned && (!changed || (known && offer === state.finished))) return;
 
     state.running = true;
     const child = spawn(process.execPath, [script], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, env: builderEnv() });
@@ -151,7 +154,7 @@ export function sessionIndex(dir: string, script: string) {
       const result = said.trim();
       state.running = false;
       state.busy = result === "busy";
-      state.problem = result === "done" || result === "busy" ? null : result === "full" || result === "unsupported" ? result : "failed";
+      state.problem = result === "done" || result === "uncleaned" || result === "busy" ? null : result === "full" || result === "unsupported" ? result : "failed";
       state.finished = result === "done" ? offer : "";
       state.notBefore = result === "done" ? 0 : Date.now() + (result === "busy" ? BUSY_RETRY_MS : RETRY_MS);
     };
