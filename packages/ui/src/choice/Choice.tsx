@@ -1,0 +1,51 @@
+'use client';
+import type { ComponentPropsWithRef, ReactElement, ReactNode } from 'react';
+import { ids, useField, useGroupError } from '../field/Field.tsx';
+import { Icon } from '../icons/Icon.tsx';
+import { textOr } from '../text.ts';
+import { Options, type OptionsProps } from './Options.tsx';
+
+export interface CheckboxProps extends Omit<ComponentPropsWithRef<'input'>, 'type' | 'size' | 'children'> {
+  /** What is ticked; the checkbox's name. */
+  label: string;
+}
+
+/** Checkbox with its label. `className` goes to the label around both, every other prop to the `<input>`. Style it with `choice.css`. */
+export function Checkbox({ label, className, ...rest }: CheckboxProps): ReactElement {
+  const error = useGroupError();
+  return (
+    <label className={className ? `dodd-choice ${className}` : 'dodd-choice'}>
+      <span data-part="box">
+        <input
+          {...rest}
+          type="checkbox"
+          className="dodd-focus"
+          data-part="control"
+          aria-invalid={rest['aria-invalid'] ?? (error ? true : undefined)}
+          aria-describedby={ids(rest['aria-describedby'], error)}
+        />
+        <Icon name="check" />
+      </span>
+      <span data-part="label" dir="auto">{textOr(label, 'Unnamed')}</span>
+    </label>
+  );
+}
+
+export interface CheckboxGroupProps extends ComponentPropsWithRef<'div'> {
+  /** Checkboxes. */
+  children: ReactNode;
+}
+
+/** Several checkboxes under one name: the Field's, which needs `group`, or an `aria-label`. */
+export function CheckboxGroup({ children, className, ...rest }: CheckboxGroupProps): ReactElement {
+  // A group may not be invalid or required; its checkboxes carry the error.
+  const { 'aria-invalid': _invalid, 'aria-required': _required, ...names } = useField('CheckboxGroup', rest, 'group');
+  return <div {...rest} {...names} role="group" className={className ? `dodd-choices ${className}` : 'dodd-choices'}>{children}</div>;
+}
+
+export type RadioGroupProps = OptionsProps;
+
+/** Radio group: one of several options, one under the other. Style it with `choice.css`. */
+export function RadioGroup({ className, ...props }: RadioGroupProps): ReactElement {
+  return <Options component="RadioGroup" className={className ? `dodd-choices ${className}` : 'dodd-choices'} option="dodd-choice" {...props} />;
+}

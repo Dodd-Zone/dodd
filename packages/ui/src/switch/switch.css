@@ -1,0 +1,83 @@
+/* Switch: a track, and beside it On or Off, the work in progress, an error or a reason. Needs tokens.css, focus.css and
+   button.css (the spinner). Knobs: --switch-gap. Parts: target, control, state, on, off, busy, error, reason. */
+.dodd-switch {
+  --_gap: var(--switch-gap, var(--dodd-space-md));
+  --_track: calc(var(--dodd-size-icon-sm) + var(--dodd-space-xs));
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+}
+
+.dodd-switch > [data-part='target'] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--_gap);
+  cursor: pointer;
+}
+
+.dodd-switch [data-part='control'] {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(var(--dodd-size-control) + var(--dodd-space-xs));
+  height: var(--_track);
+  margin: 0;
+  padding: calc(var(--dodd-space-xs) / 2 - var(--dodd-border-width));
+  border: var(--dodd-border-width) solid var(--dodd-color-outline);
+  border-radius: var(--_track);
+  background: var(--dodd-color-raised);
+  cursor: inherit;
+  appearance: none;
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+.dodd-switch [data-part='control']::before {
+  display: block;
+  width: var(--dodd-size-icon-sm);
+  height: var(--dodd-size-icon-sm);
+  border-radius: 50%;
+  background: var(--dodd-color-text-secondary);
+  content: '';
+  transition: translate var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+.dodd-switch [data-part='control']:checked { border-color: var(--dodd-color-emerald); background: var(--dodd-color-emerald); }
+.dodd-switch [data-part='control']:checked::before { background: var(--dodd-color-on-emerald); translate: var(--dodd-size-icon-sm); }
+.dodd-switch [data-part='control']:checked:dir(rtl)::before { translate: calc(-1 * var(--dodd-size-icon-sm)); }
+
+.dodd-switch :checked ~ [data-part='state'] { color: var(--dodd-color-text); }
+.dodd-switch :checked ~ [data-part='state'] > [data-part='off'],
+.dodd-switch :not(:checked) ~ [data-part='state'] > [data-part='on'] { display: none; }
+
+.dodd-switch > [data-part='busy'],
+.dodd-switch > [data-part='error'],
+.dodd-switch > [data-part='reason'] {
+  min-width: 0;
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  overflow-wrap: anywhere;
+}
+.dodd-switch > [data-part='busy'] { display: inline-flex; align-items: center; gap: var(--_gap); color: var(--dodd-color-blue); }
+.dodd-switch > [data-part='busy']:not(:empty),
+.dodd-switch > [data-part='error'],
+.dodd-switch > [data-part='reason'] { margin-inline-start: var(--_gap); }
+.dodd-switch > [data-part='error'] { color: var(--dodd-color-coral); }
+.dodd-switch > [data-part='reason'] { color: var(--dodd-color-text-muted); }
+
+.dodd-switch[data-state='busy'] > [data-part='target'] { cursor: progress; }
+.dodd-switch[data-state='error'] [data-part='control'] { border-color: var(--dodd-color-coral); }
+.dodd-switch[data-state='disabled'] > [data-part='target'] { cursor: not-allowed; }
+.dodd-switch[data-state='disabled'] [data-part='control'] { border-color: var(--dodd-color-separator); background: var(--dodd-color-surface); }
+.dodd-switch[data-state='disabled'] [data-part='control']::before { background: var(--dodd-color-text-muted); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-switch > [data-part='target'] { min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+}
+
+@media (forced-colors: active) {
+  .dodd-switch [data-part='control'] { forced-color-adjust: none; border-color: CanvasText; background: Canvas; }
+  .dodd-switch [data-part='control']::before { background: CanvasText; }
+  .dodd-switch [data-part='control']:checked { border-color: Highlight; background: Highlight; }
+  .dodd-switch [data-part='control']:checked::before { background: HighlightText; }
+  .dodd-switch[data-state='disabled'] [data-part='control'] { border-color: GrayText; background: Canvas; }
+  .dodd-switch[data-state='disabled'] [data-part='control']::before { background: GrayText; }
+}

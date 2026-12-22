@@ -15,6 +15,7 @@ import { actionExamples } from './examples/actions.tsx';
 // The self-test of each component family, one line each. CI runs the script as one command, without a shell.
 import './status.selftest.ts';
 import './numbers.selftest.ts';
+import './inputs.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -242,6 +243,9 @@ const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'but
 Object.assign(COMPONENT_CSS, { status: 'status', 'count-badge': 'count-badge', key: 'key', tag: 'tag', 'owner-mark': 'owner-mark', 'working-now': 'working-now', 'risk-mark': 'risk-mark', time: 'time' });
 // Numbers.
 Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-widget': 'value-widget', progress: 'progress', steps: 'steps' });
+
+// Inputs.
+Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
