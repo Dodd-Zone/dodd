@@ -217,14 +217,24 @@ const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^
 const env = { ...clean, DODD_NO_BROWSER: '1', DODD_SCHEDULER: '0', DODD_MCP_HTTP: '0', FIXTURE_API_KEY: envValue };
 const argv = (core, ws, args) => [path.join(core, 'ops/scripts/dodd.mjs'), ...args, '--ws', ws, '--core', core];
 /** Run a command to its end. Its pipes matter: a background start that kept them open would hang here. */
-async function dodd(core, ws, args, { timeoutMs = 180_000 } = {}) {
-  const c = spawn(process.execPath, argv(core, ws, args), { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+const dodd = (core, ws, args, opts) => node(argv(core, ws, args), opts);
+async function node(args, { timeoutMs = 180_000, env: more } = {}) {
+  const c = spawn(process.execPath, args, { cwd: tmp, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';
   for (const stream of [c.stdout, c.stderr]) stream.on('data', (d) => { output += d; });
   const status = await Promise.race([new Promise((resolve) => c.once('close', resolve)), sleep(timeoutMs, 'timed out', { ref: false })]);
   if (status === 'timed out') c.kill();
   return { status, output };
 }
+/** A restart from the dashboard: the updater, copied outside the core. It gives a background start 15 s here. */
+async function restartOnly(core, ws, port) {
+  const copy = path.join(tmp, 'updater.mjs');
+  fs.copyFileSync(path.join(core, 'ops/scripts/update.mjs'), copy);
+  const r = await node([copy, '--restart-only', '--ws', ws, '--core', core, '--port', String(port)], { env: { DODD_UPDATE_START_WAIT_MS: '2500' } });
+  return { ...r, state: readJson(path.join(ws, '.dodd/updates/status.json'))?.state };
+}
+/** What the updater asks before it stops: was this dashboard a background start? */
+const selects = async (core, ws, port) => JSON.parse((await node([path.join(core, 'ops/scripts/adapter-action.mjs'), 'select', '', ws, core, String(port)])).output).background;
 /** Everything below the live runner now, by OS identity. */
 function tree(ws) {
   const rows = processSnapshot();
@@ -384,6 +394,19 @@ async function adapter() {
   r = await run('start', '-d', '--restart', ...at);
   check('--restart stops, then starts again', r.status === 0 && facts().pid !== first.pid && await gone(up.rows), r);
 
+  const old = tree(ws);
+  r = await restartOnly(CORE, ws, port);
+  const again = tree(ws);
+  check('adapter: a restart from the dashboard keeps a background start in the background', r.status === 0 && r.state === 'restarted' && await listening(port) && await gone(old.rows) &&
+    again?.rows.some((x) => x.pid === facts().pid), { ...r, log: logText(ws).slice(-1500) });
+  if (process.platform === 'win32') check('... and without a window', visibleWindows(again.rows).length === 0, visibleWindows(again.rows));
+  write(path.join(ws, 'mode'), 'fail');
+  r = await restartOnly(CORE, ws, port);
+  check('adapter: one that fails says so and names the output', r.status === 1 && r.state === 'failed' && /start --background ended with 3; its output is in /.test(r.output) && !liveBackground(ws) && !await listening(port) && await gone(again.rows) &&
+    /the fixture build is missing/.test(fs.readFileSync(/its output is in (.*\.log)/.exec(r.output)[1], 'utf8')), r);
+  fs.rmSync(path.join(ws, 'mode'));
+  r = await run('start', '-d', ...at);
+
   const before = tree(ws);
   r = await run('stop', ...at);
   check('adapter: stop ends the dashboard, MCP, the helper and the runner', r.status === 0 && await gone(before.rows) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);
@@ -442,6 +465,7 @@ async function adapter() {
   const foreground = run('start', ...at);
   await until(() => listening(port));
   r = await run('start', '-d', ...at);
+  check('the updater does not take a foreground start for a background one', await selects(CORE, ws, port) === false);
   check('a background start beside a foreground one starts nothing', r.status === 0 && /already runs/.test(r.output) && !fs.existsSync(backgroundFile(ws)), r);
   s = await status(...at);
   check('status works for a foreground start', s.code === 0 && s.mode === 'foreground' && !part(s, 'runner'), s);
@@ -538,6 +562,12 @@ async function stock() {
 
   process.kill(first.pid, 'SIGKILL');
   check('stock: the supervisor restarts a crashed dashboard and the runner stays', await until(async () => facts()?.pid !== first.pid && await listening(port)) && liveBackground(ws)?.runner.pid === up.record.runner.pid);
+  const old = tree(ws);
+  check('stock: the updater knows a background start', await selects(core, ws, port) === true);
+  r = await restartOnly(core, ws, port);
+  check('stock: a restart from the dashboard keeps a background start in the background', r.status === 0 && r.state === 'restarted' && await listening(port) && await gone(old.rows) &&
+    tree(ws)?.rows.some((x) => x.pid === facts().pid), { ...r, log: logText(ws).slice(-1500) });
+
   const before = tree(ws);
   r = await run('stop', ...at);
   check('stock: stop ends everything', r.status === 0 && await gone([...up.rows, ...before.rows]) && !fs.existsSync(backgroundFile(ws)) && !await listening(port), r);
