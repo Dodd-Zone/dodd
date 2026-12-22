@@ -96,6 +96,14 @@ check('the output names each group, the outcome and the latency after the group 
 r = run(['--repo', REPO]);
 check('a second run posts nothing (the app already reported the same verdict)', r.status === 0 && get().posts.length === 2 && /unchanged success/.test(r.stdout), { r, posts: get().posts.length });
 
+// GitHub's comparison of an old base with stage: over 1 MB, the default limit of spawnSync
+const LARGE = { STUB_COMPARE_BYTES: String(3 * 1024 * 1024) };
+put(world());
+r = run(['--repo', REPO], LARGE);
+check('a comparison of 3 MB: both groups are judged and get their success', r.status === 0 && get().posts.length === 2 && get().posts.every((p) => p.state === 'success'), { out: r.stdout, posts: get().posts });
+put(world({ compare: { [`${TIP}...${G1}`]: 'behind' } }));
+check('a comparison of 3 MB: the landed check reads its answer', (() => { try { return landedInStage(REPO, G1, { ...env, ...LARGE }); } catch (e) { return e.message; } })() === true);
+
 // --- a failure: PR 9 was pushed after its PASS
 put(world({ prs: { 12: w12.pr, 9: { ...w9.pr, head: sha('7') } } }));
 r = run(['--repo', REPO]);

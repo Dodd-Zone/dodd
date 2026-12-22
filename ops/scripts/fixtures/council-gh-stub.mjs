@@ -27,6 +27,7 @@
 //                                              JSON object per line (a --jq listing); { seq: [v1, v2, ..] } v1 on the 1st read, v2 on the 2nd, ...
 //                                              (the last one sticks); { fail: "text" } fails with that text. Every canned read is logged in state.calls.
 // STUB_FAIL=<substring> fails any call whose endpoint contains it.
+// STUB_COMPARE_BYTES=<n> puts a patch of n characters into every comparison read without --jq.
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const file = process.env.STUB_STATE;
@@ -105,7 +106,12 @@ if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40}|stage\.\.\.[0-9a-f]{40})$/.exec(endpoint))) {
   if (args.includes('--jq')) out((st.commits ?? []).map((c) => `${c.sha}\t${c.parents.join(',')}\t${c.subject}`).join('\n') + '\n');
-  out({ status: st.compare?.[m[1]] ?? 'ahead' });
+  const answer = { status: st.compare?.[m[1]] ?? 'ahead' };
+  if (!process.env.STUB_COMPARE_BYTES) out(answer);
+  // written before the exit: process.stdout.write to a pipe is asynchronous on Windows, and exit would cut it off
+  const bytes = Buffer.from(JSON.stringify({ ...answer, files: [{ patch: 'x'.repeat(Number(process.env.STUB_COMPARE_BYTES)) }] }));
+  for (let at = 0; at < bytes.length;) at += fs.writeSync(1, bytes, at);
+  process.exit(0);
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/git\/ref\/(heads\/[^/]+)$/.exec(endpoint))) {
   const v = st.refs?.[m[1]];
