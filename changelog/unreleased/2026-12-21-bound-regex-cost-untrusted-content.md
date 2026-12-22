@@ -1,6 +1,6 @@
 ---
 type: Security
-summary: "Links, notes and comments are read in linear time — Bound regex cost on untrusted content in Markdown and wiki link extraction, task comment and inbox note trimming, and the improvement-bullet backfill reader."
+summary: "Crafted links, notes and comments slow Dodd down less — Bound regex cost on untrusted content in Markdown and wiki link extraction, task comment and inbox note trimming, and the improvement-bullet backfill reader."
 ---
 
 ## What changed

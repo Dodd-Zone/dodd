@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Edited ideas are no longer proposed twice — Proposals intake recognises an idea after its text is edited in the session log."
+summary: "Editing an idea's text no longer proposes it twice — Proposals intake recognises it by its source and title."
 ---
 
 ## What changed
