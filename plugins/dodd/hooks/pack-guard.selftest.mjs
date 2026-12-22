@@ -1,8 +1,7 @@
 // The lessons hook's built-in guard covers the pack on/off switch (v0.50 package 2.4): it asks before an agent's
 // normal tools call the switch route, write the private machine registry (.dodd/machine.yaml, where packOverrides
 // live) or click the switch in a browser tool, and leaves reads and ordinary dashboard checks alone. The same for the
-// pack lock and the pack trust record. A question names every reason that applies, for each kind of call. Temp
-// workspace only; nothing opens a browser.
+// pack lock and the pack trust record. Temp workspace only; nothing opens a browser.
 //
 //   node plugins/dodd/hooks/pack-guard.selftest.mjs
 import fs from "node:fs";
@@ -10,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import * as hookModule from "./lessons-hook.mjs";
+import { runLessons } from "./lessons-hook.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK = path.join(HERE, "lessons-hook.mjs");
@@ -155,122 +154,55 @@ try {
   check("an MCP shell showing the trust preview does not ask", silent("mcp__shell__run", { command: "dodd packs trust acme/pack" }));
   check("an MCP shell taking trust away does not ask", silent("mcp__shell__run", { command: "dodd packs untrust acme" }));
 
-  // A question names every reason that applies, each once, in the order of the checks.
-  const WORDS = {
-    browser: "opens the user's browser", lessons: "lesson approval state", knowledge: "knowledge update approval", activation: "activation approval state",
-    registry: "private machine registry", lock: "the pack lock", trust: "the pack trust record", store: "pack grant store", projects: "project app's grants",
-    cleanup: "relative state cleanup", grant: "grant or revoke a pack", approve: "lessons approve route", approveSkill: "an approval to /api/activation",
-    backup: "private state backup", apply: "apply a knowledge update", switch: "pack on/off switch", actions: "project app's actions",
-    lessonsPage: "dashboard's lessons page", updatesPage: "update review page", activationPage: "activation Review page",
-  };
-  const named = (reason) => reason.split(" | ").map((r) => Object.keys(WORDS).filter((k) => r.includes(WORDS[k])).join("+") || r);
-  const names = (name, expected, tool, input, edit, hook) => {
-    const r = decide(tool, input, edit, hook);
-    check(`names ${name}`, r.decision === (hook ? "deny" : "ask") && named(r.reason).join() === expected.join(), `${r.decision}: ${named(r.reason)}`);
-    return r;
-  };
-  const GRANT = "dodd pack-grant tool acme read --yes --confirm abc123";
-  const LOCK = `dodd packs lock --write ${PLAN}`;
-  const post = (route, body = "") => `curl -X POST http://127.0.0.1:38472/api/${route} -d '${body}'`;
-  for (const [name, expected, command] of [
-    ["the pack lock and the pack grant", ["lock", "grant"], `${LOCK} && ${GRANT}`],
-    ["the same for the other order", ["lock", "grant"], `${GRANT} && ${LOCK}`],
-    ["one reason once", ["lock"], `${LOCK}; rm dodd.packs.lock.json`],
-    ["the files of every segment", ["registry", "lock", "trust"], "rm dodd.packs.trust.json; ls; rm dodd.packs.lock.json\nrm .dodd/machine.yaml"],
-    ["several files in one segment", ["lessons", "registry", "store"], "rm .dodd/pack-grants.json .dodd/machine.yaml .dodd/lessons/activations.json"],
-    ["a folder changed into and a file", ["knowledge", "projects"], "cd .dodd/knowledge-updates && rm x.json ../project-grants.json"],
-    ["everything a substitution names", ["activation", "lock", "grant"], `rm $(echo x) dodd.packs.lock.json .dodd/activation/state.json; ${GRANT}`],
-    ["a cleanup and a file", ["cleanup", "registry"], "cd /srv/fixture; rm -rf .dodd; rm /srv/ws/.dodd/machine.yaml"],
-    ["the browser and a file", ["browser", "registry"], "rm .dodd/machine.yaml; dodd open"],
-    ["both approve routes", ["approve", "approveSkill"], `${post("activation", '{"action":"approve"}')}; ${post("lessons", '{"action":"approve"}')}`],
-    ["the other routes and the backup", ["backup", "apply", "switch", "projects", "actions"],
-      [post("projects/AA/app/actions"), post("projects/AA/app/grants"), post("packs/acme/enabled"), post("knowledge-updates", '{"action":"apply"}'), "node ops/scripts/state-backup.mjs restore --from D:/b"].join("; ")],
-  ]) names(name, expected, "Bash", { command });
-  names("the reasons in PowerShell", ["registry", "trust"], "PowerShell", { command: "Remove-Item dodd.packs.trust.json; Set-Content .dodd\\machine.yaml 'version: 1'" });
-  const registryFile = path.join(ws, ".dodd", "machine.yaml");
-  const mcp = names("every file an MCP call holds", ["registry", "trust"], "mcp__filesystem__edit_files", { files: [{ path: trustFile }, { path: registryFile }, { path: trustFile }] });
-  check("the order of the arguments does not change the text", decide("mcp__filesystem__edit_files", { files: [{ path: registryFile }, { path: trustFile }] }).reason === mcp.reason);
-  const long = "0123456789/".repeat(10000);
-  names("the file beside a very long argument", ["lock"], "mcp__filesystem__write_file", { path: path.join(ws, "dodd.packs.lock.json"), content: long });
-  names("the folder of a path longer than any file system takes", ["lessons"], "mcp__filesystem__write_file", { path: path.join(ws, ".dodd", "lessons", long) });
+  // The record comes last: a call that also has another reason asks for that one, with the same text as without the record.
+  const lockFile = path.join(ws, "dodd.packs.lock.json");
+  const TRUST = `dodd packs trust acme/pack --write ${PLAN}`;
+  for (const [name, text, command] of [
+    ["the lock before it", /pack lock/, `rm dodd.packs.lock.json; ${TRUST}`],
+    ["the lock after it", /pack lock/, "rm dodd.packs.trust.json; rm dodd.packs.lock.json"],
+    ["a pack grant", /grant or revoke a pack/, `${TRUST} && dodd pack-grant tool acme read --yes --confirm abc123`],
+    ["the switch route", /pack on\/off switch/, "rm dodd.packs.trust.json; curl -X POST http://127.0.0.1:38472/api/packs/acme/enabled"],
+  ]) {
+    const { reason } = decide("Bash", { command });
+    check(`the record and ${name}: asks for the other one`, text.test(reason) && !/pack trust record/.test(reason), reason);
+  }
+  for (const files of [[trustFile, lockFile], [lockFile, trustFile]]) {
+    check("an MCP call with the record and the lock asks for the lock", /writes the pack lock/.test(decide("mcp__filesystem__edit_files", { files: files.map((p) => ({ path: p })) }).reason));
+  }
+  check("an MCP call with the trust command and the lock asks for the lock", /writes the pack lock/.test(decide("mcp__shell__run", { command: TRUST, log: lockFile }).reason));
+
+  // A long text beside the record does not cost the question.
+  const long = "word/".repeat(20000);
+  for (const [name, tool, input] of [
+    ["a long command", "Bash", { command: `rm dodd.packs.trust.json; echo ${long}` }],
+    ["a long argument of an MCP call", "mcp__filesystem__write_file", { path: trustFile, content: long }],
+    ["a long argument beside an MCP shell command", "mcp__shell__run", { command: TRUST, note: long }],
+  ]) check(`asks for the record in ${name}`, /pack trust record/.test(decide(tool, input).reason));
+
   {
-    // Counted, not timed: which paths an MCP call looks up. A network path is noted and never opened.
-    // `slow`: by the clock of the test, each lookup of notes.txt takes this many milliseconds.
-    const lookedUp = (tool_input, slow = 0) => {
+    // Counted, not timed: which paths an MCP call looks up.
+    const lookedUp = (tool_input) => {
       const native = fs.realpathSync.native;
-      const { now } = Date;
-      let waited = 0;
-      Date.now = () => now() + waited;
       const paths = [];
       fs.realpathSync.native = (p, ...rest) => {
         paths.push(String(p));
-        if (/notes\.txt$/.test(p)) waited += slow;
-        if (/^\\\\(?![?.]\\[a-z]:)/i.test(p)) throw Object.assign(new Error("a network path in a test"), { code: "UNKNOWN" });
         return native(p, ...rest);
       };
       try {
-        const out = hookModule.runLessons("tool", { session_id: "pg", cwd: ws, tool_name: "mcp__filesystem__write_file", tool_input }, { env: { ...ENV, DODD_HOME: ws }, guardsOnly: true });
+        const out = runLessons("tool", { session_id: "pg", cwd: ws, tool_name: "mcp__filesystem__write_file", tool_input }, { env: { ...ENV, DODD_HOME: ws }, guardsOnly: true });
         return { paths, out: JSON.stringify(out ?? "") };
       } finally {
         fs.realpathSync.native = native;
-        Date.now = now;
       }
     };
-    const names16k = "a/".repeat(16000);
-    const many = lookedUp({ path: "dodd.packs.lock.json", other: [names16k, names16k, names16k, names16k] });
-    check("the lock beside four arguments of 16,000 names each", many.out.includes("writes the pack lock"), many.out);
-    check("few lookups for them", many.paths.length > 0 && many.paths.length < 500, many.paths.length);
-    // In Windows such a text is a path on another machine; elsewhere it is a folder of this one.
-    const shares = ["//host.invalid/x/app.js", "\\\\host.invalid\\x\\app.js", "\\\\?\\UNC\\host.invalid\\x\\app.js", "//./unc/host.invalid/x/app.js", `//# ${"a/".repeat(400)}`];
-    for (const file of ["dodd.packs.lock.json", ".dodd/lessons/activations.json"]) {
-      const beside = lookedUp({ path: file, edits: shares });
-      check(`${file} beside texts that name another machine: asks, without a lookup there`, /"ask"/.test(beside.out) && beside.paths.length > 0 && beside.paths.every((p) => !/host\.invalid|^\\\\#/.test(p) || process.platform !== "win32"), JSON.stringify([beside.out, beside.paths.slice(-3)]));
-    }
-    const alone = lookedUp({ path: "notes.txt", edits: shares });
-    check("such texts alone ask nothing", alone.out === '""', alone.out);
-    const notes = Array.from({ length: 40 }, (_, i) => `n${i}/notes.txt`);
-    const inTime = lookedUp({ paths: notes }, 10);
-    check("forty paths looked up in time ask nothing", inTime.out === '""' && inTime.paths.filter((p) => p.endsWith("notes.txt")).length === 40, inTime.out);
-    // Once a protected file is found, no other path is looked up: such a lookup could hang until the hook is stopped.
-    for (const [file, all] of Object.entries({
-      ".dodd/lessons/activations.json": ["lessons", "registry"], ".dodd/machine.yaml": ["registry"], "dodd.packs.lock.json": ["registry", "lock"], "dodd.packs.trust.json": ["registry", "trust"], ".dodd/project-grants.json": ["registry", "projects"],
-    })) {
-      const first = lookedUp({ path: file, others: ["hangs/a.txt", path.join(ws, "hangs", "b.txt"), ".dodd/machine.yaml"] });
-      check(`${file} first: asks and looks up nothing after it`, /"ask"/.test(first.out) && !first.paths.some((p) => /hangs/.test(p)), JSON.stringify([first.out.slice(0, 120), first.paths.slice(-3)]));
-      check(`${file} first: the text of the other paths still names their reasons`, all.every((key) => first.out.includes(WORDS[key])), first.out);
-    }
-    const last = lookedUp({ others: ["hangs/a.txt"], path: ".dodd/machine.yaml" });
-    check("a path before the protected file is looked up, as ever", /"ask"/.test(last.out) && last.paths.some((p) => /hangs/.test(p)), last.out.slice(0, 120));
-    for (const [name, paths] of [["", notes], [", the protected file last", [...notes, ".dodd/lessons/activations.json"]]]) {
-      const late = lookedUp({ paths }, 1000);
-      check(`time is up before every path is looked up${name}: asks and looks no further`, /"ask"/.test(late.out) && late.paths.filter((p) => p.endsWith("notes.txt")).length <= 4, JSON.stringify([late.out.slice(0, 120), late.paths.length]));
-    }
-    if (process.platform === "win32") {
-      const device = lookedUp({ path: `\\\\?\\${path.join(ws, ".dodd", "lessons", "activations.json")}` });
-      check("a device path of a drive is still looked up", /"ask"/.test(device.out), device.out);
-    }
+    fs.writeFileSync(path.join(ws, "notes.txt"), "");
+    const plain = lookedUp({ path: "notes.txt" });
+    check("a path is looked up once, not once for each protected file", plain.out === '""' && plain.paths.filter((p) => /notes\.txt$/.test(p)).length === 1, JSON.stringify(plain));
+    const first = lookedUp({ path: "dodd.packs.trust.json", others: ["later/a.txt", path.join(ws, "later", "b.txt")] });
+    check("once the record is found, no other path is looked up", /pack trust record/.test(first.out) && !first.paths.some((p) => /later/.test(p)), JSON.stringify([first.out.slice(0, 120), first.paths.slice(-3)]));
   }
-  names("the commands of an MCP shell", ["grant", "lock", "trust"], "mcp__shell__run", { command: `${LOCK} && dodd packs trust acme/pack --write ${PLAN} && ${GRANT}` });
-  names("the page, the switch and the file of a browser tool", ["lessonsPage", "activationPage", "switch", "lock"], "mcp__playwright__browser_run", { url: "http://localhost:38472/review/lessons", next: "/review/activation", element: "Turn off", save: path.join(ws, "dodd.packs.lock.json") });
-  names("the routes of an MCP fetch", ["approve", "approveSkill", "apply"], "mcp__fetch__fetch", { urls: ["http://localhost:38472/api/knowledge-updates", "http://localhost:38472/api/activation", "http://localhost:38472/api/lessons"], body: '{"action":"apply","then":"approve"}' });
-  names("one reason for a file edit", ["lock"], "Write", { file_path: path.join(ws, "dodd.packs.lock.json"), content: "dodd.packs.trust.json" }, true);
-  const codex = names("both reasons in Codex, as a deny", ["lock", "grant"], "Bash", { command: `${LOCK} && ${GRANT}` }, false, CODEX);
-  check("Codex says why it is blocked", codex.reason.includes("Codex hooks cannot ask"), codex.reason);
-
-  // The length limit: long reasons get shorter together, and none goes without a trace.
-  const files = [".dodd/lessons/a", ".dodd/knowledge-updates/a", ".dodd/activation/a", ".dodd/machine.yaml", "dodd.packs.lock.json", "dodd.packs.trust.json", ".dodd/pack-grants.json", ".dodd/project-grants.json"];
-  const all = names("sixteen reasons in one command", ["browser", "lessons", "knowledge", "activation", "registry", "lock", "trust", "store", "projects", "grant", "approve", "approveSkill", "backup", "apply", "switch", "actions"], "Bash", {
-    command: [`rm ${files.join(" ")}`, GRANT, post("lessons", "approve"), post("activation"), post("knowledge-updates", "action=apply"), post("packs/acme/enabled"), post("projects/AA/app/actions"), "node ops/scripts/state-backup.mjs restore", "dodd open"].join("; "),
-  });
-  check("the question stays within 1200 characters", all.reason.length <= 1200, all.reason.length);
-  const { joinReasons = () => "" } = hookModule;
-  check("two reasons within the limit are not shortened", joinReasons(["a".repeat(600), "b".repeat(597)]) === `${"a".repeat(600)} | ${"b".repeat(597)}`);
-  check("one reason is cut at the limit, as before", joinReasons(["a".repeat(1300)]) === "a".repeat(1200));
-  const uneven = joinReasons(["short", "b".repeat(1190), "c".repeat(1190)]);
-  check("a short reason stays whole beside long ones", uneven.startsWith("short | b") && uneven.length <= 1200 && uneven.length > 1100 && uneven.endsWith("c..."), uneven.length);
-  const many = joinReasons(Array.from({ length: 40 }, (_, i) => `Dodd lesson number-${i}: ${"x".repeat(200)}`));
-  const shown = many.split(" | ").length - 1;
-  check("more reasons than fit are counted", many.length <= 1200 && shown >= 15 && many.endsWith(` | and ${40 - shown} more reasons apply`), many.slice(-60));
+  const codex = decide("Bash", { command: TRUST }, false, CODEX);
+  check("Codex blocks it with the same text", codex.decision === "deny" && /pack trust record/.test(codex.reason) && codex.reason.includes("Codex hooks cannot ask"), JSON.stringify(codex));
 
   // Reads and ordinary checks do not ask.
   check("reading the machine registry does not ask", silent("Bash", { command: "cat .dodd/machine.yaml" }));
