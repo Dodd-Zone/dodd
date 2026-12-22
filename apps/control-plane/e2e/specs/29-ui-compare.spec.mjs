@@ -1,0 +1,160 @@
+// Compare files of @dodd/ui in a real browser: the look of a change, the two layouts, folds, long files, narrow places.
+import assert from "node:assert/strict";
+import { describe } from "node:test";
+import { check, rgb, style } from "../lib/examples.mjs";
+
+const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
+const near = (a, b, by = 1) => Math.abs(a - b) <= by;
+const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
+const sideways = (locator) => locator.evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.scrollWidth > x.clientWidth + 1 && !/inline|contents/.test(getComputedStyle(x).display) && getComputedStyle(x).overflowX !== "visible").map((x) => x.dataset.part ?? x.className));
+const line = (ex, text) => ex.locator("[data-part=line]", { hasText: text });
+
+describe("Compare files", { concurrency: true }, () => {
+  check("a changed line differs by its sign, its colour and its name, and a kept one starts at the same place", async ({ ex }) => {
+    const it = ex("compare-files", "unified");
+    const [kept, removed, added] = [line(it, "const baseDelay"), line(it, "baseDelay * attempt"), line(it, "Math.pow")];
+    assert.deepEqual([await style(removed, "backgroundColor"), await style(added, "backgroundColor"), await style(kept, "backgroundColor")], [rgb("tint-coral"), rgb("tint-emerald"), "rgba(0, 0, 0, 0)"]);
+    for (const [row, sign, name, colour] of [[removed, "−", "Removed", "coral"], [added, "+", "Added", "emerald"]]) {
+      const mark = row.getByRole("img", { name, exact: true });
+      assert.deepEqual([await mark.textContent(), await style(mark, "color"), await style(row.locator("[data-part=number]"), "color")], [sign, rgb(colour), rgb(colour)]);
+    }
+    assert.deepEqual([await removed.locator("[data-part=number]").textContent(), await added.locator("[data-part=number]").textContent()], ["13", "13"]);
+    const starts = await Promise.all([kept, removed, added].map(async (row) => (await box(row.locator("[data-part=text]"))).x));
+    assert.ok(starts.every((x) => near(x, starts[0], 0.1)), `the indentation can be compared: ${starts}`);
+    assert.equal((await box(kept)).height, 24);
+    assert.equal((await box(it.locator("[data-part=files]"))).width, 280);
+  });
+
+  check("a selection of lines holds their text alone, without numbers and signs", async ({ page, ex }) => {
+    const region = ex("compare-files", "unified").getByRole("group", { name: "Lines of services/payments/retry.ts" });
+    const text = await region.evaluate((e) => { getSelection().selectAllChildren(e); return getSelection().toString(); });
+    assert.deepEqual(text.split(/\n+/).filter(Boolean), ["const baseDelay = 30_000;", "return Math.min(baseDelay * attempt, 300_000);", "const backoff = baseDelay * Math.pow(4, attempt - 1);", "return Math.min(backoff, 900_000);", "}"]);
+    await page.evaluate(() => getSelection().removeAllRanges());
+  });
+
+  check("the layout is chosen with the keyboard; split puts before and after beside each other", async ({ page, ex, events }) => {
+    const it = ex("compare-files", "live");
+    const unified = it.getByRole("radio", { name: "Unified", exact: true });
+    assert.equal(await unified.isChecked(), true);
+    await unified.focus();
+    await page.keyboard.press("ArrowRight");
+    const split = it.getByRole("radio", { name: "Split", exact: true });
+    assert.deepEqual([await split.isChecked(), await focused(split), await events()], [true, true, ["split"]]);
+    const [before, after] = [await box(line(it, "Drop payloads")), await box(line(it, "Move exhausted payloads"))];
+    assert.ok(near(before.y, after.y) && near(before.right, after.x, 2) && near(before.width, after.width, 2), JSON.stringify([before, after]));
+    await it.getByText("Before", { exact: true }).waitFor();
+    // The page draws itself again: nothing the reader chose is lost.
+    await it.getByRole("button", { name: "Draw again" }).click();
+    await it.getByText("Drawn 2").waitFor();
+    assert.equal(await split.isChecked(), true);
+  });
+
+  check("the list opens a file, says what happened to it and keeps the focus", async ({ page, ex, events }) => {
+    const it = ex("compare-files", "live");
+    const list = it.getByRole("list", { name: "Changed files" });
+    const second = list.getByRole("button", { name: "knowledge/limits.md 2 lines added 2 lines removed", exact: true });
+    await second.focus();
+    await page.keyboard.press("Enter");
+    await it.getByRole("group", { name: "Lines of knowledge/limits.md" }).waitFor();
+    assert.deepEqual([await second.getAttribute("aria-current"), await focused(second), await events()], ["true", true, ["file 1"]]);
+    await list.getByRole("button").first().click();
+    await it.getByRole("group", { name: "Lines of knowledge/retry-policy.md" }).waitFor();
+    // The host may choose as well.
+    await it.getByRole("button", { name: "Second file" }).click();
+    await line(it, "Window: 6 h").waitFor();
+  });
+
+  check("every state of a file: a warning is announced, a file without lines says why", async ({ ex }) => {
+    const it = ex("compare-files", "every-state-of-a-file");
+    const open = (path) => it.getByRole("list").first().getByRole("button", { name: path }).click();
+    await open("knowledge/based-on-an-old-version.md");
+    await it.getByRole("status").filter({ hasText: "This file has changed since this comparison was made. Compare it again before you decide." }).waitFor();
+    assert.equal(await style(it.getByText("out of date"), "color"), rgb("amber"));
+    await line(it, "Attempts: 6").waitFor();
+    await open("knowledge/very-long.md");
+    await it.getByRole("status").filter({ hasText: "too long to show in full" }).waitFor();
+    await open("assets/retry-chart.png");
+    await it.getByText("A picture has no lines to compare.").waitFor();
+    assert.equal(await it.locator("[data-part=line]").count(), 0);
+    await open("knowledge/locked.md");
+    await it.getByText("This file could not be read.").waitFor();
+    await open("knowledge/retry/limits.md");
+    await it.getByText("Renamed from knowledge/limits.md").waitFor();
+    await open("knowledge/line-ends.md");
+    await it.getByText("No line differs, only the ends of lines or an empty line at the end.").waitFor();
+  });
+
+  check("folds: long stretches open by a press, and reading goes on with their first line", async ({ page, ex }) => {
+    const it = ex("compare-files", "long-stretches-without-a-change");
+    const lines = it.locator("[data-part=line]");
+    assert.deepEqual([await it.getByRole("button").allTextContents(), await lines.count()], [["Show 56 unchanged lines", "Show 134 unchanged lines", "Show 37 unchanged lines"], 15]);
+    const fold = it.getByRole("button", { name: "Show 134 unchanged lines" });
+    await fold.focus();
+    await page.keyboard.press("Enter");
+    await fold.waitFor({ state: "detached" });
+    assert.equal(await lines.count(), 149);
+    assert.match(await page.evaluate(() => document.activeElement.textContent), /^64line 64/);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Show 37 unchanged lines");
+    // A double click opens one fold, not the one that moves to its place.
+    await it.getByRole("button", { name: "Show 56 unchanged lines" }).dblclick();
+    assert.equal(await it.getByRole("button").count(), 1);
+  });
+
+  check("5000 lines: shown at once, drawn only where they are seen, and the end can be reached", async ({ page }) => {
+    await page.evaluate(() => { location.hash = "cases"; });
+    await page.reload();
+    const it = page.locator("[data-case=compare-long]");
+    /** Milliseconds from a press to the first drawing with its result. */
+    const press = (locator) => locator.evaluate((e) => new Promise((done) => {
+      const start = performance.now();
+      e.click();
+      requestAnimationFrame(() => setTimeout(() => done(performance.now() - start)));
+    }));
+    const took = [await press(it.getByRole("button", { name: "Some lines" })), await press(it.getByRole("radio", { name: "Split" })), await press(it.getByRole("radio", { name: "Unified" }))];
+    assert.equal(await it.locator("[data-part=line]").count(), 5_500);
+    took.push(await press(it.getByRole("button", { name: "All lines" })));
+    console.log(`# 5000 lines, ms from press to picture: ${took.map(Math.round).join(", ")}`);
+    assert.ok(took.every((ms) => ms < 2_000), took.join());
+    await it.getByText("Too much has changed to compare line by line").waitFor();
+    const last = it.locator("[data-part=line]").last();
+    const seen = () => last.evaluate((e) => e.checkVisibility({ contentVisibilityAuto: true }));
+    assert.equal(await seen(), false);
+    const more = it.getByRole("button", { name: "Show the last 4000 lines" });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await more.waitFor({ state: "detached" });
+    assert.match(await page.evaluate(() => document.activeElement.textContent), /^1001\+after 1001/);
+    await last.scrollIntoViewIfNeeded();
+    assert.deepEqual([await last.textContent(), await seen()], ["5000+after 5000", true]);
+  });
+
+  check("in a panel with a set height the lines scroll inside, with the keyboard too", async ({ page, ex }) => {
+    const it = ex("compare-files", "in-a-panel-with-a-set-height");
+    const lines = it.getByRole("group", { name: "Lines of knowledge/retry-policy.md" });
+    assert.ok((await box(it.locator(".dodd-compare"))).height <= 366);
+    assert.equal(await lines.getAttribute("tabindex"), "0");
+    await lines.focus();
+    await page.keyboard.press("End");
+    await page.waitForFunction((e) => e.scrollTop > 0 && Math.abs(e.scrollTop + e.clientHeight - e.scrollHeight) < 2, await lines.elementHandle());
+    // Where all of it shows there is nothing to stop at.
+    assert.equal(await ex("compare-files", "unified").getByRole("group", { name: /^Lines of/ }).getAttribute("tabindex"), null);
+  });
+
+  check("a narrow place: the list above, always unified, long words broken, nothing sideways", async ({ ex }) => {
+    const it = ex("compare-files", "narrow");
+    const [files, lines] = [await box(it.locator("[data-part=files]")), await box(it.locator("[data-part=lines]"))];
+    assert.ok(files.bottom <= lines.y && near(files.width, lines.width), JSON.stringify([files, lines]));
+    assert.deepEqual([await it.getByRole("radio").count(), await it.locator("[data-part=pair]").count()], [0, 0]);
+    for (const name of ["narrow", "long-words-and-odd-texts", "every-state-of-a-file", "split-with-several-files"]) assert.deepEqual(await sideways(ex("compare-files", name)), [], name);
+  });
+
+  check("phone, 360px: targets of 44px, nothing sideways", async ({ page, ex }) => {
+    for (const name of ["unified", "split", "every-state-of-a-file", "long-words-and-odd-texts", "long-stretches-without-a-change"]) {
+      const it = ex("compare-files", name);
+      assert.deepEqual(await sideways(it), [], name);
+      for (const button of await it.getByRole("button").all()) assert.ok((await box(button)).height >= 44, name);
+    }
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+  }, { view: "phone" });
+});

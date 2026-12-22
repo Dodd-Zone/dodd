@@ -376,10 +376,11 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
 ## Reading
 
 ```tsx
-import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
+import { asCleanHtml, CodeBlock, CompareFiles, Document } from '@dodd/ui';
 
 <Document html={asCleanHtml(renderedAndCleaned)} fields={frontmatter} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
 <CodeBlock name="services/payments/retry.ts" code={source} />
+<CompareFiles files={[{ path: 'knowledge/limits.md', before: approved, after: proposed, stale: base !== current }]} />
 ```
 
 | Component | Props | Knobs | Parts |
@@ -387,6 +388,8 @@ import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
 | **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
+
+| **Compare files** (React only) | `files` (`path`, `before`, `after`, `from`, `firstLine`, `stale`, `cut`, `fault`), `file`, `defaultFile`, `onFileChange`, `layout`, `defaultLayout`, `onLayoutChange`, `sides` | `--compare-max-height` | `header`, `total`, `files`, `file`, `name`, `counts`, `count`, `change`, `warning`, `pane`, `path`, `alerts`, `note`, `none`, `sides`, `lines`, `block`, `pair`, `line`, `number`, `sign`, `text`, `fold` |
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
   nothing. Clean means: made by a renderer that writes the author's own HTML as text, without scripts, handlers, `style`, SVG, frames or `<base>`.
@@ -401,7 +404,16 @@ import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.
 
+- **Compare files** works out the differences itself, from the text before and the text after. `null` before is a new file, `null` after a removed one, and anything else that is no text is a file that
+  could not be read. For a part of a file pass that part and its `firstLine`.
+- A file says when it is out of date (`stale`: it has changed since), cut off (`cut`), renamed, the same, empty or not comparable (`fault`, such as a picture). It stays the host's to stop an approval then.
+- Lines wrap: one who approves a change sees all of it without scrolling sideways. Characters that can't be seen show as their code. The sign and the number are not selected with the text.
+- Long stretches without a change are folded behind a button. Files of 5000 lines are drawn at once; what is beyond 6000 lines waits behind a button. More than 3000 changed lines are not matched
+  one by one, and the component says so. `diffLines` gives the same lines and counts to a host.
+- Below 640px the list stands above the lines, and the layout is always unified.
+
 `src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-reading.spec.mjs` the browser tests.
+Compare files has `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`.
 
 ## Tokens
 

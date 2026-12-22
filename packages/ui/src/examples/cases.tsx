@@ -9,6 +9,7 @@ import { Path } from '../path/Path.tsx';
 import { TextLink } from '../text-link/TextLink.tsx';
 import { Tooltip } from '../tooltip/Tooltip.tsx';
 import { emit, ITEMS } from './actions.tsx';
+import { LongComparison } from './compare.tsx';
 
 type HostActions = Record<string, (value?: never) => void>;
 
@@ -124,5 +125,6 @@ export const cases: Readonly<Record<string, ReactElement>> = {
   'path-disguised': <Path path={'/srv/atlas/projects/in/report\u202emd.exe'} />,
   'path-line-break': <Path path={'/srv/atlas/projects/in/two\nlines.md'} />,
   'path-blank': <Path path=" " />,
+  'compare-long': <LongComparison />,
   'link-blank': <TextLink href="https://example.com/atlas" label=" " kind="external" />,
 };

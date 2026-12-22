@@ -21,6 +21,7 @@ import './rows.selftest.ts';
 import './lists.selftest.ts';
 import './feedback.selftest.ts';
 import './reading.selftest.ts';
+import './compare.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -258,7 +259,7 @@ Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 't
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
 
 // Reading.
-Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code' });
+Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'compare-files': 'compare' });
 
 // Inputs.
 Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });
