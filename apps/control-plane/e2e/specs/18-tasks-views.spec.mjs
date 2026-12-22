@@ -21,7 +21,8 @@ flow("tasks.views", { kinds: ["desktop"], timeout: 180_000 }, async ({ page, go 
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
     for (const view of ["list", "board"]) {
-      const at = (task) => go(`/tasks?view=${view}${task ? "&task=T-0003" : ""}`);
+      // The list's own address: ?view=list is an old one, and the page would go on to this one while it is measured.
+      const at = (task) => go(`/tasks?${new URLSearchParams({ ...(view === "board" ? { view } : {}), ...(task ? { task: "T-0003" } : {}) })}`);
       await at(false);
       const closed = await page.evaluate(above);
       await at(true);

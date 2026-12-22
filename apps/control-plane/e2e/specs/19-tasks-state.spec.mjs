@@ -45,7 +45,7 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
     await rows(page).first().click();
     await eventually(() => assert.ok(asked("task")));
     await go(`/tasks?view=list&show=done&task=${asked("task")}`);
-    assert.deepEqual([await links(page).allTextContents(), asked("status")], [finished, "done"], "a reload put the finished list back to open tasks");
+    await eventually(async () => assert.deepEqual([await links(page).allTextContents(), asked("status")], [finished, "done"], "an old link to the finished list opened something else"));
     if (!phone) { // on a phone the open task covers the filters
       await page.getByRole("button", { name: /^Filters/ }).click(); // beside an open task the filters are folded
       await page.getByRole("button", { name: "Clear", exact: true }).click();
