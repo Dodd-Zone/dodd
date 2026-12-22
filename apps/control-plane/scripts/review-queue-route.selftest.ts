@@ -168,10 +168,10 @@ async function main() {
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
       "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"],
-      "@/lib/review-reader": ["ReviewSources", "readReviewInput", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
+      "@/lib/review-reader": ["ReviewSources", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
       "@/lib/activation-view": ["KIND_WORD", "STATE_WORD", "approvalOf", "groupName"],
-      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAskedBy", "ReviewEdit", "ReviewEvidence", "ReviewFile", "ReviewItemView", "UpdateRecord", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewReach", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions"],
+      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAskedBy", "ReviewEdit", "ReviewEvidence", "ReviewFile", "ReviewItemView", "UpdateRecord", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewReach", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions", "updateWaits"],
     };
     const problems = (text: string): string[] => {
       const found: string[] = [];
@@ -208,8 +208,8 @@ async function main() {
     assert.deepEqual(dates, [...[...dated].sort(), null, null]);
     assert.deepEqual(queue.items.slice(0, 5).map((i) => i.id), ["candidate:c-new", "proposal:p-1", "candidate:c-known", "proposal:p-2", "inbound:feed/deploy-1"]);
     assert.deepEqual(queue.held.map((i) => i.id), ["candidate:c-held"]);
-    assert.deepEqual(queue.items.filter((i) => !i.decidable).map((i) => i.id), [`update:AA/${moved.id}`], "the update whose base changed");
-    assert.equal(queue.count, queue.items.length - 1);
+    assert.deepEqual(byId(`update:AA/${moved.id}`).actions.map((a) => a.id), ["decline"], "an update whose base changed can still be declined");
+    assert.equal(queue.count, queue.items.length);
     assert.deepEqual(queue.notices, []);
   });
   await check("project and asked by: the asking task's, a job that exists, the session's title, or the plain ref", () => {
@@ -263,12 +263,13 @@ async function main() {
     put(file, q);
   };
   /** Per kind: another state of the item than the one shown, and a decision that came first. False: it can't happen. */
-  const STATES: Record<"changed" | "decided", Record<string, (i: Item) => unknown>> = {
+  const STATES: Record<"changed" | "decided", Record<string, (i: Item, action?: string) => unknown>> = {
     changed: {
       question: (i) => put(`.dodd/decisions/${ref(i)}.json`, { ...JSON.parse(read(`.dodd/decisions/${ref(i)}.json`)), question: "Something else?" }),
       candidate: (i) => editItem(".dodd/lessons/queue.json", ref(i), (x) => { x.draft.summary += " Really."; }),
       lesson: (i) => lessonFile(ref(i), "guard: ask\n"),
-      update: () => { for (const s of sources) put(`content/${s.path}`, "# Notes\nAnother edit.\n"); },
+      // An update whose file changed can still be declined.
+      update: (_, action) => { if (action === "decline") return false; for (const s of sources) put(`content/${s.path}`, "# Notes\nAnother edit.\n"); },
       // A revision that is returned to never changes.
       activation: (i) => (i.id.endsWith("|restore") ? false : i.id.includes("check:") ? activation.observeCheck(workspace, { key: "check:AA/main", commands: [{ label: "verify", command: "pnpm test --all" }] }) : skill("one", "Third.")),
       proposal: (i) => editItem(".dodd/proposals/queue.json", ref(i), (x) => { x.draft.summary += " Really."; }),
@@ -282,8 +283,11 @@ async function main() {
         const d = lessons.lessonDigests(workspace, ref(i));
         lessons.approveLesson(workspace, ref(i), { expectedCurrentDigest: d.currentDigest, expectedApprovedDigest: d.approvedDigest });
       },
-      // Apply is the only decision, and applying the same revision twice is one update: the next check has another revision.
-      update: () => false,
+      // The same decision twice is one, so the other one came first. The file of the moved one changed, so it can't be applied.
+      update: (i, action) => {
+        if (action === "decline") return i.id.endsWith(moved.id) ? false : context.applyUpdate({ project: "AA", proposalId: proposed.id, reviewedDigest: proposed.nextDigest, confirmed: true });
+        context.declineUpdate({ project: "AA", proposalId: proposed.id, expected: proposed.nextDigest });
+      },
       activation: (i) => {
         const group = ref(i).replace("|restore", "");
         if (STATES.changed.activation(i) === false) skill("two", "Third.");
@@ -310,7 +314,7 @@ async function main() {
         // Reconciling compares the files again itself.
         if (item.kind === "inbound" || action.id === "reconcile") continue;
         for (const reason of ["changed", "decided"] as const) {
-          if (STATES[reason][item.kind](item) === false) continue;
+          if (STATES[reason][item.kind](item, action.id) === false) continue;
           const before = snapshot();
           for (const c of [action.first, action.preview, call]) {
             if (!c) continue;
@@ -335,6 +339,46 @@ async function main() {
     assert.deepEqual((({ status, body }) => [status, body.alreadyApplied])(await send(call)), [200, true]);
     const other = await send({ ...call, body: { ...call.body, reviewedDigest: "0".repeat(64) } });
     assert.deepEqual([other.status, other.body.reason, typeof other.body.at], [409, "decided", "string"]);
+    restore(clean);
+  });
+  const full = async (id: string) => { const v = await loadReviewItem(id); assert.equal(v.status, "waiting", `${id}: ${JSON.stringify(v)}`); return v as Extract<typeof v, { status: "waiting" }>; };
+  const fact = (v: { revision: { label: string; value: string }[] }, label: string) => v.revision.find((f) => f.label === label)?.value;
+  await check("Decline: an open update, one whose base changed and one whose file is gone are closed for good, with the reason and who took it", async () => {
+    const clean = snapshot(), file = "content/projects/aa/a-new.md";
+    for (const [id, gone] of [[proposed.id, false], [moved.id, false], [proposed.id, true]] as [string, boolean][]) {
+      const label = `update:AA/${id}`;
+      if (gone) fs.rmSync(at(file));
+      const item = (await loadReviewQueue()).items.find((i) => i.id === label)!, action = item.actions.find((a) => a.id === "decline")!;
+      if (gone) {
+        assert.deepEqual([item.state.word, item.decidable, item.actions.length], ["A file isn't available", true, 1]);
+        const v = await full(label);
+        assert.deepEqual([v.summary, v.files.map((f) => [f.path, f.proposed, f.holds]), fact(v, "Shown as")], ["Record the port", [["projects/aa/a-new.md", "- Added.", "unknown"]], proposed.nextDigest]);
+      }
+      assert.deepEqual(reviewRequest(action, {}).body, { action: "decline", project: "AA", id, expected: (id === proposed.id ? proposed : moved).nextDigest }, "the reason isn't needed");
+      const call = reviewRequest(action, { reason: " Not this port. " }), before = snapshot();
+      const refused = await send({ ...call, body: { ...call.body, expected: BASE } });
+      assert.deepEqual([refused.status, refused.body.reason], [409, "changed"], "not what was shown");
+      const long = await send({ ...call, body: { ...call.body, reason: "x".repeat(801) } });
+      assert.deepEqual([long.status, long.body.error], [400, "The reason must be at most 800 characters; this one has 801."], "never cut");
+      assert.deepEqual(changed(before, snapshot()), []);
+      const done = await send(call), first = done.body.declined as { at: string; reason: string; by: string };
+      assert.deepEqual([done.status, done.body.status, first.reason, first.by], [200, "declined", "Not this port.", "me"]);
+      assert.deepEqual(changed(before, snapshot()), [`.dodd/knowledge-updates/${id}.receipt.json`], "nothing in the project's knowledge");
+      const again = await send(reviewRequest(action, { reason: "Another." }));
+      assert.deepEqual([again.status, again.body.alreadyDeclined, again.body.declined], [200, true, first]);
+      const q = await loadReviewQueue();
+      assert.deepEqual([q.items.some((i) => i.id === label), q.unread, await loadReviewItem(label)], [false, [], { status: "decided", id: label, decidedAt: new Date(first.at).toISOString() }]);
+      restore(clean);
+    }
+    const interrupted = { path: "/api/knowledge-updates", body: { action: "decline", project: "BB", id: set.id, expected: set.revisionSetDigest } };
+    const before = snapshot(), r = await send(interrupted);
+    assert.deepEqual([r.status, r.body.reason, /Reconcile/.test(String(r.body.error))], [409, undefined, true]);
+    assert.deepEqual(changed(before, snapshot()), []);
+    fs.rmSync(at(`.dodd/knowledge-updates/${set.id}.receipt.json`));
+    assert.deepEqual((await full(`update:BB/${set.id}`)).item.actions.map((a) => a.id), ["apply", "decline"]);
+    assert.equal((await send(interrupted)).status, 200);
+    const page = (await import("../lib/review-index")).updateWord, listed = context.listAllUpdates().updates.find((u) => u.id === set.id)!;
+    assert.deepEqual([page(listed).word, listed.declined?.reason, listed.declined?.by], ["Declined", null, "me"], "the set as a whole");
     restore(clean);
   });
   await check("a merge applies to the lesson and to the idea as they were shown", async () => {
@@ -408,8 +452,6 @@ async function main() {
 
   // ---- one item in full
   const itemRoute = async (id: string) => { const { GET } = await import("../app/api/review/item/route"); const r = await GET(new Request(`http://${HOST}/api/review/item?${new URLSearchParams({ id })}`)); return { status: r.status, body: await r.json() as Awaited<ReturnType<typeof loadReviewItem>> }; };
-  const full = async (id: string) => { const v = await loadReviewItem(id); assert.equal(v.status, "waiting", `${id}: ${JSON.stringify(v)}`); return v as Extract<typeof v, { status: "waiting" }>; };
-  const fact = (v: { revision: { label: string; value: string }[] }, label: string) => v.revision.find((f) => f.label === label)?.value;
   await check("every item of the list opens in full, the same as in the list, and opening one writes nothing", async () => {
     await loadReviewQueue(); // the parse cache is as it should be
     const before = snapshot(), same = (i: Item) => JSON.stringify(i).replace(/"request_id":"[^"]+"/g, "");
@@ -696,15 +738,17 @@ async function main() {
       closeContentWatchers();
     }
   });
-  await check("an undecided update that can't be shown any more is named: its file was moved, or its project renamed; an applied one isn't", async () => {
+  await check("an undecided update that can't be shown any more is named: its record is damaged, or its project renamed; an applied one isn't", async () => {
     const clean = snapshot(), gone = (id: string) => queue.items.map((i) => i.id).filter((x) => x !== id);
     const moveFile = () => fs.renameSync(at("content/projects/aa/a-new.md"), at("content/projects/aa/a-other.md"));
+    // Without its file it can still be declined, unless its record isn't whole either.
+    const damage = () => { moveFile(); const record = `.dodd/knowledge-updates/${proposed.id}.json`; put(record, { ...JSON.parse(read(record)), after: "Something else.\n" }); };
     const renameProject = () => {
       put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BX, name: Beacon}\n");
       put("project-context.yaml", { version: 1, sources: sources.map((s) => (s.owner === "BB" ? { ...s, owner: "BX" } : s)), projects: {}, discover: { frontmatter: false } });
     };
     for (const [act, id, reason] of [
-      [moveFile, `update:AA/${proposed.id}`, "1 undecided knowledge update can't be shown: a file may have been moved, or a record is damaged."],
+      [damage, `update:AA/${proposed.id}`, "1 undecided knowledge update can't be shown: its record is damaged."],
       [renameProject, `update:BB/${set.id}`, "1 undecided knowledge update can't be shown: the project was renamed or removed."],
     ] as [() => void, string, string][]) {
       act();

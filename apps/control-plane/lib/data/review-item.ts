@@ -10,9 +10,8 @@ import { STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { readArchive } from "@/lib/data/inbound-archive";
 import { getProposalsState } from "@/lib/data/proposals";
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
-import { isOpen } from "@/lib/review-index";
-import { ADAPTERS, clean, parseReviewId, reviewItem, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
-import { readUpdate } from "@/lib/review-reader";
+import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
+import { readStoredUpdate, readUpdate } from "@/lib/review-reader";
 
 type Fact = [label: string, value: string | number | null | undefined | false];
 interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; revision: Fact[]; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
@@ -26,7 +25,7 @@ export async function loadReviewItem(id: string): Promise<ReviewItemView> {
   if (!parsed) return { status: "unknown", id };
   const { kind, ref } = parsed, stores = await readStores(kind);
   for (const record of stores.records) {
-    if ((ADAPTERS[record.kind].id as (r: unknown) => string)(record.record) !== ref || (record.kind === "update" && !isOpen(record.record.update))) continue;
+    if ((ADAPTERS[record.kind].id as (r: unknown) => string)(record.record) !== ref || (record.kind === "update" && !updateWaits(record.record.update))) continue;
     try {
       const item = reviewItem(record), edits = record.kind === "candidate" ? record.record.edits : [], shown = panel(record);
       if (!shown) return { status: "unread", id, reason: "It changed while it was read. Open it again." };
@@ -82,6 +81,7 @@ function decidedAt(kind: ReviewKind, ref: string, { shared }: ReviewStores): str
   }
   if (kind === "update") {
     const u = shared?.updates.find((x) => `${x.project}/${x.id}` === ref);
+    if (u?.declined) return u.declined.at;
     if (!u || (u.status !== "applied" && u.receipt !== "applied" && u.receipt !== "reconciled")) return undefined;
     if (u.appliedAt || !u.receipt) return u.appliedAt ?? null;
     try {
@@ -132,14 +132,24 @@ function seenIn(sources: { path: string }[]): ReviewEvidence {
 
 /** The update itself, because the list cuts its reason and has no text; null when it isn't what the item was made from any more. */
 function updatePanel({ update: u }: UpdateRecord): Panel | null {
-  const whole = readUpdate(WORKSPACE_ROOT, u.project, u.id), digest = "files" in whole ? whole.revisionSetDigest : whole.nextDigest;
-  const files = ("files" in whole ? whole.files : [whole]).map((f): ReviewFile => ({
-    path: visible(f.path), line: f.diff.startLine, before: visible(f.diff.removed), proposed: visible(f.diff.added), cut: f.diff.truncated,
+  const file = (f: { path: string; diff: ReturnType<typeof readStoredUpdate>["files"][number]["diff"] }, holds: ReviewFile["holds"]): ReviewFile => ({
+    path: visible(f.path), line: f.diff.startLine, before: visible(f.diff.removed), proposed: visible(f.diff.added), cut: f.diff.truncated, holds,
     note: !/\S/.test(f.diff.removed + f.diff.added) ? "Only blank lines change, or the line break at the end." : visible(f.diff.removed) === visible(f.diff.added) ? "Only line endings change." : null,
-    holds: f.currentDigest === f.baseDigest ? "before" : f.currentDigest === f.nextDigest ? "proposed" : "other",
-  }));
-  if (digest !== u.review?.digest || whole.status !== u.status || files.some((f) => f.holds === "other") !== u.review.changedElsewhere) return null;
-  return { summary: [whole.reason], files, revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", digest]] };
+  });
+  let reason: string, digest: string, files: ReviewFile[];
+  if (u.declinable) {
+    const stored = readStoredUpdate(WORKSPACE_ROOT, u.project, u.id);
+    if (stored.digest !== u.declinable.digest || stored.receipt || stored.declined) return null;
+    ({ reason, digest } = stored);
+    files = stored.files.map((f) => file(f, "unknown"));
+  } else {
+    const whole = readUpdate(WORKSPACE_ROOT, u.project, u.id);
+    reason = whole.reason;
+    digest = "files" in whole ? whole.revisionSetDigest : whole.nextDigest;
+    files = ("files" in whole ? whole.files : [whole]).map((f) => file(f, f.currentDigest === f.baseDigest ? "before" : f.currentDigest === f.nextDigest ? "proposed" : "other"));
+    if (digest !== u.review?.digest || whole.status !== u.status || files.some((f) => f.holds === "other") !== u.review.changedElsewhere) return null;
+  }
+  return { summary: [reason], files, revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", digest]] };
 }
 
 function panel({ kind, record: r }: ReviewRecord): Panel | null {

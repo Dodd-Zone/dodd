@@ -535,7 +535,7 @@ not permission to execute a workflow.
 
 `GET /api/knowledge-updates?project=...&proposalId=...` reads a proposal;
 without `proposalId` it lists the project's proposals. `POST
-/api/knowledge-updates` accepts JSON with `action: propose`, `propose-related`, `apply`,
+/api/knowledge-updates` accepts JSON with `action: propose`, `propose-related`, `apply`, `decline`,
 `reconcile`, `restore` or `propose-related-restore` and the corresponding inputs above (also `get` and `list`). JSON requests are
 stream-bounded to 8 MiB; source replacements remain limited to 1 MiB of UTF-8.
 Invalid Unicode, NUL characters and unchanged replacements are rejected.
@@ -581,6 +581,18 @@ malformed body still gets its 400, 413 or 415 first). Behind a remote-access pac
 `restore`, `propose-related-restore` and `reconcile` need no click: they change
 no source. Reconcile records what the files hold, and at most returns a set to
 Review.
+
+`action: decline` (`project`, `id`, `expected`, optional `reason`) is the user's click under
+the same check, and no MCP tool does it. It closes an open proposal for good without applying
+it, a related set as a whole, also when a file changed since or is gone. `expected` is the
+digest it was shown with (`nextDigest`, or a set's `revisionSetDigest`); the reason is at most
+800 characters, and a longer one is refused. It writes only the private receipt: `status:
+"declined"`, `digest`, `declinedAt`, `decidedBy: "me"` and `reason`. An interrupted update is
+finished first, and declining twice gives the first decision back. An apply and a decline at
+the same moment both create that receipt, so only the first counts. `getUpdate` and the lists
+then say `status: "declined"` with `declined: { at, reason, by }`, which agents read too. A
+Dodd up to 0.65.0 can't read such a receipt: it shows the update as unavailable and never
+applies it.
 
 What this does not stop: a local process that forges the browser headers, a
 script that drives a browser already on the page, and a script that imports

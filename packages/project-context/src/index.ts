@@ -14,6 +14,7 @@ import { loadTaskSettings, openTaskStore, recordActivity, taskFileData, type Tas
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { discoveryBudget } from "./discovery.ts";
+import { createReceipt } from "./receipt-file.ts";
 
 export const REGISTRY_FILE = "project-context.yaml";
 export const MAX_SOURCE_BYTES = 1024 * 1024;
@@ -119,8 +120,14 @@ export interface SourceDescriptor {
 export interface AvailableProfile { id: string; path: string; title: string; owner: string; kind?: string }
 export interface UpdateSummary {
   id: string; sourceId: string; path: string; reason: string; createdAt: string;
-  status: "proposed" | "conflict" | "interrupted" | "applied" | "unavailable"; appliedAt?: string;
+  status: "proposed" | "conflict" | "interrupted" | "applied" | "declined" | "unavailable"; appliedAt?: string;
+  /** With status "declined". */
+  declined?: UpdateDecline;
 }
+/** The owner's decision not to apply an update. `reason`: null without one. `by`: "me" from the dashboard's own page, else null. */
+export interface UpdateDecline { at: string; reason: string | null; by: string | null }
+/** The longest reason of a decision, as for lessons and ideas (NOTE_MAX there). A longer one is refused, never cut. */
+export const DECISION_NOTE_MAX = 800;
 /** An update summary that says which project it belongs to (listAllUpdates). */
 export interface ProjectUpdateSummary extends UpdateSummary {
   project: string;
@@ -132,6 +139,8 @@ export interface ProjectUpdateSummary extends UpdateSummary {
   unavailableReason?: string;
   /** What a decision on the record is bound to, from the same read as its status. Absent when it is unavailable. */
   review?: UpdateReview;
+  /** With status "unavailable": nobody decided it and its record is whole, so it can still be declined, bound to `digest`. */
+  declinable?: { digest: string; set: boolean };
 }
 export interface UpdateReview {
   /** Several files approved together (applying an interrupted set needs a reconcile first). */
@@ -1007,6 +1016,65 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       return receipt;
     } catch { throw new ProjectContextError("update_unavailable", "The related update receipt cannot be read safely."); }
   }
+  // A decline is a receipt too, one for a file and for a set. An older Dodd can't read it, so there the update is
+  // unavailable and can't be applied. Its `digest` is the one the owner saw.
+  const Declined = z.object({ status: z.literal("declined"), digest: z.string(), declinedAt: z.string(), decidedBy: z.string().optional(), reason: z.string().optional() });
+  function declineOf(id: string, digest: string): UpdateDecline | undefined {
+    const file = stateFile(id, ".receipt.json");
+    if (!fs.existsSync(file)) return undefined;
+    let raw: unknown;
+    try { raw = JSON.parse(textOf(readBounded(file, 128 * 1024).bytes)); } catch { return undefined; } // receiptFor says so
+    if ((raw as { status?: unknown } | null)?.status !== "declined") return undefined;
+    const receipt = Declined.safeParse(raw);
+    if (!receipt.success || receipt.data.digest !== digest) throw new ProjectContextError("update_unavailable", "The update receipt does not match the proposal.");
+    return { at: receipt.data.declinedAt, reason: receipt.data.reason ?? null, by: receipt.data.decidedBy ?? null };
+  }
+  function refuseDeclined(id: string, digest: string): void {
+    if (declineOf(id, digest)) throw new ProjectContextError("update_conflict", "This update was declined, so it can't be applied. Make a fresh proposal.");
+  }
+  const DECIDED_MEANWHILE = "Another decision on this update came first. Nothing was written. Open it again.";
+  const shownAs = (record: z.infer<typeof Proposal> | RelatedRecord) => ("files" in record ? record.revisionSetDigest : record.nextDigest);
+  /** The proposal as it is stored and what its receipt says, whatever became of its source files: for a decline, and to
+   *  show an update whose file is gone. */
+  function getStoredUpdate(args: { project: string; proposalId: string }) {
+    const p = resolveIn(snapshot(false), args.project);
+    let record: z.infer<typeof Proposal> | RelatedRecord;
+    try {
+      const raw = JSON.parse(textOf(readBounded(stateFile(args.proposalId, ".json"), RELATED_RECORD_BYTES).bytes)), single = Proposal.safeParse(raw);
+      record = single.success ? single.data : RelatedProposal.parse(raw);
+      if (record.project !== p.key || record.id !== args.proposalId || !isWhole(record)) throw new Error("invalid proposal");
+    } catch { throw new ProjectContextError("update_unavailable", "Update is not available in this project scope."); }
+    const digest = shownAs(record), declined = declineOf(record.id, digest), receipt = declined ? undefined : "files" in record ? relatedReceiptFor(record.id, record) : receiptFor(record.id);
+    if (receipt && "nextDigest" in receipt && receipt.nextDigest !== digest) throw new ProjectContextError("update_unavailable", "The update receipt does not match the proposal.");
+    return { id: record.id, project: record.project, reason: record.reason, createdAt: record.createdAt, ...(record.origin ? { origin: record.origin } : {}), set: "files" in record, digest,
+      receipt: receipt ? { status: receipt.status, appliedAt: receipt.appliedAt } : null, ...(declined ? { declined } : {}),
+      files: ("files" in record ? record.files : [record]).map((f) => ({ path: f.path, sourceId: f.sourceId, diff: diffOf(f.before, f.after) })) };
+  }
+  /** Its texts are the ones its digests name. */
+  function isWhole(record: z.infer<typeof Proposal> | RelatedRecord): boolean {
+    return ("files" in record ? record.files : [record]).every((f) => digest(Buffer.from(f.before)) === f.baseDigest && digest(Buffer.from(f.after)) === f.nextDigest) && (!("files" in record) || revisionSetDigest(record.files) === record.revisionSetDigest);
+  }
+  /** Close an update unapplied, for good: the owner's decision, from the Review page only (no MCP tool calls this). It
+   *  writes the receipt and nothing else, and needs no source file: one that changed or is gone can be declined too.
+   *  `expected` is the digest it was shown with. Declined twice gives the first decision back. */
+  function declineUpdate(args: { project: string; proposalId: string; expected: string; reason?: string; decidedBy?: "me" }) {
+    const reason = (args.reason ?? "").trim();
+    if (reason.length > DECISION_NOTE_MAX) throw new ProjectContextError("input_invalid", `The reason must be at most ${DECISION_NOTE_MAX} characters; this one has ${reason.length}.`);
+    const answer = (u: { id: string }, declined: UpdateDecline, alreadyDeclined: boolean) => ({ id: u.id, status: "declined" as const, declined, alreadyDeclined });
+    const undecided = () => {
+      const u = getStoredUpdate(args);
+      if (u.digest !== args.expected) throw new ProjectContextError("update_conflict", "The reviewed revision does not match this proposal. Nothing was declined.");
+      if (u.receipt) throw new ProjectContextError("update_conflict", u.receipt.status !== "intent" ? "This update was applied already, so it can't be declined." : u.set ? "Applying this update was interrupted, so some of its files may be written. Reconcile it first." : "Applying this update was interrupted, so the file may be written. Apply it again to finish.");
+      return u;
+    };
+    const u = undecided();
+    if (u.declined) return answer(u, u.declined, true);
+    const receipt: z.infer<typeof Declined> = { status: "declined", digest: u.digest, declinedAt: now().toISOString(), ...(args.decidedBy ? { decidedBy: args.decidedBy } : {}), ...(reason ? { reason } : {}) };
+    if (createReceipt(stateFile(u.id, ".receipt.json"), JSON.stringify(receipt))) return answer(u, { at: receipt.declinedAt, reason: reason || null, by: args.decidedBy ?? null }, false);
+    const first = undecided().declined; // decided a moment ago: declined twice, or an apply that has just started
+    if (!first) throw new ProjectContextError("update_busy", "Another decision on this update is in progress; try again.");
+    return answer(u, first, true);
+  }
   /** The changed block of one file, cut to what a reviewer can read; `truncated` means the review would be partial. */
   function diffOf(beforeText: string, afterText: string) {
     const before = beforeText.split("\n"), after = afterText.split("\n");
@@ -1017,12 +1085,12 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     return { startLine: start + 1, removed: removed.slice(0, 16000), added: added.slice(0, 16000), truncated: removed.length > 16000 || added.length > 16000 };
   }
   function preview(record: z.infer<typeof Proposal>, currentHash: string, projects: string[], global?: { exceptProjects: string[] }) {
-    const receipt = receiptFor(record.id);
+    const declined = declineOf(record.id, record.nextDigest), receipt = declined ? undefined : receiptFor(record.id);
     if (receipt && receipt.nextDigest !== record.nextDigest) throw new ProjectContextError("update_unavailable", "The update receipt does not match the proposal.");
     return { id: record.id, project: record.project, projects, shared: projects.length > 1, ...(global ? { global: true as const, exceptProjects: global.exceptProjects } : {}), sourceId: record.sourceId, path: record.path, reason: record.reason, createdAt: record.createdAt, ...(record.origin ? { origin: record.origin } : {}),
       baseDigest: record.baseDigest, nextDigest: record.nextDigest, currentDigest: currentHash,
-      status: (receipt?.status === "applied" ? "applied" : receipt?.status === "intent" ? "interrupted" : currentHash !== record.baseDigest ? "conflict" : "proposed") as UpdateSummary["status"],
-      appliedAt: receipt?.appliedAt, diff: diffOf(record.before, record.after) };
+      status: (declined ? "declined" : receipt?.status === "applied" ? "applied" : receipt?.status === "intent" ? "interrupted" : currentHash !== record.baseDigest ? "conflict" : "proposed") as UpdateSummary["status"],
+      appliedAt: receipt?.appliedAt, ...(declined ? { declined } : {}), diff: diffOf(record.before, record.after) };
   }
   function proposeUpdate(args: { project: string; sourceId: string; expectedDigest: string; text: string; reason: string; origin?: string } & Omit<ProjectSignals, "project">, carried?: Evidence) {
     if (typeof args.text !== "string" || Buffer.byteLength(args.text) > MAX_SOURCE_BYTES || args.text.includes("\0") || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(args.text) || typeof args.reason !== "string" || !args.reason.trim() || args.reason.length > 2000) throw new ProjectContextError("input_invalid", "A valid text update of at most 1 MiB and a reason of at most 2000 characters are required.");
@@ -1079,7 +1147,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   function getUpdateWith(args: { project: string; proposalId: string }, snap?: Snapshot) {
     try {
       const related = relatedProposalFor(args.project, args.proposalId, snap, false);
-      const receipt = relatedReceiptFor(related.record.id, related.record);
+      const declined = declineOf(related.record.id, related.record.revisionSetDigest), receipt = declined ? undefined : relatedReceiptFor(related.record.id, related.record);
       const files = related.current.map(({ entry, current }) => {
         // What the file holds now, not what a receipt recorded: a file edited after the apply is a conflict.
         const outcome = current.hash === entry.nextDigest ? "applied" as const : current.hash === entry.baseDigest ? "base" as const : "conflict" as const;
@@ -1088,9 +1156,9 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       });
       // A receipt alone does not make a set applied: the same rule as applyRelatedUpdate.
       const contradicted = files.some((f) => f.currentDigest === f.baseDigest) || !files.some((f) => f.currentDigest === f.nextDigest);
-      const status = receipt?.status === "applied" || receipt?.status === "reconciled" ? (contradicted ? "conflict" : "applied") : receipt?.status === "intent" ? "interrupted" : files.some((f) => f.currentDigest !== f.baseDigest) ? "conflict" : "proposed";
+      const status = declined ? "declined" : receipt?.status === "applied" || receipt?.status === "reconciled" ? (contradicted ? "conflict" : "applied") : receipt?.status === "intent" ? "interrupted" : files.some((f) => f.currentDigest !== f.baseDigest) ? "conflict" : "proposed";
       const currentRevisionSetDigest = revisionSetDigest(files.map((file) => ({ path: file.path, nextDigest: file.currentDigest })));
-      return { id: related.record.id, project: related.record.project, reason: related.record.reason, createdAt: related.record.createdAt, ...(related.record.origin ? { origin: related.record.origin } : {}), revisionSetDigest: related.record.revisionSetDigest, currentRevisionSetDigest, status, files, receipt: receipt ?? null };
+      return { id: related.record.id, project: related.record.project, reason: related.record.reason, createdAt: related.record.createdAt, ...(related.record.origin ? { origin: related.record.origin } : {}), revisionSetDigest: related.record.revisionSetDigest, currentRevisionSetDigest, status, files, receipt: receipt ?? null, ...(declined ? { declined } : {}) };
     } catch (error) {
       if (!(error instanceof ProjectContextError) || error.code !== "update_unavailable") throw error;
     }
@@ -1127,11 +1195,15 @@ export function createProjectContextService(options: { workspaceRoot: string; no
        if (record.project !== p.key) continue;
       total++;
       if (updates.length >= limit) { truncated = true; continue; }
-       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined;
-       try { const u = getUpdate({ project: p.key, proposalId: record.id }); status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt; } catch { /* unavailable */ }
+       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, declined: UpdateDecline | undefined;
+       try {
+         declined = declineOf(record.id, shownAs(record)); // whatever became of its source
+         const u = declined ? { status: "declined", files: [] } : getUpdate({ project: p.key, proposalId: record.id });
+         status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt;
+       } catch { /* unavailable */ }
        const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
        const recordPath = "files" in record ? record.files[0].path : record.path;
-       updates.push({ id: record.id, sourceId, path: recordPath, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt });
+       updates.push({ id: record.id, sourceId, path: recordPath, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(declined ? { declined } : {}) });
     }
     return { project: p, updates, total, truncated };
   }
@@ -1151,7 +1223,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     updates: ProjectUpdateSummary[]; total: number; truncated: boolean;
     /** Records that can't be read at all, so no project lists them. Absent when there are none. */
     skipped?: number;
-    /** Records without a receipt of a finished apply that nobody can decide: listed as unavailable, or of a project that isn't registered (not listed). Absent when there are none. */
+    /** Records without a decision that nobody can decide: listed as unavailable without `declinable`, or of a project that isn't registered (not listed). Absent when there are none. */
     undecided?: { unavailable: number; unregistered: number };
   } {
     const limit = bound(args.limit, 200, 1, 500);
@@ -1173,23 +1245,30 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       if (budget.remaining <= 0) { truncated = true; break; }
       let record: z.infer<typeof Proposal> | RelatedRecord;
       try { const raw = JSON.parse(textOf(readBounded(checkedPath(root, `.dodd/knowledge-updates/${n}`), RELATED_RECORD_BYTES, budget).bytes)); record = Proposal.safeParse(raw).success ? Proposal.parse(raw) : RelatedProposal.parse(raw); } catch { skipped++; continue; }
-      if (!registeredKeys.has(record.project)) { if (!wasApplied(record)) undecided.unregistered++; continue; }
+      if (!registeredKeys.has(record.project)) { if (!wasDecided(record)) undecided.unregistered++; continue; }
       total++;
       if (updates.length >= limit) { truncated = true; continue; }
       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, receipt: ProjectUpdateSummary["receipt"], unavailableReason: string | undefined, review: UpdateReview | undefined;
       const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt; else receipt = u.receipt?.status; review = reviewOf(u); };
-      try { read(quick()); } catch { try { read(complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
-      if (status === "unavailable" && !wasApplied(record)) undecided.unavailable++;
+      let declined: UpdateDecline | undefined, declinable: ProjectUpdateSummary["declinable"];
+      try { declined = declineOf(record.id, shownAs(record)); } catch { /* the read says so */ }
+      if (declined) status = "declined"; // whatever became of its source
+      else try { read(quick()); } catch { try { read(complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
+      if (status === "unavailable" && !wasDecided(record)) {
+        if (isWhole(record) && !fs.existsSync(stateFile(record.id, ".receipt.json"))) declinable = { digest: shownAs(record), set: "files" in record };
+        else undecided.unavailable++;
+      }
       const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
       const recordPath = "files" in record ? record.files[0].path : record.path;
       const paths = "files" in record ? record.files.map((file) => file.path) : [record.path];
-      updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}) });
+      updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}), ...(declined ? { declined } : {}), ...(declinable ? { declinable } : {}) });
     }
     return { updates, total, truncated, ...(skipped ? { skipped } : {}), ...(undecided.unavailable || undecided.unregistered ? { undecided } : {}) };
   }
-  /** Its own receipt says it was applied or reconciled. A receipt that can't be read, or is another revision's, doesn't. */
-  function wasApplied(record: z.infer<typeof Proposal> | RelatedRecord): boolean {
+  /** Its own receipt says it was applied, reconciled or declined. A receipt that can't be read, or is another revision's, doesn't. */
+  function wasDecided(record: z.infer<typeof Proposal> | RelatedRecord): boolean {
     try {
+      if (declineOf(record.id, shownAs(record))) return true;
       if ("files" in record) return ["applied", "reconciled"].includes(relatedReceiptFor(record.id, record)?.status ?? "");
       const receipt = receiptFor(record.id);
       return receipt?.status === "applied" && receipt.nextDigest === record.nextDigest;
@@ -1225,6 +1304,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     try {
       const { record, current } = proposalFor(resolveForWrite(args.project, args), args.proposalId);
       if (record.nextDigest !== args.reviewedDigest || JSON.stringify(record) !== JSON.stringify(initial.record) || fs.realpathSync(current.file) !== physical) throw new ProjectContextError("update_conflict", "The proposal or source changed while acquiring the update lock. Review it again.");
+      refuseDeclined(record.id, record.nextDigest);
       const receipt = receiptFor(record.id);
       if (receipt && receipt.nextDigest !== record.nextDigest) throw new ProjectContextError("update_unavailable", "The update receipt does not match the proposal.");
       if (receipt?.status === "applied") { publishKnowledgeOutcome(record, "applied", receipt.appliedAt, 1); return { ...preview(record, current.hash, current.projects, current.global), alreadyApplied: true, recovered: false }; }
@@ -1235,7 +1315,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
         return { ...preview(record, current.hash, current.projects, current.global), recovered: true, alreadyApplied: true };
       }
       if (current.hash !== record.baseDigest) throw new ProjectContextError("update_conflict", "The source changed after this proposal. Nothing was overwritten.");
-      writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "intent", nextDigest: record.nextDigest }), "utf8", 0o600);
+      if (!receipt && !createReceipt(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "intent", nextDigest: record.nextDigest }))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
       const mode = fs.statSync(current.file).mode;
       // Recheck immediately before replacement. Cooperating service writers are
       // serialized; unrelated editors do not participate in this lock protocol.
@@ -1259,6 +1339,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   }
   function applyRelatedUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean } & Omit<ProjectSignals, "project">, initial = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId)) {
     if (args.reviewedDigest !== initial.record.revisionSetDigest) throw new ProjectContextError("update_conflict", "The reviewed revision set does not match this proposal.");
+    refuseDeclined(initial.record.id, initial.record.revisionSetDigest);
     const receipt = relatedReceiptFor(initial.record.id, initial.record);
     if (receipt?.status === "applied" || receipt?.status === "reconciled") {
       const states = initial.current.map(({ entry, current }) => current.hash === entry.nextDigest ? "next" : current.hash === entry.baseDigest ? "base" : "changed");
@@ -1273,7 +1354,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       const current = latest.current.map(({ entry, current }) => ({ entry, current, hash: current.hash }));
       if (current.some(({ entry, hash }) => hash !== entry.baseDigest)) throw new ProjectContextError("update_conflict", "A related source changed before apply. Nothing was overwritten.");
       const intent: { status: "intent"; revisionSetDigest: string; files: { path: string; nextDigest: string; outcome: "pending" | "applied" | "base" | "conflict" }[] } = { status: "intent", revisionSetDigest: latest.record.revisionSetDigest, files: latest.record.files.map((entry) => ({ path: entry.path, nextDigest: entry.nextDigest, outcome: "pending" })) };
-      writeFileAtomic(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(intent), "utf8", 0o600);
+      if (!createReceipt(stateFile(latest.record.id, ".receipt.json"), JSON.stringify(intent))) throw new ProjectContextError("update_conflict", DECIDED_MEANWHILE);
       try {
         for (const { entry, current: target } of current) {
           writeFileAtomic(target.file, entry.after, "utf8", fs.statSync(target.file).mode);
@@ -1296,7 +1377,9 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     });
   }
   function reconcileUpdate(args: { project: string; proposalId: string } & Omit<ProjectSignals, "project">) {
-    const related = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId), receipt = relatedReceiptFor(related.record.id, related.record);
+    const related = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId);
+    refuseDeclined(related.record.id, related.record.revisionSetDigest);
+    const receipt = relatedReceiptFor(related.record.id, related.record);
     // Already reconciled: change nothing, but publish its outcome again (a first publish may have failed).
     if (receipt?.status === "reconciled") {
       publishKnowledgeOutcome(related.record, "reconciled", receipt.appliedAt, related.record.files.length);
@@ -1370,7 +1453,7 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     });
     return { registryPresent: s.registryPresent, discovery: s.registry.discover.frontmatter ? "frontmatter" as const : "off" as const, discoveryTruncated: s.discoveryTruncated, projects, listed };
   }
-  return { proposeUpdate, proposeRelatedUpdate, proposeRelatedRestore, getUpdate, listUpdates, listAllUpdates, updateQueueState, applyUpdate, applyRelatedUpdate, reconcileUpdate, proposeRestore, review, validate: () => {
+  return { proposeUpdate, proposeRelatedUpdate, proposeRelatedRestore, getUpdate, getStoredUpdate, declineUpdate, listUpdates, listAllUpdates, updateQueueState, applyUpdate, applyRelatedUpdate, reconcileUpdate, proposeRestore, review, validate: () => {
     const s = snapshot();
     let machine: ReturnType<typeof readMachineRegistry>;
     try { machine = readMachineRegistry(root); }

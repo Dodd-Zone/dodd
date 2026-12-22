@@ -412,5 +412,74 @@ try {
     fails(() => f.service.getUpdate({ project: "AA", proposalId: p.id }), "update_unavailable");
     const g = fixture(), q = g.propose(); g.put(`.dodd/knowledge-updates/${q.id}.receipt.json`, JSON.stringify({ status: "intent", nextDigest: "wrong" })); fails(() => g.service.applyUpdate({ project: "AA", proposalId: q.id, reviewedDigest: q.nextDigest, confirmed: true }), "update_unavailable");
   });
+  const contentOf = (root: string) => { const dir = path.join(root, "content"); return fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).sort().map((rel) => { const file = path.join(dir, rel); return [rel, fs.statSync(file).isFile() ? hash(fs.readFileSync(file, "latin1")) : null]; }); };
+  test("decline closes an update for good and writes nothing but its receipt, whatever became of the source", () => {
+    const states: [string, (f: ReturnType<typeof fixture>) => void][] = [
+      ["open", () => {}],
+      ["base changed", (f) => fs.writeFileSync(f.file, "Someone else's text.\n")],
+      ["file gone", (f) => fs.rmSync(f.file)],
+      ["source gone from the registry", (f) => { f.registry.sources = f.registry.sources.filter((s) => s.id !== "atlas"); f.save(); }],
+    ];
+    for (const [name, change] of states) {
+      const f = fixture(), p = f.propose(), args = { project: "AA", proposalId: p.id, expected: p.nextDigest, reason: "  Not our style.  ", decidedBy: "me" as const };
+      const untouched = f.propose();
+      change(f);
+      const before = contentOf(f.root), files = fs.readdirSync(path.join(f.root, ".dodd", "knowledge-updates"));
+      fails(() => f.service.declineUpdate({ ...args, expected: p.baseDigest }), "update_conflict"); // not what was shown
+      assert.deepEqual(fs.readdirSync(path.join(f.root, ".dodd", "knowledge-updates")), files, `${name}: refused, nothing written`);
+      const first = f.service.declineUpdate(args);
+      assert.deepEqual([first.status, first.alreadyDeclined, first.declined.reason, first.declined.by], ["declined", false, "Not our style.", "me"], name);
+      assert.deepEqual(f.service.declineUpdate({ ...args, reason: "Another reason." }), { ...first, alreadyDeclined: true }, `${name}: twice gives the first decision back`);
+      assert.deepEqual(contentOf(f.root), before, `${name}: the project's files are the same byte for byte`);
+      assert.deepEqual(fs.readdirSync(path.join(f.root, ".dodd", "knowledge-updates")).sort(), [...files, `${p.id}.receipt.json`].sort(), `${name}: only the receipt is new`);
+      const listed = f.service.listUpdates({ project: "AA" }).updates;
+      assert.deepEqual(listed.find((u) => u.id === p.id)?.declined, first.declined, name);
+      assert.notEqual(listed.find((u) => u.id === untouched.id)?.status, "declined");
+      assert.throws(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), ProjectContextError);
+      assert.deepEqual(contentOf(f.root), before, `${name}: it can't be applied afterwards`);
+    }
+    const f = fixture(), p = f.propose();
+    f.service.declineUpdate({ project: "AA", proposalId: p.id, expected: p.nextDigest });
+    assert.deepEqual([f.service.getUpdate({ project: "AA", proposalId: p.id }).status, f.service.getStoredUpdate({ project: "AA", proposalId: p.id }).declined?.reason], ["declined", null]);
+    fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), "update_conflict");
+    fails(() => f.service.declineUpdate({ project: "BB", proposalId: p.id, expected: p.nextDigest }), "update_unavailable");
+  });
+  test("a related set is declined as a whole; an interrupted or applied one is not", () => {
+    const f = relatedFixture(), before = contentOf(f.root), decline = { ...f.scope, expected: f.proposal.revisionSetDigest };
+    fails(() => f.service.declineUpdate({ ...f.scope, expected: hash(f.files[0].text) }), "update_conflict");
+    f.service.declineUpdate({ ...decline, reason: "Both or none." });
+    assert.deepEqual([f.review().status, f.review().declined?.reason, f.review().declined?.by], ["declined", "Both or none.", null]);
+    fails(() => f.approve(), "update_conflict"); fails(() => f.service.reconcileUpdate(f.scope), "update_conflict");
+    assert.deepEqual(contentOf(f.root), before);
+
+    const g = relatedFixture();
+    g.put(`.dodd/knowledge-updates/${g.proposal.id}.receipt.json`, JSON.stringify({ status: "intent", revisionSetDigest: g.proposal.revisionSetDigest, files: g.proposal.files.map((x) => ({ path: x.path, nextDigest: x.nextDigest, outcome: "pending" })) }));
+    const stored = fs.readFileSync(g.receipt, "utf8");
+    assert.throws(() => g.service.declineUpdate({ ...g.scope, expected: g.proposal.revisionSetDigest }), /Reconcile it first/);
+    assert.equal(fs.readFileSync(g.receipt, "utf8"), stored);
+    const h = relatedFixture(); h.approve();
+    assert.throws(() => h.service.declineUpdate({ ...h.scope, expected: h.proposal.revisionSetDigest }), /applied already/);
+  });
+  test("a decline and an apply at the same moment: the first receipt wins", () => {
+    // The apply has read "no receipt" and is about to write its own when the decline comes.
+    for (const set of [false, true]) {
+      const f = relatedFixture(), p = set ? null : f.propose(), id = p?.id ?? f.proposal.id, digest = p?.nextDigest ?? f.proposal.revisionSetDigest, before = contentOf(f.root);
+      const open = fs.openSync;
+      let declined = false;
+      fs.openSync = ((file: fs.PathLike, ...rest: [fs.OpenMode, fs.Mode?]) => {
+        if (!declined && String(file).includes(`${id}.receipt.json.`)) { declined = true; f.service.declineUpdate({ project: "AA", proposalId: id, expected: digest }); }
+        return open(file, ...rest);
+      }) as typeof fs.openSync;
+      try { assert.throws(() => f.service.applyUpdate({ project: "AA", proposalId: id, reviewedDigest: digest, confirmed: true }), /came first/); } finally { fs.openSync = open; }
+      assert.deepEqual([declined, f.service.getUpdate({ project: "AA", proposalId: id }).status, contentOf(f.root)], [true, "declined", before]);
+    }
+  });
+  test("a reason of 800 characters is kept whole, a longer one is refused with a sentence, and nothing is cut", () => {
+    const f = fixture(), p = f.propose(), args = { project: "AA", proposalId: p.id, expected: p.nextDigest };
+    assert.throws(() => f.service.declineUpdate({ ...args, reason: "a".repeat(801) }), /at most 800 characters; this one has 801/);
+    assert.equal(f.service.getUpdate(args).status, "proposed");
+    assert.equal(f.service.declineUpdate({ ...args, reason: "€".repeat(800) }).declined.reason?.length, 800);
+    assert.equal(f.service.getStoredUpdate(args).declined?.reason?.length, 800);
+  });
   console.log(`${count}/${count} update checks passed`);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

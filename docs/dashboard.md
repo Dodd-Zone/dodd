@@ -1217,7 +1217,7 @@ activity. A provider's routine rows, with no `decision` marker, appear in Inboun
 Review reads the provider's rows the way the Inbound page does, waiting at most 8 seconds
 for the feed. A source that fails, or a feed that does not answer in time, is named above
 the list, and the page shows the decision requests the caches already hold.
-**History** holds the latest 20 applied or unavailable updates (an unavailable one
+**History** holds the latest 20 applied, declined or unavailable updates (an unavailable one
 gives the engine's reason), the owner's approvals of skills, checks and apps (receipts; the
 first approval of a whole set stays on the activation page), and sets that were applied and then changed ("Changed
 since applied": applying again is impossible, so there is nothing to decide). Each
@@ -1237,8 +1237,7 @@ decided now. Candidates over the weekly limit (`held`), the owner's actions of r
 (`ownerActions`) and the paused notices are given beside the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
 least": a store or an Inbound source that can't be read, a damaged question, candidate, idea
-or knowledge update, an undecided knowledge update whose file was moved or whose project was
-renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
+or knowledge update, an undecided knowledge update whose project was renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
 what one read takes. A roadmap that can't be read in full is named without `partial`, because
 owner actions aren't counted; so are the projects' settings (`source: "project"`), without
 which items show no project. A skill or app folder that is a link can't be approved; it is
@@ -1264,9 +1263,14 @@ A question that was removed (404) and a candidate whose own lesson id was taken 
 busy store, or an update of several files that was interrupted: its `error` says what to do.
 
 These calls sent twice are answered as done the second time: approving a lesson, a skill, a check
-or an app, applying a knowledge update, admitting or rejecting a lesson candidate, and the same
+or an app, applying or declining a knowledge update, admitting or rejecting a lesson candidate, and the same
 answer or dismissal of a question with the same `request_id`. Accepting a candidate, a merge, a
 restore and a decision on an idea from a session get `decided` the second time.
+
+**Decline** closes a knowledge update for good without applying it
+([project-context.md](project-context.md)). It is offered for an open one, and it is the only
+choice when a file changed since it was proposed, when a change is longer than Review shows, or
+when a file isn't available any more. An interrupted update is finished first.
 
 What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
 (`lib/review-queue.ts`) builds the body and stops while something is missing:
@@ -1274,6 +1278,7 @@ What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
 - `needs`: what the owner gives first (`reviewed`, `confirm`, `reason`, `note`, `text`,
   `target`). A merge takes the target's id and digest; `target` holds the suggested one, which
   is still the owner's to choose.
+- `optional`: what the owner may give as well, such as the reason of **Decline** or **Reject**.
 - `first`: a call that runs before it without another click, such as admitting a held candidate.
 - `preview`: a call whose answer the owner reads before a second click. For an issue it gives the
   exact text and `expectedText`, and only that text is posted.
@@ -1307,7 +1312,7 @@ reads only the store of its kind. It also only reads. `status` says what became 
     Inbound, whose own pages show the content;
   - `files`: for a knowledge update, each file it writes: `path`, and from `line` on the text it
     was proposed on (`before`) and the `proposed` one. `holds` says which of them the file has now,
-    or `other`; `cut` that the change is longer than Review shows; `note` what changes when the
+    `other`, or `unknown` when a file of the update isn't available any more; `cut` that the change is longer than Review shows; `note` what changes when the
     two texts can't show it, such as blank lines. When the update isn't the one
     in the list any more, the answer is `unread`;
   - `evidence`: `references` (paths, as text; nothing opens them) and `sessions` (with a link

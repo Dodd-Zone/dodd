@@ -93,7 +93,7 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
     const several = (n: number) => (n === 1 ? "" : "s");
     if (r.skipped) unread.push({ source: "update", reason: `${r.skipped} knowledge update${several(r.skipped)} can't be read.` });
     const { unavailable = 0, unregistered = 0 } = r.undecided ?? {};
-    if (unavailable) unread.push({ source: "update", reason: `${unavailable} undecided knowledge update${several(unavailable)} can't be shown: a file may have been moved, or a record is damaged.` });
+    if (unavailable) unread.push({ source: "update", reason: `${unavailable} undecided knowledge update${several(unavailable)} can't be shown: ${unavailable === 1 ? "its record is" : "their records are"} damaged.` });
     if (unregistered) unread.push({ source: "update", reason: `${unregistered} undecided knowledge update${several(unregistered)} can't be shown: the project was renamed or removed.` });
   } catch {
     unchecked.push("knowledge updates");
@@ -125,6 +125,8 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
 
 /** One knowledge update whole, with its files: listAllUpdates cuts the reason and gives no text. Throws when it can't be read. */
 export const readUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getUpdate({ project, proposalId });
+/** The same from its stored record alone, for one whose file is gone. */
+export const readStoredUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getStoredUpdate({ project, proposalId });
 
 export function createReviewReader(opts: { workspaceRoot: string; service?: Pick<ProjectContextService, "listAllUpdates">; now?: () => number }) {
   const cache = createReviewCache<ReviewIndex>({

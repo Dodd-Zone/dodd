@@ -158,12 +158,23 @@ check("lessons: more reach is called an escalation; a file that isn't valid or i
   assert.equal(action(lesson({ kind: "removal", current: null, currentDigest: null }), "approve").label, "Approve removal");
 });
 
-check("updates: Apply only what was shown in full and still fits; a base that changed stays listed without a choice", () => {
+check("updates: Apply only what was shown in full and still fits; Decline also when it doesn't, never an interrupted one", () => {
+  const decline = { action: "decline", project: "AA", id: "u-1", expected: D("c") }, gone = update("unavailable", undefined, { declinable: { digest: D("c"), set: false } });
+  assert.deepEqual([ids(update("proposed", {})), ids(update("interrupted", {}))], [["apply", "decline"], ["apply"]]);
+  for (const [r, why] of [[update("proposed", { complete: false }), /longer than Review shows/], [update("conflict", { changedElsewhere: true }), /^A file changed since/], [gone, /^A file it changes isn't available/]] as [ReviewRecord, RegExp][]) {
+    const i = reviewItem(r);
+    assert.deepEqual([ids(r), i.decidable, bodyOf(i.actions[0]), i.actions[0].optional], [["decline"], true, decline, ["reason"]]);
+    assert.match(i.effect, why);
+    assert.match(i.effect, /Closes it for good without applying it: nothing in the project's knowledge changes\.$/);
+  }
+  assert.match(action(update("proposed", { set: true }, { paths: ["a.md", "b.md"] }), "decline").effect, /all 2 files together/);
+  assert.equal(reviewRequest(action(gone, "decline"), { reason: " Old " }).body.reason, "Old");
+  assert.ok(!("reason" in reviewRequest(action(gone, "decline"), { reason: " " }).body), "a reason is the owner's to give");
   assert.deepEqual(bodyOf(action(update("proposed", {}), "apply")), { action: "apply", project: "AA", proposalId: "u-1", reviewedDigest: D("c"), confirmed: true });
   assert.deepEqual(ids(update("interrupted", { set: true })), ["reconcile"]);
-  for (const r of [update("proposed", { complete: false }), update("conflict", { changedElsewhere: true }), update("interrupted", { changedElsewhere: true }), update("proposed", undefined)]) assert.deepEqual(ids(r), []);
-  const q = buildReviewQueue({ records: [update("conflict", { changedElsewhere: true }), update("applied", {}, { id: "u-2" }), update("conflict", { changedElsewhere: true }, { id: "u-3", receipt: "applied" })] });
-  assert.deepEqual([q.items.map((i) => i.id), q.count, q.items[0].decidable], [["update:AA/u-1"], 0, false], "applied ones and sets changed after applying aren't waiting");
+  for (const r of [update("interrupted", { changedElsewhere: true }), update("proposed", undefined)]) assert.deepEqual([ids(r), reviewItem(r).decidable], [[], false]);
+  const q = buildReviewQueue({ records: [gone, update("applied", {}, { id: "u-2" }), update("conflict", { changedElsewhere: true }, { id: "u-3", receipt: "applied" }), update("declined", undefined, { id: "u-4" }), update("unavailable", undefined, { id: "u-5" })] });
+  assert.deepEqual([q.items.map((i) => i.id), q.count], [["update:AA/u-1"], 1], "applied and declined ones and sets changed after applying aren't waiting");
 });
 
 check("activation: a restore is bound to the recorded revision, also when that is a removal", () => {
@@ -240,7 +251,7 @@ check("the owner's input goes into the field the route reads, and a missing one 
 check("the list: oldest first, no date last, counted by what can be decided; one damaged record hides nothing", () => {
   const q = buildReviewQueue({ records: [inbound(), group("change"), question(), candidate(), candidate({ cid: "c2" }, { held: true }), update("conflict", { changedElsewhere: true }), { kind: "proposal", record: as({ item: { cid: "broken" }, repo: null, askedBy: null }) }] });
   assert.deepEqual(q.items.map((i) => i.kind), ["candidate", "update", "question", "inbound", "activation"]);
-  assert.deepEqual([q.count, q.held.map((i) => i.id), q.partial, q.unread], [4, ["candidate:c2"], true, [{ source: "proposal", reason: "1 idea can't be read." }]]);
+  assert.deepEqual([q.count, q.held.map((i) => i.id), q.partial, q.unread], [5, ["candidate:c2"], true, [{ source: "proposal", reason: "1 idea can't be read." }]]);
   assert.deepEqual((["roadmap", "project", "question"] as const).map((source) => buildReviewQueue({ records: [], unread: [{ source, reason: "x" }] }).partial), [false, false, true], "owner actions are never counted, and without the projects' settings no item is missing");
 });
 

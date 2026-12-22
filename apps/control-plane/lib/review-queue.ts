@@ -105,6 +105,8 @@ export interface ReviewAction {
   primary: boolean;
   /** What the owner must give first; reviewRequest puts it into the body. */
   needs: ReviewNeed[];
+  /** What the owner may give as well, such as a reason; reviewRequest puts it into the body when it is there. */
+  optional?: ReviewNeed[];
   /** Runs before `call`, without another click; when it fails, `call` is not sent. */
   first?: ReviewCall;
   /** What the owner must read before the click that sends `call`: its answer holds the exact text and its `expectedText`,
@@ -127,8 +129,8 @@ export interface ReviewFile {
   line: number;
   before: string;
   proposed: string;
-  /** What the file has now: either of the two, or another text, because it changed since. */
-  holds: "before" | "proposed" | "other";
+  /** What the file has now: either of the two, another text, because it changed since, or unknown, because a file of the update isn't available. */
+  holds: "before" | "proposed" | "other" | "unknown";
   /** The change is longer than Review shows, so the update can't be approved here. */
   cut: boolean;
   /** Says what changes when the two texts can't show it, such as blank lines. */
@@ -241,7 +243,7 @@ const quote = (s: string, max = 200) => `"${line(s, max).replace(/\p{Quotation_M
 const fold = (s: string) => clean(s).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const iso = (v: string | null | undefined): string | null => { const ms = Date.parse(v ?? ""); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
 const post = (path: string, body: Record<string, unknown>): ReviewCall => ({ method: "POST", path, body });
-const act = (id: string, label: string, effect: string, call: ReviewAction["call"], more: Partial<Pick<ReviewAction, "risk" | "primary" | "needs" | "first" | "preview" | "onlyWith" | "target">> = {}): ReviewAction =>
+const act = (id: string, label: string, effect: string, call: ReviewAction["call"], more: Partial<Pick<ReviewAction, "risk" | "primary" | "needs" | "optional" | "first" | "preview" | "onlyWith" | "target">> = {}): ReviewAction =>
   ({ id, label, effect, risk: null, primary: false, needs: [], call, ...more });
 const aim = (t: ReviewTarget | null) => (t ? { target: { ...t, title: line(t.title, 200) } } : {});
 const far = (r: ReviewReach | null): ReviewReach | null => (r && (r.always || r.guard || r.prompts.length) ? { always: r.always, guard: r.guard, prompts: r.prompts.map((w) => line(w, 80)) } : null);
@@ -338,21 +340,35 @@ const update: Adapter<UpdateRecord> = {
     const { word, role } = updateWord(u);
     const origin = u.review?.origin;
     return {
-      title: `Apply ${quote(u.reason)} to the knowledge of ${project}?`, project, waitingSince: iso(u.createdAt), state: { word, role },
+      title: `Apply ${quote(u.reason)} to the knowledge of ${project}?`, project, waitingSince: iso(u.createdAt),
+      state: u.declinable ? { word: "A file isn't available", role: "warn" } : { word, role },
       askedBy: origin ? { kind: "source", ref: origin, label: `The app ${origin.slice(origin.indexOf("/") + 1)}`, href: null } : null,
-      blocked: u.status === "proposed" ? "A change in it is longer than Review shows, so it can't be approved here." : "A file changed since this was proposed, so it can't be applied. Ask for a new proposal.",
+      blocked: whyNotApplied(u) ?? undefined,
     };
   },
   actions: ({ update: u }) => {
-    const r = u.review, body = { project: u.project, proposalId: u.id }, route = "/api/knowledge-updates";
-    if (!r) return [];
-    if (u.status === "interrupted" && r.set) {
+    const r = u.review, body = { project: u.project, proposalId: u.id }, route = "/api/knowledge-updates", shown = r?.digest ?? u.declinable?.digest;
+    if (!shown) return [];
+    if (u.status === "interrupted" && r?.set) {
       return [act("reconcile", "Reconcile", "Checks which files were written. It is done when all of them were, and waits here again when none was.", post(route, { action: "reconcile", ...body }), { primary: true })];
     }
-    if (!r.complete || r.changedElsewhere || (u.status !== "proposed" && u.status !== "interrupted")) return [];
-    return [act("apply", "Apply", `Writes ${u.paths.length === 1 ? "the file" : `the ${u.paths.length} files`} as shown.`, post(route, { action: "apply", ...body, reviewedDigest: r.digest, confirmed: true }), { primary: true, needs: ["reviewed"] })];
+    const why = whyNotApplied(u), files = u.paths.length;
+    return [
+      ...(why ? [] : [act("apply", "Apply", `Writes ${files === 1 ? "the file" : `the ${files} files`} as shown.`, post(route, { action: "apply", ...body, reviewedDigest: shown, confirmed: true }), { primary: true, needs: ["reviewed"] })]),
+      // An interrupted one may be written in part: it is finished first.
+      ...(u.status === "interrupted" ? [] : [act("decline", "Decline", `${why ? `${why} ` : ""}Closes it for good without applying it${files === 1 ? "" : `, all ${files} files together`}: nothing in the project's knowledge changes.`,
+        post(route, { action: "decline", project: u.project, id: u.id, expected: shown }), { primary: !!why, optional: ["reason"] })]),
+    ];
   },
 };
+/** Why an update that waits can't be applied now, or null when it can. */
+function whyNotApplied(u: ProjectUpdateSummary): string | null {
+  if (!u.review) return "A file it changes isn't available any more, so it can't be applied.";
+  if (u.status === "conflict" || u.review.changedElsewhere) return "A file changed since this was proposed, so it can't be applied. Ask for a new proposal.";
+  return u.review.complete ? null : "A change in it is longer than Review shows, so it can't be approved here.";
+}
+/** Waits for the owner: open, or undecided with a file that is gone, which can still be declined. */
+export const updateWaits = (u: ProjectUpdateSummary) => isOpen(u) || !!u.declinable;
 
 const activation: Adapter<ActivationRecord> = {
   // A group can wait twice: its files changed, and a restore of it was requested.
@@ -425,7 +441,7 @@ export const CALLS: Record<ReviewKind, [RegExp, string[] | null][]> = {
   question: [[/^\/api\/decisions\/Q-[0-9a-z]+\/(answer|withdraw)$/, null]],
   candidate: [[/^\/api\/lessons\/candidates$/, ["accept", "merge", "reject", "admit"]]],
   lesson: [[/^\/api\/lessons\/[a-z0-9-]+$/, ["approve"]], [/^\/api\/lessons$/, ["approve-current"]]],
-  update: [[/^\/api\/knowledge-updates$/, ["apply", "reconcile"]]],
+  update: [[/^\/api\/knowledge-updates$/, ["apply", "reconcile", "decline"]]],
   activation: [[/^\/api\/activation$/, ["approve", "approve-restore", "approve-current"]]],
   proposal: [[/^\/api\/proposals$/, ["preview", "task", "issue", "lesson", "merge", "done", "reject"]]],
   inbound: [[/^\/api\/inbound\/archive$/, null]],
@@ -463,7 +479,7 @@ export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?
   const items: ReviewQueueItem[] = [], held: ReviewQueueItem[] = [], unread = [...(input.unread ?? [])];
   const damaged = new Map<ReviewKind, number>();
   for (const r of input.records) {
-    if (r.kind === "update" && !isOpen(r.record.update)) continue; // decided, or unavailable: readReviewInput names the undecided ones of those
+    if (r.kind === "update" && !updateWaits(r.record.update)) continue; // decided, or unavailable: readReviewInput names the undecided ones of those
     try {
       (r.kind === "candidate" && r.record.held ? held : items).push(reviewItem(r));
     } catch {
@@ -508,18 +524,21 @@ export function roadmapOwnerActions(roadmaps: RoadmapSummary[], load: (slug: str
  *  the `expectedText` of the preview they read. */
 export type ReviewInputs = { reviewed?: boolean; confirm?: boolean; reason?: string; note?: string; target?: Pick<ReviewTarget, "id" | "expected">; text?: string; preview?: string };
 const FIELD: Partial<Record<ReviewNeed, string>> = { reason: "note", note: "note", text: "choice" };
+/** The routes that name the reason themselves. */
+const REASON_FIELD = ["decline"];
 
 /** The body to send: the action's own with the owner's input in the field the route reads. Throws while something is missing. */
 export function reviewRequest(action: ReviewAction, inputs: ReviewInputs = {}): ReviewCall {
   if ("href" in action.call) throw new Error("this action opens a page");
   const body = { ...action.call.body };
-  for (const need of action.needs) {
+  const optional = (action.optional ?? []).filter((need) => typeof inputs[need] === "string" && String(inputs[need]).trim());
+  for (const need of [...action.needs, ...optional]) {
     if (need === "target") {
       if (!inputs.target?.id || !inputs.target.expected) throw new Error("missing: target");
       Object.assign(body, { into: inputs.target.id, expectedInto: inputs.target.expected });
       continue;
     }
-    const field = FIELD[need], given = inputs[need];
+    const field = need === "reason" && REASON_FIELD.includes(String(body.action)) ? "reason" : FIELD[need], given = inputs[need];
     if (field === undefined) { if (given !== true) throw new Error(`missing: ${need}`); continue; }
     const text = typeof given === "string" ? given.trim() : "";
     if (!text) throw new Error(`missing: ${need}`);

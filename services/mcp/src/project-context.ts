@@ -73,7 +73,7 @@ export function registerProjectContextTools(server: McpServer, workspaceRoot: st
   }, (args) => result(() => service.getUpdate(args)));
   server.registerTool("knowledge_update_list", {
     title: "List a project's knowledge updates",
-    description: "List this project's proposals, newest first, with status (proposed, conflict, interrupted, applied, unavailable) and reason. Use it to find a proposal to review or resume; it changes nothing.",
+    description: "List this project's proposals, newest first, with status (proposed, conflict, interrupted, applied, declined, unavailable) and reason; a declined one has the user's reason in `declined`. Use it to find a proposal to review or resume; it changes nothing.",
     inputSchema: { project, limit: z.number().int().min(1).max(200).optional() }, annotations,
   }, (args) => result(() => service.listUpdates(args)));
   server.registerTool("knowledge_propose_restore", {
