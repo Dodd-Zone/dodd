@@ -85,7 +85,7 @@ export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, co
     install: s && {
       staging: s.staging,
       running: updateRuns(s.lastUpdate, now) ? (s.lastUpdate!.what ?? []).map(inWords) : null,
-      alerts: installAlerts(s),
+      alerts: installAlerts(s, states.filter((p) => p.state !== "active").map((p) => p.id)),
       migrations: waiting,
       migrated: s.migrationsError ? null : s.migrations.length - waiting.length,
       unreleased: unreleasedRows(s.lastCheck),

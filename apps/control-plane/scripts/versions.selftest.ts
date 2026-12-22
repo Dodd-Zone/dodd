@@ -120,6 +120,7 @@ test("the alerts", () => {
   assert.equal(installAlerts(install({ lastUpdate: lastUpdate("failed", 60) }))[0]!.retry, "restart");
   assert.equal(installAlerts(install({ lastUpdate: lastUpdate("rollback-incomplete", 60) }))[0]!.retry, undefined);
   assert.deepEqual(keys({ lastCheck: check([repo("tools", "1.0.0", { fetchError: "offline" })]), packProblems: [{ module: "m", message: "needs core 0.66" }] }), ["check", "packs"]);
+  assert.deepEqual(installAlerts(install({ packProblems: [{ module: "maps", message: "needs core 0.66" }] }), ["maps"]), [], "the row of the pack says it");
 });
 
 test("the migrations that wait, with the command of each", () => {

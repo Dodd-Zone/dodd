@@ -72,7 +72,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await page.title(), /^System · Versions and updates/);
 
   assert.match(await said(page, "backups"), /1\.4\.2 .*1\.5\.0 .*Update ready/);
-  assert.match(await said(page, "worktrees"), /2\.1\.0 .*2\.1\.0 .*Up to date/);
+  assert.match(await said(page, "worktrees"), /2\.1\.0 .*2\.1\.0 .*Up to date.*1 page · 1 of 2 jobs on/);
   assert.match(await said(page, "notes"), /1\.0\.0 .*Off/);
   assert.match(await said(page, "maps"), /3\.0\.0 .*Not compatible/);
   await alert(page, "are ready. The dashboard restarts after the update.").waitFor();
@@ -129,6 +129,10 @@ flow("versions.addresses", desktop, async ({ page, go }) => {
   await panel(page).getByText(/needs|requires/i).first().waitFor();
   await go(url("&pack=never-there"));
   await panel(page).getByText("Not installed").first().waitFor();
+  // What a pack has, with its links.
+  await go(url("&pack=worktrees"));
+  assert.equal(await panel(page).getByRole("link", { name: "Open page" }).getAttribute("href"), "/packs/worktrees/trees");
+  assert.equal(await panel(page).getByRole("link", { name: "Open in Jobs" }).first().getAttribute("href"), "/system?job=tree-cleanup");
   // Typed over by hand, and the history: Back closes, Forward opens.
   await go(url());
   await links(page).nth(5).click();

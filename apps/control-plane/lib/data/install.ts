@@ -217,7 +217,9 @@ async function migrations(): Promise<{ rows: MigrationRow[]; error: string | nul
     const parsed = JSON.parse(stdout) as { migrations: MigrationRow[] };
     return { rows: parsed.migrations, error: null };
   } catch (e) {
-    return { rows: [], error: (e as Error).message.split("\n")[0] };
+    // What migrate.mjs says itself; the message of the call is only its command line.
+    const { stderr, message } = e as Error & { stderr?: string };
+    return { rows: [], error: (stderr?.trim() || message).split("\n")[0] };
   }
 }
 

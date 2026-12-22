@@ -140,8 +140,9 @@ export const waitingMigrations = (rows: MigrationRow[]): WaitingMigration[] =>
     return [{ id: m.id, state, detail: m.detail, command: command(m.id) }];
   });
 
-/** What is wrong with this install, above the rows. An update that waits or runs is not here: its alert has the page's own button. */
-export function installAlerts(s: InstallStatus): PageAlert[] {
+/** What is wrong with this install, above the rows. `told`: the packs whose own row says why they do not run. An update that waits or runs is not here: its alert has the page's own button. */
+export function installAlerts(s: InstallStatus, told: string[] = []): PageAlert[] {
+  const problems = s.packProblems.filter((p) => !told.includes(p.module));
   const out: PageAlert[] = [];
   const last = s.lastUpdateSuperseded || s.staging ? null : s.lastUpdate;
   if (last?.state === "blocked") {
@@ -156,6 +157,6 @@ export function installAlerts(s: InstallStatus): PageAlert[] {
   if (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) out.push({ key: "command-line", tone: "error", text: `The last command-line upgrade failed: ${s.lastCliUpgrade.error || "its log has the output"}` });
   const unreachable = s.lastCheck?.repos.filter((r) => r.fetchError) ?? [];
   if (unreachable.length) out.push({ key: "check", tone: "warning", text: "The last release check could not reach every release. The versions below may be older than what is out.", sources: unreachable.map((r) => ({ name: r.name, reason: r.fetchError })) });
-  if (s.packProblems.length) out.push({ key: "packs", tone: "warning", text: `${s.packProblems.length === 1 ? "A part of a pack is" : `${s.packProblems.length} parts of packs are`} not loaded`, sources: s.packProblems.map((p) => ({ name: p.module, reason: p.message })) });
+  if (problems.length) out.push({ key: "packs", tone: "warning", text: `${problems.length === 1 ? "A part of a pack is" : `${problems.length} parts of packs are`} not loaded`, sources: problems.map((p) => ({ name: p.module, reason: p.message })) });
   return out;
 }
