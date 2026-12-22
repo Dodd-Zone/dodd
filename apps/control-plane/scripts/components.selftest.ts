@@ -24,6 +24,7 @@
 //     order, proportional over max, a sentence for assistive technology).
 // Run: node --import tsx scripts/components.selftest.ts
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { resolveNav } from "../lib/nav";
@@ -219,6 +220,14 @@ check("RailNav: the mark, six destinations and the owner; no key boxes, no page 
   const nav = resolveNav().destinations;
   const m = html(h(RailNav, { nav, current: "work", badges: { review: 2 }, owner: "D. Chen", date: "Dec 14, 2026" }));
   assert.match(m, /class="rail-brand"[\s\S]*?<span class="rail-wordmark">Dōdd<\/span><span class="rail-sub">Workspace<\/span>/);
+  // The logo is never one colour: a platinum ring under an emerald macron, the same shape as the tab icon's.
+  const mark = m.match(/<svg class="dodd-mark"[\s\S]*?<\/svg>/)?.[0] ?? "";
+  assert.match(mark, /<circle [^>]*stroke="var\(--brand-color-primary\)"/);
+  assert.match(mark, /<line [^>]*stroke="var\(--brand-color-accent\)"/);
+  const icon = readFileSync(new URL("../app/icon.svg", import.meta.url), "utf8");
+  const shape = (svg: string) => ["cx", "cy", "r", "x1", "y1", "x2", "y2", "stroke-width"].map((a) => [...svg.matchAll(new RegExp(` ${a}="([^"]+)"`, "g"))].map((x) => x[1]).join());
+  assert.deepEqual(shape(icon), shape(mark));
+  assert.match(icon, /<circle [^>]*stroke="#dfeae8"[\s\S]*<line [^>]*stroke="#42dda0"/);
   assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["today", "work", "review", "knowledge", "activity", "system"]);
   assert.doesNotMatch(m, /<kbd/, "the number keys work without boxes drawn");
   assert.doesNotMatch(m, /ri-sub|data-page="tasks"/, "a destination's pages are tabs, not rail rows");
