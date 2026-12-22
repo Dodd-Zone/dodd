@@ -60,7 +60,7 @@ function task({ title, detail }: FeedRow): (string | Part)[] {
   if (detail === "moved to the trash" || detail === "restored from the trash") return [...record, ` ${detail}`];
   if (/^session \S+ (linked|is the worker)/.test(detail ?? "")) return [...record, " linked to a session"];
   const comment = /^([^:]{1,60}): (.+)$/.exec(detail ?? "");
-  if (comment) return [`${comment[1]} commented on `, ...record, `: ${comment[2]}`];
+  if (comment) return [comment[1] === "me" ? "Comment on " : `${comment[1]} commented on `, ...record, `: ${comment[2]}`];
   const fields = (detail ?? "").split(", ");
   if (fields.every((f) => Object.hasOwn(FIELDS, f))) return [...record, ` changed: ${fields.map((f) => FIELDS[f]).join(", ")}`];
   return [...record, " created"];
