@@ -1,7 +1,7 @@
-/* Select and Multi-select: a button with what is chosen, and the list that every choice opens, beside it or as the sheet of a phone.
-   Needs tokens.css, focus.css, text-field.css (the button's box) and button.css (Close). Knobs: --select-max-width (of a button that holds
-   its own name), --select-list-height. Parts: control, line, name, between, value, count, spoken; of the list: scrim, box, head, title,
-   list, option, tick, key, text, hint, note, and search in the sheet of a Combobox. */
+/* Select and Multi-select: a button with what is chosen, and the list that every choice opens, beside it or in the sheet of a phone.
+   Needs tokens.css, focus.css, text-field.css (the button's box), sheet.css and button.css. Knobs: --select-max-width (of a button that
+   holds its own name), --select-list-height. Parts: control, line, name, between, value, count, spoken; of the list: box, list, option,
+   tick, key, text, hint, note, said, and in a sheet body, and search in that of a Combobox. */
 .dodd-select {
   position: relative;
   display: flex;
@@ -26,6 +26,8 @@
 .dodd-select [data-part='name'],
 .dodd-select [data-part='between'] { color: var(--dodd-color-text-secondary); }
 .dodd-select [data-part='name'] { unicode-bidi: isolate; }
+/* "Type · 3": the name is what tells that something is chosen here. */
+.dodd-select > :enabled > [data-part='line']:has(> [data-part='count']) > :is([data-part='name'], [data-part='between']) { color: var(--dodd-color-text); }
 .dodd-select [data-part='count'] {
   color: var(--dodd-color-text-secondary);
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
@@ -53,8 +55,13 @@
 
 /* ---- The list, in the top layer ---- */
 .dodd-options {
-  --_room: 100vh;
   --_option: var(--dodd-size-control);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  text-align: start;
+}
+.dodd-options[data-form='list'] {
+  --_room: 100vh;
   position: fixed;
   inset: auto;
   box-sizing: border-box;
@@ -64,11 +71,8 @@
   overflow: visible;
   border: 0;
   background: none;
-  color: var(--dodd-color-text-secondary);
-  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
-  text-align: start;
 }
-.dodd-options > [data-part='box'] {
+.dodd-options[data-form='list'] > [data-part='box'] {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -131,31 +135,19 @@
 .dodd-options [aria-selected='true'] > [data-part='tick'] > svg { visibility: visible; }
 .dodd-options [aria-disabled='true'] > [data-part='tick'] { border-color: var(--dodd-color-separator); }
 
+.dodd-options [data-part='said'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .dodd-options [data-part='note']:not(:empty) { padding: var(--dodd-space-sm) calc(var(--dodd-space-md) + var(--dodd-space-xs) / 2); color: var(--dodd-color-text-muted); }
 
 @media (pointer: coarse) {
   .dodd-options { --_option: var(--dodd-size-control-phone); }
 }
 
-/* ---- On a phone: a sheet at the lower edge, over all that is seen of the page ---- */
-.dodd-options[data-form='sheet'] { --_option: var(--dodd-size-control-phone); width: 100%; max-width: none; }
-.dodd-options[data-form='sheet']:popover-open { display: flex; flex-direction: column; justify-content: flex-end; }
-.dodd-options > [data-part='scrim'] { position: absolute; inset: 0; background: var(--dodd-color-canvas); opacity: 0.72; touch-action: none; }
-.dodd-options[data-form='sheet'] > [data-part='box'] {
-  position: relative;
-  gap: var(--dodd-space-sm);
-  max-height: 85%;
-  padding: var(--dodd-space-sm) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
-  border-width: var(--dodd-border-width) 0 0;
-  border-radius: var(--dodd-radius-lg) var(--dodd-radius-lg) 0 0;
-}
-.dodd-options [data-part='head'] { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); padding-inline-start: var(--dodd-space-sm); }
-.dodd-options [data-part='title'] {
-  min-width: 0;
-  color: var(--dodd-color-text);
-  font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
-  overflow-wrap: anywhere;
-}
+/* ---- In the sheet of a phone ---- */
+.dodd-options[data-form='sheet'] { --_option: var(--dodd-size-control-phone); }
+/* The list scrolls, and what is above it stays. */
+.dodd-options[data-form='sheet'] > [data-part='box'] > [data-part='body'] { overflow: hidden; }
+/* The list of a Select has the focus here: the ring is on its active option, and a browser draws its own one at any width. */
+.dodd-options[data-form='sheet'] [data-part='list']:focus-visible { outline-style: none; }
 /* Open, like the control in the page: the edge says so, the ring is in the list. */
 .dodd-options [data-part='search'] { --dodd-focus-width: 0px; flex: none; border-color: var(--dodd-color-emerald); }
 .dodd-options[data-form='sheet'] [data-part='list'] { padding: 0; border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }

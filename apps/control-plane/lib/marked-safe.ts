@@ -158,6 +158,8 @@ marked.use({
     // the browser then sees literal text, never a decoded entity.
     if (token.type === "link") token.href = escapeAmp(safeUrl(token.href));
     if (token.type === "image") token.href = escapeAmp(safeUrl(token.href, true));
+    // `marked` takes the text after a raw <code>, <kbd>, <pre> or <script> for finished HTML. Here it is text as anywhere else.
+    if (token.type === "text") token.escaped = false;
   },
   renderer: {
     html(token) {
