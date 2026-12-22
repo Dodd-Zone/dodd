@@ -1678,7 +1678,8 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
   workspace copies under `.dodd/` (`upgrade-backups/`, a staging preview: the state
   backup leaves them out too). It also leaves out `.dodd/remote/` (this machine's
   remote access), `.dodd/run/` and `.dodd/services/` (what the running programs
-  write about themselves), and `staging-keep.txt` cannot bring them back: it keeps no
+  write about themselves) and `.dodd/cache/kept/` (titles and first paragraphs the
+  dashboard kept), and `staging-keep.txt` cannot bring them back: it keeps no
   file from those folders and none that a link leads to outside the copy. Databases go
   through SQLite's online backup, while prod keeps writing them; a destination of about 255 characters or more (which
   SQLite cannot open on Windows) goes through a short temporary path. Prod paths in

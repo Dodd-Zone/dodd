@@ -588,14 +588,16 @@ const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.c
 /** State folders that belong to the running workspace on this machine and never go into a
  *  copy: remote/ holds its remote access; run/ and services/ hold what its processes write
  *  about themselves (owner, control, lease and process ID files), so a command on the copy
- *  could stop the real ones. Dodd creates run/ and services/ again when it needs them. */
+ *  could stop the real ones. Dodd creates run/ and services/ again when it needs them.
+ *  cache/kept/ holds the running dashboard's copy of titles and first paragraphs: not copied either. */
 const MACHINE_ONLY = new Set(['remote', 'run', 'services']);
 
 /** Is this path one of those folders, or inside one? At any depth: a workspace can hold
  *  an older copy of itself. */
 export const machineOnly = (file) => {
   const names = path.normalize(file).toLowerCase().split(path.sep);
-  return names.some((name, i) => (name === '.dodd' || name === '.jarvis') && MACHINE_ONLY.has(names[i + 1]));
+  return names.some((name, i) => (name === '.dodd' || name === '.jarvis')
+    && (MACHINE_ONLY.has(names[i + 1]) || (names[i + 1] === 'cache' && names[i + 2] === 'kept')));
 };
 
 /** Copy a workspace. Returns { files, dbs, skipped, nested, machine }. `backupDb(src, dest)` copies one

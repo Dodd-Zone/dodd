@@ -700,6 +700,21 @@ date shows it as written, marked "not a real date".
 
 ### Library `/library`
 
+**Kept across starts.** What the lists need of each document (its header, first
+heading and first paragraph) is kept in `.dodd/cache/kept/documents-<port>.json`, so
+the first page after a start opens only the documents that changed. Every file's
+dates, size and file number are still read at every start: an entry is used only
+while they are those taken before the read that made it. A file changed less than
+2 seconds before it was read, an unreadable file and a broken header are not kept.
+The whole kept file is ignored when anything about it is in doubt: another core
+version, build or schema number, another workspace, a cut-off or unreadable file,
+(on macOS and Linux) another user's or one others may write, or one written after
+the current time. It is written in one step, after the dashboard answers and at most
+once a minute, and a start reads the documents ahead in small portions between
+requests. `next dev` does neither. Delete the file at any time. On a file system
+with no change date (FAT, exFAT), a file replaced by one of the same size and date
+is not seen until it changes again. The number beside Review is not kept.
+
 The Library is a **document register** first (Q86, frames 0136 and 0141): one row
 per document with its type, status, folder and age, under the views as chips with their
 counts, a search, and Job, Topic and Type filters. **Register | Feed** switches the
