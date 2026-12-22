@@ -1,0 +1,18 @@
+/* The Library list (components/library/LibraryList.tsx) on the page kit, and the room its open document has. Built on the @dodd/ui tokens. */
+.dodd-library-type { display: inline-flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); }
+.dodd-library-type > [data-part='unread'] { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dodd-color-emerald); }
+
+/* A document is there to be read: its panel takes what the list does not need, up to the width of frame 0058. */
+@media (min-width: 1241px) {
+  .dodd-page[data-list='documents'][data-panel] { grid-template-columns: minmax(0, 1fr) clamp(520px, 100% - 860px, 840px); }
+}
+
+/* The reader of the page before this one brings its own room, and the panel is what scrolls. */
+.c-inspector-body:has(> .dodd-document) { padding: 0; }
+.dodd-document > .dodd-alert { margin: var(--dodd-space-md) var(--dodd-space-lg); }
+.dodd-document .reader-body { overflow: visible; }
+.dodd-document #status-changer { border: 0; cursor: pointer; }
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-document :is(button, .breadcrumb-link, .session-title, .session-nav-link) { min-height: var(--dodd-size-control-phone); min-width: var(--dodd-size-control-phone); }
+  .dodd-document input { min-height: var(--dodd-size-control-phone); }
+}

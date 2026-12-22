@@ -8,14 +8,17 @@
 // document at once (POST /api/items/link) and says which file it changes.
 // A rename (or a new title) also rewrites the links in the documents that link
 // here, so they keep pointing at the note.
+// What is typed is kept in the browser until it is saved or discarded (lib/note-draft.ts), so it outlives this form.
 
-import { useEffect, useMemo, useState } from "react";
-import { addLinkFrom, getInboxNote, saveInboxNote, type InboxNoteDoc } from "@/lib/api-client";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { addLinkFrom, getInboxNote, saveInboxNote } from "@/lib/api-client";
 import { KindDot } from "@/components/ui/Chips";
 import { ItemPicker } from "@/components/library/ItemPicker";
 import { withoutLink, withRelated } from "@/lib/related-text";
+import { isTyped, keepNoteDraft, noteDraft, type NoteDraft } from "@/lib/note-draft";
 import type { Item, BacklinkItem } from "@/lib/types";
 import { askConfirm } from "@/components/shell/AppDialog";
+import { mayDiscard } from "@/components/library/use-held-record";
 
 /** Properties set when the note is captured: shown, not edited. */
 const FIXED = new Set(["title", "type", "captured"]);
@@ -35,58 +38,62 @@ function valueText(v: unknown): string {
 
 export function InboxEditor({
   id,
+  version,
   backlinks,
   onSaved,
   onCancel,
   onLinked,
 }: {
   id: string;
+  /** Another value: the note has changed since. The form reads it again, unless something was typed. */
+  version?: number;
   backlinks: BacklinkItem[];
   onSaved: (newId: string) => void;
   onCancel: () => void;
   /** After "Link from" wrote into another document: refresh the backlinks. */
   onLinked: () => void;
 }) {
-  const [doc, setDoc] = useState<InboxNoteDoc | null>(null);
+  const [draft, setDraft] = useState<NoteDraft | null>(() => noteDraft(id));
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [props, setProps] = useState<{ key: string; value: string }[]>([]);
-  const [newKey, setNewKey] = useState("");
-  const [newValue, setNewValue] = useState("");
+  const change = (patch: Partial<NoteDraft>) => setDraft((d) => d && { ...d, ...patch });
+  useLayoutEffect(() => {
+    if (draft) keepNoteDraft(id, draft);
+  }, [id, draft]);
   const [picker, setPicker] = useState<null | "out" | "from">(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  async function cancel() {
+    if (await mayDiscard(id)) onCancel();
+  }
+
   useEffect(() => {
     let live = true;
+    if (noteDraft(id)) return;
     getInboxNote(id)
       .then((d) => {
         if (!live) return;
-        setDoc(d);
-        setName(d.name);
-        setTitle(d.title);
-        setBody(d.body);
-        setProps(Object.entries(d.fields).filter(([k]) => !FIXED.has(k)).map(([key, v]) => ({ key, value: valueText(v) })));
+        const props = Object.entries(d.fields).filter(([k]) => !FIXED.has(k)).map(([key, v]) => ({ key, value: valueText(v) }));
+        setDraft((now) => (now && isTyped(now) ? now : { doc: d, name: d.name, title: d.title, body: d.body, props, read: props, newKey: "", newValue: "" }));
       })
       .catch((e) => live && setLoadError((e as Error).message));
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, version]);
 
-  const linksOut = useMemo(() => [...body.matchAll(WIKI)].map((m) => ({ raw: m[0], target: m[1].trim(), label: (m[2] ?? m[1]).trim() })), [body]);
+  const text = draft?.body ?? "";
+  const linksOut = useMemo(() => [...text.matchAll(WIKI)].map((m) => ({ raw: m[0], target: m[1].trim(), label: (m[2] ?? m[1]).trim() })), [text]);
 
-  if (loadError) return <div className="ie-error" role="alert">Could not open the note: {loadError}</div>;
-  if (!doc) return <div className="placeholder">Opening the note…</div>;
+  if (!draft) return loadError ? <div className="ie-error" role="alert">Could not open the note: {loadError}</div> : <div className="placeholder">Opening the note…</div>;
+  const { doc, name, title, body, props, newKey, newValue } = draft;
 
   const renamed = name.trim() !== doc.name;
   const fixed = Object.entries(doc.fields).filter(([k]) => FIXED.has(k) && k !== "title");
 
   async function save() {
-    if (!doc || saving) return;
+    if (saving) return;
     setSaving(true);
     setError(null);
     const fields: Record<string, string | null> = {};
@@ -102,9 +109,11 @@ export function InboxEditor({
         ...(body !== doc.body ? { body } : {}),
         ...(Object.keys(fields).length ? { fields } : {}),
       });
+      keepNoteDraft(id, null);
       onSaved(out.id);
     } catch (e) {
-      setError((e as Error).message);
+      // A browser's own words for "no answer" are "Failed to fetch" and the like.
+      setError(e instanceof TypeError ? "Not saved: the dashboard did not answer. Your text is still here." : (e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -115,14 +124,11 @@ export function InboxEditor({
     if (!key) return;
     if (!/^[a-z][a-z0-9_-]{0,40}$/i.test(key)) return setError(`"${key}" is not a property name: start with a letter; letters, digits, - and _ only.`);
     if (FIXED.has(key) || props.some((p) => p.key === key)) return setError(`"${key}" is already set.`);
-    setProps([...props, { key, value: newValue }]);
-    setNewKey("");
-    setNewValue("");
+    change({ props: [...props, { key, value: newValue }], newKey: "", newValue: "" });
     setError(null);
   }
 
   async function linkFrom(it: Item) {
-    if (!doc) return;
     setPicker(null);
     if (!(await askConfirm(`This changes ${it.id}: a "- [[...]]" line under "## Related".`, { title: `Link this note from "${it.title}"?`, confirmLabel: "Add the link" }))) return;
     try {
@@ -151,7 +157,7 @@ export function InboxEditor({
       <div className="ie-head">
         <span className="ie-title-label">Editing a brain dump note</span>
         <div className="ie-actions">
-          <button type="button" className="btn tiny secondary" onClick={onCancel} disabled={saving}>
+          <button type="button" className="btn tiny secondary" onClick={() => void cancel()} disabled={saving}>
             Cancel
           </button>
           <button type="submit" className="btn tiny primary" disabled={saving}>
@@ -166,13 +172,13 @@ export function InboxEditor({
       <div className="ie-grid">
         <label className="ie-field ie-wide">
           <span>Title</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required />
+          <input value={title} onChange={(e) => change({ title: e.target.value })} maxLength={200} required />
         </label>
         <label className="ie-field ie-wide">
           <span>File name</span>
           <span className="ie-name">
             <span className="ie-affix">inbox/</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} aria-label="File name" />
+            <input value={name} onChange={(e) => change({ name: e.target.value })} spellCheck={false} aria-label="File name" />
             <span className="ie-affix">.md</span>
           </span>
           {renamed && backlinks.length > 0 ? (
@@ -200,16 +206,16 @@ export function InboxEditor({
               <input
                 value={p.value}
                 aria-label={`${p.key} value`}
-                onChange={(e) => setProps(props.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
+                onChange={(e) => change({ props: props.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })}
               />
-              <button type="button" className="ie-x" aria-label={`Remove ${p.key}`} title={`Remove ${p.key}`} onClick={() => setProps(props.filter((_, j) => j !== i))}>
+              <button type="button" className="ie-x" aria-label={`Remove ${p.key}`} title={`Remove ${p.key}`} onClick={() => change({ props: props.filter((_, j) => j !== i) })}>
                 ×
               </button>
             </div>
           ))}
           <div className="ie-prop ie-prop-new">
-            <input value={newKey} onChange={(e) => setNewKey(e.target.value)} placeholder="new property" aria-label="New property name" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addProp())} />
-            <input value={newValue} onChange={(e) => setNewValue(e.target.value)} placeholder="value" aria-label="New property value" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addProp())} />
+            <input value={newKey} onChange={(e) => change({ newKey: e.target.value })} placeholder="new property" aria-label="New property name" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addProp())} />
+            <input value={newValue} onChange={(e) => change({ newValue: e.target.value })} placeholder="value" aria-label="New property value" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addProp())} />
             <button type="button" className="btn tiny secondary" onClick={addProp} disabled={!newKey.trim()}>
               Add
             </button>
@@ -222,7 +228,7 @@ export function InboxEditor({
         <textarea
           className="ie-body"
           value={body}
-          onChange={(e) => setBody(e.target.value)}
+          onChange={(e) => change({ body: e.target.value })}
           rows={Math.min(24, Math.max(8, body.split("\n").length + 2))}
           placeholder="Markdown. [[name]] links to another document."
         />
@@ -238,7 +244,7 @@ export function InboxEditor({
                   {l.label}
                 </span>
                 <span className="ie-link-id">{l.target}</span>
-                <button type="button" className="ie-x" aria-label={`Remove the link to ${l.label}`} title="Remove this link from the content" onClick={() => setBody(withoutLink(body, l.raw))}>
+                <button type="button" className="ie-x" aria-label={`Remove the link to ${l.label}`} title="Remove this link from the content" onClick={() => change({ body: withoutLink(body, l.raw) })}>
                   ×
                 </button>
               </li>
@@ -250,7 +256,7 @@ export function InboxEditor({
               exclude={[doc.id]}
               onClose={() => setPicker(null)}
               onPick={(it) => {
-                setBody(withRelated(body, wikiTo(it.id, it.title)));
+                change({ body: withRelated(body, wikiTo(it.id, it.title)) });
                 setPicker(null);
               }}
             />

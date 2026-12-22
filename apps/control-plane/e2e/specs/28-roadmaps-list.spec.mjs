@@ -79,7 +79,7 @@ flow("roadmaps.live", desktop, async ({ page, go }) => {
   // One that can't be read is named, and the others stay.
   const broken = path.join(path.dirname(readme(ws, "Exports v2")), "roadmap.yaml");
   fs.writeFileSync(broken, "title: [\n");
-  await page.getByText("1 roadmap could not be read").waitFor();
+  await page.getByText("1 roadmap can't be read").waitFor();
   assert.deepEqual(await expectCount(page), [13, 13]);
   fs.rmSync(broken);
   rename("Payments 2027");

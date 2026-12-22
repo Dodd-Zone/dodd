@@ -725,44 +725,34 @@ date shows it as written, marked "not a real date".
 
 ### Library `/library`
 
-The Library is a **document register** first (Q86, frames 0136 and 0141): one row
-per document with its type, status, folder and age, under the views as chips with their
-counts, a search, and Job, Topic and Type filters. **Register | Feed** switches the
-same list to the day-by-day activity feed (`?layout=feed`, which opens on the
-Activity view). From 1241px the reader is a split beside the list and the first row is
-open; below that, opening a row replaces the list with the reader. The reader's
-revision, restore and citation parts are a placeholder until the document engine
-exists (Q87). The sections are the Knowledge destination's tabs (Library, Lessons,
-Proposals, Next steps, Project context, Health); Dodd's own install is Dodd status.
+The Library lists every document of the workspace on the page kit, **what changed last first**: one row per document with
+its type, title, project and how long ago its file changed. A session without a project of its own shows that of its
+mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
+where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
+when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
+destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is Dodd status.
 
-**Narrow windows and phones.** The title is the top bar and the tabs scroll sideways.
-At 1240px and under, opening an item replaces the list with the reader, and "Back to
-the list" (or Escape) returns to it with the list scrolled where it was and focus on
-the row that was open. The list drops columns by its own width: Location below 860px, Type below
-700px. With the reader open beside it, that hides Location in windows up to about 1700px wide
-and Type at about 1366px and narrower (measured: Type hidden at 1280 and 1366, Location still
-hidden at 1536). On a phone the views are one scrolling row of chips (the
-current one scrolled into view), each document is one block, and every link and button
-is a 44px target (B19 for the Knowledge pages; e2e `11-library`).
-URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?layout=feed`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.
+- **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
+  documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. When the texts can't be
+  searched, an alert says so and the titles are still searched.
+- **Filters:** Type, Project and Updated. The links above the rows are ready-made ones with their numbers: Unread
+  reports, Active missions (as `missions-active` in `views.yaml` defines them) and Last 7 days. `status`, `job` and
+  `tag` have no control: a link sets them, and a button takes them away.
+- **Mark all read** marks the unread reports among the rows that are drawn. It asks first, with that number, and says how
+  many more are under Show more.
+- **What can't be read** is named above the rows, without a path of this PC, and the rest stays. A document with a
+  damaged header is listed by its name and place.
+- **The open document** (`?item=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page
+  with Back on a phone. Opening it writes nothing. It is read again in place when its file changes. A link to one that
+  was moved or deleted says that this record no longer exists.
+- **Old addresses:** `?view=` and `?kind=` become the filters that show the same. A view that no filter can say, such as
+  Today or Stale watch, shows everything and says so. `?layout=feed` is the list itself.
 
-**Views** come from `views.yaml`:
-- grouped When (today, activity, stale);
-- Needs action (reading, inbox, active missions);
-- Everything.
+**The document** has these tools: a status picker for missions (it edits the `status:` frontmatter in place); Copy path;
+Mark read for reports (or `m`); Process, Edit and Delete for the notes that wait in the Inbox.
 
-**Search** matches as you type. It understands `kind:`, `status:`, `tag:` and
-`job:` tokens.
-
-**The reader** shows the item. Its tools:
-- a status picker for missions (it edits the `status:`
-  frontmatter in place);
-- Copy path;
-- Mark read for reports;
-- Edit for inbox notes.
-
-The details panel lists properties, links out and linked from. Hovering a
-`[[wiki-link]]` shows a preview. A broken link offers to create the missing item.
+Its details fold holds properties, links out and linked from. Hovering a `[[wiki-link]]` shows a preview. A broken link
+offers to create the missing item.
 A `[[name]]` matches an item's path, slug, file name, title, session or mission
 folder, or one of its frontmatter `aliases:`. When several items match, the one
 whose own slug, file name or title it is wins, then one that lists it as an alias,
@@ -774,10 +764,13 @@ then the most recently changed.
 
 **The inbox editor** edits a brain-dump note: its file name, title, properties,
 content and links.
+- What you type is kept in this browser until you save or discard it: also when the list or the note changes, at another
+  window width, on another page, after a reload, and when the note is gone. Opening another document, closing this one
+  and Cancel ask before they discard it.
 - Renaming the file rewrites every `[[link]]` to it in other documents.
 - "Link from…" writes a link into another document, after you confirm.
 
-URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.
+`/library?view=inbox` redirects to [Inbox](#inbox-inbox), keeping `?item=` when it is an inbox note.
 
 **Health** (`/library/health`) is one page (Q97, frame 0170): a summary line, a
 Content band, a Knowledge band, and a preview of the open next steps with "All in
@@ -1472,7 +1465,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), pack page, Dodd status |
 | 9 | `projects.hub` | Every hub tab |
 | 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
-| 11 | `library` | The kind views, an item in the reader |
+| 11 | `library`, `library.own-change`, `library.day` | The Library pages, an item beside the list; its own changes without a reload; days in the workspace's zone |
 | 12 | `inbound.sessions` | Inbound Details, a session's inspector, Back |
 | 13 | `palette` | Ctrl K, More, Search, query, Enter, Escape |
 | 14 | `empty` | Every main route in the empty workspace, and capture |
@@ -1484,6 +1477,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 27 | `page-kit.*` | What every list page does, on the kit's example page: address, count, states, focus, widths |
 | 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Today. Its own server and workspace |
 | 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
+| 35 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -1541,8 +1535,8 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | `j` / `k` | Library, Inbound | Next / previous item (Today has its own, above) |
 | `/` | Library | Focus search |
 | `r` | Library | Refresh |
-| `m` | Library | Mark the selected report read or unread |
-| Esc | Library | Close the reader, or leave the field |
+| `m` | Library | Mark the open report read or unread |
+| Esc | Library | Close the document |
 | `e` | Inbound | Archive or restore, then move to the next row |
 | `o` / Enter | Inbound | Open the item in a new tab |
 | Ctrl S | task notes, inbox editor | Save |
@@ -1603,9 +1597,10 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
 | `POST /links/repair` | Rewrite a broken `[[target]]` in a document. |
 | `POST /missions/move` | Set a mission's `status:`. |
-| `GET /search?q&limit` | Full-text search, at most 200 results. |
+| `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
 | `GET /tags` | Tags in use. |
-| `GET /views` | The Library views. |
+| `GET /views` | The views of `views.yaml`. |
+| `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
 
 **Reports**
 
@@ -1613,7 +1608,7 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /reports?filter=unread\|read&job&q` | List reports. |
 | `POST /reports/read` | Set `reviewed` on a report. |
-| `POST /bulk-read` | Mark every unread report up to a date read. |
+| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. Answers `marked` and `failed`. |
 
 **Inbox (brain dump)**
 

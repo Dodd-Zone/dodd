@@ -1,0 +1,87 @@
+// What can be searched, filtered and sorted on the Library page, and what an address from before this page becomes. Pure; pinned by
+// scripts/library-list.selftest.ts.
+
+import { contentView } from "@/lib/content-model-client";
+import { NONE } from "@/lib/filter-params";
+import { kindLabel } from "@/lib/format/display";
+import { ALL, choose, linked, order, pick, search, several, type ListFields } from "./list-spec";
+import type { LibraryPage, ListedDocument } from "./library";
+
+/** A captured note is a "note" here; every other type goes by the name the workspace gives it. */
+export const typeOf = (kind: string) => (kind === "inbox-item" ? "note" : kind);
+export const typeLabel = (kind: string) => (kind === "inbox-item" ? "Note" : kindLabel(kind));
+/** Whether the owner has read it is known of a report only. */
+export const isUnread = (d: ListedDocument) => d.kind === "report" && !d.reviewed;
+
+const DAY = 86_400_000;
+const AGES = { "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days" };
+const each = (values: Iterable<string | null | undefined>) => [...new Set([...values].filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b));
+const named = (values: string[]) => Object.fromEntries(values.map((v) => [v, v]));
+
+/** The documents that hold the words `term` in their text, as the server found them. */
+export interface TextHits {
+  term: string;
+  ids: ReadonlySet<string>;
+}
+
+export function libraryFields(view?: LibraryPage & { asOf?: string }, hits?: TextHits): ListFields<ListedDocument> {
+  const rows = view?.rows ?? [];
+  const kinds = each(rows.map((d) => d.kind));
+  const now = Date.parse(view?.asOf ?? "");
+  const updated = pick<ListedDocument>("Updated", AGES, (d) => Object.keys(AGES).filter((age) => d.at >= now - parseInt(age, 10) * DAY));
+  return {
+    q: search("Search the library", (d) => [d.title, d.id, typeLabel(d.kind), d.project, ...(d.tags ?? []), hits?.ids.has(d.id) ? hits.term : null]),
+    // A link may ask for a type that the workspace has no document of: that is an empty list, not all of it.
+    type: several("Type", kinds.map((k) => ({ value: typeOf(k), label: typeLabel(k) })).sort((a, b) => a.label.localeCompare(b.label)), (d) => typeOf(d.kind), "", Object.keys(contentView().labels).map(typeOf)),
+    project: choose("Project", [...each(rows.map((d) => d.project)), NONE], (d) => d.project ?? NONE, "No project"),
+    updated: { ...updated, options: updated.options.map((o) => (o.value === ALL ? { ...o, label: "Any" } : o)) },
+    status: linked("Status", { ...named(each(rows.map((d) => d.status))), unread: "Unread" }, (d) => [d.status ?? "", ...(isUnread(d) ? ["unread"] : [])]),
+    job: linked("Job", named(each(rows.map((d) => d.job))), (d) => d.job ?? ""),
+    tag: linked("Tag", named(each(rows.flatMap((d) => d.tags ?? []))), (d) => d.tags ?? []),
+    sort: order({ updated: ["Updated", (a, b) => b.at - a.at || a.id.localeCompare(b.id)], title: ["Title", (a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)] }, "updated"),
+  };
+}
+
+/** A view of views.yaml, as far as an address can say it. */
+interface OldView {
+  id: string;
+  preset?: string;
+  filter?: { kind?: string; kindIn?: string[]; status?: string; statusIn?: string[]; reviewed?: boolean; job?: string; tag?: string; under?: string };
+}
+
+/** The filters that show what the view showed, or null where none do. */
+function filtersOf(view: OldView): Record<string, string> | null {
+  const { kind, kindIn = [], status, statusIn = [], reviewed, job, tag, under } = view.filter ?? {};
+  const kinds = kind ? [kind] : kindIn;
+  const statuses = [...(status ? [status] : statusIn), ...(reviewed === false ? ["unread"] : [])];
+  // "Activity" was what changed last, and that is what stands first now.
+  if ((view.preset && view.preset !== "activity") || under || reviewed || statuses.length > 1) return null;
+  return Object.fromEntries(Object.entries({ type: kinds.map(typeOf).join(","), status: statuses[0], job, tag: tag?.toLowerCase() }).filter((e): e is [string, string] => Boolean(e[1])));
+}
+
+/**
+ * The query for an old address of the Library, or null when it needs no change: ?view= and ?kind= become filters, the day-by-day feed is the
+ * list, which is sorted by the last change. A view that no filter can show stays in the address, and the page says so (`hasLostView`).
+ */
+export function libraryQuery(query: string | URLSearchParams, views: () => readonly OldView[]): string | null {
+  const q = new URLSearchParams(query);
+  const before = q.toString();
+  const put = (name: string, value: string) => { if (!q.has(name)) q.set(name, value); };
+  q.delete("layout");
+  const kind = q.get("kind");
+  q.delete("kind");
+  if (kind) put("type", typeOf(kind));
+  const tag = q.get("tag");
+  if (tag) q.set("tag", tag.toLowerCase());
+  const id = q.get("view");
+  if (id !== null) {
+    const view = views().find((v) => v.id === id);
+    const filters = view && filtersOf(view);
+    if (filters) {
+      q.delete("view");
+      for (const [name, value] of Object.entries(filters)) put(name, value);
+    }
+  }
+  const after = q.toString();
+  return after === before ? null : after.replace(/%2C/g, ",");
+}
