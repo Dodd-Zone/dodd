@@ -369,8 +369,26 @@ const SHELL_KNOWLEDGE_RES = [
  * 8.3 short name. The switch itself is the user's click on Dodd status.
  */
 const SHELL_PACK_RES = [stateRe(String.raw`(machine\.ya?ml\b|m[\w-]*[*?[])`), /\bMACHIN~\d/i];
+/**
+ * `packs <word> ... --write` on one line, tested like a pattern. `dodd.mjs` takes `--ws <folder>` and `--core <folder>`
+ * out wherever they stand, so they may come before the word. A few plain searches instead of one pattern with several
+ * `.*`, so the cost grows with the length of the text only.
+ */
+function packsWrite(word) {
+  const start = new RegExp(String.raw`\bpacks(\.mjs)?\s+(--(ws|core)\s|${word}\b)`, "i");
+  const name = new RegExp(String.raw`\s${word}\b`, "i");
+  return {
+    test: (text) => text.replace(/\b(packs(?:\.mjs)?)\s+/gi, "$1 ").split(/[\r\n]+/).some((line) => {
+      const before = /^[^]*(?=--write\b)/i.exec(line)?.[0] ?? "";
+      const at = before.search(start);
+      return at >= 0 && name.test(before.slice(at));
+    }),
+  };
+}
 /** The tracked pack lock (owner decision Q70: the owner confirms each pin): the file, and `dodd packs lock --write`. */
-const SHELL_LOCK_RES = [/\bdodd\.packs\.lock\b/i, /\bpacks(\.mjs)?\s+lock\b.*--write\b/i];
+const SHELL_LOCK_RES = [/\bdodd\.packs\.lock\b/i, packsWrite("lock")];
+/** The pack trust record (the owner decides which repository may offer a pack): the file, and `dodd packs trust ... --write`. */
+const SHELL_TRUST_RES = [/\bdodd\.packs\.trust\b/i, packsWrite("trust")];
 /**
  * The same for pack grants (owner decision Q58: agents don't grant themselves tools): the grant store
  * `.dodd/pack-grants.json` and its lock `.dodd/locks/pack-grants.lock`, globs on them and the 8.3 short name.
@@ -452,6 +470,7 @@ const ACTIVATION_BROWSER_REASON = "Dodd: this browser call reaches the activatio
 const STATE_BACKUP_REASON = "Dodd: restoring a private state backup brings back the lesson and activation approvals it holds. That is the user's decision; ask them to run it.";
 const GRANT_STATE_REASON = "Dodd: this call writes the pack grant store (.dodd/pack-grants.json or its lock), which gives installed packs tasks and MCP tools. Granting is the user's decision; run `dodd pack-grant` without --yes to preview, and give the user the command.";
 const LOCK_REASON = "Dodd: this call writes the pack lock (dodd.packs.lock.json, or `dodd packs lock --write`), which decides which pack bytes may load. Pinning or adopting a pack is the user's confirmation: run `dodd packs lock --preview` and give the user the write command.";
+const TRUST_REASON = "Dodd: this call writes the pack trust record (dodd.packs.trust.json, or `dodd packs trust ... --write`): it records trust in a repository, which may then offer a pack. That is the user's decision: run `dodd packs trust <owner>/<repo>` for the preview and give the user the command it ends with.";
 const GRANT_REASON = "Dodd: this call may grant or revoke a pack permission (`dodd pack-grant ... --yes`) in the live workspace. Agents don't grant themselves tools: show the user the preview and its command, and let them run it.";
 const BROWSER_TOOL_REASON ="Dodd: this browser call reaches the dashboard's lessons pages or API. Approving lesson changes is the user's own click on the Pending tab, not a scripted browser.";
 
@@ -593,31 +612,35 @@ function realTarget(p) {
       dir = up;
     }
   }
-  return process.platform === "win32" || process.platform === "darwin" ? dir.toLowerCase() : dir;
+  return foldCase(dir);
 }
+
+const foldCase = (p) => (process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p);
 
 const within = (target, root) => target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 
-/** Does `file` (relative to `cwd`) name something under `dir`? Any length is resolved; a path that cannot be resolved counts as yes. */
-function targetsDir(file, dir, cwd) {
-  if (typeof file !== "string" || !file.trim()) return false;
+/** The reason when `file` (relative to `cwd`) is under .dodd/lessons/ or .dodd/knowledge-updates/ (the service's fixed
+ *  folder), or is the private machine registry (.dodd/machine.yaml, the pack switch's file), the pack lock, a grant
+ *  store or, last, the pack trust record, else "". Any length is resolved, once; a path that cannot be resolved
+ *  counts as yes. `look`: realTarget, or foldCase to compare the text only. */
+function approvalStateReason(file, ws, cwd, look = realTarget) {
+  if (typeof file !== "string" || !file.trim()) return "";
+  let target;
   try {
-    return within(realTarget(path.resolve(cwd, file)), realTarget(dir));
+    target = look(path.resolve(cwd, file));
   } catch {
-    return true;
+    return STATE_REASON;
   }
-}
-/** The reason when `file` is under .dodd/lessons/ or .dodd/knowledge-updates/ (the service's fixed folder), or is
- *  the private machine registry (.dodd/machine.yaml, the pack switch's file), else "". */
-function approvalStateReason(file, ws, cwd) {
-  if (targetsDir(file, path.join(stateDirOf(ws), "lessons"), cwd)) return STATE_REASON;
-  if (targetsDir(file, path.join(ws, ".dodd", "knowledge-updates"), cwd)) return KNOWLEDGE_STATE_REASON;
-  if (targetsDir(file, path.join(stateDirOf(ws), "activation"), cwd)) return ACTIVATION_STATE_REASON;
-  if (targetsDir(file, path.join(ws, ".dodd", "machine.yaml"), cwd)) return PACK_STATE_REASON;
-  if (targetsDir(file, path.join(ws, "dodd.packs.lock.json"), cwd)) return LOCK_REASON;
   const state = stateDirOf(ws);
-  if (targetsDir(file, path.join(state, "pack-grants.json"), cwd) || targetsDir(file, path.join(state, "locks", "pack-grants.lock"), cwd)) return GRANT_STATE_REASON;
-  if (targetsDir(file, path.join(stateDirOf(ws), "project-grants.json"), cwd)) return PROJECT_GRANT_REASON;
+  const names = (...parts) => within(target, look(path.resolve(...parts)));
+  if (names(state, "lessons")) return STATE_REASON;
+  if (names(ws, ".dodd", "knowledge-updates")) return KNOWLEDGE_STATE_REASON;
+  if (names(state, "activation")) return ACTIVATION_STATE_REASON;
+  if (names(ws, ".dodd", "machine.yaml")) return PACK_STATE_REASON;
+  if (names(ws, "dodd.packs.lock.json")) return LOCK_REASON;
+  if (names(state, "pack-grants.json") || names(state, "locks", "pack-grants.lock")) return GRANT_STATE_REASON;
+  if (names(state, "project-grants.json")) return PROJECT_GRANT_REASON;
+  if (names(ws, "dodd.packs.trust.json")) return TRUST_REASON;
   return "";
 }
 /** The reason when shell text names the lesson or the knowledge update approval state, else "". */
@@ -629,6 +652,13 @@ const shellStateReason = (text) =>
         : SHELL_LOCK_RES.some((re) => re.test(text)) ? LOCK_REASON
         : SHELL_GRANT_RES.some((re) => re.test(text)) ? GRANT_STATE_REASON
           : SHELL_PROJECT_GRANT_RES.some((re) => re.test(text)) ? PROJECT_GRANT_REASON : "";
+/**
+ * The pack trust record comes last: a call that also has another reason asks for that one, as without the record.
+ * A call longer than LAST_MAX that names the record asks at once, a read included: the checks in between can take long
+ * on a long text.
+ */
+const namesTrust = (text) => SHELL_TRUST_RES.some((re) => re.test(text));
+const LAST_MAX = 4000;
 
 /**
  * Disposable copies (owner decision Q53): the state guard asks only about the live workspace. A shell
@@ -816,11 +846,15 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // runs: naming the state anywhere in such a command asks. Commit and PR messages
     // (their `"$(cat <<'EOF' ...)"` form too) are prose and left out; other heredocs stay.
     const runs = emptyMessages(full);
+    const powershell = tool === "PowerShell";
+    // A `packs ... --write` may go on in the next line (`\`, in PowerShell a backtick): the text with such lines as one.
+    const joined = (text) => text.replace(powershell ? /`\r?\n/g : /\\\r?\n/g, " ");
+    if (full.length > LAST_MAX && namesTrust(unquote(joined(runs)))) return TRUST_REASON;
     const hidden = SHELL_INDIRECT_RE.test(runs) ? shellStateReason(unquote(runs)) : "";
     if (hidden) return hidden;
-    const skeleton = unquote(commandSkeleton(full));
-    const segments = segmentsOf(commandSkeleton(full)).map(unquote);
-    const powershell = tool === "PowerShell";
+    const text = commandSkeleton(full);
+    const skeleton = unquote(text);
+    const segments = segmentsOf(text).map(unquote);
     // Fixture cleanup after a directory change can remove state in the
     // original cwd if the change failed. Keep the ordinary standalone and
     // git index cases separate. Only Q53 can establish a disposable chain.
@@ -837,7 +871,11 @@ function approvalGuard(input, ws, cwd, env = process.env) {
       : into >= 0 && segments.slice(into + 1).some((s) => s.trim() && !readOnlySegment(s)) ? shellStateReason(segments[into]) : "";
     // Q53: a literal file command on a temp or worktree copy, clear of the live workspace, does not ask.
     if (state && !fileProgramRelief(full, powershell, cwd, ws, env)) return state;
-    const grant = grantCommandReason(full, commandSkeleton(full), powershell, ws);
+    // Both ways to read the lines count: the end of a line can look like `\` and not be one.
+    const whole = joined(text) === text ? segments : [...segments, ...segmentsOf(joined(text)).map(unquote)];
+    if (whole.some((s) => SHELL_LOCK_RES[1].test(s) && !readOnlySegment(s))) return LOCK_REASON;
+    const trust = (SHELL_INDIRECT_RE.test(runs) && [runs, joined(runs)].some((s) => namesTrust(unquote(s)))) || whole.some((s) => namesTrust(s) && !readOnlySegment(s));
+    const grant = grantCommandReason(full, text, powershell, ws);
     if (grant) return grant;
     if (APPROVE_WORD_RE.test(skeleton) && (APPROVE_ROUTE_RE.test(skeleton) || ACTIVATION_ROUTE_RE.test(skeleton))) {
       if (tool !== "Bash" || !literalRouteSearch(full)) return APPROVE_ROUTE_RE.test(skeleton) ? ROUTE_REASON : ACTIVATION_ROUTE_REASON;
@@ -848,7 +886,7 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     if (segments.some((s) => PACK_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s))) return PACK_ROUTE_REASON;
     if (segments.some((s) => PROJECT_GRANT_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s))) return PROJECT_GRANT_REASON;
     if (segments.some((s) => PROJECT_ACTION_ROUTE_RE.test(decoded(s)) && !readOnlySegment(s))) return PROJECT_ACTION_REASON;
-    return "";
+    return trust && !fileProgramRelief(full, powershell, cwd, ws, env) ? TRUST_REASON : "";
   }
   if (FILE_TOOLS.test(tool)) return approvalStateReason(args.file_path ?? args.notebook_path, ws, cwd);
   if (tool.startsWith("mcp__")) {
@@ -857,6 +895,9 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // A single-line MCP string (a shell tool's command) with `pack-grant` and a yes or a confirm (Q58): no relief here.
     if (strings.some((v) => !/[\r\n]/.test(v) && GRANT_NAME_RE.test(v.replace(/[\\'"`^$]/g, "")) && /yes|confirm/i.test(v))) return GRANT_REASON;
     if (strings.some((v) => !/[\r\n]/.test(v) && SHELL_LOCK_RES[1].test(v.replace(/[\\'"`^$]/g, "")))) return LOCK_REASON;
+    const long = JSON.stringify(args).length > LAST_MAX;
+    let trust = strings.some((v) => !/[\r\n]/.test(v) && SHELL_TRUST_RES[1].test(v.replace(/[\\'"`^$]/g, "")));
+    if (trust && long) return TRUST_REASON;
     if (BROWSER_TOOLS.test(tool) && strings.some((v) => LESSONS_PAGE_RE.test(pagePath(v)))) return BROWSER_TOOL_REASON;
     if (BROWSER_TOOLS.test(tool) && strings.some((v) => REVIEW_PAGE_RE.test(pagePath(v)))) return KNOWLEDGE_BROWSER_REASON;
     if (BROWSER_TOOLS.test(tool) && strings.some((v) => ACTIVATION_PAGE_RE.test(pagePath(v)))) return ACTIVATION_BROWSER_REASON;
@@ -867,14 +908,18 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     if (strings.some((v) => PROJECT_ACTION_ROUTE_RE.test(decoded(v)))) return PROJECT_ACTION_REASON;
     if (BROWSER_TOOLS.test(tool) && (strings.some((v) => PROJECT_CONFIRM_RE.test(v)) || (strings.some((v) => PROJECT_APP_PAGE_RE.test(pagePath(v))) && /\bsend\b/i.test(toolInputText(args))))) return PROJECT_ACTION_REASON;
     // Multi-line strings are text, not paths; a single-line one is resolved whatever its length.
+    // Once the trust record is found, the text of the other paths decides: a lookup could hang the hook.
     for (const v of strings) {
-      const reason = /[\r\n]/.test(v) ? "" : approvalStateReason(v, ws, cwd);
-      if (reason) return reason;
+      const reason = /[\r\n]/.test(v) ? "" : approvalStateReason(v, ws, cwd, trust ? foldCase : realTarget);
+      if (reason && reason !== TRUST_REASON) return reason;
+      trust ||= reason !== "";
     }
+    if (trust && long) return TRUST_REASON;
     const text = decoded(toolInputText(args));
     if (strings.some((v) => APPROVE_ROUTE_RE.test(decoded(v))) && APPROVE_WORD_RE.test(text)) return ROUTE_REASON;
     if (strings.some((v) => ACTIVATION_ROUTE_RE.test(decoded(v))) && APPROVE_WORD_RE.test(text)) return ACTIVATION_ROUTE_REASON;
     if (strings.some((v) => KNOWLEDGE_ROUTE_RE.test(decoded(v))) && APPLY_ACTION_RE.test(text)) return KNOWLEDGE_ROUTE_REASON;
+    if (trust) return TRUST_REASON;
   }
   return "";
 }
