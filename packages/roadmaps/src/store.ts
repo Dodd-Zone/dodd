@@ -972,9 +972,10 @@ export function updateRoadmapStep(opts: {
   if (!target) throw new Error(`Stream not found: ${opts.streamId}`);
 
   const { items, save } = openStream(target);
-  // An id names a step before a number, a task or a title does; two steps with the same name are never guessed at.
-  const named = (key: string) => items.filter((it) => it[key] === opts.stepId);
-  const matches = ["id", "step", "task", "title"].map(named).find((m) => m.length) ?? [];
+  // First the id roadmap_get shows for a step: its own, else its number. Then a number, a task or a title. Two steps
+  // with the same name are never guessed at.
+  const names = [(it: Record<string, unknown>) => refText(it.id) ?? refText(it.step), (it: Record<string, unknown>) => refText(it.step), (it: Record<string, unknown>) => refText(it.task), (it: Record<string, unknown>) => str(it.title)];
+  const matches = names.map((name) => items.filter((it) => name(it) === opts.stepId)).find((m) => m.length) ?? [];
   if (!matches.length) throw new Error(`Step not found in stream ${opts.streamId}: ${opts.stepId}`);
   if (matches.length > 1) {
     const list = matches.map((it) => `"${it.title ?? it.task}"${it.id ?? it.step ? ` (${it.id ?? it.step})` : ""}`).join(", ");

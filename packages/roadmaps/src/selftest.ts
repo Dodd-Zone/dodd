@@ -597,8 +597,15 @@ phases:
     const at = { contentDir, stateDir, slug: "2026-listed" };
     assert.deepEqual(syncRoadmap(at), { updatedCount: 1, remainingDrifts: 0 });
     assert.deepEqual([status("live.json"), status("streams/old.json")], [["done", "todo"], ["todo"]]);
+    // roadmap_get shows "2" for both steps, so "2" is refused, nothing is written, and the title decides.
+    const before = readFileSync(join(dir, "live.json"), "utf8");
+    assert.throws(() => updateRoadmapStep({ ...at, streamId: "one", stepId: "2", status: "waiting", note: "Whose?" }), /names 2 steps.*"By number".*"By id"/);
+    assert.equal(readFileSync(join(dir, "live.json"), "utf8"), before);
+    updateRoadmapStep({ ...at, streamId: "one", stepId: "By id", status: "waiting" });
+    assert.deepEqual(status("live.json"), ["done", "waiting"]);
+    put("live.json", stream([{ id: "x", step: "2", title: "Has its own id", status: "todo" }, { id: "2", title: "By id", status: "todo" }]));
     updateRoadmapStep({ ...at, streamId: "one", stepId: "2", status: "waiting" });
-    assert.deepEqual(status("live.json"), ["done", "waiting"], "an id wins over another step's number");
+    assert.deepEqual(status("live.json"), ["todo", "waiting"], "an id wins over the number of a step that has its own id");
   }
 
   // Stalled: active, and neither its files nor a task its steps link to moved for 14 days.
