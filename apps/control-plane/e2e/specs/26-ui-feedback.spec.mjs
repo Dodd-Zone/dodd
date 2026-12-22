@@ -245,16 +245,15 @@ describe("Feedback and forms", { concurrency: true }, () => {
     const live = ex("save-bar", "live");
     await live.getByRole("textbox", { name: "Name" }).fill("Atlas");
     await settled(page);
-    // In one go, so that a slow machine can't put half a second between the two presses.
+    // In one go, and by the bar's state instead of drawn frames: on a slow machine two frames can take longer than the half second.
     const press = (end) => live.locator(".dodd-save-bar").evaluate(async (bar, state) => {
       const click = (detail) => bar.querySelector("[data-part=actions] > :last-child button").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
-      const drawn = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const shows = async (want) => { while (bar.dataset.state !== want) await new Promise((done) => setTimeout(done)); };
       click(1);
-      await drawn();
+      await shows("saving");
       globalThis.doddSave(state);
-      await drawn();
+      await shows(state);
       click(2);
-      await drawn();
     }, end);
     await press("error");
     assert.deepEqual(await events(), ["save Atlas"]);
