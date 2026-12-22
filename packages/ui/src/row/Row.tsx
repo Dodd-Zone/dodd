@@ -44,18 +44,16 @@ export interface RowFactProps {
   text: string | number | null | undefined;
   /** The page that shows exactly this, built by the host. */
   href?: string | null;
-  /** `attention` needs the owner: amber. `quiet` is nothing to look at. */
-  tone?: 'normal' | 'attention' | 'quiet';
-  /** The address leaves Dodd, such as a pull request: it opens in a new tab and says so. */
-  external?: boolean;
+  /** `attention` needs the owner: amber. `warning` is something that is wrong, but no status: amber with the triangle. `quiet` is nothing to look at. */
+  tone?: 'normal' | 'attention' | 'warning' | 'quiet';
   as?: ElementType;
 }
 
 /** Row fact: a few words of metadata, with a link of their own if they have one. */
-export function RowFact({ text, href, tone = 'normal', external = false, as: Link = 'a' }: RowFactProps): ReactElement | null {
+export function RowFact({ text, href, tone = 'normal', as: Link = 'a' }: RowFactProps): ReactElement | null {
   const words = textOf(text);
   if (!words) return null;
-  if (!href || !isSafeHref(href)) return <span data-part="fact" data-tone={tone}>{words}</span>;
-  if (external) return <a data-part="fact" data-tone={tone} className="dodd-focus" href={href} target="_blank" rel="noopener noreferrer">{words}<Icon name="external-link" label=", opens in a new tab" /></a>;
-  return <Link data-part="fact" data-tone={tone} className="dodd-focus" href={href}>{words}</Link>;
+  const mark = tone === 'warning' && <Icon name="alert-triangle" />;
+  if (!href || !isSafeHref(href)) return <span data-part="fact" data-tone={tone}>{mark}{words}</span>;
+  return <Link data-part="fact" data-tone={tone} className="dodd-focus" href={href}>{mark}{words}</Link>;
 }

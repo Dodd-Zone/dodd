@@ -67,7 +67,6 @@ export const ROW_LAYOUTS = {
   project: { key: 64, cells: [{ width: 64, end: true }, { width: 72, end: true }, { width: 80, end: true }, { width: 80, end: true }, { width: 88, end: true }], status: 120, statusFirst: true, wide: true },
   mission: { key: 64, progress: 168, figure: 68, cells: [128, { width: 88, end: true }, { width: 64, end: true }], status: 80, wide: true },
   roadmap: { key: 88, figure: 64, cells: [80, 176, { width: 88, end: true }], status: 104, statusFirst: true, wide: true, progressUnder: true },
-  step: { key: 96, cells: [112, 72, 104], status: 96, wide: true },
 } as const satisfies Record<string, RowLayout>;
 export type RowPreset = keyof typeof ROW_LAYOUTS;
 

@@ -125,7 +125,7 @@ describe("Rows", { concurrency: true }, () => {
     check(`columns stand in line at ${width}px, inside a list and from group to group, and the list fills its place`, async ({ page, ex }) => {
       const context = await page.evaluate(() => innerWidth);
       assert.equal(context, width);
-      for (const name of ["task", "project", "agenda", "mission", "roadmap", "step"]) {
+      for (const name of ["task", "project", "agenda", "mission", "roadmap"]) {
         const list = ex("row-preset", name).locator(".dodd-rows");
         for (const part of ["key", "main", "status"]) assert.ok(same(await lefts(list, part)), `${name}: ${part} ${await lefts(list, part)}`);
         const [outer] = await boxes(list);
@@ -135,7 +135,7 @@ describe("Rows", { concurrency: true }, () => {
         const mains = await boxes(list.locator("[data-part=main]"));
         assert.ok(mains.every((main) => main.width >= 140), `${name}: ${mains.map((m) => m.width)}`);
         const under = (await boxes(list.locator("[data-part=cell]").first()))[0].y > mains[0].y + 20;
-        assert.equal(under, width <= 1024 && ["project", "mission", "roadmap", "step"].includes(name), `${name}: metadata under the title`);
+        assert.equal(under, width <= 1024 && ["project", "mission", "roadmap"].includes(name), `${name}: metadata under the title`);
         if (under) assert.ok(near((await boxes(list.locator(".dodd-row").last().locator("[data-part=cell]:not(:empty)").first()))[0].x, mains[0].x), `${name}: it starts where the title does`);
       }
       const bars = await boxes(ex("row-preset", "mission").locator("[data-part=bar]"));

@@ -7,7 +7,7 @@ import { Disclosure, GroupHeader } from '../disclosure/Disclosure.tsx';
 import { disclosureHtml, groupHeaderHtml, type DisclosureOptions, type GroupHeaderOptions } from '../disclosure/tree.ts';
 import { Button } from '../button/Button.tsx';
 import { Menu } from '../menu/Menu.tsx';
-import { AgendaRow, MissionRow, ProjectRow, RoadmapRow, RoadmapStepRow, TaskRow, type TaskRowProps } from '../row/presets.tsx';
+import { AgendaRow, MissionRow, ProjectRow, RoadmapRow, TaskRow, type TaskRowProps } from '../row/presets.tsx';
 import { Row, RowFact, RowList, type RowProps } from '../row/Row.tsx';
 import { rowListHtml, type RowListOptions, type RowOptions } from '../row/tree.ts';
 import { Switch } from '../switch/Switch.tsx';
@@ -147,24 +147,13 @@ const roadmaps = (
     <RoadmapRow {...at} as={Go} recordKey={null} title={LONG} href="#long" status={null} progress={{ total: null }} streams={null} />
   </RowList>
 );
-const steps = (
-  <RowList label="Steps of Payouts" layout="step">
-    <RoadmapStepRow as={Go} recordKey="ATLAS-142" title="Retry failed payouts after bank timeout" href="#atlas-142" status="Doing" pullRequest={{ label: 'PR #412 open', href: 'https://example.com/pull/412' }} />
-    <RoadmapStepRow as={Go} title="Choose the retry window" href="#window" status="Waiting" decideHref="#decide" />
-    <RoadmapStepRow as={Go} recordKey="ATLAS-150" title="Backoff limits per bank" href="#atlas-150" status="To do" />
-    <RoadmapStepRow as={Go} recordKey="ATLAS-171" title="Alert when a payout is stuck" href="#atlas-171" status="Late" warning="3 days late" />
-    <RoadmapStepRow title="Remove the manual retry script" status="Dropped" />
-    <RoadmapStepRow as={Go} recordKey={null} title=" " href="#untitled" status={null} pullRequest={{ label: 'PR merged' }} warning="No proof" />
-  </RowList>
-);
 const presets: Example[] = [
   full('Row preset', 'task', taskList('Tasks', TASKS)),
   full('Row preset', 'project', projects),
   full('Row preset', 'agenda', agenda),
   full('Row preset', 'mission', missions),
   full('Row preset', 'roadmap', roadmaps),
-  full('Row preset', 'step', steps),
-  ...([['task', taskList('Tasks', TASKS)], ['project', projects], ['agenda', agenda], ['mission', missions], ['roadmap', roadmaps], ['step', steps]] as const).map(([name, node]) => (
+  ...([['task', taskList('Tasks', TASKS)], ['project', projects], ['agenda', agenda], ['mission', missions], ['roadmap', roadmaps]] as const).map(([name, node]) => (
     { component: 'Row preset', name: `${name}, narrow`, node: <div className="ex-phone">{node}</div>, frame: 'ex-full' })),
 ];
 

@@ -26,7 +26,6 @@ const CARDS: Record<RowPreset, readonly CardEntry[]> = {
   project: [[36, 'link'], [52, 'link'], [62, 'link'], [62, 'link'], [72]],
   mission: [null, [72], null],
   roadmap: [[60], null, [56]],
-  step: [null, null, null],
 };
 const bar = el('span', [['data-part', 'bar']]);
 const part = (name: string, on: unknown, children: readonly El[] = [bar]): El[] => (on === undefined || on === false ? [] : [el('span', [['data-part', name]], children)]);

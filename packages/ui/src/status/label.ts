@@ -10,7 +10,7 @@ const KNOWN = new Map<string, StatusName>([
   ...STATUS_KINDS.flatMap((k) => [[k, k], [key(STATUS_LABEL[k]), k]] as const),
   ...STATUS_TONES.flatMap((t) => [[t, t], [key(TONE_LABEL[t]), t]] as const),
   ['applied', 'done'], ['complete', 'done'], ['approved', 'done'], ['answered', 'done'], ['kept', 'done'], ['sent as an issue', 'done'],
-  ['rejected', 'failed'], ['withdrawn', 'off'], ['on', 'healthy'], ['active', 'healthy'], ['open', NEUTRAL], ['returned', 'attention'],
+  ['rejected', 'failed'], ['withdrawn', 'off'], ['on', 'healthy'], ['open', NEUTRAL], ['returned', 'attention'],
   ['doing', 'running'], ['dropped', 'skipped'], ['on track', 'healthy'], ['quiet', 'off'],
 ]);
 

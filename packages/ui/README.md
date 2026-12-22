@@ -41,7 +41,7 @@ An emerald-filled control (a primary button) is the exception, because an inset 
 ring stays outside, or set `--dodd-focus-color: var(--dodd-color-on-emerald)` on the control.
 
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
-`waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. `kind` also takes a tone: `healthy` (the check),
+`waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. `kind` also takes a tone: `healthy` (the check), `active` (the small dot, in emerald),
 `attention` (the circle with an exclamation, never a triangle), `off` (the dashed circle), `protected` (Tabler's lock) and
 `unknown` (a question mark). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
 The glyph is hidden from assistive technology because the visible word names the status; a blank
@@ -247,9 +247,9 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | --- | --- | --- | --- |
 | **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
-| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `quiet`), `external`, `as` | none | `fact` |
+| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
-| **RoadmapRow**, **RoadmapStepRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone`; `pullRequest` (`label`, `href`), `warning`, `decideHref` | those of Row | those of Row |
+| **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
 
@@ -265,7 +265,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an
   empty entry in `meta` where a record has no value. A longer value makes its column wider; past 240px it wraps.
 - In a list narrower than 750px, which is what a 1024px window leaves beside the open menu, each row is a card. That depends on the list, not on the window: beside a
-  panel it happens on a wide screen too. Rows of a `wide` layout (project, mission, roadmap, step) have their metadata under the title up to 960px. A list and a fold take the width of what they stand in, so it must have one.
+  panel it happens on a wide screen too. Rows of a `wide` layout (project, mission, roadmap) have their metadata under the title up to 960px. A list and a fold take the width of what they stand in, so it must have one.
 - A title has two lines at most (`--row-title-lines`); all of it is in the page for a screen reader, and the panel shows it.
 - `status` is a word from data (as for `statusOf`) or `{ kind, label }`. Left out, there is none; `null` is "Unknown". The same goes for `recordKey`: `null` is "–".
 - A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then, and wraps past 320px. The `actions` stay.
@@ -273,7 +273,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. The panel has the exact time.
 - Leave out `due` for a finished task: a date that has passed is shown as overdue.
 - With `progressUnder` (roadmap) the bar stands under the title and its number under the bar. On a card every progress stands there.
-- A roadmap and a step show one `warning`: the host picks the worst. A step without a task has no `recordKey`; `pullRequest` opens in a new tab.
+- A roadmap shows one `warning`: the host picks the worst. It has the warning triangle, which is never a status: a late record says "Late" with the circle.
 - A count of a project is a link to its list; a zero is text, and one that can't be read is "–".
 - A fold is a `<details>`: it works without a script (one opened before the script was ready stays open and tells the host), and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
   inside, focus goes to its header. The header is one control, so `detail` holds no link or button.

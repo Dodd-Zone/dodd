@@ -2,9 +2,8 @@
 import type { ReactElement } from 'react';
 import { OwnerMark, type OwnerMarkProps } from '../owner-mark/OwnerMark.tsx';
 import type { ProgressOptions } from '../progress/tree.ts';
-import { Status } from '../status/Status.tsx';
 import { Tag } from '../tag/Tag.tsx';
-import { countOf, NO_TEXT, textOf } from '../text.ts';
+import { countOf, NO_TEXT } from '../text.ts';
 import { Time } from '../time/Time.tsx';
 import type { TimeInput } from '../time/words.ts';
 import { WorkingNow, type WorkingNowProps } from '../working-now/WorkingNow.tsx';
@@ -120,31 +119,7 @@ export function RoadmapRow({ progress, streams, warning, lastActivity, now, time
     <Row
       {...row}
       progress={{ ...progress, label: 'Steps', figure: 'of' }}
-      meta={[`${n ?? NO_TEXT} ${n === 1 ? 'stream' : 'streams'}`, textOf(warning) ? <Status kind="late" label={textOf(warning)} /> : null, time(lastActivity, 'ago', { now, timeZone })]}
-    />
-  );
-}
-
-/** Leave out `recordKey` for a step that has no task. */
-export interface RoadmapStepRowProps extends Omit<Preset, 'now' | 'timeZone'> {
-  /** "PR #412 open", and its address outside Dodd. */
-  pullRequest?: { label: string | null | undefined; href?: string | null } | null;
-  /** The one thing that is wrong with it: "3 days late", "No proof". */
-  warning?: string | null;
-  /** The question in Review that the step waits for. */
-  decideHref?: string | null;
-}
-
-/** Roadmap step row: the key of its task, its pull request, at most one warning, the way to its question, and the status. */
-export function RoadmapStepRow({ pullRequest, warning, decideHref, ...row }: RoadmapStepRowProps): ReactElement {
-  return (
-    <Row
-      {...row}
-      meta={[
-        textOf(pullRequest?.label) ? <RowFact text={pullRequest?.label} href={pullRequest?.href} external /> : null,
-        textOf(warning) ? <RowFact text={warning} tone="attention" /> : null,
-        decideHref ? <RowFact text="Decide in Review" href={decideHref} tone="attention" as={row.as} /> : null,
-      ]}
+      meta={[`${n ?? NO_TEXT} ${n === 1 ? 'stream' : 'streams'}`, <RowFact text={warning} tone="warning" />, time(lastActivity, 'ago', { now, timeZone })]}
     />
   );
 }
