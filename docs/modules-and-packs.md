@@ -665,7 +665,7 @@ address could hold a token.
 | `repository-moved` | The repository has another name on GitHub now. With the new name the record is updated, because the numeric ID stays the same. |
 | `release-changed` | A release tag points to another commit than Dodd saw before, or to no commit. |
 | `attestation-lost`, `attestation-not-checked` | Earlier releases were attested by GitHub, and this one is not, or it could not be checked: `gh` is missing or not signed in, or GitHub did not answer. |
-| `install-scripts` | The pack says that it, or a package it needs, runs a script or a hook file during installation. Such a script would run before you say yes, so Dodd never runs one. |
+| `install-scripts` | The pack says that it, or a package it needs, runs a script or a hook file during installation. Such a script would run before you say yes, so Dodd never runs one. Or the pack has more npm packages of its own than the one in its root. Dodd can't check their scripts yet. |
 | `packages-not-locked` | The pack needs npm packages that its own `pnpm-lock.yaml` does not pin by hash. |
 | `no-release`, `no-compatible-release` | No tag `v<version>` is on the default branch, or no release runs on this core. |
 | `url-credentials`, `url-mismatch` | The `--url` has sign-in data in it, or is another repository. |
