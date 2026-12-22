@@ -3,6 +3,7 @@
 // the Inbox, and both survive a reload.
 import assert from "node:assert/strict";
 import { expectPersisted } from "../lib/assertions.mjs";
+import { rows } from "../lib/list-page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 flow("capture.triage", { server: "rw", parallel: true }, async ({ page, kind, phone, go, bug, write }) => {
@@ -75,8 +76,8 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, kind, ph
 
   await expectPersisted(page, async () => {}, async () => {
     await page.locator(".ib-row", { hasText: note }).first().waitFor({ state: "detached", timeout: 10_000 });
-    await go("/tasks?view=list");
-    await page.locator(".tk-row", { hasText: note }).first().waitFor();
-    assert.equal(await page.locator(".tk-row", { hasText: note }).count(), 1, "processing the note twice made a second task");
+    await go(`/tasks?q=${encodeURIComponent(note)}`);
+    await rows(page).filter({ hasText: note }).first().waitFor();
+    assert.equal(await rows(page).filter({ hasText: note }).count(), 1, "processing the note twice made a second task");
   });
 });

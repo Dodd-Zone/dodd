@@ -49,12 +49,12 @@ const task = (over: Partial<Task> = {}) => ({ id: "T-0001", title: "Mine", statu
 function panel() {
   kept.clear();
   sent.length = 0;
-  const calls = { changed: 0, closed: 0, pinned: 0 };
+  const calls = { changed: 0, closed: 0 };
   const hooks = mount(() => {
     const notes = useTaskNotes("T-0001", task());
     const edit = useEditMode(notes.dirty);
     const record = useTaskRecord("T-0001", task(), notes, edit);
-    const saves = useTaskSaves({ id: "T-0001", notes, record, pin: () => void calls.pinned++, onChanged: () => void calls.changed++, onClose: () => void calls.closed++ });
+    const saves = useTaskSaves({ id: "T-0001", notes, record, onChanged: () => void calls.changed++, onClose: () => void calls.closed++ });
     const fields = useFieldEdits(saves);
     return { notes, record, saves, fields };
   });
@@ -72,7 +72,7 @@ async function main() {
       ["PATCH", "/api/tasks/T-0001", { status: "doing", ifUpdated: "r1" }],
       ["PATCH", "/api/tasks/T-0001", { owner: "ai", ifUpdated: "r2" }],
     ]);
-    assert.deepEqual([calls.changed, calls.pinned], [2, 2]);
+    assert.equal(calls.changed, 2);
   }
   {
     // A conflict on a field: not saved, the saved version adopted, the reason beside the field.

@@ -15,7 +15,8 @@ export interface ListOption {
 }
 
 export interface ListField<R> {
-  kind: "search" | "filter" | "sort";
+  /** `link`: a filter without a control, which only a link sets. It shows as a chip that takes it away. */
+  kind: "search" | "filter" | "sort" | "link";
   label: string;
   param: FilterSpec[string];
   /** In the order they are shown. */
@@ -38,10 +39,22 @@ export const pick = <R>(label: string, options: Record<string, string>, of: List
   options: [{ value: ALL, label: "All" }, ...Object.entries(options).map(([value, name]) => ({ value, label: name }))],
 });
 
-/** Values that come from the data, such as project keys, or All. A link may name several of them. `none` names the choice for the rows that have none (the value NONE). */
-export const choose = <R>(label: string, values: readonly string[], of: ListField<R>["of"], none = "None"): ListField<R> => ({
-  kind: "filter", label, of, param: many(values),
-  options: [{ value: "", label: "All" }, ...values.map((value) => ({ value, label: value === NONE ? none : value }))],
+/**
+ * Named values that come from the data, such as the statuses of the settings, or All. A link may name several of them. `first` is where
+ * the list begins, if that is not All. `also` holds what an old link may say, such as the former key of a project.
+ */
+export const several = <R>(label: string, options: readonly ListOption[], of: ListField<R>["of"], first = "", also: readonly string[] = []): ListField<R> => ({
+  kind: "filter", label, of, param: many([...(first ? [ALL] : []), ...options.map((o) => o.value), ...also], first ? [first] : []),
+  options: [{ value: first ? ALL : "", label: "All" }, ...options],
+});
+
+/** Values that name themselves, such as project keys. `none` names the choice for the rows that have none (the value NONE). */
+export const choose = <R>(label: string, values: readonly string[], of: ListField<R>["of"], none = "None"): ListField<R> =>
+  several(label, values.map((value) => ({ value, label: value === NONE ? none : value })), of);
+
+/** What only a link asks for: "Due: overdue". */
+export const linked = <R>(label: string, options: Record<string, string>, of: ListField<R>["of"]): ListField<R> => ({
+  kind: "link", label, of, param: one(Object.keys(options)), options: Object.entries(options).map(([value, name]) => ({ value, label: name })),
 });
 
 /** The orders a list can have. */
@@ -56,7 +69,10 @@ export const specOf = <R>(fields: ListFields<R>): FilterSpec => Object.fromEntri
 export const asChips = <R>(field: ListField<R>): boolean => field.param.kind === "one" && field.options.length <= MOST_CHIPS;
 
 /** Every value that hides rows, at the one that hides none. */
-export const everything = <R>(fields: ListFields<R>): ListValues => Object.fromEntries(Object.entries(fields).filter(([, f]) => f.kind !== "sort").map(([name, f]) => [name, f.param.kind === "one" ? ALL : ""]));
+export const everything = <R>(fields: ListFields<R>): ListValues => Object.fromEntries(Object.entries(fields).filter(([, f]) => f.kind !== "sort").map(([name, f]) => [name, f.param.kind !== "text" && f.param.values.includes(ALL) ? ALL : ""]));
+
+/** A value in words. A link can name several, and one that no option has stands as it is. */
+export const wordsOf = (options: readonly ListOption[], value: string | readonly string[]): string => [value].flat().map((v) => options.find((o) => o.value === v)?.label ?? v).join(", ");
 
 /** The field is not at its first value. */
 export function isSet<R>({ param }: ListField<R>, value: string | string[]): boolean {

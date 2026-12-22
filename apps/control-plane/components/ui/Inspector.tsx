@@ -63,13 +63,12 @@ export function Inspector({
   const modal = overlay || narrow;
   const ref = useModalFocus<HTMLDivElement>(open, onClose, { inline: !modal, inertPage: true });
   if (!open) return null;
-  // A dialog is not a complementary landmark: the sheet is a div, the panel beside the list is the aside.
-  const Tag = (modal ? "div" : "aside") as "div";
+  // One element at every width: another tag would draw what is in it anew, and typed text would be gone. The role says what it is.
   return (
     <>
     {/* The scrim behind the sheet (CSS shows it 761px and up): a tap on it closes the sheet. */}
     {modal ? <div className="c-scrim" aria-hidden="true" onClick={onClose} /> : null}
-    <Tag
+    <div
       ref={ref}
       className="c-inspector"
       data-modal={modal || undefined}
@@ -90,7 +89,7 @@ export function Inspector({
       </header>
       <div className="c-inspector-body">{children}</div>
       {actions ? <footer className="c-inspector-actions">{actions}</footer> : null}
-    </Tag>
+    </div>
     </>
   );
 }
