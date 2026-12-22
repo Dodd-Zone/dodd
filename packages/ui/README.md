@@ -51,7 +51,7 @@ The glyph is hidden from assistive technology because the visible word names the
 `label` keeps the default word, so a status never has an empty name.
 
 A label that comes from data goes through `statusOf(label, map?)`: `<Status {...statusOf(item.state)} />`. It knows the
-design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Complete, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
+design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Complete, Success, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
 or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
 It never throws; `Status` itself refuses a `kind` that does not exist.
 
@@ -354,6 +354,7 @@ const { toasts, show, dismiss } = useToasts();
 
 A form with a Save bar. The host moves `state`: typing makes `clean`, `saved` and `error` to `dirty`; saving makes it `saving`, then `saved`, `conflict` or `error`; `saved` goes
 to `clean` after a moment. When the comparison of a conflict is settled, the host sets `dirty` again, and Save and Discard are back; its next save goes over the version that was compared.
+The comparison stands in a modal dialog, so that nobody goes on typing behind it.
 
 ```tsx
 export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: (mine: string) => Promise<{ stored: string; chosen: string } | null> }) {
@@ -502,8 +503,8 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 | **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
-| **Log** (React only) | `label`, `text`, `whole`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
-| **Compare files** (React only) | `files` (`path`, `before`, `after`, `from`, `firstLine`, `stale`, `cut`, `fault`), `file`, `defaultFile`, `onFileChange`, `layout`, `defaultLayout`, `onLayoutChange`, `sides` | `--compare-max-height` | `header`, `total`, `files`, `file`, `name`, `counts`, `count`, `change`, `warning`, `pane`, `path`, `alerts`, `note`, `none`, `sides`, `lines`, `block`, `pair`, `line`, `number`, `sign`, `text`, `fold` |
+| **Log** (React only) | `label`, `text`, `whole`, `note`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
+| **Compare files** (React only) | `files` (`path`, `before`, `after`, `from`, `firstLine`, `stale`, `cut`, `fault`), `reason`, `onRetry`, `file`, `defaultFile`, `onFileChange`, `layout`, `defaultLayout`, `onLayoutChange`, `sides` | `--compare-max-height` | `header`, `total`, `files`, `file`, `name`, `counts`, `count`, `change`, `warning`, `pane`, `path`, `alerts`, `note`, `none`, `sides`, `lines`, `block`, `pair`, `line`, `number`, `sign`, `text`, `fold`, `words`, `reason`, `retry` |
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
   nothing. Clean means: made by a renderer that writes the author's own HTML as text, without scripts, handlers, `style`, SVG, frames or `<base>`.
@@ -526,14 +527,19 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 
 - **Compare files** works out the differences itself, from the text before and the text after. `null` before is a new file, `null` after a removed one, and anything else that is no text is a file that
   could not be read. For a part of a file pass that part and its `firstLine`.
-- A file says when it is out of date (`stale`: it has changed since), cut off (`cut`), renamed, the same, empty or not comparable (`fault`, such as a picture). It stays the host's to stop an approval then.
-- Lines wrap: one who approves a change sees all of it without scrolling sideways. Characters that can't be seen show as their code. The sign and the number are not selected with the text.
+- `files` is `undefined` only while the files are fetched for the first time; `null`, or a `reason` without files, says that they could not be read. The same holds for the `text` of a Log. **While a host
+  fetches again it keeps passing what it had**, or the reader loses the place and what was opened.
+- The header counts the files that are out of date, because on a phone the list shows only a few. A file says when it is out of date (`stale`: it has changed since), cut off (`cut`), renamed, the same, empty or not comparable (`fault`, such as a picture). It stays the host's to stop an approval then.
+- Lines wrap: one who approves a change sees all of it without scrolling sideways. Characters that can't be seen show as their code, and so do unusual spaces on a changed line. A change of line ends alone is said in words. The sign and the number are not selected with the text.
 - Long stretches without a change are folded behind a button. Files of 5000 lines are drawn at once; what is beyond 6000 lines waits behind a button. More than 3000 changed lines are not matched
   one by one, and the component says so. `diffLines` gives the same lines and counts to a host.
+- With `--compare-max-height` the lines scroll inside. Five of them always have room: with long warnings the whole pane scrolls.
 - Below 640px the list stands above the lines, and the layout is always unified.
 - **Log** offers "Copy whole log" only when the host says that `text` is the whole log (`whole`). Otherwise it says that this is only the end, and has nothing to copy: an end alone would pass for all of it.
+  `note` replaces that sentence: say there where the whole log is.
   While `text` is `undefined` it is being fetched; `null` is a log that is gone or could not be read, with the host's `reason` and a way to try again.
-- With `--log-max-height` a log opens at its end and stays there while it grows, until the reader scrolls away. It draws its last 2000 lines first; earlier ones wait behind a button.
+- With `--log-max-height` a log opens at its end and stays there while it grows, until the reader scrolls away. Then the line at the top stays where it is, also when the host cuts off the first lines.
+  Another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
 - A time at the beginning of a line is grey, and a line that begins like an error ("ERROR", "Error:", "TypeError:") is coral. Colours of a terminal are taken out of what is shown, not out of what is copied.
 - `CopyButton` has `words`: `true` shows its label beside the icon ("Copy path"), a text shows a short form of it, as the "Copy" of a Code block. Use it wherever there is room, because a phone has no
   tooltip.

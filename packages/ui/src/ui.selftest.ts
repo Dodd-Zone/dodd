@@ -449,7 +449,12 @@ test('Path: hidden characters are shown by their code, right-to-left names stay 
     const shown = pathHtml({ path: `x${raw}y`, copy: false });
     assert.ok(shown.includes(`data-part="tail">x[U+${code}]y<`) && !shown.includes(raw!), code);
   }
-  assert.ok(pathHtml({ path: 'a/\u{1f469}\u200d\u{1f467}' }).includes('\u200d'), 'the joiner inside an emoji stays');
+  for (const part of ['\u{1f469}\u200d\u{1f467}', '\u2764\ufe0f', '1\ufe0f\u20e3', '\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645']) {
+    assert.ok(pathHtml({ path: `a/${part}`, copy: false }).includes(part), `a part of an emoji or of a word stays: ${part}`);
+  }
+  for (const [raw, code] of [['\u200d', '200D'], ['\u200c', '200C'], ['\ufe0f', 'FE0F'], ['\u034f', '034F'], ['\u3164', '3164'], ['\u2800', '2800'], ['\u{e0041}', 'E0041']]) {
+    assert.ok(pathHtml({ path: `x${raw}y`, copy: false }).includes(`x[U+${code}]y`), code);
+  }
   const hebrew = pathHtml({ path: '/srv/atlas/ראשון/שני/report.md' });
   assert.ok(hebrew.includes('<bdi dir="ltr">…</bdi><span>/</span><bdi dir="ltr">ראשון</bdi><span>/</span><bdi dir="ltr">שני</bdi><span>/</span>'));
   assert.ok(!pathHtml({ path: '/srv/atlas/projects/report.md' }).includes('<bdi'));
