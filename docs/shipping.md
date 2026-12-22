@@ -1597,8 +1597,8 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
   the workspace repo), `node_modules`, run locks, SQLite side files or nested
   workspace copies under `.dodd/` (`upgrade-backups/`, a staging preview: the state
   backup leaves them out too). It also leaves out `.dodd/remote/` (this machine's
-  remote access) and `.dodd/run/` (what the running programs write about
-  themselves), and `staging-keep.txt` cannot bring them back. Databases go through SQLite's online backup, while
+  remote access), `.dodd/run/` and `.dodd/services/` (what the running programs
+  write about themselves), and `staging-keep.txt` cannot bring them back. Databases go through SQLite's online backup, while
   prod keeps writing them; a destination of about 255 characters or more (which
   SQLite cannot open on Windows) goes through a short temporary path. Prod paths in
   the config files (`CLAUDE.md`, the top-level yaml and json files,

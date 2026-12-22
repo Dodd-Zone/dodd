@@ -390,7 +390,7 @@ try {
   fs.mkdirSync(path.join(ws, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(ws, '.claude', 'settings.json'), JSON.stringify(settings, null, 2));
   // This machine's own state, in both names of the state folder; the same names elsewhere are ordinary.
-  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token', '.jarvis/remote/tunnel-token', '.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep']) {
+  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token', '.dodd/services/api.json', '.jarvis/remote/tunnel-token', 'content/old-ws/.dodd/remote/tunnel-token', '.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep']) {
     fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
     fs.writeFileSync(path.join(ws, rel), 'x');
   }
@@ -427,7 +427,7 @@ try {
       reserved.every(name => fs.existsSync(path.join(org, 'junction-copy', name))), result.skipped.join());
   } finally { fs.statSync = stat; }
   check('the copy has the content and the secrets file', fs.existsSync(path.join(st, 'content', 'tasks', 'T-0001-x.md')) && fs.existsSync(path.join(st, '.env')));
-  check('the copy leaves out remote access and process state, and names them', !['.dodd/remote', '.dodd/run', '.jarvis/remote'].some((d) => fs.existsSync(path.join(st, d))) && [...stats.machine].sort().join() === '.dodd/remote,.dodd/run,.jarvis/remote', JSON.stringify(stats.machine));
+  check('the copy leaves out remote access and process state, and names them', !['.dodd/remote', '.dodd/run', '.dodd/services', '.jarvis/remote', 'content/old-ws/.dodd/remote'].some((d) => fs.existsSync(path.join(st, d))) && [...stats.machine].sort().join() === '.dodd/remote,.dodd/run,.dodd/services,.jarvis/remote,content/old-ws/.dodd/remote', JSON.stringify(stats.machine));
   check('folders named remote or run elsewhere are copied', ['.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep'].every((f) => fs.existsSync(path.join(st, f))));
   check('the copy has no .git (it cannot push to the workspace repo) and no node_modules', !fs.existsSync(path.join(st, '.git')) && !fs.existsSync(path.join(st, 'node_modules')));
   check('databases go through the backup, side files and locks are left out', backedUp.join() === 'run-state.db' && stats.dbs === 1 && !fs.existsSync(path.join(st, '.dodd', 'run-state.db-wal')) && !fs.existsSync(path.join(st, '.dodd', 'jobs', 'run.lock')));
@@ -456,12 +456,14 @@ try {
   }));
 
   // What a refresh carries over: the keep list's files, and staging-only top-level files to .staging-dropped/.
-  fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n.dodd/remote/tunnel-token\n.DODD/./Run/control-token\nlinked/tunnel-token\n');
+  fs.writeFileSync(path.join(st, KEEP_FILE), '# kept\nproject-context.yaml\nnotes/plan.md\n.dodd/remote/tunnel-token\n.DODD/./Run/control-token\nlinked/tunnel-token\nto-real/tunnel-token\nto-state/remote/tunnel-token\nto-ws/.dodd/remote/tunnel-token\n');
   for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token']) {
     fs.mkdirSync(path.dirname(path.join(st, rel)), { recursive: true });
     fs.writeFileSync(path.join(st, rel), 'x');
   }
-  fs.symlinkSync(path.join(st, '.dodd', 'remote'), path.join(st, 'linked'), 'junction');
+  // Links inside the copy, and out of it into the real workspace.
+  const links = { linked: path.join(st, '.dodd', 'remote'), 'to-real': path.join(ws, '.dodd', 'remote'), 'to-state': path.join(ws, '.dodd'), 'to-ws': ws };
+  for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(st, name), 'junction');
   fs.writeFileSync(path.join(st, 'project-context.yaml'), 'version: 1\n');
   fs.mkdirSync(path.join(st, 'notes'), { recursive: true });
   fs.writeFileSync(path.join(st, 'notes', 'plan.md'), 'plan\n');
@@ -471,8 +473,8 @@ try {
   check('a refresh keeps the listed files and the list, and saves other staging-only files', keys.join() === '.staging-dropped/scratch.txt,notes/plan.md,project-context.yaml,staging-keep.txt' && own.dropped.join() === 'scratch.txt', keys.join());
   // .DODD is a second folder where names are case-sensitive, and absent there.
   const refused = own.refused.map((k) => k.split(path.sep).join('/').toLowerCase());
-  check('the keep list cannot bring back remote access or process state, by name or through a link', refused.includes('.dodd/remote/tunnel-token') && refused.includes('linked/tunnel-token') && refused.includes('.dodd/run/control-token') === fs.existsSync(path.join(st, '.DODD')), own.refused.join());
-  fs.unlinkSync(path.join(st, 'linked'));
+  check('the keep list cannot bring back remote access or process state, by name or through a link', ['.dodd/remote/tunnel-token', 'linked/tunnel-token', 'to-real/tunnel-token', 'to-state/remote/tunnel-token', 'to-ws/.dodd/remote/tunnel-token'].every((f) => refused.includes(f)) && refused.includes('.dodd/run/control-token') === fs.existsSync(path.join(st, '.DODD')), own.refused.join());
+  for (const name of Object.keys(links)) fs.unlinkSync(path.join(st, name));
   check('files prod also has, and the staging launchers, are not carried over', !keys.includes('.env') && !keys.some((k) => /start\.bat/.test(k)));
 
   // ---------- refresh: swap in a finished copy, long paths, no prod paths left ----------

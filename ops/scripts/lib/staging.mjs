@@ -518,7 +518,7 @@ export function stagingOwnFiles(stagingWs, prodWs) {
     if (path.isAbsolute(norm) || norm.startsWith('..')) continue;
     const f = path.join(stagingWs, norm);
     if (!fs.existsSync(f) || !fs.statSync(f).isFile()) continue;
-    // Judged by the listed name and by the file it really is (a link, a Windows short name).
+    // Judged by the listed name and by the file it really is (a link, also out of the copy; a Windows short name).
     if (machineOnly(norm) || machineOnly(path.relative(root, fs.realpathSync.native(f)))) refused.push(norm);
     else keep[norm] = fs.readFileSync(f);
   }
@@ -584,15 +584,16 @@ const DB_FILE = /\.(db|sqlite3?)$/i;
 const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.config.yaml'].some((n) => fs.existsSync(path.join(dir, n)));
 
 /** State folders that belong to the running workspace on this machine and never go into a
- *  copy: remote/ holds its remote access; run/ holds what its
- *  processes write about themselves (owner, control and lease files), which would describe
- *  the real workspace's processes to the copy. Dodd creates run/ again when it needs it. */
-const MACHINE_ONLY = new Set(['remote', 'run']);
+ *  copy: remote/ holds its remote access; run/ and services/ hold what its processes write
+ *  about themselves (owner, control, lease and process ID files), so a command on the copy
+ *  could stop the real ones. Dodd creates run/ and services/ again when it needs them. */
+const MACHINE_ONLY = new Set(['remote', 'run', 'services']);
 
-/** Is this workspace-relative path one of those folders, or inside one? */
-export const machineOnly = (rel) => {
-  const [state, folder] = path.normalize(rel).toLowerCase().split(path.sep);
-  return (state === '.dodd' || state === '.jarvis') && MACHINE_ONLY.has(folder);
+/** Is this path one of those folders, or inside one? At any depth: a link can lead into the real
+ *  workspace, and a workspace can hold an older copy of itself. */
+export const machineOnly = (file) => {
+  const names = path.normalize(file).toLowerCase().split(path.sep);
+  return names.some((name, i) => (name === '.dodd' || name === '.jarvis') && MACHINE_ONLY.has(names[i + 1]));
 };
 
 /** Copy a workspace. Returns { files, dbs, skipped, nested, machine }. `backupDb(src, dest)` copies one

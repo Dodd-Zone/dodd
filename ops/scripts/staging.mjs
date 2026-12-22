@@ -23,7 +23,7 @@
 // origin and installs it; it never touches prod. refresh builds a new copy beside the
 // staging copy and swaps it in when it is complete (a failure keeps the old one). The
 // copy has no .git (it cannot push to the workspace repo) and leaves out this
-// machine's remote-access and process folders (.dodd/remote, .dodd/run);
+// machine's remote-access and process folders (.dodd/remote, .dodd/run, .dodd/services);
 // databases are copied through SQLite's online backup while prod writes them,
 // prod paths become dev paths, start.bat and open.bat start the staging
 // dashboard, and its dodd.config.yaml is marked staging with every job paused.
