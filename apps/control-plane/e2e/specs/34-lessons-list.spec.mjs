@@ -112,6 +112,8 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
       await go(url(q));
       await expectNotClipped(page);
       await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+      const ids = await page.locator(".dodd-row > [data-part='key']").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
+      assert.ok(ids.length > 0 && Math.max(...ids) < 24, `at ${width}px an id stands on two lines`);
       if (q) assert.ok((await panel(page).getByRole("link", { name: "Bank B timeout log review" }).boundingBox()).height >= 44);
       const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main, .c-inspector")].map((e) => e.scrollWidth - e.clientWidth)));
       assert.ok(wide < 1, `at ${width}px something scrolls sideways by ${wide}px`);
