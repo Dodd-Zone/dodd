@@ -625,6 +625,13 @@ try {
   const t0 = Date.now();
   const hung = acc(['--rows', 'a-setup', '--evidence', path.join(TMP, 'evidence-hang')], 60_000, { DODD_UPDATE_ACCEPTANCE_FAULT: 'hang', DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS: '3000' });
   check('update-acceptance: a command that never exits is stopped at its limit and named, with its log', hung.status !== 0 && !hung.error && Date.now() - t0 < 45_000 && /fault-hang \(pid \d+\) stalled: no exit in 3 s.*fixture: waiting/.test(`${hung.stderr}${hung.stdout}`), tail(hung));
+  if (process.platform === 'linux') {
+    // What a stall needs to be explained afterwards: each thread with its name, state and the kernel function it waits in.
+    const logs = path.join(TMP, 'evidence-hang', 'logs');
+    const states = logsOf(path.join(TMP, 'evidence-hang')).filter((n) => /^stall-\d+\.txt$/.test(n)).map((n) => fs.readFileSync(path.join(logs, n), 'utf8'));
+    check('update-acceptance: the threads of the stopped command are saved with its log, and the message names the file', states.length === 1 && /fixture: waiting/.test(states[0])
+      && states[0].split('\n').filter((l) => /^ {2}\d+ \S+ state=[A-Z] wchan=\S+ ticks=\d+$/.test(l)).length > 1 && /stall-\d+\.txt has the states of its threads/.test(`${hung.stderr}${hung.stdout}`), states.join('\n') || tail(hung));
+  }
   const inScratch = acc(['--rows', 'a-setup', '--out', path.join(scratchRoot, 'mine')]);
   check('update-acceptance: an --out inside the scratch root is refused (the sweeper would remove it), nothing created', inScratch.status === 2 && /inside the scratch root/.test(inScratch.stderr) && !fs.existsSync(path.join(scratchRoot, 'mine')), tail(inScratch));
 

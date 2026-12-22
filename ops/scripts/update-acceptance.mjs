@@ -206,6 +206,10 @@ const LOGS = path.join(OUT, 'logs');
 // says which one (a hung command held a CI job to its limit with no sign of where). The full run keeps 30 minutes
 // for pnpm install. DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS sets either, for the self-test.
 const CMD_TIMEOUT_MS = Number(process.env.DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS) > 0 ? Number(process.env.DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS) : (ARTIFACTS || FAULTS ? 3 : 30) * 60 * 1000;
+// Linux: this run waits inside spawnSync, so a second process saves the thread states of a command close to its
+// limit (logs/stall-<pid>.txt), and a stall can be explained afterwards. It ends with this run.
+const stallFile = (pid) => path.join(LOGS, `stall-${pid}.txt`);
+if (process.platform === 'linux') spawn(process.execPath, [path.join(HERE, 'ops', 'scripts', 'lib', 'thread-states.mjs'), String(process.pid), String(CMD_TIMEOUT_MS), LOGS], { stdio: 'ignore' }).unref();
 /** Run a program in the isolated environment; output goes to logs/<n>-<label>.log. */
 function sh(file, args, { cwd = OUT, label = path.basename(file), extraEnv = {}, input, timeout = CMD_TIMEOUT_MS, fileOutput = false } = {}) {
   const log = path.join(LOGS, `${String(++seq).padStart(3, '0')}-${label.replace(/[^\w.-]+/g, '_')}.log`);
@@ -230,7 +234,7 @@ function sh(file, args, { cwd = OUT, label = path.basename(file), extraEnv = {},
   fs.writeFileSync(log, `$ ${file} ${args.join(' ')}\n(cwd ${cwd})\nexit ${r.status}${r.error ? ` error ${r.error.message}` : ''}\n--- stdout\n${r.stdout ?? ''}\n--- stderr\n${r.stderr ?? ''}`);
   if (r.error?.code === 'ETIMEDOUT') {
     const seen = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-3).join(' | ').slice(-300);
-    throw new Error(`${label} (pid ${r.pid}) stalled: no exit in ${Math.round(timeout / 1000)} s, stopped; ${path.relative(OUT, log)} has what it printed: ${seen || 'nothing'}`);
+    throw new Error(`${label} (pid ${r.pid}) stalled: no exit in ${Math.round(timeout / 1000)} s, stopped; ${path.relative(OUT, log)} has what it printed: ${seen || 'nothing'}${fs.existsSync(stallFile(r.pid)) ? `; ${path.relative(OUT, stallFile(r.pid))} has the states of its threads` : ''}`);
   }
   if (fileOutput && (r.error || r.status === null)) {
     throw new Error(`${label} did not exit normally: ${r.error?.message ?? r.signal} (see ${path.relative(OUT, log)})`);
