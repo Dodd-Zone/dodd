@@ -13,7 +13,8 @@
 }
 
 .topbar > [data-part='slot'] { flex: 1; min-width: 0; }
-.topbar :is(h1, [data-part='slot']:empty::before) {
+.topbar h1,
+.topbar > [data-part='slot']:empty::before {
   margin: 0;
   color: var(--dodd-color-text);
   font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family);
