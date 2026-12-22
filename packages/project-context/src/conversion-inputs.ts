@@ -6,6 +6,7 @@ import {
   isMachinePath, MACHINE_FILE, parseMachineRegistry, PROJECT_KEY, ProjectManifestSchema,
   type MachineRegistry, type ProjectManifest,
 } from "@dodd/core-lib/project-identity";
+import { findGithubTokens, findJwts } from "@dodd/core-lib/token-shapes";
 import { ProjectContextRegistrySchema, REGISTRY_FILE } from "./index.ts";
 
 export const PROJECTS = "content/projects";
@@ -17,8 +18,10 @@ const REMOTE = /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/i;
 const LOGIN = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
 // Opaque fields are referenced, never printed. Reject recognizable credentials
 // and controls even when pasted into a nominal identity field or file name.
-const SENSITIVE = /[\x00-\x1f\x7f]|\b(?:gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.|sk-(?:proj-)?[a-z0-9_-]{16,})|-----BEGIN .*PRIVATE KEY-----|(?:token|secret|password|credential|api[_-]?key)\s*[:=]|:\/\/[^/\s]+:[^/\s]+@/i;
-export const mayReport = (value: string) => !SENSITIVE.test(value);
+const SENSITIVE = /[\x00-\x1f\x7f]|\b(?:gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{16}|sk-(?:proj-)?[a-z0-9_-]{16,})|-----BEGIN .*PRIVATE KEY-----|(?:token|secret|password|credential|api[_-]?key)\s*[:=]|:\/\/[^/\s]+:[^/\s]+@/i;
+// A JWT with parts of any length and in any letter case: a needless refusal only asks a question.
+const holdsJwt = (value: string) => findJwts(value.replace(/eyj/gi, "eyJ"), [1, 1, 0]).length > 0;
+export const mayReport = (value: string) => !SENSITIVE.test(value) && !holdsJwt(value) && !findGithubTokens(value).length;
 export const showPath = (value: string) => mayReport(value) ? value : "<withheld>";
 export const byText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 export const validPath = (value: unknown): value is string =>

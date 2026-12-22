@@ -24,6 +24,7 @@
     "./frontmatter": "./src/frontmatter.mjs",
     "./content-links": "./src/content-links.mjs",
     "./linear-text": "./src/linear-text.mjs",
+    "./token-shapes": "./src/token-shapes.mjs",
     "./locks": "./src/locks.mjs",
     "./presence": "./src/presence.mjs",
     "./notices": "./src/notices.mjs",
