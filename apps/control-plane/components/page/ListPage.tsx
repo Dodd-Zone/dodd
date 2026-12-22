@@ -13,6 +13,7 @@ import {
 } from "@dodd/ui";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { asChips, everything, isSet, matching, type ListFields, type ListValues } from "@/lib/pages/list-spec";
+import { firstNames } from "@/lib/pages/words";
 import { FilterSelect } from "./FilterSelect";
 import { refuseSecondPress } from "./second-press";
 import { useListAddress } from "./use-list-address";
@@ -46,6 +47,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   groups?: { of: (row: R) => string; head: (id: string, rows: R[]) => Omit<GroupHeaderProps, "children"> };
   /** An event stream that says when to read again. */
   events?: string;
+  /** What else the page has to say above its rows: an InlineAlert, or several. */
+  notes?: (view: V) => ReactNode;
   /** What stands in place of the rows when there is no record at all. Default: "No roadmaps yet". */
   none?: string;
   pageSize?: number;
@@ -57,7 +60,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   panel?: ReactNode;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups, events, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups, events, notes, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
@@ -123,8 +126,10 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
         />
         {view?.error ? (
           <InlineAlert key="error" tone="error" text={good ? `${Many} could not be read again. These are the ones from before.` : `${Many} could not be read`} sources={[view.error]} {...alert} />
-        ) : partial.length ? (
-          <InlineAlert key="partial" tone="partial" text={partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many} could not be read` : "Some of this page could not be read"} sources={partial} {...alert} />
+        ) : null}
+        {good ? notes?.(good) : null}
+        {partial.length && !view?.error ? (
+          <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} could not be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
         ) : null}
         {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...skeleton} />}
         <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch}>

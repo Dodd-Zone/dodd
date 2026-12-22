@@ -54,7 +54,7 @@
    absolutely positioned descendant (the .sr-only text in a board card or a
    register cell) otherwise belongs to .page-container, is not clipped by the
    scroller, and stretches the page frame (desktop) or the whole .app (phone). */
-.tk-board, .mr-wrap { position: relative; }
+.tk-board { position: relative; }
 
 /* ---- The phone's More sheet (components/shell/PhoneTabs.tsx); the tab bar and the phone's top bar are dodd-phone.css ---- */
 .phone-more-backdrop { align-items: flex-end; }

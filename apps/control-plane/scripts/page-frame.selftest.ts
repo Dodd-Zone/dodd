@@ -179,7 +179,7 @@ void (async () => {
     assert.match(shell, /\.page-container\s*\{[^}]*overflow-x:\s*auto/);
     const btn = surfaces.match(/\.s-btn\s*\{([^}]*)\}/)?.[1] ?? "";
     assert.doesNotMatch(btn, /white-space:\s*nowrap/);
-    assert.match(shell, /\.tk-board, \.mr-wrap \{ position: relative; \}/, "the sideways scrollers contain their absolutely positioned text");
+    assert.match(shell, /\.tk-board \{ position: relative; \}/, "the sideways scroller contains its absolutely positioned text");
     assert.match(btn, /max-width:\s*100%/);
     assert.match(globals, /dd > \.t-mono\s*\{[^}]*white-space:\s*normal/);
   });
