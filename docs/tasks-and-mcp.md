@@ -177,6 +177,9 @@ written; a patch that does not set `due` or `scheduled` still saves, and one tha
 an empty or cut-off file) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
 The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
 "Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
+A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
+so an edit made from it is refused as changed (HTTP 409) once the file is repaired. An edit without `if_updated` has no such check: `task_update` then replaces what it names.
+Notes with a zero byte in them are refused, because the file would count as broken.
 A question from a task key that Dodd cannot match is refused while a broken file may be the one that carries the key.
 
 **Rules**

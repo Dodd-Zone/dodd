@@ -20,6 +20,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { projectMatches } from "@dodd/core-lib/project-identity";
 import {
   OWNERS,
+  ZERO_BYTES,
   TaskFieldsSchema,
   TaskPatchSchema,
   TaskValidationError,
@@ -197,6 +198,10 @@ function keyInText(text: string): string | undefined {
   return undefined;
 }
 
+/** The `updated` of a stand-in. No task matches it, not even one without `updated`, so an edit that started from the
+ *  stand-in is a conflict once the file is repaired and never replaces what the owner wrote. */
+const UNREADABLE = "unreadable";
+
 /** The stand-in for a task file that cannot be read or parsed. It keeps the id from the file name and the key in
  *  its frontmatter, so a lookup by either still finds it and the key is not given to another task. */
 function brokenTask(text: string, relPath: string, id: string, error: unknown, settings: TaskSettings): Task {
@@ -209,7 +214,7 @@ function brokenTask(text: string, relPath: string, id: string, error: unknown, s
     status: defaultStatus(settings),
     owner: "me",
     created: "",
-    updated: "",
+    updated: UNREADABLE,
     body: `Dodd can't read content/${relPath}: ${why}\n\nRepair the file by hand. Until then it shows as open, and Dodd refuses to change it.\n`,
     path: relPath,
     extra: {},
@@ -417,6 +422,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
   function create(input: unknown, body = ""): Task {
     const parsed = TaskFieldsSchema.safeParse(input);
     if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
+    if (body.includes("\0")) throw new TaskValidationError([{ field: "body", message: ZERO_BYTES }]);
     const s = settings();
     const project = createProjectValue(s, parsed.data.project);
     checkAgainstSettings(s, parsed.data);
@@ -450,8 +456,8 @@ export function openTaskStore(opts: TaskStoreOptions) {
   }
 
   /** Apply a patch. `ifUpdated` (the `updated` value the caller saw) turns a
-   *  concurrent edit into a TaskConflictError instead of a silent overwrite. */
-  /** `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
+   *  concurrent edit into a TaskConflictError instead of a silent overwrite.
+   *  `patchInput` is a patch, or a function that makes one from the task as it is under the lock. A new value built
    *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
    *  the stand-in for a file that was unreadable for a moment, and would be saved over the owner's text. */
   function update(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
@@ -473,7 +479,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file, s);
     if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
-    if (ifUpdated !== undefined && ifUpdated !== cur.updated) throw new TaskConflictError(id, cur.updated);
+    if (ifUpdated !== undefined && (ifUpdated !== cur.updated || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, cur.updated);
     const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;

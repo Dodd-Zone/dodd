@@ -16,7 +16,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { buildOutcome, publishOutcome, readOutcome, shortText, type PublishResult } from "@dodd/core-lib/outcomes";
 import { folderState, type FolderState } from "@dodd/core-lib/state-layout";
 import { TaskValidationError, issuesOf, type Task } from "./schema.ts";
-import { TaskConflictError, type TaskStore } from "./store.ts";
+import { TaskNotFoundError, type TaskStore } from "./store.ts";
 import { recordActivity } from "./activity.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
 import { acknowledgeNumbered, answerPreconditionOf, earlierTarget, notePendingDelivery, TASK_ID, claimAnswerSchema, claimWithdrawalSchema, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, projectNumbered, publishClaim, readNumbered, writeNumberedMirror, type ClaimState, type NumberedClaim } from "./numbered-answers.ts";
@@ -451,18 +451,13 @@ export function answerAndDeliver(store: TaskStore, stateDir: string, id: string,
     // ... and, like a claim, only to a task created no later than the question.
     const target = q.task_id !== undefined ? q.task_id : taskResolver(store)(q.asked_by.ref, q.created ?? "");
     if (!target) return q;
-    const line = `**Answered ${q.answer!.at.slice(0, 10)} (${q.id}):** ${q.question} -> ${q.answer!.choice}${q.answer!.note ? ` (${q.answer!.note})` : ""}`;
-    for (let attempt = 0; ; attempt++) {
-      const task = store.get(target);
-      if (!task) return q;
-      try {
-        store.update(task.id, { body: `${task.body.trimEnd()}${task.body.trim() ? "\n\n" : ""}${line}\n` }, task.updated);
-        break;
-      } catch (error) {
-        // Rebuild the append from fresh notes after an unrelated task edit.
-        // A sustained conflict fails with the saved answer still pending.
-        if (!(error instanceof TaskConflictError) || attempt >= 2) throw error;
-      }
+    const line = `**Answered ${q.answer!.at.slice(0, 10)} (${q.id}):** ${q.question} -> ${q.answer!.choice}${q.answer!.note ? ` (${q.answer!.note})` : ""}`.replaceAll("\0", "");
+    try {
+      // Added to the notes as they are under the task's lock, never to a copy read before it.
+      store.update(target, (cur: Task) => ({ body: `${cur.body.trimEnd()}${cur.body.trim() ? "\n\n" : ""}${line}\n` }));
+    } catch (error) {
+      if (error instanceof TaskNotFoundError) return q;
+      throw error; // the saved answer stays pending
     }
     acknowledge(stateDir, q, new Date().toISOString());
     return getDecision(stateDir, q.id) ?? q;

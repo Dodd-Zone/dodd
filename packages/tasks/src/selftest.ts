@@ -267,6 +267,17 @@ try {
       const asked = listDecisions(at.stateDir).length;
       check("while a broken file may hide a key, a question about an unknown key is refused and not saved", failure(() => ask("QK-1")) instanceof TaskValidationError && listDecisions(at.stateDir).length === asked);
       check("...and one about another task still works", ask(other.id) === other.id);
+
+      // The stand-in's revision fits no file: an edit that started from it is a conflict after the repair.
+      const seen = st.get(bad.id)!.updated;
+      const conflicts = [good, good.replace(/^updated: .*\r?\n/m, ""), good.replace(/^updated: .*$/m, `updated: ${seen}`)].map((text) => {
+        writeFileSync(file, text);
+        const e = failure(() => st.update(bad.id, { body: "From the stand-in." }, seen));
+        return e instanceof TaskConflictError && readFileSync(file, "utf8") === text;
+      });
+      check("an edit made from the stand-in never lands on the repaired file", Boolean(seen) && conflicts.every(Boolean), conflicts.join());
+      const count = st.list().length;
+      check("a new task with a zero byte in its notes is refused, and no file is written", failure(() => st.create({ title: "Zero" }, "a\0b")) instanceof TaskValidationError && st.list().length === count);
       writeFileSync(file, good);
       check("once repaired, the task is itself again", st.get(bad.id)?.title === "Conflicted" && st.get(bad.id)?.broken === undefined);
     } finally {

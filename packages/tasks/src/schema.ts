@@ -96,6 +96,9 @@ export const TaskFieldsSchema = z
 
 export type TaskFields = z.infer<typeof TaskFieldsSchema>;
 
+/** A file with a zero byte in it counts as damaged (store.ts damageOf), so Dodd never writes one. */
+export const ZERO_BYTES = "the notes hold a zero byte, which a task file can't keep";
+
 /** A patch: any field may be set, and `null` clears an optional one. */
 export const TaskPatchSchema = z
   .object({
@@ -124,7 +127,7 @@ export const TaskPatchSchema = z
     pr: prField.nullable(),
     worker: WorkerSchema.nullable(),
     /** Replace the whole markdown body (notes, brief, checklist). */
-    body: z.string().max(100_000),
+    body: z.string().max(100_000).refine((s) => !s.includes("\0"), ZERO_BYTES),
   })
   .partial()
   .strict();
@@ -145,6 +148,7 @@ export interface Task extends Omit<TaskFields, "status" | "owner"> {
   /** From the settings, not stored: the priority's place in its list (0 first). */
   priority_rank?: number;
   created: string;
+  /** The revision an edit is checked against. A stand-in (`broken`) has a word here, not a date. */
   updated: string;
   done_at?: string;
   /** Markdown after the frontmatter. */
