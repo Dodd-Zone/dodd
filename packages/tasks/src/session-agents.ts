@@ -52,13 +52,13 @@ export function sessionAgent(id: string | null | undefined): SessionAgent | null
 /** Version 7 UUIDs are Codex's; Claude Code's session ids are version 4. */
 const isV7 = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(id);
 
-/** False when a record names Claude Code for an id that Claude Code never gives out. */
+/** False when a record names Claude Code for a version 7 id: Claude Code gives out version 4 ids. */
 export const harnessFits = (sessionId: string, harness: string): boolean => harness !== "claude-code" || !isV7(sessionId);
 
 /**
  * The command that reopens a session, or null when it is not known. `harness` is what a record says the session
  * ran in. With no record the session is Claude Code's, as task_link_session has always assumed, unless its id
- * cannot be one of Claude Code's. A record that says so of such an id is wrong (harnessFits).
+ * is version 7. A record that names Claude Code for such an id is passed over (harnessFits).
  */
 export function resumeCommandFor(sessionId: string, harness?: string): string | null {
   if (!harnessFits(sessionId, harness ?? "claude-code")) return null;

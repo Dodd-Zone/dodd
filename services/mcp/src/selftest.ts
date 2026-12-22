@@ -784,7 +784,7 @@ try {
         JSON.stringify(opened.resume));
       check("...and lists the sessions whose command is not known instead of guessing one",
         JSON.stringify(opened.resume_unknown) === JSON.stringify([unknownV7, other, loggedOther]), JSON.stringify(opened.resume_unknown));
-      // A version 7 id is never Claude Code's, whatever a worker or presence record says: the log decides, else nothing.
+      // Claude Code gives out version 4 ids, so a worker or presence record that names it for a version 7 id is passed over: the log decides, else nothing.
       const [loggedV7, wrongV7, workerV7] = ["01977777-0000-7000-8000-000000000011", "01977777-0000-7000-8000-000000000012", "01977777-0000-7000-8000-000000000013"];
       put("content/missions/example/sessions/version-seven/summary.md", log(`session_id: ${loggedV7}\nharness: codex\nstatus: complete\n`));
       for (const id of [loggedV7, wrongV7]) presence(id, "claude-code");
