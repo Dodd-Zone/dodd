@@ -198,6 +198,16 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - Menu, Copy button, Path, Inline confirm, Checkbox and Switch keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
   plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
+  When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
+- An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
+  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
+  One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
+
+`src/examples/actions.tsx`, `status.tsx`, `numbers.tsx` and `charts.tsx` have one example per variant and state. The self-tests, the browser tests
+(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
+`src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
+`pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 
 ### Link button
 
@@ -212,16 +222,6 @@ somewhere and must look like a button. It is a real `<a>` with the classes and p
 - It takes the addresses a text link takes. Any other one leaves an `<a>` without `href` that looks disabled and can't be followed.
 - `external` opens a new tab, adds the `external-link` icon and says "opens in a new tab" in the name.
 - `name` is a longer accessible name. It must contain the label, or the component throws. A blank `label` gives way to the address, which is then the name.
-  When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
-- An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
-  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
-  press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
-  One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
-
-`src/examples/actions.tsx`, `status.tsx`, `numbers.tsx` and `charts.tsx` have one example per variant and state. The self-tests, the browser tests
-(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
-`src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
-`pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 
 ## Inputs
 
