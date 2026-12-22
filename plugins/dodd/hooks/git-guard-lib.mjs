@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
-import { trimTrailingSlashes } from "../../../packages/core-lib/src/trim-text.mjs";
+import { repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -671,9 +671,7 @@ export function protectedBranches({ home, env = process.env, win = process.platf
 
 /** owner/name from a GitHub remote URL (https, ssh, scp-like with a host alias), lower case; null otherwise. */
 export function repoOfUrl(url) {
-  const s = String(url ?? "").trim();
-  const m = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s) ?? /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s);
-  return m ? m[1].toLowerCase() : null;
+  return repoFromRemoteUrl(url)?.toLowerCase() ?? null;
 }
 
 /** `git push` options that take a separate value. */
@@ -939,7 +937,7 @@ export function prMerges(command) {
         else if (a.startsWith("--repo=")) repo = a.slice(7);
         else if (/^-R\S/.test(a)) repo = a.slice(2);
       }
-      out.push({ repo: repo ? repo.toLowerCase().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "") : null });
+      out.push({ repo: normRepo(repo) });
     }
   }
   return out;
@@ -985,7 +983,7 @@ export function outwardRepos(env = process.env) {
   return new Set(["dodd-zone/dodd", ...extra]);
 }
 
-const normRepo = (r) => (r ? trimTrailingSlashes(String(r).toLowerCase().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "")) : null);
+const normRepo = (r) => (r ? trimRepoEnding(String(r).toLowerCase().replace(/^https?:\/\/github\.com\//, "")) : null);
 
 // gh <group> <action>: the flags that carry text inline and the ones that name a file.
 const GH_TEXT = {

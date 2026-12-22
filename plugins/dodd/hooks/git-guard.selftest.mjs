@@ -315,6 +315,10 @@ gitR("remote", "add", "origin", "https://github.com/dodd-zone/dodd.git");
 check("hook: a real worktree pushing main of dodd-zone/dodd is denied", denied(run("git push origin main", { cwd: realRepo })));
 check("hook: a real checkout on main, bare `git push`, is denied", denied(run("git push", { cwd: realRepo })));
 check("hook (S-15): the same repo pushing a release tag is denied, a non-release tag is allowed", denied(run("git push origin v9.9.9", { cwd: realRepo })) && denied(run("git push --tags origin", { cwd: realRepo })) && allowed(run("git push origin scratch-tag", { cwd: realRepo })));
+for (const [i, end] of ["", "/", ".git/", ".git//", "//.git"].entries()) {
+  gitR("remote", "set-url", "origin", `https://github.com/dodd-zone/dodd${end}`);
+  check(`hook: the protected repo is recognised in every spelling of its remote (${i + 1} of 5)`, denied(run("git push origin main", { cwd: realRepo })) && denied(run(`git push https://github.com/dodd-zone/dodd${end} main`, { cwd: realRepo })));
+}
 gitR("remote", "set-url", "origin", "https://github.com/someone/else.git");
 check("hook: another repo's main is allowed", allowed(run("git push origin main", { cwd: realRepo })));
 
@@ -335,6 +339,7 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   check("outward: a leaky --body-file to dodd-zone/dodd is asked about", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\body.md`)?.decision === "ask");
   check("outward: the reason names the finding, masked", /user-path/.test(ask(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? "") && !/alice/.test(ask(`gh pr create -R dodd-zone/dodd -F C:\\w\\body.md`)?.reason ?? ""));
   check("outward: a repo written with a trailing slash is still the protected one", ask(`gh pr create --repo dodd-zone/dodd/ --body-file C:\\w\\body.md`)?.decision === "ask");
+  check("outward: every spelling of the protected repo is recognised", ["/", "//", ".git", ".git/", ".git//", "/.git", "//.git/"].every((end) => ["", "https://github.com/"].every((host) => ask(`gh pr create --repo ${host}dodd-zone/dodd${end} --body-file C:\\w\\body.md`)?.decision === "ask")));
   check("outward: a clean --body-file is allowed", ask(`gh pr create --repo dodd-zone/dodd --body-file C:\\w\\clean.md`) === null);
   check("outward: inline --body with a path is asked about", ask(`gh pr edit 5 --repo dodd-zone/dodd --body "see ${P}"`)?.decision === "ask");
   check("outward: --body=<text> form", ask(`gh issue comment 3 --repo=dodd-zone/dodd --body="${P}"`)?.decision === "ask");

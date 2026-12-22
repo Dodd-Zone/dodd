@@ -60,6 +60,7 @@ import {
 } from "../../../packages/lessons/src/store.mjs";
 import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { isMainModule } from "../../../packages/core-lib/src/is-main.mjs";
+import { instanceValue } from "../../../packages/core-lib/src/linear-text.mjs";
 import { gitInfo, isSessionId, patchPresence, readPresence, siblingLine, touchPresence } from "../../../packages/core-lib/src/presence.mjs";
 import { findGitInvocations } from "./git-guard-lib.mjs";
 import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
@@ -936,12 +937,10 @@ function activationLine(ws) {
   }
 }
 
-/** instance.name from the workspace config, by a cheap regex (no YAML parse in a hook). */
+/** instance.name from the workspace config, without a YAML parse (this runs in a hook). */
 function instanceName(ws) {
   try {
-    const text = fs.readFileSync(path.join(ws, "dodd.config.yaml"), "utf8");
-    const m = /^instance:[ \t]*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+name:[ \t]*["']?([\w.-]+)/m.exec(text);
-    return m ? m[1] : null;
+    return instanceValue(fs.readFileSync(path.join(ws, "dodd.config.yaml"), "utf8"), "name", /["']?([\w.-]+)/) ?? null;
   } catch {
     return null;
   }

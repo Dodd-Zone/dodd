@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { claudeKey, makeRewriter } from './path-rewrite.mjs';
+import { instanceValue } from '../../../packages/core-lib/src/linear-text.mjs';
 import { isVolumeFolder, isVolumeRoot } from '../../../packages/core-lib/src/volume-folders.mjs';
 import { installPath, versionInfo } from './versions.mjs';
 
@@ -560,7 +561,7 @@ export function layoutOf(core, ws, opts = {}) {
 export function isStagingWorkspace(ws) {
   if (fs.existsSync(path.join(ws, MARKER))) return true;
   try {
-    return /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+staging:\s*true\b/m.test(fs.readFileSync(path.join(ws, 'dodd.config.yaml'), 'utf8'));
+    return instanceValue(fs.readFileSync(path.join(ws, 'dodd.config.yaml'), 'utf8'), 'staging', /(true)\b/, { acrossLines: true }) !== undefined;
   } catch {
     return false;
   }

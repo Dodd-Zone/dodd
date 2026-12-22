@@ -794,7 +794,7 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   // A map that cannot be used is an error (exit 2), never a lower tier: a copy of the classifier beside a broken map.
   const mk = (mapText) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'review-tier-map-'));
-    for (const f of ['ops/scripts/review-tier.mjs', 'ops/scripts/lib/path-map.mjs', 'packages/core-lib/src/gh-accounts.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs']) {
+    for (const f of ['ops/scripts/review-tier.mjs', 'ops/scripts/lib/path-map.mjs', 'packages/core-lib/src/gh-accounts.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/repo-url.mjs']) {
       fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
       fs.copyFileSync(path.join(ROOT, f), path.join(root, f));
     }

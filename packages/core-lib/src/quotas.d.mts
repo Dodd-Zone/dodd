@@ -75,6 +75,7 @@ export function claudePool(model: string | null): "credits" | "5h+7d";
 export function readClaudeCode(opts?: { dir?: string; now?: number; sessionId?: string | null; projectDirs?: string[]; env?: NodeJS.ProcessEnv }): ClaudeReading;
 export function parseTomlTop(text: string): Record<string, string>;
 export function newestRollout(sessionsDir: string): string | null;
+export function isRolloutPath(file: string): boolean;
 export function readRollout(file: string | null): { model: string | null; effort: Effort | null; rateLimits: unknown; at: string | null };
 export function readCodex(opts?: { dir?: string; now?: number; transcriptPath?: string | null }): CodexReading;
 export function parseAgyModelLabel(label: string): AgyModel | null;

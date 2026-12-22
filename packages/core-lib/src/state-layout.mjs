@@ -33,6 +33,7 @@
 
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { trimTrailingSeparators } from "./trim-text.mjs";
 
 const E = (path, owner, lifetime, sensitivity, backup, restore, note, extra = {}) => ({
   path, owner, lifetime, sensitivity, backup, restore, note, ...extra,
@@ -149,7 +150,7 @@ export function isValidPackId(id) {
 /** packs/<id>/ for a state folder; throws on an invalid id (no path escape). */
 export function packStatePath(stateDir, id) {
   if (!isValidPackId(id)) throw new Error(`Invalid pack id: ${JSON.stringify(id)}`);
-  return `${String(stateDir).replace(/[\\/]+$/, "")}/${PACK_STATE_POLICY.root}/${id}`;
+  return `${trimTrailingSeparators(String(stateDir))}/${PACK_STATE_POLICY.root}/${id}`;
 }
 
 const compiled = STATE_LAYOUT.map((entry, index) => {
@@ -274,7 +275,7 @@ const EXPECTED_TOP = [...new Set(STATE_LAYOUT.filter((e) => e.expected).map((e) 
  */
 export function inventoryState(stateDir, { rootName } = {}) {
   const top = describe(stateDir);
-  const base = String(stateDir).replace(/[\\/]+$/, "");
+  const base = trimTrailingSeparators(String(stateDir));
   const name = rootName ?? base.split(/[\\/]/).pop();
   const doc = {
     schema: "dodd.state-inventory/1",

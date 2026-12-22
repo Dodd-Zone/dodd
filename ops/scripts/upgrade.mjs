@@ -86,6 +86,7 @@ import { nodeFloor } from './lib/node-floor.mjs';
 import { checkTargetLaunch, checkTargetPackRanges, selectPackReleases, upgradeRevisions } from './lib/upgrade-launch.mjs';
 import { pendingTransaction } from './lib/update-transaction.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
+import { instanceValue } from '../../packages/core-lib/src/linear-text.mjs';
 import { commit, finalize, fromRepos, listening, phaseTxn, prepare, recoverWs, rollbackTxn, runOfTxn, selectionDirs } from './lib/upgrade-txn.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -176,8 +177,7 @@ const instance = (() => {
   if (!WS) return null;
   const p = configFileOf(WS);
   if (!fs.existsSync(p)) return null;
-  const m = /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*([\w-]+)/m.exec(fs.readFileSync(p, 'utf8'));
-  return m ? m[1] : null;
+  return instanceValue(fs.readFileSync(p, 'utf8'), 'name', /([\w-]+)/, { acrossLines: true }) ?? null;
 })();
 
 // ------------------------------------------------------------------ transaction steps

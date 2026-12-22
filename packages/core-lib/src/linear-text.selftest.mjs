@@ -5,11 +5,12 @@
 // fail, which shows it can tell the two apart.
 
 import {
-  lineValueAfterKey, newlineTerminatedLines, replaceEmails, stripTrailingComment,
+  instanceValue, lineValueAfterKey, newlineTerminatedLines, onOneLine, replaceEmails, stripTrailingComment,
 } from "./linear-text.mjs";
 import { patchFrontmatter } from "./frontmatter.mjs";
 import { parseSimpleYaml, quoteFlowKeys } from "./models.mjs";
 import { shortText } from "./outcomes.mjs";
+import { isRolloutPath } from "./quotas.mjs";
 import { scaling } from "./scaling-cost.mjs";
 
 let pass = 0;
@@ -28,7 +29,11 @@ function randomText(alphabet, maxLen) {
   return s;
 }
 
-// --- the former pattern at each site, and the helper that replaces it
+// --- the former pattern at each site, and the helper that replaces it. `steep`: the former cost
+// grows much faster than the square of the size, so the former pattern only sees a few lines.
+const CONFIG = ["instance:\n", "instance:", "\ninstance:\n", "  name: ab\n", "\tname:\n", "  name: 'x.y'\n", "  staging: true\n", "  staging:", "  staging: trueish\n", " staging: false\n",
+  "  kind: work\n", "  # name: no\n", "name: top\n", " ", "\t", "\n", "\n", "\r", "\u2028", "true", "name:", "\"", "a-b", "\f"];
+const configLines = (n) => `instance:\n${"   kind: work\n".repeat(n)}`;
 const BREAKS = ["\n", "\r", " ", " "];
 const SITES = [
   { site: "task body trim (mcp server, decisions)", former: (s) => s.replace(/\s+$/, ""), now: (s) => s.trimEnd(), alphabet: ["a", " ", "\t", "\n", "\r", " ", "﻿", " ", "　", "b"],
@@ -46,29 +51,54 @@ const SITES = [
     alphabet: ["gitdir:", "gitdir:", "title:", " ", "\t", ...BREAKS, "\"", "a", "b", " ", "x", " "], hostile: (n) => `gitdir: a${" ".repeat(n)}x` },
   { site: "flow mapping keys (models)", former: (s) => s.replace(/(['"])?([a-zA-Z0-9_-]+)\1\s*:/g, '"$2":'), now: quoteFlowKeys,
     alphabet: ["a", "b", "-", "_", "1", '"', "'", ":", " ", "\n", "{", "}", ",", "[", "]"], hostile: (n) => "a".repeat(n) },
+  { site: "refused command in Codex's error text (claude-runner)", former: (s) => /exec_command failed:.*Rejected\(/.test(s) || undefined, now: (s) => onOneLine(s, "exec_command failed:", "Rejected(") || undefined,
+    alphabet: ["exec_command failed:", "exec_command failed", "exec_command", "Rejected(", "Rejected", "(", ":", " ", "\n", "\r", "\u2028", "x"], hostile: (n) => "exec_command failed:".repeat(n / 16) },
+  { site: "Codex rollout path (quotas)", former: (s) => /rollout-.*\.jsonl$/.test(s) || undefined, now: (s) => isRolloutPath(s) || undefined,
+    alphabet: ["rollout-", "rollout-", "rollout", ".jsonl", ".jsonl", ".json", "l", "/", "\\", "a", "\n", "\r", "\u2029"], hostile: (n) => "rollout-".repeat(n / 8) },
+  { site: "staging mark (staging.mjs)", former: (s) => /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+staging:\s*(true)\b/m.exec(s)?.[1], now: (s) => instanceValue(s, "staging", /(true)\b/, { acrossLines: true }),
+    alphabet: CONFIG, hostile: configLines, steep: true },
+  { site: "instance name (upgrade.mjs)", former: (s) => /^instance:\s*\n(?:[ \t]+.*\n)*?[ \t]+name:\s*([\w-]+)/m.exec(s)?.[1], now: (s) => instanceValue(s, "name", /([\w-]+)/, { acrossLines: true }),
+    alphabet: CONFIG, hostile: configLines, steep: true },
+  { site: "instance name (lessons hook)", former: (s) => /^instance:[ \t]*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+name:[ \t]*["']?([\w.-]+)/m.exec(s)?.[1], now: (s) => instanceValue(s, "name", /["']?([\w.-]+)/),
+    alphabet: CONFIG, hostile: configLines, steep: true },
 ];
 
-for (const { site, former, now, alphabet, hostile } of SITES) {
+for (const { site, former, now, alphabet, hostile, steep } of SITES) {
+  const long = hostile(steep ? 6 : 2000);
   let bad = "";
   let hits = 0;
   for (let n = 0; n < 60000 && !bad; n++) {
-    const text = randomText(alphabet, 16);
+    const text = alphabet === CONFIG ? randomText(alphabet, 16).replace(/\r+\n/g, "\n") : randomText(alphabet, 16);
     const a = now(text);
     const b = former(text);
     if (JSON.stringify(a) !== JSON.stringify(b)) bad = JSON.stringify([text, a, b]);
     if (b !== undefined && JSON.stringify(b) !== JSON.stringify(text) && JSON.stringify(b) !== "[]") hits++;
+    if (alphabet === CONFIG && now(text.replaceAll("\n", "\r\n")) !== b) bad ||= JSON.stringify(["with Windows line endings", text, b]);
   }
   check(`${site}: 60,000 random strings give the former result`, !bad, bad);
   check(`${site}: the random strings exercise a change or a match`, hits > 500, String(hits));
-  check(`${site}: the result on long hostile text is the former result`, JSON.stringify(now(hostile(2000))) === JSON.stringify(former(hostile(2000))));
+  check(`${site}: the result on long hostile text is the former result`, JSON.stringify(now(long)) === JSON.stringify(former(long)));
 }
 
 // --- cost: the ratio between two sizes, for the helper and (which must fail) the former pattern
-for (const { site, former, now, hostile } of SITES) {
-  const a = scaling(now, hostile, 1 << 12);
+for (const { site, former, now, hostile, steep } of SITES) {
+  const a = scaling(now, hostile, steep ? 1 << 8 : 1 << 12);
   check(`${site}: cost scales linearly (${a.text})`, a.linear);
-  const b = scaling(former, hostile, 1 << 10, 9);
+  const b = steep ? scaling(former, hostile, 1, 3) : scaling(former, hostile, 1 << 10, 9);
   check(`${site}: the same check fails on the former pattern (${b.text})`, !b.linear);
+}
+
+// --- the instance block: any place in the block, any line endings
+for (const [endings, eol] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+  const others = ["  kind: work", "  # a note", "  port: 1"];
+  const config = (...lines) => ["# mine", "instance:", ...lines, "jobs:", "  name: a-job", ""].join(eol);
+  for (const [place, at] of [["first", 0], ["in the middle", 1], ["last", 3]]) {
+    const read = (line, ...args) => instanceValue(config(...others.toSpliced(at, 0, line)), ...args);
+    check(`the instance block with ${endings} endings, key ${place}: the name and the staging mark are found`,
+      read("  name: home-pc", "name", /([\w-]+)/, { acrossLines: true }) === "home-pc" && read("  name: 'home.pc'", "name", /["']?([\w.-]+)/) === "home.pc" && read("  staging: true", "staging", /(true)\b/, { acrossLines: true }) === "true");
+  }
+  check(`the instance block with ${endings} endings, key missing: nothing is found, not even the same key in another block`,
+    instanceValue(config(...others), "name", /([\w-]+)/, { acrossLines: true }) === undefined && instanceValue(config(...others), "name", /["']?([\w.-]+)/) === undefined && instanceValue(`jobs:${eol}  name: x${eol}`, "name", /(\w+)/) === undefined);
 }
 
 // --- words are never joined: only the end of a text and the comment are cut

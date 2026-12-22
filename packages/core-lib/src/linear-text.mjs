@@ -103,3 +103,39 @@ export function lineValueAfterKey(text, key, quotes = false) {
   }
   return undefined;
 }
+
+/**
+ * The value of a key in the `instance:` block of a dodd.config.yaml, or undefined, without a YAML
+ * parse: the lines after `instance:` that begin with a blank are read once each, with "\n" or
+ * "\r\n" endings, up to the first `key:` whose value matches. `value` is a pattern whose group 1 is
+ * the value. With acrossLines, an empty line may follow `instance:` and the value may stand on a
+ * line below its key. On "\n" text it gives group 1 of, with S = \s* for acrossLines, else [ \t]*:
+ *   /^instance:S\n(?:[ \t]+.*\n)*?[ \t]+key:S<value>/m
+ */
+export function instanceValue(text, key, value, { acrossLines = false } = {}) {
+  const blanks = acrossLines ? "\\s*" : "[ \\t]*";
+  const head = new RegExp(`^instance:${blanks}${acrossLines ? "" : "\\r?"}\\n`, "gm");
+  const field = new RegExp(`[ \\t]+${key}:${blanks}(?:${value.source})`, "y");
+  const indentedLine = /[ \t].*\r?\n/y;
+  while (head.test(text)) {
+    let at = head.lastIndex;
+    for (;;) {
+      field.lastIndex = at;
+      const m = field.exec(text);
+      if (m) return m[1];
+      indentedLine.lastIndex = at;
+      if (!indentedLine.test(text)) break;
+      at = indentedLine.lastIndex;
+    }
+  }
+  return undefined;
+}
+
+/** /first.*second/.test(text), for two plain texts without a line break: does one line hold both, in this order? */
+export function onOneLine(text, first, second) {
+  for (const [line] of text.matchAll(/.+/g)) {
+    const at = line.indexOf(first);
+    if (at !== -1 && line.includes(second, at + first.length)) return true;
+  }
+  return false;
+}

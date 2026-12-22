@@ -6,6 +6,7 @@
 import { trimSlashes, trimTrailingSeparators, trimTrailingSlashes } from "./trim-text.mjs";
 import { trimTrailingSlashes as viaPackage } from "@dodd/core-lib/trim-text";
 import { scaling } from "./scaling-cost.mjs";
+import { inventoryState, packStatePath } from "./state-layout.mjs";
 
 let pass = 0;
 let total = 0;
@@ -48,6 +49,16 @@ for (const { site, former, now, hostile } of SITES) {
   check(`${site}: the same check fails on the former pattern (${b.text})`, !b.linear);
 }
 check("words and slashes between the ends are never changed", trimSlashes("//a//b  c///") === "a//b  c" && trimTrailingSlashes("a//b//") === "a//b" && trimTrailingSeparators("a\\\\b  c\\/") === "a\\\\b  c");
+{
+  const formerPath = (dir) => `${dir.replace(/[\\/]+$/, "")}/packs/slack`;
+  const hostile = SITES[2].hostile;
+  const a = scaling((dir) => packStatePath(dir, "slack"), hostile, 1 << 12);
+  check(`pack state folder: cost scales linearly (${a.text})`, a.linear);
+  check("pack state folder: ends of every kind give the former result", ["/w/.dodd", "/w/.dodd/", "C:\\w\\.dodd\\", "C:\\w\\.dodd\\/\\", "/", ""].every((dir) => packStatePath(dir, "slack") === formerPath(dir)));
+  check("state inventory: the folder name is read without its trailing separators", ["", "/", "//"].every((end) => inventoryState(`/no/such/folder/.jarvis${end}`).root === ".jarvis"));
+  const inventory = scaling(inventoryState, (n) => `/no/${hostile(n)}`, 1 << 12);
+  check(`state inventory: cost scales linearly (${inventory.text})`, inventory.linear);
+}
 check("the package export is the same helper", viaPackage === trimTrailingSlashes);
 
 console.log(`\n${pass}/${total} passed`);
