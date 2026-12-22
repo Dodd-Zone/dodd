@@ -30,13 +30,13 @@ test('Run dots: each state has a shape and a word of its own', () => {
   assert.equal(new Set(shapes).size, RUN_STATES.length);
   assert.equal(spoken(html), 'Last 6 runs, oldest first: ok, failed, degraded, running, skipped, unknown');
   assert.equal(spoken(dots({ runs: [...Array(46).fill('ok'), 'failed'], dense: true })), '47 runs: 46 ok, 1 failed');
-  assert.equal(spoken(dots({ runs: ['ok', 'ok'], label: 'Nightly backups' })), 'Nightly backups, last 2 runs: ok, ok');
+  assert.equal(spoken(dots({ runs: ['ok', 'ok'], label: 'Nightly backups' })), 'Nightly backups, last 2 runs, oldest first: ok, ok');
   assert.deepEqual([spoken(dots({ runs: ['ok'] })), spoken(dots({ runs: ['ok'], dense: true }))], ['Last run: ok', '1 run: 1 ok']);
 });
 
 test('Run dots: a run that never started or is not known is not ok, and no answer is not "no runs"', () => {
   assert.equal(spoken(dots({ runs: ['skipped', 'ok'], dense: true })), '2 runs: 1 ok, 1 skipped');
-  for (const odd of ODD) assert.equal(spoken(dots({ runs: [odd, 'ok'] })), 'Last 2 runs: unknown, ok');
+  for (const odd of ODD) assert.equal(spoken(dots({ runs: [odd, 'ok'] })), 'Last 2 runs, oldest first: unknown, ok');
   assert.equal(spoken(dots({ runs: Array(2) })), 'Last 2 runs, oldest first: unknown, unknown', 'holes too');
   assert.equal(part(dots({ runs: [] }), 'empty'), 'No runs yet');
   for (const odd of ODD) assert.equal(part(dots({ runs: odd, label: odd }), 'empty'), 'Runs unavailable');
