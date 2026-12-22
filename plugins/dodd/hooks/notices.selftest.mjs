@@ -213,6 +213,42 @@ try {
   check("a session starting during a hold is told about it", ctx.startsWith(NOTICE_HEADER) && /being prepared/.test(ctx), ctx);
   ctx = ctxOf(run(HOOK, ["prompt"], { session_id: B, cwd: other, prompt: "x" }));
   check("the hold is not shown to a session on another repo", !/being prepared/.test(ctx), ctx);
+  // ---------------------------------------------------------------- the guard's questions in a checkout, by its origin
+  {
+    const secret = "pw-selftest-1";
+    const homePath = ["C:", "Users", "alice", "notes.txt"].join("\\"); // built here, so the repo's own leak scan does not flag this file
+    const dir = path.join(tmp, "by-origin");
+    git(tmp, "init", "-q", "-b", "feat/y", dir);
+    git(dir, "remote", "add", "origin", "https://github.com/o/x");
+    const shell = (command) => ({ session_id: B, cwd: dir, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
+    const agy = (command) => ({ conversationId: B, cwd: dir, toolCall: { id: "tc-1", name: "run_command", args: { CommandLine: command } } });
+    const [commit, prText, merge] = [`git commit -m "see ${homePath}"`, `gh pr create --title t --body "see ${homePath}"`, "gh pr merge 71 --merge"];
+    // Antigravity's hook asks about the release hold only.
+    const cases = [[GUARD, [], shell, [commit, prText, merge]], [path.join(HERE, "codex-hook.mjs"), ["tool", "--ws", ws], shell, [commit, prText, merge]], [path.join(HERE, "agy-hook.mjs"), ["pre-tool-use", "--ws", ws], agy, [merge]]];
+    const answers = (origin) => {
+      git(dir, "remote", "set-url", "origin", origin);
+      return cases.flatMap(([script, args, payload, commands]) => commands.map((command) => {
+        const r = spawnSync(process.execPath, [script, ...args], { input: JSON.stringify(payload(command)), encoding: "utf8", env: { ...baseEnv(), DODD_OUTWARD_REPOS: "o/x" }, timeout: 30_000 });
+        return { asks: /outward-text guard|Dodd release hold/.test(r.stdout), text: `${path.basename(script)} ${command.slice(0, 12)}: ${r.stdout}${r.stderr}` };
+      }));
+    };
+    const named = ["https://github.com/o/x", "work-github.com:o/x.git", "ssh://work-github.com/o/x", `https::https://user:${secret}${"@"}github.com/o/x`, `https://user:${secret}${"@"}example.org/https://github.com/o/x`, `https://user:${secret}${"@"}example.org/github.com/o/x.git`];
+    const silent = ["https://gitlab.com/o/x", "https://notgithub.com/o/x", "/srv/github.com/o/x", "C:/src/github.com/o/x", "file:///srv/github.com/o/x"];
+    const seen = [];
+    for (const [i, origin] of named.entries()) {
+      const all = answers(origin);
+      seen.push(...all);
+      check(`origin ${i + 1} of ${named.length} that reaches the repo: each question comes in each hook that has it`, all.length === 7 && all.every((r) => r.asks), all.filter((r) => !r.asks).map((r) => r.text).join(" | "));
+    }
+    for (const [i, origin] of silent.entries()) {
+      const all = answers(origin);
+      check(`origin ${i + 1} of ${silent.length} on another host or in a local folder: no question`, all.every((r) => !r.asks), all.filter((r) => r.asks).map((r) => r.text).join(" | "));
+    }
+    git(dir, "remote", "set-url", "origin", named[3]);
+    touchPresence(st, { session: "dddddddd-5555-4555-8555-555555555555", event: "prompt", cwd: dir });
+    const stored = fs.readdirSync(st, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => fs.readFileSync(path.join(e.parentPath, e.name), "utf8")).join("\n");
+    check("a password in the origin's address is in no answer and in no file the hooks and presence write", stored.includes("dddddddd-5555") && !stored.includes(secret) && seen.every((r) => !r.text.includes(secret)));
+  }
   appendNotice(st, { kind: "release.done", repo: "o/x", text: "Core 1.2.0 of o/x is released; merges into stage are open again.", data: { version: "1.2.0" } });
   g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/x" } });
   check("guard hook: after release.done, merges are allowed again", g === null, JSON.stringify(g));

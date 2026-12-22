@@ -16,7 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { decide as decideGitGuard, holdDecision } from "./git-guard-lib.mjs";
+import { decide as decideGitGuard, holdDecision, repoOfOrigin } from "./git-guard-lib.mjs";
 import { runLessons } from "./lessons-hook.mjs";
 import { decide as decideVerify, workspace as findVerifyWorkspace } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
@@ -256,7 +256,7 @@ export function runAgyHook(mode, rawInput, baseEnv = process.env) {
             const stateDir = stateDirOf(home);
             g = holdDecision(claudeInput, {
               holdFor: (repo) => activeHold(stateDir, repo),
-              cwdRepo: () => gitInfo(claudeInput.cwd).repo?.toLowerCase() ?? null,
+              cwdRepo: () => gitInfo(claudeInput.cwd, repoOfOrigin).repo,
             });
           }
           if (g?.decision) decisions.push(g);

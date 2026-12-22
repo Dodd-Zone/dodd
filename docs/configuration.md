@@ -423,7 +423,8 @@ work fields and PR drift".
 
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
-| `LEAK_SCAN_DENYLIST`, `LEAK_SCAN_DENYLIST_FILE`, `LEAK_SCAN_SHOW` | `ops/scripts/leak-scan.mjs` | none | Org terms that must not appear in the core, and whether to print matches. |
+| `LEAK_SCAN_DENYLIST`, `LEAK_SCAN_DENYLIST_FILE`, `LEAK_SCAN_SHOW` | `ops/scripts/leak-scan.mjs`; `council-scan.mjs` reads `LEAK_SCAN_DENYLIST_FILE` only | none | Org terms that must not appear in the core, and whether to print matches. |
+| `LEAK_SCAN_DENYLIST_MIN_TERMS` | `council-scan.mjs`, `council-status.mjs` | none | The number of words the file in `LEAK_SCAN_DENYLIST_FILE` must at least have. A council PASS needs both ([shipping.md](shipping.md), "Content check before a PASS"). |
 
 ### Variables that do nothing
 

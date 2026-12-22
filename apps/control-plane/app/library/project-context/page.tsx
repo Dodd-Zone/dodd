@@ -9,6 +9,7 @@ import { SourceProposals } from "@/components/library/SourceProposals";
 import { ProposeChange } from "@/components/library/ProposeChange";
 import { EDIT_LIMIT, editableText, openProposalsFor } from "@/lib/source-proposals";
 import { isOpen } from "@/lib/review-index";
+import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
 import { ReturnFocus } from "./ReturnFocus";
 import styles from "./project-context.module.css";
@@ -157,7 +158,7 @@ export default async function ProjectContextPage({ searchParams }: { searchParam
             </nav>}
             {data.project?.status === "registered" && data.read.source.status === "ready" && <SourceChange project={key} source={data.read.source} rv={rv} proposals={data.proposals} formattedHref={sourceLink(readId)} />}
             {rv.mode === "formatted" && rv.fullText !== undefined
-              ? <article className={`markdown ${styles.rendered}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(withoutFrontmatter(rv.fullText)) }} />
+              ? <RenderedMarkdown className={`markdown ${styles.rendered}`} html={renderMarkdown(withoutFrontmatter(rv.fullText))} />
               : (rv.fullText ?? data.read.text) && <>
                 <PartNav rv={rv} link={(extra) => sourceLink(readId, { view: "raw", ...extra })} count={count} />
                 <pre className={styles.evidence}>{shown(rv.fullText ?? data.read.text)}</pre>
