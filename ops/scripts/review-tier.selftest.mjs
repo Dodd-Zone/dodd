@@ -568,6 +568,9 @@ else if (/\\/contents\\/\\.github\\/path-map\\.json\\?ref=/.test(url)) {
   const text = ref === s.meta.head.sha && s.headMap ? s.headMap : s.baseMap ?? fs.readFileSync(process.env.REAL_MAP, 'utf8');
   console.log(JSON.stringify({ type: s.mapType ?? 'file', encoding: 'base64', content: Buffer.from(text).toString('base64') }));
 }
+else if (/\\/contents\\/\\.github\\/review-rule\\.json\\?ref=/.test(url)) {
+  console.log(JSON.stringify({ type: 'file', encoding: 'base64', content: fs.readFileSync(process.env.REAL_MAP.replace('path-map', 'review-rule')).toString('base64') }));
+}
 else if ((m = /\\/git\\/trees\\/([0-9a-f]{40})/.exec(url))) {
   const t = s.trees[m[1]];
   if (!t || (s.fail === 'headtree' && m[1] === s.meta.head.sha) || (s.fail === 'basetree' && m[1] !== s.meta.head.sha)) fail('tree gone');
@@ -609,7 +612,7 @@ const scenario = (files, opts = {}) => {
     }
   }
   fs.writeFileSync(file, JSON.stringify({
-    meta: { head: { sha: noHead ? 'x' : HEAD }, base: { sha: noBase ? 'x' : BASE }, changed_files: count ?? files.length },
+    meta: { user: { id: 53573740 }, head: { sha: noHead ? 'x' : HEAD, repo: { full_name: 'Org/repo' } }, base: { ref: 'stage', sha: noBase ? 'x' : BASE }, changed_files: count ?? files.length },
     compare: { merge_base_commit: { sha: noMergeBase ? 'x' : MB } },
     rawFiles: rawFiles ?? files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: f.previous_filename ?? null, changes: 1 })),
     trees: { [HEAD]: { truncated, tree: headTree }, [MB]: { truncated: baseTruncated, tree: baseTree } },
@@ -870,7 +873,7 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   // A map that cannot be used is an error (exit 2), never a lower tier: a copy of the classifier beside a broken map.
   const mk = (mapText) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'review-tier-map-'));
-    for (const f of ['ops/scripts/review-tier.mjs', 'ops/scripts/lib/path-map.mjs', 'packages/core-lib/src/gh-accounts.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/repo-url.mjs']) {
+    for (const f of ['ops/scripts/review-tier.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/review-gate.mjs', 'packages/core-lib/src/gh-accounts.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/repo-url.mjs']) {
       fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
       fs.copyFileSync(path.join(ROOT, f), path.join(root, f));
     }

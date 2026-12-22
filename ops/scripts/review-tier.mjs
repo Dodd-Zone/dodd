@@ -6,9 +6,11 @@
 //   node ops/scripts/review-tier.mjs --pr <n> --repo <owner/name>
 //   options: --floor T1|T2|T3   never report a tier below this (also DODD_REVIEW_TIER_FLOOR)
 //
-// Prints one JSON object: { tier, reasons[], files: [{ path, class, tier, rule }], source, floor, ci: { groups, all } } (ci: the CI groups the
+// Prints one JSON object: { tier, reasons[], files: [{ path, class, tier, rule }], source, floor, review: { needed, reasons[] }, ci: { groups, all } } (ci: the CI groups the
 // same map selects for the diff; `all` when every group is selected).
 // `source` carries the exact commits that were classified (base, head, merge base).
+// `review.needed` is the review the change needs: none, one or full (lib/review-gate.mjs, with the limits of the base commit). A local diff
+// does not say who wrote it, so there it is "full" for T1 and null (no answer) for the rest.
 // Exit 0: classified. Exit 2: usage error or any read error (unknown ref, gh failure, a
 // truncated or malformed file list, an unreadable tree or blob, an unknown status or mode);
 // there is no output tier then, so a gate that needs "T3" never gets it by accident.
@@ -46,7 +48,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
-import { MAP_FILE, duplicateKey, foldedT1, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
+import { MAP_FILE, contentsText, duplicateKey, foldedT1, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
+import { FIXTURE_DATA, RULE_FILE, TEST_NAME, notSmall, parseReviewRule } from './lib/review-gate.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -81,9 +84,7 @@ const INSTRUCTION_ANY_CASE = new RegExp(INSTRUCTION.source, 'i');
 // --- test-only (T3): verified by name, never by folder alone (the map names them; these patterns are
 // the invariant that a T3 place must be one of them or a document, picture or stylesheet). A runner, helper or config inside
 // a tests folder (e2e/run.mjs, e2e/lib/*, fixtures/*.mjs, e2e/known-bugs.json) can be loaded by
-// CI or by code, so it is code and stays T2. Fixture DATA (json, text, images) is T3.
-const TEST_NAME = /\.(?:selftest|test|spec)\.(?:[cm]?[jt]sx?)$|(?:^|\/)selftest\.[cm]?[jt]sx?$/;
-const FIXTURE_DATA = /(?:^|\/)(?:fixtures|__fixtures__)\/.+\.(?:json|txt|csv|md|png|jpe?g|gif|webp)$/i;
+// CI or by code, so it is code and stays T2. Fixture DATA (json, text, images) is T3. (TEST_NAME, FIXTURE_DATA: lib/review-gate.mjs)
 
 // A T3 place is honoured only for these kinds of file: a doc, a picture, a stylesheet, a verified test
 // or fixture data. Anything else is code, and code is never T3.
@@ -486,9 +487,7 @@ export function entriesFromPr({ pr, repo }) {
   const headSha = meta.head?.sha;
   const baseTip = meta.base?.sha;
   if (!SHA_RE.test(headSha ?? '') || !SHA_RE.test(baseTip ?? '') || !Number.isInteger(meta.changed_files)) throw new TierError('the pull request has no head or base sha, or no file count');
-  const compare = ghObject(['api', `repos/${repo}/compare/${baseTip}...${headSha}?per_page=1`], 'comparison');
-  const mergeBase = compare.merge_base_commit?.sha;
-  if (!SHA_RE.test(mergeBase ?? '')) throw new TierError('the comparison has no merge base');
+  const mergeBase = mergeBaseOf(repo, baseTip, headSha);
   const lines = ghJson(['api', '--paginate', `repos/${repo}/pulls/${pr}/files?per_page=100`, '--jq', FILE_JQ], 'files').split('\n').filter((l) => l.trim());
   let files;
   try {
@@ -501,13 +500,7 @@ export function entriesFromPr({ pr, repo }) {
   const baseTree = treeOf(repo, mergeBase, 'merge-base tree');
   // What changed between the pinned commits, from their trees. The file list of the pulls API can
   // come from another snapshot, so it is only accepted when it names exactly these paths.
-  const changed = new Map();
-  for (const [p, h] of headTree) {
-    const b = baseTree.get(p);
-    if (!b) changed.set(p, 'added');
-    else if (b.sha !== h.sha || b.mode !== h.mode) changed.set(p, 'modified');
-  }
-  for (const p of baseTree.keys()) if (!headTree.has(p)) changed.set(p, 'removed');
+  const changed = changedPaths(baseTree, headTree);
   const covered = new Set();
   const cover = (p) => {
     if (covered.has(p)) throw new TierError(`${p} appears twice in the file list`);
@@ -534,7 +527,7 @@ export function entriesFromPr({ pr, repo }) {
     if (!agrees) throw new TierError(`${f.filename}: the file list says ${status} but the pinned commits say ${derived ?? 'unchanged'}`);
     const oldMode = status === 'added' ? '000000' : modeFrom(baseTree, oldPath, 'merge-base tree').mode;
     const head = status === 'removed' ? null : modeFrom(headTree, f.filename, 'head tree');
-    const entry = { status, path: f.filename, ...(moved ? { oldPath } : {}), oldMode, mode: head ? head.mode : '000000' };
+    const entry = { status, path: f.filename, ...(moved ? { oldPath } : {}), oldMode, mode: head ? head.mode : '000000', changes: f.changes };
     if (head && VISUAL_FILE.test(f.filename) && head.mode !== '120000' && head.mode !== '160000') {
       entry.content = blobText(repo, head, f.filename);
     }
@@ -546,7 +539,93 @@ export function entriesFromPr({ pr, repo }) {
   if (covered.size !== changed.size || [...changed.keys()].some((p) => !covered.has(p))) {
     throw new TierError(`the file list does not match the pinned commits (${covered.size} paths listed, ${changed.size} changed)`);
   }
-  return { entries, shas: { base: baseTip, head: headSha, mergeBase } };
+  const pull = { author: meta.user?.id, baseRef: meta.base.ref, sameRepo: typeof meta.head.repo?.full_name === 'string' && meta.head.repo.full_name.toLowerCase() === repo.toLowerCase() };
+  return { entries, shas: { base: baseTip, head: headSha, mergeBase }, pull };
+}
+
+function mergeBaseOf(repo, base, head) {
+  const sha = ghObject(['api', `repos/${repo}/compare/${base}...${head}?per_page=1`], 'comparison').merge_base_commit?.sha;
+  if (!SHA_RE.test(sha ?? '')) throw new TierError('the comparison has no merge base');
+  return sha;
+}
+
+/** path -> added | modified | removed between two trees of treeOf. */
+function changedPaths(baseTree, headTree) {
+  const changed = new Map();
+  for (const [p, h] of headTree) {
+    const b = baseTree.get(p);
+    if (!b) changed.set(p, 'added');
+    else if (b.sha !== h.sha || b.mode !== h.mode) changed.set(p, 'modified');
+  }
+  for (const p of baseTree.keys()) if (!headTree.has(p)) changed.set(p, 'removed');
+  return changed;
+}
+
+// --- which review the change needs (lib/review-gate.mjs)
+
+const STAGE = 'stage'; // the integration branch, as in lib/council.mjs
+
+/** The review rule committed at <sha>: { rule }, or { problem } when there is none that can be used. Throws when GitHub does not answer. */
+function reviewRuleAt(repo, sha) {
+  let record;
+  try {
+    record = ghObject(['api', `repos/${repo}/contents/${RULE_FILE}?ref=${sha}`], 'review rule');
+  } catch (e) {
+    if (/HTTP 404/.test(e.message)) return { problem: `the base commit has no ${RULE_FILE} (merge ${STAGE} into the branch)` };
+    throw e;
+  }
+  try {
+    return { rule: parseReviewRule(contentsText(record)) };
+  } catch (e) {
+    return { problem: `${RULE_FILE} of the base commit cannot be used (${e.message})` };
+  }
+}
+
+/** The T1 reason of everything between `stage` and <head>, for a pull request that goes into another branch, or null. */
+function stackedT1(repo, head, stage) {
+  const [baseTree, headTree] = [treeOf(repo, mergeBaseOf(repo, stage, head), 'merge-base tree'), treeOf(repo, head, 'head tree')];
+  const entries = [...changedPaths(baseTree, headTree)].map(([p, status]) => ({ path: p, status, oldMode: baseTree.get(p)?.mode ?? '000000', mode: headTree.get(p)?.mode ?? '000000' }));
+  if (!entries.length) return `it changes nothing that is not in ${STAGE}`;
+  const whole = classifyDiff(entries, { map: baseMapOf({ repo, baseSha: stage }) });
+  return whole.tier === 'T1' ? whole.reasons[0] : null;
+}
+
+const HISTORY = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid commits(first:100){totalCount nodes{commit{author{user{databaseId}}}}} timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT],first:1){totalCount}}}}';
+
+/** Why the history of a pull request keeps it from being small, or null: it was stacked on another one, or holds work of somebody else. */
+function historyProblem({ repo, pr, head, accounts }) {
+  const [owner, name] = repo.split('/');
+  const pull = ghObject(['api', 'graphql', '-f', `query=${HISTORY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${pr}`], 'history').data?.repository?.pullRequest;
+  const commits = pull?.commits;
+  const moves = pull?.timelineItems?.totalCount;
+  if (!Array.isArray(commits?.nodes) || !Number.isInteger(moves)) throw new TierError('the history of the pull request is unreadable');
+  if (pull.headRefOid !== head) throw new TierError('the pull request has another head now');
+  if (moves > 0) return 'it was stacked on another pull request before';
+  if (commits.nodes.length !== commits.totalCount) return 'it has too many commits';
+  return commits.nodes.every((c) => accounts.has(c?.commit?.author?.user?.databaseId)) ? null : 'it holds a commit that is not from our own accounts';
+}
+
+/** { needed: none | one | full, reasons } for a pull request that was classified. Throws when something cannot be read: no answer then. */
+export function reviewOf({ repo, pr, loaded, result }) {
+  const answer = (needed, ...reasons) => ({ needed, reasons });
+  if (result.tier === 'T1') return answer('full', ...result.reasons);
+  const { pull, shas, entries } = loaded;
+  let { base } = shas;
+  if (pull.baseRef !== STAGE) {
+    base = ghObject(['api', `repos/${repo}/git/ref/heads/${STAGE}`], 'integration branch').object?.sha;
+    if (!SHA_RE.test(base ?? '')) throw new TierError(`${STAGE} did not resolve to a commit`);
+    const why = stackedT1(repo, shas.head, base);
+    if (why) return answer('full', `it goes into ${pull.baseRef} and counts with what is below it: ${why}`);
+  }
+  const { rule, problem } = reviewRuleAt(repo, base);
+  if (problem) return answer('full', problem);
+  if (!pull.sameRepo || !rule.accounts.has(pull.author)) return answer('full', 'it does not come from our own accounts');
+  if (pull.baseRef !== STAGE) return answer('one', `it goes into ${pull.baseRef}, not into ${STAGE}`);
+  if (result.floor !== 'T3') return answer('one', `floor ${result.floor} applies`);
+  const files = result.files.map((f, i) => ({ ...f, status: entries[i].status, changes: entries[i].changes }));
+  const patches = () => new Map(ghJson(['api', '--paginate', `repos/${repo}/pulls/${pr}/files?per_page=100`, '--jq', '.[] | {filename, patch} | tojson'], 'patches').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)).map((f) => [f.filename, f.patch]));
+  const why = notSmall({ files, limits: rule.small, patches }) ?? historyProblem({ repo, pr, head: shas.head, accounts: rule.accounts });
+  return why ? answer('one', why) : answer('none', `a small change: at most ${rule.small.maxLines} lines, no T1 file, and only documentation, tests and CSS or a new check in a test`);
 }
 
 // --- CLI
@@ -621,7 +700,9 @@ export function run(argv, env = process.env) {
     map = baseMapOf({ repo: o.repo, baseSha: loaded.shas.base });
     source = { kind: 'pr', repo: o.repo, pr: Number(o.prText), baseSha: loaded.shas.base, headSha: loaded.shas.head, mergeBase: loaded.shas.mergeBase, map: 'base' };
   }
-  return { source, ...classifyDiff(loaded.entries, map ? { floor, map } : { floor }), ci: ciGroups(loaded.entries, map ?? checkoutMap()) };
+  const result = classifyDiff(loaded.entries, map ? { floor, map } : { floor });
+  const review = pr_ ? reviewOf({ repo: o.repo, pr: Number(o.prText), loaded, result }) : { needed: result.tier === 'T1' ? 'full' : null, reasons: result.tier === 'T1' ? result.reasons : ['a local diff does not say who wrote it: ask with --pr'] };
+  return { source, ...result, review, ci: ciGroups(loaded.entries, map ?? checkoutMap()) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {

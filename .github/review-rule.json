@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "accounts": [
+    { "id": 53573740, "login": "narekntm" },
+    { "id": 369341635, "login": "dodd-agent[bot]" }
+  ],
+  "small": {
+    "max_lines": 150,
+    "max_line_chars": 1000,
+    "sample_one_in": 5,
+    "never": [
+      "{,**/}.*",
+      "{,**/}e2e/**",
+      "{,**/}gates/**",
+      "{,**/}{fixtures,__fixtures__,tests,__tests__}/**",
+      "{,**/}*{selftest,testkit,fixture,acceptance,smoke,harness,preload,suppressions,known-bugs,baseline}*",
+      "{,**/}*{runner,lint,parity,-check}*",
+      "{,**/}{tsconfig,next.config,eslint.config,vitest.config,playwright.config}*",
+      "ops/scripts/ci-*",
+      "ops/parity/**",
+      "{,**/}license*"
+    ]
+  }
+}

@@ -24,6 +24,7 @@ const suites = [
   'claude-sync.selftest.mjs',
   'statusline.selftest.mjs',
   'review-tier.selftest.mjs',
+  'review-gate.selftest.mjs',
   'evidence.selftest.mjs',
 ];
 
