@@ -611,6 +611,8 @@ describe("Inline confirm", { concurrency: true }, () => {
     await page.keyboard.press("Escape");
     await trigger.waitFor();
     assert.ok(await focused(trigger));
+    // It is written down a moment later (watchEscape), so wait for it before the next key.
+    await eventually(async () => assert.deepEqual(await events(), ["ATLAS opens", "ATLAS closes", "escape handled"]));
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter"); // Cancel has focus: a repeated Enter is safe
     await trigger.waitFor();
