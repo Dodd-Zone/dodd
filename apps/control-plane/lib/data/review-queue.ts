@@ -26,7 +26,7 @@ import { loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore } from "@/lib/data/tasks";
 import { readReviewInput, type ReviewSources } from "@/lib/review-reader";
 import { isStaging } from "@/lib/staging";
-import { buildReviewQueue, isAnswer, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewEdit, type ReviewKind, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewRecord, type ReviewTarget, type ReviewUnread } from "@/lib/review-queue";
+import { buildReviewQueue, isAnswer, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewEdit, type ReviewKind, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewReach, type ReviewRecord, type ReviewTarget, type ReviewUnread } from "@/lib/review-queue";
 
 /** How long the list waits for the Inbound feed: a provider that hangs can't hold the page longer than this. */
 const INBOUND_WAIT_MS = 8_000;
@@ -102,12 +102,10 @@ export async function readStores(only?: ReviewKind): Promise<ReviewStores> {
     const staging = isStaging(), lessonsOn = shared?.lessons?.on ?? false; // unknown: promise no approval
     const { items } = readQueue(WORKSPACE_ROOT);
     const add = (item: QueueItem, held: boolean) => read("candidate", "A lesson candidate can't be read.", () => {
-      const { id, fm } = lessonFromCandidate(item), same = lessonTarget(id);
+      const { id, fm } = lessonFromCandidate(item);
       records.push({ kind: "candidate", record: {
-        item, expected: shownDigest("candidate", item), held, exists: same !== null, target: (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null) ?? same,
-        edits: advisedEdits(item), valid: !validateLesson(fm, id).errors.length, always: fm.always === true, guard: fm.guard === "ask" || fm.guard === "deny" ? fm.guard : null,
-        prompts: broadPrompts((fm.triggers as { prompt?: string[] }).prompt ?? []),
-        staging, lessonsOn, askedBy: sourceOf(item.source, jobs),
+        item, expected: shownDigest("candidate", item), held, exists: ID_RE.test(id) && lessonText(id) !== null, target: (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null) ?? lessonTarget(id),
+        ...advisedEdits(item), valid: !validateLesson(fm, id).errors.length, ...reachOf(fm), staging, lessonsOn, askedBy: sourceOf(item.source, jobs),
       } });
     });
     for (const item of items) if (item.status === "pending") add(item, false);
@@ -172,32 +170,43 @@ function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResol
   return id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
 }
 
-/** What the advice to accept a candidate changes in the lesson that Accept writes, each with the edit its route takes for it.
- *  Advised triggers replace all of the draft's, as they are stored and checked; the route has no field for folders. */
-function advisedEdits(item: QueueItem): ReviewEdit[] {
+const reachOf = (fm: Record<string, unknown>): ReviewReach => ({
+  always: fm.always === true, guard: fm.guard === "ask" || fm.guard === "deny" ? fm.guard : null, prompts: broadPrompts((fm.triggers as Partial<Triggers>).prompt ?? []),
+});
+
+/** What the advice to accept a candidate changes in the lesson that Accept writes, each with the edit its route takes for it,
+ *  and the reach of the lesson once all of those are sent. Advised triggers replace all of the draft's, as they are stored
+ *  and checked. The route has no field for folders, and none that takes a guard away: `send` is null, and the draft's stays. */
+function advisedEdits(item: QueueItem) {
   const draft = item.suggestion?.action === "accept" ? item.suggestion.draft : undefined;
-  if (!draft) return [];
+  if (!draft) return { edits: [], advised: null };
   const now = lessonFromCandidate(item), then = lessonFromCandidate(item, draft), { cwd, ...triggers } = then.fm.triggers as Partial<Triggers>;
   const text = (t: unknown) => Object.entries(t as Partial<Triggers>).map(([k, v]) => `${k}: ${v.join(", ")}`).join("; ") || "none";
   const field = (label: string, key: string, before: unknown, after: unknown) => ({ label, before: String(before ?? ""), value: String(after ?? ""), send: { [key]: after } as ReviewEdit["send"] });
-  return [
-    field("Title", "title", now.fm.title, then.fm.title), field("Summary", "summary", now.fm.summary, then.fm.summary), field("Lesson", "id", now.id, draft.id ? then.id : now.id),
+  const sent = cwd || !Object.keys(triggers).length ? null : triggers, guard = then.fm.guard as "ask" | "deny" | undefined;
+  const edits: ReviewEdit[] = [
+    // Without an id of its own the lesson is named after its title, so a new title is sent with the id that is shown.
+    { ...field("Title", "title", now.fm.title, then.fm.title), send: { title: then.fm.title, id: now.id } }, field("Summary", "summary", now.fm.summary, then.fm.summary), field("Lesson", "id", now.id, draft.id ? then.id : now.id),
     field("Category", "category", now.fm.category, then.fm.category), field("Severity", "severity", now.fm.severity, then.fm.severity),
-    field("Guard", "guard", now.fm.guard, then.fm.guard), field("Detail", "detail", item.draft.detail, draft.detail || item.draft.detail),
-    { label: "Triggers", before: text(now.fm.triggers), value: text(then.fm.triggers), send: cwd || !Object.keys(triggers).length ? null : triggers },
+    { ...field("Guard", "guard", now.fm.guard ?? "none", guard ?? "none"), send: guard ? { guard } : null }, field("Detail", "detail", item.draft.detail, draft.detail || item.draft.detail),
+    { label: "Triggers", before: text(now.fm.triggers), value: text(then.fm.triggers), send: sent },
   ].filter((e) => e.before !== e.value).map(({ label, value, send }) => ({ label, value, send }));
+  return { edits, advised: edits.length ? reachOf(lessonFromCandidate(item, { ...draft, guard, triggers: sent ?? undefined }).fm) : null };
 }
 
-/** A lesson to merge into, bound to the text it has now; null when there is no such lesson. */
-export function lessonTarget(id: unknown): ReviewTarget | null {
-  if (typeof id !== "string" || !ID_RE.test(id)) return null;
-  let text: string;
+const lessonText = (id: string): string | null => {
   try {
-    text = fs.readFileSync(path.join(WORKSPACE_ROOT, LESSONS_DIR, id, "README.md"), "utf8");
+    return fs.readFileSync(path.join(WORKSPACE_ROOT, LESSONS_DIR, id, "README.md"), "utf8");
   } catch {
     return null;
   }
-  const title = parseFrontmatter(text)?.title;
+};
+/** A lesson to merge into, bound to the text it has now; null when there is no such lesson, or agents don't get it any more. */
+export function lessonTarget(id: unknown): ReviewTarget | null {
+  const text = typeof id === "string" && ID_RE.test(id) ? lessonText(id) : null;
+  if (typeof id !== "string" || text === null) return null;
+  const { title, status } = parseFrontmatter(text) ?? {};
+  if (status === "retired" || status === "superseded") return null;
   return { id, title: typeof title === "string" && title ? title : id, expected: shownDigest("lesson-target", text) };
 }
 

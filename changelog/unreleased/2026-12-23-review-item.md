@@ -5,8 +5,8 @@ summary: "One waiting item in full — `GET /api/review/item` gives its whole te
 
 ## What changed
 The new route takes the id of an item of `GET /api/review/queue` and only reads. A lesson
-candidate shows the whole lesson that Accept writes, with its triggers. An item that was
-decided says so, with the time, and an id nobody knows is told apart from a store that
+candidate shows the whole lesson that Accept writes, with its triggers, and a knowledge
+update the change in each of its files. An item that was decided says so, with the time, and an id nobody knows is told apart from a store that
 can't be read.
 
 The list gives three more fields: `suggested`, the stored advice of the monthly review,

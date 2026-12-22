@@ -59,6 +59,7 @@ export interface ReviewEdit {
   /** Only in the item in full: what goes into `edits` of Accept's body to take this change; null when the route can't take it. */
   send?: Record<string, unknown> | null;
 }
+export interface ReviewReach { always: boolean; guard: "ask" | "deny" | null; prompts: string[] }
 export interface ReviewAskedBy { kind: "task" | "job" | "session" | "agent" | "source"; ref: string; label: string; href: string | null }
 export interface ReviewQueueItem {
   /** "<kind>:<id>", as in the address (?item=). */
@@ -77,10 +78,12 @@ export interface ReviewQueueItem {
   risk: ReviewRisk;
   /** A lesson candidate that reaches further than a trigger should: every session (`always`), a guard that asks before
    *  or refuses a matching tool call, or words of its prompt trigger that nearly every message has (`prompts`). */
-  reach: { always: boolean; guard: "ask" | "deny" | null; prompts: string[] } | null;
+  reach: ReviewReach | null;
   /** What the monthly review advised for a candidate or an idea; null when there is no advice, or the item doesn't offer it.
    *  `action` is the id of one of `actions`. A merge names its target while that one exists. */
-  suggested: { action: string; target: { id: string; title: string } | null; note: string | null; edits: ReviewEdit[] | null } | null;
+  suggested: { action: string; target: { id: string; title: string } | null; note: string | null; edits: ReviewEdit[] | null;
+    /** The reach of the lesson once every edit with a `send` is sent, and what that needs. An action that sends any edit needs this and its own `needs`. */
+    reach: ReviewReach | null; needs: ReviewNeed[] } | null;
   /** False: nothing can be chosen now; `state` says why. */
   decidable: boolean;
   /** May be chosen for "Reject several". */
@@ -118,6 +121,17 @@ export interface ReviewAction {
 
 /** What an item rests on, as its source named it. A path is text only: nothing opens it, and it may be gone. */
 export interface ReviewEvidence { references: { path: string }[]; sessions: { ref: string; label: string; href: string | null }[] }
+/** The part of a file that an update changes, from `line` on: the text it was proposed on, and the proposed one. */
+export interface ReviewFile {
+  path: string;
+  line: number;
+  before: string;
+  proposed: string;
+  /** What the file has now: either of the two, or another text, because it changed since. */
+  holds: "before" | "proposed" | "other";
+  /** The change is longer than Review shows, so the update can't be approved here. */
+  cut: boolean;
+}
 export type ReviewItemView =
   | {
     status: "waiting";
@@ -128,6 +142,8 @@ export type ReviewItemView =
     evidence: ReviewEvidence;
     /** "Revision details", in the order to show them. */
     revision: { label: string; value: string }[];
+    /** The files a knowledge update writes; empty for every other kind. */
+    files: ReviewFile[];
     /** What Merge can go into, by title; empty when the item offers no Merge. */
     mergeTargets: ReviewTarget[];
   }
@@ -164,6 +180,8 @@ export interface CandidateRecord {
   target: ReviewTarget | null;
   /** What the advice to accept it changes in the draft, whole. */
   edits: ReviewEdit[];
+  /** What the lesson would have with those edits; null without any. */
+  advised: ReviewReach | null;
   /** The draft is a valid lesson as it is. */
   valid: boolean;
   /** What the lesson would have, as Accept writes it. */
@@ -224,9 +242,11 @@ const post = (path: string, body: Record<string, unknown>): ReviewCall => ({ met
 const act = (id: string, label: string, effect: string, call: ReviewAction["call"], more: Partial<Pick<ReviewAction, "risk" | "primary" | "needs" | "first" | "preview" | "onlyWith" | "target">> = {}): ReviewAction =>
   ({ id, label, effect, risk: null, primary: false, needs: [], call, ...more });
 const aim = (t: ReviewTarget | null) => (t ? { target: { ...t, title: line(t.title, 200) } } : {});
+const far = (r: ReviewReach | null): ReviewReach | null => (r && (r.always || r.guard || r.prompts.length) ? { always: r.always, guard: r.guard, prompts: r.prompts.map((w) => line(w, 80)) } : null);
+const read = (r: ReviewReach | null): ReviewNeed[] => (far(r) ? ["reviewed"] : []);
 /** The advice stored with a candidate or an idea. `target` is the one of the Merge action, which is the suggested one when it exists. */
-const advice = (s: { action: string; target?: string; note?: string } | undefined, target: ReviewTarget | null, edits: ReviewEdit[] = []) => (s ? {
-  suggested: { action: s.action, edits: edits.length ? edits.map(({ label, value }) => ({ label, value: line(value, 200) })) : null, note: line(String(s.note ?? ""), 500) || null, target: s.action === "merge" && target?.id === s.target ? { id: target!.id, title: line(target!.title, 200) } : null },
+const advice = (s: { action: string; target?: string; note?: string } | undefined, target: ReviewTarget | null, edits: ReviewEdit[] = [], advised: ReviewReach | null = null) => (s ? {
+  suggested: { action: s.action, reach: far(advised), needs: read(advised), edits: edits.length ? edits.map(({ label, value }) => ({ label, value: line(value, 200) })) : null, note: line(String(s.note ?? ""), 500) || null, target: s.action === "merge" && target?.id === s.target ? { id: target!.id, title: line(target!.title, 200) } : null },
 } : {});
 const WAITING = { word: "Waiting", role: "info" } as const;
 
@@ -261,10 +281,10 @@ export const isAnswer = (o: unknown): o is string => typeof o === "string" && o.
 
 const candidate: Adapter<CandidateRecord> = {
   id: (r) => r.item.cid,
-  toItem: ({ item, held, exists, target, edits, valid, always, guard, prompts, staging, askedBy }) => ({
+  toItem: ({ item, held, exists, target, edits, advised, valid, always, guard, prompts, staging, askedBy }) => ({
     title: `Make ${quote(item.draft.title)} a lesson?`, askedBy, project: null,
     waitingSince: iso(held ? item.reopenedAt ?? item.created : item.admittedAt ?? item.reopenedAt ?? item.created),
-    reach: always || guard || prompts.length ? { always, guard, prompts: prompts.map((w) => line(w, 80)) } : null, ...advice(item.suggestion, target, edits),
+    reach: far({ always, guard, prompts }), ...advice(item.suggestion, target, edits, advised),
     blocked: "It would change a memory file outside this staging copy.",
     state: staging && item.source.kind === "memory" ? { word: "Not on a staging copy", role: "muted" } : item.supersededBy ? { word: "A newer draft exists", role: "warn" } : exists ? { word: "The lesson exists already", role: "info" }
       : !valid ? { word: "Draft isn't a valid lesson", role: "warn" } : held ? { word: "Over this week's limit", role: "muted" } : WAITING,
@@ -278,10 +298,11 @@ const candidate: Adapter<CandidateRecord> = {
       lessonsOn ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.",
       ...(always ? ["It goes to every session."] : []), ...(guard ? [guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
       ...(prompts.length ? [`Its trigger ${quote(prompts[0], 80)} fits nearly every message.`] : []),
+      ...(memory ? ["The memory file it came from is replaced by a pointer to the lesson."] : []),
       ...(edits.length ? ["It writes the original wording, not the suggested one."] : []),
     ].join(" ");
     return [
-      ...(valid && !exists && !outside ? [act("accept", "Accept", writes, call("accept"), { risk, needs: always || guard || prompts.length ? ["reviewed"] : [], ...first })] : []),
+      ...(valid && !exists && !outside ? [act("accept", "Accept", writes, call("accept"), { risk, needs: read({ always, guard, prompts }), ...first })] : []),
       ...(outside ? [] : [act("merge", "Merge", target ? `Adds the source to the lesson ${quote(target.title)}, without a new lesson.` : "Adds the source to a lesson you have, without a new lesson.", call("merge"), { risk, needs: ["target"], ...aim(target), ...first })]),
       // Rejecting a held one would have to admit it first, which uses up a place of this week.
       ...(held ? [] : [act("reject", "Reject", "Keeps it as rejected, so it isn't offered again.", call("reject"))]),

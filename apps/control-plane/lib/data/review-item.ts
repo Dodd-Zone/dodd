@@ -11,10 +11,14 @@ import { readArchive } from "@/lib/data/inbound-archive";
 import { getProposalsState } from "@/lib/data/proposals";
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
 import { isOpen } from "@/lib/review-index";
-import { ADAPTERS, clean, parseReviewId, reviewItem, type ReviewEvidence, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget } from "@/lib/review-queue";
+import { ADAPTERS, clean, parseReviewId, reviewItem, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
+import { readUpdate } from "@/lib/review-reader";
 
 type Fact = [label: string, value: string | number | null | undefined | false];
-interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; revision: Fact[]; mergeTargets?: () => ReviewTarget[] }
+interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; revision: Fact[]; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
+
+/** These are decided in one store and wait again through another, so "decided" holds only when both were read. */
+const WAITS_AGAIN: ReviewKind[] = ["lesson", "activation", "inbound"];
 
 /** One waiting item by its address (`?item=`), or why there is none: decided, unknown, or in a store that can't be read. */
 export async function loadReviewItem(id: string): Promise<ReviewItemView> {
@@ -24,31 +28,40 @@ export async function loadReviewItem(id: string): Promise<ReviewItemView> {
   for (const record of stores.records) {
     if ((ADAPTERS[record.kind].id as (r: unknown) => string)(record.record) !== ref || (record.kind === "update" && !isOpen(record.record.update))) continue;
     try {
-      const item = reviewItem(record), edits = record.kind === "candidate" ? record.record.edits : [];
+      const item = reviewItem(record), edits = record.kind === "candidate" ? record.record.edits : [], shown = panel(record);
+      if (!shown) return { status: "unread", id, reason: "It changed while it was read. Open it again." };
       if (item.suggested?.edits) item.suggested.edits = edits.map((e) => ({ ...e, value: visible(e.value) }));
-      return waiting(item, panel(record));
+      return waiting(item, shown);
     } catch {
       return { status: "unread", id, reason: "Its record is damaged, so it can't be shown." };
     }
   }
-  try {
-    const at = decidedAt(kind, ref, stores);
-    if (at !== undefined) return { status: "decided", id, decidedAt: iso(at) };
-  } catch { /* named in `unread` */ }
   // A question is named by its id, so another one's damage says nothing about this one.
   const reasons = [...stores.notices.map((n) => `${n.title}. ${n.effect}`), ...stores.unread.filter((u) => u.source === kind && !(kind === "question" && /\bQ-/.test(u.reason) && !u.reason.includes(ref))).map((u) => u.reason)];
+  if (!reasons.length || !WAITS_AGAIN.includes(kind)) {
+    try {
+      const at = decidedAt(kind, ref, stores);
+      if (at !== undefined) return { status: "decided", id, decidedAt: iso(at) };
+    } catch { /* named in `unread` */ }
+  }
   return reasons.length ? { status: "unread", id, reason: reasons.join(" ") } : { status: "unknown", id };
 }
 
 const iso = (v: string | null): string | null => { const ms = Date.parse(v ?? ""); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
+/** What belongs to the writing: a joiner between two letters of a script that needs it, and the joiner and the style mark inside an emoji. */
+const LETTER = `(?=[\\p{L}\\p{M}])[${"Arab Syrc Nkoo Mong Deva Beng Guru Gujr Orya Taml Telu Knda Mlym Sinh Khmr Mymr".split(" ").map((s) => `\\p{Script=${s}}`).join("")}]`;
+const EMOJI = String.raw`\p{Extended_Pictographic}`;
+const WRITTEN = String.raw`(?<=${LETTER})\p{Join_Control}(?=${LETTER})|(?<=${EMOJI}[\u{FE0F}\p{Emoji_Modifier}]?)\u{200D}(?=${EMOJI})|(?<=${EMOJI})\u{FE0F}|(?<=[0-9#*])\u{FE0F}(?=\u{20E3})`;
+const UNSEEN = new RegExp(String.raw`${WRITTEN}|((?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}])`, "gu");
 /** The text as it is stored; what a reader couldn't see is written out, because the owner approves this text. */
-const visible = (s: string) => s.replace(/\r\n?/g, "\n").replace(/(?![\n\t]|\p{Join_Control})[\p{Cc}\p{Cf}]/gu, (c) => `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
+const visible = (s: string) => s.replace(/\r\n?/g, "\n").replace(UNSEEN, (c, unseen?: string) => (unseen ? `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]` : c));
 
 function waiting(item: ReviewQueueItem, p: Panel): ReviewItemView {
   const text = (p.summary ?? []).flatMap((s) => (s?.trim() ? [visible(s.trim())] : [])).join("\n\n");
   return {
     status: "waiting", item, summary: text || null, evidence: p.evidence ?? { references: [], sessions: [] },
     revision: p.revision.flatMap(([label, value]) => (value === null || value === undefined || value === false || value === "" ? [] : [{ label, value: visible(String(value)) }])),
+    files: p.files ?? [],
     mergeTargets: item.actions.some((a) => a.id === "merge") ? (p.mergeTargets?.() ?? []).map((t) => ({ ...t, title: clean(t.title) })).sort((a, b) => a.title.localeCompare(b.title)) : [],
   };
 }
@@ -69,7 +82,14 @@ function decidedAt(kind: ReviewKind, ref: string, { shared }: ReviewStores): str
   }
   if (kind === "update") {
     const u = shared?.updates.find((x) => `${x.project}/${x.id}` === ref);
-    return u && (u.status === "applied" || u.receipt === "applied" || u.receipt === "reconciled") ? u.appliedAt ?? null : undefined;
+    if (!u || (u.status !== "applied" && u.receipt !== "applied" && u.receipt !== "reconciled")) return undefined;
+    if (u.appliedAt || !u.receipt) return u.appliedAt ?? null;
+    try {
+      const set = readUpdate(WORKSPACE_ROOT, u.project, u.id); // the list has no time for a set of files
+      return ("files" in set && set.receipt?.appliedAt) || null;
+    } catch {
+      return null;
+    }
   }
   if (kind === "lesson") {
     const state = readActivationState(WORKSPACE_ROOT), entry = state.status === "ok" && Object.hasOwn(state.lessons, ref) ? state.lessons[ref] : undefined;
@@ -91,7 +111,7 @@ const day = (at: string | null | undefined) => iso(at ?? null)?.slice(0, 10);
 const lessonFacts = (r: ActivationRecord): Record<string, string> => {
   const broad = broadPrompts(r.triggers.prompt ?? []);
   return {
-    Summary: r.summary, Status: r.status, Category: r.category, Severity: r.severity,
+    Title: r.title, Summary: r.summary, Status: r.status, "Replaced by": r.superseded_by ?? "", Category: r.category, Severity: r.severity,
     "Every session": r.always ? "yes" : "no",
     Guard: r.guard === "deny" ? "refuses matching tool calls" : r.guard === "ask" ? "asks before matching tool calls" : "",
     "Words in a message": list(r.triggers.prompt) + (broad.length ? ` (nearly every message has: ${list(broad)})` : ""),
@@ -110,7 +130,18 @@ function seenIn(sources: { path: string }[]): ReviewEvidence {
   return { references: [...references.values()], sessions: [...sessions.values()] };
 }
 
-function panel({ kind, record: r }: ReviewRecord): Panel {
+/** The update itself, because the list cuts its reason and has no text; null when it isn't what the item was made from any more. */
+function updatePanel({ update: u }: UpdateRecord): Panel | null {
+  const whole = readUpdate(WORKSPACE_ROOT, u.project, u.id), digest = "files" in whole ? whole.revisionSetDigest : whole.nextDigest;
+  const files = ("files" in whole ? whole.files : [whole]).map((f): ReviewFile => ({
+    path: visible(f.path), line: f.diff.startLine, before: visible(f.diff.removed), proposed: visible(f.diff.added), cut: f.diff.truncated,
+    holds: f.currentDigest === f.baseDigest ? "before" : f.currentDigest === f.nextDigest ? "proposed" : "other",
+  }));
+  if (digest !== u.review?.digest || whole.status !== u.status || files.some((f) => f.holds === "other") !== u.review.changedElsewhere) return null;
+  return { summary: [whole.reason], files, revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", digest]] };
+}
+
+function panel({ kind, record: r }: ReviewRecord): Panel | null {
   switch (kind) {
     case "question": {
       const q = r.question;
@@ -141,10 +172,7 @@ function panel({ kind, record: r }: ReviewRecord): Panel {
         ],
       };
     }
-    case "update": {
-      const u = r.update;
-      return { summary: [u.reason], revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", u.review?.digest]] };
-    }
+    case "update": return updatePanel(r);
     case "activation": {
       const g = r.group, commands = (c: { label: string; command: string }[]) => c.map((x) => `${x.label}: ${x.command}`).join("; ");
       return {
@@ -157,11 +185,11 @@ function panel({ kind, record: r }: ReviewRecord): Panel {
       };
     }
     case "proposal": {
-      const { item } = r, { summary, detail, evidence, layer } = item.draft;
+      const { item } = r, { summary, detail, evidence, layer } = item.draft, raised = 1 + (item.mentions?.length ?? 0);
       return {
         summary: [summary, detail, evidence?.length ? `## Evidence\n\n${evidence.map((e) => `- ${e}`).join("\n")}` : null],
         evidence: seenIn([item.source, ...(item.mentions ?? [])]),
-        revision: [["Idea", item.cid], ["Layer", layer], ["Raised", `${1 + (item.mentions?.length ?? 0)} times`], ["Open issue with the same idea", item.openIssue], ["Shown as", r.expected]],
+        revision: [["Idea", item.cid], ["Layer", layer], ["Raised", raised === 1 ? "once" : `${raised} times`], ["Open issue with the same idea", item.openIssue], ["Shown as", r.expected]],
         mergeTargets: () => { const { pending, sent } = getProposalsState(); return [...pending, ...sent].filter((i) => i.cid !== item.cid).map((i) => ({ id: i.cid, title: i.draft.title, expected: shownDigest("proposal-target", i) })); },
       };
     }

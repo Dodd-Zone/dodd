@@ -123,6 +123,9 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   return { updates, lessons, activation, unchecked, failed, unread };
 }
 
+/** One knowledge update whole, with its files: listAllUpdates cuts the reason and gives no text. Throws when it can't be read. */
+export const readUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getUpdate({ project, proposalId });
+
 export function createReviewReader(opts: { workspaceRoot: string; service?: Pick<ProjectContextService, "listAllUpdates">; now?: () => number }) {
   const cache = createReviewCache<ReviewIndex>({
     compute: () => buildReviewIndex(readReviewInput(opts.workspaceRoot, opts.service)),

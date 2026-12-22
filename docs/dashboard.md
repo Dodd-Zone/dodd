@@ -1286,7 +1286,9 @@ to merge into while that one exists, and `note` the reason. `edits` names the fi
 candidate's draft that the advice changes, with a label and the advised value, or is null. Accept
 as it stands writes the original wording, and its `effect` says so. The list cuts the values; the
 item in full has them whole, each with `send`: what the page puts into `edits` of Accept's body
-when the owner takes that change, or null when the route has no field for it.
+when the owner takes that change, or null when the route can't take it (folders, or a guard to
+remove), and then the page doesn't offer it. `reach` and `needs` there are those of the lesson with
+the edits sent: whoever sends any of them needs both these and Accept's own `needs`.
 
 `reach` says when a lesson candidate goes to every session (`always`), asks before or refuses
 matching tool calls (`guard`), or has a prompt trigger that fits nearly every message (`prompts`
@@ -1300,8 +1302,13 @@ reads only the store of its kind. It also only reads. `status` says what became 
 
 - `waiting`: the `item` as in the list, with
   - `summary`: the whole text as Markdown, never cut. A character that can't be seen is written
-    out, for example `[U+202E]`. For a lesson candidate it is the lesson that Accept writes. It is
-    null for activation and Inbound, whose own pages show the content;
+    out, for example `[U+202E]`, except a joiner inside a word that needs it or inside an emoji.
+    For a lesson candidate it is the lesson that Accept writes. It is null for activation and
+    Inbound, whose own pages show the content;
+  - `files`: for a knowledge update, each file it writes: `path`, and from `line` on the text it
+    was proposed on (`before`) and the `proposed` one. `holds` says which of them the file has now,
+    or `other`; `cut` that the change is longer than Review shows. When the update isn't the one
+    in the list any more, the answer is `unread`;
   - `evidence`: `references` (paths, as text; nothing opens them) and `sessions` (with a link
     when the session's log names it);
   - `revision`: label and value pairs, such as the triggers of a lesson, the files of an update
@@ -1310,7 +1317,9 @@ reads only the store of its kind. It also only reads. `status` says what became 
     `expectedInto`;
 - `decided`, with `decidedAt`, null when the store keeps no time;
 - `unknown` (404): nothing of that id waits, and nothing says it was decided;
-- `unread` (503): its store can't be read or is paused, and `reason` says which.
+- `unread` (503): its store can't be read or is paused, and `reason` says which. A lesson, a skill,
+  check or app, and an Inbound request can wait again after a decision, so they are `unread`, not
+  `decided`, while the store that would say so can't be read.
 
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the

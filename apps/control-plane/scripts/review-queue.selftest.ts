@@ -22,7 +22,7 @@ const question = (more: object = {}): ReviewRecord => ({ kind: "question", recor
 } });
 const candidate = (item: object = {}, more: Partial<CandidateRecord> = {}): ReviewRecord => ({ kind: "candidate", record: {
   item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s" }, why: "", created: DAY(1), ...item }),
-  expected: D("2"), held: false, exists: false, target: null, edits: [], valid: true, always: false, guard: null, prompts: [], staging: false, lessonsOn: true, askedBy: null, ...more,
+  expected: D("2"), held: false, exists: false, target: null, edits: [], advised: null, valid: true, always: false, guard: null, prompts: [], staging: false, lessonsOn: true, askedBy: null, ...more,
 } });
 const ALPHA = { id: "alpha", title: "Alpha", expected: D("3") };
 const lesson = (more: object = {}): ReviewRecord => ({ kind: "lesson", record: { changedAt: DAY(4), review: as({
@@ -124,6 +124,7 @@ check("candidates: Accept or Merge as the main choice, held ones admit first and
   for (const a of held.actions) assert.deepEqual(a.first, { method: "POST", path: "/api/lessons/candidates", body: { cid: "c1", action: "admit", expected: D("2") } });
   assert.deepEqual([held.rejectTogether, reviewItem(candidate()).rejectTogether, reviewItem(proposal()).rejectTogether, reviewItem(question()).rejectTogether], [false, true, true, false]);
   assert.equal(reviewItem(candidate({ source: { kind: "memory", path: "m.md" } })).risk, "outside");
+  assert.match(reviewItem(candidate({ source: { kind: "memory", path: "m.md" } })).effect, / The memory file it came from is replaced by a pointer to the lesson\.$/);
 });
 
 check("a candidate that reaches every session, or that guards, says so, and Accept needs a yes that it was read", () => {
@@ -190,10 +191,11 @@ check("the advice of the monthly review is given only for an action the item off
   const advise = (action: string, more: object = {}) => ({ suggestion: { action, note: ` Same\n${"rule"} `, at: DAY(1), ...more } });
   const idea = { id: "c9", title: "Older idea", expected: D("5") }, of = (r: ReviewRecord) => reviewItem(r).suggested;
   assert.deepEqual([of(candidate()), of(proposal())], [null, null]);
-  assert.deepEqual(of(candidate(advise("merge", { target: "alpha" }), { target: ALPHA })), { action: "merge", target: { id: "alpha", title: "Alpha" }, note: "Same rule", edits: null });
-  assert.deepEqual(of(candidate(advise("merge", { target: "gone" }), { target: ALPHA, exists: true })), { action: "merge", target: null, note: "Same rule", edits: null }, "the target of Merge is another lesson");
-  assert.deepEqual(of(proposal(advise("merge", { target: "c9" }), { target: idea })), { action: "merge", target: { id: "c9", title: "Older idea" }, note: "Same rule", edits: null });
-  assert.deepEqual(of(proposal(advise("task", { note: "" }))), { action: "task", target: null, note: null, edits: null });
+  const plain = { edits: null, reach: null, needs: [] };
+  assert.deepEqual(of(candidate(advise("merge", { target: "alpha" }), { target: ALPHA })), { action: "merge", target: { id: "alpha", title: "Alpha" }, note: "Same rule", ...plain });
+  assert.deepEqual(of(candidate(advise("merge", { target: "gone" }), { target: ALPHA, exists: true })), { action: "merge", target: null, note: "Same rule", ...plain }, "the target of Merge is another lesson");
+  assert.deepEqual(of(proposal(advise("merge", { target: "c9" }), { target: idea })), { action: "merge", target: { id: "c9", title: "Older idea" }, note: "Same rule", ...plain });
+  assert.deepEqual(of(proposal(advise("task", { note: "" }))), { action: "task", target: null, note: null, ...plain });
   const edited = candidate(advise("accept"), { edits: [{ label: "Detail", value: `a\n${"b".repeat(300)}`, send: { detail: "x" } }] }), [edit] = of(edited)!.edits!;
   assert.deepEqual([edit.label, edit.value.length <= 200, edit.value.startsWith("a b"), "send" in edit], ["Detail", true, true, false], "short in the list");
   assert.match(action(edited, "accept").effect, / It writes the original wording, not the suggested one\.$/);
