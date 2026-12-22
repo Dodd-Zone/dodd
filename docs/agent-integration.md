@@ -109,3 +109,5 @@ A fix to the built-in copy must also go to the pack's copy (its `scripts/moves.j
 `check-moves`). The built-in copy is removed once fresh setup installs the pack by default; the
 release notes of that version say so. The script paths and `dodd sync <host>` stay the entry
 points either way.
+
+`quoteCommandArg` (`packages/core-lib/src/command-quote.mjs`, `@dodd/core-lib/command-quote`) quotes one argument of a command that sync writes into a host's settings; a pack loads it with `importCore`.

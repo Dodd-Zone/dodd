@@ -119,6 +119,17 @@ function parseWrapArg(argv) {
   return idx >= 0 && argv[idx + 1] ? argv[idx + 1] : null;
 }
 
+/**
+ * The shell for the wrapped command. Under Git Bash (MSYSTEM is set) it is that bash: Claude Code
+ * ran the command there before it was wrapped, and cmd.exe knows no $HOME, ~ or backticks. By its
+ * full path, because Windows looks for a bare name in the current folder, a project's, first.
+ */
+function wrapShell(env = process.env) {
+  if (process.platform !== "win32" || !env.MSYSTEM) return true;
+  const folders = (env.PATH ?? "").split(path.delimiter).filter((dir) => path.isAbsolute(dir));
+  return folders.map((dir) => path.join(dir, "bash.exe")).find((file) => fs.existsSync(file)) ?? true;
+}
+
 async function main() {
   const raw = await readStdin();
   let data = null;
@@ -130,7 +141,7 @@ async function main() {
   const wrap = parseWrapArg(process.argv) || process.env.DODD_STATUSLINE_CHAIN || null;
   if (wrap) {
     try {
-      const r = spawnSync(wrap, { input: raw, shell: true, encoding: "utf8", timeout: 3000, windowsHide: true });
+      const r = spawnSync(wrap, { input: raw, shell: wrapShell(), encoding: "utf8", timeout: 3000, windowsHide: true });
       if (r.stdout) process.stdout.write(r.stdout);
       return;
     } catch {

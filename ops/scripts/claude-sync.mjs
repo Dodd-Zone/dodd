@@ -35,25 +35,34 @@ import { installPath } from "./lib/versions.mjs";
 import { resolveWriteTarget } from "./lib/codex-toml.mjs";
 import { applyAttach, attachPieceResult, isAttached, planAttach } from "./lib/attach.mjs";
 import { isMainModule } from "../../packages/core-lib/src/is-main.mjs";
+import { quoteCommandArg } from "../../packages/core-lib/src/command-quote.mjs";
 import { delegateToPack } from "./lib/agent-integration-shim.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CORE = installPath(path.resolve(HERE, "..", ".."));
 
-/** Quote a command argument safely for the target OS shell when it has spaces or metacharacters. */
+/**
+ * Quote an argument of the statusLine command, when it has more than plain path characters. Claude
+ * Code runs that command through a POSIX shell, on Windows Git Bash (PowerShell where Git Bash is
+ * missing): https://code.claude.com/docs/en/statusline#windows-configuration
+ */
 export function quoteShellArg(s, platform = process.platform) {
   const str = String(s);
-  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(str)) return str;
-  if (platform === "win32") return `"${str.replace(/"/g, '\\"')}"`;
-  return `'${str.replace(/'/g, "'\\''")}'`;
+  return /^[A-Za-z0-9_./:@%+=,-]+$/.test(str) ? str : quoteCommandArg(str, { platform, shell: "bash" });
 }
 
 export function statuslineScript(coreDir = DEFAULT_CORE) {
-  return path.join(coreDir, "ops", "scripts", "statusline.mjs").replace(/\\/g, "/");
+  return path.join(coreDir, "ops", "scripts", "statusline.mjs").split(path.sep).join("/");
 }
 
 export function isDoddStatusline(command) {
   return typeof command === "string" && /[/\\]ops[/\\]scripts[/\\]statusline\.mjs\b/.test(command);
+}
+
+/** Does the command run this core's statusline.mjs? Quoting can change how its path is spelled. */
+function runsStatusline(command, coreDir, platform) {
+  const script = statuslineScript(coreDir);
+  return isDoddStatusline(command) && (command.includes(script) || command.includes(quoteShellArg(script, platform)));
 }
 
 /** Build the statusLine command, wrapping `existingCmd` when one is already configured. */
@@ -99,7 +108,7 @@ export function checkStatusline({ claudeDir, coreDir = DEFAULT_CORE, platform = 
   const expectedCmd = isDoddStatusline(currentCmd)
     ? currentCmd
     : buildStatuslineCommand({ coreDir, existingCmd: currentCmd, platform });
-  const configured = isDoddStatusline(currentCmd) && currentCmd.includes(statuslineScript(coreDir));
+  const configured = runsStatusline(currentCmd, coreDir, platform);
   const rlFile = path.join(claudeDir, "state", "rate-limits.json");
   let rlAgeMs = null;
   try {
@@ -135,7 +144,7 @@ export function planStatuslineChange({ claudeDir, coreDir = DEFAULT_CORE, platfo
   }
 
   const currentCmd = typeof before?.command === "string" ? before.command : null;
-  if (isDoddStatusline(currentCmd) && currentCmd.includes(statuslineScript(coreDir))) {
+  if (runsStatusline(currentCmd, coreDir, platform)) {
     return { action: "noop", reason: "already-configured", settingsPath, backupPath, before, after: before };
   }
   const cmd = buildStatuslineCommand({ coreDir, existingCmd: currentCmd, platform });

@@ -128,17 +128,39 @@ function makeParents(dst) {
   for (const d of made) { fs.mkdirSync(d); manifest.dirs.push(d); }
   if (made.length) saveManifest();
 }
+/** 'missing', 'link' (a junction or symbolic link) or 'real' (a folder or file of its own). */
+function placeKind(p) {
+  const st = fs.lstatSync(p, { throwIfNoEntry: false });
+  if (!st) return 'missing';
+  return st.isSymbolicLink() ? 'link' : 'real';
+}
 const removeDirs = (dirs) => { for (const d of [...dirs].reverse()) try { fs.rmdirSync(d); } catch { /* not empty: keep it */ } };
 
 // ------------------------------------------------------------------ rollback
 
 if (opt('--rollback')) {
   const mf = JSON.parse(fs.readFileSync(opt('--rollback'), 'utf8'));
-  for (const f of mf.files) fs.copyFileSync(f.backup, f.path);
-  for (const j of [...mf.junctions].reverse()) execFileSync('cmd', ['/c', 'rmdir', j.path]);
-  for (const r of [...mf.renames].reverse()) fs.renameSync(r.dst, r.src);
+  // An earlier --rollback may have stopped halfway, or finished. What it put back stays: its new path
+  // is empty again or, in a chain, taken by another folder that is back.
+  const back = [];
+  for (const r of mf.renames) {
+    if (placeKind(r.src) === 'real' && (placeKind(r.dst) === 'missing' || back.some((o) => lower(o.src) === lower(r.dst)))) back.push(r);
+  }
+  // Only the links this script made are removed. A real folder now at such a place holds someone's files.
+  const real = mf.junctions.filter((j) => placeKind(j.path) === 'real' && !back.some((r) => lower(r.src) === lower(j.path)));
+  if (real.length) fail(`nothing changed: these are no longer the links this move made:\n${real.map((j) => `  ${j.path}`).join('\n')}\nMove them somewhere else, then run --rollback again.`);
+  // The files are named by their new paths. The ones an earlier rollback restored may have changed since.
+  const files = back.length && mf.filesRestored ? [] : mf.files;
+  const nowAt = (p) => back.reduceRight((q, r) => (under(q, r.dst) ? r.src + q.slice(r.dst.length) : q), p);
+  for (const f of files) fs.copyFileSync(f.backup, nowAt(f.path));
+  writeAtomic(opt('--rollback'), JSON.stringify({ ...mf, filesRestored: true }, null, 2));
+  // unlink takes away the link, never what it points at, and refuses a real folder.
+  const links = mf.junctions.filter((j) => placeKind(j.path) === 'link').reverse();
+  for (const j of links) fs.unlinkSync(j.path);
+  const renames = mf.renames.filter((r) => !back.includes(r)).reverse();
+  for (const r of renames) fs.renameSync(r.dst, r.src);
   removeDirs(mf.dirs || []);
-  console.log(`rolled back: ${mf.files.length} file(s) restored, ${mf.junctions.length} junction(s) removed, ${mf.renames.length} rename(s) undone`);
+  console.log(`rolled back: ${files.length} file(s) restored, ${links.length} junction(s) removed, ${renames.length} rename(s) undone${back.length ? `; ${back.length} were already back` : ''}`);
   process.exit(0);
 }
 
@@ -188,6 +210,12 @@ for (const m of moves) {
   }
   if (m.from[0].toLowerCase() !== m.to[0].toLowerCase()) fail(`${m.from} and ${m.to} are on different drives`);
   if (finalOf(m.from).toLowerCase() !== m.to.toLowerCase()) fail(`${m.to} does not match where its parent's move puts it (${finalOf(m.from)})`);
+}
+
+// The link for an old path is made last, so it finds the path taken when another folder moved there.
+for (const j of ALREADY ? [] : opts('--junction')) {
+  const m = moves.find((o) => lower(o.to) === lower(j));
+  if (m) fail(`--junction ${j}: ${m.from} moves to that path, so no link fits there. Nothing moved. Leave this --junction out.`);
 }
 
 // Children of a moved parent move first, inside the old parent, then the parent.
@@ -836,7 +864,11 @@ if (lnks.length) {
 for (const j of junctions) {
   const target = finalOf(j);
   if (APPLY) {
-    execFileSync('cmd', ['/c', 'mklink', '/J', j, target], { stdio: 'ignore' });
+    try {
+      fs.symlinkSync(target, j, 'junction');
+    } catch (e) {
+      fail(`the folders are moved, but there is no link at ${j} (${e.code || e.message}). Nothing there was changed.\nTo undo the move, clear that place first, then run: node ${path.join(finalOf(CORE), 'ops', 'scripts', 'move-workspace.mjs')} --rollback "${path.join(backupDir, 'manifest.json')}"`);
+    }
     manifest.junctions.push({ path: j, target });
     saveManifest();
   }

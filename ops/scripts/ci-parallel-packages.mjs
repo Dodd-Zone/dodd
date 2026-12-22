@@ -29,6 +29,7 @@ const PACKAGES = [
 
 const DIRECT = [
   '../../packages/core-lib/src/trim-text.selftest.mjs',
+  '../../packages/core-lib/src/command-quote.selftest.mjs',
   '../../packages/core-lib/src/quotas.selftest.mjs',
   '../../packages/core-lib/src/outcomes.selftest.mjs',
   '../../packages/core-lib/src/content-links.selftest.mjs',
