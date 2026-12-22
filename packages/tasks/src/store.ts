@@ -12,7 +12,7 @@
 // Deleting a task moves its file and its comments to content/.trash/tasks/,
 // where restore() finds them; its id stays taken.
 
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
@@ -30,7 +30,7 @@ import {
   type TaskPatch,
   type TaskWorker,
 } from "./schema.ts";
-import { joinFrontmatter, slugify, splitFrontmatter } from "./format.ts";
+import { joinFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { recordActivity } from "./activity.ts";
 import { withStoreWrite } from "./write-lock.ts";
@@ -126,7 +126,10 @@ function decorate(t: Task, s: TaskSettings): Task {
 /** A file on disk -> a Task. Tolerant: hand-edited values that do not fit the
  *  schema are shown as they are rather than hiding the task. */
 export function taskFromText(text: string, relPath: string, fallbackId: string, settings: TaskSettings = DEFAULT_SETTINGS): Task {
-  const { data, body } = splitFrontmatter(text);
+  return taskFromDoc(splitFrontmatter(text), relPath, fallbackId, settings);
+}
+
+function taskFromDoc({ data, body }: SplitDoc, relPath: string, fallbackId: string, settings: TaskSettings): Task {
   const extra: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data)) if (!KNOWN.has(k)) extra[k] = v;
   const worker = asWorker(data.worker);
@@ -234,6 +237,43 @@ function brokenTask(text: string, relPath: string, id: string, error: unknown, s
   }, settings);
 }
 
+/** What list() keeps of one file: the parsed text, never anything taken from the settings. */
+interface Remembered {
+  stamp: string;
+  doc: SplitDoc;
+}
+
+/** Per tasks folder, for the whole process: callers open a store for every request. A file's entry holds only
+ *  while its stamp is the same, and only list() reads it. */
+const remembered = new Map<string, Map<string, Remembered>>();
+
+/** A file changed this shortly before it was read is not kept: a second save in the same tick of the file system's
+ *  clock (2 seconds on the coarsest) would leave its dates as they are. */
+const SETTLED_MS = 2000;
+
+/** The furthest the wall clock has run ahead of the process's steady clock. */
+let clockLead = -Infinity;
+
+/** A clock set back can give a later save the dates of an earlier one, so nothing kept from before is used. */
+function forgetAfterClockStepBack(): void {
+  const lead = Date.now() - performance.now();
+  if (lead < clockLead - 500) {
+    remembered.clear();
+    clockLead = lead;
+  } else clockLead = Math.max(clockLead, lead);
+}
+
+/** A file's dates, size and identity, and when it last changed; undefined when they can't be read. The change date
+ *  (ctime) and the file number also catch a file put in place with an old modification date. */
+function stampOf(path: string): { stamp: string; changed: number } | undefined {
+  try {
+    const s = statSync(path, { bigint: true });
+    return { stamp: `${s.mtimeNs} ${s.ctimeNs} ${s.size} ${s.ino} ${s.dev}`, changed: Number(s.mtimeMs > s.ctimeMs ? s.mtimeMs : s.ctimeMs) };
+  } catch {
+    return undefined;
+  }
+}
+
 function frontmatterOf(t: Task): Record<string, unknown> {
   return {
     id: t.id,
@@ -297,24 +337,28 @@ export function openTaskStore(opts: TaskStoreOptions) {
   }
 
   /** One file -> its task, or a stand-in that says why it cannot be read (brokenTask). A scoped read throws
-   *  instead, and so does a file that is gone. */
-  function readIn(base: string, shown: string, id: string, file: string, s: TaskSettings): Task {
+   *  instead, and so does a file that is gone. `keep` gets the parsed text, never that of a stand-in: a file can
+   *  be unreadable for a moment without its stamp changing. */
+  function readIn(base: string, shown: string, id: string, file: string, s: TaskSettings, keep?: (doc: SplitDoc) => void): Task {
     let text = "";
     try {
       text = readFileSync(join(base, file), "utf8");
       const damage = damageOf(text);
       if (damage) throw new Error(damage);
-      return taskFromText(text, `${shown}/${file}`, id, s);
+      const doc = splitFrontmatter(text);
+      const task = taskFromDoc(doc, `${shown}/${file}`, id, s);
+      keep?.(doc);
+      return task;
     } catch (error) {
       if (opts.scopedReads || (error as NodeJS.ErrnoException).code === "ENOENT") throw error;
       return brokenTask(text, `${shown}/${file}`, id, error, s);
     }
   }
 
-  function readAll(base: string, shown: string, found: { id: string; file: string }[], s: TaskSettings): Task[] {
+  function readAll(base: string, shown: string, found: { id: string; file: string }[], s: TaskSettings, keep?: (doc: SplitDoc) => void): Task[] {
     return found.flatMap(({ id, file }) => {
       try {
-        return [readIn(base, shown, id, file, s)];
+        return [readIn(base, shown, id, file, s, keep)];
       } catch {
         // Deleted since the listing, or a scoped read: a broken sibling must not expose its diagnostics or mask
         // a readable task when a granted action resolves a project key.
@@ -327,15 +371,44 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return readIn(dir, "tasks", id, file, s);
   }
 
-  function list(): Task[] {
+  /** Every task, each read from its file. Whatever writes, or decides what to write, uses this and read(). */
+  function listFromDisk(): Task[] {
     return readAll(dir, "tasks", files(), settings());
+  }
+
+  /** Every task, for showing and searching. A file whose stamp has not changed is not read again; the settings are
+   *  applied on every call. A scoped read always goes to disk. */
+  function list(): Task[] {
+    if (opts.scopedReads) return listFromDisk();
+    const s = settings();
+    forgetAfterClockStepBack();
+    const known = remembered.get(dir);
+    // Built anew each time, so a file that is gone is forgotten.
+    const kept = new Map<string, Remembered>();
+    const tasks = files().flatMap(({ id, file }) => {
+      // Both taken before the read: a file replaced meanwhile then no longer matches what is kept for it.
+      const readAt = Date.now();
+      const now = stampOf(join(dir, file));
+      const hit = known?.get(file);
+      if (hit && hit.stamp === now?.stamp) {
+        kept.set(file, hit);
+        // The caller gets its own copy: nothing it changes reaches the next one.
+        return [taskFromDoc({ data: structuredClone(hit.doc.data), body: hit.doc.body }, `tasks/${file}`, id, s)];
+      }
+      const keep = now && readAt - now.changed >= SETTLED_MS
+        ? (doc: SplitDoc) => void kept.set(file, { stamp: now.stamp, doc: { data: structuredClone(doc.data), body: doc.body } })
+        : undefined;
+      return readAll(dir, "tasks", [{ id, file }], s, keep);
+    });
+    remembered.set(dir, kept);
+    return tasks;
   }
 
   /** A task named by its id (T-0042) or its key (CSA-12) -> its id. */
   function idOf(ref: string): string {
     const r = ref.trim().toUpperCase();
     if (!KEY_RE.test(r) || ID_RE.test(r)) return r;
-    return list().find((t) => t.key === r)?.id ?? r;
+    return listFromDisk().find((t) => t.key === r)?.id ?? r;
   }
 
   function fileOf(ref: string): string | null {
@@ -381,7 +454,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
   function reserveKey(projectKey: string): string {
     const used = new Set<number>();
     const s = settings();
-    for (const t of [...list(), ...trashed(s)]) {
+    for (const t of [...listFromDisk(), ...trashed(s)]) {
       const m = t.key?.match(KEY_RE);
       if (m && m[1] === projectKey) used.add(Number(m[2]));
     }
@@ -612,7 +685,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // The old settings say which projects were real ones (a free-text project
     // is left alone).
     const old = settings();
-    const before = list();
+    const before = listFromDisk();
     const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
     let moved = 0;
     for (const t of before) {

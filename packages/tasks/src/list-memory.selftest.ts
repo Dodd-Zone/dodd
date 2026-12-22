@@ -1,0 +1,347 @@
+// list() keeps what it parsed of an unchanged file. A stale list could overwrite the owner's text, so each rule
+// that keeps it honest has a case here that fails without the rule. Throwaway folders only.
+//
+//   pnpm --filter @dodd/tasks selftest
+
+import { execFileSync } from "node:child_process";
+import fs, { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync, type BigIntStats } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { DEFAULT_SETTINGS, saveTaskSettings } from "./settings.ts";
+import { openTaskStore, TaskConflictError, TaskNotFoundError } from "./store.ts";
+
+let pass = 0;
+let total = 0;
+function check(name: string, ok: boolean, detail = "") {
+  total += 1;
+  if (ok) pass += 1;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok || !detail ? "" : `: ${detail}`}`);
+}
+
+// What the store sees of the disk and the clock can be changed here, to make the rare cases happen every time.
+const realRead = fs.readFileSync;
+const realStat = fs.statSync;
+const realNow = Date.now;
+/** Task files read since the last call of readsOf(). */
+let reads: string[] = [];
+/** A path whose next read fails, as while another program holds the file. */
+let busyOnce: string | undefined;
+/** Runs right after the next read of a path: something replaces the file while it is being read. */
+let afterRead: { path: string; run: () => void } | undefined;
+/** Paths whose dates, size and file number stay as told, whatever happens to them. */
+const frozen = new Map<string, BigIntStats>();
+let clockSkew = 0;
+
+fs.readFileSync = ((path: string, ...rest: unknown[]) => {
+  if (path === busyOnce) {
+    busyOnce = undefined;
+    throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
+  }
+  const out = (realRead as (...a: unknown[]) => unknown)(path, ...rest);
+  if (String(path).endsWith(".md")) reads.push(String(path));
+  if (path === afterRead?.path) {
+    const { run } = afterRead;
+    afterRead = undefined;
+    run();
+  }
+  return out;
+}) as typeof fs.readFileSync;
+fs.statSync = ((path: string, options?: { bigint?: boolean }) =>
+  (options?.bigint && frozen.get(path)) || (realStat as (...a: unknown[]) => unknown)(path, options)) as typeof fs.statSync;
+syncBuiltinESMExports();
+Date.now = () => realNow() + clockSkew;
+
+const readsOf = <T>(run: () => T): [T, number] => {
+  reads = [];
+  return [run(), reads.length];
+};
+
+const stampNow = (path: string): BigIntStats => {
+  const s = realStat(path, { bigint: true });
+  const { mtimeNs, ctimeNs, mtimeMs, ctimeMs, size, ino, dev } = s;
+  return { mtimeNs, ctimeNs, mtimeMs, ctimeMs, size, ino, dev } as BigIntStats;
+};
+/** From now on the file looks unchanged to stat, so memory holds the old version and believes it. */
+const freeze = (path: string) => void frozen.set(path, stampNow(path));
+
+const sleep = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+const roots: string[] = [];
+
+/** A task file. Titles of the same length give files of the same size. */
+const taskText = (title: string, fields: Record<string, string> = {}, body = "Notes.\n") => {
+  const all = { id: "T-0001", title, status: "todo", owner: "me", created: "2026-12-01T00:00:00.000Z", updated: "2026-12-01T00:00:00.000Z", ...fields };
+  return `---\n${Object.entries(all).map(([k, v]) => `${k}: ${v}`).join("\n")}\n---\n\n${body}`;
+};
+
+/** A workspace of its own with one task file. */
+function workspace(text = taskText("Alpha")) {
+  const root = mkdtempSync(join(tmpdir(), "dodd-list-memory-"));
+  roots.push(root);
+  const contentDir = join(root, "content");
+  const stateDir = join(root, ".dodd");
+  mkdirSync(join(contentDir, "tasks"), { recursive: true });
+  const file = join(contentDir, "tasks", "T-0001-task.md");
+  writeFileSync(file, text);
+  // A new store on every call, as the dashboard and the MCP server do.
+  const open = (scopedReads = false) => openTaskStore({ contentDir, stateDir, scopedReads });
+  return { contentDir, stateDir, file, open, list: () => open().list(), title: () => open().list()[0]?.title };
+}
+
+const WEB = { ...DEFAULT_SETTINGS, projects: [{ key: "WEB", name: "Web" }] };
+const PARKED = { ...DEFAULT_SETTINGS, statuses: [...DEFAULT_SETTINGS.statuses, { id: "parked", label: "Parked", category: "waiting" as const }] };
+const OLD = new Date("2026-01-01T00:00:00.000Z");
+
+try {
+  // Every file is made first, so one wait is enough for all of them to be old enough to keep.
+  const used = workspace();
+  const future = workspace();
+  utimesSync(future.file, new Date(realNow() + 3_600_000), new Date(realNow() + 3_600_000));
+  const applied = workspace(taskText("Alpha", { priority: "p1" }));
+  const edited = workspace();
+  const putInPlace = workspace();
+  utimesSync(putInPlace.file, OLD, OLD);
+  const dateSetBack = workspace();
+  utimesSync(dateSetBack.file, OLD, OLD);
+  const fields = (["mtimeNs", "ctimeNs", "size", "ino", "dev"] as const).map((field) => ({ field, ws: workspace() }));
+  const coarse = workspace();
+  const clockBack = workspace();
+  const whileRead = workspace();
+  const otherProcess = workspace();
+  const copies = workspace(taskText("Alpha", { labels: "[a, b]", sessions: "[s1]", links: "[l1]", worker: "{session: s1, harness: h1}", custom: "{list: [1]}" }));
+  const conflict = workspace();
+  const byKey = workspace(taskText("Alpha", { key: "WEB-1", project: "WEB" }));
+  saveTaskSettings(byKey.contentDir, WEB);
+  const nextKey = workspace(taskText("Alpha", { key: "WEB-1", project: "WEB" }));
+  saveTaskSettings(nextKey.contentDir, WEB);
+  const moved = workspace();
+  saveTaskSettings(moved.contentDir, PARKED);
+  const broken = workspace("---\nid: T-0001\ntitle: Alpha\n");
+  const busy = workspace();
+  const scoped = workspace();
+  const scopedFirst = workspace();
+  const gone = workspace();
+  const big = workspace();
+  for (let n = 2; n <= 430; n += 1) {
+    const id = `T-${String(n).padStart(4, "0")}`;
+    const body = `## Goal\n\n${"A line of notes about this task, long enough to look like a real one.\n".repeat(20)}\n- [ ] one\n- [x] two\n`;
+    writeFileSync(join(big.contentDir, "tasks", `${id}-task.md`), taskText(`Task ${n}`, { id, priority: "p2", labels: "[a, b]", sessions: "[s1, s2]" }, body));
+  }
+  sleep(2100);
+
+  // Memory is used at all, and across stores.
+  {
+    const [first, a] = readsOf(used.list);
+    const [second, b] = readsOf(used.list);
+    check("an unchanged file is read once, and the next store gets the same task without reading it", a === 1 && b === 0 && isDeepStrictEqual(first, second), `${a} then ${b}`);
+    writeFileSync(used.file, taskText("Bravo"));
+    const [, c] = readsOf(used.list);
+    const [, d] = readsOf(used.list);
+    check("a file changed less than 2 seconds ago is not kept", c === 1 && d === 1, `${c} then ${d}`);
+    const [, e] = readsOf(future.list);
+    const [, f] = readsOf(future.list);
+    check("a file dated in the future, as after the clock went back, is not kept", e === 1 && f === 1, `${e} then ${f}`);
+  }
+  {
+    const [before] = readsOf(applied.list);
+    saveTaskSettings(applied.contentDir, {
+      ...DEFAULT_SETTINGS,
+      statuses: DEFAULT_SETTINGS.statuses.map((s) => (s.id === "todo" ? { ...s, category: "waiting" as const } : s)),
+      priorities: [...DEFAULT_SETTINGS.priorities].reverse(),
+    });
+    const [after, n] = readsOf(applied.list);
+    check("new settings count at once for a task that is not read again",
+      n === 0 && before[0].category === "open" && after[0].category === "waiting" && before[0].priority_rank === 0 && after[0].priority_rank === 2,
+      `${n} reads, ${after[0].category} ${after[0].priority_rank}`);
+  }
+
+  // Check 1: an edit from outside shows in the next list().
+  {
+    edited.list();
+    writeFileSync(edited.file, taskText("Bravo"));
+    check("check 1: other text of the same length shows", edited.title() === "Bravo", edited.title());
+
+    putInPlace.list();
+    const before = stampNow(putInPlace.file);
+    const next = `${putInPlace.file}.new`;
+    writeFileSync(next, taskText("Bravo"));
+    utimesSync(next, OLD, OLD);
+    renameSync(next, putInPlace.file);
+    const after = stampNow(putInPlace.file);
+    check("check 1: a file put in place with the old date and size shows",
+      before.mtimeNs === after.mtimeNs && before.size === after.size && putInPlace.title() === "Bravo", putInPlace.title());
+
+    dateSetBack.list();
+    const was = stampNow(dateSetBack.file);
+    writeFileSync(dateSetBack.file, taskText("Bravo"));
+    utimesSync(dateSetBack.file, OLD, OLD);
+    const is = stampNow(dateSetBack.file);
+    check("check 1: the same file rewritten with its date set back shows",
+      was.mtimeNs === is.mtimeNs && was.size === is.size && was.ino === is.ino && dateSetBack.title() === "Bravo", dateSetBack.title());
+  }
+  for (const { field, ws } of fields) {
+    ws.list();
+    freeze(ws.file);
+    writeFileSync(ws.file, taskText("Bravo"));
+    const kept = ws.title();
+    const stamp = frozen.get(ws.file)!;
+    frozen.set(ws.file, { ...stamp, [field]: stamp[field] + 1n } as BigIntStats);
+    check(`check 1: another ${field} alone reads the file again`, kept === "Alpha" && ws.title() === "Bravo", `${kept} then ${ws.title()}`);
+    frozen.delete(ws.file);
+  }
+  {
+    // Whole-second dates: both saves carry the same stamp.
+    writeFileSync(coarse.file, taskText("Alpha"));
+    const second = Math.floor(realNow() / 1000) * 1000;
+    frozen.set(coarse.file, { ...stampNow(coarse.file), mtimeMs: BigInt(second), ctimeMs: BigInt(second), mtimeNs: BigInt(second) * 1_000_000n, ctimeNs: BigInt(second) * 1_000_000n } as BigIntStats);
+    const first = coarse.title();
+    writeFileSync(coarse.file, taskText("Bravo"));
+    check("check 1: two edits within one second on whole-second dates both show", first === "Alpha" && coarse.title() === "Bravo", `${first} then ${coarse.title()}`);
+    frozen.delete(coarse.file);
+
+    clockBack.list();
+    freeze(clockBack.file);
+    writeFileSync(clockBack.file, taskText("Bravo"));
+    clockSkew = -3_600_000;
+    check("check 1: after the clock went back, nothing kept from before is used", clockBack.title() === "Bravo", clockBack.title());
+    clockSkew = 0;
+    frozen.delete(clockBack.file);
+
+    // A file server whose clock is behind: a file just written looks old, so only the order of stat and read helps.
+    clockSkew = 60_000;
+    afterRead = { path: whileRead.file, run: () => writeFileSync(whileRead.file, taskText("Bravo")) };
+    const during = whileRead.title();
+    check("check 1: a file replaced while it was read shows the next time", during === "Alpha" && whileRead.title() === "Bravo", `${during} then ${whileRead.title()}`);
+    clockSkew = 0;
+  }
+
+  // Check 2: a second process writes, the first sees it.
+  {
+    otherProcess.list();
+    const code = `const [store, contentDir, stateDir] = process.argv.slice(1);
+      const { openTaskStore } = await import(store);
+      openTaskStore({ contentDir, stateDir }).update("T-0001", { title: "Bravo" });`;
+    execFileSync(process.execPath, ["--import", import.meta.resolve("tsx"), "--input-type=module", "-e", code, new URL("./store.ts", import.meta.url).href, otherProcess.contentDir, otherProcess.stateDir]);
+    check("check 2: what a second process wrote shows", otherProcess.title() === "Bravo", otherProcess.title());
+  }
+
+  // Check 3: a caller can change what it got without changing what the next one gets.
+  {
+    const first = copies.list()[0];
+    const original = structuredClone(first);
+    const spoil = (t: typeof first) => {
+      t.title = "spoiled";
+      t.body = "spoiled";
+      t.labels!.push("spoiled");
+      t.sessions!.push("spoiled");
+      t.links!.push("spoiled");
+      t.worker!.harness = "spoiled";
+      (t.extra.custom as { list: unknown[] }).list.push("spoiled");
+      t.extra.added = "spoiled";
+    };
+    spoil(first);
+    const [second, n] = readsOf(() => copies.list()[0]);
+    check("check 3: changing a task that was just read changes nothing for the next caller", n === 0 && isDeepStrictEqual(second, original), JSON.stringify(second));
+    spoil(second);
+    const third = copies.list()[0];
+    check("check 3: nor does changing one that came from memory", isDeepStrictEqual(third, original), JSON.stringify(third));
+  }
+
+  // Check 4: whatever writes reads the disk, also while memory holds an old version.
+  {
+    const seen = conflict.list()[0].updated;
+    freeze(conflict.file);
+    const theirs = taskText("Bravo", { updated: "2026-12-02T00:00:00.000Z" }, "The owner's new text.\n");
+    writeFileSync(conflict.file, theirs);
+    const stale = conflict.list()[0];
+    let error: unknown;
+    try { conflict.open().update("T-0001", { body: "An agent's text.\n" }, seen); } catch (e) { error = e; }
+    check("check 4: if_updated refuses a stale edit although memory holds the old version",
+      stale.updated === seen && error instanceof TaskConflictError && realRead(conflict.file, "utf8") === theirs, String(error));
+
+    byKey.list();
+    freeze(byKey.file);
+    writeFileSync(byKey.file, taskText("Alpha", { key: "WEB-7", project: "WEB" }));
+    let missing: unknown;
+    try { byKey.open().update("WEB-1", { title: "Bravo" }); } catch (e) { missing = e; }
+    check("check 4: a write by key finds the task by what is on disk", byKey.list()[0].key === "WEB-1" && missing instanceof TaskNotFoundError, String(missing));
+    check("check 4: trash returns what is on disk", byKey.open().trash("T-0001").key === "WEB-7");
+
+    nextKey.list();
+    freeze(nextKey.file);
+    writeFileSync(nextKey.file, taskText("Alpha", { key: "WEB-7", project: "WEB" }));
+    const created = nextKey.open().create({ title: "Second", project: "WEB" });
+    check("check 4: a new key is counted from what is on disk", created.key === "WEB-8", created.key);
+
+    moved.list();
+    freeze(moved.file);
+    writeFileSync(moved.file, taskText("Alpha", { status: "parked" }));
+    const saved = moved.open().saveSettings(DEFAULT_SETTINGS);
+    check("check 4: saving the settings moves tasks by what is on disk",
+      saved.moved === 1 && /^status: todo$/m.test(readFileSync(moved.file, "utf8")), `${saved.moved} moved`);
+  }
+
+  // Check 5: a broken file is shown as broken, and is fine again after the repair.
+  {
+    const [first, a] = readsOf(() => broken.list()[0]);
+    const [, b] = readsOf(broken.list);
+    check("check 5: a broken file is shown as broken and is read every time", !!first.broken && a === 1 && b === 1, `${a} then ${b}`);
+    writeFileSync(broken.file, taskText("Alpha"));
+    check("check 5: it is fine after the repair", broken.title() === "Alpha" && !broken.list()[0].broken, broken.title());
+    writeFileSync(broken.file, "---\nid: T-0001\ntitle: Alpha\n");
+    check("check 5: and broken again when it breaks again", !!broken.list()[0].broken);
+
+    busyOnce = busy.file;
+    const held = busy.list()[0];
+    const free = busy.list()[0];
+    check("check 5: a file another program held for a moment is fine again, though nothing about it changed",
+      !!held.broken && !free.broken && free.title === "Alpha", `${held.broken} then ${free.broken}`);
+  }
+
+  // A scoped read neither uses the memory nor fills it.
+  {
+    scoped.list();
+    freeze(scoped.file);
+    writeFileSync(scoped.file, taskText("Bravo"));
+    const granted = scoped.open(true).list()[0].title;
+    check("a scoped read reads the disk", scoped.title() === "Alpha" && granted === "Bravo", granted);
+    scopedFirst.open(true).list();
+    const [, n] = readsOf(scopedFirst.list);
+    check("a scoped read keeps nothing", n === 1, `${n} reads`);
+  }
+
+  // A file that is gone leaves the memory.
+  {
+    gone.list();
+    freeze(gone.file);
+    const aside = `${gone.file}.aside`;
+    renameSync(gone.file, aside);
+    const without = gone.list().length;
+    writeFileSync(aside, taskText("Bravo"));
+    renameSync(aside, gone.file);
+    check("a file that was gone is read again when it is back", without === 0 && gone.title() === "Bravo", `${without}, ${gone.title()}`);
+  }
+
+  // Check 6: 430 tasks, on the real disk functions.
+  {
+    fs.readFileSync = realRead;
+    fs.statSync = realStat;
+    syncBuiltinESMExports();
+    const timed = () => {
+      const from = performance.now();
+      const n = big.list().length;
+      return { n, ms: performance.now() - from };
+    };
+    const first = timed();
+    const second = [timed(), timed(), timed()].reduce((a, b) => (b.ms < a.ms ? b : a));
+    check(`check 6: with ${first.n} tasks the second list() takes under a quarter of the first (${first.ms.toFixed(0)} ms, then ${second.ms.toFixed(0)} ms)`,
+      first.n === 430 && second.n === 430 && second.ms < first.ms / 4);
+  }
+} finally {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+}
+
+console.log(`\n${pass}/${total} list memory checks passed`);
+process.exit(pass === total ? 0 : 1);
