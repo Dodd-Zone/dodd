@@ -837,7 +837,7 @@ function withPlainVariables(command) {
 /** A here-document with a quoted end word that is saved (`cat > file <<'END'`, or `>>`) or handed to Node (`node - <<'END'`): its start, then its text. */
 const TEXT_RE = /(?<![^\n;&])([ \t]*(?:cat[ \t]*>{1,2}[ \t]*(?:"[^"\n]*"|[^\s"'\\;&|<>()]+)|node[ \t]+-)[ \t]*<<[ \t]*(['"])([A-Za-z_]\w*)\2)(?=\n)([\s\S]*?)\n\3(?=\n|$)/g;
 /** Words that may run a saved text, or read their commands from one, and a program given by its path or a variable. */
-const RUNS_TEXT_RE = /\b(?:(?:ba|z|da|k|c|fi|pw)?sh|powershell|cmd|bat|ps1|wsl|source|eval|exec|xargs|chmod|alias|npm|npx|pnpm|yarn|make|start)\b|(?:^|[\n;&|])\s*(?:[.~$/]|[A-Za-z]:)/i;
+const RUNS_TEXT_RE = /\b(?:(?:ba|z|da|k|c|fi|pw)?sh|powershell|cmd|bat|ps1|wsl|source|eval|exec|xargs|chmod|alias|npm|npx|pnpm|yarn|make|start)\b|(?:^|[\n;&|])[ \t]*(?:[.~$/]|[A-Za-z]:)/i;
 /** Does `dodd open` stand only in the text of such here-documents, in a command that names no shell? */
 function opensOnlyInText(command) {
   const starts = command.split("<<").length - 1;
@@ -885,8 +885,8 @@ function onlyReadsGrantCode(command) {
   if (text === null || [command, text].some((t) => /yes|confirm/i.test(plain(t))) || /["']/.test(text.replace(SHELL_TOKEN_RE, ""))) return false;
   const named = (s) => GRANT_NAME_RE.test(plain(s));
   return segmentsOf(text).map((s) => s.trim().replace(/^git -C [\w./:-]+ /, "git ")).every((s) => READ_STEP_RE.test(s)
-    || (((!/^(?:sed|find)\b|^\S*[\\/]/.test(s) && readOnlySegment(s)) || FILTER_RE.test(s)) && !READER_RUNS_RE.test(s)
-      && !/[`&(<>\\|#\n]/.test(withoutStrings(s.replace(/2>&1|2>\/dev\/null/g, "")))
+    || (((!/^(?:sed|find|printf|uniq|less)\b|^\S*[\\/]/.test(s) && readOnlySegment(s)) || FILTER_RE.test(s)) && ![s, unquote(s)].some((t) => READER_RUNS_RE.test(t))
+      && !/[`$&(<>\\|#\n]/.test(withoutStrings(s.replace(/2>&1|2>\/dev\/null/g, "")))
       && !named(s.replace(/\bpack-grant(?:-cli\b|\.mjs\b)/g, "_"))));
 }
 

@@ -327,6 +327,10 @@ try {
     ["a filter with one more option", `${HERE} sed -n 1,12p -s src/pack-grant-cli.ts`],
     ["a read with an option that writes", `${HERE} git diff --output=a.txt -- src/pack-grant-cli.ts`],
     ["the same option, shortened", `${HERE} git diff --outp=a.txt -- src/pack-grant-cli.ts`],
+    ["the same option in quotes", `${HERE} git diff '--output=a.txt' -- src/pack-grant-cli.ts`],
+    ["a read with a variable that has no plain value", `${HERE} cat $X src/pack-grant-cli.ts`],
+    ["a printf beside the read", `${HERE} printf -v A x; cat src/pack-grant-cli.ts`],
+    ["a uniq with two files", `${HERE} uniq a.txt src/pack-grant-cli.ts`],
     ["a sort that writes", `${HERE} cat src/pack-grant-cli.ts | sort --o=a.txt`],
   ]) asks(name, "Bash", bash(command));
   // A wildcard counts as the .dodd folder only when it can spell it.
