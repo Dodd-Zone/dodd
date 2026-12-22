@@ -53,6 +53,8 @@ export function useOptionList(props: OptionList) {
   const popup = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<{ index: number; value: string; by: 'key' | 'pointer' } | null>(null);
+  /** Whether keys opened it: then its first active option has the ring of the focus. */
+  const [byKey, setByKey] = useState(false);
   const typed = useRef({ text: '', at: -Infinity });
 
   const free = (i: number) => i >= 0 && i < options.length && !options[i].disabled;
@@ -72,8 +74,9 @@ export function useOptionList(props: OptionList) {
     if (index >= 0) setActive({ index, value: valueOf(options[index]), by });
   };
   const focusControl = () => control.current?.focus({ preventScroll: true });
-  const openList = () => {
+  const openList = (key = true) => {
     setActive(null);
+    setByKey(key);
     focusControl(); // Safari gives a pressed button no focus, and the keys go to what has it
     if (!open) setOpen(true);
   };
@@ -176,7 +179,7 @@ export function useOptionList(props: OptionList) {
         aria-selected={values.includes(valueOf(o))}
         aria-disabled={o.disabled || undefined}
         data-part="option"
-        data-active={i === at ? (active?.by ?? 'key') : undefined}
+        data-active={i === at ? (active?.by ?? (byKey ? 'key' : 'pointer')) : undefined}
         // A list that opens or scrolls under a pointer at rest does not count as pointing.
         onPointerMove={(e) => { if ((e.movementX || e.movementY) && i !== at && free(i)) activate(i, 'pointer'); }}
         onClick={(e) => pick(i, e.nativeEvent)}
@@ -208,10 +211,13 @@ export function useOptionList(props: OptionList) {
     toggle: (e: MouseEvent) => {
       refuseSecondPress(e.nativeEvent);
       if (open) close('leave');
-      else openList();
+      else openList(e.detail === 0);
     },
     /** Other options now: start at the first one again. */
-    restart: () => setActive(null),
+    restart: () => {
+      setActive(null);
+      setByKey(true);
+    },
     onBlur: (e: FocusEvent) => {
       if (open && e.relatedTarget && !root.current?.contains(e.relatedTarget)) leave();
     },

@@ -1,7 +1,7 @@
 /* Select and Multi-select: a button with what is chosen, and the list that every choice opens, beside it or as the sheet of a phone.
    Needs tokens.css, focus.css, text-field.css (the button's box) and button.css (Close). Knobs: --select-max-width (of a button that holds
    its own name), --select-list-height. Parts: control, line, name, between, value, count, spoken; of the list: scrim, box, head, title,
-   list, option, tick, key, text, hint, note. */
+   list, option, tick, key, text, hint, note, and search in the sheet of a Combobox. */
 .dodd-select {
   position: relative;
   display: flex;
@@ -83,7 +83,7 @@
   min-height: 0;
   padding: var(--dodd-space-xs);
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
 }
 .dodd-options [data-part='list']:empty { display: none; }
 
@@ -111,7 +111,7 @@
 .dodd-options [aria-selected='true'] > svg { visibility: visible; }
 .dodd-options [data-active] { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
 .dodd-options [data-active] > [data-part='key'] { color: var(--dodd-color-text-secondary); }
-/* The focus is on the control; this is the ring of what its keys are on. Inside, because the list clips what sticks out. */
+/* The focus is on the control, and once keys are used this is the ring of what its keys are on. Inside, because the list clips what sticks out. */
 .dodd-options [data-active='key'] { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: calc(-1 * var(--dodd-focus-width)); }
 .dodd-options [aria-disabled='true'] { color: var(--dodd-color-text-muted); cursor: not-allowed; }
 
@@ -156,6 +156,8 @@
   font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
   overflow-wrap: anywhere;
 }
+/* Open, like the control in the page: the edge says so, the ring is in the list. */
+.dodd-options [data-part='search'] { --dodd-focus-width: 0px; flex: none; border-color: var(--dodd-color-emerald); }
 .dodd-options[data-form='sheet'] [data-part='list'] { padding: 0; border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-options[data-form='sheet'] [data-part='option'] { padding-inline: var(--dodd-space-sm); border-radius: 0; }
 .dodd-options[data-form='sheet'] [data-part='option'] + [data-part='option'] { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }

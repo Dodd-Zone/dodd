@@ -37,6 +37,8 @@ describe("Select", { concurrency: true }, () => {
     }
     await keys(page, "ArrowDown", "ArrowDown");
     assert.equal(await active(control), "P3");
+    const on = ex("select", "closed").getByRole("option", { name: "P3" });
+    assert.deepEqual([await style(on, "outlineStyle"), await style(on, "outlineColor")], ["solid", rgb("emerald")], "the ring is on what the keys move");
     await keys(page, "ArrowDown");
     assert.equal(await active(control), "P3", "it stops at the end");
     await keys(page, "Home");
@@ -84,7 +86,7 @@ describe("Select", { concurrency: true }, () => {
     assert.ok(Math.abs(l.y - c.bottom - 4) < 1 && Math.abs(l.x - c.x) < 1 && Math.abs(l.width - c.width) < 1, JSON.stringify([c, l]));
     assert.equal(await style(control, "borderTopColor"), rgb("emerald"));
     const [one, two] = [example.getByRole("option", { name: "P1" }), example.getByRole("option", { name: "P2" })];
-    assert.deepEqual([await style(two, "backgroundColor"), await style(two.locator("svg"), "color"), await style(two, "outlineStyle")], [rgb("selected"), rgb("emerald"), "solid"]);
+    assert.deepEqual([await style(two, "backgroundColor"), await style(two.locator("svg"), "color"), await style(two, "outlineStyle")], [rgb("selected"), rgb("emerald"), "none"], "a press shows no ring");
     assert.deepEqual([await style(one, "color"), await style(one.locator("svg"), "visibility")], [rgb("text-secondary"), "hidden"]);
     await one.hover();
     assert.deepEqual([await style(one, "backgroundColor"), await style(one, "outlineStyle"), await active(control)], [rgb("selected"), "none", "P1"], "what is pointed at is the active one");
@@ -347,6 +349,7 @@ describe("on a phone", { concurrency: true }, () => {
     await control.click();
     assert.ok(await focused(search));
     assert.ok(parseFloat(await style(search, "fontSize")) >= 16);
+    assert.equal(await style(example.getByRole("button", { name: "Close" }), "fontWeight"), "500", "the button of the sheet looks like a button");
     await page.keyboard.type("orb");
     assert.deepEqual([await active(search), await example.getByRole("option").count()], ["Search", 1]);
     await keys(page, "Enter");
@@ -386,7 +389,7 @@ describe("on a phone", { concurrency: true }, () => {
     for (const c of FAMILY) await expectTargets(page, { min: 44, scope: `[data-component="${c}"]`, allow: ".dodd-row a[data-part=title]" });
     await expectNotClipped(page);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
-    const sizes = await page.locator(FAMILY.map((c) => `[data-component="${c}"] [data-part=control]`).join()).evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
+    const sizes = await page.locator(FAMILY.map((c) => `[data-component="${c}"] [role=combobox]`).join()).evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
     assert.ok(sizes.length > 30 && sizes.every((s) => s >= 16), `smallest ${Math.min(...sizes)}px`);
   }, { view: "phone" });
 });

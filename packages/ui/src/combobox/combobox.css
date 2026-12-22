@@ -31,7 +31,7 @@
 .dodd-combobox > [data-part='frame']:has(> [aria-expanded='true']) { border-color: var(--dodd-color-emerald); }
 .dodd-combobox > [data-part='frame']:has(> [aria-expanded='true']) > svg { transform: rotate(180deg); }
 
-.dodd-combobox [data-part='control'] {
+.dodd-combobox > [data-part='frame'] > [data-part='control'] {
   /* The frame draws the ring for its input. */
   --dodd-focus-width: 0px;
   flex: 1 1 calc(2 * var(--dodd-space-xxl));
@@ -47,8 +47,8 @@
   font: inherit;
   text-overflow: ellipsis;
 }
-.dodd-combobox [data-part='chip'] ~ [data-part='control'] { align-self: center; height: var(--dodd-space-xl); }
-.dodd-combobox [data-part='control']::placeholder { color: var(--dodd-color-text-muted); opacity: 1; }
+.dodd-combobox > [data-part='frame'] > [data-part='chip'] ~ [data-part='control'] { align-self: center; height: var(--dodd-space-xl); }
+.dodd-combobox > [data-part='frame'] > [data-part='control']::placeholder { color: var(--dodd-color-text-muted); opacity: 1; }
 .dodd-combobox > [data-part='frame']:has(> [data-part='control'][aria-expanded='false']:focus-visible) {
   outline: var(--dodd-focus-width) solid var(--dodd-focus-color);
   outline-offset: var(--dodd-focus-offset);
@@ -105,7 +105,7 @@
 /* 44px targets; the height of a line of chips too. */
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-combobox > [data-part='frame']:has(> [data-part='chip']) { padding-block: 0; }
-  .dodd-combobox [data-part='chip'] ~ [data-part='control'],
+  .dodd-combobox > [data-part='frame'] > [data-part='chip'] ~ [data-part='control'],
   .dodd-combobox [data-part='chip'] { height: auto; min-height: var(--dodd-size-control-phone); }
   .dodd-combobox [data-part='remove'] { width: var(--dodd-size-control-phone); height: var(--dodd-size-control-phone); }
 }
