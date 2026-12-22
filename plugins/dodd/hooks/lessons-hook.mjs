@@ -655,8 +655,10 @@ function realTarget(p) {
       // one name up; a root that can't be read leaves the text as it is
     }
   }
-  return process.platform === "win32" || process.platform === "darwin" ? dir.toLowerCase() : dir;
+  return foldCase(dir);
 }
+
+const foldCase = (p) => (process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p);
 
 /** Whether a resolved path stands on a network share: \\server\share\..., also as \\?\UNC\server\share\... */
 const onNetwork = (full) => process.platform === "win32" && /^\\\\(?:[?.]\\UNC\\|(?![?.]\\))/i.test(full);
@@ -665,20 +667,9 @@ const within = (target, root) => target === root || target.startsWith(root.endsW
 
 /** Every reason that applies to one of `files`, in this order: a file under .dodd/lessons/, .dodd/knowledge-updates/ (the
  *  service's fixed folder) or .dodd/activation/, the private machine registry (the pack switch's file), the pack lock, the
- *  pack trust record, the pack grant store and its lock, or the project grants. */
-function approvalStateReasons(files, ws, cwd) {
-  const given = files.filter((file) => typeof file === "string" && file.trim());
-  if (!given.length) return [];
-  const until = Date.now() + LOOKUP_MS;
-  // Each path is resolved once, whatever its length; one that cannot be resolved (null) counts as every one of them.
-  const real = (skip, ...parts) => {
-    try {
-      const full = path.resolve(...parts);
-      return skip(full) ? full : realTarget(full);
-    } catch {
-      return null;
-    }
-  };
+ *  pack trust record, the pack grant store and its lock, or the project grants. `found`: the call already has a reason.
+ *  Once there is one, nothing more is looked up, since a lookup can hang: the text of a path then names further reasons. */
+function approvalStateReasons(files, ws, cwd, found = false) {
   const state = stateDirOf(ws);
   const table = [
     [path.join(state, "lessons"), STATE_REASON],
@@ -690,14 +681,48 @@ function approvalStateReasons(files, ws, cwd) {
     [path.join(state, "pack-grants.json"), GRANT_STATE_REASON],
     [path.join(state, "locks", "pack-grants.lock"), GRANT_STATE_REASON],
     [path.join(state, "project-grants.json"), PROJECT_GRANT_REASON],
-  ].map(([file, reason]) => [real(() => false, file), reason]);
-  // A text such as "//host/x" is a network path in Windows, and a lookup there can wait for seconds. It can only be
-  // one of these files when they are on a share themselves.
-  const shared = table.some(([own]) => own === null || onNetwork(own));
-  // When the time is up, a path that is left counts as every one of them too, so the guard asks.
-  const targets = given.map((file) => (Date.now() > until ? null : real((full) => !shared && onNetwork(full), cwd, file)));
-  const hits = table.filter(([own]) => targets.some((target) => target === null || own === null || within(target, own)));
-  return [...new Set(hits.map(([, reason]) => reason))];
+  ];
+  const until = Date.now() + LOOKUP_MS;
+  const known = new Map();
+  // Each path is resolved once, whatever its length. One that can't be resolved, or not in time, is null and counts as every one of them.
+  const real = (full) => {
+    if (!known.has(full)) {
+      let target = null;
+      try {
+        if (Date.now() <= until) target = realTarget(full);
+      } catch {
+        // stays null
+      }
+      known.set(full, target);
+    }
+    return known.get(full);
+  };
+  const names = (full, own) => {
+    if (full === null) return true;
+    if (found) return [foldCase(full), known.get(full)].some((p) => p && [foldCase(own), known.get(own)].some((o) => o && within(p, o)));
+    const target = real(own);
+    if (target === null) return true;
+    // A text such as "//host/x" is a network path in Windows, and a lookup there can wait for seconds. It can only be
+    // one of these files when they are on a share themselves.
+    if (onNetwork(full) && !onNetwork(target)) return false;
+    return real(full) === null || within(real(full), target);
+  };
+  const hits = new Set();
+  for (const file of files) {
+    if (typeof file !== "string" || !file.trim()) continue;
+    let full = null;
+    try {
+      full = path.resolve(cwd, file);
+    } catch {
+      // no folder to start from: counts as every one of them
+    }
+    for (const [own, reason] of table) {
+      if (!names(full, own)) continue;
+      hits.add(reason);
+      found = true;
+    }
+  }
+  return [...new Set(table.map(([, reason]) => reason))].filter((reason) => hits.has(reason));
 }
 /** The same for shell text: what names each state file, in the same order. */
 const SHELL_STATE_TABLE = [
@@ -853,9 +878,9 @@ function fileProgramRelief(command, powershell, cwd, live, env = process.env) {
  * command names pack-grant and either is not literal (so --yes could be built at run time) or has a word
  * with yes or confirm in it, unless it is one literal dispatcher call (`dodd` or `node <path>/dodd.mjs`,
  * then `pack-grant`) with exactly one `--ws <folder>` that is disposable (see fileProgramRelief) and no
- * `--core`. A preview and `list` don't ask. Returns the reason, or "".
+ * `--core`. A preview and `list` don't ask. `found`: the call has a reason already, so no path is looked up. Returns the reason, or "".
  */
-function grantCommandReason(command, skeleton, powershell, live) {
+function grantCommandReason(command, skeleton, powershell, live, found) {
   if (!GRANT_NAME_RE.test(skeleton.replace(/[\\'"`^$]/g, ""))) return "";
   const segments = literalSegments(command, powershell);
   if (!segments) return GRANT_REASON;
@@ -870,7 +895,7 @@ function grantCommandReason(command, skeleton, powershell, live) {
   if (!dispatcher || ws.length !== 1 || all.includes("--") || all.some((w) => w.startsWith("--core") || w.startsWith("--ws="))) return GRANT_REASON;
   if (!all.includes("pack-grant")) return GRANT_REASON;
   const target = words[ws[0] + 1];
-  return target && isAbsolutePath(target) && pathOk(target, [], live) ? "" : GRANT_REASON;
+  return !found && target && isAbsolutePath(target) && pathOk(target, [], live) ? "" : GRANT_REASON;
 }
 
 /** Every string in a tool input, at any depth (MCP arguments nest paths in lists and objects). */
@@ -933,11 +958,12 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // The state files of every segment, a cd into a state folder before anything that is not a read included.
     const state = shellStateReasons(readings(text, powershell).flatMap((r) => actingSegments(segmentsOf(r).map(unquote))));
     // Q53: a literal file command on a temp or worktree copy, clear of the live workspace, does not ask for these two.
-    if ((cleanup || state.length) && !fileProgramRelief(full, powershell, cwd, ws, env)) {
+    // With another reason the call asks anyway, so no path is looked up for the relief.
+    if ((cleanup || state.length) && (reasons.size || !fileProgramRelief(full, powershell, cwd, ws, env))) {
       when(cleanup, CLEANUP_REASON);
       add(state);
     }
-    when(grantCommandReason(full, text, powershell, ws), GRANT_REASON);
+    when(grantCommandReason(full, text, powershell, ws, reasons.size > 0), GRANT_REASON);
     if (APPROVE_WORD_RE.test(skeleton) && (tool !== "Bash" || !literalRouteSearch(full))) {
       when(APPROVE_ROUTE_RE.test(skeleton), ROUTE_REASON);
       when(ACTIVATION_ROUTE_RE.test(skeleton), ACTIVATION_ROUTE_REASON);
@@ -970,7 +996,7 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     when(strings.some((v) => PROJECT_GRANT_ROUTE_RE.test(decoded(v))), PROJECT_GRANT_REASON);
     when(strings.some((v) => PROJECT_ACTION_ROUTE_RE.test(decoded(v))), PROJECT_ACTION_REASON);
     when(browser && (strings.some((v) => PROJECT_CONFIRM_RE.test(v)) || (strings.some((v) => PROJECT_APP_PAGE_RE.test(pagePath(v))) && /\bsend\b/i.test(toolInputText(args)))), PROJECT_ACTION_REASON);
-    add(approvalStateReasons(lines, ws, cwd));
+    add(approvalStateReasons(lines, ws, cwd, reasons.size > 0));
     const text = decoded(toolInputText(args));
     const approves = APPROVE_WORD_RE.test(text);
     when(approves && strings.some((v) => APPROVE_ROUTE_RE.test(decoded(v))), ROUTE_REASON);

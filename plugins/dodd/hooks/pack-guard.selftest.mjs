@@ -228,9 +228,19 @@ try {
     }
     const alone = lookedUp({ path: "notes.txt", edits: shares });
     check("such texts alone ask nothing", alone.out === '""', alone.out);
-    const notes = Array.from({ length: 40 }, () => "notes.txt");
+    const notes = Array.from({ length: 40 }, (_, i) => `n${i}/notes.txt`);
     const inTime = lookedUp({ paths: notes }, 10);
     check("forty paths looked up in time ask nothing", inTime.out === '""' && inTime.paths.filter((p) => p.endsWith("notes.txt")).length === 40, inTime.out);
+    // Once a protected file is found, no other path is looked up: such a lookup could hang until the hook is stopped.
+    for (const [file, all] of Object.entries({
+      ".dodd/lessons/activations.json": ["lessons", "registry"], ".dodd/machine.yaml": ["registry"], "dodd.packs.lock.json": ["registry", "lock"], "dodd.packs.trust.json": ["registry", "trust"], ".dodd/project-grants.json": ["registry", "projects"],
+    })) {
+      const first = lookedUp({ path: file, others: ["hangs/a.txt", path.join(ws, "hangs", "b.txt"), ".dodd/machine.yaml"] });
+      check(`${file} first: asks and looks up nothing after it`, /"ask"/.test(first.out) && !first.paths.some((p) => /hangs/.test(p)), JSON.stringify([first.out.slice(0, 120), first.paths.slice(-3)]));
+      check(`${file} first: the text of the other paths still names their reasons`, all.every((key) => first.out.includes(WORDS[key])), first.out);
+    }
+    const last = lookedUp({ others: ["hangs/a.txt"], path: ".dodd/machine.yaml" });
+    check("a path before the protected file is looked up, as ever", /"ask"/.test(last.out) && last.paths.some((p) => /hangs/.test(p)), last.out.slice(0, 120));
     for (const [name, paths] of [["", notes], [", the protected file last", [...notes, ".dodd/lessons/activations.json"]]]) {
       const late = lookedUp({ paths }, 1000);
       check(`time is up before every path is looked up${name}: asks and looks no further`, /"ask"/.test(late.out) && late.paths.filter((p) => p.endsWith("notes.txt")).length <= 4, JSON.stringify([late.out.slice(0, 120), late.paths.length]));
