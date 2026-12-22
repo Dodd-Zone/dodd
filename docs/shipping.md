@@ -502,6 +502,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    runner was assigned, so the job also reads the run's jobs
    (`ops/scripts/ci-summary.mjs`) and fails when a `checks` leg the run must have (Node 26 on a PR;
    24 and 26 otherwise) is missing or not success. Every new job of `ci.yml` goes into its `needs`.
+   When GitHub can't be reached or answers with a 5xx, it asks again twice, within two minutes;
+   a list that shows a red or missing job, and a 4xx, fail at once.
 3. **`dodd/council`** is the commit status on the PR head that the council coordinator
    posts with `council-status.mjs` after the council passed that head ("Council verdict
    as a commit status" above). A new push gives the PR a new head with no status, so it
