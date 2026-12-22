@@ -9,8 +9,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { PROJECT_KEY, ProjectRegistryError, readMachineRegistry, readProjectDocuments, updateProjectMetadata, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
-import { loadTaskSettings, projectManifestError, recordActivity, saveTaskProject, TaskSettingsConflictError, TaskSettingsInvalidError, type LoadedSettings, type TaskProject } from "@dodd/tasks";
+import { PROJECT_KEY, ProjectRegistryError, readMachineRegistry, readProjectDocuments, updateProjectMetadata, type ManifestRecord } from "@dodd/core-lib/project-identity";
+import { loadTaskSettings, projectManifestError, recordActivity, saveTaskProject, settingsPath, TaskSettingsConflictError, TaskSettingsInvalidError, type LoadedSettings, type TaskProject } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { isNetworkOrDevicePath } from "@/lib/data/fs-browse";
 import { readProjectLogo } from "@/lib/project-branding";
@@ -20,9 +20,10 @@ import {
 } from "@/lib/project-settings-form";
 
 /** `unreadable` names the project files and the settings file that can't be read: another project may be in them. */
-type Found = { settings: LoadedSettings; canonical: ManifestRecord[]; unreadable: string[] } & (
+type Found = { settings: Settings; canonical: ManifestRecord[]; unreadable: string[] } & (
   | { kind: "file"; record: ManifestRecord }
-  | { kind: "settings"; row: TaskProject; broken?: string });
+  | { kind: "settings"; row: TaskProject; broken?: { source: string; reason: string } });
+type Settings = Pick<LoadedSettings, "projects" | "registered" | "mtime">;
 
 const SETTINGS = "content/tasks/settings.yaml";
 
@@ -31,31 +32,51 @@ const unreadable = (source: string, reason: string) => new ProjectSettingsError(
 const changedSince = () => new ProjectSettingsError(409, "The project changed since it was read. Load it again.", undefined, "changed");
 const hash = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
-function manifests(onInvalid: (issue: InvalidProjectManifest) => void = () => {}): ManifestRecord[] {
+/** Only a file that isn't there is empty. A path below a file is ENOTDIR on Linux. */
+const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+/** The task settings, or undefined when their file can't be read. The loader takes a file it may not see for one that
+ *  isn't there, and answers a damaged one with the defaults and `error`, so both are asked here. */
+function taskSettings(canonical?: ManifestRecord[]): LoadedSettings | undefined {
   try {
-    return readProjectDocuments(WORKSPACE_ROOT, onInvalid).canonical;
+    fs.readFileSync(settingsPath(CONTENT_ROOT));
   } catch (error) {
-    throw unreadable("content/projects", error instanceof ProjectRegistryError ? error.message : "The project files can't be read.");
+    if (!missing(error)) return undefined;
+  }
+  try {
+    const settings = loadTaskSettings(CONTENT_ROOT, canonical);
+    return settings.error ? undefined : settings;
+  } catch {
+    return undefined;
   }
 }
 
 function find(key: string): Found | null {
   if (!PROJECT_KEY.test(key)) return null;
   const unread: string[] = [];
-  const canonical = manifests((issue) => unread.push(issue.file));
+  let canonical: ManifestRecord[] = [];
+  // Why no project file can be read at all.
+  let closed: string | undefined;
+  try {
+    canonical = readProjectDocuments(WORKSPACE_ROOT, (issue) => unread.push(issue.file)).canonical;
+  } catch (error) {
+    closed = error instanceof ProjectRegistryError ? error.message : "The project files can't be read.";
+    unread.push("content/projects");
+  }
   const record = canonical.find(({ manifest }) => manifest.key === key);
   if (record) {
-    const settings = loadTaskSettings(CONTENT_ROOT, canonical);
-    if (settings.error) unread.push(SETTINGS);
-    return { kind: "file", record, settings, canonical, unreadable: unread };
+    const settings = taskSettings(canonical);
+    if (!settings) unread.push(SETTINGS);
+    return { kind: "file", record, settings: settings ?? { projects: [], mtime: 0 }, canonical, unreadable: unread };
   }
-  const settings = loadTaskSettings(CONTENT_ROOT);
-  if (settings.error) throw unreadable(SETTINGS, "The task settings file can't be read.");
+  const settings = taskSettings(closed ? [] : undefined);
+  if (!settings) throw unreadable(SETTINGS, "The task settings file can't be read.");
   // A broken project.yaml may own this key: the entry is shown, but not edited in that file's place.
-  const broken = settings.manifestIssues && projectManifestError(settings, key);
+  const reason = closed ?? (settings.manifestIssues && projectManifestError(settings, key));
+  const broken = reason ? { source: closed ? "content/projects" : "project.yaml", reason } : undefined;
   const row = settings.projects.find((p) => p.key === key);
   if (row) return { kind: "settings", row, settings, canonical, unreadable: unread, broken };
-  if (broken) throw unreadable("project.yaml", broken);
+  if (broken) throw unreadable(broken.source, broken.reason);
   return null;
 }
 
@@ -79,13 +100,14 @@ function valuesOf(found: Found): ProjectValues {
   };
 }
 
-/** A network folder is not on this PC, and asking about one can send this account's sign-in to its host. */
-function isFolder(dir: string): boolean {
+/** Undefined when that can't be told. A network folder is not on this PC, and asking about one can send this
+ *  account's sign-in to its host. */
+function isFolder(dir: string): boolean | undefined {
   if (isNetworkOrDevicePath(dir)) return false;
   try {
     return fs.statSync(dir).isDirectory();
-  } catch {
-    return false;
+  } catch (error) {
+    return missing(error) ? false : undefined;
   }
 }
 
@@ -93,7 +115,7 @@ function formOf(key: string, found: Found): ProjectSettingsForm {
   const blocked = found.kind === "settings" && found.broken;
   const editable = blocked ? [] : EDITABLE[found.kind].filter((field) => !found.unreadable.length || (field !== "name" && field !== "aliases"));
   const unread: ProjectSettingsForm["unread"] = blocked
-    ? [{ source: "project.yaml", reason: blocked }]
+    ? [blocked]
     : found.unreadable.map((source) => ({ source, reason: "It can't be read, so the name and aliases can't change." }));
   const base = { key, kind: found.kind, revision: revisionOf(found), values: valuesOf(found), editable };
   if (found.kind === "settings") return { ...base, logo: null, folder: found.row.dir ?? null, repositories: [], unread };
@@ -110,7 +132,9 @@ function formOf(key: string, found: Found): ProjectSettingsForm {
   // The schema takes `owner/name` only, so a remote never holds a sign-in.
   const repositories = (manifest.repos ?? []).map(({ id, remote }) => {
     const dir = bindings?.[id]?.base ?? null;
-    return { name: id, path: dir, remote, missing: bound && !(dir && isFolder(dir)) };
+    const there = dir ? isFolder(dir) : false;
+    if (there === undefined) unread.push({ source: `repository ${id}`, reason: "Its folder can't be read." });
+    return { name: id, path: dir, remote, missing: bound && there === false };
   });
   let logo: ProjectSettingsForm["logo"] = null;
   const named = manifest.branding?.logo;
@@ -130,7 +154,7 @@ export function loadProjectSettings(key: string): ProjectSettingsForm | null {
 /** Whether project.yaml names this image; yes when that can't be told. */
 function stillNamed(key: string, relative: string): boolean {
   try {
-    const record = manifests().find(({ manifest }) => manifest.key === key);
+    const record = readProjectDocuments(WORKSPACE_ROOT, () => {}).canonical.find(({ manifest }) => manifest.key === key);
     return !record || record.manifest.branding?.logo === relative;
   } catch {
     return true;
@@ -142,12 +166,19 @@ function placeLogo(key: string, folder: string, relative: string, bytes: Buffer)
   const assets = path.join(folder, path.dirname(relative));
   const file = path.join(folder, relative);
   const at = (p: string) => fs.lstatSync(p, { throwIfNoEntry: false });
-  const held = at(assets);
+  const refuse = (message: string) => invalid([{ field: "logo", message }]);
+  let held: fs.Stats | undefined, there: fs.Stats | undefined, same = false;
+  try {
+    held = at(assets);
+    there = held?.isDirectory() ? at(file) : undefined;
+    if (there?.isFile()) same = fs.readFileSync(file).equals(bytes);
+  } catch {
+    throw refuse(`${relative} or its folder can't be read`);
+  }
   // lstat: a link, also one to a folder, is no directory.
-  if (held && !held.isDirectory()) throw invalid([{ field: "logo", message: "the project's assets folder is a link or a file" }]);
-  const there = held && at(file);
+  if (held && !held.isDirectory()) throw refuse("the project's assets folder is a link or a file");
   if (there) {
-    if (!there.isFile() || !fs.readFileSync(file).equals(bytes)) throw invalid([{ field: "logo", message: `${relative} is already something else` }]);
+    if (!same) throw refuse(`${relative} is already something else`);
     return () => {};
   }
   const dropFolder = () => { if (!held) try { fs.rmdirSync(assets); } catch { /* not empty, or never made */ } };
@@ -177,7 +208,7 @@ export function saveProjectSettings(key: string, body: unknown): SavedProjectSet
   const request = readSaveRequest(body);
   const found = find(key);
   if (!found) throw new ProjectSettingsError(404, `No project ${key}.`);
-  if (found.kind === "settings" && found.broken) throw unreadable("project.yaml", found.broken);
+  if (found.kind === "settings" && found.broken) throw unreadable(found.broken.source, found.broken.reason);
   if (request.ifRevision !== revisionOf(found)) throw changedSince();
   const current = valuesOf(found);
   const { changes, issues } = planChanges(found.kind, current, request.patch);

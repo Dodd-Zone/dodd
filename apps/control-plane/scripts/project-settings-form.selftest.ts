@@ -4,13 +4,17 @@
 // fails), nothing typed is dropped silently, comments stay, only the dashboard's own page writes.
 // Run: node --conditions=react-server --import tsx scripts/project-settings-form.selftest.ts
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const temp = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-project-settings-")));
+// As a child process it asks the routes of the parent's workspace, with some file calls failing (see `denied`).
+const asked = process.env.RD40_ASK;
+const temp = asked ? path.dirname(process.env.RD40_WS!) : fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-project-settings-")));
 const workspace = path.join(temp, "ws");
 const clone = path.join(temp, "clone");
 fs.mkdirSync(clone, { recursive: true });
@@ -107,11 +111,24 @@ void (async () => {
   };
   const { loadTaskSettings, projectResolver } = await import("@dodd/tasks");
   const listed = () => loadTaskSettings(at("content")).projects.map((p) => p.key);
+  const put_ = async (key: string, body: unknown, headers = BROWSER) => {
+    const res = await route.PUT(new Request(url(key), { method: "PUT", headers, body: typeof body === "string" ? body : JSON.stringify(body) }), context(key));
+    return { status: res.status, body: await res.json() };
+  };
+  if (asked) {
+    const answers = [];
+    for (const [key, rest] of JSON.parse(asked) as [string, object?][]) {
+      const form = await get(key);
+      answers.push(rest ? await put_(key, { ifRevision: form.body.revision ?? "x", ...rest }) : form);
+    }
+    console.log(`ASKED ${JSON.stringify(answers)}`);
+    return;
+  }
   const send = async (key: string, body: unknown, headers = BROWSER) => {
     const before = listed();
-    const res = await route.PUT(new Request(url(key), { method: "PUT", headers, body: typeof body === "string" ? body : JSON.stringify(body) }), context(key));
+    const res = await put_(key, body, headers);
     if (res.status === 200) assert.deepEqual(before.filter((k) => !listed().includes(k)), [], `a project is gone after a save of ${key}`);
-    return { status: res.status, body: await res.json() };
+    return res;
   };
   const revision = async (key: string) => (await get(key)).body.revision as string;
   const save = async (key: string, rest: object) => send(key, { ifRevision: await revision(key), ...rest });
@@ -464,6 +481,89 @@ void (async () => {
     const before = snapshot();
     assert.equal((await save("LAB", { patch: { aliases: [...sixty].reverse() } })).status, 200);
     assert.deepEqual(snapshot(), before, "the same aliases in another order change nothing");
+  });
+
+  /** The same requests while each `[call, part of the path]` answers EACCES; nothing may change. */
+  const denied = (faults: [string, string][], requests: [string, object?][]) => {
+    const fired = path.join(temp, "faults.log");
+    fs.rmSync(fired, { force: true });
+    const before = snapshot();
+    const preload = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../ops/scripts/lib/fault-preload.mjs")).href;
+    const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, fileURLToPath(import.meta.url)], {
+      encoding: "utf8",
+      env: { ...process.env, RD40_WS: workspace, RD40_ASK: JSON.stringify(requests), DODD_FAULT_LOG: fired, DODD_FAULTS: JSON.stringify(faults.map(([op, match]) => ({ op, match, code: "EACCES", times: 999 }))) },
+    });
+    const line = run.stdout.split("\n").find((l) => l.startsWith("ASKED "));
+    assert.ok(run.status === 0 && line, run.stderr || run.stdout);
+    assert.ok(fs.existsSync(fired), `no fault fired for ${JSON.stringify(faults)}`);
+    assert.deepEqual(snapshot(), before, `something was written while ${JSON.stringify(faults)}`);
+    const answers = JSON.parse(line.slice(6)) as { status: number; body: any }[];
+    // What is said about a source names no path of this PC (the form's folder and repository paths are values).
+    for (const { body } of answers) assert.ok(!JSON.stringify([body.unread, body.issues, body.error]).includes(path.basename(temp)), JSON.stringify(body));
+    return answers;
+  };
+  const sources = (answer: { body: { unread?: { source: string }[]; issues?: { field: string }[] } }) => [...(answer.body.unread ?? []).map((u) => u.source), ...(answer.body.issues ?? []).map((i) => i.field)];
+  const name = { patch: { name: "Never" } };
+
+  await check("not allowed: each source is named, the good ones stay, nothing is written", async () => {
+    for (const faults of [[["readFileSync", "/content/tasks/settings.yaml"]], [["readFileSync", "/content/tasks/"], ["statSync", "/content/tasks/"]]] as [string, string][][]) {
+      const [file, entry, entrySave, rename] = denied(faults, [["ATL"], ["SID"], ["SID", name], ["ATL", name]]);
+      assert.deepEqual([file.status, sources(file), file.body.editable.includes("name"), file.body.values.name], [200, [SETTINGS], false, "Atlas"]);
+      for (const no of [entry, entrySave]) assert.deepEqual([no.status, sources(no)], [422, [SETTINGS]]);
+      assert.deepEqual([rename.status, sources(rename)], [422, ["name"]]);
+    }
+    for (const op of ["readFileSync", "lstatSync"]) {
+      const [own, neighbour, entry, save_] = denied([[op, "/projects/atlas/project.yaml"]], [["ATL"], ["BARE"], ["SID"], ["ATL", name]]);
+      for (const no of [own, save_]) assert.deepEqual([no.status, /atlas\/project\.yaml/.test(no.body.error)], [422, true], op);
+      assert.deepEqual([neighbour.status, sources(neighbour), neighbour.body.values.name], [200, [ATLAS], "Bare"]);
+      assert.deepEqual([entry.status, entry.body.editable, sources(entry)], [200, [], ["project.yaml"]]);
+    }
+    const [entry, file, entrySave] = denied([["readdirSync", "/content/projects"]], [["SID"], ["ATL"], ["SID", name]]);
+    assert.deepEqual([entry.status, entry.body.editable, sources(entry), entry.body.values.name], [200, [], ["content/projects"], "Side"]);
+    assert.deepEqual([file.status, entrySave.status], [422, 422]);
+    const [bound] = denied([["readFileSync", "/.dodd/machine.yaml"]], [["ATL"]]);
+    assert.deepEqual([bound.status, sources(bound), bound.body.repositories[0].missing], [200, [MACHINE], false]);
+    const [folder] = denied([["statSync", "/clone"]], [["ATL"]]);
+    assert.deepEqual([folder.status, sources(folder), folder.body.repositories[0].missing], [200, ["repository app"], false]);
+    assert.equal((await save("ATL", { logo: image(PNG) })).status, 200);
+    for (const op of ["readFileSync", "lstatSync"]) {
+      const [form, again] = denied([[op, "/projects/atlas/assets/"]], [["ATL"], ["ATL", { logo: image(PNG), patch: { color: "#000000" } }]]);
+      assert.deepEqual([form.status, sources(form), form.body.logo], [200, ["logo"], null], op);
+      assert.deepEqual([again.status, sources(again)], [422, ["logo"]], op);
+    }
+    const [there] = denied([["lstatSync", "/projects/atlas/assets"]], [["ATL", { logo: image(Buffer.concat([PNG, Buffer.from("2")])) }]]);
+    assert.deepEqual([there.status, sources(there)], [422, ["logo"]]);
+    // Fine again: the next read shows everything.
+    const fine = (await get("ATL")).body;
+    assert.deepEqual([fine.unread, fine.repositories[0].missing, Boolean(fine.logo), fine.editable.includes("name")], [[], false, true, true]);
+    assert.equal((await get("SID")).body.editable.length, 4);
+  });
+
+  await check("damaged is named and missing is empty, and a repair shows at the next read", async () => {
+    const form = async (key: string) => (await get(key)).body;
+    fs.rmSync(at(SETTINGS));
+    assert.deepEqual([(await form("ATL")).unread, (await form("ATL")).editable.length, (await get("SID")).status], [[], 7, 404]);
+    fs.mkdirSync(at(SETTINGS));
+    assert.deepEqual([sources({ body: await form("ATL") }), (await get("SID")).status], [[SETTINGS], 422]);
+    fs.rmdirSync(at(SETTINGS));
+    put(SETTINGS, settings);
+    assert.deepEqual([(await form("ATL")).unread, (await form("SID")).values.name], [[], "Side"]);
+    fs.rmSync(at(MACHINE));
+    assert.deepEqual([(await form("ATL")).unread, (await form("ATL")).repositories[0]], [[], { name: "app", path: null, remote: "sample/app", missing: true }]);
+    assert.equal((await save("ATL", { logo: image(PNG) })).status, 200);
+    const logo = `content/projects/atlas/${(await form("ATL")).logo.path}`;
+    put(logo, "not an image");
+    assert.deepEqual(sources({ body: await form("ATL") }), ["logo"]);
+    put(logo, PNG);
+    assert.deepEqual((await form("ATL")).unread, []);
+    fs.rmSync(at(ATLAS));
+    assert.equal((await get("ATL")).status, 404);
+    fs.rmSync(at("content/projects"), { recursive: true });
+    assert.deepEqual([(await form("SID")).unread, (await form("SID")).editable.length], [[], 4]);
+    put("content/projects", "a file");
+    assert.deepEqual([sources({ body: await form("SID") }), (await form("SID")).editable], [["content/projects"], []]);
+    fs.rmSync(at("content/projects"));
+    assert.equal((await form("SID")).editable.length, 4);
   });
 
   console.log(`project settings form: ${passed} checks passed`);
