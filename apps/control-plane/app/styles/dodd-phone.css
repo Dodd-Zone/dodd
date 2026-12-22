@@ -80,7 +80,8 @@
 
   /* A long title makes the bar taller instead of being cut; the line under it stays one line. */
   .topbar h1 { white-space: normal; overflow-wrap: anywhere; }
-  .topbar p { color: var(--dodd-color-text-muted); overflow: clip; overflow-clip-margin: 20px; }
-  /* A finger's size around the one line of text; nothing else in the bar can be pressed there. */
-  .topbar p a { padding-block: 20px var(--dodd-space-sm); }
+  .topbar p { color: var(--dodd-color-text-muted); }
+  /* A link in the line has a finger's size, up over the title, which can't be pressed. The bar stays as high as it is. */
+  .topbar p:has(a) { margin-block: -24px -6px; }
+  .topbar p:has(a), .topbar p a { padding-block: 24px 6px; }
 }
