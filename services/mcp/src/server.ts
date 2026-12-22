@@ -149,6 +149,7 @@ function summary(t: Task) {
     id: t.id,
     ...(t.key ? { key: t.key } : {}),
     title: t.title,
+    ...(t.broken ? { broken: t.broken } : {}),
     status: t.status,
     owner: t.owner,
     ...(t.priority ? { priority: t.priority } : {}),

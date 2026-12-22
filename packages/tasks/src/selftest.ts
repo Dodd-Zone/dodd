@@ -179,6 +179,44 @@ try {
     check("ties go to priority", order(t("low", { due: D, priority: "p3" }), t("high", { due: D, priority: "p1" })) === "high>low");
   }
 
+  // --- a file that cannot be parsed is one broken task, not a failed list (its own workspace) ---
+  {
+    const own = mkdtempSync(join(tmpdir(), "dodd-broken-task-"));
+    try {
+      const at = { contentDir: join(own, "content"), stateDir: join(own, ".dodd") };
+      mkdirSync(at.contentDir, { recursive: true });
+      const st = openTaskStore(at);
+      const other = st.create({ title: "Fine" });
+      const bad = st.create({ title: "Conflicted" });
+      const file = join(at.contentDir, bad.path);
+      const good = readFileSync(file, "utf8");
+      const conflict = good.replace(/^status: .*$/m, "key: ZZZ-7\n<<<<<<< HEAD\nstatus: doing\n=======\nstatus: done\n>>>>>>> other");
+      const kept = () => readFileSync(file, "utf8") === conflict;
+      writeFileSync(file, conflict);
+      const shown = st.list().find((t) => t.id === bad.id);
+      check("a broken task file leaves the other tasks in the list", st.list().length === 2 && st.list().some((t) => t.id === other.id && !t.broken));
+      check("the broken file shows as an open task that names its file and says why", Boolean(shown?.broken) && shown!.title.includes(bad.path.slice("tasks/".length)) && shown!.category === "open" && shown!.body.includes(shown!.broken!));
+      check("a broken task is found by its id and by the key in its text", Boolean(st.get(bad.id)?.broken) && st.get("ZZZ-7")?.id === bad.id);
+      let refused: unknown;
+      try { st.update(bad.id, { title: "Overwrite it" }); } catch (e) { refused = e; }
+      check("an edit of a broken task is refused and leaves the file as it is", refused instanceof TaskValidationError && refused.message.includes(bad.path) && kept());
+      check("a comment on a broken task is still kept", addComment(st, at.contentDir, at.stateDir, bad.id, { text: "Conflict here.", author: { kind: "me", name: "me" } }).text === listComments(at.contentDir, bad.id)[0]?.text);
+      const scoped = openTaskStore({ ...at, scopedReads: true }).list();
+      check("a scoped read skips the broken file and says nothing about it", scoped.length === 1 && scoped[0].id === other.id);
+      const { statuses, priorities, projects } = st.settings();
+      const saved = st.saveSettings({ projects, priorities, statuses: statuses.map((x) => (x.id === "todo" ? { ...x, id: "next" } : x)) }, undefined, { statuses: { todo: "next" } });
+      check("saving settings that drop a status moves the other tasks and passes over the broken one", saved.moved === 1 && st.get(other.id)?.status === "next" && kept());
+      st.trash(bad.id);
+      check("a broken task in the trash hides neither the trash nor a new task", Boolean(st.trashed().find((t) => t.id === bad.id)?.broken) && st.create({ title: "After it" }).id === "T-0003");
+      st.restore(bad.id);
+      check("restoring it leaves the file as it was", kept());
+      writeFileSync(file, good);
+      check("once repaired, the task is itself again", st.get(bad.id)?.title === "Conflicted" && st.get(bad.id)?.broken === undefined);
+    } finally {
+      rmSync(own, { recursive: true, force: true });
+    }
+  }
+
   // --- derived ---
   const today = localDate();
   const ai = store.create({ title: "Draft the migration notes", owner: "ai" }, "## Brief\nSummarise the three PRs.\n");

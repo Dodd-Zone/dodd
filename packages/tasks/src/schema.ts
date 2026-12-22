@@ -153,6 +153,9 @@ export interface Task extends Omit<TaskFields, "status" | "owner"> {
   path: string;
   /** Frontmatter keys this library does not know, kept as they were. */
   extra: Record<string, unknown>;
+  /** Set when the file cannot be read or parsed (a Git conflict, a bad hand edit): why. Such a task is a stand-in
+   *  that names the file; it counts as open, and every edit is refused so the file is never overwritten. */
+  broken?: string;
 }
 
 /** Field-level validation messages, for a 400 response or a tool error. */

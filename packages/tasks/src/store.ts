@@ -168,6 +168,26 @@ export function taskFromText(text: string, relPath: string, fallbackId: string, 
   }, settings);
 }
 
+/** The stand-in for a task file that cannot be read or parsed. It keeps the id from the file name and the first
+ *  key in the text, so a lookup by either still finds it and the key is not given to another task. */
+function brokenTask(text: string, relPath: string, id: string, error: unknown, settings: TaskSettings): Task {
+  const why = ((error as Error)?.message ?? String(error)).split("\n")[0].replace(/:$/, "");
+  const file = relPath.slice(relPath.lastIndexOf("/") + 1);
+  return decorate({
+    id,
+    key: /^key: *([A-Z][A-Z0-9]{1,9}-\d+) *\r?$/m.exec(text)?.[1],
+    title: `Broken task file: ${file}`,
+    status: defaultStatus(settings),
+    owner: "me",
+    created: "",
+    updated: "",
+    body: `Dodd can't read content/${relPath}: ${why}\n\nRepair the file by hand. Until then it shows as open, and Dodd refuses to change it.\n`,
+    path: relPath,
+    extra: {},
+    broken: why,
+  }, settings);
+}
+
 function frontmatterOf(t: Task): Record<string, unknown> {
   return {
     id: t.id,
@@ -230,24 +250,37 @@ export function openTaskStore(opts: TaskStoreOptions) {
     return filesIn(dir);
   }
 
+  /** One file -> its task, or a stand-in that says why it cannot be read (brokenTask). A scoped read throws
+   *  instead, and so does a file that is gone. */
+  function readIn(base: string, shown: string, id: string, file: string, s: TaskSettings): Task {
+    let text = "";
+    try {
+      text = readFileSync(join(base, file), "utf8");
+      return taskFromText(text, `${shown}/${file}`, id, s);
+    } catch (error) {
+      if (opts.scopedReads || (error as NodeJS.ErrnoException).code === "ENOENT") throw error;
+      return brokenTask(text, `${shown}/${file}`, id, error, s);
+    }
+  }
+
+  function readAll(base: string, shown: string, found: { id: string; file: string }[], s: TaskSettings): Task[] {
+    return found.flatMap(({ id, file }) => {
+      try {
+        return [readIn(base, shown, id, file, s)];
+      } catch {
+        // Deleted since the listing, or a scoped read: a broken sibling must not expose its diagnostics or mask
+        // a readable task when a granted action resolves a project key.
+        return [];
+      }
+    });
+  }
+
   function read(id: string, file: string, s: TaskSettings = settings()): Task {
-    return taskFromText(readFileSync(join(dir, file), "utf8"), `tasks/${file}`, id, s);
+    return readIn(dir, "tasks", id, file, s);
   }
 
   function list(): Task[] {
-    const s = settings();
-    if (opts.scopedReads) {
-      return files().flatMap(({ id, file }) => {
-        try {
-          return [read(id, file, s)];
-        } catch {
-          // A broken sibling must not expose its diagnostics or mask a
-          // readable task when a granted action resolves a project key.
-          return [];
-        }
-      });
-    }
-    return files().map(({ id, file }) => read(id, file, s));
+    return readAll(dir, "tasks", files(), settings());
   }
 
   /** A task named by its id (T-0042) or its key (CSA-12) -> its id. */
@@ -401,6 +434,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
     const cur = read(id, file, s);
+    if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
     if (ifUpdated !== undefined && ifUpdated !== cur.updated) throw new TaskConflictError(id, cur.updated);
     const p: TaskPatch = parsed.data;
     if (p.project === undefined) checkProjectManifest(s, cur.project);
@@ -494,8 +528,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   /** Tasks in the trash, most recently updated first. */
   function trashed(s: TaskSettings = settings()): Task[] {
-    return filesIn(trashDir)
-      .map(({ id, file }) => taskFromText(readFileSync(join(trashDir, file), "utf8"), `.trash/tasks/${file}`, id, s))
+    return readAll(trashDir, ".trash/tasks", filesIn(trashDir), s)
       .sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
@@ -527,6 +560,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
     let moved = 0;
     for (const t of before) {
+      if (t.broken) continue; // its real fields are unknown, and it cannot be saved
       const patch: TaskPatch = {};
       if (!saved.statuses.some((x) => x.id === t.status)) {
         const to = remap.statuses?.[t.status];

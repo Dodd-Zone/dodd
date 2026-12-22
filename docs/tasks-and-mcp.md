@@ -173,6 +173,10 @@ rolled over to (30 February as 2 March). A task file that already holds one stil
 written; a patch that does not set `due` or `scheduled` still saves, and one that does must give a real date
 (or `null` to clear it).
 
+**A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
+for example) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
+The other tasks load as usual. Dodd refuses to change it until the file is repaired by hand.
+
 **Rules**
 
 - The store sets `id`, `created`, `updated` and `done_at`. `done_at` is set when
@@ -247,7 +251,8 @@ priorities:                       # highest first
 - the agent's name (`actor` query/header or harness in HTTP mode, `DODD_ACTOR` in stdio, default `claude`), from the MCP server;
 - `api`, from other HTTP callers.
 
-A comment can carry the session id (a UUID) it came from.
+A comment can carry the session id (a UUID) it came from. An add takes the same write lock as a task edit, so two at
+the same moment are both kept; when the lock stays taken, the add is refused as busy (HTTP 409) and nothing is written.
 
 ## The brain dump (inbox)
 

@@ -9,6 +9,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { addComment, listComments } from "./comments.ts";
 import { answerDecision, answerPreconditionOf, askDecision, claimAnswer, claimWithdrawal, getDecision, listDecisions, taskResolver, type Decision } from "./decisions.ts";
 import { openTaskStore } from "./store.ts";
@@ -38,9 +39,12 @@ if (mode === "deliver" || mode === "crash-before-marker") {
     }
   }
 } else if (mode === "old-comments") {
-  // An older core's comment writer: read-modify-write of <T>.jsonl, no decision lock.
-  const store = openTaskStore({ stateDir: childState, contentDir: childContent });
-  for (let i = 0; i < 15; i++) addComment(store, childContent, childState, childId, { text: `old writer ${process.pid} #${i}`, author: { kind: "agent", name: "old" } });
+  // An older core's comment writer: read-modify-write of <T>.jsonl with no lock at all.
+  const file = join(childContent, "tasks", "comments", `${childId}.jsonl`);
+  for (let i = 0; i < 15; i++) {
+    const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trimEnd() : "";
+    writeFileAtomic(file, `${before ? `${before}\n` : ""}${JSON.stringify({ id: `C-${process.pid}-${i}`, at: new Date().toISOString(), author: { kind: "agent", name: "old" }, text: `old writer ${process.pid} #${i}` })}\n`);
+  }
 } else {
   const root = fs.mkdtempSync(join(tmpdir(), "dodd-task-delivery-"));
   const stateDir = join(root, ".dodd"), contentDir = join(root, "content"), ctx = { stateDir, contentDir };
