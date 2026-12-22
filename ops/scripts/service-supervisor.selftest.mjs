@@ -17,6 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import childProcess, { spawn, spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
+import { freePorts as pickPorts } from "./lib/free-port.mjs";
 import {
   BoundedLog,
   RESERVED_PORTS,
@@ -79,7 +80,7 @@ async function supervise(opts) {
   return sup;
 }
 async function ports(n) {
-  return freePorts(n);
+  return pickPorts(n);
 }
 const dead = (pid) => eventually(() => !isPidAlive(pid), 6000);
 const hb = (ws) => readJson(path.join(runDirOf(ws), "scheduler.heartbeat.json"));
