@@ -6,6 +6,9 @@ import { statusTree, type StatusName } from '../status/glyphs.ts';
 import { statusOf } from '../status/label.ts';
 import { textOf, textOr } from '../text.ts';
 
+/** A word from data, or a kind with its label. */
+type StatusWord = string | { kind: StatusName; label?: string };
+
 /** `N` is what a place may hold: any React node in React, `Plain` in the plain form. */
 export interface RecordHeaderOptions<N = Plain> {
   /** What the record is called. A blank one is "Untitled". It is never cut. */
@@ -16,8 +19,8 @@ export interface RecordHeaderOptions<N = Plain> {
   level?: HeadingLevel;
   /** The record's key. Leave it out where records have none; `null` is a key that is missing: "–". */
   recordKey?: string | number | null;
-  /** A word from data, or a kind with its label. `null` is a status that is missing: "Unknown". */
-  status?: string | { kind: StatusName; label?: string } | null;
+  /** A word from data, or a kind with its label. `null` is a status that is missing: "Unknown". Or a control of the host, such as a button that changes it. */
+  status?: StatusWord | N;
   /** A few words each, or a component: "Started 2 Dec", a Tag, "waited 5h". An empty one is left out. */
   facts?: readonly N[];
   /** At the end of a wide header: the repositories of a project, the one action of a document. Under the title in a narrow one. */
@@ -49,11 +52,12 @@ export function recordHeaderTree(options: RecordHeaderOptions, extras: HeaderExt
   const { title, hideTitle = false, level = 2, recordKey, status, facts, aside, details, metrics, tabs, className } = options;
   const heading = headingTag(level);
   const part = (name: string, content: Plain, tag = 'div'): El[] => (inside(content).length ? [el(tag, [['data-part', name]], inside(content))] : []);
-  const state = status === undefined ? undefined : typeof status === 'object' && status !== null ? status : statusOf(status);
+  const mark = ({ kind, label }: { kind: StatusName; label?: string }) => statusTree(kind, { label });
+  const state = status === undefined ? undefined : typeof status !== 'object' || status === null ? mark(statusOf(status as string | null)) : 'tag' in status ? status : mark(status);
   const known = (facts ?? []).flatMap((fact) => part('fact', fact, 'span'));
   const line = [
     ...(recordKey === undefined ? [] : [el('span', [['data-part', 'key']], [keyTree({ value: recordKey })])]),
-    ...(state ? [el('span', [['data-part', 'status']], [statusTree(state.kind, { label: state.label })])] : []),
+    ...(state ? [el('span', [['data-part', 'status']], [state])] : []),
     ...(known.length ? [el('span', [['data-part', 'facts']], known)] : []),
   ];
   const figures = (metrics ?? []).flatMap((metric) => (typeof metric === 'object' && metric !== null ? [metric] : textOf(metric) ? [el('span', [], textOf(metric))] : []));

@@ -83,6 +83,15 @@ test('Record header: what is missing says so, what the record does not have leav
   assert.throws(() => header({ level: 0 as never }), /unknown heading level: 0/);
 });
 
+test('Record header: the status may be a control of the host, in its place and as it is', () => {
+  const button = createElement('button', null, 'Active');
+  const place = '<span data-part="status"><button>Active</button></span>';
+  assert.equal(reactHeader({ recordKey: 'ATLAS', status: button }), header({ recordKey: 'ATLAS', status: { tag: 'button', attrs: [], children: 'Active' } }));
+  assert.ok(reactHeader({ status: button }).includes(place) && render(createElement(SidePanel, { record: 'a', title: 'x', status: button })).includes(place));
+  assert.equal(reactHeader({ status: false }), header());
+  assert.equal(reactHeader({ status: { kind: 'waiting', label: 'Paused' } }), header({ status: { kind: 'waiting', label: 'Paused' } }));
+});
+
 test('Record header: a title that can be edited is a button in the heading, and says why it was not saved', () => {
   const html = reactHeader({ onRename: nothing, renameError: 'The file is locked' });
   assert.match(html, /<h2 data-part="title"><span data-part="edit"><button type="button" class="dodd-focus" data-part="rename" aria-describedby="([^"]+)"><span data-part="name" dir="auto">Payouts<\/span><\/button><span id="\1" hidden="">Edit the title<\/span><\/span><\/h2><p[^>]* role="alert"[^>]*>The file is locked<\/p>/);

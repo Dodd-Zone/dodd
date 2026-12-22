@@ -151,6 +151,16 @@ const still = (name: string, props: Omit<Partial<SidePanelProps>, 'form'>, frame
   component: 'Side panel', name, frame: 'ex-full', node: <div className={`ex-still ${frame}`}><SidePanel record={name} form="panel" takeFocus={false} {...TASK} {...props} /></div>,
 });
 
+/** The status is a button of the host, in the panel and on a page. */
+const changes = <Button onClick={() => emit('change status')}>Active</Button>;
+const STATUS_CONTROL = { recordKey: 'ATLAS', title: 'Payouts reliability', facts: ['Started 2 Dec'], status: changes, onRename: () => emit('rename') };
+const controls = (
+  <div className="ex-stack">
+    <div className="ex-still"><SidePanel {...STATUS_CONTROL} record="status" form="panel" takeFocus={false} onClose={() => emit('close')} /></div>
+    <RecordHeader className="ex-full" {...STATUS_CONTROL} />
+  </div>
+);
+
 /** The app of a phone: its top bar with the way back, the record, its tab bar. */
 const phone = (name: string, content: ReactNode): Example => ({
   component: 'Side panel', name, frame: 'ex-full',
@@ -250,6 +260,7 @@ const panels: Example[] = [
   still('task', { children: task, footer: remove }, 'ex-high'),
   { component: 'Side panel', name: 'review, 760px', frame: 'ex-full', node: <div className="ex-still ex-review">{NAVIGATION}</div> },
   still('mission', { recordKey: 'ATLAS', title: 'Payouts reliability', status: 'Active', facts: [], details: <Progress label="Checkpoints" total={9} done={4} figure="of" showLabel />, children: <PanelSection title="Waiting on me"><p className="ex-sentence">Should failed payouts retry at once?</p></PanelSection> }),
+  { component: 'Side panel', name: 'status as a control', frame: 'ex-full', node: controls },
   still('loading', { state: 'loading' }),
   still('loading, title not known', { state: 'loading', title: null, recordKey: undefined, status: undefined, facts: undefined }),
   still('missing', { state: 'missing', title: null, status: undefined, facts: undefined, fullPage: undefined }),

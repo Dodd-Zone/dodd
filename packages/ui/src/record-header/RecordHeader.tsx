@@ -17,16 +17,19 @@ export interface InPanel {
   titleRef?: Ref<HTMLHeadingElement>;
 }
 
-export function PanelHeader({ onRename, renaming, renameError, facts, aside, details, metrics, tabs, record, blank = 'Untitled', tools, titleRef, titleAttrs, lineAttrs, ...options }: RecordHeaderProps & InPanel): ReactElement {
+export function PanelHeader({ onRename, renaming, renameError, status, facts, aside, details, metrics, tabs, record, blank = 'Untitled', tools, titleRef, titleAttrs, lineAttrs, ...options }: RecordHeaderProps & InPanel): ReactElement {
   const rename = useRename({ title: options.title, record, blank, onRename, renaming, renameError });
   const slots: Record<string, ReactNode> = { aside, details, tabs, tools, title: rename?.title, error: rename?.error };
   const each = (name: string, nodes: readonly ReactNode[] | undefined) => nodes?.map((node, i) => {
     slots[`${name} ${i}`] = node;
     return hold(`${name} ${i}`, node);
   });
+  // An object with a `kind` is data; any other one is a control of the host. `open && <Button />` may also be false: then there is none.
+  const control = typeof status === 'object' && status !== null && !('kind' in status);
+  if (control) slots.status = status;
   const place = (name: string): El | undefined => (slots[name] ? slot(name) : undefined);
   const tree = recordHeaderTree(
-    { ...options, facts: each('fact', facts), metrics: each('metric', metrics), aside: hold('aside', aside), details: hold('details', details), tabs: hold('tabs', tabs) },
+    { ...options, status: control ? slot('status') : typeof status === 'boolean' ? undefined : (status as RecordHeaderOptions['status']), facts: each('fact', facts), metrics: each('metric', metrics), aside: hold('aside', aside), details: hold('details', details), tabs: hold('tabs', tabs) },
     { blank, tools: place('tools'), title: place('title'), error: place('error'), titleAttrs, lineAttrs },
   );
   return toReact(tree, { slots, parts: { title: { ref: titleRef } } });

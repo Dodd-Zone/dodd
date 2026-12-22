@@ -337,6 +337,23 @@ describe("Side panel", { concurrency: true }, () => {
     assert.ok(near(list.bottom, head.bottom, 2), "the tabs stand on the line of the header");
   });
 
+  check("status: a control of the host stands in its place, and its press starts nothing of the panel or the title", async ({ page, ex, events }) => {
+    await standStill(page);
+    const place = ex("side-panel", "status-as-a-control");
+    for (const root of [place.locator(".dodd-panel"), place.locator(".ex-stack > .dodd-record-header")]) {
+      const button = root.locator("[data-part=status]").getByRole("button", { name: "Active" });
+      const [key, status, title] = await Promise.all([root.locator("[data-part=key]"), button, root.getByRole("heading", { level: 2 })].map(box));
+      assert.ok(status.x >= key.right && near(status.y + status.height / 2, key.y + key.height / 2, 2) && (status.x >= title.right || status.bottom <= title.y), JSON.stringify([key, status, title]));
+      await button.click();
+      await hasFocus(button, "the control, after a press");
+      await page.keyboard.press("Enter");
+      await hasFocus(button, "the control, after a key");
+      assert.equal(await root.getByRole("textbox").count(), 0);
+    }
+    assert.deepEqual(await events(), Array(4).fill("change status"));
+    assert.equal(await place.locator(".dodd-panel").count(), 1);
+  });
+
   check("title: Enter saves, a failure keeps what was typed, Escape drops it, leaving the field saves", async ({ page, ex, events }) => {
     await standStill(page);
     const live = ex("record-header", "title-live");

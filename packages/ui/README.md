@@ -366,6 +366,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
   `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
 - A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, Escape drops what was typed. Set `renaming` while it is saved; a `renameError`
   keeps what was typed.
+- `status` is a word, a kind with its label, or a control of the host, such as a button that changes it. It stands in the same place and keeps its own look.
 - Local tabs are views of one record. Pages with an address of their own are links, in `tabs` of the header. Every Tab panel stays in the page, so nothing typed in one is lost.
 - A `count` of `null` could not be read: "–", never 0.
 
