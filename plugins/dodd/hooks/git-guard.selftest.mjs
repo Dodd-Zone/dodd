@@ -410,6 +410,11 @@ check("hook: another repo's main is allowed", allowed(run("git push origin main"
   spawnSync("git", ["-C", commitRepo, "remote", "add", "origin", "git@github-someone:dodd-zone/dodd.git"], { encoding: "utf8" });
   const cr = run(`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, { cwd: commitRepo, env: { LEAK_SCAN_IDENTITY: "0" } });
   check("hook: a leaky commit message in a dodd-zone/dodd checkout (ssh-alias origin) is asked about", cr.out?.hookSpecificOutput?.permissionDecision === "ask", cr.stdout + cr.stderr);
+  for (const [i, url] of ["work-github.com:dodd-zone/dodd.git", "ssh://work-github.com/dodd-zone/dodd", `git+ssh://git${"@"}work-github.com/dodd-zone/dodd`].entries()) {
+    spawnSync("git", ["-C", commitRepo, "remote", "set-url", "origin", url], { encoding: "utf8" });
+    const asked = [`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, `gh pr create --title x --body-file ${JSON.stringify(bodyFile)}`].map((c) => run(c, { cwd: commitRepo, env: { LEAK_SCAN_IDENTITY: "0" } }));
+    check(`hook: a commit message and a pull request text are asked about with an ssh alias that has GitHub's name in it as origin (${i + 1} of 3)`, asked.every((r) => r.out?.hookSpecificOutput?.permissionDecision === "ask"), asked.map((r) => r.stdout + r.stderr).join(" | "));
+  }
   spawnSync("git", ["-C", commitRepo, "remote", "set-url", "origin", "git@github.com:someone/else.git"], { encoding: "utf8" });
   check("hook: the same commit message in another repo is allowed", allowed(run(`git commit -m "fix: it read C:\\Users\\zqalice\\org"`, { cwd: commitRepo })));
 

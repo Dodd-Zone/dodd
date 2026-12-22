@@ -24,7 +24,7 @@ const randomText = (alphabet, maxLen) => {
   return s;
 };
 
-// The former patterns. They took any text before GitHub's name; the reference has the host as a whole.
+// The former patterns. The reference below has the host as a whole.
 const former = (url) => {
   const s = url.trim();
   const m = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s) ?? /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(s);
@@ -35,14 +35,16 @@ const REFERENCE = [
   // An address on one of GitHub's own hosts: after a scheme or //, without one, or in the scp form.
   /^(?:(?:https?|git|ssh|git\+https|git\+ssh|ssh\+git):)?\/\/(?:[^/\s]*@)?(?:www\.|ssh\.)?github\.com\.?(?::\d*)?\/+([\w.-]+)\/+([\w.-]+)$/i,
   /^(?:[^/:\s]*@)?(?:www\.|ssh\.)?github\.com\.?(?:\/+|:(?!\/\/)\/?)([\w.-]+)\/+([\w.-]+)$/i,
-  // An ssh host alias, which can be any machine name.
+  // An ssh host alias with GitHub's name as a part of its own, with or without a user.
+  /^(?:(?:ssh|git\+ssh|ssh\+git):\/\/(?:[^/\s]*@)?(?:[^/:\s@]*[-_])?(?:www\.|ssh\.)?github\.com(?:[-_][^/:\s@]*|\.)?(?::\d*)?\/+|(?:[^/:\s]*@)?(?:[^/:\s@]*[-_])?(?:www\.|ssh\.)?github\.com(?:[-_][^/:\s@]*|\.)?:(?!\/\/)\/?)([\w.-]+)\/+([\w.-]+)$/i,
+  // Any other ssh host alias, which can be any machine name.
   /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([\w.-]+)\/([\w.-]+)$/,
 ];
 const expected = (url) => {
   const m = REFERENCE.map((pattern) => pattern.exec(withoutEnding(url))).find(Boolean);
   return m ? `${m[1]}/${m[2]}` : null;
 };
-const ALPHABET = ["https://github.com/", "https://github.com/", "git@github.com:", "git@work:", "ssh://git@github.com/", "ssh://git@host:22/", "github.com:", "github.com", "GitHub.com/", "ssh://", "https://GitHub.com/", `ssh://git${"@"}ssh.github.com:443/`, "GITHUB.com:", ":22/", "owner", "name", "own-er/na.me", "a_b", "x",
+const ALPHABET = ["https://github.com/", "https://github.com/", "work-github.com:", "ssh://github.com_work/", "git@github.com:", "git@work:", "ssh://git@github.com/", "ssh://git@host:22/", "github.com:", "github.com", "GitHub.com/", "ssh://", "https://GitHub.com/", `ssh://git${"@"}ssh.github.com:443/`, "GITHUB.com:", ":22/", "owner/name", "owner", "name", "own-er/na.me", "a_b", "x",
   "/", "/", ".git", ".git/", ".", ":", "@", "git", " ", "\n", "\u2028", "é"];
 let bad = "";
 let named = 0;
@@ -52,7 +54,7 @@ let kept = 0;
 let none = 0;
 for (let n = 0; n < 120000 && !bad; n++) {
   // Every second text begins with a host and has up to three endings.
-  const url = n % 2 ? randomText(ALPHABET.slice(0, 13), 1) + randomText(ALPHABET, 4) + randomText(["", "/", ".git", ".git/"], 3) : randomText(ALPHABET, 7);
+  const url = n % 2 ? randomText(ALPHABET.slice(0, 15), 1) + randomText(ALPHABET, 4) + randomText(["", "/", ".git", ".git/"], 3) : randomText(ALPHABET, 7);
   const now = repoFromRemoteUrl(url);
   const then = former(url);
   if (now !== expected(url)) bad = JSON.stringify([url, now, expected(url)]);
@@ -67,7 +69,7 @@ check("the generated URLs include named repos of every kind, and former results 
 
 const FORMS = ["https://github.com/Owner/na.me", `https://user${"@"}github.com/Owner/na.me`, "git@github.com:Owner/na.me", "git@github-work:Owner/na.me", "ssh://git@github.com/Owner/na.me",
   "https://GitHub.com/Owner/na.me", "https://www.github.com/Owner/na.me", "https://github.com:443/Owner/na.me", "https://github.com//Owner/na.me", "ssh://git@github.com:22/Owner/na.me", `ssh://git${"@"}ssh.github.com:443/Owner/na.me`,
-  `ssh://git${"@"}ssh.GitHub.com/Owner//na.me`, "git+ssh://git@github.com:/Owner/na.me", "git+https://github.com/Owner/na.me", "github.com/Owner/na.me", "www.GitHub.com/Owner/na.me", "//github.com/Owner/na.me", "git@work:Owner/na.me", `git${"@"}git.example.org:Owner/na.me`, "ssh://git@work/Owner/na.me", "git://github.com:9418/Owner/na.me", "git@GITHUB.COM:Owner/na.me", "git@github.com:/Owner/na.me", "GitHub.com:Owner/na.me", `[git${"@"}ssh.GitHub.com:443]:Owner/na.me`];
+  `ssh://git${"@"}ssh.GitHub.com/Owner//na.me`, "git+ssh://git@github.com:/Owner/na.me", "git+https://github.com/Owner/na.me", "github.com/Owner/na.me", "www.GitHub.com/Owner/na.me", "//github.com/Owner/na.me", "git@work:Owner/na.me", "work-github.com:Owner/na.me", "github.com-work:Owner/na.me", "ssh://work-github.com/Owner/na.me", `git+ssh://git${"@"}work_github.com:22/Owner/na.me`, `git${"@"}git.example.org:Owner/na.me`, "ssh://git@work/Owner/na.me", "git://github.com:9418/Owner/na.me", "git@GITHUB.COM:Owner/na.me", "git@github.com:/Owner/na.me", "GitHub.com:Owner/na.me", `[git${"@"}ssh.GitHub.com:443]:Owner/na.me`];
 const ENDS = [""];
 for (let from = 0, round = 0; round < 3; round++) {
   const to = ENDS.length;
@@ -78,7 +80,7 @@ check(`${ENDS.length} endings name the same repo, in every URL form and for ever
 check("the ending is cut alone: a name that contains git stays whole", trimRepoEnding("o/my.gitops") === "o/my.gitops" && trimRepoEnding("o/git") === "o/git" && trimRepoEnding("///.git") === "" && trimRepoEnding("") === "");
 check("the callers share one function", viaAccounts === repoFromRemoteUrl && viaProposals === repoFromRemoteUrl);
 check("another host, a local path and a longer path name no repo", ["https://gitlab.com/o/n", "https://GitHub.com.example.org/o/n", "https://notGitHub.com/o/n", `https://github.com:x${"@"}example.org/o/n`, `ssh://git${"@"}example.org:22/o/n`, "ssh://git@github.com:x/o/n",
-  "https://notgithub.com/o/n", "https://www.notgithub.com/o/n", "notgithub.com:o/n", "notgithub.com/o/n", "https://github.com.example.org/o/n", `https://github.com${"@"}example.org/o/n`, "https://example.org/github.com/o/n", "https://example.org/https://github.com/o/n", "https://example.org/github.com:o/n", "https://example.org/?u=github.com/o/n", "https://example.org#github.com/o/n",
+  "https://notgithub.com/o/n", "https://www.notgithub.com/o/n", "notgithub.com:o/n", "work-notgithub.com:o/n", "https://work-github.com/o/n", "work-github.com/o/n", "work-github.com.example.org:o/n", "notgithub.com/o/n", "https://github.com.example.org/o/n", `https://github.com${"@"}example.org/o/n`, "https://example.org/github.com/o/n", "https://example.org/https://github.com/o/n", "https://example.org/github.com:o/n", "https://example.org/?u=github.com/o/n", "https://example.org#github.com/o/n",
   `git${"@"}example.org:github.com/o/n`, `git${"@"}example.org:github.com:o/n`, "C:/x/github.com/o/n", "/srv/github.com/o/n", "/srv/github.com:o/n", "../github.com/o/n", "file:///srv/github.com/o/n", "https://github.com:o/n", "owner/name",
   "file://GitHub.com/o/n", "C:\\src\\github.com\\o\\n", "./GitHub.com:o/n", "/src/GitHub.com/o/n", "https://github.com/o/n/pull/5", "https://GitHub.com/o", "https://GitHub.com/ o/n"].every((u) => repoFromRemoteUrl(u) === null));
 check("remoteParts splits an address where Git does", JSON.stringify(["ssh://git@Host:22/o/n", "u@host:/o/n", "u@[host:22]:o/n", "https://u:p@host./o", "host:o", "C:/o/n", "./host:o", "ssh://host", "", null].map((u) => Object.values(remoteParts(u) ?? {}).join(" "))) ===

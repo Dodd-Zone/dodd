@@ -39,10 +39,13 @@ const GITHUB_SCHEMES = new Set(["https", "http", "git+https", "ssh", "git+ssh", 
 /** The hosts GitHub serves repos from; ssh.github.com is its ssh on port 443. */
 const GITHUB_HOSTS = new Set(["github.com", "www.github.com", "ssh.github.com"]);
 
+/** One of GitHub's own hosts, compared as a whole. For ssh also an alias with that name as a part: github.com-work, work-github.com. */
+const isGitHubHost = ({ scheme, host }) => GITHUB_HOSTS.has(host) || (scheme.includes("ssh") && host.split(/[-_]/).some((part) => GITHUB_HOSTS.has(part)));
+
 /** owner/name from an address on one of GitHub's own hosts, with any user, port and letter case, or null. */
 function repoOnGitHub(text) {
   const at = remoteParts(text);
-  if (!at || /\s/.test(text) || !GITHUB_SCHEMES.has(at.scheme) || !GITHUB_HOSTS.has(at.host) || !/^\d*$/.test(at.port)) return null;
+  if (!at || /\s/.test(text) || !GITHUB_SCHEMES.has(at.scheme) || !isGitHubHost(at) || !/^\d*$/.test(at.port)) return null;
   const repo = at.path.split("/").filter(Boolean).join("/");
   return /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : null;
 }
