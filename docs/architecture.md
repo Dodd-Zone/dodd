@@ -235,6 +235,15 @@ schedule, otherwise `me`) and where it ran (`ranIn`: `t3`, `terminal`, `desktop`
 `other`, or null when the file does not say). `--by me|agents|all`, in
 `GET /api/sessions` `by=`, keeps one kind; without it everything is listed.
 
+**The session search index** (`scripts/sessions-index.cjs`, asked through
+`lib/data/session-index.ts`) holds what was said in the Claude Code and Codex
+sessions and their subagents: no tool calls, results, thinking or text a harness
+adds (`sessions-said.cjs`). It is a SQLite file (FTS5) in
+`.dodd/cache/sessions-index/`. One child process with lower priority keeps it up
+to date. It starts when somebody asks and a session changed, never by a timer,
+and reads only the new end of a file. No question waits for it. The text of a
+session whose file is gone is overwritten in the index, not only hidden.
+
 ## Data on disk
 
 Everything lives in the workspace. The paths below are relative to it.
@@ -281,6 +290,7 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `jobs/inbox-digest/last-sent.json` | When the digest was last sent. | Yes, but the digest may be sent again. |
 | `cache/inbound/*.json` | Rows written by independently installed Inbound packs. | Yes. Refilled on the next fetch. |
 | `cache/github-inbound.json` | Last good GitHub search results. | Yes. The next Inbound load blocks on `gh` once. |
+| `cache/sessions-index/` | The search index over what was said in your sessions: private text, never in a backup. `builder.db` is only the lock of the process that writes it. | Yes. It is built again when somebody searches. |
 | `cache/upstream/state.json` | upstream-watch cursors. | Not without reason: it re-baselines and drops unreported drift. |
 | `inbound/archive.json` | Rows you archived in Dodd on Inbound. | No. |
 | `activity/<YYYY-MM>.jsonl` | The activity log. | No. |

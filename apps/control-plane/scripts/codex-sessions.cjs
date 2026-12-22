@@ -31,6 +31,7 @@ const {
   parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, readHead, finishList,
   startedBy, wantedBy, withoutT3Note, ranIn,
 } = require('./sessions-shared.cjs');
+const { messageText, codexTyped } = require('./sessions-said.cjs');
 
 const CODEX_HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const SESSIONS_DIR = path.join(CODEX_HOME, 'sessions');
@@ -42,11 +43,6 @@ const MAX_TOOL_CALLS = 400;
 
 const opts = parseArgs(process.argv.slice(2));
 const { filterTerms, detailId } = opts;
-
-// Context Codex sends as a user message, not typed by the person.
-const INJECTED_LEAD = /^(?:<(?:environment_context|user_instructions|turn_aborted|subagent_notification|recommended_plugins|image)\b|# (?:AGENTS\.md instructions|Files mentioned|Chrome tabs|Codex\b))/i;
-const IDE_REQUEST = /## My request for Codex:\s*([\s\S]*)$/i;
-const TASK_BLOCK = /^<task>\s*([\s\S]*?)\s*(?:<\/task>[\s\S]*)?$/i;
 
 function listSessionFiles() {
   const files = [];
@@ -80,29 +76,6 @@ function readIndex() {
     } catch { /* a torn line */ }
   }
   return names;
-}
-
-/** The text parts of a message's content, joined. */
-function messageText(content) {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .filter((c) => c && (c.type === 'input_text' || c.type === 'output_text' || c.type === 'text') && typeof c.text === 'string')
-    .map((c) => c.text)
-    .join('\n\n');
-}
-
-/** What the person typed in a user message, or null when Codex added it. */
-function typedText(text) {
-  const t = String(text || '').trim();
-  if (!t) return null;
-  const task = TASK_BLOCK.exec(t);
-  if (task) return task[1].trim() || null;
-  const ide = IDE_REQUEST.exec(t);
-  if (ide) return ide[1].trim() || null;
-  if (/^# Context from\b/i.test(t)) return null;
-  if (INJECTED_LEAD.test(t)) return null;
-  return t;
 }
 
 function isGenuine(text) {
@@ -197,7 +170,7 @@ function readSessionFast(filePath, names) {
     else if (obj.type === 'turn_context' && !model && p.model) model = p.model;
     else if (obj.type === 'response_item' && p.type === 'message' && p.role === 'user') {
       const text = messageText(p.content);
-      const t = typedText(text);
+      const t = codexTyped(text);
       if (t && !typed.length) first = text.trim();
       if (t) typed.push(t);
     }
@@ -321,7 +294,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
     if (p.type === 'message') {
       const text = messageText(p.content);
       if (p.role === 'user') {
-        const t = typedText(text);
+        const t = codexTyped(text);
         if (t && meta && !meta.startedBy) {
           meta.startedBy = startedBy(text.trim());
           if (!wantedBy(meta.startedBy, by)) { fileStream.destroy(); return null; }

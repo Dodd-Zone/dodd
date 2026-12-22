@@ -42,6 +42,7 @@ const {
   parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, readHead, finishList,
   startedBy, wantedBy, withoutT3Note, ranIn,
 } = require('./sessions-shared.cjs');
+const { INJECTED_BLOCKS, isLocalEcho, isCleanContent, textBlocks, claudeTyped } = require('./sessions-said.cjs');
 
 const opts = parseArgs(process.argv.slice(2));
 const { filterTerms, detailId } = opts;
@@ -50,11 +51,6 @@ const SKIPPED_TYPES = new Set([
   'progress', 'queue-operation', 'last-prompt', 'pr-link', 'file-history-snapshot',
 ]);
 const SKIPPED_SYSTEM_SUBTYPES = new Set(['stop_hook_summary', 'turn_duration']);
-const NOISE_PREFIXES = [
-  /^<task-notification\b/i,
-  /^<local-command-(?:caveat|stdout|stderr)\b/i,
-  /^<command-(?:name|message|args)>/i,
-];
 const BAD_LABEL_PATTERNS = [
   /^Unknown skill[: ]/i,
   /^Error[: ]/i,
@@ -70,10 +66,6 @@ function flattenContent(content) {
   return '';
 }
 
-function isLocalEcho(s) {
-  return /^<(local-command-(?:caveat|stdout|stderr)|command-(?:name|message|args))\b/i.test(s);
-}
-
 function isSlashOnly(s) {
   if (/<command-(?:name|message)>/.test(s)) return true;
   if (/^\/[a-zA-Z0-9_:-]+\s*$/.test(s)) return true;
@@ -87,13 +79,6 @@ function isGenuineUser(msg) {
   if (isLocalEcho(c)) return false;
   if (isSlashOnly(c)) return false;
   if (c.length < 4) return false;
-  return true;
-}
-
-function isCleanContent(content, isMeta) {
-  if (isMeta) return false;
-  if (!content) return false;
-  for (const re of NOISE_PREFIXES) if (re.test(content)) return false;
   return true;
 }
 
@@ -146,36 +131,12 @@ function toolInputSummary(name, input) {
 // content block as its own line, so text blocks and tool calls are folded into
 // the open turn until the next genuine user message. Subagent (sidechain)
 // lines stay out; they would interleave with the main conversation.
-/** Text blocks of a message, newlines kept (flattenContent collapses them). */
-function textBlocks(content) {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .filter((c) => typeof c === 'string' || (c && c.type === 'text' && typeof c.text === 'string'))
-    .map((c) => (typeof c === 'string' ? c : c.text))
-    .join('\n\n');
-}
-
 /** A user line as the timeline shows it, or null when it is not something the
  *  person typed (tool results, meta lines, local command output). */
-// Blocks the harness adds to a user line; what is left is what the person typed.
-const INJECTED_BLOCKS = /<(system-reminder|task-notification|artifact-view-context|ci-monitor-event|side-sessions-event)\b[^>]*>[\s\S]*?(<\/\1>|$)/g;
-
 function userEntry(obj) {
-  if (obj.isMeta) return null;
-  const raw = textBlocks(obj.message.content).replace(INJECTED_BLOCKS, '').trim();
-  if (!raw) return null;
-  if (/^\[Request interrupted by user[^\]]*\]$/.test(raw)) return null;
-  // A slash command the person ran shows as the command, before the noise
-  // check (whose prefixes include the command tags).
-  const cmd = raw.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);
-  if (cmd) {
-    const argsM = raw.match(/<command-args>([\s\S]*?)<\/command-args>/);
-    const a = argsM ? argsM[1].trim() : '';
-    return { role: 'user', timestamp: obj.timestamp || null, command: true, ...clip(a ? `${cmd[1]} ${a}` : cmd[1]) };
-  }
-  if (isLocalEcho(raw) || !isCleanContent(raw, false)) return null;
-  return { role: 'user', timestamp: obj.timestamp || null, ...clip(raw) };
+  const typed = claudeTyped(obj);
+  if (!typed) return null;
+  return { role: 'user', timestamp: obj.timestamp || null, ...(typed.command ? { command: true } : {}), ...clip(typed.text) };
 }
 
 function tagText(block, name) {
