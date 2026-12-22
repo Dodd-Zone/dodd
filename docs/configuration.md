@@ -129,7 +129,8 @@ request.
 - The job's own date (`{{date}}`, the date in its report's path) follows it.
 - Clock changes are handled by the zone: 09:00 stays 09:00 in summer and in winter. A job set inside the hour that
   is skipped in spring does not run that day; one inside the hour that comes twice in autumn can run twice.
-- A name that doesn't exist takes the job off the schedule, and its row says why.
+- A name that doesn't exist takes the job off the schedule, and its row says why. An offset such as `UTC+4` is not
+  a name: write the place, `Asia/Dubai`.
 
 **`scheduler.paused`**: `true` stops every scheduled fire.
 - Each skipped fire is recorded with the reason.
