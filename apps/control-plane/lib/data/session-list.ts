@@ -97,13 +97,18 @@ export async function loadSessionDetail(id: string) {
   const tool = sessionToolOf(id);
   if (!tool) throw new SessionNotFoundError("Session not found.");
   const raw = await sessionDetail(id, ["--detail", id, "--tree"], tool);
-  const data = (tool === "claude" ? withTracking(withRuns(raw)) : raw) as Record<string, unknown> & SessionOrigin;
+  const { linksOf, unread: logsUnread } = linkReader();
+  // withTracking reads the same session logs: one that can't be read keeps no session from opening.
+  const own = tool === "claude" ? withRuns(raw) : raw;
+  const data = (tool === "claude" && !logsUnread ? withTracking(own) : own) as Record<string, unknown> & SessionOrigin;
   const job = !!data.job;
   return {
     ...data,
     where: sessionWhere(tool, data.ranIn, job),
     startedBy: job ? "agent" as const : data.startedBy,
-    ...linkReader().linksOf(id),
+    ...linksOf(id),
+    /** A session log can't be read: `mission` and `log` say nothing, not "none". */
+    logsUnread,
     parent: typeof data.parent === "string" ? `${TOOL_WHERE[tool]}:${data.parent}` : null,
   };
 }

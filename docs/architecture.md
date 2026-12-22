@@ -248,7 +248,8 @@ or a file that can't be read is named in `sources`, and a folder's last known ro
 stay. Only a session in which nobody said anything is left out. A session that
 lies in two folders shows the copy written last.
 `GET /api/sessions?detail=<where>:<id>` opens a session or a subagent by its
-address. Both routes give a signed-in owner the same over remote access.
+address. With a session log that can't be read it opens all the same and says
+`logsUnread`. Both routes give a signed-in owner the same over remote access.
 
 **The session search index** (`scripts/sessions-index.cjs`, asked through
 `lib/data/session-index.ts`) holds what was said in the Claude Code and Codex

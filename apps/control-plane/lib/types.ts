@@ -528,6 +528,8 @@ export interface SessionDetail {
   mission?: string | null;
   /** The folder of the session log that names the session, content-relative. */
   log?: string | null;
+  /** A session log can't be read: `mission` and `log` say nothing then. */
+  logsUnread?: boolean;
   /** A subagent's: the address of the session that started it. */
   parent?: string | null;
   [key: string]: unknown;

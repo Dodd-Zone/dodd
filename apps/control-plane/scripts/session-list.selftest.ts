@@ -274,6 +274,11 @@ async function nothingLost() {
         const l = await list();
         assert.equal(l.all, all.all);
         assert.deepEqual(l.sources.filter((s) => s.where === "logs"), [{ where: "logs", reason: "A session log can't be read, so the missions are missing." }]);
+        // Every session still opens by its address, not only those the log doesn't name.
+        for (const address of [`claude-code:${n(8)}`, `codex:${codexId(501)}`]) {
+          const { status, d } = await detail(address);
+          assert.deepEqual([status, `${d.where}:${d.sessionId}`, d.mission, d.logsUnread], [200, address, null, true], address);
+        }
       } finally {
         fs.rmSync(path.dirname(log), { recursive: true });
         bumpContentGeneration();
