@@ -280,8 +280,11 @@ Keys in the example must already be registered projects. `kind` is an
 extensible label, not a required software lifecycle. Purpose and aliases are
 optional. Stable keys resolve directly; ambiguous names require clarification.
 Historical free-text task projects remain identifiable as legacy values without
-receiving registered-source privileges. Invalid settings/configuration fail
-explicitly rather than selecting the default project.
+receiving registered-source privileges. When a project is looked up by such an
+old task label, a broken task file is left out: its task ID is returned as
+`unreadTasks`, and named in the error when nothing matches. A task file that is
+too large or that the system can't read still refuses the lookup. Invalid
+settings/configuration fail explicitly rather than selecting the default project.
 
 ### Sources in registered roots
 
