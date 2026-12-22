@@ -34,7 +34,8 @@ describe("Rows", { concurrency: true }, () => {
     await row.getByRole("link", { name: "2 waiting" }).click();
     await row.getByRole("link", { name: "Weekly improve" }).click();
     assert.deepEqual(await drain(), ["open #waiting", "open #requester"]);
-    // The gap between two controls belongs to them.
+    // The gap between two controls belongs to them. "Copied" is wider than the icon and goes after 2 seconds, which moves the switch.
+    await row.locator("[data-result=copied]").waitFor({ state: "detached" });
     const [copy] = await boxes(row.locator("[data-part=actions] button").first());
     await page.mouse.click(copy.x - 4, copy.y + copy.height / 2);
     assert.deepEqual(await drain(), []);
