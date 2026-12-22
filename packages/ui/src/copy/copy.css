@@ -1,5 +1,5 @@
-/* Copy button: an icon that becomes "Copied" or "Copy failed". Needs tokens.css, focus.css and tooltip.css.
-   Knobs: --copy-size. Parts: control, label, result, tip, live. */
+/* Copy button: its icon becomes a check or a cross, with "Copied" or "Copy failed" in a box under it, so nothing beside it moves.
+   Needs tokens.css, focus.css and tooltip.css. Knobs: --copy-size. Parts: control, label, glyph, result, tip, live. */
 .dodd-copy {
   --_size: var(--copy-size, var(--dodd-size-control));
   position: relative;
@@ -16,7 +16,7 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-width: var(--_size);
+  width: var(--_size);
   height: var(--_size);
   margin: 0;
   padding: 0;
@@ -34,7 +34,22 @@
   .dodd-copy > [data-part='control']:hover { background: var(--dodd-color-hover); color: var(--dodd-color-text); }
 }
 
-/* Shared with Path. */
+/* The words take the place of the tooltip. They cover what is under them for a moment and let every press through. */
+.dodd-copy > [data-part='control'] > [data-part='glyph'] { display: inline-flex; }
+.dodd-copy > [data-part='result'] { pointer-events: none; white-space: nowrap; }
+.dodd-copy:has(> [data-part='result']) > [data-part='tip'] { display: none; }
+.dodd-copy[data-state='copied'] > :is([data-part='control'], [data-part='result']) { color: var(--dodd-color-emerald); }
+.dodd-copy[data-state='failed'] > :is([data-part='control'], [data-part='result']) { color: var(--dodd-color-coral); }
+
+/* The plain form has no script that places them in the window. */
+.dodd-copy:not([data-js]) > [data-part='result'] {
+  position: absolute;
+  inset: calc(100% + var(--dodd-space-sm)) auto auto 0;
+  z-index: 1;
+  display: block;
+}
+
+/* Path says it in its own line. */
 .dodd-copy-result {
   display: inline-flex;
   flex: none;
