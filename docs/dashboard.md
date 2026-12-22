@@ -1227,6 +1227,22 @@ the lesson words). Nothing is applied from the list. A source that could not be 
 in full, or a listing cut at 500 or at the engine's read limit, is named above the
 list, so an empty list is never taken for "nothing waiting".
 
+`GET /api/review/queue` gives the list the next Review page is built on (no page uses it
+yet): questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
+from sessions and Inbound requests in one list, oldest first, an item without a date last.
+Each item says what is asked, who asked, its project and what the main choice does, and
+carries the calls that decide it: routes that exist, bound to the digest, revision or answer
+state it shows, so a choice about an old state is refused. `count` is the items that can be
+decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
+(`ownerActions`) and the paused notices are given beside the list and never counted.
+`unread` names what had to be left out, and `partial` then says that the count is "at
+least": a store or an Inbound source that can't be read, a damaged question, candidate, idea
+or knowledge update, an undecided knowledge update whose file was moved or whose project was
+renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
+what one read takes. A roadmap that can't be read in full is named without `partial`, because
+owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
+neither listed nor named here. Reading the list decides and writes nothing.
+
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
 dashboard while it runs. It is kept until something it depends on changes: the
@@ -1391,13 +1407,27 @@ shared with the acceptance runner.
 | Flag | Meaning |
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
-| `--only <s>` | Only the spec files whose name contains `<s>` (`--only system`). |
+| `--only <s>` | Only the spec files whose name contains `<s>`, or one of several with commas between them (`--only system,ui-rows`). A name that matches no file stops the run. |
 | `--serve-only` | Build, generate and serve, print the three addresses and wait for Ctrl-C: for exploring a page the way a spec sees it. |
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
 
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
+
+**On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch that has this
+file, and keeps the pictures they take for 7 days:
+
+```bash
+gh workflow run browser-specs.yml --ref <branch> -f specs=outside-pictures,08-settings
+gh run download <run> -n browser-specs -D <folder>
+```
+
+Most specs save a picture only when they fail. A spec saves one with `await shot("name")` in a `flow`, or with `page.screenshot` into the folder
+`process.env.E2E_OUT`. A spec only for pictures goes on a throwaway branch, not into the pull request. The run is no
+test of a pull request: only `ci` tests everything. But it does count on its commit. While it runs, and for good when it
+failed, `evidence.mjs check` refuses that commit, and so does the council's PASS. So try things out on a branch with a
+commit of its own, and look at the names twice before you start it on a pull request's last commit.
 
 For screenshots run `node apps/control-plane/e2e/run.mjs --serve-only --examples`
 from the checkout. Use the printed `ro` address for populated pages and `empty`
@@ -1654,6 +1684,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
+| `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |

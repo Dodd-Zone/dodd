@@ -83,6 +83,17 @@
     "./freshness": "./src/freshness/Freshness.tsx",
     "./freshness/html": "./src/freshness/html.ts",
     "./freshness.css": "./src/freshness/freshness.css",
+    "./side-panel": "./src/side-panel/SidePanel.tsx",
+    "./side-panel.css": "./src/side-panel/side-panel.css",
+    "./record-header": "./src/record-header/RecordHeader.tsx",
+    "./record-header/html": "./src/record-header/html.ts",
+    "./record-header.css": "./src/record-header/record-header.css",
+    "./local-tabs": "./src/local-tabs/LocalTabs.tsx",
+    "./local-tabs/html": "./src/local-tabs/html.ts",
+    "./local-tabs.css": "./src/local-tabs/local-tabs.css",
+    "./section-header": "./src/section-header/SectionHeader.tsx",
+    "./section-header/html": "./src/section-header/html.ts",
+    "./section-header.css": "./src/section-header/section-header.css",
     "./form-section": "./src/form-section/FormSection.tsx",
     "./form-section.css": "./src/form-section/form-section.css",
     "./save-bar": "./src/save-bar/SaveBar.tsx",
@@ -154,7 +165,7 @@
     "@types/react-dom": "^19.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.2"
   }
 }

@@ -2,7 +2,7 @@
 // Stop hook would run for a project repo's resolved profile.
 import fs from "node:fs";
 import {
-  approveCurrentGroups, approveGroup, approvedCheck, currentSetPreview, forgetCheck, groupDigest, listReceipts, observeCheck, pendingGroups, readActivation, readRequests, requestsFile, stateFile,
+  approveCurrentGroups, approveGroup, approvedCheck, currentSetPreview, forgetCheck, groupDigest, listReceipts, observeCheck, pendingGroups, readActivation, readRequests, requestsDamaged, requestsFile, stateFile,
 } from "./index.mjs";
 import { check, done, eq, ok, richSkill, skill, stateBytes, throwsCode, workspace } from "./testkit.mjs";
 
@@ -171,6 +171,18 @@ check("C10 forgetCheck drops the observation only; an approved list stays approv
   eq(forgetCheck(ws, { key: KEY }), { forgot: true });
   eq(approvedCheck(ws, { key: KEY, commands: profile() }).state, "match", "the approval is untouched");
   throwsCode(() => forgetCheck(ws, { key: "skill:claude/x" }), "bad-request");
+});
+
+check("C11 a damaged requests.json is told from a missing one; both still read as empty", () => {
+  const ws = workspace();
+  const empty = readRequests(ws);
+  eq([requestsDamaged(ws), empty.checks, empty.restores], [false, {}, {}], "missing is normal");
+  observeCheck(ws, { key: KEY, commands: profile() });
+  eq([requestsDamaged(ws), Object.keys(readRequests(ws).checks)], [false, [KEY]]);
+  for (const text of ["{", "null", "[]", JSON.stringify({ schema: "other", restores: {}, checks: {} }), JSON.stringify({ ...empty, checks: [] }), JSON.stringify({ ...empty, more: 1 })]) {
+    fs.writeFileSync(requestsFile(ws), text);
+    eq([requestsDamaged(ws), readRequests(ws)], [true, empty], text);
+  }
 });
 
 done("activation checks");
