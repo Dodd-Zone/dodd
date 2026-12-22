@@ -1,6 +1,7 @@
 /* =============================================================
-   Dodd design tokens — the single source of colour, type,
-   spacing, and elevation for the dashboard.
+   The dashboard's own token names. The source of the design's values
+   is @dodd/ui (packages/ui, tokens.css: --dodd-*), loaded first; a name
+   below points at its token wherever the two mean the same value.
 
    Committed direction: MISSION BOARD (chosen 2026-10-22; the kit
    lives on the "Dodd UI directions" design canvas).
@@ -31,43 +32,47 @@
    gradients. Dark only: there is no light theme (DD-006).
    The app's own variable names are unchanged; they point at --brand-*.
    theme.selftest.ts pins these values.
+
+   REDESIGN: a value written out below differs from its @dodd/ui token by
+   enough to be seen on the old pages, or has no token there. It stays until
+   the last page that uses it is rebuilt; new code uses --dodd-* only.
    ============================================================= */
 
 :root {
   color-scheme: dark;
 
   /* ---- Brand tokens: Carbon (design system 0000, contract-tokens) ---- */
-  --brand-color-background: #05090a; /* canvas */
-  --brand-color-rail: #0e1517; /* sidebar */
-  --brand-color-surface: #151c1e;
-  --brand-color-selected: #222a2d;
-  --brand-color-hover: #293235;
-  --brand-color-text: #e8edeb;
-  --brand-color-secondary: #bbc9c7;
-  --brand-color-muted: #919897;
-  --brand-color-accent: #42dda0; /* emerald */
-  --brand-color-on-accent: #082118;
+  --brand-color-background: var(--dodd-color-canvas); /* canvas */
+  --brand-color-rail: var(--dodd-color-sidebar); /* sidebar */
+  --brand-color-surface: var(--dodd-color-surface);
+  --brand-color-selected: var(--dodd-color-selected);
+  --brand-color-hover: #293235; /* @dodd/ui: #172124, darker than selected instead of lighter */
+  --brand-color-text: var(--dodd-color-text);
+  --brand-color-secondary: #bbc9c7; /* @dodd/ui: #a9b6b3 */
+  --brand-color-muted: #919897; /* @dodd/ui: #869391 */
+  --brand-color-accent: var(--dodd-color-emerald); /* emerald */
+  --brand-color-on-accent: #082118; /* @dodd/ui: #06140f */
   --brand-color-primary: #dfeae8; /* platinum */
   --brand-color-on-primary: #0e1517;
-  --brand-color-border: #30393c; /* separator: decorative only */
-  --brand-color-borderStrong: #747f81; /* control outlines and state indicators: >= 3:1 on every surface, hover included (3.18) */
-  --brand-color-danger: #ff7887; /* coral */
-  --brand-color-warning: #f3b15d; /* amber */
-  --brand-color-success: #42dda0; /* emerald */
-  --brand-color-info: #80afff; /* blue */
-  --brand-color-protected: #b69af9; /* violet */
+  --brand-color-border: #30393c; /* separator: decorative only; @dodd/ui: #243034 */
+  --brand-color-borderStrong: var(--dodd-color-outline); /* control outlines and state indicators: >= 3:1 on every surface, hover included (3.18) */
+  --brand-color-danger: var(--dodd-color-coral); /* coral */
+  --brand-color-warning: var(--dodd-color-amber); /* amber */
+  --brand-color-success: var(--dodd-color-emerald); /* emerald */
+  --brand-color-info: var(--dodd-color-blue); /* blue */
+  --brand-color-protected: var(--dodd-color-violet); /* violet */
   --brand-color-technical: #70c7d9; /* cyan */
   --brand-color-forest: #325b4c; /* logo and brand surfaces only */
-  --brand-tint-success: #0e2920;
-  --brand-tint-danger: #2e1519;
-  --brand-tint-warning: #2b2012;
-  --brand-tint-info: #132236;
-  --brand-tint-protected: #221b36;
+  --brand-tint-success: var(--dodd-color-tint-emerald);
+  --brand-tint-danger: var(--dodd-color-tint-coral);
+  --brand-tint-warning: var(--dodd-color-tint-amber);
+  --brand-tint-info: var(--dodd-color-tint-blue);
+  --brand-tint-protected: var(--dodd-color-tint-violet);
   --brand-font-display: "Space Grotesk";
   --brand-font-body: "Inter";
   --brand-font-mono: "JetBrains Mono";
-  --brand-radius-control: 5px;
-  --brand-radius-panel: 6px;
+  --brand-radius-control: 5px; /* @dodd/ui: 6px */
+  --brand-radius-panel: var(--dodd-radius-md);
   --brand-spacing-unit: 8px;
 
   /* ---- Surfaces ----
@@ -144,17 +149,17 @@
      Referenced by name from the layout primitives. Components do
      not write raw pixel margins; see components/primitives. */
   --space-1: 2px;
-  --space-2: 4px;
+  --space-2: var(--dodd-space-xs);
   --space-3: 6px;
-  --space-4: 8px;
-  --space-5: 12px;
-  --space-6: 16px;
-  --space-7: 24px;
+  --space-4: var(--dodd-space-sm);
+  --space-5: var(--dodd-space-md);
+  --space-6: var(--dodd-space-lg);
+  --space-7: var(--dodd-space-xl);
   --space-8: 32px;
   --space-9: 48px;
 
   /* ---- Radii ---- */
-  --radius-sm: 3px;
+  --radius-sm: var(--dodd-radius-sm);
   --radius: 5px;
   --radius-lg: var(--brand-radius-control);
   --radius-tile: var(--brand-radius-panel);
@@ -182,13 +187,13 @@
   --text-headline-lg: 30px; /* kits and big figures only */
   --text-headline-md: 18px; /* page title (top bar), record title */
   --text-title-lg: 16px;
-  --text-title-md: 14px;
-  --text-body-md: 14px; /* reading text */
+  --text-title-md: var(--dodd-type-row-title-size); /* 14px */
+  --text-body-md: var(--dodd-type-body-size); /* 14px: reading text */
   --text-body-sm: 13px; /* interface text, row titles */
   --text-label-md: 13px;
-  --text-label-sm: 12px;
+  --text-label-sm: var(--dodd-type-meta-size); /* 12px */
   --text-mono-md: 13px;
-  --text-mono-sm: 12px;
+  --text-mono-sm: var(--dodd-type-mono-size); /* 12px */
 
   /* Roles. A component picks a role, never a raw size. */
   --text-display: var(--text-headline-md);

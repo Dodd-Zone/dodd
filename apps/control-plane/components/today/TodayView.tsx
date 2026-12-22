@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAttentionRunner } from "@/components/shell/AttentionActions";
 import type { AttentionAction } from "@/lib/attention-actions";
+import { Button } from "@dodd/ui/button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { DueBadge, PriorityBadge, StateBadge } from "@/components/ui/Badges";
 import { PageHeading } from "@/components/ui/PageFrame";
@@ -405,9 +406,7 @@ function Now({ plan, queue, moves, onOpen, onOpenQuestion }: { plan: WorkPlan; q
               </>
             )}
             {queue.length > 1 ? (
-              <button type="button" className="s-btn" data-variant="ghost" onClick={() => setSkip((s) => (s + 1) % queue.length)}>
-                Skip
-              </button>
+              <Button variant="quiet" onClick={() => setSkip((s) => (s + 1) % queue.length)}>Skip</Button>
             ) : null}
           </div>
         </>

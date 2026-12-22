@@ -1,6 +1,7 @@
 // Self-test: the Carbon theme (app/styles/tokens.css, app/styles/fonts.css;
 // v0.50 design freeze, contract-tokens). Checks:
-//   - the brand tokens hold the Carbon values and the role variables point at
+//   - the brand tokens hold the Carbon values, from @dodd/ui where the two mean the
+//     same value (the package's tokens load first), and the role variables point at
 //     them (surfaces, text, accent and its foreground, primary, status, lines);
 //   - the three families are self-hosted: every @font-face file exists, each
 //     family's licence (SIL OFL 1.1) sits beside the files, and the --font-*
@@ -56,15 +57,25 @@ function cssFiles(dir: string): string[] {
 }
 
 const tokens = read("app/styles/tokens.css");
+/** The component library's tokens, which the names in tokens.css point at. */
+const uiTokens = read("../../packages/ui/src/tokens/tokens.css");
+
+/** A custom property's value, following var() chains through both token files. */
+function valueOf(name: string, depth = 0): string {
+  assert.ok(depth < 10, `${name}: var() chain too deep`);
+  const v = prop(name.startsWith("--dodd-") ? uiTokens : tokens, name).split(/\s/)[0];
+  const m = v.match(/^var\((--[\w-]+)\)$/);
+  return m ? valueOf(m[1], depth + 1) : v.toLowerCase();
+}
 
 check("brand tokens hold the Carbon values", () => {
   const want: Record<string, string> = {
     "--brand-color-background": "#05090a",
-    "--brand-color-rail": "#0e1517",
-    "--brand-color-surface": "#151c1e",
-    "--brand-color-selected": "#222a2d",
+    "--brand-color-rail": "#0b1113",
+    "--brand-color-surface": "#121a1c",
+    "--brand-color-selected": "#1f2a2e",
     "--brand-color-hover": "#293235",
-    "--brand-color-text": "#e8edeb",
+    "--brand-color-text": "#e6ecea",
     "--brand-color-secondary": "#bbc9c7",
     "--brand-color-muted": "#919897",
     "--brand-color-accent": "#42dda0",
@@ -82,7 +93,16 @@ check("brand tokens hold the Carbon values", () => {
     "--brand-radius-control": "5px",
     "--brand-radius-panel": "6px",
   };
-  for (const [k, v] of Object.entries(want)) assert.equal(prop(tokens, k).split(/\s/)[0].toLowerCase(), v, k);
+  for (const [k, v] of Object.entries(want)) assert.equal(valueOf(k), v, k);
+});
+
+check("the @dodd/ui tokens load before the names that point at them, and every one of those exists", () => {
+  const imports = [...read("app/globals.css").matchAll(/@import "([^"]+)";/g)].map((m) => m[1]);
+  assert.ok(imports.includes("@dodd/ui/tokens.css"));
+  assert.ok(imports.indexOf("@dodd/ui/tokens.css") < imports.indexOf("./styles/tokens.css"));
+  const used = [...new Set([...tokens.matchAll(/var\((--dodd-[\w-]+)\)/g)].map((m) => m[1]))];
+  assert.ok(used.length > 20, `${used.length} names point at the package`);
+  for (const name of used) prop(uiTokens, name);
 });
 
 check("role variables point at the brand tokens", () => {
@@ -182,7 +202,7 @@ check("type tokens hold the Carbon scale and the roles point at it", () => {
     "--text-mono": "var(--text-mono-sm)",
     "--text-label": "var(--text-mono-sm)",
   };
-  for (const [k, v] of Object.entries(want)) assert.equal(prop(tokens, k), v, k);
+  for (const [k, v] of Object.entries(want)) assert.equal(v.endsWith("px") ? valueOf(k) : prop(tokens, k), v, k);
   for (const old of ["--text-hero", "--text-page", "--text-tile", "--text-kpi", "--text-kpi-lg"]) {
     assert.ok(!new RegExp(`${old}\\b`).test(tokens), `${old} is retired`);
   }
@@ -262,14 +282,11 @@ check("no glow and no decorative canvas pattern", () => {
   assert.doesNotMatch(read("app/styles/shell.css"), /background-image:\s*radial-gradient/);
 });
 
-/** A custom property's value, following var() chains inside tokens.css, as #rrggbb. */
-function resolve(name: string, depth = 0): string {
-  assert.ok(depth < 10, `${name}: var() chain too deep`);
-  const v = prop(tokens, name).split(/\s/)[0];
-  const m = v.match(/^var\((--[\w-]+)\)$/);
-  if (m) return resolve(m[1], depth + 1);
-  assert.match(v, /^#[0-9a-f]{6}$/i, `${name} resolves to a hex colour (got ${v})`);
-  return v.toLowerCase();
+/** A colour's value as #rrggbb. */
+function resolve(name: string): string {
+  const v = valueOf(name);
+  assert.match(v, /^#[0-9a-f]{6}$/, `${name} resolves to a hex colour (got ${v})`);
+  return v;
 }
 function contrast(a: string, b: string): number {
   const lum = (h: string) => {

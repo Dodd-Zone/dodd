@@ -38,6 +38,9 @@ importers:
       '@dodd/tasks':
         specifier: workspace:*
         version: link:../../packages/tasks
+      '@dodd/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       '@dodd/view-kit':
         specifier: workspace:*
         version: link:../../packages/view-kit

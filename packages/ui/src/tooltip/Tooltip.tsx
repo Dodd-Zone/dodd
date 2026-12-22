@@ -21,12 +21,12 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
     stop.current = null;
   }, []);
   useEffect(() => hide, [hide]);
-  /** Its control has opened something, such as a menu: that takes the place of the tip, and the next Escape. */
-  const expanded = () => tip.current?.previousElementSibling?.getAttribute('aria-expanded') === 'true';
+  /** Its control has opened a popup, such as a menu: that takes the place of the tip, and the next Escape. A control that only stays open, such as "Collapse sidebar", keeps its tip. */
+  const popupOpen = () => tip.current?.previousElementSibling?.matches('[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]') ?? false;
   const show = () => {
     const popup = tip.current;
     const control = popup?.previousElementSibling;
-    if (!popup || !control || stop.current || expanded()) return;
+    if (!popup || !control || stop.current || popupOpen()) return;
     const unplace = showAt(popup, control, placement);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -40,10 +40,10 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
     };
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', onPress, true);
-    // While the tip shows, the host may replace the control or take the tip away, or the control may open something.
+    // While the tip shows, the host may replace the control or take the tip away, or the control may open a popup.
     const wrapper = popup.parentElement!;
     const watcher = new MutationObserver(() => {
-      if (popup.previousElementSibling === control && !expanded()) return;
+      if (popup.previousElementSibling === control && !popupOpen()) return;
       hide();
       if (wrapper.matches(':hover') || wrapper.querySelector(':focus-visible')) show();
     });
