@@ -89,7 +89,7 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   // Moving between records replaces the entry: one close (and one Back) returns to the list.
   for (const [list, row, close] of [
     ["/tasks?view=list", "[data-register-row] a.rg-row-link", "button.rg-ins-close"],
-    ["/inbox", "a.ib-row-title", "button.c-inspector-close"],
+    ["/inbox", ".dodd-page .dodd-row a", "button.c-inspector-close"],
   ]) {
     await go("/missions");
     await go(list);
@@ -155,24 +155,6 @@ flow("address.dropped-click", { server: "rw", kinds: ["desktop"] }, async ({ pag
   await page.unroute(slow, { behavior: "ignoreErrors" });
   await card.click();
   await eventually(() => assert.equal(new URL(page.url()).searchParams.get("task"), id, "the second click opens the card"));
-});
-
-// The same for the note the Inbox shows by default, when processing it is what first names it.
-flow("address.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
-  const text = `Close check ${Date.now()}`;
-  assert.equal((await page.request.post(`${base}/api/inbox`, { data: { text } })).status(), 201, "the seed note was captured");
-  await go("/");
-  await go("/inbox");
-  await page.locator(".c-inspector", { hasText: text }).waitFor({ state: "visible" });
-  assert.equal(page.url(), `${base}/inbox`, "the default note is not in the address");
-  await page.getByRole("button", { name: "Process note" }).click();
-  await page.locator("#process-submit").click();
-  await page.waitForURL(/[?&]note=/);
-  await settle(page);
-  await page.locator(".ib-buttons").getByRole("button", { name: "Close", exact: true }).click();
-  await eventually(() => assert.equal(page.url(), `${base}/inbox`));
-  // And the list it lands on has been read again: the processed note is gone.
-  await eventuallyLong(async () => assert.equal(await page.locator("a.ib-row-title", { hasText: text }).count(), 0, "the processed note is still listed"));
 });
 
 // Going back restores what was rendered before and drops a refresh still in flight, so close reads the page again.

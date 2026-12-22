@@ -255,15 +255,12 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/inbox/InboxView.tsx": {
-    "dodd/legacy-class": {
-      "count": 30
-    },
-    "dodd/raw-input": {
-      "count": 2
-    },
+  "apps/control-plane/components/inbox/NotePanel.tsx": {
     "no-restricted-imports": {
       "count": 1
+    },
+    "dodd/legacy-class": {
+      "count": 10
     }
   },
   "apps/control-plane/components/inbox/NoteProcess.tsx": {

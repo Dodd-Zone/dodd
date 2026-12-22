@@ -63,19 +63,6 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await notice.filter({ hasText: `E2E lost ${stamp}` }).first().waitFor();
   await notice.getByRole("button", { name: "OK" }).first().click();
   assert.equal(await box.inputValue(), `E2E lost ${stamp}\nE2E after ${stamp}`, "the note that failed to save is gone from the box");
-  if (phone) return; // the Inbox's own capture field is hidden on a phone
-
-  // The Inbox's own capture field, the same way.
-  await go("/inbox");
-  const field = page.locator("#ib-capture-text");
-  await field.fill(`E2E inline ${stamp}`);
-  const third = posted();
-  await field.press("Enter");
-  await field.pressSequentially(`E2E inline next ${stamp}`);
-  await third;
-  await page.waitForTimeout(300);
-  assert.equal(await field.inputValue(), `E2E inline next ${stamp}`, "the inline field after the save is not just what was typed after it");
-  await eventually(async () => assert.equal(await count(`E2E inline ${stamp}`), 1, "the inline note is saved once"));
 });
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {

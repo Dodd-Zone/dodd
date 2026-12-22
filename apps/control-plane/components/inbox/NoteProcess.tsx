@@ -1,6 +1,6 @@
 "use client";
 
-// Processing one Inbox note, in the page itself (frames 0116 and 0132): a preview that creates nothing, then the
+// Processing one Inbox note, in its panel (NotePanel.tsx): a preview that creates nothing, then the
 // result. Nothing is written until the one committing button is pressed. Then the inspector stays on what was
 // made and the counts after the change (errata E5). The same note again (a stale list, a second tab, a double
 // press) makes nothing more: the triage answers with the task it already became, and the result says so.
@@ -12,7 +12,6 @@ import { moveInbox, triageInboxNote, type ProcessingCounts } from "@/lib/api-cli
 import { Select } from "@/components/primitives/Select";
 import { contentView } from "@/lib/content-model-client";
 import { kindLabel } from "@/lib/kind-meta";
-import type { InboxNoteRow, ProcessedNote } from "@/lib/inbox-notes";
 
 export const TASK = "@task";
 /** The id of the preview form: the committing button sits in the inspector's footer and names it with `form`. */
@@ -43,7 +42,7 @@ export interface ProcessDraft {
 /** An inbox note can be filed as any capturable kind except another inbox note. */
 const processKinds = () => contentView().captureKinds.filter((k) => k !== "inbox-item");
 
-export const draftFor = (note: Pick<InboxNoteRow, "title">): ProcessDraft => ({ kind: TASK, title: note.title, slug: "", domain: "" });
+export const draftFor = (note: { title: string }): ProcessDraft => ({ kind: TASK, title: note.title, slug: "", domain: "" });
 
 export const canSubmit = (d: ProcessDraft) => d.kind !== TASK || d.title.trim() !== "";
 export const submitLabel = (d: ProcessDraft, busy: boolean) => (busy ? "Working…" : d.kind === TASK ? "Create task" : "File item");
@@ -59,12 +58,6 @@ export async function processNote(noteId: string, d: ProcessDraft): Promise<Proc
   const domain = domains?.includes(d.domain) ? d.domain : domains?.[0];
   const r = await moveInbox({ id: noteId, toKind: d.kind, toSlug: d.slug.trim() || undefined, ...(domains ? { toDomain: domain } : {}) });
   return { what: "item", key: r.id, id: r.id, title: kindLabel(d.kind), href: `/library?item=${encodeURIComponent(r.id)}`, counts: r.counts, repeated: false, gone: false };
-}
-
-/** The result of a note that was processed before this page was opened (a reload, a stale link). */
-export function outcomeOf(p: ProcessedNote): ProcessOutcome {
-  const t = p.tasks[0];
-  return { what: "task", key: t?.key ?? t?.id ?? "", id: t?.id ?? "", title: t?.title ?? "", href: t ? `/tasks?task=${encodeURIComponent(t.id)}` : "/tasks", counts: p.counts, repeated: true, gone: !t };
 }
 
 /** The preview: the note as captured, what it will become, and the sentence that says nothing is made yet. */
