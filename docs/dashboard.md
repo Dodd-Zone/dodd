@@ -206,7 +206,8 @@ The look is Carbon, the v0.50 design system.
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
   browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
   and these) keeps Tab inside it, closes on Escape and gives focus back to the
-  control that opened it (`lib/use-modal-focus.ts`). The Inspector does the same where it
+  control that opened it (`lib/use-modal-focus.ts`). A notice that comes up while the reader types
+  takes the focus itself, not its button, so the next space or Enter doesn't close it unread. The Inspector does the same where it
   is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
   open or focus is in a text field) and returns focus to the row. The Sessions detail is the
   shared Inspector too.

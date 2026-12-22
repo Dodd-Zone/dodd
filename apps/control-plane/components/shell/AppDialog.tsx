@@ -13,7 +13,7 @@
 // that asked (lib/use-modal-focus.ts).
 
 import { useEffect, useRef, useState } from "react";
-import { useModalFocus } from "@/lib/use-modal-focus";
+import { TYPING, useModalFocus } from "@/lib/use-modal-focus";
 
 interface Request {
   kind: "confirm" | "notice";
@@ -21,15 +21,17 @@ interface Request {
   title: string;
   confirmLabel: string;
   cancelLabel: string;
+  /** A notice that came up while the reader was typing. */
+  typing: boolean;
   resolve: (ok: boolean) => void;
 }
 
 let push: ((r: Request) => void) | null = null;
 const waiting: Request[] = [];
 
-function ask(r: Omit<Request, "resolve">): Promise<boolean> {
+function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
   return new Promise((resolve) => {
-    const req = { ...r, resolve };
+    const req = { ...r, typing: r.kind === "notice" && !!document.activeElement?.matches(TYPING), resolve };
     if (push) push(req);
     else waiting.push(req); // before the host mounts
   });
@@ -48,6 +50,7 @@ export function AppDialogHost() {
   const current = queue[0] ?? null;
   const okRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     push = (r) => setQueue((q) => [...q, r]);
@@ -65,9 +68,11 @@ export function AppDialogHost() {
   const dialogRef = useModalFocus<HTMLDivElement>(!!current, () => answer(false));
 
   // A confirmation opens on Cancel, so a stray Enter does not reject, post or
-  // write anything; a notice opens on its one button.
+  // write anything; a notice opens on its one button. One that comes up
+  // while the reader types opens on the dialog itself: on the button, the next
+  // space or Enter would close it unread.
   useEffect(() => {
-    if (current) (cancelRef.current ?? okRef.current)?.focus();
+    if (current) (current.typing ? boxRef.current : (cancelRef.current ?? okRef.current))?.focus();
   }, [current]);
 
   if (!current) return null;
@@ -84,7 +89,7 @@ export function AppDialogHost() {
         if (e.target === e.currentTarget) answer(false);
       }}
     >
-      <div className="modal app-dialog">
+      <div ref={boxRef} className="modal app-dialog st-focus" tabIndex={-1}>
         <div className="capture-header">
           <strong id="app-dialog-title">{current.title}</strong>
         </div>

@@ -53,7 +53,7 @@ if (typeof document !== "undefined") {
 }
 
 /** A text field, where Escape belongs to the field (clearing, closing a popup, leaving it). */
-const TYPING = "input,textarea,select,[contenteditable=''],[contenteditable='true']";
+export const TYPING = "input,textarea,select,[contenteditable=''],[contenteditable='true']";
 
 /** Marks every element outside `node` inert; returns the undo. */
 function inertOutside(node: HTMLElement): () => void {

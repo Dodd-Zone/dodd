@@ -1,0 +1,8 @@
+---
+type: Fixed
+summary: "A notice that comes up while you type stays — the next space or Enter no longer closes it before you have read it."
+---
+
+## What changed
+
+When a save failed while you were already writing on, the notice "Not saved" could close at once: it takes the focus, and the next space or Enter pressed its button. It now stays until you close it with Escape or with its button. The text was never lost: it goes back into the box.
