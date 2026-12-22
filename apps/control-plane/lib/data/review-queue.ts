@@ -26,8 +26,9 @@ import { buildReviewQueue, roadmapOwnerActions, type InboundRecord, type ReviewA
 /** How long the list waits for the Inbound feed: a provider that hangs can't hold the page longer than this. */
 const INBOUND_WAIT_MS = 8_000;
 
-/** Everything that waits for the owner. */
-export async function loadReviewQueue(): Promise<ReviewQueue> {
+/** Everything that waits for the owner. `inbound: "cached"` never waits for the feed; `tasks` is a caller's own list,
+ *  so it isn't read twice; `onSource` is told the content path an item was found in, by item id. */
+export async function loadReviewQueue(options: { inbound?: "cached"; tasks?: Task[]; onSource?: (id: string, file: string) => void } = {}): Promise<ReviewQueue> {
   const records: ReviewRecord[] = [], unread: ReviewUnread[] = [], notices: ReviewNotice[] = [];
   let ownerActions: ReviewOwnerAction[] = [];
   /** One store, or one record of it. What fails is named, and the others are still read. */
@@ -46,7 +47,7 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     const settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
     // projectResolver gives back a label it doesn't know; here that is no project.
     projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
-    tasks = store.list();
+    tasks = options.tasks ?? store.list();
   } catch { /* a question then has no project and shows its plain ref */ }
 
   read("question", "The questions can't be read.", () => {
@@ -55,7 +56,7 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
       read("question", `The question ${q.id} can't be read.`, () => {
         const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), requestId: randomUUID(), askedBy: askerOf(q, task), project: projectKey(task?.project) } });
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), requestId: randomUUID(), askedBy: askerOf(q, task, (file) => options.onSource?.(`question:${q.id}`, file)), project: projectKey(task?.project) } });
       });
     }
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
@@ -69,6 +70,7 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     const existing = new Set(lessonNames(WORKSPACE_ROOT));
     const add = (item: QueueItem, held: boolean) => read("candidate", "A lesson candidate can't be read.", () => {
       const draft = lessonFromCandidate(item);
+      options.onSource?.(`candidate:${item.cid}`, item.source.path);
       records.push({ kind: "candidate", record: { item, held, lesson: draft.id, exists: existing.has(draft.id), valid: !validateLesson(draft.fm, draft.id).errors.length, lessonsOn, askedBy: sourceOf(item.source) } });
     });
     for (const item of items) if (item.status === "pending") add(item, false);
@@ -98,7 +100,10 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
   read("proposal", "The ideas from sessions can't be read.", () => {
     const { pending, repo } = getProposalsState();
     const target = isStaging() ? null : repo; // a staging copy posts nothing
-    for (const item of pending) records.push({ kind: "proposal", record: { item, repo: target, askedBy: sourceOf(item.source) } });
+    for (const item of pending) {
+      options.onSource?.(`proposal:${item.cid}`, item.source.path);
+      records.push({ kind: "proposal", record: { item, repo: target, askedBy: sourceOf(item.source) } });
+    }
   });
 
   read("roadmap", "The roadmaps can't be read.", () => {
@@ -108,7 +113,7 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     unread.push(...r.unread);
   });
 
-  const inbound = await inboundRequests();
+  const inbound = options.inbound === "cached" ? cachedInbound() : await inboundRequests();
   records.push(...inbound.records.map((record) => ({ kind: "inbound" as const, record })));
   unread.push(...inbound.unread);
 
@@ -128,11 +133,12 @@ function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResol
   return id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
 }
 
-function askerOf(q: Decision, task: Task | undefined): ReviewAskedBy {
+function askerOf(q: Decision, task: Task | undefined, onLog: (file: string) => void): ReviewAskedBy {
   const { kind, ref } = q.asked_by;
   if (kind === "job") return jobRef(ref);
   if (kind === "task") return { kind, ref, label: task?.key ?? task?.id ?? ref, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
   const [log] = findSessionLogs(CONTENT_ROOT, { session_id: ref });
+  if (log) onLog(log.path);
   return (log && sessionRef(log.path, ref)) || { kind, ref, label: ref, href: null };
 }
 
@@ -200,11 +206,28 @@ async function inboundRequests(): Promise<{ records: InboundRecord[]; unread: Re
     unread.push({ source: "inbound", reason: "Inbound didn't answer: only requests that were loaded before are listed." });
   }
   try {
-    return { unread, records: inboundCachedDecisions().items.flatMap((i) => {
-      const id = parseInboundDecisionId(i.key);
-      return id ? [{ ...id, sourceLabel: i.where ?? id.source, title: i.title, ask: i.word, url: null, activityAt: i.when }] : [];
-    }) };
+    return { unread, records: cachedRecords(inboundCachedDecisions()) };
   } catch {
     return { records: [], unread };
+  }
+}
+
+/** What the caches know, without a link (a cached request holds none). */
+function cachedRecords(cached: ReturnType<typeof inboundCachedDecisions>): InboundRecord[] {
+  return cached.items.flatMap((i) => {
+    const id = parseInboundDecisionId(i.key);
+    return id ? [{ ...id, sourceLabel: i.where ?? id.source, title: i.title, ask: i.word, url: null, activityAt: i.when }] : [];
+  });
+}
+
+/** For a caller that never waits for the feed: a tab that isn't loaded yet, or failed, is named. */
+function cachedInbound(): { records: InboundRecord[]; unread: ReviewUnread[] } {
+  try {
+    const cached = inboundCachedDecisions();
+    // Each entry is "<label>: <why>", and the why may hold a path.
+    const unread = cached.unchecked.map((u) => ({ source: "inbound" as const, reason: `${u.split(": ")[0]} ${u.endsWith(": not loaded yet") ? "isn't loaded yet" : "can't be read"}.` }));
+    return { records: cachedRecords(cached), unread };
+  } catch {
+    return { records: [], unread: [{ source: "inbound", reason: "Inbound's cache can't be read." }] };
   }
 }
