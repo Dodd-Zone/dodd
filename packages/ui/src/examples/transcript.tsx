@@ -40,8 +40,8 @@ const ODD: readonly TranscriptEntry[] = [
 const show = (name: string, props: Partial<TranscriptProps>): Example => ({ component: 'Transcript', name, frame: 'ex-read', node: <Transcript label={`Session, ${name}`} entries={LOAN} {...props} /> });
 /** Every fifth entry is a tool call, and `result` is what came back from it. */
 const talk = (count: number, result?: string): TranscriptEntry[] => Array.from({ length: count }, (_, i) => (i % 5 === 4
-  ? { kind: 'tools', calls: [{ name: 'Read file', input: `notes/${i}.md`, result }] }
-  : { kind: 'message', from: i % 5 === 0 ? 'me' : 'agent', time: '14:05', text: `Message ${i + 1}${i % 100 === 0 ? ' about the ledger' : ''}. Every attempt keeps its key, so a transfer is never sent twice.` }));
+  ? { id: `entry-${i}`, kind: 'tools', calls: [{ name: 'Read file', input: `notes/${i}.md`, result }] }
+  : { id: `entry-${i}`, kind: 'message', from: i % 5 === 0 ? 'me' : 'agent', time: '14:05', text: `Message ${i + 1}${i % 100 === 0 ? ' about the ledger' : ''}. Every attempt keeps its key, so a transfer is never sent twice.` }));
 
 /** A session that goes on. */
 function LiveSession(): ReactElement {
@@ -59,8 +59,38 @@ function LiveSession(): ReactElement {
 /** A very long session. Drawn when asked for, because it is a lot. */
 export function LongSession({ count = 5_000 }: { count?: number }): ReactElement {
   const [entries, setEntries] = useState<TranscriptEntry[]>();
-  return <div className="ex-stack"><Button onClick={() => setEntries(talk(count))}>Open the session</Button>{entries ? <div className="ex-full"><Transcript label="Long session" entries={entries} /></div> : null}</div>;
+  return (
+    <div className="ex-stack">
+      <div className="ex-line"><Button onClick={() => setEntries(talk(count))}>Open the session</Button><Button onClick={() => setEntries(talk((entries?.length ?? 0) + 1))}>Say more</Button></div>
+      {entries ? <div className="ex-full"><Transcript label="Long session" entries={entries} /></div> : null}
+    </div>
+  );
 }
+
+/** A session that goes on, of which the host shows the beginning and the last ones: each new entry takes the place of an older one. */
+export function SessionWithGap(): ReactElement {
+  const [count, setCount] = useState(40);
+  const all = talk(count, 'Line 1 of the notes\nLine 2 of the notes');
+  const entries: TranscriptEntry[] = [...all.slice(0, 3), { id: 'left-out', kind: 'gap', count: count - 27 }, ...all.slice(-24)];
+  return (
+    <div className="ex-stack">
+      <Button onClick={() => setCount(count + 1)}>Say more</Button>
+      <div className="ex-full ex-transcript-panel"><Transcript label="Session with a gap" entries={entries} live /></div>
+    </div>
+  );
+}
+
+/** Can't be read at first. "Try again" reads it again, which takes a moment. */
+export function SessionReadAgain(): ReactElement {
+  const [entries, setEntries] = useState<readonly TranscriptEntry[] | null | undefined>(null);
+  return <Transcript label="Session that is read again" entries={entries} onRetry={() => { setEntries(undefined); setTimeout(() => setEntries(LOAN), 200); }} />;
+}
+
+/** The searched word before, in and after code: the hits are counted down the page. */
+export const AROUND_CODE = <Transcript label="Words around code" defaultQuery="limit" entries={[
+  { id: 'a', kind: 'message', from: 'agent', time: '14:05', text: 'The limit is `limit` here.\n\n```limits.ts\nconst limit = 4;\nuse(limit);\n```\n\nThis limit holds.\n\n```\nlimit\n```\nNo other limit.' },
+  { id: 'b', kind: 'message', from: 'me', time: '14:06', text: 'Raise the limit.' },
+]} />;
 
 export const transcriptExamples: readonly Example[] = [
   show('with a search', { defaultQuery: 'loan' }),

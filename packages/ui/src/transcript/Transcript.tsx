@@ -5,41 +5,25 @@ import { CodeBlock } from '../code-block/CodeBlock.tsx';
 import type { CopyEvents } from '../copy/use-copy.ts';
 import { watchScrollers } from '../document/watch.ts';
 import { Icon } from '../icons/Icon.tsx';
+import { KeepPlace } from '../keep-place.ts';
 import { el } from '../markup.ts';
 import { toReact } from '../react.ts';
 import { SearchField } from '../search-field/SearchField.tsx';
 import { refuseSecondPress } from '../second-press.ts';
-import { glyphTree, type StatusKind } from '../status/glyphs.ts';
+import { glyphTree } from '../status/glyphs.ts';
 import { countOf, textOf, textOr } from '../text.ts';
 import { isSafeHref } from '../text-link/tree.ts';
 import { useFollowEnd } from '../use-follow-end.ts';
-import { cutAt, finder, hitsIn, MOST_HITS, piecesOf, type Piece } from './words.ts';
+import { useLostFocus } from '../use-lost-focus.ts';
+import { callTexts, many, prepareAll, toolWords, type Prepared, type TranscriptEntry } from './entries.ts';
+import { cutAt, finder, hitsIn, MOST_HITS } from './words.ts';
 
-export interface ToolCall {
-  /** "Read file". */
-  name: string;
-  /** What it was asked: a path, a command. */
-  input?: string | null;
-  state?: 'done' | 'failed' | 'refused';
-  /** What came back, such as the words of an error. */
-  result?: string | null;
-}
-
-/** One thing in a session. Every text comes from outside and is shown as text. A `time` is in the words of the page: "14:05". */
-export type TranscriptEntry =
-  /** `cut`: `text` is only its beginning. */
-  | { kind: 'message'; from: 'me' | 'agent'; name?: string; time?: string | null; text: string | null | undefined; cut?: boolean }
-  /** Tool calls between two messages, folded. `omitted` is how many more there were. */
-  | { kind: 'tools'; label?: string; calls: readonly ToolCall[]; omitted?: number }
-  /** Something that happened: "Subagent started · Explore", with the address of its session. */
-  | { kind: 'event'; text: string; time?: string | null; href?: string | null; status?: StatusKind }
-  /** Messages that the host left out. */
-  | { kind: 'gap'; count: number };
+export type { ToolCall, TranscriptEntry } from './entries.ts';
 
 export interface TranscriptProps extends Pick<CopyEvents, 'write'> {
   /** Names it, for assistive technology: the title of the session. Give another session another `key`, so that it starts fresh. */
   label: string;
-  /** Oldest first. `undefined`: they are being read for the first time. `null`, or a `reason` without entries: they can't be shown. */
+  /** Oldest first, and one that changed as a new object. `undefined`: they are being read for the first time. `null`, or a `reason` without entries: they can't be shown. */
   entries: readonly TranscriptEntry[] | null | undefined;
   /** The session goes on: the end stays in sight while the reader is there. */
   live?: boolean;
@@ -62,29 +46,8 @@ const MANY = 20;
 const WHO = { me: 'Me', agent: 'Agent' };
 const STATE = { failed: 'Failed', refused: 'Refused' };
 
-const many = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
-/** "Read file · payouts.ts", or "Ran 4 tools: Read file 2, Bash 2". */
-function toolWords({ label, calls, omitted }: Extract<TranscriptEntry, { kind: 'tools' }>): string {
-  if (textOf(label)) return textOf(label);
-  const all = calls.length + (countOf(omitted) ?? 0);
-  if (all === 1 && calls[0]) return [textOr(calls[0].name, 'Unnamed tool'), textOf(calls[0].input).split('\n')[0]].filter(Boolean).join(' · ');
-  const names = new Map<string, number>();
-  for (const { name } of calls) names.set(textOr(name, 'Unnamed tool'), (names.get(textOr(name, 'Unnamed tool')) ?? 0) + 1);
-  return `Ran ${many(all, 'tool')}${names.size ? `: ${[...names].map(([name, count]) => (count > 1 ? `${name} ${count}` : name)).join(', ')}` : ''}`;
-}
-const callTexts = ({ name, input, result }: ToolCall) => [textOr(name, 'Unnamed tool'), textOf(input), textOf(result)] as const;
-
-/** An entry with its texts in the order they stand on the page. The hits are counted in this order. */
-interface Prepared { entry: TranscriptEntry; pieces: Piece[]; texts: string[] }
-function prepare(entry: TranscriptEntry): Prepared {
-  if (entry.kind === 'message') {
-    const pieces = typeof entry.text === 'string' ? piecesOf(entry.text) : [];
-    return { entry, pieces, texts: pieces.flatMap((piece) => (piece.kind === 'code' ? piece.text.split('\n') : [piece.text])) };
-  }
-  return { entry, pieces: [], texts: entry.kind === 'tools' ? [toolWords(entry), ...entry.calls.flatMap(callTexts)] : entry.kind === 'event' ? [textOf(entry.text)] : [] };
-}
-
-interface EntryProps extends Pick<TranscriptProps, 'link' | 'write'>, Prepared {
+interface EntryProps extends Pick<TranscriptProps, 'link' | 'write'> {
+  one: Prepared;
   find: RegExp | null;
   /** The number of its first hit, and of the one the reader is at if that is in here. */
   first: number;
@@ -95,7 +58,7 @@ interface EntryProps extends Pick<TranscriptProps, 'link' | 'write'>, Prepared {
   onFold: () => void;
 }
 
-const Entry = memo(function Entry({ entry, pieces, find, first, now, visit, onFold, link: Link = 'a', write }: EntryProps): ReactElement {
+const Entry = memo(function Entry({ one: { entry, pieces }, find, first, now, visit, onFold, link: Link = 'a', write }: EntryProps): ReactElement {
   // What the reader chose for the fold holds until the search leads into it again.
   const [{ chosen, last }, setFold] = useState<{ chosen?: boolean; last: string }>({ last: visit });
   if (last !== visit) setFold({ chosen: visit ? undefined : chosen, last: visit });
@@ -106,6 +69,7 @@ const Entry = memo(function Entry({ entry, pieces, find, first, now, visit, onFo
     drawnOpen.current = open;
     onFold();
   }, [open, onFold]);
+  // Counts the hits while they are drawn, so every text has to be drawn here and in the order of the page, not later by a component.
   let hit = first;
   const next = () => { const at = hit; hit += 1; return at < MOST_HITS ? { 'data-hit': at, 'data-now': at === now ? '' : undefined } : null; };
   const marked = (text: string): ReactNode => cutAt(text, find).map((part, i) => {
@@ -169,8 +133,11 @@ const Entry = memo(function Entry({ entry, pieces, find, first, now, visit, onFo
   let line: ReactNode[] = [];
   const endLine = () => { if (line.length) blocks.push(<p key={blocks.length} data-part="text" dir="auto">{line}</p>); line = []; };
   pieces.forEach((piece, i) => {
-    if (piece.kind === 'code') { endLine(); blocks.push(<CodeBlock key={blocks.length} code={piece.text} name={piece.name} write={write} draw={find ? drawn : undefined} />); }
-    else line.push(piece.kind === 'word' ? <code key={i}>{marked(piece.text)}</code> : <Fragment key={i}>{marked(piece.text)}</Fragment>);
+    if (piece.kind === 'code') {
+      endLine();
+      const lines = find ? piece.text.split('\n').map(drawn) : null;
+      blocks.push(<CodeBlock key={blocks.length} code={piece.text} name={piece.name} write={write} draw={lines ? (_, at) => lines[at] : undefined} />);
+    } else line.push(piece.kind === 'word' ? <code key={i}>{marked(piece.text)}</code> : <Fragment key={i}>{marked(piece.text)}</Fragment>);
   });
   endLine();
   return (
@@ -189,6 +156,9 @@ function inSight(mark: Element | null | undefined, header: Element | null): bool
   return top >= header.getBoundingClientRect().bottom && bottom <= window.innerHeight;
 }
 
+/** The hit the reader is at. It stays with its entry (`key`) and its place in it (`nth`); its number `at` counts only when that entry is gone. */
+interface Hit { of: string; byPress: number; at: number; key?: string; nth: number }
+
 /** Transcript: what was said and done in a session, with a search in it. Style it with `transcript.css`, `code-block.css`, `search-field.css`, `text-field.css`, `button.css`, `copy.css`, `tooltip.css` and `focus.css`. */
 export function Transcript({ label, entries, live = false, gone = false, reason, onRetry, query, defaultQuery = '', onQueryChange, link, write, className }: TranscriptProps): ReactElement {
   const [typed, setTyped] = useState(defaultQuery);
@@ -196,7 +166,8 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
   // The marks may come a moment after the letter that asks for them.
   const sought = useDeferredValue(words);
   const find = useMemo(() => finder(sought), [sought]);
-  const prepared = useMemo(() => (entries ?? []).map(prepare), [entries]);
+  const before = useRef<Prepared[]>([]);
+  const prepared = useMemo(() => (before.current = prepareAll(entries ?? [], before.current)), [entries]);
   const { firsts, total } = useMemo(() => {
     let count = 0;
     const starts = prepared.map(({ texts }) => { const first = count; if (find) for (const text of texts) count += hitsIn(text, find); return first; });
@@ -206,15 +177,25 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const header = useRef<HTMLDivElement>(null);
-  const [hit, setHit] = useState({ of: sought, at: 0, byPress: 0 });
+  const hitAt = (at: number, byPress: number): Hit => {
+    const i = firsts.findIndex((first) => first > at) - 1;
+    return { of: sought, byPress, at, key: prepared[i].key, nth: at - firsts[i] };
+  };
+  const [held, setHeld] = useState<Hit>({ of: sought, byPress: 0, at: 0, nth: 0 });
   // Other words begin again at their first hit.
-  if (hit.of !== sought) setHit({ of: sought, at: 0, byPress: 0 });
-  const at = total ? Math.min(hit.at, total - 1) : -1;
+  let hit = held.of === sought ? held : { of: sought, byPress: 0, at: 0, nth: 0 };
+  if (total) {
+    const i = prepared.findIndex(({ key }) => key === hit.key);
+    const own = i < 0 ? 0 : firsts[i + 1] - firsts[i];
+    hit = hitAt(Math.min(own ? firsts[i] + Math.min(hit.nth, own - 1) : hit.at, total - 1), hit.byPress);
+  }
+  if (hit.of !== held.of || hit.at !== held.at || hit.key !== held.key || hit.nth !== held.nth) setHeld(hit);
+  const at = total ? hit.at : -1;
   const go = (by: number) => {
     if (!total) return;
     // While somebody types, the page stays: where the first hit is out of sight, the first press leads to it and not past it.
     const unseen = by > 0 && !hit.byPress && !inSight(list.current?.querySelector('mark[data-now]'), header.current);
-    setHit({ of: sought, at: unseen ? at : (at + by + total) % total, byPress: hit.byPress + 1 });
+    setHeld(hitAt(unseen ? at : (at + by + total) % total, hit.byPress + 1));
   };
   const some = prepared.length > 0;
   const [, measure] = useFollowEnd(box, entries, live && at < 0);
@@ -224,9 +205,14 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
     if (!mark || !room) return;
     const [m, r] = [mark.getBoundingClientRect(), room.getBoundingClientRect()];
     if (m.top < r.top || m.bottom > r.bottom) room.scrollTop += m.top - r.top - room.clientHeight / 2;
-    // The page moves only for a press, not because the words were there from the start.
-    if (hit.byPress) mark.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [at, hit.byPress, sought, some]);
+  }, [at < 0, hit.byPress, sought, some]);
+  // The page moves only for a press, not because the words were there from the start or the session went on.
+  useLayoutEffect(() => {
+    if (hit.byPress) list.current?.querySelector('mark[data-now]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [hit.byPress]);
+  // "Try again" goes away while it is read again, and an entry can too: focus stays in the session.
+  const section = useRef<HTMLElement>(null);
+  const keepFocus = useLostFocus(() => section.current);
 
   const change = (next: string) => { setTyped(next); onQueryChange?.(next); };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -248,7 +234,7 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
     ? gone ? ['This session is gone', 'Its transcript was deleted, or it is on another machine.'] : ['Transcript unavailable', 'It could not be read.']
     : some ? ['', ''] : [live ? 'Nothing was said yet.' : 'Nothing was said in this session.', ''];
   return (
-    <section className={className ? `dodd-transcript ${className}` : 'dodd-transcript'} aria-label={name}>
+    <section ref={section} className={className ? `dodd-transcript dodd-focus ${className}` : 'dodd-transcript dodd-focus'} aria-label={name} tabIndex={-1} {...keepFocus}>
       {some ? (
         <div ref={header} data-part="header" role="search">
           <SearchField label="Search this session" value={words} onChange={(e) => change(e.target.value)} onKeyDown={onKeyDown} />
@@ -271,13 +257,15 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
       {(inPart || (unread && !gone)) && onRetry ? <div data-part="retry" data-beside={inPart || undefined}><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
       {some ? (
         <div ref={box} onScroll={measure} className="dodd-focus" data-part="messages" role="group" aria-label={`${name}, messages`}>
-          <ol ref={list} role="list">
-            {prepared.map((one, i) => {
-              const own = firsts[i] < firsts[i + 1];
-              const here = own && at >= firsts[i] && at < firsts[i + 1];
-              return <Entry key={i} {...one} find={own ? find : null} first={firsts[i]} now={here ? at : -1} visit={here ? `${at} ${hit.byPress} ${sought}` : ''} onFold={measure} link={link} write={write} />;
-            })}
-          </ol>
+          <KeepPlace box={box} items='[data-part="entry"]'>
+            <ol ref={list} role="list">
+              {prepared.map((one, i) => {
+                const own = firsts[i] < firsts[i + 1];
+                const here = own && at >= firsts[i] && at < firsts[i + 1];
+                return <Entry key={one.key} one={one} find={own ? find : null} first={own ? firsts[i] : 0} now={here ? at : -1} visit={here ? `${hit.byPress} ${sought}` : ''} onFold={measure} link={link} write={write} />;
+              })}
+            </ol>
+          </KeepPlace>
           {live ? <p data-part="live"><span data-part="glyph" aria-hidden="true">{toReact(glyphTree('running'))}</span>Working now</p> : null}
         </div>
       ) : null}

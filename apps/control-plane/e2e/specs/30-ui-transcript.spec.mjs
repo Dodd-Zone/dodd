@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { check, rgb, style } from "../lib/examples.mjs";
+import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
@@ -14,7 +15,88 @@ const at = (it) => it.locator("mark[data-now]").evaluate((mark) => {
   return { hit: Number(mark.dataset.hit), seen: m.top >= r.top - 1 && m.bottom <= r.bottom + 1 && m.top >= 0 && m.bottom <= innerHeight };
 });
 
+/** One of the small hosts at #cases, with React's development build in strict mode if asked for. */
+const host = async (page, name, { strict = false } = {}) => {
+  if (strict) {
+    const body = await examplesPage({ strict: true });
+    await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
+  }
+  await page.evaluate(() => { location.hash = "cases"; });
+  await page.reload();
+  return page.locator(`[data-case=${name}]`);
+};
+const drawn = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
 describe("Transcript", { concurrency: true }, () => {
+  for (const strict of [false, true]) {
+    check(`the word before, in and after code: next goes down the page${strict ? ", in strict mode too" : ""}`, async ({ page }) => {
+      const it = await host(page, "transcript-around-code", { strict });
+      await says(it, "limit · 1 of 8");
+      assert.deepEqual(await it.locator("mark").evaluateAll((all) => all.map((mark) => Number(mark.dataset.hit))), [0, 1, 2, 3, 4, 5, 6, 7], "numbered as they stand on the page");
+      const seen = [];
+      for (let i = 0; i < 8; i += 1) {
+        await says(it, `limit · ${i + 1} of 8`);
+        assert.equal(await it.locator("mark[data-now]").count(), 1, `one current hit at ${i + 1}`);
+        seen.push(await it.locator("mark").evaluateAll((all) => all.findIndex((mark) => mark.hasAttribute("data-now"))));
+        await it.getByRole("button", { name: "Next match", exact: true }).click();
+      }
+      assert.deepEqual(seen, [0, 1, 2, 3, 4, 5, 6, 7]);
+    });
+  }
+
+  check("a session that leaves out its middle and goes on: the open fold, the place of the reader and the current hit stay with their entry", async ({ page }) => {
+    const it = await host(page, "transcript-gap");
+    const room = it.getByRole("group", { name: "Session with a gap, messages", exact: true });
+    await room.evaluate((e) => { e.style.overflowAnchor = "none"; }); // as in a browser that does not hold the place by itself
+    const more = async (left) => { await it.getByRole("button", { name: "Say more" }).click(); await it.getByText(`${left} messages are not shown`).waitFor({ state: "attached" }); await drawn(page); };
+    const folds = () => it.locator("[data-part=fold]").evaluateAll((all) => all.filter((e) => e.getAttribute("aria-expanded") === "true").map((e) => e.textContent));
+    const fold = it.getByRole("button", { name: "Read file · notes/29.md" });
+    await fold.scrollIntoViewIfNeeded();
+    await fold.click();
+    /** Puts an entry at the top of the box, a little cut off. */
+    const toTop = (text) => room.evaluate((e, words) => new Promise((done) => {
+      const entry = [...e.querySelectorAll("[data-part=entry]")].find((x) => x.textContent.includes(words));
+      e.addEventListener("scroll", () => requestAnimationFrame(() => requestAnimationFrame(done)), { once: true });
+      e.scrollTop += entry.getBoundingClientRect().top - e.getBoundingClientRect().top + 9;
+    }), text);
+    const top = () => room.evaluate((e) => {
+      const edge = e.getBoundingClientRect().top;
+      const first = [...e.querySelectorAll("[data-part=entry]")].find((x) => x.getBoundingClientRect().bottom > edge);
+      return [first.textContent.slice(0, 40), Math.round(first.getBoundingClientRect().top - edge)];
+    });
+    await toTop("Message 29.");
+    const before = await top();
+    assert.match(before[0], /Message 29\./);
+    for (const left of [14, 15, 16]) {
+      await more(left);
+      assert.deepEqual([await folds(), await top()], [["Read file · notes/29.md"], before], `${left} left out`);
+    }
+
+    await it.getByRole("searchbox", { name: "Search this session" }).fill("attempt keeps");
+    await says(it, "attempt keeps · 1 of 22");
+    const next = it.getByRole("button", { name: "Next match", exact: true });
+    for (let i = 0; i < 12; i += 1) await next.click();
+    const current = () => it.locator("[data-part=entry]:has(mark[data-now])").evaluate((e) => /Message \d+/.exec(e.textContent)[0]);
+    const [at12, place] = [await current(), await top()];
+    await more(17);
+    await more(18);
+    assert.deepEqual([await current(), await top()], [at12, place], "the hit and the place stay");
+    await next.click();
+    assert.equal(Number((await current()).slice(8)) > Number(at12.slice(8)), true, "next goes on from there");
+  });
+
+  check("Try again keeps the focus in the session, and in a log", async ({ page }) => {
+    for (const [name, words, says] of [["transcript-read-again", "Reading the session…", /loan payout retry loop/], ["log-read-again", "Fetching the log…", /ERROR Retry limit/]]) {
+      const it = await host(page, name);
+      await it.getByRole("button", { name: "Try again" }).focus();
+      await page.keyboard.press("Enter");
+      await it.getByText(says).first().waitFor();
+      assert.equal(await it.locator("section").first().evaluate((e) => e === document.activeElement), true, `${name}, after "${words}"`);
+      await page.keyboard.press("Tab");
+      assert.equal(await it.locator("section").first().evaluate((e) => e !== document.activeElement && e.contains(document.activeElement)), true, `${name}: Tab goes on in it`);
+    }
+  });
+
   check("the sheet's look: who and when, the hits in amber, the fold and the link", async ({ ex }) => {
     const it = ex("transcript", "with-a-search");
     assert.ok(near((await box(it.locator("[data-part=header]"))).height, 45, 1));
@@ -206,8 +288,12 @@ describe("Transcript", { concurrency: true }, () => {
     await press(it.getByRole("button", { name: "Previous match" }));
     await says(it, "ledger · 50 of 50");
     assert.deepEqual(await at(it), { hit: 49, seen: true });
+    await press(it.getByRole("button", { name: "Say more" }));
     await time(() => it.getByRole("searchbox").fill("never sent"), () => says(it, "1 of the first 1000"));
-    console.log(`# 5000 entries, ms to open, search, go, search for much: ${took.join(", ")}`);
+    await it.getByRole("searchbox").fill("");
+    await it.locator("mark").first().waitFor({ state: "detached" });
+    for (let i = 0; i < 3; i += 1) await press(it.getByRole("button", { name: "Say more" }));
+    console.log(`# 5000 entries, ms to open, search, go, one more while searching, search for much, and three times one more: ${took.join(", ")}`);
     assert.ok(took.every((ms) => ms < 4_000), took.join());
   });
 

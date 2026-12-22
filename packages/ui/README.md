@@ -588,7 +588,7 @@ import { CodeBlock, CompareFiles, Document, Log, Transcript } from '@dodd/ui';
 const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value }));
 <Document html={renderMarkdown(text)} fields={fields} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
 <CodeBlock name="services/payments/retry.ts" code={source} />
-<Transcript label={session.title} entries={entries} live={session.live} defaultQuery={q} />
+<Transcript key={session.id} label={session.title} entries={entries} live={session.live} defaultQuery={q} />
 <Log label="Log of maintenance-review" text={log} whole={false} status="Failed" />
 <CompareFiles files={[{ path: 'knowledge/limits.md', before: approved, after: proposed, stale: base !== current }]} />
 ```
@@ -618,7 +618,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 - `fields` take the values as YAML gives them: a list, yes or no and a date are shown in words, and only a missing one is "–". `html` is `null` when the document could not be read; it says so, as blank
   HTML says that the document is empty.
 - A page that has a title of its own passes `headingLevel={2}`: the document's first heading then counts as the second level for a screen reader, the next ones follow, and all keep their look. Without it a
-  page would have two titles. After the first SVG, MathML or other content that isn't plain markup, headings keep the level of their tag, and code, tables and lists get no name and no direction.
+  page would have two titles. The number is what an `h1` counts as: with 2 an `h1` counts as 2, an `h2` as 3, and so on to 6. After the first SVG, MathML or other content that isn't plain markup, headings keep the level of their tag, and code, tables and lists get no name and no direction.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.
@@ -640,7 +640,16 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
   The `label` names the run, so it must stay the same while the run goes on: another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
 - A time at the beginning of a line is grey, and a line that begins like an error ("ERROR", "Error:", "TypeError:") is coral. Colours of a terminal are taken out of what is shown, not out of what is copied.
 - **Transcript** shows every text of a session as text: nothing of it becomes markup or a link. Of Markdown it reads only fences, which become a Code block, and `words of code`.
-- Its search starts with `defaultQuery` or `query`, such as the words of the search that led here, and counts every hit: also those in folded tool calls, which open when the reader gets there. Next and
+- **Give every entry an `id` when the session is live or the host leaves entries out.** An open fold, the place of the reader and the hit they are at stay with the `id`. Without one the number of the entry counts, and they move to
+  another entry as soon as one before it comes or goes. An entry that says the same as before is not worked out again; one that changed must be a new object. The fields, beside `id` and `kind`:
+
+  | `kind` | Fields |
+  | --- | --- |
+  | `message` | `from` (`me`, `agent`), `text` (`null`: it could not be read), `name` in place of "Me" and "Agent", `time`, `cut` |
+  | `tools` | `calls` (`name`, `input`, `state` (`done`, `failed`, `refused`), `result`), `label` in place of the words on the fold, `omitted` (how many more calls there were) |
+  | `event` | `text`, `time`, `href`, `status` (a kind of Status, such as `running` or `done`) |
+  | `gap` | `count`: how many messages the host left out |
+- Its search starts with `defaultQuery` or `query`, such as the words of the search that led here, and counts every hit in the messages, their code, the events and the tool calls: also in folded ones, which open when the reader gets there. Names of senders and of code boxes, times and states are not searched. Next and
   previous, or Enter and Shift+Enter in the field, go round. The search bar stays in sight; set `--transcript-top` to the height of what the page keeps at its top. It needs two characters, and marks the first 1000 hits.
 - Tool calls are folded under what ran; how many failed or were refused stands on the fold. `gap` says how many messages the host left out, `cut` that a message is only a beginning.
 - `entries` is `undefined` while they are read, and `null` when they can't be shown: with `gone` the session is not there any more, otherwise `onRetry` offers to try again. A `reason` beside entries stands above them. While `live`, the end stays in sight

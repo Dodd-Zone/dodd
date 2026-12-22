@@ -5,6 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { TIMEOUT, transcriptExamples } from './examples/transcript.tsx';
 import { Transcript, type TranscriptEntry, type TranscriptProps } from './index.ts';
 import { textInMarkup } from './markup-text.ts';
+import { prepareAll } from './transcript/entries.ts';
 import { cutAt, finder, hitsIn, MOST_HITS, piecesOf } from './transcript/words.ts';
 
 let passed = 0;
@@ -68,6 +69,24 @@ test('thousands of hits: the first ones are marked, and the words say so', () =>
   const html = said('ab '.repeat(MOST_HITS + 500), { defaultQuery: 'ab' });
   assert.equal(marks(html).length, MOST_HITS);
   assert.match(textInMarkup(count(html)), /1 of the first 1000/);
+});
+
+test('hits around code are numbered as they stand on the page', () => {
+  const html = said('limit `limit`\n```\nlimit\nlimit\n```\nlimit', { defaultQuery: 'limit' });
+  assert.deepEqual(marks(html).map(([at]) => at), [0, 1, 2, 3, 4]);
+});
+
+test('an entry that says the same keeps what was worked out, also as a new object and at another place', () => {
+  const session = (): TranscriptEntry[] => [{ id: 'a', kind: 'message', from: 'me', text: 'one' }, { id: 'b', kind: 'tools', calls: [{ name: 'Read', input: 'x' }] }, { kind: 'gap', count: 2 }];
+  const before = prepareAll(session());
+  prepareAll(session(), before).forEach((one, i) => assert.equal(one, before[i]));
+  const [b, c] = prepareAll([session()[1], { id: 'c', kind: 'event', text: 'x' }], before);
+  assert.deepEqual([b === before[1], c.key], [true, 'id c']);
+  const changed = prepareAll([{ id: 'a', kind: 'message', from: 'me', text: 'one two' }, { id: 'b', kind: 'tools', calls: [{ name: 'Read', input: 'x', result: 'y' }] }, { kind: 'gap', count: 3 }], before);
+  changed.forEach((one, i) => assert.notEqual(one, before[i]));
+  assert.deepEqual(changed[1].texts, ['Read · x', 'Read', 'x', 'y']);
+  const twice = prepareAll([{ id: '1', kind: 'gap', count: 1 }, { id: '1', kind: 'gap', count: 2 }, { id: ' ', kind: 'gap', count: 3 }, { kind: 'gap', count: 4 }]);
+  assert.equal(new Set(twice.map(({ key }) => key)).size, 4, 'one name for two entries, or none, never mixes them up');
 });
 
 test('texts are never markup, and no address runs anything', () => {
