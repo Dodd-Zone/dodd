@@ -7,7 +7,7 @@ export interface RenameProps {
   onRename?: (title: string) => void;
   /** The new title is being saved. The field stays until this ends, or until `title` is the new one. */
   renaming?: boolean;
-  /** "Could not save the title: the file is locked". What was typed stays. Take it away when the next try begins. */
+  /** "Could not save the title: the file is locked". What was typed stays. Take it away when the next try begins, and pass it, like `renaming`, only for the record it is about: a save can fail after another record has come. */
   renameError?: string | null;
 }
 
@@ -21,7 +21,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The title of a record that can be renamed in place, and what went wrong with it. `record` changing closes an open field, and what was typed goes to the record that it was typed for. */
 export function useRename({ title, record, blank, onRename, renaming = false, renameError }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement | null } | undefined {
-  const [edit, setEdit] = useState<{ record: unknown; text: string; saving: boolean } | null>(null);
+  const [edit, setEdit] = useState<{ record: unknown; before: string; text: string; saving: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const sent = useRef<string | null>(null);
@@ -61,13 +61,14 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
 
   const begin = () => {
     sent.current = null; // or the title that was saved last would close the field at once
-    setEdit({ record, text: now, saving: renaming });
+    setEdit({ record, before: now, text: now, saving: renaming });
   };
   /** `again` sends a title once more that could not be saved. */
   const save = (again: boolean) => {
     const next = oneLine(text);
     if (!onRename || renaming || (!again && next === sent.current)) return;
-    if (!next || next === now) return setEdit(null);
+    // Nothing was typed: the record may have got another title meanwhile, and the old one must not come back.
+    if (!next || next === now || next === edit?.before) return setEdit(null);
     sent.current = next;
     onRename(next);
   };

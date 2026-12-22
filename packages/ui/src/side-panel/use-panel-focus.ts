@@ -60,9 +60,11 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
   useLayoutEffect(() => {
     const panel = root.current!;
     return () => {
-      const ours = nowhere() || panel.contains(document.activeElement);
+      const had = nowhere() ? null : document.activeElement;
       // Once the page has changed: the list may only be there then.
       queueMicrotask(() => {
+        // Also what went away together with the panel, such as the item of a menu that is drawn at the end of the page.
+        const ours = !had || panel.contains(had) || !had.isConnected;
         if (ours && !panel.isConnected && !now.current.alone && (nowhere() || !document.activeElement!.isConnected)) giveBack(now.current.list?.current, place.current, opener.current);
       });
     };
