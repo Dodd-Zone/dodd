@@ -585,7 +585,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
 | **Log** (React only) | `label`, `text`, `whole`, `note`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
-| **Transcript** (React only) | `label`, `entries` (`message`, `tools`, `event`, `gap`), `live`, `gone`, `reason`, `onRetry`, `query`, `defaultQuery`, `onQueryChange`, `link`, `write` | `--transcript-max-height` | `header`, `hits`, `count`, `query`, `none`, `title`, `reason`, `retry`, `messages`, `entry`, `who`, `name`, `time`, `text`, `missing`, `fold`, `words`, `failed`, `refused`, `calls`, `tool`, `input`, `state`, `result`, `more`, `link`, `fact`, `glyph`, `live` |
+| **Transcript** (React only) | `label`, `entries` (`message`, `tools`, `event`, `gap`), `live`, `gone`, `reason`, `onRetry`, `query`, `defaultQuery`, `onQueryChange`, `link`, `write` | `--transcript-max-height`, `--transcript-top` | `header`, `hits`, `count`, `query`, `none`, `title`, `reason`, `retry`, `messages`, `entry`, `who`, `name`, `time`, `text`, `missing`, `fold`, `words`, `failed`, `refused`, `calls`, `tool`, `input`, `state`, `result`, `more`, `link`, `fact`, `glyph`, `live` |
 | **Compare files** (React only) | `files` (`path`, `before`, `after`, `from`, `firstLine`, `stale`, `cut`, `fault`), `reason`, `onRetry`, `file`, `defaultFile`, `onFileChange`, `layout`, `defaultLayout`, `onLayoutChange`, `sides` | `--compare-max-height` | `header`, `total`, `files`, `file`, `name`, `counts`, `count`, `change`, `warning`, `pane`, `path`, `alerts`, `note`, `none`, `sides`, `lines`, `block`, `pair`, `line`, `number`, `sign`, `text`, `fold`, `words`, `reason`, `retry` |
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
@@ -623,14 +623,14 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
   `note` replaces that sentence: say there where the whole log is.
   While `text` is `undefined` it is being fetched; `null` is a log that is gone or could not be read, with the host's `reason` and a way to try again.
 - With `--log-max-height` a log opens at its end and stays there while it grows, until the reader scrolls away. Then the line at the top stays where it is, also when the host cuts off the first lines.
-  Another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
+  The `label` names the run, so it must stay the same while the run goes on: another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
 - A time at the beginning of a line is grey, and a line that begins like an error ("ERROR", "Error:", "TypeError:") is coral. Colours of a terminal are taken out of what is shown, not out of what is copied.
 - **Transcript** shows every text of a session as text: nothing of it becomes markup or a link. Of Markdown it reads only fences, which become a Code block, and `words of code`.
 - Its search starts with `defaultQuery` or `query`, such as the words of the search that led here, and counts every hit: also those in folded tool calls, which open when the reader gets there. Next and
-  previous, or Enter and Shift+Enter in the field, go round. It needs two characters, and marks the first 1000 hits.
+  previous, or Enter and Shift+Enter in the field, go round. The search bar stays in sight; set `--transcript-top` to the height of what the page keeps at its top. It needs two characters, and marks the first 1000 hits.
 - Tool calls are folded under what ran; how many failed or were refused stands on the fold. `gap` says how many messages the host left out, `cut` that a message is only a beginning.
-- `entries` is `undefined` while they are read, and `null` when they can't be shown: with `gone` the session is not there any more, otherwise `onRetry` offers to try again. While `live`, the end stays in sight
-  until the reader scrolls away or searches. Give each session a `key` of its own, so that another one starts fresh. Load its CSS after that of the search field.
+- `entries` is `undefined` while they are read, and `null` when they can't be shown: with `gone` the session is not there any more, otherwise `onRetry` offers to try again. A `reason` beside entries stands above them. While `live`, the end stays in sight
+  until the reader scrolls away, opens something there or searches. That needs `--transcript-max-height`: without it the page scrolls, and stays where it is. Give each session a `key` of its own, so that another one starts fresh. Load its CSS after that of the search field.
 - `CopyButton` has `words`: `true` shows its label beside the icon ("Copy path"), a text shows a short form of it, as the "Copy" of a Code block. Use it wherever there is room, because a phone has no
   tooltip.
 

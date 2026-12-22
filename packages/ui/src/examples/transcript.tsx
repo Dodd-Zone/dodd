@@ -1,5 +1,5 @@
 // One example per state of the Transcript, with made-up data.
-import { useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Transcript, type TranscriptEntry, type TranscriptProps } from '../transcript/Transcript.tsx';
 import { emit, type Example } from './actions.tsx';
@@ -38,18 +38,20 @@ const ODD: readonly TranscriptEntry[] = [
 ];
 
 const show = (name: string, props: Partial<TranscriptProps>): Example => ({ component: 'Transcript', name, frame: 'ex-read', node: <Transcript label={`Session, ${name}`} entries={LOAN} {...props} /> });
-const talk = (count: number): TranscriptEntry[] => Array.from({ length: count }, (_, i) => (i % 5 === 4
-  ? { kind: 'tools', calls: [{ name: 'Read file', input: `notes/${i}.md` }] }
+/** Every fifth entry is a tool call, and `result` is what came back from it. */
+const talk = (count: number, result?: string): TranscriptEntry[] => Array.from({ length: count }, (_, i) => (i % 5 === 4
+  ? { kind: 'tools', calls: [{ name: 'Read file', input: `notes/${i}.md`, result }] }
   : { kind: 'message', from: i % 5 === 0 ? 'me' : 'agent', time: '14:05', text: `Message ${i + 1}${i % 100 === 0 ? ' about the ledger' : ''}. Every attempt keeps its key, so a transfer is never sent twice.` }));
 
 /** A session that goes on. */
 function LiveSession(): ReactElement {
   const [count, setCount] = useState(24);
   const [live, setLive] = useState(true);
+  const entries = useMemo(() => talk(count, Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of the notes`).join('\n')), [count]);
   return (
     <div className="ex-stack">
       <div className="ex-line"><Button onClick={() => setCount(count + 2)}>Say more</Button><Button onClick={() => setLive(false)}>End</Button></div>
-      <div className="ex-full ex-transcript-panel"><Transcript label="Live session" entries={talk(count)} live={live} onQueryChange={(query) => emit(`search ${query}`)} write={(value) => emit(`copied ${value.length}`)} /></div>
+      <div className="ex-full ex-transcript-panel"><Transcript label="Live session" entries={entries} live={live} onQueryChange={(query) => emit(`search ${query}`)} write={(value) => emit(`copied ${value.length}`)} /></div>
     </div>
   );
 }
@@ -70,6 +72,9 @@ export const transcriptExamples: readonly Example[] = [
   show('unavailable', { entries: null, reason: 'Codex keeps its sessions in a folder that could not be read. Check it in Settings, then try again.', onRetry: () => emit('retry') }),
   show('gone', { entries: null, gone: true }),
   show('empty', { entries: [] }),
+  show('empty, with a reason', { entries: [], reason: 'Codex wrote this session in a form that can not be read yet.' }),
+  show('read in part, with a reason and a way on', { reason: 'The last hour of this session could not be read.', onRetry: () => emit('retry') }),
+  show('longer than the page', { entries: talk(60) }),
   show('live, nothing said', { entries: [], live: true }),
   { component: 'Transcript', name: 'live', frame: 'ex-read', node: <LiveSession /> },
 ];

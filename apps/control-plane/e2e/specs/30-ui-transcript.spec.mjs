@@ -47,6 +47,48 @@ describe("Transcript", { concurrency: true }, () => {
     await page.evaluate(() => scrollTo(0, 0));
   });
 
+  check("a fold that the reader closed opens again for a hit, and for each press that leads to it", async ({ ex }) => {
+    const it = ex("transcript", "with-every-kind-of-entry");
+    const fold = it.getByRole("button", { name: /^Ran 4 tools/ });
+    const open = () => fold.getAttribute("aria-expanded");
+    await fold.click();
+    await fold.click();
+    assert.equal(await open(), "false");
+    const field = it.getByRole("searchbox", { name: "Search this session" });
+    await field.fill("exceeded");
+    await says(it, "exceeded · 1 of 1");
+    assert.equal(await open(), "true");
+    // It is the only hit: the next one is this one again.
+    await fold.click();
+    assert.equal(await open(), "false", "it can be closed at its hit");
+    await it.getByRole("button", { name: "Next match", exact: true }).click();
+    assert.deepEqual([await open(), await at(it)], ["true", { hit: 0, seen: true }]);
+    // From one hit in it to the next one in it.
+    await field.fill("a"); // too short to search
+    await fold.click();
+    await fold.click();
+    await field.fill("timeout");
+    await says(it, "timeout · 1 of 5");
+    await field.press("Enter");
+    await says(it, "timeout · 2 of 5");
+    assert.deepEqual([await open(), await at(it)], ["true", { hit: 1, seen: true }]);
+  });
+
+  check("longer than the page: the search stays in sight, and the first hit comes before the second", async ({ ex }) => {
+    const it = ex("transcript", "longer-than-the-page");
+    const field = it.getByRole("searchbox", { name: "Search this session" });
+    await field.fill("message 5");
+    await says(it, "message 5 · 1 of 8");
+    assert.equal((await at(it)).seen, false, "the page does not move while somebody types");
+    for (const [words, hit] of [["1 of 8", 0], ["2 of 8", 1], ["3 of 8", 2]]) {
+      await field.press("Enter");
+      await says(it, `message 5 · ${words}`);
+      assert.deepEqual(await at(it), { hit, seen: true });
+      const [header, mark] = [await box(it.locator("[data-part=header]")), await box(it.locator("mark[data-now]"))];
+      assert.ok(header.y >= 0 && header.bottom <= mark.y, JSON.stringify([header, mark]));
+    }
+  });
+
   check("typing searches from the first hit; Enter goes on, Shift and Enter back, Escape empties", async ({ page, ex }) => {
     const it = ex("transcript", "with-every-kind-of-entry");
     const field = it.getByRole("searchbox", { name: "Search this session" });
@@ -107,10 +149,37 @@ describe("Transcript", { concurrency: true }, () => {
     assert.deepEqual([await at(live), await events()], [{ hit: 0, seen: true }, ["search ledger"]]);
   });
 
+  check("a session that goes on does not take the reader away from what was just opened at its end", async ({ ex }) => {
+    const live = ex("transcript", "live");
+    const room = live.getByRole("group", { name: "Live session, messages", exact: true });
+    for (const last of [26, 28]) {
+      await live.getByRole("button", { name: "Say more" }).click();
+      await live.getByText(new RegExp(`^Message ${last}\\.`)).waitFor();
+    }
+    await live.getByRole("button", { name: "Say more" }).click();
+    const fold = live.getByRole("button", { name: "Read file · notes/29.md" });
+    await fold.click();
+    await live.getByText("Line 12 of the notes").waitFor();
+    const before = await room.evaluate((e) => e.scrollTop);
+    await live.getByRole("button", { name: "Say more" }).click();
+    await live.getByText(/^Message 32\./).waitFor();
+    assert.ok(near(await room.evaluate((e) => e.scrollTop), before), "the opened call stays where it is");
+    // Whoever goes back to the end follows it again.
+    await live.getByRole("button", { name: "Jump to the end" }).click();
+    await live.getByRole("button", { name: "Say more" }).click();
+    await live.getByText(/^Message 34\./).waitFor();
+    assert.ok(await room.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop) <= 8);
+  });
+
   check("states: read, gone and unreadable are announced; only an unreadable one can be tried again", async ({ ex, events }) => {
     await ex("transcript", "being-read").getByRole("status").getByText("Reading the session…").waitFor();
     const gone = ex("transcript", "gone");
     await gone.getByRole("status").filter({ hasText: "This session is gone" }).waitFor();
+    await ex("transcript", "empty-with-a-reason").getByRole("status").filter({ hasText: "Codex wrote this session in a form that can not be read yet." }).waitFor();
+    const part = ex("transcript", "read-in-part-with-a-reason-and-a-way-on");
+    await part.getByRole("status").getByText("The last hour of this session could not be read.").waitFor();
+    assert.equal(await part.getByText("Check why the loan payout retry loop stopped after two attempts.").count(), 1);
+    await part.getByRole("button", { name: "Try again" }).waitFor();
     const unavailable = ex("transcript", "unavailable");
     await unavailable.getByRole("status").filter({ hasText: "Transcript unavailable" }).waitFor();
     assert.deepEqual([await gone.getByRole("button").count(), await gone.getByRole("searchbox").count()], [0, 0]);
@@ -135,7 +204,7 @@ describe("Transcript", { concurrency: true }, () => {
   });
 
   check("phone, 360px: 44px targets, long texts wrap, nothing sideways", async ({ page, ex }) => {
-    for (const name of ["with-a-search", "with-every-kind-of-entry", "words-found-in-a-panel", "odd-and-long-texts", "unavailable", "live"]) {
+    for (const name of ["with-a-search", "with-every-kind-of-entry", "words-found-in-a-panel", "odd-and-long-texts", "unavailable", "read-in-part-with-a-reason-and-a-way-on", "live"]) {
       const it = ex("transcript", name);
       assert.deepEqual(await sideways(it), [], name);
       for (const target of [...await it.getByRole("button").all(), ...await it.getByRole("link").all()]) assert.ok((await box(target)).height >= 44, `${name}: ${await target.textContent()}`);

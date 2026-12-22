@@ -45,7 +45,7 @@ export interface TranscriptProps extends Pick<CopyEvents, 'write'> {
   live?: boolean;
   /** With `null` for `entries`: the session is not there any more, so there is nothing to try again. */
   gone?: boolean;
-  /** Why it can't be shown, and what to do. */
+  /** Why it, or a part of it, can't be shown, and what to do. Beside entries it stands above them. */
   reason?: string | null;
   onRetry?: () => void;
   /** Controlled: the words that are searched, such as those of a search that led here. */
@@ -89,10 +89,23 @@ interface EntryProps extends Pick<TranscriptProps, 'link' | 'write'>, Prepared {
   /** The number of its first hit, and of the one the reader is at if that is in here. */
   first: number;
   now: number;
+  /** Changes each time a press or other words lead to a hit in here; '' while the reader is elsewhere. */
+  visit: string;
+  /** After its fold was opened or closed. */
+  onFold: () => void;
 }
 
-const Entry = memo(function Entry({ entry, pieces, find, first, now, link: Link = 'a', write }: EntryProps): ReactElement {
-  const [chosen, setChosen] = useState<boolean>();
+const Entry = memo(function Entry({ entry, pieces, find, first, now, visit, onFold, link: Link = 'a', write }: EntryProps): ReactElement {
+  // What the reader chose for the fold holds until the search leads into it again.
+  const [{ chosen, last }, setFold] = useState<{ chosen?: boolean; last: string }>({ last: visit });
+  if (last !== visit) setFold({ chosen: visit ? undefined : chosen, last: visit });
+  const open = entry.kind === 'tools' && (chosen ?? now >= 0);
+  const drawnOpen = useRef(open);
+  useLayoutEffect(() => {
+    if (drawnOpen.current === open) return;
+    drawnOpen.current = open;
+    onFold();
+  }, [open, onFold]);
   let hit = first;
   const next = () => { const at = hit; hit += 1; return at < MOST_HITS ? { 'data-hit': at, 'data-now': at === now ? '' : undefined } : null; };
   const marked = (text: string): ReactNode => cutAt(text, find).map((part, i) => {
@@ -121,14 +134,12 @@ const Entry = memo(function Entry({ entry, pieces, find, first, now, link: Link 
     );
   }
   if (entry.kind === 'tools') {
-    // It opens for the hit the reader is at. What the reader chose holds.
-    const open = chosen ?? now >= 0;
     const failed = entry.calls.filter((call) => call.state === 'failed').length;
     const refused = entry.calls.filter((call) => call.state === 'refused').length;
     const omitted = countOf(entry.omitted) ?? 0;
     return (
       <li data-part="entry" data-kind="tools">
-        <button type="button" className="dodd-focus" data-part="fold" aria-expanded={open} onClick={() => setChosen(!open)}>
+        <button type="button" className="dodd-focus" data-part="fold" aria-expanded={open} onClick={() => setFold({ chosen: !open, last: visit })}>
           <span data-part="words" dir="auto">{marked(toolWords(entry))}</span>
           {failed ? <span data-part="failed">{`${failed} failed`}</span> : null}
           {refused ? <span data-part="refused">{`${refused} refused`}</span> : null}
@@ -171,6 +182,13 @@ const Entry = memo(function Entry({ entry, pieces, find, first, now, link: Link 
   );
 });
 
+/** Whether a hit can be seen on the page, below the bar of the search. */
+function inSight(mark: Element | null | undefined, header: Element | null): boolean {
+  if (!mark || !header) return false;
+  const { top, bottom } = mark.getBoundingClientRect();
+  return top >= header.getBoundingClientRect().bottom && bottom <= window.innerHeight;
+}
+
 /** Transcript: what was said and done in a session, with a search in it. Style it with `transcript.css`, `code-block.css`, `search-field.css`, `text-field.css`, `button.css`, `copy.css`, `tooltip.css` and `focus.css`. */
 export function Transcript({ label, entries, live = false, gone = false, reason, onRetry, query, defaultQuery = '', onQueryChange, link, write, className }: TranscriptProps): ReactElement {
   const [typed, setTyped] = useState(defaultQuery);
@@ -187,13 +205,19 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
 
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
+  const header = useRef<HTMLDivElement>(null);
   const [hit, setHit] = useState({ of: sought, at: 0, byPress: 0 });
   // Other words begin again at their first hit.
   if (hit.of !== sought) setHit({ of: sought, at: 0, byPress: 0 });
   const at = total ? Math.min(hit.at, total - 1) : -1;
-  const go = (by: number) => { if (total) setHit({ of: sought, at: (at + by + total) % total, byPress: hit.byPress + 1 }); };
+  const go = (by: number) => {
+    if (!total) return;
+    // While somebody types, the page stays: where the first hit is out of sight, the first press leads to it and not past it.
+    const unseen = by > 0 && !hit.byPress && !inSight(list.current?.querySelector('mark[data-now]'), header.current);
+    setHit({ of: sought, at: unseen ? at : (at + by + total) % total, byPress: hit.byPress + 1 });
+  };
   const some = prepared.length > 0;
-  const [, onScroll] = useFollowEnd(box, entries, live && at < 0);
+  const [, measure] = useFollowEnd(box, entries, live && at < 0);
   useLayoutEffect(() => (some && box.current ? watchScrollers([box.current]) : undefined), [some]);
   useLayoutEffect(() => {
     const [mark, room] = [list.current?.querySelector('mark[data-now]'), box.current];
@@ -218,14 +242,15 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
   const count = !find ? '' : total === 0 ? 'No matches' : `${at + 1} of ${firsts.at(-1)! > MOST_HITS ? `the first ${MOST_HITS}` : total}`;
 
   const name = textOr(label, 'Transcript');
-  const unread = entries === null || (!entries && Boolean(textOf(reason)));
-  const [title, why] = !entries && !unread ? ['Reading the session…', ''] : unread
+  const unread = entries === null || (!some && Boolean(textOf(reason)));
+  const inPart = some && Boolean(textOf(reason));
+  const [title, why] = entries === undefined && !unread ? ['Reading the session…', ''] : unread
     ? gone ? ['This session is gone', 'Its transcript was deleted, or it is on another machine.'] : ['Transcript unavailable', 'It could not be read.']
     : some ? ['', ''] : [live ? 'Nothing was said yet.' : 'Nothing was said in this session.', ''];
   return (
     <section className={className ? `dodd-transcript ${className}` : 'dodd-transcript'} aria-label={name}>
       {some ? (
-        <div data-part="header" role="search">
+        <div ref={header} data-part="header" role="search">
           <SearchField label="Search this session" value={words} onChange={(e) => change(e.target.value)} onKeyDown={onKeyDown} />
           <span data-part="hits">
             <span data-part="count" role="status">{count ? <><span data-part="query" dir="auto">{sought.trim()}</span>{` · ${count}`}</> : null}</span>
@@ -239,17 +264,18 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
         </div>
       ) : null}
       {/* Always there, so that a change of it is announced. */}
-      <div data-part="none" role="status">
+      <div data-part="none" data-beside={inPart || undefined} role="status">
         {title ? <span data-part="title">{title}</span> : null}
-        {unread ? <span data-part="reason" dir="auto">{textOr(reason, why)}</span> : null}
+        {unread || inPart ? <span data-part="reason" dir="auto">{textOr(reason, why)}</span> : null}
       </div>
-      {unread && !gone && onRetry ? <div data-part="retry"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
+      {(inPart || (unread && !gone)) && onRetry ? <div data-part="retry" data-beside={inPart || undefined}><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
       {some ? (
-        <div ref={box} onScroll={onScroll} className="dodd-focus" data-part="messages" role="group" aria-label={`${name}, messages`}>
+        <div ref={box} onScroll={measure} className="dodd-focus" data-part="messages" role="group" aria-label={`${name}, messages`}>
           <ol ref={list} role="list">
             {prepared.map((one, i) => {
               const own = firsts[i] < firsts[i + 1];
-              return <Entry key={i} {...one} find={own ? find : null} first={firsts[i]} now={own && at >= firsts[i] && at < firsts[i + 1] ? at : -1} link={link} write={write} />;
+              const here = own && at >= firsts[i] && at < firsts[i + 1];
+              return <Entry key={i} {...one} find={own ? find : null} first={firsts[i]} now={here ? at : -1} visit={here ? `${at} ${hit.byPress} ${sought}` : ''} onFold={measure} link={link} write={write} />;
             })}
           </ol>
           {live ? <p data-part="live"><span data-part="glyph" aria-hidden="true">{toReact(glyphTree('running'))}</span>Working now</p> : null}
