@@ -51,7 +51,12 @@ const changed = (a: Snapshot, b: Snapshot) => [...new Set([...a.keys(), ...b.key
 function restore(to: Snapshot) {
   for (const rel of changed(to, snapshot())) {
     const was = to.get(rel);
-    if (!was) { fs.rmSync(at(rel), { force: true }); continue; }
+    if (!was) {
+      fs.rmSync(at(rel), { force: true });
+      // An emptied folder goes too: a lesson's folder alone counts as a lesson of that name.
+      for (let dir = path.dirname(at(rel)); dir !== workspace && !fs.readdirSync(dir).length; dir = path.dirname(dir)) fs.rmdirSync(dir);
+      continue;
+    }
     fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
     fs.writeFileSync(at(rel), was.bytes);
     fs.utimesSync(at(rel), was.mtime / 1000, was.mtime / 1000);
@@ -307,6 +312,61 @@ async function main() {
       assert.doesNotMatch(JSON.stringify(q.unread), /[A-Za-z]:[\\/]|\/(?:tmp|var|home|Users)\//);
       restore(clean);
       closeContentWatchers();
+    }
+  });
+  await check("an undecided update that can't be shown any more is named: its file was moved, or its project renamed; an applied one isn't", async () => {
+    const clean = snapshot(), gone = (id: string) => queue.items.map((i) => i.id).filter((x) => x !== id);
+    const moveFile = () => fs.renameSync(at("content/projects/aa/a-new.md"), at("content/projects/aa/a-other.md"));
+    const renameProject = () => {
+      put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BX, name: Beacon}\n");
+      put("project-context.yaml", { version: 1, sources: sources.map((s) => (s.owner === "BB" ? { ...s, owner: "BX" } : s)), projects: {}, discover: { frontmatter: false } });
+    };
+    for (const [act, id, reason] of [
+      [moveFile, `update:AA/${proposed.id}`, "1 undecided knowledge update can't be shown: a file may have been moved, or a record is damaged."],
+      [renameProject, `update:BB/${set.id}`, "1 undecided knowledge update can't be shown: the project was renamed or removed."],
+    ] as [() => void, string, string][]) {
+      act();
+      const q = await loadReviewQueue();
+      assert.deepEqual([q.unread, q.partial], [[{ source: "update", reason }], true]);
+      assert.deepEqual(q.items.map((i) => i.id), gone(id));
+      restore(clean);
+    }
+    context.applyUpdate({ project: "AA", proposalId: proposed.id, reviewedDigest: proposed.nextDigest, confirmed: true });
+    put(`.dodd/knowledge-updates/${set.id}.receipt.json`, { status: "applied", revisionSetDigest: set.revisionSetDigest, files: set.files.map((f) => ({ path: f.path, nextDigest: f.nextDigest, outcome: "applied" })) });
+    moveFile();
+    renameProject();
+    const q = await loadReviewQueue();
+    assert.deepEqual([q.unread, q.partial], [[], false], "both were applied: nothing waits");
+    restore(clean);
+  });
+  await check("damaged requests for checks and restores are named; without the file nothing was requested", async () => {
+    const clean = snapshot(), file = activation.requestsFile(workspace), left = queue.items.map((i) => i.id).filter((id) => id !== "activation:check:AA/main" && !id.endsWith("|restore"));
+    fs.writeFileSync(file, "{");
+    const q = await loadReviewQueue();
+    assert.deepEqual([q.unread, q.partial], [[{ source: "activation", reason: "The checks and restores that wait for approval can't be read." }], true]);
+    assert.deepEqual(q.items.map((i) => i.id), left);
+    restore(clean);
+    fs.renameSync(file, `${file}.away`); // moved, not deleted: it must come back with its own permissions
+    const none = await loadReviewQueue();
+    assert.deepEqual([none.unread, none.items.map((i) => i.id)], [[], left]);
+    fs.renameSync(`${file}.away`, file);
+  });
+  await check("Accept says what the route then does: approved only when the lessons' approval state is there and whole", async () => {
+    const clean = snapshot(), file = lessons.activationsFile(workspace);
+    const states: [string, boolean, () => void][] = [
+      ["as it is", true, () => {}], ["damaged", false, () => fs.writeFileSync(file, "{")], ["missing", false, () => fs.rmSync(file)],
+      ["a fresh workspace, without a lesson", false, () => { fs.rmSync(file); fs.rmSync(at("content/vault/lessons"), { recursive: true }); }],
+    ];
+    for (const [name, on, set] of states) {
+      for (const id of ["candidate:c-new", "candidate:c-held"]) {
+        set();
+        const q = await loadReviewQueue(), item = [...q.items, ...q.held].find((i) => i.id === id)!, accept = item.actions.find((a) => a.id === "accept")!;
+        assert.equal(accept.effect, on ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.", `${id}, ${name}`);
+        if (accept.first) assert.equal((await send(accept.first)).status, 200);
+        const r = await send(reviewRequest(accept));
+        assert.deepEqual([r.status, r.body.approved], [200, on], `${id}, ${name}`);
+        restore(clean);
+      }
     }
   });
   closeContentWatchers();

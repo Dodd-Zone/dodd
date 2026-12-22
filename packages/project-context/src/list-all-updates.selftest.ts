@@ -156,6 +156,31 @@ test("records that can't be read are counted, and the others are listed", () => 
   assert.deepEqual([all.updates.map((u) => u.id), all.total, all.skipped], [[p.id], 1, 1]);
 });
 
+test("undecided records nobody can decide are counted: unavailable ones and those of a project that is gone, never applied ones", () => {
+  const x = make("undecided"), svc = x.service();
+  const apply = (p: ReturnType<typeof single>["p"]) => svc.applyUpdate({ project: p.project, proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+  const waiting = single(x, "AA", "waits"), applied = single(x, "AA", "applied"), damaged = single(x, "AA", "damaged");
+  const set = related(x, "AA", "set"), appliedSet = related(x, "AA", "applied-set");
+  apply(applied.p); apply(damaged.p);
+  svc.applyRelatedUpdate({ project: "AA", proposalId: appliedSet.p.id, reviewedDigest: appliedSet.p.revisionSetDigest, confirmed: true });
+  const goneWaiting = single(x, "CC", "gone-waits"), goneApplied = single(x, "CC", "gone-applied");
+  apply(goneApplied.p);
+  assert.equal("undecided" in x.service().listAllUpdates(), false, "everything can be shown");
+
+  const move = (file: string) => fs.renameSync(file, `${file}.moved`);
+  for (const file of [waiting.s.file, applied.s.file, damaged.s.file, set.files[0].file, appliedSet.files[0].file]) move(file);
+  x.receipt(damaged.p.id, "not a receipt"); // it says nothing, so it doesn't count as applied
+  const moved = x.service().listAllUpdates();
+  assert.deepEqual(moved.undecided, { unavailable: 3, unregistered: 0 }, "the single one, the set and the one with a damaged receipt");
+  assert.equal(moved.updates.filter((u) => u.status === "unavailable").length, 5, "all five are listed as unavailable, as before");
+
+  x.put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
+  x.registry.sources = x.registry.sources.filter((s) => s.owner !== "CC"); x.save();
+  const removed = x.service().listAllUpdates();
+  assert.deepEqual(removed.undecided, { unavailable: 3, unregistered: 1 });
+  assert.ok(![goneWaiting, goneApplied].some((g) => removed.updates.some((u) => u.id === g.p.id)), "not listed, as before");
+});
+
 test("a record of a project that no longer exists is skipped", () => {
   const x = make("unknown-project");
   const { p } = single(x, "AA", "s-one");

@@ -1234,9 +1234,14 @@ Each item says what is asked, who asked, its project and what the main choice do
 carries the calls that decide it: routes that exist, bound to the digest, revision or answer
 state it shows, so a choice about an old state is refused. `count` is the items that can be
 decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
-(`ownerActions`) and the paused notices are given beside the list and never counted. A
-store, or a single record, that can't be read is named in `unread`, and `partial` then says
-that the count is "at least". Reading the list decides and writes nothing.
+(`ownerActions`) and the paused notices are given beside the list and never counted.
+`unread` names what had to be left out, and `partial` then says that the count is "at
+least": a store or an Inbound source that can't be read, a damaged question, candidate, idea
+or knowledge update, an undecided knowledge update whose file was moved or whose project was
+renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
+what one read takes. A roadmap that can't be read in full is named without `partial`, because
+owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
+neither listed nor named here. Reading the list decides and writes nothing.
 
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the

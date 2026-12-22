@@ -1146,7 +1146,14 @@ export function createProjectContextService(options: { workspaceRoot: string; no
   // root) fails the whole listing, as it does in listUpdates: it is never an empty list. A record is
   // listed when its stored project is a registered project's key, which is also exactly when
   // listUpdates lists it: a record of a project that is gone, or stored under an alias, is not listed.
-  function listAllUpdates(args: { limit?: number } = {}): { updates: ProjectUpdateSummary[]; total: number; truncated: boolean; /** Records that can't be read at all, so no project lists them. Absent when there are none. */ skipped?: number } {
+  // `undecided` counts those of them, and the unavailable ones, that nobody applied.
+  function listAllUpdates(args: { limit?: number } = {}): {
+    updates: ProjectUpdateSummary[]; total: number; truncated: boolean;
+    /** Records that can't be read at all, so no project lists them. Absent when there are none. */
+    skipped?: number;
+    /** Records without a receipt of a finished apply that nobody can decide: listed as unavailable, or of a project that isn't registered (not listed). Absent when there are none. */
+    undecided?: { unavailable: number; unregistered: number };
+  } {
     const limit = bound(args.limit, 200, 1, 500);
     const empty = { updates: [] as ProjectUpdateSummary[], total: 0, truncated: false };
     if (!fs.existsSync(path.join(root, ".dodd", "knowledge-updates"))) return empty;
@@ -1160,23 +1167,33 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const complete = () => (discovered ??= snapshot(true));
     const registeredKeys = new Set(quick().projects.map((p) => p.key));
     const updates: ProjectUpdateSummary[] = [];
+    const undecided = { unavailable: 0, unregistered: 0 };
     let total = 0, skipped = 0, truncated = files.length >= 1000;
     for (const { n } of files) {
       if (budget.remaining <= 0) { truncated = true; break; }
       let record: z.infer<typeof Proposal> | RelatedRecord;
       try { const raw = JSON.parse(textOf(readBounded(checkedPath(root, `.dodd/knowledge-updates/${n}`), RELATED_RECORD_BYTES, budget).bytes)); record = Proposal.safeParse(raw).success ? Proposal.parse(raw) : RelatedProposal.parse(raw); } catch { skipped++; continue; }
-      if (!registeredKeys.has(record.project)) continue;
+      if (!registeredKeys.has(record.project)) { if (!wasApplied(record)) undecided.unregistered++; continue; }
       total++;
       if (updates.length >= limit) { truncated = true; continue; }
       let status: UpdateSummary["status"] = "unavailable", appliedAt: string | undefined, receipt: ProjectUpdateSummary["receipt"], unavailableReason: string | undefined, review: UpdateReview | undefined;
       const read = (snap: Snapshot) => { const u = getUpdateWith({ project: record.project, proposalId: record.id }, snap); status = u.status as UpdateSummary["status"]; if (!("files" in u)) appliedAt = u.appliedAt; else receipt = u.receipt?.status; review = reviewOf(u); };
       try { read(quick()); } catch { try { read(complete()); } catch (e) { unavailableReason = e instanceof ProjectContextError ? e.message : undefined; } }
+      if (status === "unavailable" && !wasApplied(record)) undecided.unavailable++;
       const sourceId = "files" in record ? record.files[0].sourceId : record.sourceId;
       const recordPath = "files" in record ? record.files[0].path : record.path;
       const paths = "files" in record ? record.files.map((file) => file.path) : [record.path];
       updates.push({ id: record.id, project: record.project, sourceId, path: recordPath, paths, reason: record.reason.slice(0, 300), createdAt: record.createdAt, status, appliedAt, ...(receipt ? { receipt } : {}), ...(unavailableReason ? { unavailableReason } : {}), ...(review ? { review } : {}) });
     }
-    return { updates, total, truncated, ...(skipped ? { skipped } : {}) };
+    return { updates, total, truncated, ...(skipped ? { skipped } : {}), ...(undecided.unavailable || undecided.unregistered ? { undecided } : {}) };
+  }
+  /** Its own receipt says it was applied or reconciled. A receipt that can't be read, or is another revision's, doesn't. */
+  function wasApplied(record: z.infer<typeof Proposal> | RelatedRecord): boolean {
+    try {
+      if ("files" in record) return ["applied", "reconciled"].includes(relatedReceiptFor(record.id, record)?.status ?? "");
+      const receipt = receiptFor(record.id);
+      return receipt?.status === "applied" && receipt.nextDigest === record.nextDigest;
+    } catch { return false; }
   }
   /** The shareable outcome of an applied or reconciled update: one tracked file per proposal
    *  (content/outcomes/knowledge/<id>.md) with the project, the effect and the file count,

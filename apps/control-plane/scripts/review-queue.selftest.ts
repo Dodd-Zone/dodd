@@ -22,7 +22,7 @@ const question = (more: object = {}): ReviewRecord => ({ kind: "question", recor
 } });
 const candidate = (item: object = {}, more: Partial<CandidateRecord> = {}): ReviewRecord => ({ kind: "candidate", record: {
   item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s" }, why: "", created: DAY(1), ...item }),
-  held: false, lesson: "check-first", exists: false, valid: true, askedBy: null, ...more,
+  held: false, lesson: "check-first", exists: false, valid: true, lessonsOn: true, askedBy: null, ...more,
 } });
 const lesson = (more: object = {}): ReviewRecord => ({ kind: "lesson", record: { changedAt: DAY(4), review: as({
   id: "alpha", kind: "change", title: "Alpha", current: { always: false, guard: null }, approved: { always: false, guard: null }, changed: ["summary"], currentDigest: D("a"), approvedDigest: D("b"), approvedAt: DAY(1), errors: [], ...more,
@@ -92,6 +92,8 @@ check("questions: the options, an own answer and Dismiss, all bound to the answe
 check("candidates: Accept or Merge as the main choice, held ones admit first and can't be rejected", () => {
   assert.deepEqual(ids(candidate()), ["accept", "merge", "reject"]);
   assert.deepEqual(ids(candidate({}, { valid: false })), ["merge", "reject"]);
+  assert.match(reviewItem(candidate()).effect, /approves it/);
+  for (const held of [false, true]) assert.equal(reviewItem(candidate({}, { held, lessonsOn: false })).effect, "Writes the lesson. Agents get it only once lessons are switched on.");
   assert.deepEqual(bodyOf(action(candidate({}, { exists: true }), "merge")), { cid: "c1", action: "merge", into: "check-first" }, "the lesson that exists is the target");
   assert.deepEqual(bodyOf(action(candidate({ suggestion: { action: "merge", target: "other", note: "", at: "" } }), "merge")).into, "other");
   const held = reviewItem(candidate({}, { held: true }));

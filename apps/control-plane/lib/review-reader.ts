@@ -19,7 +19,7 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
 import { activationsFile, loadLessons, pendingApprovals, type PendingReview } from "@dodd/lessons";
-import { listReceipts, pendingGroups, requestsFile, stateFile, type PendingGroup } from "@dodd/activation";
+import { listReceipts, pendingGroups, requestsDamaged, requestsFile, stateFile, type PendingGroup } from "@dodd/activation";
 import { buildReviewIndex, createReviewCache, type ReviewIndex, type ReviewInput, type ReviewStamp } from "@/lib/review-index";
 
 const LIMIT = 500;
@@ -71,9 +71,11 @@ export function reviewStamp(workspaceRoot: string, value?: Pick<ReviewIndex, "so
 
 /** The same read with what a decision is bound to (the review queue, lib/data/review-queue.ts): whole approvals and groups, and the gaps by kind. */
 export interface ReviewSources extends ReviewInput {
-  lessons: { paused: number; approvals: PendingReview[] } | null;
+  /** `on`: the approval state is there and whole, so the page's Accept also approves. Not the same as `paused: 0`: a workspace without a lesson has nothing to pause. */
+  lessons: { paused: number; on: boolean; approvals: PendingReview[] } | null;
   activation: (Pick<NonNullable<ReviewInput["activation"]>, "status" | "receipts"> & { groups: PendingGroup[] }) | null;
-  /** `unchecked` by kind, plus records the engine had to skip. No reason holds a path. */
+  /** `unchecked` by kind, plus what the stores leave out of their lists: records they had to skip, undecided updates nobody can
+   *  decide, damaged requests for checks and restores. No reason holds a path. */
   unread: { source: "update" | "lesson" | "activation"; reason: string }[];
 }
 
@@ -88,7 +90,11 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
     if (r.total > r.updates.length) unchecked.push(`knowledge updates: the newest ${r.updates.length} of ${r.total} are listed`);
     else if (r.truncated) unchecked.push("knowledge updates: the list was cut at the engine's read limit");
     if (unchecked.length) unread.push({ source: "update", reason: "Not every knowledge update is listed: there are too many to read at once." });
-    if (r.skipped) unread.push({ source: "update", reason: `${r.skipped} knowledge update${r.skipped === 1 ? "" : "s"} can't be read.` });
+    const several = (n: number) => (n === 1 ? "" : "s");
+    if (r.skipped) unread.push({ source: "update", reason: `${r.skipped} knowledge update${several(r.skipped)} can't be read.` });
+    const { unavailable = 0, unregistered = 0 } = r.undecided ?? {};
+    if (unavailable) unread.push({ source: "update", reason: `${unavailable} undecided knowledge update${several(unavailable)} can't be shown: a file may have been moved, or a record is damaged.` });
+    if (unregistered) unread.push({ source: "update", reason: `${unregistered} undecided knowledge update${several(unregistered)} can't be shown: the project was renamed or removed.` });
   } catch {
     unchecked.push("knowledge updates");
     unread.push({ source: "update", reason: "The knowledge updates can't be read." });
@@ -98,7 +104,7 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   try {
     const { activation } = loadLessons(workspaceRoot);
     const paused = activation.status === "none" ? activation.paused ?? 0 : activation.status === "corrupt" ? -1 : 0;
-    lessons = { paused, approvals: paused === 0 ? pendingApprovals(workspaceRoot) : [] };
+    lessons = { paused, on: activation.status === "ok", approvals: paused === 0 ? pendingApprovals(workspaceRoot) : [] };
   } catch {
     unchecked.push("lessons");
     unread.push({ source: "lesson", reason: "The lessons and their approvals can't be read." });
@@ -108,6 +114,7 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   try {
     const p = pendingGroups(workspaceRoot);
     activation = { status: p.status, groups: p.groups, receipts: listReceipts(workspaceRoot).map(({ id, at, action, group, kind, to }) => ({ id, at, action, group, kind, to })) };
+    if (requestsDamaged(workspaceRoot)) unread.push({ source: "activation", reason: "The checks and restores that wait for approval can't be read." });
   } catch {
     unchecked.push("activation");
     unread.push({ source: "activation", reason: "The skills, checks and apps that wait for approval can't be read." });

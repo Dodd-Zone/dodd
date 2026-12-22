@@ -61,19 +61,20 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
   });
 
+  const shared = readReviewInput(WORKSPACE_ROOT);
+  unread.push(...shared.unread);
   read("candidate", "The lesson candidates can't be read.", () => {
+    const lessonsOn = shared.lessons?.on ?? false; // unknown: promise no approval
     const { items } = readQueue(WORKSPACE_ROOT);
     const existing = new Set(lessonNames(WORKSPACE_ROOT));
     const add = (item: QueueItem, held: boolean) => read("candidate", "A lesson candidate can't be read.", () => {
       const draft = lessonFromCandidate(item);
-      records.push({ kind: "candidate", record: { item, held, lesson: draft.id, exists: existing.has(draft.id), valid: !validateLesson(draft.fm, draft.id).errors.length, askedBy: sourceOf(item.source) } });
+      records.push({ kind: "candidate", record: { item, held, lesson: draft.id, exists: existing.has(draft.id), valid: !validateLesson(draft.fm, draft.id).errors.length, lessonsOn, askedBy: sourceOf(item.source) } });
     });
     for (const item of items) if (item.status === "pending") add(item, false);
     for (const item of heldOrder(items)) add(item, true);
   });
 
-  const shared = readReviewInput(WORKSPACE_ROOT);
-  unread.push(...shared.unread);
   for (const update of shared.updates) records.push({ kind: "update", record: { update, project: projectKey(update.project) ?? update.project } });
   for (const review of shared.lessons?.approvals ?? []) records.push({ kind: "lesson", record: { review, changedAt: changedAt(path.join(WORKSPACE_ROOT, LESSONS_DIR, review.id, "README.md")) } });
   const paused = shared.lessons?.paused ?? 0;

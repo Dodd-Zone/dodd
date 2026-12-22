@@ -105,6 +105,8 @@ export interface CandidateRecord {
   exists: boolean;
   /** The draft is a valid lesson as it is. */
   valid: boolean;
+  /** Lessons are switched on: their approval state was read and is whole, so the route also approves what Accept writes. */
+  lessonsOn: boolean;
   askedBy: ReviewAskedBy | null;
 }
 export interface LessonRecord { review: PendingReview; changedAt: string | null }
@@ -164,13 +166,14 @@ const candidate: Adapter<CandidateRecord> = {
     // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
     risk: item.source.kind === "memory" ? "outside" : null,
   }),
-  actions: ({ item, held, lesson, exists, valid }) => {
+  actions: ({ item, held, lesson, exists, valid, lessonsOn }) => {
     const route = "/api/lessons/candidates", { cid } = item;
     const first = held ? { first: post(route, { cid, action: "admit" }) } : {};
     const accept = valid && !exists;
+    const writes = lessonsOn ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.";
     const into = exists ? lesson : item.suggestion?.action === "merge" ? item.suggestion.target : undefined;
     return [
-      ...(accept ? [act("accept", "Accept", "Writes the lesson and approves it: agents get it from now on.", post(route, { cid, action: "accept" }), { primary: true, ...first })] : []),
+      ...(accept ? [act("accept", "Accept", writes, post(route, { cid, action: "accept" }), { primary: true, ...first })] : []),
       act("merge", "Merge", "Adds the source to a lesson you have, without a new lesson.", post(route, { cid, action: "merge", ...(into ? { into } : {}) }), { primary: !accept, needs: ["target"], ...first }),
       // Rejecting a held one would have to admit it first, which uses up a place of this week.
       ...(held ? [] : [act("reject", "Reject", "Keeps it as rejected, so it isn't offered again.", post(route, { cid, action: "reject" }))]),
@@ -327,7 +330,7 @@ export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?
   const items: ReviewQueueItem[] = [], held: ReviewQueueItem[] = [], unread = [...(input.unread ?? [])];
   const damaged = new Map<ReviewKind, number>();
   for (const r of input.records) {
-    if (r.kind === "update" && !isOpen(r.record.update)) continue;
+    if (r.kind === "update" && !isOpen(r.record.update)) continue; // decided, or unavailable: readReviewInput names the undecided ones of those
     try {
       (r.kind === "candidate" && r.record.held ? held : items).push(reviewItem(r));
     } catch {
