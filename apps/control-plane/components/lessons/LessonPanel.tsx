@@ -1,0 +1,64 @@
+"use client";
+
+// The open lesson beside the Lessons list (a sheet at 1240px and below, a full page with Back on a phone): what it says, how sessions
+// get it, how often its problem came back, where it comes from, and what the owner can do with it. Opening it writes nothing.
+
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { InlineAlert } from "@dodd/ui";
+import { LessonActions } from "@/components/library/LessonCandidate";
+import { SourcePath } from "@/components/library/SourcePath";
+import { OldPanel } from "@/components/page/OldPanel";
+import { RUNG, STATE } from "./words";
+import type { ListedLesson } from "@/lib/pages/lessons";
+import { counted } from "@/lib/pages/words";
+
+const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
+
+const Lines = ({ name, children }: { name: string; children: ReactNode }) => <div><p className="ib-label">{name}</p><ul className="ll-evidence">{children}</ul></div>;
+
+/** `lesson`: what the list has under this id now; nothing where there is no such lesson. */
+export function LessonPanel({ id, lesson: l, onClose }: { id: string; lesson?: ListedLesson; onClose: () => void }) {
+  if (!l) {
+    return (
+      <OldPanel title="Lesson" meta={id} open onClose={onClose} closeLabel="Back">
+        <p role="status" className="ib-missing">There is no lesson with this name, or its file can&apos;t be read.</p>
+      </OldPanel>
+    );
+  }
+  const review = l.state === "waiting" || l.waits;
+  const inUse = l.state !== "waiting" && l.state !== "inactive";
+  return (
+    <OldPanel
+      title={l.title} meta={`${l.id} · ${STATE[l.state].label}`} open onClose={onClose} closeLabel="Back"
+      actions={review || inUse ? (
+        <div className="ib-actions">
+          <div className="ib-buttons">
+            {review ? <Link className="c-btn c-btn--open c-btn--lg" href={`/review/lessons?lesson=${encodeURIComponent(l.id)}`}>Review</Link> : null}
+            {inUse ? <LessonActions id={l.id} escalateTo={l.waits ? undefined : l.proposal?.apply} escalateLabel={l.proposal?.apply === 5 ? "Guard" : "Always"} /> : null}
+          </div>
+        </div>
+      ) : undefined}
+    >
+      <div className="ib-process">
+        {l.problem ? <InlineAlert tone="warning" text={`Its file has a problem: ${l.problem}`} /> : null}
+        {l.waits ? <InlineAlert tone="warning" text={l.waits === "change" ? "A change of this lesson waits for your approval. Sessions get the approved version until then." : "This lesson was removed. Sessions get it until you approve that."} /> : null}
+        <p className="ib-text">{l.summary}</p>
+        <dl className="ib-facts">
+          <Fact name="Delivery">{RUNG[l.rung]}</Fact>
+          <Fact name="In 14 days">{l.deliveries === null ? "Not known" : counted(l.deliveries, "delivery", "deliveries")}</Fact>
+          <Fact name="Category">{l.category}</Fact>
+          {l.verified ? <Fact name="Last verified">{l.verified}</Fact> : null}
+        </dl>
+        <p className="ib-effect">{l.state === "waiting" ? "No session gets it before you approve it." : l.delivery}</p>
+        {l.cases.length ? (
+          <Lines name={`${counted(l.cases.length, "recurrence")}${l.recurrences !== null && l.recurrences < l.cases.length ? `, ${l.recurrences} since it was made stronger` : ""}`}>
+            {l.cases.map((c, i) => <li key={i}><Link className="s-link" href={c.href}>{c.what || "Session log"}</Link>{c.date ? ` · ${c.date}` : ""}</li>)}
+          </Lines>
+        ) : null}
+        {l.proposal ? <p className="ib-effect">Proposed: {l.proposal.text}.</p> : null}
+        <Lines name="Sources">{[l.file, ...l.sources].map((s, i) => <li key={i}><SourcePath {...s} /></li>)}</Lines>
+      </div>
+    </OldPanel>
+  );
+}

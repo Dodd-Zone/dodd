@@ -55,7 +55,7 @@
   },
   "apps/control-plane/app/styles/library-lessons.css": {
     "selector-disallowed-list": {
-      "count": 98
+      "count": 90
     }
   },
   "apps/control-plane/app/styles/library-register.css": {
@@ -63,7 +63,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 149
+      "count": 141
     }
   },
   "apps/control-plane/app/styles/library.css": {

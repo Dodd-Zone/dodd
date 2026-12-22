@@ -15,14 +15,14 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
     await page.locator("h1").first().waitFor({ state: "visible" });
     await expectNotClipped(page, { scope: "main" });
   }
-  for (const url of ["/library/lessons", "/library/lessons?tab=lessons", "/library/lessons?tab=recurring", "/library/proposals", "/library/health", "/library/next", "/library/project-context"]) {
+  for (const url of ["/library/lessons?tab=queue", "/library/proposals", "/library/health", "/library/next", "/library/project-context"]) {
     assert.ok((await go(url)).status() < 400, `${url} answers`);
     await expectNotClipped(page, { scope: "main" });
   }
 
   // The Knowledge pages' links and copy buttons are 44px targets on a phone (B19 for Knowledge).
   if (phone) {
-    for (const url of ["/library", "/library?layout=feed", "/library/lessons", "/library/lessons?tab=lessons", "/library/proposals", "/library/health", "/library/next", "/library/project-context"]) {
+    for (const url of ["/library", "/library?layout=feed", "/library/lessons?tab=queue", "/library/proposals", "/library/health", "/library/next", "/library/project-context"]) {
       await go(url);
       await page.locator("h1").first().waitFor({ state: "visible" });
       await expectTargets(page, { scope: "main" });
@@ -45,12 +45,6 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
   assert.equal(new URL(page.url()).pathname, "/library/health", "/library/knowledge lands on Health");
   await page.locator("#health-knowledge").waitFor({ state: "attached" });
   assert.ok(await page.getByRole("heading", { name: "Content" }).isVisible(), "Health has its Content band");
-
-  // Candidates, Lessons and Recurring are one switch (Q98).
-  await go("/library/lessons");
-  const sw = page.getByRole("group", { name: "Lesson sections" });
-  await sw.waitFor({ state: "visible" });
-  assert.deepEqual((await sw.locator("a").allInnerTexts()).map((t) => t.replace(/\s+\d+$/, "").trim()), ["Candidates", "Lessons", "Recurring"], "the switch has three segments");
 
   // An item opens in the reader with a URL; Back closes it and stays on the page.
   await go("/library?view=all");

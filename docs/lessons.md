@@ -945,7 +945,7 @@ A lesson that keeps failing moves up the ladder of how it is delivered:
 | 4 | always on |
 | 5 | guard: the tool call is gated |
 
-The Lessons page's **Recurring** tab, `lessons.mjs escalations` and the monthly
+The Lessons page (**Recurring**), `lessons.mjs escalations` and the monthly
 `maintenance-review` report propose the next rung:
 
 - **It recurred after it was injected:** the reminder was not enough. Go to

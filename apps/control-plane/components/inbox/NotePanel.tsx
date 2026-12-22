@@ -11,7 +11,7 @@ import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { Button } from "@/components/ui/Button";
-import { Inspector } from "@/components/ui/Inspector";
+import { OldPanel } from "@/components/page/OldPanel";
 import { noteStampZoned } from "@/lib/inbox-notes";
 import type { ListedNote } from "@/lib/pages/inbox";
 import { canSubmit, draftFor, OpenCreated, ProcessPreview, processNote, ProcessResult, submitLabel, type ProcessDraft, type ProcessOutcome } from "./NoteProcess";
@@ -123,7 +123,7 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
   }
 
   return (
-    <Inspector
+    <OldPanel
       title={outcome || note?.status === "processed" ? "Processed note" : note?.status === "archived" ? "Archived note" : "Captured note"}
       meta={shown ? `${shown.file.replace(/^inbox\//, "")} · ${noteStampZoned(shown.when, zone)}` : id.replace(/^inbox\//, "")}
       open
@@ -138,7 +138,7 @@ export function NotePanel({ id, note, onClose, onChanged }: { id: string; note?:
     >
       {shown ? <h3 className="ib-note-title">{shown.title}</h3> : null}
       {body}
-    </Inspector>
+    </OldPanel>
   );
 }
 
