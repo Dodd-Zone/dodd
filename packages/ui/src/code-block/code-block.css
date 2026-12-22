@@ -1,0 +1,52 @@
+/* Code block: code with its name and a button that copies all of it. Needs tokens.css, focus.css, copy.css and tooltip.css.
+   Knobs: --code-max-height (longer code then scrolls). Parts: header, name, code, line, none. */
+.dodd-code {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-canvas);
+  color: var(--dodd-color-text);
+}
+
+.dodd-code > [data-part='header'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dodd-space-md);
+  box-sizing: border-box;
+  min-height: calc(var(--dodd-size-control) + var(--dodd-space-sm));
+  padding: var(--dodd-space-xs) var(--dodd-space-xs) var(--dodd-space-xs) var(--dodd-space-md);
+  border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md) var(--dodd-radius-md) 0 0;
+  background: var(--dodd-color-sidebar);
+}
+.dodd-code > [data-part='header'] > [data-part='name'] { min-width: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); overflow-wrap: anywhere; }
+
+.dodd-code > [data-part='code'] {
+  /* The frame is around it, so its ring is drawn inside. */
+  --dodd-focus-offset: -2px;
+  max-height: var(--code-max-height, none);
+  margin: 0;
+  padding: var(--dodd-space-lg);
+  overflow: auto;
+  border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md);
+  counter-reset: line;
+  tab-size: 4;
+}
+.dodd-code > [data-part='code'],
+.dodd-code > [data-part='code'] > code { color: inherit; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / calc(var(--dodd-type-mono-line) * 1.5) var(--dodd-type-mono-family); overflow-wrap: normal; white-space: pre; }
+
+/* Drawn by a counter, so that a number is neither selected nor copied with the code. */
+.dodd-code > [data-numbers] [data-part='line']::before {
+  content: counter(line) / '';
+  counter-increment: line;
+  display: inline-block;
+  min-width: 2ch;
+  margin-inline-end: var(--dodd-space-lg);
+  color: var(--dodd-color-text-muted);
+  text-align: end;
+}
+
+.dodd-code > [data-part='none'] { margin: 0; padding: var(--dodd-space-lg); color: var(--dodd-color-text-secondary); font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family); }

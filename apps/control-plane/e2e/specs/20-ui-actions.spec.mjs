@@ -816,16 +816,18 @@ describe("Inline confirm and a host that is slow to close it", { concurrency: tr
 });
 
 describe("the whole page", { concurrency: true }, () => {
+  // Code scrolls inside itself, however high it is: 27-ui-reading measures that.
+  const CODE = { ignore: ".dodd-code pre, .dodd-document pre" };
   check("axe finds no WCAG A or AA problem", async ({ page }) => {
     await page.evaluate(axe.source);
     const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
     assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`), []);
   }, { reducedMotion: "reduce" });
   check("phone, 360px: 44px targets, nothing cut, nothing wider than the screen", async ({ page }) => {
-    // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures.
-    await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title]" });
-    await expectNotClipped(page);
+    // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures. The checkboxes of a document are drawings: they are disabled.
+    await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title], .dodd-document li input" });
+    await expectNotClipped(page, CODE);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   }, { view: "phone" });
-  check("desktop: nothing cut", async ({ page }) => { await expectNotClipped(page); });
+  check("desktop: nothing cut", async ({ page }) => { await expectNotClipped(page, CODE); });
 });

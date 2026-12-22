@@ -1,0 +1,123 @@
+/* Document: a long text at reading width, without a border of its own. Needs tokens.css, focus.css, disclosure.css, text-link.css and button.css.
+   Knobs: --document-width.
+   Parts: fields, field, text, table, empty, source, path; of a picture from another website: glyph, about, name, site, state; of others: label, detail, control. */
+.dodd-document {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-xl);
+  width: min(var(--document-width, var(--dodd-size-reading-width)), 100%);
+  min-width: 0;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  overflow-wrap: anywhere;
+}
+
+/* What the file says about itself. */
+.dodd-document > .dodd-disclosure { --disclosure-height: calc(var(--dodd-size-control) + var(--dodd-space-sm)); }
+.dodd-document > .dodd-disclosure > summary > [data-part='label'] { color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-document > .dodd-disclosure > summary > [data-part='detail'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-document [data-part='fields'] { display: grid; gap: var(--dodd-space-sm); margin: 0; font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-document [data-part='field'] { display: flex; flex-wrap: wrap; gap: 0 var(--dodd-space-md); }
+.dodd-document [data-part='field'] > dt { flex: 0 1 160px; min-width: 0; color: var(--dodd-color-text-muted); }
+.dodd-document [data-part='field'] > dd { flex: 1 1 200px; min-width: 0; margin: 0; color: var(--dodd-color-text); }
+
+.dodd-document [data-part='source'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dodd-space-xs) var(--dodd-space-lg);
+  padding-top: var(--dodd-space-lg);
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+  color: var(--dodd-color-text-muted);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-document [data-part='path'],
+.dodd-document [data-part='path'] > .dodd-link { min-width: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+
+/* The text: elements the host's renderer wrote. Every block brings its space above itself. */
+.dodd-document > [data-part='text'] > * { margin-block: 0; }
+.dodd-document > [data-part='text'] > * + * { margin-top: var(--dodd-space-md); }
+.dodd-document > [data-part='text'] > :is(h1, h2, h3, h4, h5, h6, pre, [data-part='table'], hr):not(:first-child),
+.dodd-document > [data-part='text'] > :is(pre, [data-part='table'], hr) + * { margin-top: var(--dodd-space-xl); }
+.dodd-document > [data-part='text'] > :is(h1, h2, h3, h4, h5, h6) + * { margin-top: var(--dodd-space-md); }
+/* A right-to-left paragraph starts at the right, whatever the page's direction is. */
+.dodd-document > [data-part='text'] :is(h1, h2, h3, h4, h5, h6, p, li, td, th, blockquote) { unicode-bidi: plaintext; }
+
+.dodd-document > [data-part='text'] :is(h1, h2, h3, h4, h5, h6) { color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.dodd-document > [data-part='text'] h1 { font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family); letter-spacing: var(--dodd-type-page-title-tracking); }
+.dodd-document > [data-part='text'] h2 { font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
+.dodd-document > [data-part='text'] :is(strong, b) { color: var(--dodd-color-text); font-weight: var(--dodd-type-page-title-weight); }
+.dodd-document > [data-part='text'] a { border-radius: var(--dodd-radius-sm); color: var(--dodd-color-emerald); text-underline-offset: var(--dodd-space-xs); }
+.dodd-document > [data-part='text'] :is(code, kbd, samp) { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-document > [data-part='text'] img { max-width: 100%; height: auto; }
+
+.dodd-document > [data-part='text'] :is(ul, ol) { padding-inline-start: calc(var(--dodd-space-sm) + var(--dodd-space-md)); }
+.dodd-document > [data-part='text'] li > :is(ul, ol, p) { margin-block: 0; }
+.dodd-document > [data-part='text'] :is(li + li, li > * + :is(ul, ol, p), li > :is(ul, ol)) { margin-top: var(--dodd-space-sm); }
+.dodd-document > [data-part='text'] li input { margin: 0 var(--dodd-space-xs) 0 0; vertical-align: middle; accent-color: var(--dodd-color-emerald); }
+
+.dodd-document > [data-part='text'] blockquote { margin-inline: 0; padding-inline-start: var(--dodd-space-lg); border-inline-start: var(--dodd-border-selected-bar) solid var(--dodd-color-separator); }
+.dodd-document > [data-part='text'] blockquote > * { margin-block: 0; }
+.dodd-document > [data-part='text'] blockquote > * + * { margin-top: var(--dodd-space-sm); }
+.dodd-document > [data-part='text'] hr { width: 100%; border: 0; border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+
+/* Code and tables scroll inside themselves; the page never does. */
+.dodd-document > [data-part='text'] :is(pre, [data-part='table']) {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-x: auto;
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+}
+.dodd-document > [data-part='text'] pre { padding: var(--dodd-space-lg); background: var(--dodd-color-sidebar); tab-size: 4; }
+.dodd-document > [data-part='text'] pre,
+.dodd-document > [data-part='text'] pre code { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / calc(var(--dodd-type-mono-line) * 1.5) var(--dodd-type-mono-family); overflow-wrap: normal; }
+.dodd-document > [data-part='text'] table { width: 100%; border-collapse: collapse; font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+.dodd-document > [data-part='text'] :is(th, td) { box-sizing: border-box; height: calc(var(--dodd-size-control) + var(--dodd-space-xs)); padding: var(--dodd-space-sm) var(--dodd-space-md); }
+.dodd-document > [data-part='text'] :is(th, td):not([align]) { text-align: start; }
+.dodd-document > [data-part='text'] th { background: var(--dodd-color-sidebar); font-weight: inherit; }
+.dodd-document > [data-part='text'] tr + tr > *,
+.dodd-document > [data-part='text'] thead + tbody > tr > * { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+
+.dodd-document > [data-part='text'] :is(a, pre, [data-part='table']):focus-visible { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: var(--dodd-focus-offset); }
+
+/* A picture from another website, before it is asked for. */
+.dodd-picture { max-width: 100%; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); overflow-wrap: anywhere; }
+.dodd-picture[data-place='box'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dodd-space-sm) var(--dodd-space-md);
+  box-sizing: border-box;
+  padding: var(--dodd-space-md);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-sm);
+  background: var(--dodd-color-raised);
+}
+.dodd-picture > [data-part='glyph'] { display: inline-flex; flex: none; }
+.dodd-picture > [data-part='about'] { display: grid; flex: 1 1 160px; min-width: 0; }
+.dodd-picture [data-part='name'] { color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+/* On `raised` a secondary button would have no edge. */
+.dodd-picture > .dodd-button[data-variant] > [data-part='control'] { border-color: var(--dodd-color-separator); background: var(--dodd-color-surface); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); text-align: start; }
+
+.dodd-picture > [data-part='state'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); color: var(--dodd-color-coral); }
+.dodd-picture > [data-part='state']:empty { display: none; }
+.dodd-picture[data-place='box'] > [data-part='state'] { flex: 1 0 100%; }
+.dodd-picture[data-state='failed'] > [data-part='glyph'] { color: var(--dodd-color-coral); }
+/* The button shows it already. */
+.dodd-picture[data-state='loading'] { position: relative; }
+.dodd-picture[data-state='loading'] > [data-part='state'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.dodd-picture[data-place='line'] > .dodd-button { vertical-align: middle; }
+.dodd-picture[data-place='line'] > [data-part='state'] { margin-inline-start: var(--dodd-space-sm); vertical-align: middle; }
+:is(a, .dodd-picture) + .dodd-picture[data-place='line'] { margin-inline-start: var(--dodd-space-sm); }
+.dodd-picture-image { max-width: 100%; height: auto; }
+
+@media (min-width: 761px) and (pointer: fine) {
+  .dodd-picture[data-place='line'] > .dodd-button { --button-height: var(--dodd-space-xl); --button-padding: var(--dodd-space-sm); }
+  .dodd-picture[data-place='line'] > .dodd-button > [data-part='control'] { padding-block: 0; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-document > .dodd-disclosure { --disclosure-height: var(--dodd-size-control-phone); }
+}

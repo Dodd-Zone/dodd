@@ -36,6 +36,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
+| `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
@@ -371,6 +372,35 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
 - For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself.
 
 `src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
+
+## Reading
+
+```tsx
+import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
+
+<Document html={asCleanHtml(renderedAndCleaned)} fields={frontmatter} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
+<CodeBlock name="services/payments/retry.ts" code={source} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
+| **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
+| **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
+
+- **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
+  nothing. Clean means: made by a renderer that writes the author's own HTML as text, without scripts, handlers, `style`, SVG, frames or `<base>`.
+- **Pictures from other websites are not asked for until their button is pressed** (D48), because asking tells the website who reads what, and when. A renderer writes `pictureHtml` for such a picture
+  (`outsideAddress` finds them). A plain `<img>` that was left in the HTML is held back too: its address is renamed before a browser sees it, then it becomes the same button. A second address
+  (`srcset`, `poster`) on another website is dropped for good. Pictures of the page's own host, which only the browser knows, are put back.
+- A picture says that it loads, for at most 30 seconds. One that fails says so and can be tried again. The website does not learn the address of the page (`no-referrer`).
+- The plain form needs `watchDocument(element)` once it is in the page. Without a script the pictures stay unloaded, and the fold with the details still works.
+- Code and tables scroll inside themselves; they are a stop for the Tab key only while there is something to scroll.
+- The document has no border, no title of its own and no controls: marking it read is the page's.
+- **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
+  Empty code and code that could not be read (`null`) say so, and have no copy button.
+
+`src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-reading.spec.mjs` the browser tests.
 
 ## Tokens
 

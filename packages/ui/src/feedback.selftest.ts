@@ -130,20 +130,20 @@ test('Save bar: missing words and handlers', () => {
 });
 
 test('Save bar: the button submits only without onSave, and Discard never resets a form by itself', () => {
-  const types = (html: string) => [...html.matchAll(/<button type="(\w+)"/g)].map((m) => m[1]);
+  const types = (html: string) => [...html.matchAll(/<button [^>]*?\btype="(\w+)"/g)].map((m) => m[1]);
   assert.deepEqual(types(bar()), ['button', 'button']);
-  assert.match(bar({ onSave: undefined, form: 'settings' }), /<button form="settings" type="submit"/);
+  assert.match(bar({ onSave: undefined, form: 'settings' }), /<button [^>]*form="settings" type="submit"/);
   assert.deepEqual(types(bar({ state: 'conflict', onSave: undefined })), ['button']);
 });
 
 test('Save bar: only what became of saving is announced, not every change', () => {
-  const status = (state: SaveBarProps['state']) => words(/<span data-part="status" role="status">(.*?)<\/span>(?=<span data-part="change"|<span data-part="consequence")/.exec(bar({ state }))![1]);
+  const status = (state: SaveBarProps['state']) => words(/<span data-part="status" role="status">(.*?)<\/span>(?=<span (?:id="[^"]*" )?data-part="(?:change|consequence)")/.exec(bar({ state }))![1]);
   assert.deepEqual(SAVE_STATES.map(status), ['', '', 'Saving…', 'Saved', 'Changed elsewhere', 'Could not save changes']);
 });
 
 test('Save bar: Save says what it saves, and a consequence is announced', () => {
   const id = /<span id="([^"]+)" data-part="change"/.exec(bar())![1];
-  assert.match(bar(), new RegExp(`<button type="button" aria-describedby="${id}"[^>]*>(?:(?!<button).)*Save<`));
+  assert.match(bar(), new RegExp(`<button [^>]*aria-describedby="${id}"[^>]*>(?:(?!<button).)*Save<`));
   assert.match(bar(), /<span data-part="consequence" role="status"><\/span>/);
   assert.match(bar({ warns: true }), /<span data-part="consequence" role="status"><span id="[^"]+" data-part="change" data-tone="attention" dir="auto">1 change: name</);
 });
