@@ -1048,6 +1048,83 @@ try {
     }
   }
 
+  // ---------- what holds the checkouts: the dashboard's launcher, and short agent-hook jobs ----------
+  if (process.platform === 'win32') {
+    const hCore = path.join(TMP, 'holder-core');
+    const hWs = path.join(TMP, 'holder-ws');
+    fs.mkdirSync(path.join(hWs, 'content'), { recursive: true });
+    const stand = (file, lines) => {
+      const at = path.join(hCore, file);
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      fs.writeFileSync(at, lines.join('\n'));
+      return at;
+    };
+    const updater = path.join(CORE, 'ops', 'scripts', 'update.mjs');
+    const checkArgs = (port) => [updater, '--check', '--restart-only', '--ws', hWs, '--core', hCore, '--port', String(port)];
+    const service = stand('service.mjs', ['setInterval(() => {}, 1000);']);
+    // The dashboard listens on a free port and, like the Update now route, runs --check as its own child.
+    const dashboard = stand('dashboard.mjs', [
+      "import net from 'node:net'; import { execFile } from 'node:child_process';",
+      'const server = net.createServer((s) => s.destroy());',
+      "server.listen(0, '127.0.0.1', () => {",
+      "  const args = process.argv.slice(2).map((a) => (a === 'PORT' ? String(server.address().port) : a));",
+      "  execFile(process.execPath, args, { encoding: 'utf8' }, (e, out) => { process.stdout.write(out); server.close(); });",
+      '});',
+    ]);
+    // A pack's launcher: its own service beside the dashboard.
+    const launcher = stand('launcher.mjs', [
+      "import { spawn } from 'node:child_process';",
+      `const service = spawn(process.execPath, [${JSON.stringify(service)}], { stdio: 'ignore' });`,
+      `const dashboard = spawn(process.execPath, [${JSON.stringify(dashboard)}, ...process.argv.slice(2)], { stdio: ['ignore', 'pipe', 'inherit'] });`,
+      "let out = ''; dashboard.stdout.on('data', (d) => { out += d; });",
+      "dashboard.on('close', () => { service.kill(); process.stdout.write(JSON.stringify({ sibling: service.pid, check: JSON.parse(out) })); });",
+    ]);
+    const running = [];
+    const start = (args, env = {}) => {
+      const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, ...env } });
+      running.push(child);
+      let out = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { out += d; });
+      child.done = new Promise((r) => child.on('close', (code) => r({ code, out })));
+      return child;
+    };
+    const json = async (child) => { const { out } = await child.done; try { return JSON.parse(out); } catch { return { raw: out.slice(0, 300) }; } };
+    const names = (result, pid) => result?.blockers?.some((b) => b.includes(`(pid ${pid})`));
+    try {
+      // This process (node, naming neither folder) starts both the launcher and another program, as an agent would.
+      const outside = start([service]);
+      const seen = await json(start([launcher, ...checkArgs('PORT')]));
+      check("Update now's own check: a service the launcher runs beside the dashboard does not block", seen.check && !names(seen.check, seen.sibling), JSON.stringify(seen).slice(0, 300));
+      check('…the same service outside the launcher blocks, also when one node process started both', names(seen.check, outside.pid) && seen.check.blockers.length === 1 && !seen.check.waited, JSON.stringify(seen).slice(0, 300));
+
+      // Hook jobs: the Stop-hook script waiting on `wt hook-stop`, ended after some seconds.
+      const job = stand('ops/scripts/wt.mjs', ['setTimeout(() => {}, Number(process.argv[3]));']);
+      const hook = stand('plugins/dodd/hooks/codex-hook.mjs', [
+        "import { spawnSync } from 'node:child_process';",
+        `spawnSync(process.execPath, [${JSON.stringify(job)}, 'hook-stop', process.argv[3]]);`,
+      ]);
+      const mixed = start([hook, 'verify', '8000']);
+      await new Promise((r) => setTimeout(r, 500));
+      const both = await json(start(checkArgs(1)));
+      check('a hook job beside another program refuses at once', names(both, mixed.pid) && names(both, outside.pid) && !both.waited, JSON.stringify(both).slice(0, 300));
+      outside.kill();
+      await mixed.done;
+
+      const ending = start([hook, 'verify', '8000']);
+      await new Promise((r) => setTimeout(r, 500));
+      const ended = await json(start(checkArgs(1)));
+      check('a hook job that ends is waited for, and the output says so', ended.blockers?.length === 0 && /^waited \d+ s for agent hook jobs$/.test(ended.waited ?? '') && ending.exitCode === 0, JSON.stringify(ended).slice(0, 300));
+
+      const stuck = start([job, 'hook-verify', '60000']);
+      await new Promise((r) => setTimeout(r, 500));
+      const refused = await start(checkArgs(1).filter((a) => a !== '--check'), { DODD_UPDATE_HOOK_WAIT_MS: '3000' }).done;
+      check('a hook job that does not end refuses after the wait, and nothing is stopped', refused.code === 3 && /This update waited \d+ s for agent hook jobs\./.test(refused.out) && refused.out.includes(`(pid ${stuck.pid})`) && stuck.exitCode === null, `${refused.code} ${refused.out.slice(0, 300)}`);
+    } finally {
+      for (const child of running) child.kill();
+    }
+  }
+
   // ---------- independent CLI completion receipts ----------
   {
     const receiptCore = path.join(TMP, 'receipt-core');
