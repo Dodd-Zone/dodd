@@ -33,6 +33,10 @@ or `danger`. Anything else shows as `invalid`. Other states: `missing` (no file 
 `pending` (no feed value yet), `revoked` (the feed is no longer configured for this
 project) and `error` (the last fetch failed).
 
+Opening a project page only reads: a feed widget shows the cached value and how long ago it
+was fetched. Its **Refresh** button (`POST /api/projects/<KEY>/feeds`, the dashboard page
+only, 403 `browser-only`) fetches every widget feed again and names the ones that failed.
+
 ## Feeds and triggers
 
 The owner configures them on this machine only, in `.dodd/machine.yaml` under
@@ -50,14 +54,16 @@ providers:
   `allowLoopback: true` (for a disposable test server). No credentials in the URL; no
   redirect is followed.
 - `projects` is the scope. Another project gets nothing; removing the entry, or the
-  project from it, revokes at once and no cached value is shown.
+  project from it, revokes at once and no cached value is shown. The cached file is deleted
+  by the next Refresh or app feed read, not by a page view.
 - `timeoutMs` is 100 to 10000 (default 5000). `refreshSec` is 30 or more (default 60).
 - A header value comes only from the named environment variable. It is never logged,
   cached, returned or shown.
 - An entry with an unknown key or a bad value is ignored as a whole.
 
 A **feed** is a `GET` that must answer JSON of at most 256 KiB. Its value is cached in
-`.dodd/cache/project-feeds/<KEY>/<name>.json` for `refreshSec`, tied to the exact URL. A
+`.dodd/cache/project-feeds/<KEY>/<name>.json`, tied to the exact URL; an app's feed read
+fetches it again after `refreshSec`, and the page's Refresh at once. A
 redirect, a slow, oversized, non-JSON or failing answer, or a missing credential is an
 `error` that caches nothing and drops any older value.
 

@@ -309,6 +309,11 @@
 .c-prog-legend [data-tone="blocked"] { color: var(--danger); }
 .c-prog-legend [data-tone="total"] { color: var(--fg-3); margin-left: auto; }
 
+/* ---- Cached values and their Refresh (RefreshControl) ---- */
+.c-refresh { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; margin-top: 8px; }
+.c-refresh-age { color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; min-width: 0; }
+.c-refresh-error { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex-basis: 100%; margin: 0; color: var(--danger); font-size: 13px; }
+
 /* ---- Phone: the kit's controls are 44px targets (DESIGN.md, Phone) ---- */
 @media (max-width: 760px) {
   .c-btn, .c-chip, .c-seg-item { min-height: 44px; min-width: 44px; }
