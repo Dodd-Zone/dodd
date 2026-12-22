@@ -13,7 +13,7 @@
 // A PASS also needs the tier and the evidence (lib/council-pass.mjs, design note section 3): the tier is computed here with
 // review-tier --pr (this checkout's classifier over the map committed at the PR's BASE commit, never the head's) and is put in the
 // description; a --tier below it is refused; `evidence check --pr <n>` must pass on the exact head and its pack's tier must not be
-// below the computed one; the PR's head and base are read again right before the post. FIX and HOLD need none of it.
+// below the computed one; the content of that head must be clean in the content check (council-scan.mjs); the PR's head and base are read again right before the post. FIX and HOLD need none of it.
 // The description ends with the binding "pr=<n> base=stage@<base sha>": the PR, the branch and
 // the base commit the verdict was given against. The gates count a PASS only for that PR into
 // stage (docs/shipping.md, "Council verdict as a commit status").

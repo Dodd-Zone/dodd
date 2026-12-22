@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { BOT_POSTER, appEnv, appToken, baseCovered, bindingSuffix, councilConfig, councilStatusOf, normalizeState, parseBinding, requireCouncilApp, SHA_RE, trustedCouncilPass, trustedPosters, verifyBot } from './lib/council.mjs';
 import { parseArgs } from './council-status.mjs';
 import { lintHeadWorkflow, loadYaml } from './lib/ci-attest.mjs';
+import { SCANNER, resultFile, textDigest } from './lib/council-scan.mjs';
 import { runsFromHead } from './lib/council-pass.mjs';
 import { BASE as BASE_SHA, CI_TEXT, MAP_TEXT, b64, packBody, world as prWorld } from './fixtures/council-pr-world.mjs';
 
@@ -35,7 +36,21 @@ const TOKEN = 'ghs_selftesttoken0123456789';
 const tokenScript = path.join(tmp, 'token.mjs');
 fs.writeFileSync(tokenScript, `process.stdout.write('${TOKEN}\\n');`);
 const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile, STUB_TOKEN: TOKEN, DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript]) };
-for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'DODD_MODULE_CONFIG', 'DODD_COUNCIL_REPO', 'DODD_COUNCIL_AUTHOR_APP_ID']) delete base[k];
+for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'STUB_GIT_URL', 'DODD_MODULE_CONFIG', 'DODD_COUNCIL_REPO', 'DODD_COUNCIL_AUTHOR_APP_ID']) delete base[k];
+// The content check (council-scan.mjs, with its own self-test) needs a word list and a workspace. The stub's pull request has no commits
+// to fetch, so put() saves the clean result of its head, which the check uses again; without one there is no result (STUB_GIT_URL is unset).
+const wordFile = path.join(tmp, 'words.txt');
+fs.writeFileSync(wordFile, 'zorblaxcorp\nquuxhost\n');
+Object.assign(base, { DODD_HOME: tmp, LEAK_SCAN_DENYLIST_FILE: wordFile, LEAK_SCAN_DENYLIST_MIN_TERMS: '2' });
+const scanFile = resultFile(base, 'o/r', 7);
+const saveScan = (o = {}) => {
+  const p = JSON.parse(fs.readFileSync(stateFile, 'utf8')).prs[7];
+  fs.mkdirSync(path.dirname(scanFile), { recursive: true });
+  fs.writeFileSync(scanFile, JSON.stringify({
+    schema: 1, repo: 'o/r', pr: 7, head: p.head, base: { ref: p.base ?? 'stage', sha: p.baseSha ?? BASE }, text_sha256: textDigest('Pull request 7', p.body), scanned_at: '2026-12-10T10:00:00.000Z', scanner: SCANNER,
+    list: { terms: 2, modified: fs.statSync(wordFile).mtime.toISOString() }, outside: false, allowlist_changed: false, counts: { files: 1, binary: 0, commits: 1 }, verdict: 'clean', reason: null, findings: [], ...o,
+  }));
+};
 // A PASS needs a tier and an evidence check (lib/council-pass.mjs), each a child process that reads GitHub through the stub:
 // world() (fixtures/council-pr-world.mjs) is the whole API surface of PR 7 for them, canned in the stub's state. Every PR given to put()
 // gets it, unless a test overrides a part.
@@ -48,6 +63,7 @@ const put = (st) => {
   const w = world();
   const prs = Object.fromEntries(Object.entries(st.prs ?? {}).map(([n, p]) => [n, n === '7' ? { ...w.prs[7], ...p } : p]));
   fs.writeFileSync(stateFile, JSON.stringify({ posts: [], statuses: {}, subjects: [], ...st, prs, canned: { ...w.canned, ...st.canned } }));
+  if (prs[7]) saveScan();
 };
 const get = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 const run = (script, args, env = {}) => spawnSync(process.execPath, [path.join(HERE, script), ...args], { encoding: 'utf8', env: { ...base, ...env } });
@@ -281,14 +297,14 @@ for (const [name, entry, re] of [
 }
 
 // the PR moves while it is checked
-put({ prs: { 7: { state: 'open', head: H('a'), headSeq: [H('a'), H('a'), H('a'), H('e')] } } });
+put({ prs: { 7: { state: 'open', head: H('a'), headSeq: [H('a'), H('a'), H('a'), H('a'), H('e')] } } });
 r = pass();
 check('a head that moves between the check and the post is refused (read again right before posting)', REFUSED(r, /moved while it was checked \(head eeeeeee/), r);
 // the head moves to another commit that has a PR's worth of API answers (its own trees and CI) while the tier is computed
 put({ prs: { 7: { state: 'open', head: H('a'), headSeq: [H('a'), H('e')] } }, canned: world({ head: H('e') }).canned });
 r = pass();
 check('a head that moves while the tier is computed is refused: the tier was computed on another commit', REFUSED(r, /tier was computed on eeeeeee, not on --sha aaaaaaa/), r);
-put({ prs: { 7: { state: 'open', head: H('a'), baseSeq: [BASE, BASE, BASE, 'd'.repeat(40)] } } });
+put({ prs: { 7: { state: 'open', head: H('a'), baseSeq: [BASE, BASE, BASE, BASE, 'd'.repeat(40)] } } });
 r = pass();
 check('a base that moves between the check and the post is refused', REFUSED(r, /moved while it was checked/), r);
 
@@ -297,6 +313,55 @@ check('a base that moves between the check and the post is refused', REFUSED(r, 
   put({ prs: { 7: { state: 'open', head: H('a'), baseSeq: [BASE, D, D, D] } }, canned: world({ baseSha: D }).canned });
   r = pass();
   check('a base that moves while the tier is computed is refused: the tier was computed on another base', REFUSED(r, /tier was computed on base ddddddd, not on bbbbbbb/), r);
+}
+
+// --- a PASS needs a clean result of the content check for exactly this head and base (lib/council-scan.mjs)
+{
+  const FOUND = { verdict: 'found', findings: [{ rule: 'denylist', file: 'docs/a.md', line: 3 }] };
+  const fresh = (pr = {}) => put({ prs: { 7: { state: 'open', head: H('a'), ...pr } } });
+  fresh();
+  saveScan(FOUND);
+  r = pass();
+  check('a finding in the content: refused, nothing posted, no place or word in the message', REFUSED(r, /refused: the content check found a listed word in 1 place/) && !/docs\/a|zorblax|quuxhost/.test(r.stderr + r.stdout), r);
+  for (const [name, o, env] of [
+    ['no saved result and no way to make one', null, {}],
+    ['a saved result for another head', { head: H('e') }, {}],
+    ['a saved result for another base commit', { base: { ref: 'stage', sha: 'd'.repeat(40) } }, {}],
+    ['a saved result of another scanner', { scanner: 'council-scan/0' }, {}],
+    ['a saved result of a longer word list', { list: { terms: 3, modified: '2026-12-10T10:00:00.000Z' } }, {}],
+    ['a saved "not checked"', { verdict: 'not-checked', reason: 'time' }, {}],
+    ['a saved result that cannot be read', { schema: 9 }, {}],
+  ]) {
+    fresh();
+    if (o) saveScan(o);
+    else fs.rmSync(scanFile);
+    r = pass([], env);
+    check(`${name}: refused, nothing posted`, REFUSED(r, /refused: the content check has no result for aaaaaaa: the commits could not be fetched/), r);
+  }
+  fresh();
+  r = pass([], { LEAK_SCAN_DENYLIST_FILE: '' });
+  check('no word list configured: refused, and the message says what to set', REFUSED(r, /set LEAK_SCAN_DENYLIST_FILE to the path.*set LEAK_SCAN_DENYLIST_MIN_TERMS to the number/), r);
+  fresh();
+  r = pass([], { LEAK_SCAN_DENYLIST_MIN_TERMS: '' });
+  check('no smallest number of words configured: refused, and the message says what to set', REFUSED(r, /set LEAK_SCAN_DENYLIST_MIN_TERMS to the number/), r);
+  for (const word of ['FIX', 'HOLD']) {
+    fresh();
+    fs.rmSync(scanFile);
+    r = run('council-status.mjs', ['--repo', REPO, '--pr', '7', '--sha', H('a'), '--state', word], { LEAK_SCAN_DENYLIST_FILE: '' });
+    check(`${word} needs no content check`, r.status === 0 && get().posts.length === 1, r);
+  }
+  // from outside: clean posts the usual PASS, and the two refusals cannot be told apart
+  fresh({ headRepo: 'someone/r' });
+  saveScan({ outside: true });
+  r = pass();
+  check('a clean pull request from outside gets the same status as any other', r.status === 0 && get().posts[0]?.description === `PASS T1${BIND}`, { r, posts: get().posts });
+  const [found, unread] = [FOUND, { verdict: 'not-checked', reason: 'time' }].map((o) => {
+    fresh({ headRepo: 'someone/r' });
+    saveScan({ outside: true, ...o });
+    return pass();
+  });
+  check('from outside, found and not checked are refused in the same words, nothing posted', REFUSED(found, /the content check has no clean result for aaaaaaa/) && found.stderr === unread.stderr && found.stdout === unread.stdout && unread.status === 1, [found, unread]);
+  fresh();
 }
 
 // --- council-status must run from trusted code: never from a checkout that contains the PR's head
