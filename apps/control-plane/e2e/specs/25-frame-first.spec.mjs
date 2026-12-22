@@ -34,7 +34,14 @@ const servers = [];
 
 const controlOf = (name) => path.join(tmp, `${name}.json`);
 const set = (name, value) => fs.writeFileSync(controlOf(name), JSON.stringify(value));
-const blocks = (name) => (fs.existsSync(`${controlOf(name)}.log`) ? fs.readFileSync(`${controlOf(name)}.log`, "utf8").trim().split("\n").map(Number) : []);
+const logOf = (name) => (fs.existsSync(`${controlOf(name)}.log`) ? fs.readFileSync(`${controlOf(name)}.log`, "utf8").trim().split("\n") : []);
+const blocks = (name) => logOf(name).filter((line) => line.endsWith(" block")).map((line) => Number(line.split(" ")[0]));
+
+/** Make the next read of the Review count block. The preload takes two reads within 500 ms for one. */
+async function slow(blockMs) {
+  await sleep(600);
+  set("main", { blockMs });
+}
 
 async function start(name, control) {
   set(name, control);
@@ -144,7 +151,7 @@ for (const [route, title] of [["/", "Today"], ["/inbox", "Work"], ["/system", "S
   test(`the menu and the title of ${route} are sent before a 3 s counter source is asked`, async () => {
     set("main", {});
     await read(`${main.base}${route}`, {}); // warm
-    set("main", { blockMs: 3000 });
+    await slow(3000);
     const asked = blocks("main").length;
     const t0 = Date.now();
     const got = await read(`${main.base}${route}`, { frame: 'id="page-nav"', title: `data-fallback="${title}"` });
@@ -166,14 +173,16 @@ for (const kind of ["desktop", "phone"]) {
     try {
       await page.goto(url("/inbound"));
       const first = await arrived(page);
+      // No request of the first page (a link prefetch) may still be on its way: it would take the block.
+      await page.waitForLoadState("networkidle");
       await page.goto("about:blank");
-      set("main", { blockMs: 4000 });
+      await slow(4000);
       const loading = page.goto(url("/inbound"), { waitUntil: "commit" });
       await sleep(1500);
       await shot(page, `${kind}-1500ms`);
       await loading;
       await hydrated(page, 1500);
-      assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" }, "nothing before the values arrive: no dash, no ?, no 0");
+      assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" }, `nothing before the values arrive: no dash, no ?, no 0\n${logOf("main").slice(-25).join("\n")}`);
       const early = await boxes(page);
       if (kind === "phone") {
         const foot = await footOf(page);
@@ -208,6 +217,7 @@ test("phone: a refresh keeps the old numbers until the new ones arrive", async (
   try {
     await page.goto(url("/inbound"));
     const old = await arrived(page);
+    await page.waitForLoadState("networkidle");
     let foot = await footOf(page);
     assert.match(await foot.textContent(), /^2 unread reports/);
     await page.locator(".phone-more-close").click();
@@ -223,7 +233,7 @@ test("phone: a refresh keeps the old numbers until the new ones arrive", async (
     });
     report(3);
     await sleep(500);
-    set("main", { blockMs: 3000 });
+    await slow(3000);
     const asked = blocks("main").length;
     foot = await footOf(page);
     const answered = page.waitForResponse((r) => r.url().includes("/inbound") && r.request().headers().rsc === "1").then(() => Date.now());

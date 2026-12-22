@@ -4,9 +4,11 @@
 //   blockMs       the Review count holds the whole process that long (a synchronous source);
 //   gitMs         the releases count answers that much later (an asynchronous source);
 //   breakReports  the reports scan throws (a failed source).
-// Each synchronous block is noted in "<file>.log" with the time it began. It sleeps, it does not spin.
+// "<file>.log" notes each request and each synchronous block with its time, so a failing case shows
+// what held the process. It sleeps, it does not spin.
 const fs = require("node:fs");
 const childProcess = require("node:child_process");
+const http = require("node:http");
 const { syncBuiltinESMExports } = require("node:module");
 const { promisify } = require("node:util");
 
@@ -22,13 +24,20 @@ if (control) {
   };
   const normal = (file) => String(file).replaceAll("\\", "/");
 
+  const note = (line) => appendFileSync(`${control}.log`, `${Date.now()} ${line}\n`);
+  const emit = http.Server.prototype.emit;
+  http.Server.prototype.emit = function (event, request, ...rest) {
+    if (event === "request") note(`request ${request.url}${request.headers["next-router-prefetch"] ? " (prefetch)" : ""}`);
+    return emit.call(this, event, request, ...rest);
+  };
+
   // The Review count's change stamp asks about this folder on every read of the number.
   let blockedUntil = 0;
   fs.statSync = function (file, ...rest) {
     const { blockMs } = wanted();
     // One block per request: the stamp asks again right after computing.
     if (blockMs && normal(file).endsWith(".dodd/knowledge-updates") && Date.now() - blockedUntil > 500) {
-      appendFileSync(`${control}.log`, `${Date.now()}\n`);
+      note("block");
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, blockMs);
       blockedUntil = Date.now();
     }
