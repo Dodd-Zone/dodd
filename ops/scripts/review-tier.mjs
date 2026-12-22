@@ -21,7 +21,7 @@
 //        can never be T3.
 //   T1 for paths that write data, decide permissions, hold secrets, own or kill processes,
 //        upgrade, migrate, roll back or release, activate or approve, run as hooks, define CI,
-//        or pin dependencies (manifests, lockfiles). The T1 places are the `tiers` of .github/path-map.json; T1_TOKENS stays here.
+//        or pin dependencies (manifests, lockfiles; a private package's manifest that changes only its `exports` is T2, exportsOnly). The T1 places are the `tiers` of .github/path-map.json; T1_TOKENS stays here.
 //   T2 for everything else, including any path no rule names (unknown is T2, never T3),
 //        and for the instructions agents execute (CLAUDE.md, SKILL.md, prompts, templates),
 //        wherever they sit, fixtures and docs included.
@@ -46,7 +46,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
-import { MAP_FILE, foldedT1, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
+import { MAP_FILE, duplicateKey, foldedT1, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -244,6 +244,47 @@ export function classifyPath(rawPath, entry = {}, map = checkoutMap()) {
   return place.mapped || r.rule !== place.id ? r : hit('code', r.tier, 'default', CODE_EXT.test(p) ? 'code or configuration' : 'unknown path (unknown is T2)');
 }
 
+// --- a package manifest whose only change is `exports` (T2). Everything that is not certain keeps it T1.
+const MANIFEST_RULE = 'manifest-lock';
+const MANIFEST = /^((?:[^/]+\/)+)package\.json$/; // not the root manifest: that one is the workspace
+
+/** Every target of an `exports` value, each as the JSON text of [where, target]. Throws on a value that is not a path, a condition or null. */
+function exportTargets(value, where = []) {
+  if (value === null) return [];
+  if (typeof value === 'string') return [JSON.stringify([where, value])];
+  if (typeof value !== 'object') throw new Error('not an exports value');
+  return Object.entries(value).flatMap(([k, v]) => exportTargets(v, [...where, k]));
+}
+
+/**
+ * True when <entry> changes nothing but the `exports` of a package that is private before and after, and every new target is a file of
+ * that package. `entry.manifest` = { before, after (the two texts, or null), hasFile(path) at the head }.
+ */
+export function exportsOnly({ status, path: p, oldMode, mode, manifest }) {
+  const dir = MANIFEST.exec(p)?.[1];
+  if (!dir || status !== 'modified' || oldMode !== '100644' || mode !== '100644' || !manifest) return false;
+  try {
+    const [before, after] = [manifest.before, manifest.after].map((text) => {
+      const json = JSON.parse(text);
+      if (duplicateKey(text) !== null || json.private !== true || !json.exports || typeof json.exports !== 'object' || Array.isArray(json.exports)) throw new Error('not a private package with an exports list');
+      return json;
+    });
+    const rest = (json) => JSON.stringify({ ...json, exports: null });
+    if (rest(before) !== rest(after)) return false;
+    const known = new Set(exportTargets(before.exports));
+    return exportTargets(after.exports).filter((t) => !known.has(t)).every((t) => {
+      const [, target] = JSON.parse(t);
+      const parts = target.split('/');
+      if (!/^\.\/[\w@.+/-]+$/.test(target) || parts.slice(1).some((x) => ['', '.', '..', 'node_modules'].includes(x))) return false;
+      // a folder with a manifest of its own is another package
+      const inner = parts.slice(1, -1).some((_, i) => manifest.hasFile(`${dir}${parts.slice(1, i + 2).join('/')}/package.json`));
+      return !inner && manifest.hasFile(dir + target.slice(2));
+    });
+  } catch {
+    return false;
+  }
+}
+
 const EXEC = '100755';
 const LINKS = new Set(['120000', '160000']);
 
@@ -267,6 +308,11 @@ export function classifyEntry(entry, map = checkoutMap()) {
   if (entry.status !== undefined && !STATUSES.has(entry.status)) throw new TierError(`${entry.path}: unknown change status ${JSON.stringify(entry.status)}`);
   const base = classifyPath(entry.path, entry, map);
   let result = { ...base };
+  if (base.rule === MANIFEST_RULE && exportsOnly(entry)) {
+    // What the other rules say about the place still counts: a package in a T1 place, or with a T1 word in its path, stays T1.
+    const place = classifyPath(entry.path, entry, { ...map, tierEntries: map.tierEntries.filter((e) => e.id !== MANIFEST_RULE) });
+    if (place.tier !== 'T1') result = { class: 'code', tier: 'T2', rule: 'exports-only', why: 'only the exports of a private package changed' };
+  }
   const mode = modeProblem(entry, base);
   if (mode) result = { class: 'critical', tier: 'T1', rule: 'mode', why: mode };
   if (entry.oldPath) {
@@ -302,6 +348,8 @@ export function classifyDiff(entries, { floor = DEFAULT_FLOOR, map = checkoutMap
 // --- sources of changed files
 
 const VISUAL_FILE = /\.(?:css|svg)$/i;
+/** Is this a changed package manifest whose two texts are worth reading (exportsOnly)? */
+const hasTwoManifests = (e) => e.status === 'modified' && e.oldMode === '100644' && e.mode === '100644' && MANIFEST.test(e.path);
 
 function gitRun(cwd, args) {
   const r = spawnSync('git', ['-c', 'core.quotepath=off', ...args], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
@@ -344,6 +392,13 @@ export function entriesFromGit({ base, head, cwd = process.cwd() }) {
       // The whole file at the head; null (not text, too big, unreadable) makes it T2.
       const r = spawnSync('git', ['cat-file', 'blob', `${sha.head}:${e.path}`], { cwd, maxBuffer: MAX_VISUAL_BYTES + 1, windowsHide: true });
       e.content = r.status === 0 ? decodeText(r.stdout) : null;
+    }
+    if (hasTwoManifests(e)) {
+      const text = (commit) => {
+        const r = spawnSync('git', ['cat-file', 'blob', `${commit}:${e.path}`], { cwd, maxBuffer: MAX_VISUAL_BYTES + 1, windowsHide: true });
+        return r.status === 0 ? decodeText(r.stdout) : null;
+      };
+      e.manifest = { before: text(mergeBase), after: text(sha.head), hasFile: (p) => /^100(?:644|755) blob /.test(gitRun(cwd, ['ls-tree', '--full-tree', sha.head, '--', p])) };
     }
   }
   return { entries, shas: { base: sha.base, head: sha.head, mergeBase } };
@@ -394,6 +449,18 @@ function modeFrom(tree, p, what) {
   if (!entry) throw new TierError(`${p} is not in the ${what}`);
   if (typeof entry.mode !== 'string' || !MODES.has(entry.mode)) throw new TierError(`${p}: invalid file mode ${JSON.stringify(entry.mode)} in the ${what}`);
   return entry;
+}
+
+/** The text of a file of a commit's tree, or null when it is too large, not UTF-8 or not exactly what the tree says. Throws when it cannot be had. */
+function blobText(repo, file, name) {
+  if (!Number.isInteger(file.size) || file.size > MAX_VISUAL_BYTES) return null;
+  const blob = ghObject(['api', `repos/${repo}/git/blobs/${file.sha}`], 'blob');
+  if (blob.encoding !== 'base64' || typeof blob.content !== 'string') throw new TierError(`${name}: unreadable blob`);
+  // Strict base64 whose decoded size equals both reported sizes; anything else stays unread.
+  const b64 = blob.content.replace(/\s/g, '');
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) return null;
+  const buf = Buffer.from(b64, 'base64');
+  return blob.size === buf.length && file.size === buf.length ? decodeText(buf) : null;
 }
 
 /**
@@ -469,17 +536,10 @@ export function entriesFromPr({ pr, repo }) {
     const head = status === 'removed' ? null : modeFrom(headTree, f.filename, 'head tree');
     const entry = { status, path: f.filename, ...(moved ? { oldPath } : {}), oldMode, mode: head ? head.mode : '000000' };
     if (head && VISUAL_FILE.test(f.filename) && head.mode !== '120000' && head.mode !== '160000') {
-      entry.content = null;
-      if (Number.isInteger(head.size) && head.size <= MAX_VISUAL_BYTES) {
-        const blob = ghObject(['api', `repos/${repo}/git/blobs/${head.sha}`], 'blob');
-        if (blob.encoding !== 'base64' || typeof blob.content !== 'string') throw new TierError(`${f.filename}: unreadable blob`);
-        // Strict base64 whose decoded size equals both reported sizes; anything else stays unread (T2).
-        const b64 = blob.content.replace(/\s/g, '');
-        if (/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b64)) {
-          const buf = Buffer.from(b64, 'base64');
-          if (Number.isInteger(blob.size) && blob.size === buf.length && head.size === buf.length) entry.content = decodeText(buf);
-        }
-      }
+      entry.content = blobText(repo, head, f.filename);
+    }
+    if (hasTwoManifests(entry)) {
+      entry.manifest = { before: blobText(repo, baseTree.get(oldPath), oldPath), after: blobText(repo, head, f.filename), hasFile: (p) => /^100(?:644|755)$/.test(headTree.get(p)?.mode ?? '') };
     }
     return entry;
   });
