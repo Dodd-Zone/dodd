@@ -1,0 +1,15 @@
+---
+type: Fixed
+summary: "A shared session log keeps its sessions — session_log_write no longer replaces a summary or handoff with a text that leaves out sessions the file names."
+---
+
+## What changed
+- A `summary.md` or `handoff.md` that names sessions besides the caller is replaced only by a text
+  that names all of them. Otherwise the write is refused (also in a dry run), nothing changes, and
+  the answer lists the missing ids. When no session id can be read from the file, the new text must
+  hold everything below its frontmatter unchanged.
+- A folder behind a link no longer hides a real folder that records the same session. When the only
+  record is behind a link, naming a mission without one as `home` now works.
+- A `home` written in another letter case than the mission folder (Windows, macOS) now takes the
+  folder's own name, so a second write is no longer refused as another mission.
+- A short name or a stream suffix in `home` is still refused, and no longer called a link.

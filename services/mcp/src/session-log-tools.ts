@@ -9,11 +9,10 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseLog, resolveSessionHome, sessionIdsInHead, validateLog } from "@dodd/lessons";
+import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
 import { findSessionLogs, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, type SessionLogMatch } from "@dodd/tasks";
 
 /** The file each kind writes, and its size cap in bytes. */
@@ -44,22 +43,51 @@ export function withSessionId(text: string, sessionId: string): string {
   return `---\nsession_id: ${sessionId}\n---\n\n${text}`;
 }
 
-/** The first part of `rel` (content-relative) that is a link, or null. A link could send the log
- *  outside content/, or into another mission than the one it was meant for. Parts that do not exist
- *  yet are fine: they are created as plain folders. `contentDir` itself may be a link. */
-function linkedPart(contentDir: string, rel: string): string | null {
+/** The first part of `rel` (content-relative) that does not lead where it says, or null: a link,
+ *  which could send the log outside content/ or into another mission, or (on Windows) a short name
+ *  or a stream suffix in place of the folder's name. Parts that do not exist yet are fine: they are
+ *  created as plain folders. `contentDir` itself may be a link. */
+function linkedPart(contentDir: string, rel: string): { path: string; link: boolean } | null {
   const parts = rel.split("/");
   let dir = realpathSync.native(contentDir);
   for (let i = 0; i < parts.length; i++) {
     const at = join(dir, parts[i]);
-    if (!lstatSync(at, { throwIfNoEntry: false })) return null;
+    const stat = lstatSync(at, { throwIfNoEntry: false });
+    if (!stat) return null;
     let real: string | null = null;
     try { real = realpathSync.native(at); } catch { /* a link to nothing */ }
     // Compared as paths, so on Windows another letter case is not a link.
-    if (real === null || relative(at, real)) return `content/${parts.slice(0, i + 1).join("/")}`;
+    if (real === null || relative(at, real)) return { path: `content/${parts.slice(0, i + 1).join("/")}`, link: stat.isSymbolicLink() };
     dir = at;
   }
   return null;
+}
+
+/** The session ids a log's frontmatter names. Read both ways: the line reader every walker uses,
+ *  and as YAML, which also takes a list written without indent or over several lines. */
+function namedSessions(text: string): string[] {
+  const data = parseLog(text).frontmatter as Record<string, unknown>;
+  const yaml = SESSION_ID_KEYS.flatMap((key) => [data[key]].flat()).filter((v): v is string => typeof v === "string" && isSessionId(v));
+  return [...new Set([...sessionIdsInHead(text), ...yaml])];
+}
+
+/** Why the summary or handoff at `file` must not be replaced with `text`, or null. One file can
+ *  cover several sessions, so a new text has to name every session the old one names. When no id
+ *  can be read from the old one, it can be anyone's: the new text has to hold all of its body. */
+function wouldDrop(file: string, text: string, sessionId: string): { why: string; extra: Record<string, unknown> } | null {
+  const old = readFileSync(file, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const ids = namedSessions(old);
+  if (ids.length) {
+    const named = new Set(sessionIdsInHead(text));
+    const missing = ids.filter((id) => id !== sessionId && !named.has(id));
+    return missing.length
+      ? { why: "covers sessions your text does not name. Read it, carry over its content, list those sessions and your own in `session_ids: [<id>, <id>]` in the frontmatter, and write again", extra: { missing_sessions: missing } }
+      : null;
+  }
+  const body = old.replace(/^---\n[\s\S]*?\n---/, "").trim();
+  return text.replace(/\r\n/g, "\n").includes(body)
+    ? null
+    : { why: "names no session id that can be read, so it can be any session's log. Read it and write again with everything below its frontmatter kept unchanged in your text", extra: {} };
 }
 
 export interface SessionLogArgs {
@@ -134,11 +162,11 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   }
 
   const home = resolveSessionHome(workspaceRoot, { sessionId: a.session_id, home: a.home ?? null, task: a.task ?? null });
-  if (a.home && home.home !== trimTrailingSlashes(a.home.replace(/\\/g, "/").replace(/^content\//, ""))) {
+  if (a.home && !parseHome(a.home)) {
     return fail("home must be missions/<mission> and exist", { home: a.home });
   }
   if (home.elsewhere) {
-    return fail("this session is already logged in another mission. Without home the log goes to that folder and replaces the file of this kind there, also when it covers other sessions: read it first", { home: a.home, session_folder: `content/${home.elsewhere.rel}` });
+    return fail("this session is already logged in another mission. Without home the log goes to that folder and replaces the file of this kind there: read that file first and carry over its content (a summary or handoff that names other sessions must keep naming them)", { home: a.home, session_folder: `content/${home.elsewhere.rel}` });
   }
   const contentDir = join(workspaceRoot, "content");
   // The general mission is created on first use; any other home must exist.
@@ -153,7 +181,11 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   const fileRel = `${folderRel}/${kind.file}`;
   const refuseLink = () => {
     const link = linkedPart(contentDir, fileRel);
-    return link ? fail("the log's path goes through a link; nothing was written", { link }) : null;
+    if (!link) return null;
+    if (!link.link) return fail("the home is not named as the folder is on disk (a short name or a stream suffix, say): use the name as it is listed; nothing was written", { name: link.path });
+    if (link.path === `content/${fileRel}`) return fail("the log's path goes through a link; nothing was written. Replace the linked file with a real one", { link: link.path });
+    const recorded = home.folder ? ". The folder that records this session is behind it" : "";
+    return fail(`the log's path goes through a link; nothing was written${recorded}. Name a mission without a link as \`home\`, or replace the link with a real folder`, { link: link.path });
   };
   const linked = refuseLink();
   if (linked) return linked;
@@ -164,6 +196,10 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
     if (a.kind === "interaction-log") {
       const old = sessionIdsInHead(readFileSync(fileAbs, "utf8").slice(0, 2000));
       if (old.length && !old.includes(a.session_id)) return fail(`${kind.file} there belongs to another session`);
+    }
+    if (a.kind === "summary" || a.kind === "handoff") {
+      const drop = wouldDrop(fileAbs, text, a.session_id);
+      if (drop) return fail(`content/${fileRel} ${drop.why}; nothing was changed`, { file: `content/${fileRel}`, ...drop.extra });
     }
   }
   const result = {
@@ -230,6 +266,7 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
         "The folder is found for you: in the home you name (missions/<m>), else the one that already records this session, " +
         "else the session's task (its links), else its parent session's home, else content/missions/general/sessions/ (the general mission, created when missing). " +
         "A checkpoint (a save before /compact, for harnesses without the hook) goes to the session's local .dodd/sessions/<id>/checkpoint.md, never into content/. " +
+        "A summary or handoff that names other sessions is replaced only by a text that names them all: read it, carry over its content and list them in session_ids. " +
         "The text is checked for credentials (refused, with the line, never the value) and against its schema; session_id is added to the frontmatter when missing. " +
         "Summary and handoff frontmatter can include harness, provider_instance and next (date, action, optional evidence paths) for session_find. " +
         "Nothing is committed: run commit-content.mjs on the returned folder.",
