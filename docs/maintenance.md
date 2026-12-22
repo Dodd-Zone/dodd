@@ -730,6 +730,7 @@ running dashboard itself, so this means something else holds the port: the
 window says which process.
 
 - Stop a dashboard with `dodd stop` (`--port <n>` for another port), or Ctrl C in its window.
+- `dodd logs` shows what a background start printed ([setup.md](setup.md#in-the-background)).
 - Or find the process: `netstat -ano | findstr 38472` on Windows,
   `lsof -i :38472` elsewhere.
 - Or run a second server on another port ([setup.md](setup.md)).

@@ -76,7 +76,8 @@ check as `not-checked-offline` and the attestation as `not-checked` (offline sou
 `npx` does not put `dodd` on your PATH: run `npm install -g @dodd-zone/dodd` once, or
 type `npx @dodd-zone/dodd@latest <command>`. `dodd <command>` runs the core's entry
 point, `<org>/dodd-core/ops/scripts/dodd.mjs`, for the org you are in (or `--org`):
-`dodd start`, `dodd stop`, `dodd open`, `dodd update`, `dodd rollback`, `dodd doctor`. Read on
+`dodd start`, `dodd stop`, `dodd logs`, `dodd open`, `dodd update`, `dodd rollback`,
+`dodd doctor`. Read on
 from [§3](#3-create-a-workspace); §1 and §2 are for source installs.
 
 Setup has no `--port`: it starts the dashboard on 38472 when it is done. For a second
@@ -333,8 +334,9 @@ See [modules-and-packs.md](modules-and-packs.md).
 
 `start.bat` and `start.sh` default to port 38472. Standard `start`, `open` and
 `update` accept `--port <number>` (or `--port=<number>`); the option overrides
-`DODD_DASHBOARD_PORT`, which otherwise defaults to 38472. Restart first asks this workspace's
-supervisor to stop. If cooperative stop is unavailable, fallback requires a
+`DODD_DASHBOARD_PORT`, which otherwise defaults to 38472. While this workspace's dashboard
+runs, `start` says so with its address and starts nothing; `start --restart` stops it
+first. A restart first asks this workspace's supervisor to stop. If cooperative stop is unavailable, fallback requires a
 stock-launcher receipt matching this workspace, port and current OS process
 identity, with the listener in that launcher's tree. Another workspace or a
 foreign listener is left running and startup refuses. To run a second workspace,
@@ -344,8 +346,9 @@ On Windows, run `<workspace>\start.bat`. The small workspace shim forwards to
 `node <core>\ops\scripts\dodd.mjs start --ws <workspace>`. The shared entry point
 resolves the workspace and core, preserves the existing startup checks, and:
 
-1. stops this workspace's owned dashboard on the selected port, so running `start.bat`
-   again is how you restart (unverified ownership refuses startup);
+1. starts nothing when this workspace's dashboard already runs, or when another program or
+   another workspace has the port; each case has its own message. `start.bat --restart`
+   stops the running dashboard first (unverified ownership refuses startup);
 2. runs `pnpm install`, `ensure-native.mjs` and `next dev`, or, for a
    [release artifact](#a-release-artifact), `ensure-native.mjs` and `next start`.
 
@@ -380,6 +383,33 @@ nothing listens there, and names the port when this workspace's dashboard runs o
 another one. In a staging copy it stops the staging dashboard (`staging.mjs stop`);
 a pack launch adapter gets its own `stop`.
 
+### In the background
+
+`dodd start --background` (or `-d`) runs the dashboard without a terminal. It returns 0
+once the dashboard answers as this workspace's, so you can close the window. It works with
+every launch strategy, a pack's launch adapter included, and shows no console window on
+Windows. A start that fails, or that does not answer within ten minutes
+(`--timeout <seconds>` changes that), returns non-zero with the last lines of its log and
+leaves nothing running. `dodd stop` stops it like any other start.
+
+| Command | What it does |
+| --- | --- |
+| `dodd start --background` | Starts it. 0: the dashboard answers, or already ran. 2: a port or another start is in the way. Anything else: it did not start. |
+| `dodd logs` | The last 50 lines of the background log; `--lines <n>` for more, `-f` to follow it, across log files too. |
+| `dodd logs --component <name>` | One component's log: `dashboard`, `mcp`, `scheduler`, or `pack-<id>` for a pack service. Only with the stock launcher, where the supervisor writes one log per role, for a foreground start as well. A launch adapter (remote access) and a staging copy have one log for everything. |
+| `dodd stop` | Stops the dashboard, what runs beside it and the background process. |
+
+The log is `<workspace>/.dodd/logs/dodd-YYYY-MM-DD.log`. A file ends at 5 MB (the next is
+`dodd-YYYY-MM-DD.2.log`) and the newest 10 are kept; no other file is ever deleted. Tokens,
+passwords and the values of secret-looking environment variables are masked before a line is
+written. A dashboard started without `--background` prints in its own window instead.
+
+When the dashboard crashes, the stock launcher restarts it up to five times and then ends; a
+launch adapter ends by its own rules. The background process ends with the launcher, and the log
+says so. `dodd update` restarts the dashboard its own way, not in the background: run
+`dodd start --background --restart` afterwards. A background start does not come back after a
+reboot or a sign-out.
+
 The launcher attempts an exclusive private, transient ownership claim in
 `.dodd/run/dashboard-owner.json` for both supervised and direct starts. A
 competing start preserves a valid live claim. If OS identity metadata or claim
@@ -403,7 +433,7 @@ Node entry point instead.
 
 `<workspace>\open.bat` is the everyday shortcut: it opens the dashboard in the
 browser, starting it first (in its own window) when it is not running. Point a
-desktop shortcut at it. It never restarts a running dashboard; `start.bat` does.
+desktop shortcut at it. It never restarts a running dashboard; `start.bat --restart` does.
 `node <core>/ops/scripts/dodd.mjs open --path <page>` opens one page, such as
 `/review/lessons?lesson=<id>` (what `lessons.mjs approve <id>` does); the path takes
 only letters, digits and `/ _ . = ? # -`. With `DODD_NO_BROWSER=1` it only prints
@@ -418,8 +448,9 @@ shutdown. The CLI updater receives a filtered environment without bridge
 credentials; a restarted dashboard needs its configured secret source.
 
 On macOS or Linux, run `<workspace>/start.sh`. It forwards to the same shared Node
-entry point. Like the Windows script it stops its owned dashboard on the selected
-port (`stop-running.mjs`, which needs `lsof`), runs `pnpm install` and
+entry point. Like the Windows script it starts nothing beside a running dashboard, and
+`--restart` stops the owned one on the selected port (`stop-running.mjs`, which needs
+`lsof`). It runs `pnpm install` and
 `ensure-native.mjs`, then starts Next with an explicit loopback host and port.
 `<workspace>/open.sh` opens the dashboard in the browser (`open` on a Mac), starting
 it in the background first when it is not running; its output goes to
