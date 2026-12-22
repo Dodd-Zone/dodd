@@ -13,9 +13,9 @@ type Moment = TimeInput['value'];
 /** What every preset passes on to Row, and the clock its times are read against. */
 type Preset = Omit<RowProps, 'meta' | 'progress' | 'note'> & Pick<TimeInput, 'now' | 'timeZone'>;
 
-/** A time in a row is text: the row is a link already, and each time with its exact date would be one more tab stop. The panel has the exact time. */
+/** A time in a row is text: the row is a link already, and a time with its own control would be one more tab stop. The row shows the exact one. */
 const time = (value: Moment, format: TimeInput['format'], { now, timeZone }: Pick<TimeInput, 'now' | 'timeZone'>) =>
-  value === null || value === undefined || value === '' ? null : <Time value={value} now={now} timeZone={timeZone} format={format} exact={false} />;
+  value === null || value === undefined || value === '' ? null : <Time value={value} now={now} timeZone={timeZone} format={format} exact="row" />;
 
 export interface TaskRowProps extends Preset {
   owner: OwnerMarkProps['owner'];
@@ -38,7 +38,7 @@ export interface AgendaRowProps extends Omit<Preset, 'lead'> {
 
 /** Agenda row: the day first, then key, title, owner and status. Also for a roadmap step, whose key is its project's. */
 export function AgendaRow({ date, owner, now, timeZone, ...row }: AgendaRowProps): ReactElement {
-  return <Row {...row} lead={<Time value={date} now={now} timeZone={timeZone} format="agenda" exact={false} />} meta={[owner ? <OwnerMark owner={owner} /> : null]} />;
+  return <Row {...row} lead={<Time value={date} now={now} timeZone={timeZone} format="agenda" exact="row" />} meta={[owner ? <OwnerMark owner={owner} /> : null]} />;
 }
 
 /** A count and the page that lists exactly what is counted. */
@@ -107,7 +107,7 @@ export interface RoadmapRowProps extends Preset {
   progress: MissionRowProps['progress'];
   /** Missing or unreadable: "–", never 0. */
   streams: number | null | undefined;
-  /** The one thing that is wrong with it: "Drifting: 3 steps late". A blank one is none. */
+  /** The one thing that is wrong with it: "Drifting: 3 steps". A blank one is none. */
   warning?: string | null;
   lastActivity?: Moment;
 }
