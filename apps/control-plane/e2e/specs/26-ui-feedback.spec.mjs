@@ -380,7 +380,8 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await standStill(page);
     const form = ex("save-bar", "the-form-of-the-readme");
     const name = form.getByRole("textbox", { name: "Project name" });
-    const discard = async () => { await form.getByRole("button", { name: "Discard" }).click(); await settled(page); };
+    // A press right after the bar has changed would count as the second one of a double click.
+    const discard = async () => { await settled(page); await form.getByRole("button", { name: "Discard" }).click(); await settled(page); };
     await name.fill("Atlas");
     await discard();
     assert.equal(await name.inputValue(), "Payments platform");
