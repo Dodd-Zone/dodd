@@ -42,7 +42,7 @@ const ROUTES = [
   // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).
   ["/tasks/T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
   ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
-  ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault%2Flearnings%2Fexport-checksums%2FREADME.md", "Knowledge", "knowledge", "library"],
+  ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
   ["/review/question/Q-1", "/", "Today", "today", ""],
   ["/review/feedback/f-1", "/review", "Review", "review", ""],
   ["/system?tab=versions", "/status?tab=versions", "System", "system", "status"],
