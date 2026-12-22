@@ -1,3 +1,4 @@
+// @selftest react-server
 // The Review page's history on a made-up workspace (lib/data/review-history.ts, GET /api/review/history):
 // a fresh workspace; items that wait in the queue (lib/data/review-queue.ts) decided on their real routes
 // and found again under the same id; every outcome with its detail, target and decider; 214 decisions paged

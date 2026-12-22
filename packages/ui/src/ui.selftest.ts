@@ -1,10 +1,11 @@
 // Hermetic self-test: tokens, contrast, focus, icons and status. Run with `pnpm --filter @dodd/ui selftest`.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative, sep } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
@@ -12,20 +13,28 @@ import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs'
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
 import { Button, BUTTON_VARIANTS, copyButtonHtml, COPY_STATES, CopyButton, Icon, iconSvg, iconNodes, isIconName, isSafeHref, Path, pathHtml, shortenPath, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
 import { actionExamples } from './examples/actions.tsx';
+import { LinkButton, LINK_BUTTON_VARIANTS, linkButtonHtml, type LinkButtonProps } from './index.ts';
 // The self-test of each component family, one line each. CI runs the script as one command, without a shell.
 import './status.selftest.ts';
 import './numbers.selftest.ts';
 import './charts.selftest.ts';
 import './inputs.selftest.ts';
+import './selects.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
 import './feedback.selftest.ts';
+import './panels.selftest.ts';
+import './reading.selftest.ts';
+import './compare.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
 console.error = (...args: unknown[]) => assert.fail(`console.error: ${args.map(String).join(' ')}`);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
+const packageRequire = createRequire(import.meta.url);
+/** The file a user of the package gets for `@dodd/ui/<entry>`, from the package folder. Throws when there is none. */
+const entry = (name: string) => relative(root, packageRequire.resolve(`@dodd/ui/${name}`)).split(sep).join('/');
 let passed = 0;
 const test = (name: string, fn: () => void) => {
   fn();
@@ -237,7 +246,28 @@ test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in
   // Nothing styles plain :focus, removes an outline or draws the ring as a shadow.
   assert.equal(css.match(/:focus(?!-visible)|outline:\s*(?:none|0)|box-shadow|#[0-9a-f]{3,8}\b/i), null);
   for (const m of css.matchAll(/var\((--dodd-[a-z0-9-]+)/g)) assert.ok(m[1] in cssVariables, `${m[1]} is not a token`);
-  assert.equal(JSON.parse(read('package.json')).exports['./focus.css'], './src/focus/focus.css');
+  assert.equal(entry('focus.css'), 'src/focus/focus.css');
+});
+
+test('package entries: the listed ones keep their files, a new component needs no line, nothing internal is reachable', () => {
+  const listed: Record<string, string | null> = JSON.parse(read('package.json')).exports;
+  const names = Object.keys(listed).filter((name) => name !== '.' && !name.includes('*') && listed[name] !== null);
+  for (const name of names) assert.equal(`./${entry(name.slice(2))}`, listed[name], name);
+  // The patterns reach <name>/index.ts, <name>/html.ts and <name>/<name>.css. A file they reach that has no line
+  // is only right in a component folder with an index.ts, and then under that component's name.
+  const targets = new Set(Object.values(listed));
+  const files = readdirSync(join(root, 'src'), { recursive: true, encoding: 'utf8' }).map((f) => f.split(sep).join('/'));
+  for (const f of files) {
+    const name = f.slice(0, f.lastIndexOf('/'));
+    const as = f === `${name}/index.ts` ? name : f === `${name}/html.ts` ? `${name}/html` : f === `${name}/${name}.css` ? `${name}.css` : null;
+    if (!name || !as || targets.has(`./src/${f}`) || listed[`./${as}`] === null) continue;
+    assert.ok(!name.includes('/') && files.includes(`${name}/index.ts`), `${f} is reachable as @dodd/ui/${as}`);
+    assert.equal(entry(as), `src/${f}`);
+  }
+  for (const name of ['use-press-guard', 'use-press-guard.ts', 'key/tree', 'key/tree.ts', 'time/words', 'examples', 'examples.css', 'examples/actions', 'src/key/tree.ts', 'package.json', 'scripts/build-tokens.mjs']) {
+    if (listed[`./${name}`]) continue; // its own line makes it public on purpose
+    assert.throws(() => entry(name), `@dodd/ui/${name} is reachable`);
+  }
 });
 
 // The contract of the component list: tokens only, documented knobs, stable part names.
@@ -256,8 +286,11 @@ Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 't
 // Feedback and forms.
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
 
+// Reading.
+Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'compare-files': 'compare', log: 'log' });
+
 // Inputs.
-Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });
+Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', sheet: 'sheet', select: 'select', combobox: 'combobox' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
@@ -272,7 +305,7 @@ test('component CSS: colours from tokens only, every knob and part named in the 
     }
     for (const [, part] of rules.matchAll(/data-part='([a-z-]+)'/g)) assert.ok(header.slice(header.indexOf('Parts:')).includes(part), `${name}: part ${part} is not documented`);
     assert.ok(!/outline:\s*(?:none|0)/.test(rules), `${name}: removes the focus ring`);
-    assert.equal(JSON.parse(read('package.json')).exports[`./${name}.css`], `./src/${name}/${name}.css`);
+    assert.equal(entry(`${name}.css`), `src/${name}/${name}.css`);
   }
 });
 
@@ -347,6 +380,38 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.ok(!as('https://x.test', 'external').includes('data-router') && !as('javascript:x').includes('data-router'));
 });
 
+test('Link button: a link with the parts of Button, the same in React and plain HTML, and only safe addresses', () => {
+  const react = (props: LinkButtonProps) => renderToStaticMarkup(createElement(LinkButton, props));
+  assert.equal(linkButtonHtml({ href: '#a', label: 'A & B' }), '<span class="dodd-button" data-variant="secondary" data-size="control" data-content="text" data-state="idle"><a class="dodd-focus" data-part="control" href="#a"><span data-part="content"><span data-part="label">A &amp; B</span></span></a></span>');
+  for (const variant of LINK_BUTTON_VARIANTS) {
+    for (const size of ['control', 'phone'] as const) {
+      for (const more of [{}, { icon: 'plus' as const }, { external: true }, { name: 'Open Atlas', className: 'wide' }]) {
+        const options = { href: '/atlas', label: 'Open', variant, size, ...more };
+        assert.equal(react(options), linkButtonHtml(options), JSON.stringify(options));
+      }
+    }
+  }
+  const out = linkButtonHtml({ href: 'https://x.test', label: 'Open', name: 'Open the board', external: true });
+  assert.match(out, /target="_blank" rel="noopener noreferrer" aria-label="Open the board, opens in a new tab">.*>Open<\/span><svg[^>]*aria-hidden="true"/);
+  assert.match(linkButtonHtml({ href: 'https://x.test', label: 'X', external: true }), /aria-label="X, opens in a new tab"/);
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'java\u0001script:alert(1)']) {
+    const options = { href: bad, label: 'Open', name: 'Open Atlas', external: true };
+    for (const html of [linkButtonHtml(options), react(options)]) {
+      assert.match(html, /data-state="disabled"><a class="dodd-focus" data-part="control"><span data-part="content"><span data-part="label">Open</, JSON.stringify(bad));
+      assert.ok(!/href=|target=|rel=|<svg|aria-label/.test(html), html);
+    }
+  }
+  assert.match(linkButtonHtml({ href: '/tasks', label: ' ', name: 'Tasks' }), /href="\/tasks"><span data-part="content"><span data-part="label">\/tasks</);
+  for (const name of ['Show', ' ', '']) assert.throws(() => linkButtonHtml({ href: '#', label: 'Open', name }), /must contain the label/, name);
+  assert.throws(() => linkButtonHtml({ href: '#', label: 'x', variant: 'destructive' as never }), /unknown variant/);
+  // Native props go to the link, and a router link takes over inside the app only.
+  assert.match(react({ href: '#a', label: 'x', id: 'go', className: 'wide' }), /^<span class="dodd-button wide"[^>]*><a class="dodd-focus" data-part="control" href="#a" id="go">/);
+  const Router = (props: object) => createElement('a', { 'data-router': 'yes', ...props });
+  const as = (href: string, external?: boolean) => react({ href, label: 'x', external, as: Router });
+  assert.match(as('/tasks'), /<a data-router="yes" class="dodd-focus" data-part="control" href="\/tasks">/);
+  assert.ok(!as('https://x.test', true).includes('data-router') && !as('javascript:x').includes('data-router'));
+});
+
 test('Path: the end of a path, in its own separators', () => {
   const shown = (path: string) => { const { lead, head, tail } = shortenPath(path); return lead + head + tail; };
   const cases: Array<[path: string, shown: string]> = [
@@ -417,7 +482,12 @@ test('Path: hidden characters are shown by their code, right-to-left names stay 
     const shown = pathHtml({ path: `x${raw}y`, copy: false });
     assert.ok(shown.includes(`data-part="tail">x[U+${code}]y<`) && !shown.includes(raw!), code);
   }
-  assert.ok(pathHtml({ path: 'a/\u{1f469}\u200d\u{1f467}' }).includes('\u200d'), 'the joiner inside an emoji stays');
+  for (const part of ['\u{1f469}\u200d\u{1f467}', '\u2764\ufe0f', '1\ufe0f\u20e3', '\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645']) {
+    assert.ok(pathHtml({ path: `a/${part}`, copy: false }).includes(part), `a part of an emoji or of a word stays: ${part}`);
+  }
+  for (const [raw, code] of [['\u200d', '200D'], ['\u200c', '200C'], ['\ufe0f', 'FE0F'], ['\u034f', '034F'], ['\u3164', '3164'], ['\u2800', '2800'], ['\u{e0041}', 'E0041']]) {
+    assert.ok(pathHtml({ path: `x${raw}y`, copy: false }).includes(`x[U+${code}]y`), code);
+  }
   const hebrew = pathHtml({ path: '/srv/atlas/ראשון/שני/report.md' });
   assert.ok(hebrew.includes('<bdi dir="ltr">…</bdi><span>/</span><bdi dir="ltr">ראשון</bdi><span>/</span><bdi dir="ltr">שני</bdi><span>/</span>'));
   assert.ok(!pathHtml({ path: '/srv/atlas/projects/report.md' }).includes('<bdi'));

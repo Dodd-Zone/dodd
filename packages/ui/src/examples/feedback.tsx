@@ -14,6 +14,7 @@ import { TextField, Textarea } from '../text-field/TextField.tsx';
 import { TextLink } from '../text-link/TextLink.tsx';
 import { Toasts, useToasts, type ToastItem } from '../toast/Toasts.tsx';
 import { emit, type Example } from './actions.tsx';
+import { ProjectName } from './save-form.tsx';
 import { NOW, ZONE } from './status.tsx';
 
 const at = { now: NOW, timeZone: ZONE };
@@ -167,6 +168,16 @@ function LiveForm({ name, submits = false }: { name: string; submits?: boolean }
     </div>
   );
 }
+/** Saving ends as the test says. */
+const send = (name: string) => {
+  emit(`save ${name}`);
+  return new Promise<'saved' | 'conflict' | 'error'>((end, fail) => { (globalThis as { doddSend?: (how: string) => void }).doddSend = (how) => (how === 'broken' ? fail(new Error(how)) : end(how as 'saved')); });
+};
+/** So does the comparison. */
+const compare = (mine: string) => {
+  emit(`compare ${mine}`);
+  return new Promise<{ stored: string; chosen: string } | null>((end) => { Object.assign(globalThis, { doddCompare: end }); });
+};
 const bars: Example[] = [
   bar('clean', { state: 'clean' }),
   bar('dirty', { state: 'dirty', change: CHANGE }),
@@ -175,12 +186,14 @@ const bars: Example[] = [
   bar('saving', { state: 'saving', change: CHANGE }),
   bar('saved', { state: 'saved', change: CHANGE, savedAt: { value: NOW, ...at } }),
   bar('conflict', { state: 'conflict', change: CHANGE }),
+  bar('conflict, nothing to compare', { state: 'conflict', change: CHANGE, onReview: undefined }),
   bar('error', { state: 'error', change: CHANGE }),
   bar('long text', { state: 'error', message: `${LONG}: ${UNBROKEN}`, change: `9 unsaved changes: ${UNBROKEN}, ${LONG}, ${LONG}, ${LONG}`, saveLabel: LONG }),
   bar('right to left', { state: 'conflict', message: ARABIC, change: ARABIC }),
   { component: 'Save bar', name: 'across a page', frame: 'ex-full', node: <SaveBar layout="page" state="dirty" change={CHANGE} saveLabel="Save changes" onSave={nothing} onDiscard={nothing} /> },
   { component: 'Save bar', name: 'live', frame: 'ex-full', node: <LiveForm name="live" /> },
   { component: 'Save bar', name: 'submits its form', frame: 'ex-full', node: <LiveForm name="submits" submits /> },
+  { component: 'Save bar', name: 'the form of the README', frame: 'ex-full', node: <div className="ex-form"><ProjectName send={send} compare={compare} /></div> },
 ];
 
 export const feedbackExamples: readonly Example[] = [...toasts, ...alerts, ...freshness, ...forms, ...bars];
