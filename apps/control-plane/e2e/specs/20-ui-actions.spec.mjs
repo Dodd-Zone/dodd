@@ -431,13 +431,14 @@ describe("Copy button", { concurrency: true }, () => {
   }
 
   check("at 360px the plain form's words stay in the window at its right edge, and the page does not scroll sideways", async ({ page, ex }) => {
-    await page.addStyleTag({ content: "main { padding-inline: 0 !important; }" });
-    await page.locator("main").evaluate((main, added) => main.insertAdjacentHTML("afterbegin", added), toHtml(codeBlockTree({ code: "pnpm build" }, (value, label) => copyButtonTree({ value, label, state: "failed" }))));
+    // The plain forms alone reach the window's edges: other examples are not made for a page without its padding.
+    await page.addStyleTag({ content: "main > [data-component=plain] { margin-inline: -16px; }" });
+    await page.locator("main > [data-component=plain]").evaluate((plain, added) => plain.insertAdjacentHTML("afterbegin", added), toHtml(codeBlockTree({ code: "pnpm build" }, (value, label) => copyButtonTree({ value, label, state: "failed" }))));
     const example = ex("plain", "copy-button-words-end-at-the-button");
     const [button, words] = [await box(example.locator("button")), await box(example.locator("[data-part=result]"))];
     assert.equal(button.x + button.width, 360, "the button stands at the edge");
     assert.ok(words.x >= 0 && words.x + words.width <= 360, JSON.stringify(words));
-    const code = await box(page.locator("main > .dodd-code [data-part=result]"));
+    const code = await box(page.locator("[data-component=plain] > .dodd-code [data-part=result]"));
     assert.ok(code.x >= 0 && code.x + code.width <= 360, `code block: ${JSON.stringify(code)}`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     // Without the attribute the same words would leave the window.

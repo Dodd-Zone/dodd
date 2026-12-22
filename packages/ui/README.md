@@ -194,7 +194,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   tooltip, so Escape goes to what is around the button. Path shows them over the end of its own line.
 - In the plain form, without a script, the copy button's box starts at the button's left edge. It ends at the right edge with `align="end"`
   (`data-align="end"`), which a host sets for a button at the right end of its place; among a row's actions and in a code block's header it
-  does so by itself. Such a box stands above the rows and the list below it. A box around them that cuts off what leaves it
+  does so by itself. The box stands above the next row and the next list. A box around them that cuts off what leaves it
   (`overflow: hidden` or `auto`) cuts the words too.
 - Path shows an ellipsis, the two folders above and the name, in the path's own separators. A path of three parts or fewer is shown
   whole (a drive, a server and `~` each count as a part). In a narrow place a name of more than 14 characters is cut in its middle and
