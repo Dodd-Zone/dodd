@@ -142,12 +142,12 @@ export function DestinationTabs({ nav, pathname, badges, awaiting }: {
     <TabStrip className="dest-tabs" label={`${dest.label} pages`} current={current} detail={!isTabPath(dest, pathname)}>
       {dest.children.map((p) => {
         const n = badges[p.id];
+        // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
+        const count = n != null && n > 0 ? (n > 99 ? "99+" : n) : p.id === awaiting ? "\u2007" : null;
         return (
           <Link key={p.id} href={p.href} className="dest-tab" data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
-            {n != null && n > 0 ? <span className="dest-tab-count">{n > 99 ? "99+" : n}</span> : null}
-            {/* A figure space: as wide as a digit, and nothing to see or read. */}
-            {p.id === awaiting ? <span className="dest-tab-count" aria-hidden="true">{"\u2007"}</span> : null}
+            {count != null ? <span className="dest-tab-count">{count}</span> : null}
           </Link>
         );
       })}
