@@ -18,7 +18,7 @@ import { resolveCapabilities } from "./capabilities.ts";
 import { openRunStore, RUN_LOCK_BUSY } from "@dodd/run-state";
 import { acquireLock, releaseLock, clearStaleLock, processStartMs, type RunResult } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
-import { planRuns, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
+import { isScheduleChangeOnly, planRuns, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
 import { executeJob, localDateInTz, type JobRunner } from "./execute.ts";
 import { buildNodeInvocation, interpretNodeResult } from "./run-node.ts";
 import {
@@ -45,7 +45,7 @@ import {
   cleanupNotVerified,
   type JobsService,
 } from "./service.ts";
-import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS } from "./scheduler.ts";
+import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS, SWEEP_INTERVAL_MS } from "./scheduler.ts";
 import { usageFromClaudeLog } from "./backfill.ts";
 import { askDecision, answerDecision, answerPreconditionOf, claimAnswer, getDecision } from "@dodd/tasks";
 import { isoWeekOf, shouldSkipWeek } from "./week-rules.ts";
@@ -240,6 +240,90 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     await handle?.stop();
     if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
     if (oldLegacy === undefined) delete process.env.JARVIS_HOME; else process.env.JARVIS_HOME = oldLegacy;
+  }
+}
+
+// A schedule moved by hand in dodd.config.yaml never runs the job for it: not in the 15-minute sweep, and not at the
+// next start when the edit was made while no scheduler ran. The job already ran today, for its old time.
+{
+  const fixture = join(dir, "moved-by-hand");
+  const code = join(fixture, "code");
+  const ws = join(fixture, "workspace");
+  const defDir = join(code, "modules", "test", "jobs", "moved");
+  mkdirSync(defDir, { recursive: true });
+  mkdirSync(join(ws, "content"), { recursive: true });
+  const config = (zone?: string) => writeFileSync(join(ws, "dodd.config.yaml"), zone ? `jobs:\n  moved:\n    timezone: ${zone}\n` : "{}\n");
+  config();
+  writeFileSync(join(code, "modules", "test", "dodd.module.yaml"), "name: test\n");
+  writeFileSync(join(code, "job.mjs"), "\n");
+  const now = new Date();
+  const twoHoursAgo = new Date(now.getTime() - 2 * 3_600_000);
+  const cfg = { ...daily, name: "moved", cron: `${twoHoursAgo.getUTCMinutes()} ${twoHoursAgo.getUTCHours()} * * *`, timezone: "UTC", runner: "node", model: "none", exec: { command: "node", args: ["job.mjs"] }, enabled: true, managedBy: "jobs", type: "cache-writer", outputs: [".dodd/cache/moved.json"] };
+  writeFileSync(join(defDir, "config.yaml"), JSON.stringify(cfg));
+  const dbPath = join(ws, "run-state.db");
+  const [today] = (() => {
+    const s = openRunStore(dbPath);
+    s.setNextDue(cfg.name, null);
+    const plan = planRuns([cfg as unknown as JobConfig], s, now, on);
+    const id = s.startRun({ jobName: cfg.name, trigger: "cron", startedAt: plan[0].prevFire, scheduledAt: plan[0].prevFire });
+    s.finishRun(id, { status: "success" });
+    s.setNextDue(cfg.name, plan[0].nextFire!);
+    s.close();
+    return plan;
+  })();
+  const oldHome = process.env.DODD_HOME;
+  const realInterval = globalThis.setInterval;
+  const timers = new Map<number | undefined, () => void>();
+  globalThis.setInterval = ((fn: () => void, ms?: number) => (timers.set(ms, fn), realInterval(fn, ms))) as typeof setInterval;
+  const settle = () => new Promise((r) => setTimeout(r, 200));
+  let handle: Awaited<ReturnType<typeof startScheduler>> | undefined;
+  const start = async () => (handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: () => ({ stop() {} }) }));
+  const rows = () => handle!.svc.store.recentRuns(cfg.name, 100);
+  const ran = () => rows().filter((r) => r.status !== "skipped").length;
+  try {
+    process.env.DODD_HOME = ws;
+    await start();
+    check("moved by hand: the job starts handled for today", handle!.svc.errors.length === 0 && today.reason === "catchup" && rows().length === 1, JSON.stringify([handle!.svc.errors, rows()]));
+    config("Etc/GMT-1"); // one hour ahead of UTC: today's fire is now three hours ago, and no run has that time
+    timers.get(SWEEP_INTERVAL_MS)!();
+    await settle();
+    check("a zone added by hand runs nothing, also when the sweep comes before the schedule check", ran() === 1, JSON.stringify(rows()));
+    check("...and the passed fire is recorded as skipped, with the reason", rows().filter((r) => r.status === "skipped" && /schedule changed/.test(r.error ?? "")).length === 1, JSON.stringify(rows()));
+    check("...and the next fire is the new schedule's", handle!.svc.store.getJobState(cfg.name)?.nextDueAt === nextFireIso({ ...cfg, timezone: "Etc/GMT-1" } as unknown as JobConfig));
+    timers.get(SCHEDULE_SYNC_MS)!();
+    timers.get(SWEEP_INTERVAL_MS)!();
+    await settle();
+    check("...once", rows().length === 2, JSON.stringify(rows()));
+    await handle!.stop();
+  } finally {
+    globalThis.setInterval = realInterval;
+    await handle?.stop();
+  }
+  // The same edit while no scheduler runs. A new store, so the skip above does not settle it.
+  try {
+    config("Etc/GMT-1");
+    const dbPath2 = join(ws, "run-state-2.db");
+    const s = openRunStore(dbPath2);
+    const id = s.startRun({ jobName: cfg.name, trigger: "cron", startedAt: today.prevFire, scheduledAt: today.prevFire });
+    s.finishRun(id, { status: "success" });
+    s.setNextDue(cfg.name, today.nextFire!);
+    const moved = { ...cfg, timezone: "Etc/GMT-1" } as unknown as JobConfig;
+    const item = planRuns([moved], s, now, on)[0];
+    check("a changed schedule is told apart from a missed fire by the due time", item.reason === "catchup" && isScheduleChangeOnly(s, item, now));
+    s.setNextDue(cfg.name, item.prevFire!);
+    check("...a due time that passed is a missed fire", !isScheduleChangeOnly(s, item, now));
+    s.setNextDue(cfg.name, today.nextFire!);
+    const failedStore = openRunStore(join(ws, "run-state-3.db"));
+    failedStore.setNextDue(cfg.name, item.nextFire!);
+    failedStore.finishRun(failedStore.startRun({ jobName: cfg.name, trigger: "cron", startedAt: item.prevFire, scheduledAt: item.prevFire }), { status: "failed" });
+    check("...and a failed run is still retried at the next start", !isScheduleChangeOnly(failedStore, planRuns([moved], failedStore, now, on)[0], now));
+    failedStore.close();
+    s.close();
+    handle = await startScheduler({ repoRoot: code, dbPath: dbPath2, cronSchedule: () => ({ stop() {} }) });
+    check("a start after the edit runs nothing and records the passed fire as skipped", ran() === 1 && rows().some((r) => r.status === "skipped" && /while the scheduler was stopped/.test(r.error ?? "")), JSON.stringify(rows()));
+  } finally {
+    await handle?.stop();
+    if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
   }
 }
 
@@ -735,12 +819,14 @@ setJobEnabled(svc, "daily-briefing", null);
       nextAt("2026-03-28T00:00:00Z") === "2026-03-28T09:00:00.000Z" && nextAt("2026-03-29T00:00:00Z") === "2026-03-29T08:00:00.000Z" &&
       nextAt("2026-10-24T00:00:00Z") === "2026-10-24T08:00:00.000Z" && nextAt("2026-10-25T00:00:00Z") === "2026-10-25T09:00:00.000Z");
     put({ timezone: "Asia/Tokyo" });
-    check("a zone alone moves the definition's own schedule", rowNow().timezone === "Asia/Tokyo" && rowNow().cron === rowNow().definedCron && rowNow().scheduleOverride === null && rowNow().scheduleError === null);
+    check("a zone alone moves the definition's own schedule, and the row says the zone is set here", rowNow().timezoneOverride === "Asia/Tokyo" && rowNow().timezone === "Asia/Tokyo" && rowNow().cron === rowNow().definedCron && rowNow().scheduleOverride === null && rowNow().scheduleError === null);
     put({ timezone: "Mars/Olympus" });
     check("an unknown zone is reported on the row", /unknown time zone 'Mars\/Olympus'/.test(rowNow().scheduleError ?? ""), String(rowNow().scheduleError));
 
-    put({ cron: "0 9 * * *", timezone: "Asia/Tokyo" });
     acquireLock(svc.lockPath, "held-by-test");
+    const repaired = setJobSchedule(svc, tgt.name, "0 8 * * *");
+    check("...and a new schedule repairs it with the definition's zone", repaired.timezone === own && rowNow().scheduleError === null && rowNow().timezoneOverride === own, JSON.stringify(repaired));
+    put({ cron: "0 9 * * *", timezone: "Asia/Tokyo" });
     const kept = setJobSchedule(svc, tgt.name, "0 10 * * *");
     const moved = setJobSchedule(svc, tgt.name, "0 10 * * *", "Europe/London");
     releaseLock(svc.lockPath);

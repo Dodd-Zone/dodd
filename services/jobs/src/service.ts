@@ -177,6 +177,8 @@ export interface JobWithState {
   last30d: Window30d;
   /** The schedule from dodd.config.yaml jobs.<name>.cron (set in Pulse), or null for the definition's. */
   scheduleOverride: string | null;
+  /** jobs.<name>.timezone, or null. It can be set without a cron: the job's own schedule in another zone. */
+  timezoneOverride: string | null;
   /** dodd.config.yaml jobs.<name>.note: why the job is set as it is here (why it is off, say), or null. */
   note: string | null;
   /** The definition's own schedule as cron, for "reset to default". */
@@ -321,6 +323,7 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
       recent,
       last30d: window30d(svc.store.runsSince(cfg.name, since)),
       scheduleOverride: override,
+      timezoneOverride: timezoneOverride(defined.name, ws),
       note: jobNote(cfg.name, ws),
       definedCron,
       scheduleError: cron && (override || cfg.timezone !== defined.timezone) ? cronError(cron, cfg.timezone) : null,
@@ -647,12 +650,14 @@ export interface ScheduleResult {
 }
 
 /** Set (cron) or clear (null) a job's schedule override in dodd.config.yaml. A schedule is always written with
- *  its zone: the one given, else the one in effect now, which is what the caller saw beside the old schedule.
+ *  its zone: the one given, else the one in effect now, which is what the caller saw beside the old schedule. A zone in
+ *  the file that Dodd doesn't know is replaced by the job's own, or a new schedule could never repair it.
  *  Validates before writing; the running scheduler picks it up within 30 s. */
 export function setJobSchedule(svc: JobsService, name: string, expr: string | null, timezone?: string): ScheduleResult {
   const defined = svc.jobs.find((j) => j.name === name);
   if (!defined) throw new Error(`unknown job: ${name}`);
-  const zone = timezone?.trim() || effectiveJob(svc, defined).timezone;
+  const current = effectiveJob(svc, defined).timezone;
+  const zone = timezone?.trim() || (validTimezone(current) ? current : defined.timezone);
   if (expr !== null) {
     const err = cronError(expr, zone);
     if (err) throw new Error(err);

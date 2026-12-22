@@ -76,6 +76,18 @@ export function planRuns(
   return out;
 }
 
+/** True when a "catchup" item is only a changed schedule, not a missed fire: the next fire it was waiting for has not
+ * come yet, and nothing ran for the passed one. A failed or refused run is not this: it left a run or an old due time. */
+export function isScheduleChangeOnly(
+  store: Pick<RunStore, "getJobState" | "isAttemptedForPeriod">,
+  item: PlanItem,
+  now: Date,
+): boolean {
+  if (item.reason !== "catchup" || !item.prevFire) return false;
+  const due = store.getJobState(item.job)?.nextDueAt;
+  return due != null && Date.parse(due) > now.getTime() && !store.isAttemptedForPeriod(item.job, item.prevFire);
+}
+
 /** The start of the reason a seed records for the fire that had already passed. */
 export const SEED_REASON = "seeded on first start";
 

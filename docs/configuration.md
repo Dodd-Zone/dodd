@@ -120,7 +120,8 @@ request.
 - The "Change" schedule editor on System > Jobs writes both, and "Use the default" removes both.
 - The running scheduler picks it up within 30 seconds.
 - A change never starts a run: if the new schedule makes a past fire look
-  missed, that fire is recorded as skipped.
+  missed, that fire is recorded as skipped. This also holds for an edit in the file, and for one made while
+  the dashboard was stopped.
 
 **`jobs.<name>.timezone`**: the zone the job's schedule is read in, as an IANA name
 (`Europe/London`, `Asia/Tokyo`), instead of the definition's.

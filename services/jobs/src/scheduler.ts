@@ -25,11 +25,12 @@ import {
   schedulerPaused,
   jobPackHeld,
   liveRunJob,
+  settlePassedFires,
   validTimezone,
   type JobsService,
   type JobsServiceOptions,
 } from "./service.ts";
-import { planRuns, nextFireIso, refreshHandledNextDue, seedForward } from "./catchup.ts";
+import { isScheduleChangeOnly, planRuns, nextFireIso, refreshHandledNextDue, seedForward } from "./catchup.ts";
 import { executeJob } from "./execute.ts";
 import { clearStaleLock } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
@@ -418,6 +419,10 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
       if (p.reason === "seed") {
         seedForward(svc.store, p);
         log(`seed ${p.job} -> next ${p.nextFire}`);
+      } else if (isScheduleChangeOnly(svc.store, p, new Date())) {
+        // Its schedule was edited while no scheduler ran: the new one's last fire was never due, so it is not run.
+        settlePassedFires(svc, owned.filter((cfg) => cfg.name === p.job), "changed while the scheduler was stopped");
+        log(`${p.job}: changed while the scheduler was stopped; the fire at ${p.prevFire} is not run`);
       } else if (p.reason === "catchup" || p.reason === "skip") {
         // both go through runOne with the missed fire date; runOne records a skip
         // for an off-week and runs otherwise.
@@ -509,8 +514,10 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     // SCHEDULE SYNC: a schedule edited in Pulse (or by hand) is an override in
     // dodd.config.yaml. Compare each job's effective expression with the one
     // registered and swap the cron task when they differ. A job whose override is
-    // invalid is unregistered rather than left on its old time.
-    sync = setInterval(() => {
+    // invalid is unregistered rather than left on its old time. As with an edit in Pulse,
+    // the change itself never runs the job: a fire the new schedule makes look missed is
+    // recorded as skipped.
+    const syncSchedules = () => {
       if (!canDispatch()) return;
       let jobs;
       try {
@@ -528,13 +535,18 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
           cur?.task.stop();
           registered.delete(cfg.name);
           log(`schedule changed for ${cfg.name}: '${cur ? `${cur.expr} (${cur.timezone})` : "none"}' -> '${expr ? `${expr} (${cfg.timezone})` : "none"}'`);
-          if (expr !== null) register(cfg, expr);
-          else scheduleOf(cfg); // log why it is now unscheduled
+          if (expr === null) {
+            scheduleOf(cfg); // log why it is now unscheduled
+            continue;
+          }
+          settlePassedFires(svc, [cfg], `schedule changed to '${expr}' (${cfg.timezone})`);
+          register(cfg, expr);
         } catch (e) {
           log(`schedule sync failed for ${cfg.name} — ${(e as Error).message}`);
         }
       }
-    }, SCHEDULE_SYNC_MS);
+    };
+    sync = setInterval(syncSchedules, SCHEDULE_SYNC_MS);
     sync.unref?.();
 
     // PERIODIC RE-PLAN.
@@ -551,6 +563,7 @@ export async function startScheduler(opts: SchedulerOptions = {}): Promise<Sched
     // sweepShouldFire, not in a parallel planner.
     sweep = setInterval(() => {
       if (!canDispatch()) return;
+      syncSchedules(); // an edit made seconds ago is settled before the plan looks at it
       let plan;
       try {
         plan = planRuns(ownedJobs(effectiveJobs(svc)), svc.store, new Date(), runnable);
