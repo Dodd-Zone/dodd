@@ -5,7 +5,8 @@
 //                 (a synchronous source), once per request;
 //   holdGit       the releases count answers only when the file no longer says so (an asynchronous one);
 //   breakReports  the reports scan throws (a failed source);
-//   frameMs       each piece of a compressed response takes that much longer (a frame that is late).
+//   frameMs       the first piece of a compressed response, the frame, takes that much longer to leave
+//                 (noted as "late"); what follows it queues behind it, as it would.
 // "<file>.log" notes each request, and each hold with how it ended ("released", or "gave up" when
 // nobody let go), so a failing case shows what held the process. It sleeps, it does not spin.
 const fs = require("node:fs");
@@ -68,6 +69,8 @@ if (control) {
     if (frameMs) {
       const transform = zip._transform;
       zip._transform = function (...chunk) {
+        zip._transform = transform;
+        note("late");
         setTimeout(() => transform.apply(this, chunk), frameMs);
       };
     }

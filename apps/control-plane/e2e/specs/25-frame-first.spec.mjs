@@ -26,8 +26,9 @@ const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PRELOAD = path.join(APP, "e2e", "fixtures", "slow-counters.cjs").replaceAll("\\", "/");
 const OUT = process.env.E2E_OUT;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-/** How late each compressed piece of a held page is: longer than a counter could be put off by a pause. */
-const FRAME_MS = 150;
+/** How late the frame of a held page leaves: far longer than a pause could put the counters off, so
+ *  counters asked on a timer are asked first. */
+const FRAME_MS = 1000;
 
 let tmp;
 let workspace;
@@ -45,10 +46,13 @@ const notes = (name, what) => logOf(name).filter((line) => line.endsWith(` ${wha
  *  and `release` lets it answer. */
 function hold(name) {
   set(name, { hold: true, frameMs: FRAME_MS });
-  const [before, gaveUp] = [notes(name, "block"), notes(name, "gave up")];
+  const [before, gaveUp, late] = [notes(name, "block"), notes(name, "gave up"), notes(name, "late")];
   return {
     asked: () => eventually(() => assert.ok(notes(name, "block") > before, "the held source was asked"), { timeout: 15_000 }),
-    inTime: (what) => assert.equal(notes(name, "gave up"), gaveUp, `${what} while the source had not answered\n${logOf(name).slice(-25).join("\n")}`),
+    inTime: (what) => {
+      assert.ok(notes(name, "late") > late, "the frame was made to leave late");
+      assert.equal(notes(name, "gave up"), gaveUp, `${what} while the source had not answered\n${logOf(name).slice(-25).join("\n")}`);
+    },
     release: () => set(name, {}),
   };
 }
