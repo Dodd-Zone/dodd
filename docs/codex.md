@@ -178,7 +178,7 @@ Antigravity:
 | SessionStart | `session-start` | | 10 s | The always-on lessons, the lesson approval line, the session line (`session_id: <thread id> with harness: codex`), other live sessions on the repo, a release hold in force; after a compaction, the line naming the checkpoint. Records the session's presence. |
 | UserPromptSubmit | `prompt` | | 10 s | Prompt lessons, unseen notices, and the model advisor (harness `codex`: the model and effort from the rollout or `config.toml`). |
 | PreToolUse | `tool` | `^(Bash\|apply_patch\|mcp__.*)$` | 15 s | Bash: the git guard (protected checkouts and branches, a release hold, outward text), then the tool lessons and guards; notices before a push, `wt land` or `gh pr create/merge`. `apply_patch`: each file the patch adds, updates, deletes or moves to is checked as Write or Edit against the guard lessons and the built-in approval guard (plain lessons never fire on edits). MCP tools: the tool lessons and guards. |
-| Stop | `verify` | | 600 s | Verify on Stop: the Worktrees pack's `wt verify --quick` on the worktrees the session changed, blocking the stop on a failure. Without the pack, or with `DODD_VERIFY_ON_STOP=0`, it answers `{}`. |
+| Stop | `verify` | | 600 s | Verify on Stop: the Worktrees pack's `wt verify --quick` on the worktrees the session changed, blocking the stop on a failure. If they run out of time, the stop is allowed and a `systemMessage` says so. Without the pack, or with `DODD_VERIFY_ON_STOP=0`, it answers `{}`. |
 
 **What Codex accepts.** Codex parses each answer with a schema per event that
 rejects unknown fields (`codex-rs/hooks/src/schema.rs`, `engine/output_parser.rs`),

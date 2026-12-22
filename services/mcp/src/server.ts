@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ActionError } from "@dodd/core-lib/actions";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
+import { readPresence } from "@dodd/core-lib/presence";
+import { resumeCommandFor } from "@dodd/tasks/session-agents";
 import { TaskGetInput, taskActionContext, taskGetAction } from "@dodd/tasks/actions";
 import { defaultScan, type ScanResult } from "./leak-scan.ts";
 import { registerProjectContextTools } from "./project-context.ts";
@@ -62,6 +64,7 @@ import {
   readActivity,
   buildBrief,
   presenceNextActions,
+  sessionLogHarnesses,
   workspaceFingerprint,
   BRIEF_WORKSPACE_HEADER,
   activeMissions,
@@ -114,6 +117,17 @@ const createShape = {
   body: z.string().max(100_000).optional().describe(FIELD_HELP.body),
 };
 const patchShape = described(TaskPatchSchema.shape);
+
+/** How to reopen each session of a task. Its harness comes from the task's worker, then the session's log, then its
+ *  presence record; a session with no known command goes to `resume_unknown`, never to a wrong command. */
+function resumeOf(ws: Workspace, t: Task): { resume: string[]; resume_unknown?: string[] } {
+  const sessions = t.sessions ?? [];
+  const worker = (id: string) => (t.worker?.session === id ? t.worker.harness : undefined);
+  const logged = sessionLogHarnesses(ws.contentDir, sessions.filter((id) => !worker(id)));
+  const rows = sessions.map((id) => ({ id, command: resumeCommandFor(id, worker(id) ?? logged.get(id) ?? readPresence(ws.stateDir, id)?.harness) }));
+  const unknown = rows.filter((r) => !r.command).map((r) => r.id);
+  return { resume: rows.flatMap((r) => r.command ?? []), ...(unknown.length ? { resume_unknown: unknown } : {}) };
+}
 
 function ok(value: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
@@ -280,7 +294,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     {
       title: "Read a Dodd task",
       description:
-        "One task in full: every field, the markdown body (notes, checklist, '## Brief'), linked sessions, its file path, and the comments (the conversation about it: 'me' is the user, anything else an agent).",
+        "One task in full: every field, the markdown body (notes, checklist, '## Brief'), linked sessions with the command that reopens each (`resume`; `resume_unknown` lists the ones whose harness is not known), its file path, and the comments (the conversation about it: 'me' is the user, anything else an agent).",
       inputSchema: {
         id: TaskGetInput.shape.id.describe("Task id (e.g. T-0042) or its project key (e.g. CSA-12)."),
         if_updated: TaskGetInput.shape.if_updated.describe("Require the task's updated timestamp to match this revision."),
@@ -305,7 +319,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
             }
           };
           const problems = deliverPending(() => deliverTaskAnswersFor(ws, t.id)).filter((r) => r.status !== "no-task" || namesThis(r.id));
-          return ok({ ...t, resume: (t.sessions ?? []).map((s) => `claude --resume ${s}`), comments: listComments(ws.contentDir, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
+          return ok({ ...t, ...resumeOf(ws, t), comments: listComments(ws.contentDir, t.id), ...(problems.length ? { delivery_problems: problems } : {}) });
         } catch (e) {
           if (!(e instanceof ActionError)) throw e;
           if (e.code === "not-found") return fail(`no task ${a.id}; call task_list to find it`);
