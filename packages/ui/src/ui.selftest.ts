@@ -10,7 +10,8 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
 import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs';
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
-import { Icon, iconSvg, iconNodes, isIconName, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml } from './index.ts';
+import { Button, BUTTON_VARIANTS, Icon, iconSvg, iconNodes, isIconName, isSafeHref, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
+import { actionExamples } from './examples/actions.tsx';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -84,11 +85,11 @@ test('no bare arrow icons: they are not in the subset, and the D36 names replace
 
 test('arrow icons: only the allowed names, in the subset and in the generator', () => {
   const subset = JSON.parse(read('scripts/icon-subset.json'));
-  const arrows = [...subset.d36, ...subset.extra].filter((n: string) => /^arrows?(?:-|$)/.test(n));
+  const arrows = [...subset.d36, ...subset.extra].filter((n: string) => /\b(?:arrows?|maximize)\b/.test(n));
   assert.deepEqual(arrows.sort(), ['arrow-bar-to-down', 'arrows-maximize']);
-  assert.throws(() => renderIcons({ names: ['maximize'], version: '1.0.0', svgFor: () => '' }), /maximize is a banned icon/);
-  for (const name of ['arrow', 'arrows', 'arrow-right', 'arrows-sort']) {
-    assert.throws(() => renderIcons({ names: [name], version: '1.0.0', svgFor: () => '' }), /is an arrow icon that is not allowed/, name);
+  // The word counts anywhere in the name, not only at its start.
+  for (const name of ['maximize', 'arrow', 'arrows', 'arrow-right', 'arrows-sort', 'circle-arrow-up', 'window-maximize', 'sort-arrows', 'arrow-bar-to-down-dashed']) {
+    assert.throws(() => renderIcons({ names: [name], version: '1.0.0', svgFor: () => '' }), /has the word "(?:arrows?|maximize)", which is not allowed/, name);
   }
 });
 
@@ -148,6 +149,7 @@ test('status.css colours every kind from tokens only', () => {
 
 // WCAG 2.x relative luminance and contrast ratio of two #RRGGBB colours.
 const luminance = (hex: string) => {
+  assert.match(hex, /^#[0-9a-f]{6}$/i, 'a contrast check needs #RRGGBB: any other form gives NaN, and NaN passes every "too low" test');
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
@@ -166,20 +168,29 @@ const lowContrast = (colour: Record<string, string>) => {
 
 test('contrast: every text colour reads at 4.5:1 on every ground and every tint', () => {
   assert.equal(contrast('#000000', '#FFFFFF'), 21);
+  for (const bad of ['#222', '#22222', '#22222222', '222222', 'rgb(2, 2, 2)', '']) assert.throws(() => contrast(bad, '#FFFFFF'), /needs #RRGGBB/, bad);
   const colour = tokens.color as unknown as Record<string, string>;
   // A new colour token has to be placed in one of these lists, so it cannot skip the check.
-  assert.deepEqual(Object.keys(tokens.color).sort(), [...TEXT_COLOURS, ...GROUNDS, 'separator', 'on-emerald', 'outline', 'tint'].sort());
+  assert.deepEqual(Object.keys(tokens.color).sort(), [...TEXT_COLOURS, ...GROUNDS, 'separator', 'on-emerald', 'emerald-hover', 'outline', 'tint'].sort());
   assert.deepEqual(Object.keys(tokens.color.tint), [...TINTS]);
   assert.deepEqual(lowContrast(colour), []);
   // The check does find low pairs: the dimmer grey that text-muted replaced was under on these.
   assert.deepEqual(lowContrast({ ...colour, 'text-muted': '#7D8A88' }), ['raised', 'selected', 'tint emerald', 'tint amber', 'tint blue'].map((name) => `text-muted on ${name}`));
-  assert.ok(contrast(colour['on-emerald'], colour.emerald) >= 4.5);
+  for (const fill of ['emerald', 'emerald-hover']) assert.ok(contrast(colour['on-emerald'], colour[fill]) >= 4.5, fill);
 });
 
 test('contrast: the control outline and the focus ring reach 3:1 on every ground', () => {
   for (const bg of GROUNDS) {
     for (const mark of ['outline', 'emerald'] as const) assert.ok(contrast(tokens.color[mark], tokens.color[bg]) >= 3, `${mark} on ${bg}`);
   }
+});
+
+test('focus ring on an emerald fill: inset it vanishes, so the README asks for an outside ring or on-emerald', () => {
+  const { color } = tokens;
+  assert.ok(contrast(color.emerald, color.emerald) < 3, 'an inset emerald ring cannot be seen on emerald');
+  assert.ok(contrast(color['on-emerald'], color.emerald) >= 3);
+  const line = read('README.md').split(/\r?\n\r?\n/).find((p) => p.includes('--dodd-focus-offset: -2px')) ?? '';
+  assert.ok(/emerald-filled/.test(line) && line.includes('--dodd-focus-color: var(--dodd-color-on-emerald)'), 'the README names the exception');
 });
 
 test('hover is its own tint, subtler than selected', () => {
@@ -197,6 +208,89 @@ test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in
   assert.equal(css.match(/:focus(?!-visible)|outline:\s*(?:none|0)|box-shadow|#[0-9a-f]{3,8}\b/i), null);
   for (const m of css.matchAll(/var\((--dodd-[a-z0-9-]+)/g)) assert.ok(m[1] in cssVariables, `${m[1]} is not a token`);
   assert.equal(JSON.parse(read('package.json')).exports['./focus.css'], './src/focus/focus.css');
+});
+
+// The contract of the component list: tokens only, documented knobs, stable part names.
+const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'button', 'text-link': 'link' };
+
+test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
+  for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
+    const css = read(`src/${name}/${name}.css`);
+    const header = css.slice(0, css.indexOf('*/'));
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.equal(rules.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|color-mix)\(|box-shadow|gradient/i), null, `${name}: a colour, shadow or gradient outside the tokens`);
+    for (const [, used] of rules.matchAll(/var\((--[a-z0-9_-]+)/g)) {
+      if (used.startsWith('--_')) assert.ok(rules.includes(`${used}:`), `${name}: ${used} is never set`);
+      else if (used.startsWith('--dodd-')) assert.ok(used in cssVariables, `${name}: ${used} is not a token`);
+      else assert.ok(used.startsWith(`--${knob}-`) && header.includes(used), `${name}: knob ${used} is not documented`);
+    }
+    for (const [, part] of rules.matchAll(/data-part='([a-z-]+)'/g)) assert.ok(header.slice(header.indexOf('Parts:')).includes(part), `${name}: part ${part} is not documented`);
+    assert.ok(!/outline:\s*(?:none|0)/.test(rules), `${name}: removes the focus ring`);
+    assert.equal(JSON.parse(read('package.json')).exports[`./${name}.css`], `./src/${name}/${name}.css`);
+  }
+});
+
+test('examples: every plain form is byte for byte the React output', () => {
+  const plain = actionExamples.filter((e) => e.html !== undefined);
+  assert.ok(plain.length >= TEXT_LINK_KINDS.length);
+  for (const e of plain) assert.equal(e.html, renderToStaticMarkup(e.node), `${e.component} · ${e.name}`);
+  for (const e of actionExamples) assert.ok(renderToStaticMarkup(e.node).length > 0, e.name);
+  const names = actionExamples.map((e) => `${e.component} ${e.name}`);
+  assert.equal(new Set(names).size, names.length, 'an example is named twice');
+});
+
+const button = (props: ButtonProps) => renderToStaticMarkup(createElement(Button, props));
+
+test('Button: variants, contents, busy and disabled', () => {
+  for (const variant of BUTTON_VARIANTS) assert.match(button({ variant, children: 'Go' }), new RegExp(`data-variant="${variant}" data-size="control" data-content="text" data-state="idle"`));
+  assert.match(button({ children: 'Go' }), /data-variant="secondary"[^>]*><button type="button" class="dodd-focus" data-part="control">/);
+  const iconOnly = button({ icon: 'x', label: ' Close ' });
+  assert.match(iconOnly, /data-content="icon"/);
+  assert.match(iconOnly, /<button[^>]* aria-label="Close"/);
+  assert.match(iconOnly, /<span class="dodd-tip" data-part="tip" popover="manual" aria-hidden="true">Close<\/span>/);
+  const busy = button({ children: 'Save', busy: true, busyLabel: 'Saving…' });
+  assert.match(busy, /aria-busy="true" aria-disabled="true"/);
+  // Both labels are in the button at all times (the width), one of them hidden.
+  assert.match(busy, /<span data-part="content" aria-hidden="true">.*Save<.*<span data-part="busy"><svg.*Saving…/);
+  assert.match(button({ children: 'Save', busyLabel: 'Saving…' }), /<span data-part="content"><span.*Save<.*<span data-part="busy" aria-hidden="true">/);
+  assert.match(button({ children: 'Save', busy: true }), /<span data-part="content"><span data-part="label">Save/, 'without a busy label the label still names the button');
+  const off = button({ children: 'Edit', disabledReason: 'Only your own tasks can be edited' });
+  const id = /aria-describedby="([^"]+)"/.exec(off)?.[1];
+  assert.ok(id && off.includes(`<span id="${id}" data-part="reason">Only your own tasks can be edited</span>`), 'the reason is visible text the button points to');
+  assert.match(off, /aria-disabled="true"/);
+  assert.match(button({ children: 'Go', className: 'wide', id: 'go', 'aria-describedby': 'note' }), /^<span class="dodd-button wide".*<button id="go" aria-describedby="note"/);
+});
+
+test('Button: an icon-only button without a name and a disabled one without a reason are refused', () => {
+  // @ts-expect-error an icon-only button needs a label
+  const nameless: ButtonProps = { icon: 'x' };
+  // @ts-expect-error there is no plain `disabled`: a reason is required
+  const silent: ButtonProps = { children: 'Go', disabled: true };
+  assert.ok(silent);
+  for (const props of [nameless, { icon: 'x', label: '  ' }, { icon: 'x', children: '  ' }, { label: 'Close' }, {}]) {
+    assert.throws(() => button(props as ButtonProps), /needs an icon and a label/, JSON.stringify(props));
+  }
+  assert.throws(() => button({ children: 'Go', disabledReason: ' ' }), /needs a reason/);
+  assert.throws(() => button({ children: 'Go', variant: 'danger' as never }), /unknown variant/);
+});
+
+test('Text link: icons, count, a new tab for external, and only safe addresses', () => {
+  assert.equal(textLinkHtml({ href: '#a', label: 'A & B' }), '<a class="dodd-link dodd-focus" data-kind="inline" href="#a"><span data-part="label">A &amp; B</span></a>');
+  assert.match(textLinkHtml({ href: 'https://x.test', label: 'X', kind: 'external' }), /target="_blank" rel="noopener noreferrer"><span data-part="label">X<\/span><svg[^>]*aria-label="[^"]*opens in a new tab/);
+  assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', count: 0 }), /Unread · <\/span><span data-part="count">0<\/span>/);
+  assert.match(textLinkHtml({ href: '#m', label: 'All', kind: 'more' }), /<svg[^>]*aria-hidden="true"/);
+  assert.throws(() => textLinkHtml({ href: '#', label: ' ' }), /needs a label/);
+  assert.throws(() => textLinkHtml({ href: '#', label: 'x', kind: 'button' as never }), /unknown text link kind/);
+  for (const good of ['/tasks?q=a:b', '#x', 'tasks/T-1', '?tab=a', 'https://x.test', 'HTTP://x.test', 'mailto:me@example.com', '']) assert.ok(isSafeHref(good), good);
+  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:x', 'data:text/html,x', 'vbscript:x', 'file:///etc', 'blob:x']) {
+    assert.ok(!isSafeHref(bad), JSON.stringify(bad));
+    assert.ok(!textLinkHtml({ href: bad, label: 'x' }).includes('href='), JSON.stringify(bad));
+  }
+  // A router link takes over inside the app only, and never gets a refused address.
+  const Router = (props: object) => createElement('a', { 'data-router': 'yes', ...props });
+  const as = (href: string, kind?: 'external') => renderToStaticMarkup(createElement(TextLink, { href, label: 'x', kind, as: Router }));
+  assert.match(as('/tasks'), /data-router="yes"/);
+  assert.ok(!as('https://x.test', 'external').includes('data-router') && !as('javascript:x').includes('data-router'));
 });
 
 test('package metadata: generated files exist, Node 24 floor', () => {
@@ -297,7 +391,8 @@ test('runtime guards: own-property lookups, supported sizes only, never an empty
 
 test('token source: unsafe values, unsafe keys and name collisions are refused', () => {
   for (const bad of ['red; color: blue', 'a } b', 'a { b', 'url(x)', 'URL(https://x.test)', '{Upper.case}', '{a b}', '{ok.name',
-    '\\75rl(x)', 'red /* x', 'x */', '"open', "'Inter'", '"a(b"', 'a\nb', 'a\u0000b', 'a\u007fb', 'calc(1px', '1px)', ')(', '[1px', '1px]', '([)]']) {
+    '\\75rl(x)', 'red /* x', 'x */', '"open', "'Inter'", '"a(b"', 'a\nb', 'a\u0000b', 'a\u007fb', 'calc(1px', '1px)', ')(', '[1px', '1px]', '([)]',
+    '<b', 'a > b', '1px !important', 'var(--dodd-color-canvas)', 'VAR(--x)', '', '   ']) {
     assert.throws(() => flatten({ a: bad }), /not allowed in a CSS value/, bad);
   }
   assert.deepEqual(flatten({ f: '"Space Grotesk", system-ui', e: 'cubic-bezier(0.2, 0, 0, 1)' }), { '--dodd-f': '"Space Grotesk", system-ui', '--dodd-e': 'cubic-bezier(0.2, 0, 0, 1)' });

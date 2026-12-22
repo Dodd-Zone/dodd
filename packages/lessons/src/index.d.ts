@@ -591,7 +591,7 @@ export function aggregateFacts(
 // ---- session home (session-home.mjs): where a session's log goes; shared by session_log_write and the checkpoint hook
 export const SESSION_FILES_WITH_ID: string[];
 export function checkpointFile(ws: string, sessionId: string): string;
-export function findSessionFolder(contentDir: string, sessionId: string, opts?: { home?: string | null }): import("./session-roots.js").SessionFolder | null;
+export function findSessionFolder(contentDir: string, sessionId: string, opts?: { home?: string | null; noLinks?: boolean }): import("./session-roots.js").SessionFolder | null;
 export const GENERAL_MISSION: string;
 export const GENERAL_MISSION_README: string;
 export function parseHome(home: string): { kind: "mission"; home: string; sessions: string } | null;

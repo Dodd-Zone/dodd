@@ -18,7 +18,7 @@ lines written before fragments, which the release keeps.
 - **Added:** New shared UI package for the dashboard redesign — packages/ui holds the design tokens (Dodd Carbon v2, dark only), a vendored subset of Tabler icons and Dodd's eight status glyphs with a Status component, for the dashboard and the View Kit to share. Nothing in an install changes until the dashboard adopts it.
 - **Changed:** Shared UI icons follow the design map — The @dodd/ui icon subset drops the bare arrow icons, and the package's generators refuse unsafe icon names and token values. Nothing in an install changes: no host uses the package yet.
 - **Changed:** Known issue on Linux: a refused rollback can hang — dodd rollback prints why it refuses and that nothing was changed, and then sometimes does not end. Ctrl+C is safe.
-- **Changed:** The dodd plugin is now 0.17.2 — its git guard hook changed in this release, so installed copies need the update.
+- **Changed:** The dodd plugin is now 0.17.2 — its session-summary skill changed in this release, so installed copies need the update.
 - **Fixed:** pack-batch can release merged packs again — pack-batch --release no longer refuses every merged release PR with "unexpected merge parents or tree".
 - **Fixed:** The scheduled content commit skips unfinished files — It leaves files still being written and scratch folders for the next run.
 - **Fixed:** The council reporter skips failures for landed merge groups — It no longer posts a failure on a merge group commit that it finds is already in stage.
@@ -26,7 +26,7 @@ lines written before fragments, which the release keeps.
 - **Fixed:** Editing an idea's text no longer proposes it twice — Proposals intake recognises it by its source and title.
 - **Fixed:** More reliable rollback tests — release rehearsals capture nested CLI output without waiting for inherited pipes and identify the failed step before running dependent checks.
 - **Fixed:** The council reporter checks the real stage branch — Its landed check compares against the SHA of refs/heads/stage, not the bare name stage, and records why a check failed.
-- **Fixed:** No false integrity alarm after running the dashboard — Doctor and the updater no longer report Next's route cache and the launcher's owner records as files missing from the release.
+- **Fixed:** No false integrity alarm after running the dashboard — Doctor and the updater no longer report Next's route cache and the launcher's owner records as extra files that are not in the release.
 - **Fixed:** PR evidence check ignores replaced runs — a cancelled check no longer fails the pull request once a newer run of the same check on the same commit succeeded.
 - **Fixed:** pack-batch tags releases with the owner's login — pack-batch --release creates release tags with the owner's gh login and checks it before it writes anything.
 - **Security:** Crafted links, notes and comments slow Dodd down less — Bound regex cost on untrusted content in Markdown and wiki link extraction, task comment and inbox note trimming, and the improvement-bullet backfill reader.

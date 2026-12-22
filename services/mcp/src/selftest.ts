@@ -172,6 +172,7 @@ try {
     const unstamped = repaired.replace(/^updated: .*\r?\n/m, "");
     const states: [string, string, string, boolean][] = [
       ["broken", conflict, conflict, true], ["broken after the read", heldText, conflict, true], ["empty", "", "", true], ["emptied after the read", heldText, "", true],
+      ["a blank line first", `\n${heldText}`, `\n${heldText}`, true], ["a blank line added after the read", heldText, `\n${heldText}`, true],
       ["repaired after the read", conflict, repaired, false], ["repaired without `updated`", conflict, unstamped, false], ["filled in again after it was empty", "", unstamped, false],
     ];
     const edit = (fields: Record<string, unknown>) => (rev: string) => call("task_update", { id: "T-0002", if_updated: rev, ...fields });
@@ -598,7 +599,7 @@ try {
   const before = readFileSync(join(lw, kept), "utf8");
   for (const kind of ["summary", "handoff"] as const) {
     r = res(writeSessionLog(lw, { session_id: sid, kind, content: lean("\nanother text\n"), home: "missions/remote" }));
-    check(`a ${kind} for another home than the session's folder is refused, naming the folder`, r.err && r.v.session_folder === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd", JSON.stringify(r.v));
+    check(`a ${kind} for another home than the session's folder is refused, naming the folder and saying to carry over its content`, r.err && r.v.session_folder === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd" && /carry over its content/.test(r.v.error), JSON.stringify(r.v));
   }
   check("the refused writes changed nothing in either mission", readFileSync(join(lw, kept), "utf8") === before && !existsSync(join(lc, "missions", "remote", "sessions")));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean(), home: "not-a-home" }));
@@ -631,6 +632,118 @@ try {
   r = res(writeSessionLog(lw, { session_id: "5555abcd-0000-1111-2222-333344445555", kind: "summary", content: lean() }));
   check("a session folder reached through a link is not written to", r.err && readFileSync(join(outside, "old", "summary.md"), "utf8").includes("# Old"), JSON.stringify(r.v));
   check("nothing was written outside content/ or through the inner link", readdirSync(outside).sort().join() === "old,sessions" && readdirSync(join(outside, "sessions")).length === 0 && readdirSync(join(outside, "old")).join() === "summary.md" && readdirSync(join(lc, "missions", "remote", "sessions")).join() === "2026-11-19-first" && !existsSync(join(lw, "nowhere")));
+  // A shared summary or handoff is replaced only by a text that names every session in it.
+  const [a1, a2, a3] = ["aaaa0001-0000-1111-2222-333344445555", "aaaa0002-0000-1111-2222-333344445555", "aaaa0003-0000-1111-2222-333344445555"];
+  const covers = (rows: string, body: string) => `---\ntype: session\n${rows}---\n\n# Shared\n\n${body}\n`;
+  const sharedDir = "content/missions/remote/sessions/2026-11-19-shared";
+  mkdirSync(join(lw, sharedDir), { recursive: true });
+  const sharedText = covers(`session_ids: [${a1}, ${a2}, ${a3}]\n`, "Work of three sessions.");
+  for (const kind of ["summary", "handoff"] as const) {
+    const file = join(lw, sharedDir, `${kind}.md`);
+    writeFileSync(file, sharedText);
+    for (const dry_run of [true, false]) {
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_ids: [${a1}, ${a2}]\n`, "Only mine."), dry_run }));
+      check(`a ${kind} that leaves out a session of the file is refused, naming the file and the id${dry_run ? " in a dry run" : ""}`,
+        r.err && r.v.file === `${sharedDir}/${kind}.md` && JSON.stringify(r.v.missing_sessions) === JSON.stringify([a3]) && /carry over/.test(r.v.error) && readFileSync(file, "utf8") === sharedText, JSON.stringify(r.v));
+    }
+    r = res(writeSessionLog(lw, { session_id: a2, kind, content: covers("", "Only mine, no ids.") }));
+    check(`a ${kind} with no id of its own cannot replace a shared one either`, r.err && r.v.missing_sessions.join() === [a1, a3].join() && readFileSync(file, "utf8") === sharedText, JSON.stringify(r.v));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_ids:\n  - ${a1}\n  - ${a2}\n  - ${a3}\n`, "Rewritten by the coordinator.") }));
+    check(`a ${kind} naming all its sessions is rewritten`, !r.err && r.v.replaced === true && readFileSync(file, "utf8").includes("coordinator"), JSON.stringify(r.v));
+    // A list written without indent is still read.
+    writeFileSync(file, covers(`session_id: ${a1}\nsession_ids:\n- ${a1}\n- ${a2}\n`, "Two."));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Only mine.") }));
+    check(`a ${kind} keeps the sessions of a list written without indent`, r.err && r.v.missing_sessions?.join() === a2, JSON.stringify(r.v));
+    // The new text may write its list in any form YAML allows.
+    for (const [form, rows] of Object.entries({
+      "without indent": `session_ids:\n- ${a1}\n- ${a2}\n`,
+      "over several lines": `session_ids: [${a1},\n  ${a2}]\n`,
+      "with comments": `session_ids:\n  - ${a1} # me\n  - ${a2} # the other\n`,
+    })) {
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(rows, "Both, rewritten.") }));
+      check(`a ${kind} naming all its sessions in a list ${form} is accepted`, !r.err && readFileSync(file, "utf8").includes("Both, rewritten."), JSON.stringify(r.v));
+    }
+    // The list cannot be read in full: the old text has to stay.
+    for (const [form, rows] of Object.entries({
+      "broken YAML and a list without indent": `title: Fix: x\nsession_id: ${a1}\nsession_ids:\n- ${a1}\n- ${a2}\n`,
+      "broken YAML and a list over several lines": `title: Fix: x\nsession_ids: [${a1},\n  ${a2}]\n`,
+      "entries that are not plain ids": `session_id: ${a1}\nsession_ids:\n  - id: ${a2}\n`,
+    })) {
+      const half = covers(rows, "Notes of two.");
+      writeFileSync(file, half);
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Only mine.") }));
+      check(`a ${kind} with ${form} is not replaced without its text`, r.err && readFileSync(file, "utf8") === half, JSON.stringify(r.v));
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_ids: [${a1}, ${a2}]\n`, `${half}\nAnd mine.`) }));
+      check(`and with its whole text it is`, !r.err && readFileSync(file, "utf8").includes("And mine."), JSON.stringify(r.v));
+    }
+    writeFileSync(file, covers(`title: Fix: x\nsession_id: ${a1}\n`, "Mine alone."));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Mine again.") }));
+    check(`a ${kind} with broken YAML that plainly names only this session is rewritten`, !r.err, JSON.stringify(r.v));
+    // A file that opens with a rule has no frontmatter: what stands between two rules is text.
+    const ruled = "---\n---\n\nKeep me.\n\n---\n\nThe end.\n";
+    writeFileSync(file, ruled);
+    writeFileSync(join(lw, sharedDir, "interaction-log.md"), covers(`session_id: ${a1}\n`, "x"));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "The end.") }));
+    check(`a ${kind} that opens with a rule keeps the text between its rules`, r.err && readFileSync(file, "utf8") === ruled, JSON.stringify(r.v));
+    // No id can be read: only a text that keeps the whole body may replace it.
+    const unnamed = "---\r\ntype: session\r\n---\r\n\r\n# Old\r\n\r\nSomebody's notes.\r\n";
+    writeFileSync(file, unnamed);
+    writeFileSync(join(lw, sharedDir, "interaction-log.md"), covers(`session_id: ${a1}\n`, "x"));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "A new text.") }));
+    check(`a ${kind} whose sessions cannot be read is not replaced by a text without its body`, r.err && r.v.file === `${sharedDir}/${kind}.md` && readFileSync(file, "utf8") === unnamed, JSON.stringify(r.v));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "# Old\n\nSomebody's notes.\n\nAnd mine.") }));
+    check(`and a text that keeps its body replaces it`, !r.err && readFileSync(file, "utf8").includes("And mine."), JSON.stringify(r.v));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "A log only this session is named in.") }));
+    check(`a ${kind} only this session is named in is rewritten`, !r.err && r.v.replaced === true, JSON.stringify(r.v));
+  }
+  const many = Array.from({ length: 60 }, (_, i) => `cccc${String(i).padStart(4, "0")}-0000-1111-2222-333344445555`);
+  r = res(writeSessionLog(lw, { session_id: a1, kind: "summary", content: covers(`session_id: ${a1}\nsession_ids: [${many.join(", ")}]\n`, "Many.") }));
+  check("a long list of sessions gets no second session_id row", !r.err && readFileSync(join(lw, sharedDir, "summary.md"), "utf8").match(/^session_id:/gm)?.length === 1, JSON.stringify(r.v));
+  writeFileSync(join(lw, sharedDir, "interaction-log.md"), covers(`session_id: ${a2}\n`, "x"));
+  r = res(writeSessionLog(lw, { session_id: a1, kind: "interaction-log", content: covers(`session_ids: [${a1}, ${a2}]\n`, "y") }));
+  check("another session's interaction log is still not replaced, whatever the new text names", r.err && readFileSync(join(lw, sharedDir, "interaction-log.md"), "utf8").includes(`session_id: ${a2}`), JSON.stringify(r.v));
+
+  // A mission whose sessions/ is a link records the session: naming another mission works.
+  const behind = "bbbb0001-0000-1111-2222-333344445555";
+  mkdirSync(join(outside, "behind"));
+  writeFileSync(join(outside, "behind", "summary.md"), `---\nsession_id: ${behind}\n---\n# Behind\n`);
+  r = res(writeSessionLog(lw, { session_id: behind, kind: "summary", content: lean() }));
+  check("a record behind a linked sessions/ is refused, saying what to do", r.err && r.v.link === "content/missions/linked-sessions/sessions" && /as `home`/.test(r.v.error), JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: behind, kind: "summary", content: lean(), home: "missions/remote", slug: "behind" }, new Date("2026-11-19T10:00:00Z")));
+  check("and naming a mission without a link then works", !r.err && r.v.path === "content/missions/remote/sessions/2026-11-19-behind/summary.md", JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: behind, kind: "handoff", content: lean() }));
+  check("after which the real folder is found before the linked one", !r.err && r.v.folder === "content/missions/remote/sessions/2026-11-19-behind", JSON.stringify(r.v));
+  rmSync(join(outside, "behind"), { recursive: true });
+  // An alias that sorts before the real folder does not hide it.
+  const aliased = "bbbb0002-0000-1111-2222-333344445555";
+  linkTo(join(lc, "missions", "remote", "sessions"), "missions", "alias", "sessions");
+  r = res(writeSessionLog(lw, { session_id: aliased, kind: "summary", content: lean(), home: "missions/remote", slug: "aliased" }, new Date("2026-11-19T10:00:00Z")));
+  r = res(writeSessionLog(lw, { session_id: aliased, kind: "handoff", content: lean() }));
+  check("a real session folder wins over an alias that sorts first", !r.err && r.v.folder === "content/missions/remote/sessions/2026-11-19-aliased", JSON.stringify(r.v));
+  rmSync(join(lc, "missions", "alias"), { recursive: true });
+
+  // A link in place of the log file itself: another mission would not help, so say what does.
+  linkTo(outside, "missions", "remote", "sessions", "2026-11-19-behind", "learnings.md");
+  r = res(writeSessionLog(lw, { session_id: behind, kind: "learnings", content: "# L\n" }));
+  check("a linked log file is refused, saying to replace it", r.err && r.v.link === "content/missions/remote/sessions/2026-11-19-behind/learnings.md" && /linked file/.test(r.v.error), JSON.stringify(r.v));
+
+  // Another letter case names the same mission where the file system says so.
+  if (existsSync(join(lc, "missions", "REMOTE"))) {
+    const cased = "bbbb0003-0000-1111-2222-333344445555";
+    for (const kind of ["summary", "handoff"] as const) {
+      r = res(writeSessionLog(lw, { session_id: cased, kind, content: lean(), home: "missions/Remote", slug: "cased" }, new Date("2026-11-19T10:00:00Z")));
+      check(`a ${kind} for a home in another letter case goes to the folder under its own name`, !r.err && r.v.folder === "content/missions/remote/sessions/2026-11-19-cased", JSON.stringify(r.v));
+    }
+  }
+  // On Windows a stream suffix or a short name reaches a folder that is not a link.
+  if (process.platform === "win32") {
+    mkdirSync(join(lc, "missions", "long mission name"));
+    const odd = ["remote::$INDEX_ALLOCATION", "LONGMI~1"].filter((name) => existsSync(join(lc, "missions", name)));
+    for (const name of odd) {
+      r = res(writeSessionLog(lw, { session_id: "bbbb0004-0000-1111-2222-333344445555", kind: "summary", content: lean(), home: `missions/${name}` }));
+      check(`${name} is refused for its name, not as a link`, r.err && r.v.name === `content/missions/${name}` && r.v.link === undefined && !/a link/.test(r.v.error), JSON.stringify(r.v));
+    }
+  }
   // The workspace's content/ itself may be a link.
   const moved = mkdtempSync(join(tmpdir(), "dodd-mcp-log-"));
   symlinkSync(lc, join(moved, "content"), "junction");
@@ -784,6 +897,16 @@ try {
         JSON.stringify(opened.resume));
       check("...and lists the sessions whose command is not known instead of guessing one",
         JSON.stringify(opened.resume_unknown) === JSON.stringify([unknownV7, other, loggedOther]), JSON.stringify(opened.resume_unknown));
+      // Claude Code gives out version 4 ids, so a worker or presence record that names it for a version 7 id is passed over: the log decides, else nothing.
+      const [loggedV7, wrongV7, workerV7] = ["01977777-0000-7000-8000-000000000011", "01977777-0000-7000-8000-000000000012", "01977777-0000-7000-8000-000000000013"];
+      put("content/missions/example/sessions/version-seven/summary.md", log(`session_id: ${loggedV7}\nharness: codex\nstatus: complete\n`));
+      for (const id of [loggedV7, wrongV7]) presence(id, "claude-code");
+      const seven = body(await consumer.callTool({ name: "task_create", arguments: {
+        title: "Wrong records", sessions: [loggedV7, wrongV7, workerV7], worker: { session: workerV7, harness: "claude-code" } } }));
+      const sevenOpened = body(await consumer.callTool({ name: "task_get", arguments: { id: seven.id } }));
+      check("a version 7 session never gets a Claude command: its log wins over a wrong record, and without one it is unknown",
+        JSON.stringify([sevenOpened.resume, sevenOpened.resume_unknown]) === JSON.stringify([[`codex resume ${loggedV7}`], [wrongV7, workerV7]]),
+        JSON.stringify([sevenOpened.resume, sevenOpened.resume_unknown]));
     } finally {
       await consumer.close();
     }
