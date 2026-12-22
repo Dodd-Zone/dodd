@@ -100,7 +100,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     // The oldest cached feed value dates the line beside Refresh.
     const fetched = widgets.flatMap((w) => (w.state.state === "ok" && w.state.fetchedAt ? [w.state.fetchedAt] : [])).sort();
     const refresh = widgetFeeds(record?.manifest.ui?.widgets).length ? (
-      <RefreshControl summary={fetched.length ? `Feed values fetched ${ago(fetched[0])}` : "Feed values not fetched yet"} url={`/api/projects/${key}/feeds`} label="Refresh feed values" />
+      <RefreshControl summary={fetched.length ? `Feed values fetched ${ago(fetched[0])}` : "No feed value cached"} url={`/api/projects/${key}/feeds`} label="Refresh feed values" />
     ) : null;
     body = <><ProjectWidgets widgets={widgets} />{refresh}<ProjectOverview project={project} /></>;
   }

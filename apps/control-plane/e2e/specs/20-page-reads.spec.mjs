@@ -39,7 +39,9 @@ let feedStatus = 200;
 let feed, dashboard;
 
 before(async () => {
-  feed = http.createServer((_req, res) => {
+  feed = http.createServer((req, res) => {
+    // Only the feed itself counts: anything else probing the port is not the dashboard fetching.
+    if (req.url !== "/btc") return void res.writeHead(404).end();
     feedRequests += 1;
     res.writeHead(feedStatus, { "content-type": "application/json" });
     res.end(JSON.stringify({ value: 42, updatedAt: "2026-12-14T08:00:00Z" }));
@@ -123,7 +125,7 @@ flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {
   assert.deepEqual(await opened(page, go, url), [], "opening the project sends only GET");
   assert.deepEqual(snapshot(), files, "opening the project changes no file");
   assert.equal(feedRequests, asked, "opening the project asks no feed");
-  await shows(page, /No value yet: press Refresh[\s\S]*Feed values not fetched yet/);
+  await shows(page, /No value yet: press Refresh[\s\S]*No feed value cached/);
 
   await press(page, "Refresh feed values");
   await shows(page, /42[\s\S]*Fetched just now[\s\S]*Feed values fetched just now/);
