@@ -76,9 +76,11 @@ check('fixture: the conflict was real, and the solved merge has two parents', gi
 // An unfinished state of a landed branch is in the history of stage, but stage never pointed at it.
 const land = (branch) => { git('checkout', '-q', 'stage'); git('merge', '-q', '--no-ff', '-m', 'Merge pull request', branch); return git('rev-parse', 'HEAD'); };
 from(root);
-const takesFix = commit({ 'b.txt': 'fixed\n' }, 'the fix');
+const fix = commit({ 'b.txt': 'fixed\n' }, 'the fix');
+from(root);
+const takesFix = commit({ 'b.txt': 'fixed\n' }, 'work in progress: take the fix');
 const undoesFix = commit({ 'b.txt': 'b\n' }, 'work in progress: undo it');
-const stage3 = land(takesFix);
+const stage3 = land(fix);
 const landedLater = land(merge(undoesFix, stage3));
 from(merge(takesFix, stage3));
 const approvedB = commit({ 'g.txt': 'g\n' }, 'another reviewed change');
@@ -125,7 +127,7 @@ refuses('the approved commit as the second parent', prove(swapped), /first paren
 refuses('two merges at once, against the commit before both', prove(cleanTwice), /first parent/);
 check('an unknown commit or an unreachable repository throws: nothing is known', /git fetch failed/.test(prove('9'.repeat(40)).threw ?? '')
   && /git fetch failed/.test((() => { try { cleanStageMerge({ dir, url: `${url}-gone`, head: clean, reviewed: approved }); } catch (e) { return e.message; } })() ?? ''));
-check('the copy is bare and has no hooks', fs.existsSync(path.join(dir, 'HEAD')) && !fs.existsSync(path.join(dir, 'hooks')) && !fs.existsSync(path.join(dir, 'a.txt')));
+check('the copy is made again, bare and without hooks', prove(clean).ok === true && fs.existsSync(path.join(dir, 'HEAD')) && !fs.existsSync(path.join(dir, 'hooks')) && !fs.existsSync(path.join(dir, 'a.txt')));
 fs.writeFileSync(path.join(dir, 'HEAD.lock'), '');
 fs.rmSync(path.join(dir, 'objects'), { recursive: true });
 check('a damaged copy fails once and is made new', /git \w+ failed/.test(prove(clean).threw ?? '') && prove(clean).ok === true);
