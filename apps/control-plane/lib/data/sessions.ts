@@ -21,12 +21,12 @@ import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { readMachineRegistry } from "@dodd/core-lib/project-identity";
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import type { SessionRef } from "@dodd/tasks";
-import { AGY_SESSIONS_SCRIPT, CODEX_SESSIONS_SCRIPT, SESSIONS_SCRIPT, WORKSPACE_ROOT } from "@/lib/config";
+import { AGY_SESSIONS_SCRIPT, CODEX_SESSIONS_SCRIPT, HOME_SCRIPT, SESSIONS_SCRIPT, WORKSPACE_ROOT } from "@/lib/config";
 import { SESSION_AGENTS, type SessionAgentId, type SessionAgentTab } from "@/lib/session-agents";
 import { runsBySessionId } from "@/lib/jobs";
 import { sessionTracking } from "@/lib/data/tasks";
 import { isStaging } from "@/lib/staging";
-import { furtherHomes, homeUnreadable, NONE_FURTHER, sessionFiles, TRANSCRIPT_DIR, type FurtherHomes } from "@/lib/data/session-homes";
+import { furtherHomes, homeUnreadable, NONE_FURTHER, nothing, sessionFiles, TRANSCRIPT_DIR, usedHomes, type FurtherHomes, type HomeRead } from "@/lib/data/session-homes";
 
 const SCRIPT_TIMEOUT_MS = 20_000;
 const FAST_CACHE_MS = 30_000;
@@ -42,9 +42,11 @@ type ScriptResult = unknown;
 // Keyed by argument set: the Sessions page and the Overview ask for different lists.
 const fastCache = new Map<string, { at: number; data: ScriptResult }>();
 
-const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
-const codexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
-const agyHome = () => process.env.AGY_HOME || process.env.ANTIGRAVITY_HOME || path.join(os.homedir(), ".gemini");
+/** Where a tool keeps its home when no variable says otherwise. */
+const standardHome = (agent: SessionAgentId) => path.join(os.homedir(), { claude: ".claude", codex: ".codex", antigravity: ".gemini" }[agent]);
+const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || standardHome("claude");
+const codexHome = () => process.env.CODEX_HOME || standardHome("codex");
+const agyHome = () => process.env.AGY_HOME || process.env.ANTIGRAVITY_HOME || standardHome("antigravity");
 
 const HOME_VARIABLE: Record<SessionAgentId, string> = {
   claude: "CLAUDE_CONFIG_DIR",
@@ -85,14 +87,14 @@ function providerEnvironment(agent: SessionAgentId, home: string, workspaceScope
 function listedHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): FurtherHomes {
   if (workspaceScoped || agent === "antigravity") return NONE_FURTHER;
   const homes = readMachineRegistry(WORKSPACE_ROOT).registry.agentHomes as Record<string, Record<string, unknown>> | undefined;
-  return furtherHomes(agent, homes?.[agent]?.extraHomes, primary);
+  return furtherHomes(homes?.[agent]?.extraHomes, primary);
 }
 
 /** Those that are read: absolute folders that hold the agent's transcript
  *  folder. The primary home and repeats are dropped. Unset, unreadable or invalid: none. */
 function extraHomes(agent: SessionAgentId, primary: string, workspaceScoped: boolean): string[] {
   try {
-    return listedHomes(agent, primary, workspaceScoped).used;
+    return usedHomes(agent, listedHomes(agent, primary, workspaceScoped).listed);
   } catch {
     return [];
   }
@@ -104,11 +106,13 @@ function sessionHomes(agent: SessionAgentId, workspaceScoped: boolean): string[]
   return [primary, ...extraHomes(agent, primary, workspaceScoped)];
 }
 
-/** The homes of an agent as the owner set them up, for the Providers page: also a home that is missing or holds no sessions. */
+/** The homes of an agent as the owner set them up, for the Providers page, without a look at any of them. */
 export interface AgentHomes extends Pick<FurtherHomes, "skipped"> {
   agent: SessionAgentId;
   /** Full paths, the default home first. They stay on the server. */
   homes: string[];
+  /** A variable such as CLAUDE_CONFIG_DIR puts the default home at another place than the tool's own. */
+  moved: boolean;
 }
 
 /** `workspace`: the homes are the workspace's own. `unread`: the private file cannot be read, so further homes are not known. */
@@ -123,7 +127,7 @@ export function allAgentHomes(): { agents: AgentHomes[]; workspace: string | nul
     } catch {
       unread = true;
     }
-    return { agent, homes: [primary, ...further.listed], skipped: further.skipped };
+    return { agent, homes: [primary, ...further.listed], moved: !scoped && path.resolve(primary) !== standardHome(agent), skipped: further.skipped };
   });
   return { agents, workspace: scoped ? WORKSPACE_ROOT : null, unread };
 }
@@ -163,12 +167,17 @@ function runSessionsScript(args: string[], timeoutMs: number, agent: SessionAgen
     if (args.includes("--detail")) return Promise.reject(new SessionNotFoundError("Session not found."));
     return Promise.resolve([]);
   }
-  const script = READERS[agent];
+  return runReader(READERS[agent], args, timeoutMs, providerEnvironment(agent, home, workspaceScoped), args.includes("--detail"));
+}
+
+/** Runs a reader script and gives what it prints. `gone`: the process has ended, which can be long after the time limit. */
+function runReader(script: string, args: string[], timeoutMs: number, env: NodeJS.ProcessEnv, detail = false, gone?: () => void): Promise<ScriptResult> {
   return new Promise((resolve, reject) => {
     if (!fs.existsSync(script)) {
+      if (gone) queueMicrotask(gone);
       return reject(new Error(`session reader not found at ${script}`));
     }
-    const child = spawn(process.execPath, [script, ...args], { windowsHide: true, env: providerEnvironment(agent, home, workspaceScoped) });
+    const child = spawn(process.execPath, [script, ...args], { windowsHide: true, env });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
@@ -177,11 +186,12 @@ function runSessionsScript(args: string[], timeoutMs: number, agent: SessionAgen
     }, timeoutMs);
     child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
     child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
-    child.on("error", (err) => { clearTimeout(timer); reject(err); });
+    child.on("error", (err) => { clearTimeout(timer); gone?.(); reject(err); });
     child.on("close", (code) => {
       clearTimeout(timer);
+      gone?.();
       if (code !== 0) {
-        if (code === 2 && args.includes("--detail") && /^(?:Session not found: |Session [\w-]+ not found under )/.test(stderr)) {
+        if (code === 2 && detail && /^(?:Session not found: |Session [\w-]+ not found under )/.test(stderr)) {
           return reject(new SessionNotFoundError("Session not found."));
         }
         return reject(new Error(`session reader exit ${code}: ${stderr.trim() || stdout.trim() || "no output"}`));
@@ -193,6 +203,23 @@ function runSessionsScript(args: string[], timeoutMs: number, agent: SessionAgen
       }
     });
   });
+}
+
+/** With the start of the process, which takes a while on a busy computer. */
+const HOME_TIMEOUT_MS = 5_000;
+/** By home. One that hangs stays here until its process has ended, so asking again starts no second one. */
+const homeReads = new Map<string, Promise<HomeRead>>();
+
+/** What a home is and holds, for the Providers page, read in a process of its own: a home that does not answer (a dead network folder)
+ *  can't be read, and nothing else waits for it longer than the time limit. */
+export function readHomeApart(agent: SessionAgentId, home: string, workspaceScoped: boolean): Promise<HomeRead> {
+  const key = JSON.stringify([agent, home]);
+  const running = homeReads.get(key);
+  if (running) return running;
+  const read = runReader(HOME_SCRIPT, [agent, home], HOME_TIMEOUT_MS, providerEnvironment(agent, home, workspaceScoped), false, () => homeReads.delete(key))
+    .then((data) => data as HomeRead, () => nothing("unreadable"));
+  homeReads.set(key, read);
+  return read;
 }
 
 /** Attach the run-state row of a scheduled run, joined on claude's session id,

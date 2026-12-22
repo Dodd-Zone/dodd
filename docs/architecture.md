@@ -229,7 +229,8 @@ reader per agent with the same flags and output: `claude-sessions.cjs` for
 Claude Code's under `~/.claude/projects/`, `codex-sessions.cjs` for Codex's
 under `~/.codex/sessions/`. What they share (search, secret masking, the
 timeline cap) is `sessions-shared.cjs`; the agents are listed in
-`lib/session-agents.ts`. They only read.
+`lib/session-agents.ts`. They only read. `read-home.cjs` is a child process, too: it reads one home for
+System > Providers; what a home holds is in `home-files.cjs`, which the counts on Sessions share.
 
 ## Data on disk
 
