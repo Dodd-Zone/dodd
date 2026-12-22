@@ -37,10 +37,40 @@ export function validTimezone(tz: string): boolean {
   }
 }
 
+const MONTHS = ",jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec".split(",");
+const DAYS = "sun,mon,tue,wed,thu,fri,sat".split(",");
+const FIELDS: [min: number, max: number, names: string[]][] = [[0, 59, []], [0, 59, []], [0, 23, []], [1, 31, []], [1, 12, MONTHS], [0, 7, DAYS]];
+
+/** A schedule as cron-parser 5 is given it. It refuses a value listed twice, and a full range such as 1-31 is no longer
+ *  "any day" to it; version 4 planned both. So a repeated value is listed once and a full range becomes `*`. Every
+ *  other field stays as written, a wrong one too, so that the error names what the user typed. */
+export function plannerCron(cron: string): string {
+  const fields = cron.trim().split(/\s+/);
+  return fields.map((field, i) => {
+    const [min, max, names] = FIELDS[i + 6 - fields.length] ?? [1, 0, []];
+    const week = names === DAYS;
+    const num = (s: string) => (/\d/.test(s) ? Number(s) : names.indexOf(s));
+    const values: number[] = [];
+    for (const part of field.toLowerCase().split(",")) {
+      const [all, from, to, every = "1"] = /^(?:\*|(\d+|[a-z]{3})(?:-(\d+|[a-z]{3}))?)(?:\/(\d+))?$/.exec(part) ?? [];
+      const first = from ? num(from) : min;
+      const step = Number(every);
+      const last = to ? num(to) : from && !all?.includes("/") ? first : max;
+      if (!all || first < min || last > max || first > last || step < 1) return field;
+      // 7 is Sunday, like 0. Version 4 also planned Sunday when the step passes over it (2-7/2), so that is listed too.
+      if (week && last === 7) values.push(0, ...(first > 0 && (7 - first) % step ? [0] : []));
+      for (let v = first; v <= last; v += step) if (!week || last < 7 || (v > 0 && first < 7)) values.push(v);
+    }
+    const once = [...new Set(values)];
+    if (week ? values.length === 8 : once.length === max - min + 1) return "*"; // the week as version 4 counted it: 1-7, not 0-6
+    return once.length < values.length ? once.filter((v) => !week || v < 7).join() : field;
+  }).join(" ");
+}
+
 /** The fire before or after `now` in the zone, as ISO. Goes through Date, whose toISOString throws on an invalid
  *  time where cron-parser's own returns null. */
 function fireIso(dir: "prev" | "next", cron: string, now: Date, tz: string): string {
-  return CronExpressionParser.parse(cron, { currentDate: now, tz })[dir]().toDate().toISOString();
+  return CronExpressionParser.parse(plannerCron(cron), { currentDate: now, tz })[dir]().toDate().toISOString();
 }
 
 /** isEnabled is the caller's effective-enabled check (dodd.config.yaml over the definition default). */

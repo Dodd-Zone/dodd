@@ -18,7 +18,7 @@ import { resolveCapabilities } from "./capabilities.ts";
 import { openRunStore, RUN_LOCK_BUSY } from "@dodd/run-state";
 import { acquireLock, releaseLock, clearStaleLock, processStartMs, type RunResult } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
-import { planRuns, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
+import { planRuns, plannerCron, nextFireIso, refreshHandledNextDue, seedForward, isSeedRecord } from "./catchup.ts";
 import { executeJob, localDateInTz, type JobRunner } from "./execute.ts";
 import { buildNodeInvocation, interpretNodeResult } from "./run-node.ts";
 import {
@@ -158,6 +158,26 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
   check("an expression that can never fire is an error that says why, and the job beside it is still planned",
     bad.reason === "error" && /day of month/.test(bad.detail ?? "") && good.reason === "seed", JSON.stringify([bad, good]));
   check("cronError gives the same reason", /day of month/.test(cronError(never, "UTC") ?? ""), String(cronError(never, "UTC")));
+}
+
+// Saved schedules keep the fires cron-parser 4 gave them: a value listed twice, and a full range beside the other day field.
+{
+  const was: Record<string, [prev: string, next: string]> = {
+    "0,0 9 * * *": ["2026-06-10T09:00", "2026-06-11T09:00"],
+    "0 9 * * 0,7": ["2026-06-07T09:00", "2026-06-14T09:00"],
+    "0 9 * * 1,MON": ["2026-06-08T09:00", "2026-06-15T09:00"],
+    "*,5 * * * *": ["2026-06-10T11:59", "2026-06-10T12:01"],
+    "0 9 */1 * 1": ["2026-06-08T09:00", "2026-06-15T09:00"],
+    "0 9 1 * 1-7": ["2026-06-01T09:00", "2026-07-01T09:00"],
+  };
+  for (const [cron, [prev, next]] of Object.entries(was)) {
+    const [p] = planRuns([{ ...daily, name: "as-before", cron, timezone: "UTC" }], store, now, on);
+    check(`'${cron}' is accepted and planned as before`, cronError(cron, "UTC") === null && p.cron === cron && p.prevFire === `${prev}:00.000Z` && p.nextFire === `${next}:00.000Z`, JSON.stringify(p));
+  }
+  check("a step that passes over Sunday keeps it, as before", plannerCron("0 9 * * 2-7/2") === "0 9 * * 0,2,4,6", plannerCron("0 9 * * 2-7/2"));
+  const asWritten = ["0 9 * * *", "*/15 * * * *", "15 9 * * MON-FRI", "0 9 1,15 JAN,jul *", "0 */6 * * 1-5", "0 9 1 * 0-6", "0 */10 * * * *",
+    "61 9 * * *", "0 9 * * MON#1", "0 9 L * *", "0 9 * * FRI-MON", "*/00 9 * * *", "0 9 * *", "@daily"];
+  check("an ordinary expression and a wrong one reach cron-parser as written", asWritten.every((e) => plannerCron(e) === e), asWritten.filter((e) => plannerCron(e) !== e).join(" | "));
 }
 
 // A run abandoned by a hard kill is still "running" in SQLite. The first job
