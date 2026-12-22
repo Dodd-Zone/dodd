@@ -92,6 +92,8 @@ export function InboxView({
   const selected = live?.id ?? null;
   const isOpen = live !== null || result !== null;
   const title = note?.title ?? "";
+  // The address already names a note: a row click moves to another record, which replaces the entry.
+  const named = open !== null || processed !== null || missing;
 
   async function archive(n: InboxNoteRow) {
     const ok = await askConfirm(`"${n.title}" leaves the Inbox and no task is created. It is kept under inbox/triaged/ with the reason.`, { title: "Archive this note?", confirmLabel: "Archive" });
@@ -226,7 +228,7 @@ export function InboxView({
                         <time className="ib-row-when" dateTime={n.when} title={`Captured ${noteStampZoned(n.when, zone)}`}>
                           {noteStamp(n.when, zone)}
                         </time>
-                        <Link href={href(n.id, query)} className="ib-row-title" aria-current={n.id === selected ? "true" : undefined} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setPicked(n.id); }}>
+                        <Link href={href(n.id, query)} replace={named} className="ib-row-title" aria-current={n.id === selected ? "true" : undefined} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setPicked(n.id); }}>
                           {n.title}
                         </Link>
                         <span className="ib-row-text">{noteExcerpt(n)}</span>

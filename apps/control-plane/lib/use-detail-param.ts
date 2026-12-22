@@ -7,13 +7,15 @@
 //   open(id)   from the list: a new history entry (push), so Back closes it.
 //              From another open record: replace, so one Back still returns
 //              to the list.
-//   close()    the ✕ and Escape: when the entry before this one is this page
-//              without the record (it was opened from the list, by open() or
-//              a link), go back to it, so a later Back does not reopen what
-//              was just closed. Otherwise (a deep link, a new tab) replace.
+//   close()    the ✕, Escape and the phone's Back (D17): when the entry before
+//              this one is a page of this app, go back to it, so a task opened
+//              from a mission closes onto the mission and a later Back does not
+//              reopen what was just closed. Otherwise (a deep link, a new tab,
+//              an entry from another site) replace the address with this page
+//              without the record, so closing never leaves the app.
 //
-// "The entry before" is read from the Navigation API (navigation.entries());
-// a browser without it gets replace, which is what every page did before.
+// "The entry before" is read from the Navigation API (navigation.entries()),
+// which lists this origin's entries only. A browser without it gets replace.
 //
 // { shallow: true } is for a page whose server render does not read the record
 // (Today, a roadmap, System, Sessions): the address is written with the
@@ -25,14 +27,12 @@ import { useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 type Router = ReturnType<typeof useRouter>;
-type NavigationLike = { currentEntry: { index: number } | null; entries(): { url: string | null }[] };
-
-/** A comparable form of an address: the path and the sorted query. */
-function key(u: URL): string {
-  const q = new URLSearchParams(u.search);
-  q.sort();
-  return `${u.pathname}?${q.toString()}`;
-}
+type Entry = { url: string | null; key: string };
+type NavigationLike = {
+  currentEntry: { index: number } | null;
+  entries(): Entry[];
+  traverseTo(key: string): { committed: Promise<unknown>; finished: Promise<unknown> };
+};
 
 /** `href` (absolute or relative to the page) without the record's parameter(s), as path and query. */
 export function withoutParam(href: string, param: string | string[], base = "http://x/"): string {
@@ -42,24 +42,38 @@ export function withoutParam(href: string, param: string | string[], base = "htt
   return qs ? `${u.pathname}?${qs}` : u.pathname;
 }
 
-/** True when the history entry before the current one is `target`: Back lands exactly there. */
-export function previousEntryIs(target: string, nav: NavigationLike | undefined, here: string): boolean {
-  const i = nav?.currentEntry?.index ?? -1;
-  if (!nav || i < 1) return false;
-  const prev = nav.entries()[i - 1]?.url;
-  if (!prev) return false;
-  const a = new URL(prev);
-  const b = new URL(target, here);
-  return a.origin === b.origin && key(a) === key(b);
+/**
+ * The entry that closing the record goes back to, or null when the address is to be replaced instead: no
+ * record in the address, no earlier entry of this app (/api/ answers are not pages), or an earlier entry
+ * that is this page with the same record still open (a view switch kept it), where Back would not close it.
+ */
+export function backEntry(param: string | string[], nav: NavigationLike | undefined, here: string): Entry | null {
+  const names = [param].flat();
+  const now = new URL(here);
+  if (!nav || !names.some((p) => now.searchParams.has(p))) return null;
+  const entry = nav.entries()[(nav.currentEntry?.index ?? -1) - 1];
+  if (!entry?.url) return null;
+  const prev = new URL(entry.url);
+  if (prev.origin !== now.origin || prev.pathname.startsWith("/api/")) return null;
+  if (prev.pathname === now.pathname && names.every((p) => prev.searchParams.get(p) === now.searchParams.get(p))) return null;
+  return entry;
 }
 
-/** Close the record named by `param` (one name, or all that name it, as ?group=&state=): Back when it was opened from the list, else replace. */
+/** Close the record named by `param` (one name, or all that name it, as ?group=&state=): back to the page of this app it was opened from, else replace. */
 export function closeDetail(router: Router, param: string | string[], { shallow = false }: { shallow?: boolean } = {}) {
   const here = window.location.href;
-  const target = withoutParam(here, param, here);
   const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
-  if (previousEntryIs(target, nav, here)) window.history.back();
-  else if (shallow) window.history.replaceState(null, "", target);
+  const back = backEntry(param, nav, here);
+  if (nav && back) {
+    // To that entry by its key, not history.back(): a second ✕ or Escape before the first lands asks for the
+    // same entry again, so two presses cannot walk one page further (out of the app).
+    const going = nav.traverseTo(back.key);
+    going.committed.catch(() => {});
+    going.finished.catch(() => {});
+    return;
+  }
+  const target = withoutParam(here, param, here);
+  if (shallow) window.history.replaceState(null, "", target);
   else router.replace(target, { scroll: false });
 }
 
