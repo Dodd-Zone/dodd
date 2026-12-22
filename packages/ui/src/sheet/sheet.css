@@ -1,5 +1,5 @@
-/* Sheet: what a phone opens over the page, at its lower edge. Needs tokens.css and button.css. Knobs: --sheet-max-height (of the box, as a
-   part of what is seen of the page). Parts: scrim, box, head, title, actions. */
+/* Sheet: what a phone opens over the page, at its lower edge. Needs tokens.css and button.css, with a cross also tooltip.css.
+   Knobs: --sheet-max-height (of the box, as a part of what is seen of the page). Parts: scrim, box, head, title, actions, body. */
 .dodd-sheet {
   position: fixed;
   inset: 0 0 auto;
@@ -29,17 +29,45 @@
   gap: var(--dodd-space-sm);
   box-sizing: border-box;
   max-height: var(--sheet-max-height, 85%);
-  padding: var(--dodd-space-sm) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
-  overflow: hidden auto;
+  padding: var(--dodd-space-sm) var(--dodd-space-lg) 0;
+  overflow: hidden;
   border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
   border-radius: var(--dodd-radius-lg) var(--dodd-radius-lg) 0 0;
   background: var(--dodd-color-surface);
 }
-.dodd-sheet > [data-part='box'] > [data-part='head'] { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); padding-inline-start: var(--dodd-space-sm); }
+/* The buttons go under the title where a readable part of it has no room beside them. */
+.dodd-sheet > [data-part='box'] > [data-part='head'] {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--dodd-space-sm);
+  padding-inline-start: var(--dodd-space-sm);
+}
 .dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='title'] {
-  min-width: 0;
+  flex: 1 1 7em;
+  min-width: min(7em, 100%);
   color: var(--dodd-color-text);
   font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
   overflow-wrap: anywhere;
 }
-.dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='actions'] { display: flex; flex: none; gap: var(--dodd-space-xs); }
+.dodd-sheet > [data-part='box'] > [data-part='head'] > [data-part='actions'] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dodd-space-xs);
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+/* Only this part scrolls. It reaches the edges of the box, so that it does not cut the ring of what has the focus. */
+.dodd-sheet > [data-part='box'] > [data-part='body'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dodd-space-sm);
+  min-height: 0;
+  margin: calc(-1 * var(--dodd-space-xs)) calc(-1 * var(--dodd-space-lg)) 0;
+  padding: var(--dodd-space-xs) var(--dodd-space-lg) max(var(--dodd-space-lg), env(safe-area-inset-bottom));
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+}

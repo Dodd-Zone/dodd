@@ -244,7 +244,7 @@ The same contract. A **Field** gives one input its label, help and error; the in
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said` |
+| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said`, and in a sheet `body` |
 | **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
 | **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
@@ -275,21 +275,50 @@ The same contract. A **Field** gives one input its label, help and error; the in
 Back closes what lies over the page, one thing at a time, and stays on the page. Nothing is added to the history, so a router hears nothing.
 
 ```tsx
-{open ? <Sheet title="Add a note" start={field} onClose={() => setOpen(false)}>…</Sheet> : null}
+import { useRef, useState } from 'react';
+import { Button, Field, Sheet, TextField } from '@dodd/ui';
+import '@dodd/ui/tokens.css';
+import '@dodd/ui/focus.css';
+import '@dodd/ui/button.css';
+import '@dodd/ui/field.css';
+import '@dodd/ui/text-field.css';
+import '@dodd/ui/sheet.css';
 
-useCloseRequest(open, () => setOpen(false)); // in a panel, which is no dialog
+export function AddNote({ onSave }: { onSave: (note: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const save = () => { onSave(field.current?.value ?? ''); setOpen(false); };
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Add a note</Button>
+      {open ? (
+        <Sheet title="Add a note" start={field} onClose={() => setOpen(false)} actions={<Button variant="primary" onClick={save}>Save</Button>}>
+          <Field label="Note"><TextField ref={field} /></Field>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
 ```
+
+A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => setOpen(false))`.
 
 | | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `actions` (other buttons), `start` (a ref: what has the focus first), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions` |
+| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
 
 - **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
   alone when nobody pressed anything since the last time, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
+- **You decide by the window's width:** a Sheet is one at every width, 1920px too. `usePhone()` is true at 760px and less; where it is false, show the same content in a `<dialog>` or a box of your own.
+  Select, MultiSelect and Combobox do that by themselves.
+- **Without `sheet.css`** a sheet is a bare box at the top of the page and a long list runs out of the window. A Select needs that file too and shows it only on a phone, so look there once.
+- Title and buttons stay in view, the content scrolls. Presses in it do not reach a clickable row around it. A keyboard that comes does not cover the field somebody types in.
 - A Sheet is open while it is rendered. `onClose` gets the press on its button or beside it; without one it was Escape or Back. The focus goes back to
   where it was. To move it somewhere else in the same step, first call `close()` on the Sheet's ref: until then the page takes no focus.
 - `useCloseRequest` is about Back. Handle Escape as before and call `preventDefault`, then it does not count twice.
-- A host may keep something open, for example for unsaved text. It is asked once, and again only after the next press, so nobody is caught in it.
+- A host may keep something open, for example for unsaved text. It is asked for each Back that follows a press. A second Back in a row can't be refused: the host hears of it, and one more leaves the page, so nobody is
+  caught in it. After the next press it is asked again.
+- Do not open a panel and a list or menu in it in the same step, such as with `defaultOpen`: the browser may count both as one, and one Back closes both. Open the inner one at the next press.
 - It rests on `CloseWatcher`. A browser without it leaves the page on Back, as before, and everything else works.
 - To test it, use `escapeIsBack` in `apps/control-plane/e2e/lib/device.mjs`: `page.goBack` is not Back on a phone.
 

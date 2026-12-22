@@ -75,6 +75,7 @@ export { ChoiceChips, type ChoiceChipsProps } from './choice-chips/ChoiceChips.t
 export { Switch, type SwitchProps } from './switch/Switch.tsx';
 export { Sheet, type SheetProps } from './sheet/Sheet.tsx';
 export { useCloseRequest } from './use-close-request.ts';
+export { usePhone } from './use-popover.ts';
 export { Select, type SelectProps } from './select/Select.tsx';
 export type { ListOption } from './select/options.ts';
 export { MultiSelect, type MultiSelectProps } from './multi-select/MultiSelect.tsx';

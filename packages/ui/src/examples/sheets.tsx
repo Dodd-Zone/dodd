@@ -36,6 +36,40 @@ function Kept(): ReactElement {
   );
 }
 
+/** Longer than the window, with two answers in its head. */
+function Report(): ReactElement {
+  const [open, setOpen] = useState(false);
+  const answer = (what: string) => { emit(what); setOpen(false); };
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Report</Button>
+      {open ? (
+        <Sheet title="Unsaved feedback report" done="Keep writing" actions={<Button variant="primary" onClick={() => answer('discarded')}>Discard text</Button>} onClose={() => answer('kept')}>
+          <p className="ex-sentence">What you wrote so far.</p>
+          {['What happened', 'What you expected', 'Where', 'Since when', 'How often', 'Browser', 'Window', 'Steps', 'Notes', 'Contact'].map((label) => <Field key={label} label={label}><TextField /></Field>)}
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+
+/** Around it something that opens on a press, as a row does. */
+function InRow(): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="ex-row" onClick={() => emit('row pressed')} onKeyDown={(e) => { if (e.key === 'Enter') emit('row by key'); }}>
+      <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><Button onClick={() => setOpen(true)}>Capture</Button></span>
+      {open ? <Sheet title="Capture" cross onClose={() => { emit('closed'); setOpen(false); }}><p className="ex-sentence">Nothing to press in here.</p></Sheet> : null}
+    </div>
+  );
+}
+
+/** Its host is asked, and keeps the list open until it is told otherwise. */
+function KeptList(): ReactElement {
+  const [open, setOpen] = useState(false);
+  return <Select label="Owner" options={[{ value: 'me', label: 'Me' }, { value: 'agent', label: 'Agent' }]} open={open} onOpenChange={(next) => { emit(`open:${next}`); if (next) setOpen(true); }} />;
+}
+
 /** A panel beside the page, which is no dialog. While something is unsaved it stays. */
 function Panel(): ReactElement {
   const [open, setOpen] = useState(false);
@@ -71,5 +105,8 @@ function Panel(): ReactElement {
 export const sheetExamples: readonly Example[] = [
   { component: 'Sheet', name: 'with a text field', node: <Note /> },
   { component: 'Sheet', name: 'kept open by its host', node: <Kept /> },
+  { component: 'Sheet', name: 'longer than the window', node: <Report /> },
+  { component: 'Sheet', name: 'in a clickable row', node: <InRow /> },
+  { component: 'Sheet', name: 'of a list that stays open', node: <KeptList /> },
   { component: 'Close request', name: 'a panel of the page', node: <Panel /> },
 ];

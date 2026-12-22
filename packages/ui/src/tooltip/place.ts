@@ -83,20 +83,29 @@ export function showListAt(popup: HTMLElement, anchor: Element): () => void {
     if (list) list.scrollTop = scrolled;
   });
   grown.observe(popup, { childList: true, characterData: true, subtree: true });
+  // Chips that go on a second line make the control higher. Where the list is does not change that, so this is no loop.
+  const wrapped = new ResizeObserver(move);
+  wrapped.observe(anchor);
   return () => {
     grown.disconnect();
+    wrapped.disconnect();
     hide();
   };
 }
 
-/** Shows a sheet over all that can be seen of the page, which is less while a phone's keyboard is there. */
+/** Shows a sheet over all that can be seen of the page, which is less while a phone's keyboard is there. What somebody types in stays in view when it comes. */
 export function showSheet(popup: HTMLDialogElement): () => void {
+  let before = 0;
   popup.style.cssText = '';
   return show(popup, () => {
     const seen = window.visualViewport;
     // A page that is zoomed in shows less of itself too, and there the sheet stays as it is.
     const covered = seen && Math.abs(seen.scale - 1) < 0.01;
     popup.style.top = `${covered ? seen.offsetTop : 0}px`;
-    popup.style.height = `${covered ? seen.height : window.innerHeight}px`;
+    const height = covered ? seen.height : window.innerHeight;
+    popup.style.height = `${height}px`;
+    const typedIn = document.activeElement;
+    if (height < before && typedIn && popup.contains(typedIn)) typedIn.scrollIntoView({ block: 'nearest' });
+    before = height;
   });
 }
