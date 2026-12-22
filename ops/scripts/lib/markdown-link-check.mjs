@@ -1,7 +1,8 @@
 // Broken relative links between the Markdown files of content/: a link to a file that isn't there, to one that
 // differs only in upper and lower case (Windows opens it, Linux doesn't), or to a heading that isn't there.
 // Knowledge > Health and doctor both count with this. Not checked: web and absolute links, links in code or
-// comments, _template folders, dot folders, and report files under ops-runs/ that the content rules leave out.
+// comments, _template, node_modules and dot folders, and report files under ops-runs/ that the content rules leave
+// out.
 // It only reads. A `cache` map kept by the caller spares parsing a file again until its date or size changes.
 import fs from "node:fs";
 import path from "node:path";
@@ -122,7 +123,8 @@ export function brokenMarkdownLinks(ws, { cache = new Map() } = {}) {
   const files = [];
   const walk = (dir, rel) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || entry.name === "_template") continue;
+      // node_modules: a tool kept with a mission brings its packages' own pages.
+      if (entry.name.startsWith(".") || entry.name === "_template" || entry.name === "node_modules") continue;
       const at = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walk(path.join(dir, entry.name), at);
       else if (entry.isFile() && entry.name.toLowerCase().endsWith(".md") && !(at.startsWith("ops-runs/") && !classifyPath(at, model))) files.push(at);
