@@ -209,6 +209,20 @@ export function selftest({ SELF, OPEN, CLOSE, quoteArg }) {
     wantsFail('missing status field fails', ciCheck(f, mkScen(H, [okRun(H, { status: undefined })]), []), 'CI_NOT_SUCCESS');
     wantsFail('in-progress run fails', ciCheck(f, mkScen(H, [okRun(H, { status: 'in_progress', conclusion: null })]), []), 'CI_NOT_SUCCESS');
     wantsFail('failed run fails', ciCheck(f, mkScen(H, [okRun(H), okRun(H, { conclusion: 'failure' })]), []), 'CI_NOT_SUCCESS');
+    // a cancelled run is excused only by a newer successful run of the same check
+    const app = { id: 1 };
+    const cancelledRun = (o = {}) => okRun(H, { app, name: 'pr-text', conclusion: 'cancelled', ...o });
+    const textRun = (o = {}) => okRun(H, { app, name: 'pr-text', ...o });
+    wants('a cancelled run replaced by a newer successful run passes', ciCheck(f, mkScen(H, [cancelledRun(), textRun()]), []), 0, null, 'CI: verified');
+    { const older = cancelledRun(); const newer = textRun(); wants('... in either order in the answer', ciCheck(f, mkScen(H, [newer, older]), []), 0, null, 'CI: verified'); }
+    wantsFail('a cancelled run alone fails', ciCheck(f, mkScen(H, [okRun(H), cancelledRun()]), []), 'CI_NOT_SUCCESS');
+    wantsFail('a cancelled run newer than the successful one fails', ciCheck(f, mkScen(H, [textRun(), cancelledRun()]), []), 'CI_NOT_SUCCESS');
+    wantsFail('a newer success of another check does not excuse it', ciCheck(f, mkScen(H, [cancelledRun(), textRun({ name: 'ci' })]), []), 'CI_NOT_SUCCESS');
+    wantsFail('a newer success of the same name from another app does not excuse it', ciCheck(f, mkScen(H, [cancelledRun(), textRun({ app: { id: 2 } })]), []), 'CI_NOT_SUCCESS');
+    wantsFail('runs without an app are never matched', ciCheck(f, mkScen(H, [cancelledRun({ app: undefined }), textRun({ app: undefined })]), []), 'CI_NOT_SUCCESS');
+    wantsFail('a newer skipped run does not excuse it', ciCheck(f, mkScen(H, [okRun(H), cancelledRun(), textRun({ conclusion: 'skipped' })]), []), 'CI_NOT_SUCCESS');
+    wantsFail('a failed run is not excused by a newer success', ciCheck(f, mkScen(H, [cancelledRun({ conclusion: 'failure' }), textRun()]), []), 'CI_NOT_SUCCESS');
+    wantsFail('a newer run that failed does not excuse it', ciCheck(f, mkScen(H, [cancelledRun(), textRun({ conclusion: 'failure' })]), []), 'CI_NOT_SUCCESS');
     wantsFail('skipped-only CI fails', ciCheck(f, mkScen(H, [okRun(H, { conclusion: 'skipped' })]), []), 'CI_NOT_SUCCESS');
     wantsFail('missing conclusion fails', ciCheck(f, mkScen(H, [okRun(H, { conclusion: undefined })]), []), 'CI_NOT_SUCCESS');
     wantsFail('truncated results fail', ciCheck(f, mkScen(H, [okRun(H)], { total: 150 }), []), 'CI_NOT_SUCCESS');

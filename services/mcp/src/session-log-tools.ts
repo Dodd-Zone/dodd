@@ -8,7 +8,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
@@ -42,6 +42,24 @@ export function withSessionId(text: string, sessionId: string): string {
   if (sessionIdsInHead(text.slice(0, 2000)).length) return text;
   if (/^---\r?\n/.test(text)) return text.replace(/^---\r?\n/, (m) => `${m}session_id: ${sessionId}\n`);
   return `---\nsession_id: ${sessionId}\n---\n\n${text}`;
+}
+
+/** The first part of `rel` (content-relative) that is a link, or null. A link could send the log
+ *  outside content/, or into another mission than the one it was meant for. Parts that do not exist
+ *  yet are fine: they are created as plain folders. `contentDir` itself may be a link. */
+function linkedPart(contentDir: string, rel: string): string | null {
+  const parts = rel.split("/");
+  let dir = realpathSync.native(contentDir);
+  for (let i = 0; i < parts.length; i++) {
+    const at = join(dir, parts[i]);
+    if (!lstatSync(at, { throwIfNoEntry: false })) return null;
+    let real: string | null = null;
+    try { real = realpathSync.native(at); } catch { /* a link to nothing */ }
+    // Compared as paths, so on Windows another letter case is not a link.
+    if (real === null || relative(at, real)) return `content/${parts.slice(0, i + 1).join("/")}`;
+    dir = at;
+  }
+  return null;
 }
 
 export interface SessionLogArgs {
@@ -116,8 +134,11 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   }
 
   const home = resolveSessionHome(workspaceRoot, { sessionId: a.session_id, home: a.home ?? null, task: a.task ?? null });
-  if (a.home && !home.folder && home.home !== trimTrailingSlashes(a.home.replace(/\\/g, "/").replace(/^content\//, ""))) {
+  if (a.home && home.home !== trimTrailingSlashes(a.home.replace(/\\/g, "/").replace(/^content\//, ""))) {
     return fail("home must be missions/<mission> and exist", { home: a.home });
+  }
+  if (home.elsewhere) {
+    return fail("this session already has a log in another mission: leave out home to write there", { home: a.home, session_folder: `content/${home.elsewhere.rel}` });
   }
   const contentDir = join(workspaceRoot, "content");
   // The general mission is created on first use; any other home must exist.
@@ -129,6 +150,13 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   if (!isWritableSessionFolder(folderRel)) return fail(`not a session folder: ${folderRel}`);
   const folderAbs = join(contentDir, ...folderRel.split("/"));
   const fileAbs = join(folderAbs, kind.file);
+  const fileRel = `${folderRel}/${kind.file}`;
+  const refuseLink = () => {
+    const link = linkedPart(contentDir, fileRel);
+    return link ? fail("the log's path goes through a link; nothing was written", { link }) : null;
+  };
+  const linked = refuseLink();
+  if (linked) return linked;
 
   let replaced = false;
   if (existsSync(fileAbs)) {
@@ -150,6 +178,8 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   };
   if (a.dry_run) return ok({ dry_run: true, ...result });
   mkdirSync(folderAbs, { recursive: true });
+  const linkedSince = refuseLink(); // a folder swapped for a link since the first check
+  if (linkedSince) return linkedSince;
   if (general && !existsSync(generalReadme)) writeFileAtomic(generalReadme, GENERAL_MISSION_README);
   writeFileAtomic(fileAbs, text);
   return ok(result);
@@ -197,7 +227,7 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
       description:
         "Write this session's log into the Dodd workspace from any working folder (a worktree, Codex, Antigravity): " +
         "kind summary (the lean log: summary.md with schema: 3), handoff, checkpoint, interaction-log or learnings (the full log, on request). " +
-        "The folder is found for you: the one that already records this session, else the home you name (missions/<m>), " +
+        "The folder is found for you: in the home you name (missions/<m>), else the one that already records this session, " +
         "else the session's task (its links), else its parent session's home, else content/missions/general/sessions/ (the general mission, created when missing). " +
         "A checkpoint (a save before /compact, for harnesses without the hook) goes to the session's local .dodd/sessions/<id>/checkpoint.md, never into content/. " +
         "The text is checked for credentials (refused, with the line, never the value) and against its schema; session_id is added to the frontmatter when missing. " +
@@ -207,7 +237,7 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
         session_id: z.string().describe("This session's id: CLAUDE_CODE_SESSION_ID, the Codex thread id, or the Antigravity conversation id."),
         kind: z.enum(["summary", "handoff", "checkpoint", "interaction-log", "learnings"]),
         content: z.string().describe("The whole file, frontmatter included."),
-        home: z.string().optional().describe("missions/<mission>, when the session has no folder yet."),
+        home: z.string().optional().describe("missions/<mission>, when the session has no folder yet. Refused when the session already has a folder in another mission."),
         slug: z.string().optional().describe("2-4 words for a new folder's name (YYYY-MM-DD-<slug>); default s-<first 8 of the id>."),
         task: z.string().regex(/^T-\d{4,}$/).optional().describe("The task the session worked on; its links pick the home."),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("The date for a new folder's name (default today)."),

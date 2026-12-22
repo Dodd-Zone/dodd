@@ -4,6 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { selftestEnv } from '../../../packages/core-lib/src/test-env.mjs';
 import { killTree } from './service-supervisor.mjs';
 
 export const DEFAULT_SUITE_TIMEOUT_MS = 15 * 60_000;
@@ -98,9 +99,10 @@ export async function runSuites(
         ? suite.args
         : [path.resolve(baseDir, suite.args[0]), ...suite.args.slice(1)];
     }
+    // selftestEnv: the caller's DODD_* switches never reach a suite.
     // DODD_NO_BROWSER=1: no suite may open a browser tab or start a dashboard.
     // Its own process group off Windows, so killTree can stop its children too.
-    const env = { ...process.env, ...(typeof suite === 'object' && suite.env ? suite.env : null), DODD_NO_BROWSER: '1' };
+    const env = { ...selftestEnv(), ...(typeof suite === 'object' && suite.env ? suite.env : null), DODD_NO_BROWSER: '1' };
     // 'inherit' means: to this console, each line prefixed with the suite's name, so
     // the output of suites running at the same time stays attributable.
     const prefixed = stdio === 'inherit';
