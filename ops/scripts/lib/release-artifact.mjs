@@ -109,6 +109,8 @@ export function corePruneRules({ platform = process.platform, arch = process.arc
     { id: 'next-cache', pattern: 'apps/control-plane/.next/cache' },
     // Next's build trace: timestamps and the build folder's paths.
     { id: 'next-trace', pattern: 'apps/control-plane/.next/trace' },
+    // What a dashboard run before packing copied there; the prerendered files themselves ship in server/app.
+    { id: 'next-route-cache', pattern: 'apps/control-plane/.next/server/route-cache' },
     // pnpm's install state: absolute store and build paths and a timestamp; nothing reads it at run time.
     { id: 'pnpm-state', pattern: 'node_modules/.modules.yaml' },
     { id: 'pnpm-state', pattern: 'node_modules/.pnpm' },

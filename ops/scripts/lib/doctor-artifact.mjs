@@ -15,31 +15,60 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { isDeepStrictEqual } from 'node:util';
 import { NEXT_BUILD_ID, readManifest, sha256File, validateManifest, verifyTree } from './release-artifact.mjs';
 
 /**
  * Files and folders (ending in /) the running core writes: not part of the release. Only what a
- * normal run creates and the build never ships: Next's cache and trace, its route cache (a served
- * icon.svg lands in .next/server/route-cache/), and the launcher's owner records, kept in a folder
- * named for the build output (`..next.dodd-owners` beside .next). Build output elsewhere in .next
- * (server/app, chunks, manifests) is not listed: an extra file there is a change.
+ * normal run creates and the build never ships: Next's cache and trace, and the launcher's owner
+ * records, kept in a folder named for the build output (`..next.dodd-owners` beside .next). Build
+ * output elsewhere in .next (server/app, chunks, manifests) is not listed: an extra file there is a
+ * change. Next's route cache is judged by content instead (isRouteCacheCopy).
  */
 export const RUNTIME_PATHS = Object.freeze([
   'apps/control-plane/.next/cache/',
   'apps/control-plane/.next/trace',
-  'apps/control-plane/.next/server/route-cache/',
   'apps/control-plane/..next.dodd-owners/',
 ]);
+const SERVER = 'apps/control-plane/.next/server';
+/** Where Next copies a prerendered route when it serves it, e.g. `<ROUTE_CACHE>APP_ROUTE/<hash>/$/icon.svg.body`. */
+export const ROUTE_CACHE = `${SERVER}/route-cache/`;
 /** The one native binary ensure-native may replace (ops/scripts/ensure-native.mjs). */
 export const REPAIRABLE_NATIVE = 'node_modules/better-sqlite3/build/Release/better_sqlite3.node';
 const REINSTALL = 'reinstall this release from its artifact (docs/shipping.md, "Release artifacts")';
 
 /** Is `rel`, an extra file, something the running core wrote (not a change to the release)? */
 export function isRuntimeFile(rel, native = []) {
+  if (rel.split(/[\\/]/).includes('..')) return false;
   if (RUNTIME_PATHS.some((d) => (d.endsWith('/') ? rel.startsWith(d) : rel === d))) return true;
   // lib/native-binary.mjs names an aside copy `<binary>.shared-<pid>-<ms>`.
   return native.some((n) => rel.startsWith(`${n}.shared-`) && /^\d+-\d+$/.test(rel.slice(n.length + '.shared-'.length)));
 }
+
+/**
+ * Is `rel`, an extra file, the running core's unchanged copy of a prerendered route it ships? Next copies
+ * `server/app/<path>.body` and `.meta` into its route cache: the body byte for byte, the meta with the
+ * time added. So the body must hash to the manifest's entry, and the meta must have the shipped status
+ * and headers. Anything else in that folder is a change; an empty folder is not.
+ */
+export function isRouteCacheCopy(core, manifest, rel) {
+  if (!rel.startsWith(ROUTE_CACHE) || rel.split(/[\\/]/).includes('..')) return false;
+  if (rel.endsWith('/')) return true;
+  const [, name, type] = /^APP_ROUTE\/[0-9a-f]{64}\/\$\/(.+)\.(body|meta)$/.exec(rel.slice(ROUTE_CACHE.length)) ?? [];
+  const shipped = name && manifest.files.find((f) => f.path === `${SERVER}/app/${name}.${type}`);
+  if (!shipped) return false;
+  const file = (p) => path.join(core, ...p.split('/'));
+  try {
+    if (type === 'body') return sha256File(file(rel)) === shipped.sha256;
+    const [copy, own] = [rel, shipped.path].map((p) => JSON.parse(fs.readFileSync(file(p), 'utf8')));
+    return copy.status === own.status && isDeepStrictEqual(copy.headers, own.headers);
+  } catch {
+    return false; // unreadable, or not JSON
+  }
+}
+
+/** Is `rel`, an extra file or (ending in /) empty folder of the artifact folder `core`, no change to its release? */
+export const isRuntimeExtra = (core, manifest, rel) => isRuntimeFile(rel, manifest.native ?? []) || isRouteCacheCopy(core, manifest, rel);
 
 const list = (paths, n = 3) => `${paths.slice(0, n).join(', ')}${paths.length > n ? `, +${paths.length - n} more` : ''}`;
 const hostOf = () => `${process.platform}-${process.arch}`;
@@ -102,8 +131,8 @@ export function artifactCoreRows(core, { node = { version: process.version, abi:
     && (!repaired || repaired[p] === sha256File(`${core}/${p}`));
   const replaced = res.nativeChanged.filter(repairedOk);
   const changed = [...res.changed.map((c) => c.path), ...res.nativeChanged.filter((p) => !repairedOk(p))].sort();
-  const extra = res.extra.filter((p) => !isRuntimeFile(p, m.native));
-  const extraDirs = (res.extraDirs ?? []).filter((d) => !isRuntimeFile(`${d}/`, m.native));
+  const extra = res.extra.filter((p) => !isRuntimeExtra(core, m, p));
+  const extraDirs = (res.extraDirs ?? []).filter((d) => !isRuntimeExtra(core, m, `${d}/`));
   const problems = [
     [changed, 'changed'],
     [res.missing, 'missing'],

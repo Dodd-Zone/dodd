@@ -58,6 +58,8 @@ const FILES = {
   'apps/control-plane/.next/cache/webpack/0.pack': 'cache\n',
   'apps/control-plane/.next/trace': '[{"name":"build"}]\n',
   'apps/control-plane/.next/server/app/page.js': 'page\n',
+  'apps/control-plane/.next/server/app/icon.svg.body': '<svg/>\n',
+  'apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.body': '<svg/>\n',
   'apps/control-plane/node_modules/@next/swc-linux-x64-musl/swc.node': 'nested swc\n',
   'node_modules/@next/swc-win32-x64-msvc/swc.node': 'swc win\n',
   'node_modules/@next/swc-linux-x64-gnu/swc.node': 'swc linux\n',
@@ -147,7 +149,7 @@ try {
   check('the manifest is valid', validateManifest(m).length === 0, validateManifest(m));
   check('the manifest names the release', m.schema === 'dodd.release/1' && m.tag === 'v1.2.3' && m.commit === RELEASE.commit
     && m.platform === 'linux' && m.arch === 'x64' && m.node.abi === '137' && m.buildId === 'fixture-build-1' && m.artifact === ARTIFACT);
-  const pruned = new Set(['.github/workflows/ci.yml', 'apps/control-plane/e2e/run.mjs', 'apps/control-plane/.next/cache/webpack/0.pack', 'apps/control-plane/.next/trace', 'node_modules/.modules.yaml', 'node_modules/.pnpm/lock.yaml']);
+  const pruned = new Set(['.github/workflows/ci.yml', 'apps/control-plane/e2e/run.mjs', 'apps/control-plane/.next/cache/webpack/0.pack', 'apps/control-plane/.next/trace', 'apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.body', 'node_modules/.modules.yaml', 'node_modules/.pnpm/lock.yaml']);
   const shipped = Object.keys(FILES).filter((p) => !pruned.has(p) && !p.includes('/@next/swc-')).sort((x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y)));
   check('manifest completeness: exactly the shipped files', eq(m.files.map((f) => f.path), shipped), m.files.map((f) => f.path));
   check('every file entry has its size and SHA-256', m.files.every((f) => f.size === Buffer.byteLength(FILES[f.path]) && f.sha256 === sha(Buffer.from(FILES[f.path]))));
@@ -158,6 +160,7 @@ try {
     { rule: 'e2e', paths: ['apps/control-plane/e2e'] },
     { rule: 'next-cache', paths: ['apps/control-plane/.next/cache'] },
     { rule: 'next-trace', paths: ['apps/control-plane/.next/trace'] },
+    { rule: 'next-route-cache', paths: ['apps/control-plane/.next/server/route-cache'] },
     { rule: 'pnpm-state', paths: ['node_modules/.modules.yaml', 'node_modules/.pnpm'] },
     { rule: 'next-swc', paths: ['apps/control-plane/node_modules/@next/swc-linux-x64-musl', 'node_modules/@next/swc-darwin-arm64', 'node_modules/@next/swc-linux-x64-gnu', 'node_modules/@next/swc-win32-x64-msvc'] },
   ]), m.pruned);

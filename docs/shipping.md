@@ -1196,6 +1196,7 @@ change it):
 | `e2e` | `apps/control-plane/e2e` | browser tests |
 | `next-cache` | `apps/control-plane/.next/cache` | build cache |
 | `next-trace` | `apps/control-plane/.next/trace` | the build's trace: timestamps and the build folder's paths |
+| `next-route-cache` | `apps/control-plane/.next/server/route-cache` | copies a dashboard run before packing leaves there; the prerendered files ship in `server/app` |
 | `pnpm-state` | `node_modules/.modules.yaml`, `node_modules/.pnpm` | pnpm's install state: the build machine's store and folder paths and a timestamp; nothing reads it at run time |
 | `next-swc` | `**/node_modules/@next/swc-*` | the Next compiler (about 140 MB): needed only to build or for `next dev`. `--keep-swc` keeps the one for this platform. |
 
@@ -2038,7 +2039,7 @@ re-entrant (a rollback that extracts from the cache, a commit that rolls back).
 
 An installed folder is reused only when its receipt names the same tarball and manifest digest as
 this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`,
-`.next/trace`, `.next/server/route-cache/` and the launcher's `..next.dodd-owners/` records, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
+`.next/trace`, unchanged copies in `.next/server/route-cache/` and the launcher's `..next.dodd-owners/` records, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
 without a receipt was not made by an installer and is left alone, and a git prepare never removes an
 artifact folder or one `state.json` names. A folder with only one of the receipt and the manifest is
 half an artifact: it is refused, never removed as a failed git prepare, and its revision is never read
