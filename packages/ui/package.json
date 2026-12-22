@@ -94,6 +94,8 @@
     "./compare-files.css": "./src/compare-files/compare-files.css",
     "./log": "./src/log/Log.tsx",
     "./log.css": "./src/log/log.css",
+    "./transcript": "./src/transcript/Transcript.tsx",
+    "./transcript.css": "./src/transcript/transcript.css",
     "./second-press": "./src/second-press.ts",
     "./use-press-guard": "./src/use-press-guard.ts",
     "./focus.css": "./src/focus/focus.css",

@@ -12,10 +12,13 @@ export interface CodeBlockOptions {
   className?: string;
 }
 
+/** Draws a line another way, as a search that marks its hits does. Its text has to stay the same. */
+export type DrawLine = (line: string, index: number) => readonly El[];
+
 const LINE = /\r\n|\n|\r/;
 
 /** Parts: header, name, code, line, none. `copy` is the button of the header. */
-export function codeBlockTree({ code, name, numbers, className }: CodeBlockOptions, copy: (value: string, label: string) => El = (value, label) => copyButtonTree({ value, label })): El {
+export function codeBlockTree({ code, name, numbers, className }: CodeBlockOptions, copy: (value: string, label: string) => El = (value, label) => copyButtonTree({ value, label }), draw?: DrawLine): El {
   const title = textOf(name);
   const known = typeof code === 'string';
   const lines = known ? code.split(LINE) : [];
@@ -30,7 +33,10 @@ export function codeBlockTree({ code, name, numbers, className }: CodeBlockOptio
     ]),
     some
       ? el('pre', [['class', 'dodd-focus'], ['data-part', 'code'], ['dir', 'ltr'], ['role', 'group'], ['aria-label', title || 'Code'], ['tabindex', '0'], ...(counted ? [['data-numbers', ''], ['style', `--_digits:${String(lines.length).length}`]] as const : [])], [
-          el('code', [], lines.map((line, i) => el('span', [['data-part', 'line']], i < lines.length - 1 ? `${line}\n` : line))),
+          el('code', [], lines.map((line, i) => {
+            const end = i < lines.length - 1 ? '\n' : '';
+            return el('span', [['data-part', 'line']], draw ? [...draw(line, i), el('span', [], end)] : line + end);
+          })),
         ])
       : el('p', [['data-part', 'none']], known ? 'This file is empty.' : 'This code could not be read.'),
   ]);

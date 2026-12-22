@@ -19,6 +19,7 @@ const CSS = [
   'toast/toast', 'inline-alert/inline-alert', 'freshness/freshness', 'form-section/form-section', 'save-bar/save-bar',
   'document/document', 'code-block/code-block', 'compare-files/compare-files', 'log/log',
   'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
+  'transcript/transcript',
   'examples/examples',
 ];
 
