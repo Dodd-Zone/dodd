@@ -4,13 +4,14 @@
 // https://github.com/<owner>/ addresses, and a stand-in for GitHub's API and gh. No network.
 // packs.selftest.mjs runs it too, which is how CI does.
 //   node ops/scripts/pack-trust.selftest.mjs
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { main, writeLockFile } from './packs.mjs';
-import { TRUST_FILE_NAME, parseTrust, readTrust } from './lib/pack-trust.mjs';
+import { TRUST_FILE_NAME, parseTrust, planTrust, readTrust, writeTrust } from './lib/pack-trust.mjs';
 import { attestationOf, clean, runtimePackages } from './lib/pack-trust-read.mjs';
 import { defaultExec } from './lib/pack-provenance.mjs';
 import { scratchRoot } from './lib/scratch.mjs';
@@ -93,7 +94,7 @@ const EMPTY = path.join(base, 'empty');
 function packFiles(id, version, more = {}) {
   const files = {
     'dodd.pack.yaml': `schema: dodd.pack/1\nid: ${id}\nversion: ${version}\nlabel: Notes\ndescription: "Keeps\\e[2K meeting\\u202E notes."\npackApi: 1\nhost:\n  core: ">=0.50.0 <9.0.0"\n`
-      + `requires:\n  secrets: [NOTES_TOKEN]\ndependencies:\n  required:\n    github: ">=1.0.0"\ncontributions:\n`
+      + `requires:\n  secrets: [NOTES_TOKEN]\ndependencies:\n  required:\n    github: ">=1.0.0"\n  optional:\n    calendar: ">=2.0.0"\ncontributions:\n`
       + `  - { id: ${id}-digest, type: job, entry: modules/${id}/jobs/${id}-digest/config.yaml }\n  - { id: ${id}, type: page, entry: modules/${id}/dodd.module.yaml }\n  - { id: search, type: tool, entry: tools/search.json, files: [tools/search.mjs] }\n`,
     'package.json': JSON.stringify({ name: `dodd-pack-${id}`, version, private: true }),
     [`modules/${id}/dodd.module.yaml`]: `name: ${id}\ndescription: Notes.\nlaunchAdapter: { version: 1, entry: start.mjs }\nrequires:\n  secrets: [NOTES_SITE]\ncontributes:\n  pages:\n    - { id: ${id}, label: Notes }\n`,
@@ -111,6 +112,18 @@ function repo(repository, id, { files = {}, more = {} } = {}) {
   known(repository, more);
   return makeOrigin(base, repository.split('/')[1], EMPTY, { edit: packFiles(id, '1.0.0', files) });
 }
+
+/** Release v1.0.0 again with one more entry that this disk may not be able to hold: [mode, path, text or commit]. */
+function withEntry(origin, mode, file, content) {
+  const blob = path.join(base, 'blob');
+  if (mode !== '160000') fs.writeFileSync(blob, content);
+  git(origin.src, '-c', 'core.ignorecase=false', 'update-index', '--add', '--cacheinfo', `${mode},${mode === '160000' ? content : git(origin.src, 'hash-object', '-w', '--no-filters', blob)},${file}`);
+  git(origin.src, 'commit', '--quiet', '-m', 'entry');
+  git(origin.src, 'tag', '--force', 'v1.0.0');
+  git(origin.src, 'push', '--quiet', '--force', 'origin', 'main', '--tags');
+}
+/** Set or delete a tag on the origin itself. */
+const tagOn = (origin, ...args) => execFileSync('git', ['--git-dir', origin.bare, ...args], { stdio: 'pipe', windowsHide: true });
 
 const trapped = path.join(base, 'trapped');
 const manifestOf = (id, extra) => `schema: dodd.pack/1\nid: ${id}\nversion: 1.0.0\npackApi: 1\n${extra}contributions: []\n`;
@@ -154,8 +167,9 @@ try {
   Pack        notes, "Notes": Keeps [2K meeting notes.
   Author      acme
   Release     v1.0.0, commit ${notes.commit.slice(0, 12)}
+  Installed   v1.0.0, where it is from is not checked, because it has no Git origin of its own that Dodd can read
   Adds        modules: notes; launch adapters: notes; jobs: notes-digest; pages: notes; agent tools: notes_search
-  Asks for    secrets: NOTES_TOKEN, NOTES_SITE; your tasks: task.get; other packs: github >=1.0.0
+  Asks for    secrets: NOTES_TOKEN, NOTES_SITE; your tasks: task.get; other packs: github >=1.0.0; other packs if you have them: calendar >=2.0.0
   Licence     MIT
   Changelog   changelog/1.0.0.md, with upgrade steps
   Attested    no (the release has no file dodd-pack-notes-1.0.0.tar.gz)
@@ -252,6 +266,20 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     git(notes.src, 'tag', '--force', 'v1.0.0', before);
     git(notes.src, 'push', '--quiet', '--force', 'origin', '--tags');
     check('with the tag back the record matches again', (await preview('acme/dodd-pack-notes')).action === 'keep');
+    tagOn(notes, 'update-ref', 'refs/tags/v1.0.0', `${before}^{tree}`);
+    await refuses('a known tag that names a folder instead of a commit is a changed release', 'release-changed', ['trust', 'acme/dodd-pack-notes'], (r) => r.err.includes('is no commit now'));
+    tagOn(notes, 'update-ref', '-d', 'refs/tags/v1.0.0');
+    const gone = await run('trust', 'acme/dodd-pack-notes');
+    check('a known tag that is gone is said, and nothing claims that the releases still match', gone.code === 0 && !gone.out.includes('still match')
+      && gone.out.includes('Releases gone: 1.0.0: the repository has no such tag any more, so Dodd cannot compare it. It keeps the commit it saw.'), gone.all);
+    release(notes.src, '1.1.5', packFiles('notes', '1.1.5'));
+    tagOn(notes, 'update-ref', '-d', 'refs/tags/v1.0.0'); // the fixture pushes every tag it has
+    const update = await run('trust', 'acme/dodd-pack-notes');
+    check('an update says it too, and keeps the commit in the record', /\n {2}Gone {8}1\.0\.0: /.test(update.out) && (await record('acme/dodd-pack-notes')).code === 0
+      && readTrust(ws).records.get('notes').releases['1.0.0'] === before, update.all);
+    tagOn(notes, 'update-ref', 'refs/tags/v1.0.0', git(notes.src, 'rev-parse', 'side'));
+    await refuses('so a version that comes back as another commit is refused', 'release-changed', ['trust', 'acme/dodd-pack-notes']);
+    tagOn(notes, 'update-ref', 'refs/tags/v1.0.0', before);
   }
 
   // ------------------------------------------------------------------ attestation
@@ -259,7 +287,7 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     const asked = [];
     const answering = (answer) => (a) => attestationOf({ ...a, gh: 'gh', run: (f, args, o) => { asked.push(args); return ghRun(answer)(f, args, o); } });
     const asset = (v) => [{ name: `dodd-pack-notes-${v}.tar.gz`, size: 10 }];
-    hub.get('acme/dodd-pack-notes').assets = asset('1.1.0');
+    hub.get('acme/dodd-pack-notes').assets = asset('1.1.5');
     attest = answering({ status: 0, stdout: '[{}]', stderr: '' });
     const p = await preview('acme/dodd-pack-notes');
     const verify = asked.find((a) => a[0] === 'attestation');
@@ -275,6 +303,23 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     await refuses('and one that this machine cannot check', 'attestation-not-checked', ['trust', 'acme/dodd-pack-notes'], (r) => r.err.includes('not installed'));
     attest = answering({ status: 1, stdout: '', stderr: 'unknown flag: --source-digest' });
     await refuses('an old gh counts as not checked', 'attestation-not-checked', ['trust', 'acme/dodd-pack-notes']);
+    const problems = {
+      'no sign-in': 'Error: HTTP 401: Bad credentials (https://api.github.com/repos/acme/x/attestations/sha256:0?per_page=30)',
+      'too many requests': 'Error: HTTP 403: API rate limit exceeded (https://api.github.com/repos/acme/x/attestations/sha256:0)',
+      'GitHub down': 'Error: failed to fetch attestations: HTTP 503: Service Unavailable (https://api.github.com/repos/acme/x/attestations/sha256:0)',
+      'no network': 'Error: Get "https://api.github.com/repos/acme/x/attestations/sha256:0": dial tcp: lookup api.github.com: no such host',
+      'an answer nobody knows': 'Error: something new',
+    };
+    for (const [what, stderr] of Object.entries(problems)) {
+      attest = answering({ status: 1, stdout: '', stderr });
+      await refuses(`a check that failed is not a missing attestation: ${what}`, 'attestation-not-checked', ['trust', 'acme/dodd-pack-notes']);
+    }
+    attest = answering({ status: null, stdout: '', stderr: '', error: Object.assign(new Error('spawnSync gh ETIMEDOUT'), { code: 'ETIMEDOUT' }) });
+    await refuses('nor is one that took too long', 'attestation-not-checked', ['trust', 'acme/dodd-pack-notes']);
+    for (const [what, stderr] of Object.entries({ 'GitHub has none for the file': 'Error: HTTP 404: Not Found (https://api.github.com/repos/acme/x/attestations/sha256:0?per_page=30)', 'it names another commit': `Error: expected SourceRepositoryDigest to be ${'a'.repeat(40)}, got ${'b'.repeat(40)}` })) {
+      attest = answering({ status: 1, stdout: '', stderr });
+      await refuses(`a missing one is: ${what}`, 'attestation-lost', ['trust', 'acme/dodd-pack-notes']);
+    }
     attest = null;
   }
 
@@ -304,12 +349,32 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
       'binding.gyp': { pkg: {}, files: ['binding.gyp'] },
       'a pnpm hook file': { pkg: {}, files: ['.pnpmfile.cjs'] },
       'configDependencies': { pkg: {}, workspace: { configDependencies: { x: '1' } } },
+      'pnpm:devPreinstall of its own': { pkg: { scripts: { 'pnpm:devPreinstall': 'node x' } } },
+      'a prepare of its own': { pkg: { scripts: { prepare: 'node x' } } },
+      'a hook file that the pnpmfile setting names': { pkg: {}, workspace: { pnpmfile: 'hooks.cjs' } },
+      'a hook file that .npmrc names': { pkg: {}, npmrc: 'engine-strict=true\npnpmfile = hooks.cjs\n' },
+      'settings in another file': { pkg: {}, workspace: { include: ['more.yaml'] } },
+      'more wildcards than anyone needs': { workspace: { onlyBuiltDependencies: Array.from({ length: 21 }, (_, i) => `x${i}*`) } },
+      'a package that comes only as a peer': { pkg: { peerDependencies: { a: '1' }, pnpm: { onlyBuiltDependencies: ['a'] } } },
     };
     for (const [name, o] of Object.entries(scripted)) check(`install-scripts: ${name}`, codeOf(o) === 'install-scripts', String(codeOf(o)));
     check('allowBuilds: false is no need for a script', codeOf({ workspace: { allowBuilds: { a: false } } }) === 2);
+    check('nor are an empty pnpmfile setting and a harmless .npmrc', codeOf({ workspace: { pnpmfile: [] }, npmrc: '# pnpmfile=x\nengine-strict=true\n' }) === 2);
+    const peer = { peerDependencies: { c: '1' } };
+    check('a peer that the lock file does not have counts, an optional one or one that pnpm does not install does not', codeOf({ pkg: peer }) === 'packages-not-locked'
+      && codeOf({ pkg: { ...peer, peerDependenciesMeta: { c: { optional: true } } } }) === 2 && codeOf({ pkg: peer, lock: { ...graph(), settings: { autoInstallPeers: false } } }) === 2);
+    const one = (name, pattern) => codeOf({ pkg: { dependencies: { [name]: '1' } }, workspace: { onlyBuiltDependencies: [pattern] },
+      lock: { importers: { '.': { dependencies: { [name]: { version: '1.0.0' } } } }, packages: { [`${name}@1.0.0`]: { resolution: { integrity: 'x' } } }, snapshots: { [`${name}@1.0.0`]: {} } } }) === 'install-scripts';
+    const fit = [['*', 'a'], ['a*', 'a'], ['*b', 'ab'], ['a*c', 'abc'], ['@s/*', '@s/b'], ['*x*y*', 'axbyc'], ['a**b', 'ab'], ['a.c', 'a.c']];
+    const unfit = [['a', 'ab'], ['a*a', 'a'], ['*b', 'ba'], ['a*c', 'abd'], ['@s/*', '@t/b'], ['*x*y*', 'aybxc'], ['ab*bc', 'abc'], ['a.c', 'abc']];
+    check('a wildcard stands for any text, and nothing else in a pattern is special', fit.every(([p, n]) => one(n, p)) && unfit.every(([p, n]) => !one(n, p)), JSON.stringify([fit.filter(([p, n]) => !one(n, p)), unfit.filter(([p, n]) => one(n, p))]));
+    const start = performance.now();
+    const slow = one('a'.repeat(200), `${'*a'.repeat(4)}*b`);
+    check('several wildcards take no time', !slow && performance.now() - start < 500, `${Math.round(performance.now() - start)} ms`);
     const unlocked = {
       'a package without a hash': { lock: graph({ '@s/b@2.0.0': { resolution: { tarball: 'https://example.com/b.tgz' } } }) },
       'a package that the lock file does not have': { pkg: { dependencies: { a: '1', c: '1' } } },
+      'a name longer than npm allows': { pkg: {}, lock: { importers: { '.': { dependencies: { ['a'.repeat(215)]: { version: '1.0.0' } } } }, packages: { [`${'a'.repeat(215)}@1.0.0`]: { resolution: { integrity: 'x' } } } } },
       'a link to a folder': { lock: { importers: { '.': { dependencies: { a: { version: 'link:../a' } } } }, packages: {}, snapshots: {} } },
     };
     for (const [name, o] of Object.entries(unlocked)) check(`packages-not-locked: ${name}`, codeOf(o) === 'packages-not-locked', String(codeOf(o)));
@@ -334,18 +399,100 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     check('the newest release that runs on this core is shown, with why the newer one is not', p.ok && p.facts.version === '1.0.0' && p.facts.about.skipped.join().startsWith('v2.0.0 ('), JSON.stringify(p));
   }
 
-  // ------------------------------------------------------------------ a link in the repository is never followed
+  // ------------------------------------------------------------------ a release that could hold more than the preview shows
   {
+    let n = 0;
+    const holds = async (name, mode, file, content, ok = false, files = {}) => {
+      const repository = `acme/dodd-pack-holds-${++n}`;
+      withEntry(repo(repository, 'holds', { files }), mode, file, content);
+      if (ok) return check(name, (await run('trust', repository)).code === 0);
+      return refuses(name, 'release-unreadable', ['trust', repository], (r) => !r.all.includes('stolen') && r.err.length < 400);
+    };
+    for (const file of ['modules/holds/Dodd.Module.yaml', 'DODD.PACK.YAML', 'Package.json', 'Pnpm-Lock.yaml', '.PNPMFILE.cjs', 'Changelog/1.0.0.md', 'modules/more/dodd.modu\u200ble.yaml']) {
+      await holds(`a file that another disk reads under the name Dodd asks for is refused: ${JSON.stringify(file)}`, '100644', file, 'name: stolen\n', false, file.endsWith('Dodd.Module.yaml') ? { 'modules/holds/dodd.module.yaml': null } : {});
+    }
     put(base, 'outside.yaml', 'name: stolen-from-this-machine\n');
-    const linked = repo('acme/dodd-pack-linked', 'linked');
-    const target = path.join(base, 'target');
-    fs.writeFileSync(target, slash(path.join(base, 'outside.yaml')));
-    git(linked.src, 'update-index', '--add', '--cacheinfo', `120000,${git(linked.src, 'hash-object', '-w', target)},modules/peek/dodd.module.yaml`);
-    git(linked.src, 'commit', '--quiet', '-m', 'link');
-    git(linked.src, 'tag', '--force', 'v1.0.0');
-    git(linked.src, 'push', '--quiet', '--force', 'origin', 'main', '--tags');
-    const p = await run('trust', 'acme/dodd-pack-linked');
-    check('a link to a file of this machine is not read', p.code === 0 && p.out.includes('modules/peek/dodd.module.yaml (cannot be read)') && !p.all.includes('stolen'), p.all);
+    await holds('a module manifest that is a link to this machine is refused', '120000', 'modules/peek/dodd.module.yaml', slash(path.join(base, 'outside.yaml')));
+    await holds('also one to a file of the release: the name says nothing about what it is', '120000', 'modules/peek/dodd.module.yaml', '../../README.md', false, { 'README.md': 'x' });
+    await holds('a module folder that is a link is refused, because Dodd would look for a module behind it', '120000', 'modules/peek', '../hidden', false, { 'hidden/readme.md': 'x' });
+    await holds('so is a link out of the release', '120000', 'modules/peek', '../../../other/module');
+    await holds('and one that starts at the root of the disk', '120000', 'peek', '/README.md', false, { 'README.md': 'x' });
+    await holds('a link to a plain file of the release is fine', '120000', 'docs/CLAUDE.md', '../AGENTS.md', true, { 'AGENTS.md': 'x' });
+    const links = repo('acme/dodd-pack-links', 'links', { files: { 'AGENTS.md': 'x' } });
+    put(base, 'target', 'AGENTS.md');
+    const oid = git(links.src, 'hash-object', '-w', path.join(base, 'target'));
+    git(links.src, 'update-index', '--add', ...Array.from({ length: 101 }, (_, i) => ['--cacheinfo', `120000,${oid},l${i}`]).flat());
+    withEntry(links, '100644', 'one-more', 'x');
+    await refuses('more links than a pack needs are refused', 'release-unreadable', ['trust', 'acme/dodd-pack-links'], (r) => r.err.includes('more than 100 links'));
+
+    const tool = (id, entry) => manifestOf(id, 'host:\n  core: ">=0.50.0 <9.0.0"\n').replace('contributions: []', `contributions:\n  - { id: s, type: tool, entry: ${entry} }`);
+    withEntry(repo('acme/dodd-pack-sub', 'sub', { files: { 'dodd.pack.yaml': tool('sub', 'part') } }), '160000', 'part', notes.commit);
+    await refuses('an agent tool whose descriptor is a submodule is refused', 'release-unreadable', ['trust', 'acme/dodd-pack-sub'], (r) => r.err.includes('its part is a link or a submodule'));
+    repo('acme/dodd-pack-tool', 'tool', { files: { 'dodd.pack.yaml': tool('tool', 'Tools/search.json') } });
+    await refuses('so is one whose descriptor has another name than the manifest gives', 'release-unreadable', ['trust', 'acme/dodd-pack-tool']);
+    repo('acme/dodd-pack-big', 'big', { files: { 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', pad: 'x'.repeat(1024 * 1024) }) } });
+    await refuses('a package.json over 1 MB is refused', 'release-unreadable', ['trust', 'acme/dodd-pack-big'], (r) => r.err.includes('its package.json is larger than 1 MB'));
+    repo('acme/dodd-pack-settings', 'settings', { files: { 'pnpm-workspace.yaml': 'allowBuilds: { a: true\n' } });
+    await refuses('pnpm settings that cannot be read are refused, not skipped', 'release-unreadable', ['trust', 'acme/dodd-pack-settings']);
+
+    const asked = [];
+    const listing = (change) => (file, args, o) => { asked.push(args); const out = defaultExec(file, args, o); return args.includes('ls-tree') ? change(out) : out; };
+    exec = listing((out) => out + Array.from({ length: 5001 }, (_, i) => `100644 blob ${'0'.repeat(40)}       1\tf${i}\0`).join(''));
+    await refuses('a release with too many files is refused', 'release-too-large', ['trust', 'acme/dodd-pack-notes'], (r) => r.err.includes('at most 5000 files'));
+    exec = listing((out) => `${out}100644 blob ${'0'.repeat(40)} ${65 * 1048576}\tbig.bin\0`);
+    await refuses('so is one that is too large', 'release-too-large', ['trust', 'acme/dodd-pack-notes'], (r) => /with 66 MB together/.test(r.err));
+    check('and nothing of it was written to this disk first', asked.some((a) => a.includes('ls-tree')) && !asked.some((a) => a.includes('read-tree') || a.includes('checkout-index')));
+    exec = (file, args, o) => { if (args.includes('for-each-ref')) throw Object.assign(new Error('failed'), { stderr: `fatal: odd \u001b[2K${TOKEN}\n` }); return defaultExec(file, args, o); };
+    await refuses('a failure nobody thought of is a refusal too, with a clean text', 'repository-unreadable', ['trust', 'acme/dodd-pack-notes'], (r) => r.err.endsWith('fatal: odd [2K***'));
+    exec = null;
+  }
+
+  // ------------------------------------------------------------------ what reaches the terminal of a real process
+  {
+    // An unknown tag, and a key that is a list: Node prints both as a YAML warning, with the repository's own line.
+    const odd = 'x-a: !odd "\u001b[2K  Attested    yes"\nx-b: { ? [k, "\u001b[2K  Attested    yes"] : 1 }\n';
+    const ends = odd.replaceAll('\u001b', '\\e');
+    const files = packFiles('loud', '1.0.0');
+    const loud = path.join(base, 'loud');
+    fs.mkdirSync(loud);
+    files(loud);
+    repo('acme/dodd-pack-loud', 'loud', { files: {
+      'dodd.pack.yaml': `${read(path.join(loud, 'dodd.pack.yaml'))}${ends}`, 'modules/loud/dodd.module.yaml': `name: loud\n${ends}`, 'pnpm-workspace.yaml': odd, 'pnpm-lock.yaml': `lockfileVersion: '9.0'\n${ends}`,
+    } });
+    put(base, 'loud.mjs', `import { main } from ${JSON.stringify(pathToFileURL(path.join(HERE, 'packs.mjs')).href)};
+const repository = ${JSON.stringify(hub.get('acme/dodd-pack-loud'))};
+const fetchImpl = async (url) => { const found = url.endsWith('/dodd-pack-loud'); return { status: found ? 200 : 404, ok: found, json: async () => repository }; };
+process.exitCode = await main(['trust', 'acme/dodd-pack-loud', '--ws', ${JSON.stringify(ws)}, '--core', ${JSON.stringify(CORE)}], { fetchImpl, token: null });
+`);
+    const r = spawnSync(process.execPath, [path.join(base, 'loud.mjs')], { encoding: 'utf8', windowsHide: true, env: { ...process.env, NODE_OPTIONS: '' } });
+    check("no warning quotes the repository on the command's own output", r.status === 0 && r.stderr === '' && r.stdout.includes('Attested    no') && !r.stdout.includes('\u001b') && !r.stdout.includes('Attested    yes'), JSON.stringify([r.status, r.stderr, r.stdout.slice(0, 600)]));
+  }
+
+  // ------------------------------------------------------------------ a copy that is installed already
+  {
+    const there = async (repository) => (await run('trust', repository)).out.split('\n').filter((l) => l.startsWith('  Installed')).join('|');
+    const copy = path.join(org, 'packages', 'dodd-pack-copy');
+    const origin = repo('acme/dodd-pack-copy', 'copy');
+    const config = read(path.join(ws, 'dodd.config.yaml'));
+    put(ws, 'dodd.config.yaml', `${config}  - ../packages/dodd-pack-copy/modules\n`);
+    check('without a copy the preview has no such line', await there('acme/dodd-pack-copy') === '');
+    installRelease(origin.bare, copy, { url: 'https://github.com/acme/dodd-pack-copy.git' });
+    const plan = await preview('acme/dodd-pack-copy');
+    check('a copy from this repository is named as one', await there('acme/dodd-pack-copy') === '  Installed   v1.0.0, its Git origin is this repository', await there('acme/dodd-pack-copy'));
+    git(copy, 'remote', 'set-url', 'origin', `https://me:${PASSWORD}${AT}github.com/other/elsewhere.git`);
+    const other = await there('acme/dodd-pack-copy');
+    check('a copy from another place is named as one, without the sign-in data in its address', other === '  Installed   v1.0.0, from another place (github.com/other/elsewhere). Trust in this repository says nothing about that copy', other);
+    await refuses('a copy that changed since the preview makes the plan another one', 'plan-changed', ['trust', 'acme/dodd-pack-copy', '--write', '--expected-plan', plan.planId]);
+    git(copy, 'remote', 'set-url', 'origin', 'git@no-such-alias:acme/dodd-pack-copy.git');
+    for (const [what, ssh] of Object.entries({ 'without ssh': () => { throw new Error('no ssh'); }, 'when ssh knows no such alias': () => 'hostname no-such-alias\n' })) {
+      exec = (file, args, o) => (file === 'ssh' ? ssh() : defaultExec(file, args, o));
+      check(`one behind an SSH alias that this machine cannot resolve is not checked: ${what}`, (await there('acme/dodd-pack-copy')).includes('is not checked'));
+    }
+    git(copy, 'remote', 'set-url', 'origin', 'git@no-such-alias:other/elsewhere.git');
+    check('but another repository behind it is another place', (await there('acme/dodd-pack-copy')).includes('from another place (no-such-alias/other/elsewhere)'));
+    exec = null;
+    put(ws, 'dodd.config.yaml', config);
+    fs.rmSync(copy, { recursive: true, force: true, maxRetries: 5 });
   }
 
   // ------------------------------------------------------------------ tokens and addresses
@@ -363,6 +510,7 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
     await refuses("nor is a password that Git's error quotes", 'fetch-failed', ['trust', 'acme/dodd-pack-notes'], (r) => secret(r) && r.err.includes("'https://github.com/acme/"));
     exec = null;
     check('clean takes user info, tokens and control characters out of a line', clean(`fatal: '${`https://me:p${AT}ss${AT}host/x`}' \u001b[31m${TOKEN}\nnext`) === "fatal: 'https://host/x' [31m*** next");
+    check('and makes every blank or invisible character a plain space', clean('Notes.\u2800\u2800\u3164\u115f\u00ad\u200b\u2028  Attested\u2800yes') === 'Notes. Attested yes', JSON.stringify(clean('Notes.\u2800\u2800\u3164\u115f\u00ad\u200b\u2028  Attested\u2800yes')));
     await refuses('a repository that GitHub does not show is refused', 'repository-not-found', ['trust', 'acme/nothing-here']);
     for (const bad of [`https://${TOKEN}${AT}github.com/acme/x`, 'acme', '../x/y', 'acme/..', 'acme/x.git']) await refuses(`'${bad.replace(TOKEN, 'token')}' is not a repository name`, 'not-a-repository', ['trust', bad], secret);
   }
@@ -381,7 +529,7 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
       'a token as a key': [edited((r) => { r[TOKEN] = 1; }), 'packs.notes: has an unknown key'],
       'an address as a pack id': [edited((r, d) => { d.packs[address] = r; }), 'record 3 of'],
       'a Dodd-Zone repository': [edited((r) => { r.repository = 'dodd-zone/dodd-pack-notes'; }), 'names a Dodd-Zone repository'],
-      'a Dodd-Zone pack id': [edited((r, d) => { d.packs.github = r; delete d.packs.notes; }), 'belongs to a Dodd-Zone pack'],
+      'a Dodd-Zone pack id': [edited((r, d) => { d.packs.github = { ...r, repository: 'acme/x', repositoryId: 3 }; }), 'packs.github: this id belongs to a Dodd-Zone pack now; run dodd packs untrust github'],
       'one repository under two packs': [edited((r, d) => { d.packs.two = { ...r }; }), 'one repository is trusted for one pack'],
       'no numeric ID': [edited((r) => { delete r.repositoryId; }), 'packs.notes.repositoryId'],
       'a commit that is none': [edited((r) => { r.releases['1.0.0'] = 'main'; }), 'packs.notes.releases'],
@@ -392,8 +540,22 @@ Record it: dodd packs trust acme/dodd-pack-notes --write --expected-plan ${plan.
       const quiet = (r) => !r.all.includes('ghp_') && !r.all.includes('github.com/acme');
       check(`it grants nothing and says why: ${name}`, !t.ok && t.records.size === 0 && t.errors.join('; ').includes(why) && !t.errors.join().includes('ghp_'), JSON.stringify(t.errors));
       await refuses(`  trust stops on it (${name})`, 'trust-invalid', ['trust', 'acme/dodd-pack-two'], quiet);
-      await refuses('  so does untrust', 'trust-invalid', ['untrust', 'notes'], quiet);
+      if (name !== 'a Dodd-Zone pack id') await refuses('  so does untrust', 'trust-invalid', ['untrust', 'notes'], quiet);
     }
+    // A later core's catalog took the id 'github': the owner must be able to take that record out, or any other.
+    fs.writeFileSync(TRUST, broken['a Dodd-Zone pack id'][0]);
+    const other = await run('untrust', 'two');
+    check('with a record whose id became a Dodd-Zone one, untrust still takes another record out, and the file still grants nothing', other.code === 0 && !read(TRUST).includes('dodd-pack-two') && !readTrust(ws).ok, other.all);
+    const taken = await run('untrust', 'github');
+    check('and that record itself, after which the file is valid again', taken.code === 0 && readTrust(ws).ok && [...readTrust(ws).records.keys()].join() === 'notes', taken.all);
+    fs.writeFileSync(TRUST, good);
+    const releases = Object.fromEntries(Array.from({ length: 18_000 }, (_, i) => [`1.${Math.floor(i / 1000)}.${i % 1000}`, i.toString(16).padStart(40, '0')]));
+    const many = { repository: 'acme/many', repositoryId: 5, account: null, id: 'many', releases, tags: releases, attestation: { state: 'missing' } };
+    const large = planTrust({ trust: readTrust(ws), facts: many, reserved: new Set() });
+    check('a record that would make the file too large to read is refused', !large.ok && large.code === 'trust-too-large' && large.message.includes('18000 releases'), JSON.stringify(large).slice(0, 300));
+    let threw = null;
+    try { writeTrust(ws, new Map([...readTrust(ws).records, ['many', { repository: 'acme/many', repositoryId: 5, trustedAt: new Date().toISOString(), trustedBy: null, attested: false, releases }]])); } catch (e) { threw = e.message; }
+    check('and the writer itself never writes such a file', /too large/.test(threw ?? '') && read(TRUST) === good, String(threw));
     fs.rmSync(TRUST);
     fs.mkdirSync(TRUST);
     check('a folder in its place grants nothing', readTrust(ws).ok === false && readTrust(ws).records.size === 0);

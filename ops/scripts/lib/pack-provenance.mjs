@@ -74,23 +74,22 @@ function sshHostname(alias, exec) {
 }
 
 /**
- * Which trusted source an origin URL belongs to: { ok: true, source, repo, where } or { ok: false, where }.
+ * Which trusted source an origin URL belongs to: { ok: true, source, repo, where } or { ok: false, where, unresolved? }.
  * A source with a `repo` matches that repository only. `where` is the URL without user info, for messages. A
- * dotless SSH host is an alias and counts only when `ssh -G <alias>` reports the source's host.
+ * dotless SSH host is an alias and counts only when `ssh -G <alias>` reports the source's host. `unresolved` says
+ * that the names are a source's and only the alias means nothing on this machine, so it may be the source all the same.
  */
 export function trustedOrigin(url, { sources = TRUSTED_SOURCES, exec = defaultExec } = {}) {
   const o = parseOriginUrl(url);
   if (!o) return { ok: false, where: 'an origin URL that is not a GitHub repository URL' };
   const where = `${o.host}/${o.owner}/${o.repo}`;
-  let host = o.host;
-  if (o.scheme !== 'https' && !host.includes('.')) host = sshHostname(o.host, exec) ?? `${o.host} (unresolved SSH alias)`;
-  for (const [id, s] of Object.entries(sources)) {
-    if (s.kind === 'github' && host === s.host.toLowerCase() && o.owner.toLowerCase() === s.owner.toLowerCase()
-      && (s.repo === undefined || o.repo.toLowerCase() === s.repo.toLowerCase())) {
-      return { ok: true, source: id, repo: o.repo, where };
-    }
-  }
-  return { ok: false, where: host === o.host ? where : `${where} (host ${host})` };
+  const alias = o.scheme !== 'https' && !o.host.includes('.');
+  const host = alias ? sshHostname(o.host, exec) ?? `${o.host} (unresolved SSH alias)` : o.host;
+  const named = Object.entries(sources).filter(([, s]) => s.kind === 'github' && o.owner.toLowerCase() === s.owner.toLowerCase() && (s.repo === undefined || o.repo.toLowerCase() === s.repo.toLowerCase()));
+  const from = named.find(([, s]) => host === s.host.toLowerCase());
+  if (from) return { ok: true, source: from[0], repo: o.repo, where };
+  // ssh answers with the alias itself when its configuration does not know it.
+  return { ok: false, where: host === o.host ? where : `${where} (host ${host})`, ...(alias && named.length && !host.includes('.') && { unresolved: true }) };
 }
 
 const fail = (code, message) => ({ ok: false, code, message });
@@ -273,4 +272,15 @@ export function verifyRelease({ dir, id, version, sources = TRUSTED_SOURCES, exe
   if (pkg?.version !== version) return fail('manifest-mismatch', `package.json at ${tag} says version ${JSON.stringify(pkg?.version)}, not ${version}`);
 
   return { ok: true, source: origin.source, repo: origin.repo, commit };
+}
+
+/**
+ * Where the checkout in `dir` says it is from: trustedOrigin's answer, or null when the folder is not the top of a
+ * Git checkout or has no origin. It says nothing about the files; only verifyRelease compares those.
+ */
+export function checkoutOrigin(dir, { sources = TRUSTED_SOURCES, exec = defaultExec } = {}) {
+  const git = (...args) => { try { return String(exec('git', [...READ_ONLY, '-C', dir, ...args], { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } })).trim(); } catch { return null; } };
+  const top = git('rev-parse', '--show-toplevel');
+  const url = top && same(top, dir) ? git('config', '--get', 'remote.origin.url') : null;
+  return url ? trustedOrigin(url, { sources, exec }) : null;
 }
