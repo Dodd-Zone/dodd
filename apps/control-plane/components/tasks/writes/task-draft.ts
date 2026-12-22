@@ -36,3 +36,8 @@ export function storedNotes(text: string): string {
   return rest && !rest.endsWith("\n") ? `${rest}\n` : rest;
 }
 export const sameNotes = (a: string, b: string) => storedNotes(a) === storedNotes(b);
+
+/** The saved notes moved on under a draft (another tab, a Claude session): nothing saves until the user picks one. */
+export function hasNotesConflict(body: string, base: string, saved: string): boolean {
+  return !sameNotes(body, base) && !sameNotes(base, saved) && !sameNotes(body, saved);
+}

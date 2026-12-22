@@ -14,3 +14,17 @@ export function toggleChecklist(body: string, index: number): string {
     })
     .join("\n");
 }
+
+/** The checklist items of a body, in the order toggleChecklist counts them. */
+export function checklistItemsOf(body: string): { text: string; done: boolean }[] {
+  const checklistItems: { text: string; done: boolean }[] = [];
+  let fenced = false;
+  for (const line of body.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced) continue;
+    const m = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
+    if (!m) continue;
+    checklistItems.push({ done: m[1] !== " ", text: m[2] });
+  }
+  return checklistItems;
+}
