@@ -4,6 +4,7 @@
 .dodd-status {
   display: inline-flex;
   align-items: center;
+  vertical-align: middle;
   gap: var(--status-gap, var(--dodd-space-xs));
   max-width: 100%;
   color: var(--dodd-color-text-secondary);

@@ -22,7 +22,7 @@ export function timeTree({ exact = true, className, ...input }: TimeOptions): El
   const time = el('time', [['data-part', 'text'], ['dateTime', words.dateTime]], words.text);
   if (!exact || words.exact === words.text) return root(words.tone, [time]);
   return root(words.tone, [
-    el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control']], [time, el('span', [['data-part', 'exact']], `, ${words.exact}`)]),
+    el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control']], [time, el('span', [['data-part', 'exact']], ` (${words.exact})`)]),
     tipTree(words.exact, { mono: true }),
   ]);
 }

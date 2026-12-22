@@ -180,7 +180,7 @@ test('Time: an unreadable value, `now` or zone says so and never throws', () => 
 
 test('Time: <time datetime>, and the exact time in the name of a control', () => {
   const html = timeHtml({ value: '2026-12-22T07:00:00Z', now: NOW, timeZone: ZONE });
-  assert.match(html, /<button type="button" class="dodd-focus" data-part="control"><time data-part="text" dateTime="2026-12-22T07:00:00\.000Z">3h ago<\/time><span data-part="exact">, 22 Dec 2026, 11:00<\/span><\/button>/);
+  assert.match(html, /<button type="button" class="dodd-focus" data-part="control"><time data-part="text" dateTime="2026-12-22T07:00:00\.000Z">3h ago<\/time><span data-part="exact"> \(22 Dec 2026, 11:00\)<\/span><\/button>/);
   assert.match(html, /<span class="dodd-tip" data-part="tip" data-mono="true" popover="manual" aria-hidden="true">22 Dec 2026, 11:00<\/span>/);
   const bare = timeHtml({ value: '2026-12-22T07:00:00Z', now: NOW, timeZone: ZONE, exact: false });
   assert.equal(bare, '<span class="dodd-time" data-tone="normal"><time data-part="text" dateTime="2026-12-22T07:00:00.000Z">3h ago</time></span>');

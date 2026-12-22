@@ -48,7 +48,7 @@ describe("Time", { concurrency: true }, () => {
   check("the exact time shows on hover and is part of the control's name", async ({ page, ex }) => {
     const example = ex("time", "hours-ago");
     const tip = example.locator(".dodd-tip");
-    await example.getByRole("button", { name: `3h ago, ${EXACT}`, exact: true }).hover();
+    await example.getByRole("button", { name: `3h ago (${EXACT})`, exact: true }).hover();
     assert.ok(await tip.isVisible());
     assert.equal(await tip.textContent(), EXACT);
     await page.mouse.move(2, 2);

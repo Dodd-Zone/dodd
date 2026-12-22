@@ -2,6 +2,7 @@
 .dodd-owner-mark {
   display: inline-flex;
   align-items: center;
+  vertical-align: middle;
   gap: var(--owner-mark-gap, calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2));
   color: var(--dodd-color-text-secondary);
   font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);

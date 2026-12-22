@@ -46,7 +46,8 @@ export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 
       if (e.pointerType !== 'touch') show();
     },
     onPointerLeave: (e: PointerEvent<HTMLElement>) => {
-      if (!e.currentTarget.querySelector(':focus-visible')) hide();
+      // A finger leaves at the end of every tap, just before its click.
+      if (e.pointerType !== 'touch' && !e.currentTarget.querySelector(':focus-visible')) hide();
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
       if (e.target.matches(':focus-visible')) show();
