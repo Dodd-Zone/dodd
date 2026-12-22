@@ -14,7 +14,9 @@ const CSS = [
   'count-badge/count-badge', 'key/key', 'tag/tag', 'owner-mark/owner-mark', 'working-now/working-now', 'risk-mark/risk-mark', 'time/time',
   'sparkline/sparkline', 'metric/metric', 'value-widget/value-widget', 'progress/progress', 'steps/steps',
   'run-dots/run-dots', 'health-strip/health-strip', 'flow-chart/flow-chart',
-  'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm', 'examples/examples',
+  'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm',
+  'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
+  'examples/examples',
 ];
 
 export async function examplesPage() {

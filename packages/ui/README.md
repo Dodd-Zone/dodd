@@ -32,6 +32,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/path`, `@dodd/ui/path/html`, `@dodd/ui/path.css` | `<Path path={file} />`, `pathHtml({ … })` and `shortenPath(path)`. |
 | `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
+| `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
@@ -181,6 +182,48 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 (`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
 `src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
+
+## Inputs
+
+The same contract. A **Field** gives one input its label, help and error; the inputs inside take them by themselves, ids included.
+
+```tsx
+<Field label="Project key" help="Used in task IDs." error={error} required>
+  <TextField mono name="key" value={key} onChange={(e) => setKey(e.target.value)} />
+</Field>
+<Field label="Owner" group>
+  <ChoiceChips options={owners} value={owner} onValueChange={setOwner} />
+</Field>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Field** | `label`, `help`, `error`, `required`, `group`, `controlId` | `--field-gap` | `label`, `required`, `help`, `error` |
+| **TextField**, **Textarea** (`text-field.css`) | `mono`, and every prop of the `<input>` or `<textarea>` | `--input-height`, `--input-padding` | `control` |
+| **SearchField** (also `searchFieldHtml`) | `label`, `placeholder`, `results` (a count), and every prop of the `<input>` | `--search-gap`, `--input-height` | `control`, `results`, `clear`, `button`, `tip` |
+| **Checkbox**, **CheckboxGroup**, **RadioGroup** (`choice.css`) | Checkbox: `label` and every prop of the `<input>`. RadioGroup: as Choice chips | `--choice-gap` | `box`, `control`, `label` |
+| **ChoiceChips** | `options` (`value`, `label`, `disabled`), `value` or `defaultValue`, `onValueChange`, `name`, `disabled` | `--chips-gap`, `--chips-height` | `box`, `control`, `label` |
+| **Switch** | `label`, `disabledReason`, with `checked` also `busy`, `busyLabel` and `error`, and every other prop of the `<input>` | `--switch-gap` | `target`, `control`, `state`, `on`, `off`, `busy`, `error`, `reason` |
+
+- Every input is a native one: `name`, form submit, `ref`, `value` and `defaultValue` (`checked` and `defaultChecked`) work as in React.
+  Radio group and Choice chips take a `value` of `null` for "nothing chosen"; without a `name` they post nothing.
+- Two groups with the same `name` in one form are one group to the browser: choosing in one clears the other.
+- After a form reset, a controlled Switch, Checkbox or Radio group shows its first state until the host renders again: reset the host's state too.
+- An uncontrolled group keeps its choice while other options come and go. When the chosen option itself goes, nothing is chosen; when the option
+  of `defaultValue` comes back, it is chosen again. A choice that has to outlive its option belongs to the host (`value`).
+- An input without a Field needs an `aria-label` (Search field and Switch have `label` for it). One that nothing names throws;
+  a name that is passed but blank gives "Unnamed field".
+- `group` on a Field is for a RadioGroup, ChoiceChips or CheckboxGroup. A Checkbox has its own label.
+- An error has one live region, in the Field or in the Switch, so it is announced once. Keep the same words while it stays the same error.
+- **Search field:** Escape empties it and is then handled (`defaultPrevented`); in an empty field it goes on to the dialog around it. In the
+  plain form the host's script does the filtering and clears the input when the `button` part is pressed; showing and hiding the button is CSS.
+- A dialog around any input must check `isComposing` on Escape: that Escape ends an input method's word, and no input handles it.
+- **Switch:** with `checked` it shows the host's state, also after an error. The host sets `busy` while it saves, then the new `checked`, or
+  `error` with the old one. Without `checked` it is a plain input of a form, and the types refuse `busy` and `error`. There is no plain
+  `disabled`; a blank reason from data becomes "Cannot be changed here".
+- Load `text-field.css` with `search-field.css`, and `button.css` with `switch.css` (its spinner).
+
+`src/examples/inputs.tsx` has the examples, `src/inputs.selftest.ts` the self-test and `apps/control-plane/e2e/specs/23-ui-inputs.spec.mjs` the browser tests.
 
 ## Tokens
 

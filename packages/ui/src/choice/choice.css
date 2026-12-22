@@ -1,0 +1,88 @@
+/* Checkbox and Radio: a 16px mark and its label, alone or in a group. Needs tokens.css and focus.css.
+   Knobs: --choice-gap (between the rows of a group). Parts: box, control, label. */
+.dodd-choices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--choice-gap, calc(var(--dodd-space-sm) + var(--dodd-space-xs) / 2));
+  min-width: 0;
+}
+
+.dodd-choice {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: calc(var(--dodd-space-sm) + var(--dodd-space-xs) / 2);
+  max-width: 100%;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  cursor: pointer;
+}
+.dodd-choice:has(:checked) { color: var(--dodd-color-text); }
+.dodd-choice:has(:disabled) { color: var(--dodd-color-text-muted); cursor: not-allowed; }
+.dodd-choice > [data-part='label'] { overflow-wrap: anywhere; }
+
+/* As high as one line, so the mark stays beside the first line of a long label. */
+.dodd-choice > [data-part='box'] {
+  display: grid;
+  place-items: center;
+  height: var(--dodd-type-body-line);
+}
+.dodd-choice > [data-part='box'] > * { grid-area: 1 / 1; }
+
+.dodd-choice [data-part='control'] {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--dodd-size-icon-sm);
+  height: var(--dodd-size-icon-sm);
+  margin: 0;
+  border: var(--dodd-border-width) solid var(--dodd-color-outline);
+  border-radius: var(--dodd-radius-sm);
+  background: var(--dodd-color-surface);
+  cursor: inherit;
+  appearance: none;
+}
+.dodd-choice [data-part='control'][type='radio'] { border-radius: 50%; }
+
+.dodd-choice svg { visibility: hidden; color: var(--dodd-color-on-emerald); pointer-events: none; }
+.dodd-choice :checked + svg { visibility: visible; }
+.dodd-choice [type='checkbox']:checked { border-color: var(--dodd-color-emerald); background: var(--dodd-color-emerald); }
+.dodd-choice [type='radio']:checked { border: var(--dodd-border-selected-bar) solid var(--dodd-color-emerald); }
+.dodd-choice [type='radio']:checked::before {
+  width: var(--dodd-space-sm);
+  height: var(--dodd-space-sm);
+  border-radius: 50%;
+  background: var(--dodd-color-emerald);
+  content: '';
+}
+
+.dodd-choice [aria-invalid='true']:not(:checked),
+.dodd-choices[aria-invalid='true'] [type='radio']:not(:checked) { border-color: var(--dodd-color-coral); }
+
+.dodd-choice [data-part='control']:disabled { border-color: var(--dodd-color-separator); background: var(--dodd-color-canvas); }
+.dodd-choice [data-part='control']:disabled:checked { border-color: var(--dodd-color-text-muted); }
+.dodd-choice :disabled + svg { color: var(--dodd-color-text-muted); }
+.dodd-choice [type='radio']:disabled::before { background: var(--dodd-color-text-muted); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-choices { gap: var(--choice-gap, 0px); }
+  .dodd-choice {
+    box-sizing: border-box;
+    min-width: var(--dodd-size-control-phone);
+    min-height: var(--dodd-size-control-phone);
+    padding-block: calc((var(--dodd-size-control-phone) - var(--dodd-type-body-line)) / 2);
+  }
+}
+
+/* Forced colours drop fills: name system colours, so a chosen mark differs from an empty one. */
+@media (forced-colors: active) {
+  .dodd-choice [data-part='control'] { forced-color-adjust: none; border-color: CanvasText; background: Canvas; }
+  .dodd-choice [type='checkbox']:checked { border-color: Highlight; background: Highlight; }
+  .dodd-choice [type='radio']:checked { border-color: Highlight; }
+  .dodd-choice [type='radio']:checked::before { background: Highlight; }
+  .dodd-choice svg { forced-color-adjust: none; color: HighlightText; }
+  .dodd-choice [data-part='control']:disabled,
+  .dodd-choice [data-part='control']:disabled:checked { border-color: GrayText; background: Canvas; }
+  .dodd-choice :disabled + svg { color: GrayText; }
+  .dodd-choice [type='radio']:disabled::before { background: GrayText; }
+}

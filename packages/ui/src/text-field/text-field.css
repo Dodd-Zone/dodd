@@ -1,0 +1,54 @@
+/* The box of every typed input: Text field, Textarea, and the frame of the Search field. Needs tokens.css and focus.css.
+   Knobs: --input-height, --input-padding. Parts: control. */
+.dodd-input {
+  --_height: var(--input-height, calc(var(--dodd-size-control) + var(--dodd-space-xs)));
+  --_padding: calc(var(--input-padding, var(--dodd-space-md)) - var(--dodd-border-width));
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--_height);
+  margin: 0;
+  padding: 0 var(--_padding);
+  border: var(--dodd-border-width) solid var(--dodd-color-outline);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  color: var(--dodd-color-text);
+  color-scheme: dark;
+  font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
+  text-overflow: ellipsis;
+}
+
+textarea.dodd-input {
+  display: block;
+  height: auto;
+  min-height: var(--_height);
+  padding-block: var(--_padding);
+  resize: none;
+}
+
+.dodd-input[data-mono] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-input::placeholder { color: var(--dodd-color-text-muted); opacity: 1; }
+.dodd-input[aria-invalid='true'],
+.dodd-input:has(> [aria-invalid='true']) { border-color: var(--dodd-color-coral); }
+
+/* A value that cannot be edited. A div is always :read-only, so the frame asks its input. */
+:is(input, textarea).dodd-input:read-only,
+.dodd-input:has(> input:read-only) {
+  border-color: var(--dodd-color-separator);
+  background: var(--dodd-color-canvas);
+  color: var(--dodd-color-text-muted);
+  opacity: 1;
+}
+.dodd-input:disabled { cursor: not-allowed; }
+
+/* 44px targets, and 16px text: iOS zooms the page into a field with smaller text. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-input { --_height: var(--input-height, var(--dodd-size-control-phone)); }
+  .dodd-input,
+  .dodd-input[data-mono] { font-size: max(16px, var(--dodd-type-body-size)); }
+  textarea.dodd-input[data-mono] { line-height: var(--dodd-type-body-line); }
+}
+
+@media (forced-colors: active) {
+  .dodd-input:disabled { border-color: GrayText; color: GrayText; }
+}
