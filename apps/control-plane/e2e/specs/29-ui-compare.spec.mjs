@@ -132,7 +132,8 @@ describe("Compare files", { concurrency: true }, () => {
   check("in a panel with a set height the lines scroll inside, with the keyboard too", async ({ page, ex }) => {
     const it = ex("compare-files", "in-a-panel-with-a-set-height");
     const lines = it.getByRole("group", { name: "Lines of knowledge/retry-policy.md" });
-    assert.ok((await box(it.locator(".dodd-compare"))).height <= 366);
+    // 320px of lines, 44px of header and three lines of a pixel.
+    assert.ok(near((await box(it.locator(".dodd-compare"))).height, 367));
     assert.equal(await lines.getAttribute("tabindex"), "0");
     await lines.focus();
     await page.keyboard.press("End");

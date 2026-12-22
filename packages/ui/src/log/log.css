@@ -41,7 +41,7 @@
 }
 .dodd-log [data-part='earlier'] { display: flex; justify-content: center; padding-bottom: var(--dodd-space-sm); }
 .dodd-log [data-part='line'] { display: flex; min-height: calc(var(--dodd-type-mono-line) * 1.5); }
-.dodd-log [data-part='line'] > [data-part='time'] { flex: none; color: var(--dodd-color-text-muted); font-variant-numeric: tabular-nums; white-space: pre; }
+.dodd-log [data-part='line'] > [data-part='time'] { flex: none; margin-inline-end: var(--dodd-space-sm); color: var(--dodd-color-text-muted); font-variant-numeric: tabular-nums; white-space: pre; }
 .dodd-log [data-part='line'] > [data-part='text'] { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; tab-size: 4; }
 .dodd-log [data-part='line'][data-now] { color: var(--dodd-color-text); }
 .dodd-log [data-part='line'][data-error] { color: var(--dodd-color-coral); }
