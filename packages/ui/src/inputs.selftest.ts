@@ -4,6 +4,7 @@ import { createElement as h, type ComponentProps, type ReactElement } from 'reac
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { inputExamples } from './examples/inputs.tsx';
 import { Checkbox, CheckboxGroup, ChoiceChips, Field, RadioGroup, SearchField, searchFieldHtml, Switch, Textarea, TextField, type SwitchProps } from './index.ts';
+import { textInMarkup } from './markup-text.ts';
 import { resultWords } from './search-field/tree.ts';
 import { textOf, textOr } from './text.ts';
 
@@ -16,7 +17,10 @@ const test = (name: string, fn: () => void) => {
 /** An attribute of the first tag that matches. */
 const attr = (html: string, tag: RegExp, name: string): string | undefined => new RegExp(` ${name}="([^"]*)"`).exec(tag.exec(html)?.[0] ?? '')?.[1];
 /** The text of the element with an id, without its tags. */
-const byId = (html: string, id: string) => new RegExp(`<(\\w+) id="${id}"[^>]*>(.*?)</\\1>`).exec(html)?.[2].replace(/<[^>]*>/g, '');
+const byId = (html: string, id: string) => {
+  const inside = new RegExp(`<(\\w+) id="${id}"[^>]*>(.*?)</\\1>`).exec(html)?.[2];
+  return inside === undefined ? undefined : textInMarkup(inside);
+};
 const described = (html: string, tag: RegExp) => (attr(html, tag, 'aria-describedby') ?? '').split(' ').filter(Boolean).map((id) => byId(html, id));
 
 type FieldOptions = Omit<ComponentProps<typeof Field>, 'children'>;

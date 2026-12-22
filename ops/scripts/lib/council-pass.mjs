@@ -5,6 +5,7 @@
 //   - computeTier: `review-tier --pr` classifies the files of the PR with this checkout's classifier and
 //     the path map committed at the PR's BASE commit (read through the API), so a PR cannot edit its way to a lower tier.
 //   - evidenceCheck: `evidence check --pr <url>`: pack head == PR head == CI head, CI green, every criterion covered.
+//   - scanPullRequest (lib/council-scan.mjs): the content of the exact head, checked as data against this machine's private word list, is clean.
 //   - lintHeadWorkflow (lib/ci-attest.mjs): when the PR changes ci.yml, the head's file must pass the BASE's workflow lint.
 // A failure of any (including a tool that cannot run or prints something unreadable) refuses the PASS.
 // attestPr is the reporter's side: when the base classifier selects every group, every heavy job of the head's run must have succeeded.
@@ -12,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_FILE, attestHeavyJobs, lintHeadWorkflow } from './ci-attest.mjs';
+import { scanPullRequest, scanRefusal } from './council-scan.mjs';
 
 const SCRIPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE_ROOT = path.resolve(SCRIPTS, '..', '..');
@@ -85,7 +87,7 @@ export function attestPr({ repo, number, head, baseSha, env = process.env, tierO
  * The preconditions of a PASS on <sha> of PR <pr>, given what the PR API said when the verdict was asked for
  * (`before`: { head, baseSha }) and a way to read it again (`reread`). Returns { tier } (the computed tier) or throws
  * Error('refused: ...'): the --tier is lighter than the computed tier, the evidence check fails, the pack's tier is
- * lighter than the computed one, or the PR moved (head or base) between the first read and the last.
+ * lighter than the computed one, the content check has no clean result, or the PR moved (head or base) between the first read and the last.
  */
 export function passPreconditions({ repo, pr, sha, declared, before, reread, env = process.env }) {
   const refuse = (m) => new Error(`refused: ${m}`);
@@ -112,6 +114,8 @@ export function passPreconditions({ repo, pr, sha, declared, before, reread, env
   const ev = evidenceCheck(repo, pr, env);
   if (!ev.ok) throw refuse(`evidence check --pr ${pr} does not pass on ${sha.slice(0, 7)} (${ev.why})`);
   if (lighter(ev.tier, computed.tier)) throw refuse(`the evidence pack says ${ev.tier}, which is lighter than the computed tier ${computed.tier}; rebuild the pack with --tier ${computed.tier}`);
+  const unclean = scanRefusal(scanPullRequest({ repo, pr, head: sha, env }), { head: sha, baseSha: before.baseSha });
+  if (unclean) throw refuse(unclean);
   // The checks read the PR themselves: the head and base must still be the ones this verdict was given on, read again right before the post.
   const now = reread();
   if (now.head !== sha || now.baseSha !== before.baseSha) throw refuse(`PR #${pr} moved while it was checked (head ${String(now.head).slice(0, 7)}, expected ${sha.slice(0, 7)}); review the new head first`);

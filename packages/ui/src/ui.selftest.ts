@@ -385,7 +385,7 @@ test('Path: the end of a path, in its own separators', () => {
 test('Path and Copy button: the full value is what is named, shown in the tooltip and copied', () => {
   const full = 'D:\\work & play\\atlas\\projects\\project.yaml';
   const html = pathHtml({ path: full });
-  const escaped = full.replace('&', '&amp;');
+  const escaped = full.replaceAll('&', '&amp;');
   assert.ok(html.includes(`data-copy="${escaped}"`) && html.includes(`<span data-part="full">${escaped}</span>`) && html.includes(`aria-hidden="true">${escaped}</span>`));
   assert.match(html, /<span data-part="text" aria-hidden="true">/);
   assert.match(html, /<span class="dodd-copy-hidden" data-part="live" role="status"><\/span>/);
