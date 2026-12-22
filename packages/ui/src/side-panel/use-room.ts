@@ -11,10 +11,10 @@ function keyboard(): number {
 }
 
 /**
- * Measures the header and the footer that stay in view: the focused control must not end up under them, the footer stands above the
+ * Measures the header, a notice over the record and the footer, which stay in view: the focused control must not end up under them, the footer stands above the
  * keyboard, and toasts stand above the footer.
  */
-export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<HTMLElement | null>, footer: RefObject<HTMLElement | null>, hasFooter: boolean): void {
+export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<HTMLElement | null>, notice: RefObject<HTMLElement | null>, footer: RefObject<HTMLElement | null>, hasNotice: boolean, hasFooter: boolean): void {
   useLayoutEffect(() => {
     const panel = root.current;
     if (!panel || !header.current) return;
@@ -32,6 +32,8 @@ export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<H
       panel.style.setProperty('--_header', `${tallTop ? 0 : top}px`);
       panel.style.setProperty('--_footer', `${tallBottom ? 0 : bottom}px`);
 
+      panel.style.setProperty('--_notice', `${hasNotice ? notice.current?.offsetHeight ?? 0 : 0}px`);
+
       const box = footer.current?.getBoundingClientRect();
       const lift = footer.current ? parseFloat(getComputedStyle(footer.current).bottom) || 0 : 0;
       const atEdge = box && box.height > 0 && Math.abs(innerHeight - lift - box.bottom) <= 1 && box.right > innerWidth / 2;
@@ -42,7 +44,7 @@ export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<H
       ours = next;
     };
     const sizes = new ResizeObserver(measure);
-    for (const el of [panel, header.current, footer.current]) if (el) sizes.observe(el);
+    for (const el of [panel, header.current, notice.current, footer.current]) if (el) sizes.observe(el);
     addEventListener('resize', measure);
     window.visualViewport?.addEventListener('resize', measure);
     window.visualViewport?.addEventListener('scroll', measure);
@@ -54,5 +56,24 @@ export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<H
       window.visualViewport?.removeEventListener('scroll', measure);
       if (ours && page.style.getPropertyValue(TOASTS) === ours) page.style.setProperty(TOASTS, before);
     };
-  }, [root, header, footer, hasFooter]);
+  }, [root, header, notice, footer, hasNotice, hasFooter]);
+
+  // For a text field the browser brings only the caret into view, and knows nothing of the field's `scroll-margin`.
+  useLayoutEffect(() => {
+    const panel = root.current!;
+    let pressed = false;
+    const onPress = (e: PointerEvent) => { pressed = e.type === 'pointerdown'; };
+    const onFocus = (e: FocusEvent) => {
+      const field = e.target as Element;
+      // Under a mouse button that is held down, text that moves would be selected.
+      if (!pressed && field.matches('input, textarea') && field.closest('[data-part="body"]')?.parentElement === panel) field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    };
+    const presses = ['pointerdown', 'pointerup', 'pointercancel'] as const;
+    for (const name of presses) addEventListener(name, onPress, true);
+    panel.addEventListener('focusin', onFocus);
+    return () => {
+      for (const name of presses) removeEventListener(name, onPress, true);
+      panel.removeEventListener('focusin', onFocus);
+    };
+  }, [root]);
 }

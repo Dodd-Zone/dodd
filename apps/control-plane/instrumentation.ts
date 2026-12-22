@@ -36,6 +36,14 @@ export async function register(): Promise<void> {
   // The feed reads "me" from it, so it is set up before the first request is served.
   (await import("@/lib/page-requests")).markPageRequests();
 
+  // The shell's counters are asked only after the frame of a page has left (lib/frame-sent.ts).
+  try {
+    const { watchResponses } = await import("@/lib/frame-sent");
+    watchResponses();
+  } catch (err) {
+    console.error("[dodd] responses cannot be watched (dashboard still serving):", err);
+  }
+
   // Installed dashboard startup extensions run even with the scheduler off.
   try {
     const { ROOT, WORKSPACE_ROOT, PORT } = await import("@/lib/config");
