@@ -52,7 +52,7 @@ const ADDRESSES: [string, string, string][] = [
   ["/library/item/missions/2026-12-03-orbit/README.md", "/library?item=missions%2F2026-12-03-orbit%2FREADME.md", ""],
   ["/review", "", ""],
   ["/review?tab=history&item=question:Q1", "", ""],
-  ["/review/question/Q-1", "/", ""],
+  ["/review/question/Q-1", "/?question=Q-1", ""],
   ["/review/lesson/quote-paths", "/review/lessons?lesson=quote-paths", ""],
   ["/review/candidate/c1", "/library/lessons?tab=queue&candidate=c1", ""],
   ["/review/update/ATLAS/p-1", "/review/updates?project=ATLAS&proposalId=p-1", ""],

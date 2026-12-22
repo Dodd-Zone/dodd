@@ -38,7 +38,7 @@ export const ROWS = [
   { from: "/tasks/:id((?!settings$)[^/]+)", to: "/tasks?task=:id", without: TASK },
   { from: "/missions/:slug", to: "/missions?mission=:slug", without: MISSION },
   { from: "/library/item/:id(.+)", to: "/library?item=:id", without: LIBRARY_ITEM },
-  { from: "/review/question/:id", to: "/", without: REVIEW_ITEM }, // questions are answered on Today
+  { from: "/review/question/:id", to: "/?question=:id", without: REVIEW_ITEM }, // questions are answered on Today
   { from: "/review/lesson/:id", to: "/review/lessons?lesson=:id", without: REVIEW_ITEM },
   { from: "/review/candidate/:id", to: "/library/lessons?tab=queue&candidate=:id", without: REVIEW_ITEM },
   { from: "/review/update/:project/:id", to: "/review/updates?project=:project&proposalId=:id", without: REVIEW_ITEM },
