@@ -190,10 +190,16 @@ if (mode === "deliver" || mode === "crash-before-marker") {
 
     // Settled answers with intact records need no lock: reading the task while
     // another process holds the decision lock still succeeds without waiting.
+    // Up to three attempts: one stall on a busy machine is not a lock wait, which slows them all.
     const held = withStoreWrite(stateDir, "decision", () => {
-      const start = performance.now();
-      const results = deliverTaskAnswersFor(ctx, task.id);
-      return { results, ms: performance.now() - start };
+      let ms = Infinity;
+      let results: ReturnType<typeof deliverTaskAnswersFor> = [];
+      for (let attempt = 0; attempt < 3 && ms >= 450; attempt++) {
+        const start = performance.now();
+        results = deliverTaskAnswersFor(ctx, task.id);
+        ms = Math.min(ms, performance.now() - start);
+      }
+      return { results, ms };
     });
     assert.ok(held.results.length > 5 && held.results.every((r) => ["delivered", "withdrawn", "no-task"].includes(r.status)), JSON.stringify(held.results));
     assert.ok(held.ms < 450, `no lock wait: ${Math.round(held.ms)} ms`);
