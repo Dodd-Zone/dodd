@@ -35,7 +35,8 @@ A new violation fails and lists its lines. Fix the code; do not raise a count. A
 fails until you prune, so a count never leaves room for the next one. A count is per file and rule, so
 swapping one violation for another in the same file still passes; moving old code into a new file does not.
 
-The suppression files were written by the linters themselves (only needed when a new rule is added):
+The suppression files were written by the linters themselves, and the edge counter writes its own
+(only needed when a new rule is added):
 
 ```sh
 node apps/control-plane/node_modules/stylelint/bin/stylelint.mjs --config apps/control-plane/gates/stylelint.gates.mjs --ignore-disables \
@@ -43,4 +44,5 @@ node apps/control-plane/node_modules/stylelint/bin/stylelint.mjs --config apps/c
   "apps/control-plane/**/*.css" "packages/ui/**/*.css" "!**/node_modules/**" "!**/.*/**" "!apps/control-plane/gates/**"
 node apps/control-plane/node_modules/eslint/bin/eslint.js -c apps/control-plane/gates/eslint.gates.mjs \
   --suppress-all --suppressions-location apps/control-plane/gates/eslint-suppressions.json apps/control-plane
+node apps/control-plane/gates/gates.mjs edges-baseline
 ```

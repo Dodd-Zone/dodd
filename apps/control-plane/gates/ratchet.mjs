@@ -13,7 +13,7 @@ export const POLICY_GROWS = [
   'code.colourAttributes', 'legacy.prefixes', 'legacy.classes',
 ];
 export const POLICY_SHRINKS = [
-  'css.ignores', 'css.tokenFiles', 'code.ignores', 'code.uiDirs',
+  'css.ignores', 'css.tokenFiles', 'css.referenceFiles', 'code.ignores', 'code.uiDirs',
   'edges.neutral', 'edges.allowedWidth', 'edges.allowedColours', 'edges.selectedSelectors',
 ];
 /** Suppression file -> the gate file whose absence at the base makes it a new one. */

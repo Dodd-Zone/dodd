@@ -2,6 +2,7 @@
 // The dashboard lint gates (gates/README.md).
 //   node gates/gates.mjs         check: fails on a new violation, a stale suppression or a gate that saw no file
 //   node gates/gates.mjs prune   lower the suppression counts to today's violations; never adds or raises one
+//   node gates/gates.mjs edges-baseline   write the edge counter's suppression file; the ratchet refuses growth
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -184,6 +185,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       fs.writeFileSync(path.join(here, BASELINES[tool]), `${JSON.stringify(next, null, 2)}\n`);
       console.log(`${tool}: ${total(next)} suppressed violations`);
     }
+  } else if (command === 'edges-baseline') {
+    const { problems } = Object.fromEntries(await runAll()).edges;
+    const counts = countProblems(problems);
+    const sorted = Object.fromEntries(Object.keys(counts).sort().map((file) => [file, counts[file]]));
+    fs.writeFileSync(path.join(here, BASELINES.edges), `${JSON.stringify(sorted, null, 2)}\n`);
+    console.log(`edges: ${total(sorted)} coloured left edges, ${problems.filter((problem) => problem.onRow).length} of them on a selected or active row`);
   } else if (command === 'check') {
     const { failures, summary } = await check();
     const base = await compareWithBase();
@@ -194,7 +201,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.exit(1);
     }
   } else {
-    console.error('usage: gates.mjs [check|prune]');
+    console.error('usage: gates.mjs [check|prune|edges-baseline]');
     process.exit(2);
   }
 }

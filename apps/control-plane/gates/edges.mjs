@@ -2,7 +2,7 @@
 // separator ones counts. One case is allowed (D43): the 2px accent bar on the selected row.
 import postcss from 'postcss';
 
-const LENGTH = /^-?(\d*\.)?\d+([a-z]+|%)?$|^(thin|medium|thick)$|^calc\(|^var\(--[\w-]*(border|width|space)[\w-]*\)$/;
+const LENGTH = /^-?(\d*\.)?\d+([a-z]+|%)?$|^(thin|medium|thick)$|^calc\(|^var\(--[\w-]*(width|space|-bar)[\w-]*\)$/;
 const STYLE = /^(none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)$/;
 const isZero = (value) => /^0(\.0+)?([a-z]+|%)?$/.test(value);
 

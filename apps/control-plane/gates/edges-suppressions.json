@@ -1,0 +1,77 @@
+{
+  "apps/control-plane/app/globals.css": {
+    "coloured-edge": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/app/library/project-context/project-context.module.css": {
+    "coloured-edge": {
+      "count": 2
+    }
+  },
+  "apps/control-plane/app/styles/inbound.css": {
+    "coloured-edge": {
+      "count": 6
+    }
+  },
+  "apps/control-plane/app/styles/inbox-editor.css": {
+    "coloured-edge": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/app/styles/library-register.css": {
+    "coloured-edge": {
+      "count": 2
+    }
+  },
+  "apps/control-plane/app/styles/library.css": {
+    "coloured-edge": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/app/styles/missions.css": {
+    "coloured-edge": {
+      "count": 3
+    }
+  },
+  "apps/control-plane/app/styles/projects.css": {
+    "coloured-edge": {
+      "count": 5
+    }
+  },
+  "apps/control-plane/app/styles/reader-extras.css": {
+    "coloured-edge": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/app/styles/review.css": {
+    "coloured-edge": {
+      "count": 3
+    }
+  },
+  "apps/control-plane/app/styles/sessions.css": {
+    "coloured-edge": {
+      "count": 4
+    }
+  },
+  "apps/control-plane/app/styles/surfaces.css": {
+    "coloured-edge": {
+      "count": 3
+    }
+  },
+  "apps/control-plane/app/styles/system.css": {
+    "coloured-edge": {
+      "count": 2
+    }
+  },
+  "apps/control-plane/app/styles/tasks.css": {
+    "coloured-edge": {
+      "count": 3
+    }
+  },
+  "apps/control-plane/app/styles/today.css": {
+    "coloured-edge": {
+      "count": 2
+    }
+  }
+}
