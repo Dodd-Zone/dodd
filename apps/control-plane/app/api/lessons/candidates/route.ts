@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { acceptCandidate, admitCandidate, approveLesson, lessonFromCandidate, mergeCandidate, readActivationState, readQueue, rejectCandidate, rejectionOutcomeOf, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
-import { publishOutcome } from "@dodd/core-lib/outcomes";
+import { acceptCandidate, admitCandidate, approveLesson, lessonFromCandidate, mergeCandidate, readActivationState, readQueue, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { invalidateLinkCache } from "@/lib/links";
+import { rejectCandidateItem } from "@/lib/review-decisions";
 import { CHANGED, digestField, shownStateResponse } from "@/lib/review-refusal";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -18,7 +18,8 @@ const list = (v: unknown) =>
 //           dashboard page (same-origin browser request) the new lesson is approved in the
 //           same request; from anything else it waits on the Pending tab (docs/lessons.md).
 //   merge   adds the candidate as a source of lesson `into`
-//   reject  keeps it in the queue as rejected, so it is not offered again
+//   reject  keeps it in the queue as rejected, so it is not offered again; `note` is the reason,
+//           at most 800 characters, and the dashboard page's own request is recorded as decidedBy "me"
 //   admit   offers a held-back candidate now, over the weekly budget (it counts in the window)
 // 400 with the validation errors when the lesson would not validate.
 // expected (merge also: expectedInto, for the lesson it goes into): the digests the item was shown
@@ -76,16 +77,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ cid });
     }
     if (body.action === "reject") {
-      const rejected = rejectCandidate(WORKSPACE_ROOT, cid, { expected });
-      // The private rejection is saved first. A repeat of the rejection publishes the tracked outcome if this try could not.
-      let outcome: { status: string; path: string } | { status: "failed" } | undefined;
-      try {
-        const input = rejectionOutcomeOf(WORKSPACE_ROOT, cid);
-        outcome = input ? publishOutcome(WORKSPACE_ROOT, input) : undefined;
-      } catch {
-        outcome = { status: "failed" }; // the rejection stands; repeating it publishes the outcome
-      }
-      return NextResponse.json({ ...rejected, ...(outcome ? { outcome } : {}) });
+      return NextResponse.json(rejectCandidateItem(cid, { expected, note: str(body.note), ...(sameOriginBrowserRequest(req) ? { decidedBy: "me" } : {}) }));
     }
     return NextResponse.json({ error: "action must be accept, merge, reject or admit" }, { status: 400 });
   } catch (err) {

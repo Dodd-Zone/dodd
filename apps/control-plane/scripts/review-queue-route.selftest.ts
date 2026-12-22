@@ -239,7 +239,7 @@ async function main() {
 
   // ---- check 1: every action on its real route
   type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
-  const send = async (call: { path: string; body: unknown }) => {
+  const send = async (call: { path: string; body: unknown }, headers: Record<string, string> = BROWSER) => {
     const parts = call.path.split("/").slice(2), params: Record<string, string> = {};
     let dir = path.join(APP, "app", "api");
     for (const part of parts) {
@@ -249,7 +249,7 @@ async function main() {
     }
     assert.ok(fs.existsSync(path.join(dir, "route.ts")), `${call.path} is a route`);
     const { POST } = await import(`../${path.relative(APP, dir).replaceAll("\\", "/")}/route`) as { POST: Handler };
-    const r = await POST(new Request(`http://${HOST}${call.path}`, { method: "POST", headers: BROWSER, body: JSON.stringify(call.body) }), { params: Promise.resolve(params) });
+    const r = await POST(new Request(`http://${HOST}${call.path}`, { method: "POST", headers, body: JSON.stringify(call.body) }), { params: Promise.resolve(params) });
     return { status: r.status, body: await r.json() as Record<string, unknown> };
   };
   const ref = (i: Item) => i.id.slice(i.id.indexOf(":") + 1);
@@ -380,6 +380,76 @@ async function main() {
     const page = (await import("../lib/review-index")).updateWord, listed = context.listAllUpdates().updates.find((u) => u.id === set.id)!;
     assert.deepEqual([page(listed).word, listed.declined?.reason, listed.declined?.by], ["Declined", null, "me"], "the set as a whole");
     restore(clean);
+  });
+  const stored = (id: string) => { const [kind, cid] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)]; return (kind === "candidate" ? lessons.readQueue(workspace).items : lessons.readProposals(workspace).items).find((i) => i.cid === cid)! as import("@dodd/lessons").QueueItem & import("@dodd/lessons").ProposalItem; };
+  const shown = (id: string) => { const call = byId(id).actions.find((a) => a.id === "reject")!.call; return { id, expected: String("body" in call && call.body.expected) }; };
+  await check("one Reject keeps its reason and who took it, and only the page's own click is the owner's", async () => {
+    const clean = snapshot();
+    for (const id of ["candidate:c-new", "proposal:p-1"]) {
+      const action = byId(id).actions.find((a) => a.id === "reject")!, call = reviewRequest(action, { reason: " Too narrow. " });
+      const reason = () => (id.startsWith("candidate") ? stored(id).decisionNote : stored(id).outcome?.note);
+      const long = await send({ ...call, body: { ...call.body, note: "x".repeat(801) } });
+      assert.deepEqual([long.status, long.body.error], [400, "The reason must be at most 800 characters; this one has 801."]);
+      assert.equal(stored(id).status, "pending");
+      assert.equal((await send(call)).status, 200);
+      assert.deepEqual([reason(), stored(id).decidedBy], ["Too narrow.", "me"]);
+      restore(clean);
+      assert.equal((await send(call, { host: HOST, "content-type": "application/json" })).status, 200, "as before");
+      assert.deepEqual([reason(), stored(id).decidedBy], ["Too narrow.", undefined], "nobody clicked");
+      restore(clean);
+    }
+    assert.ok(!("note" in reviewRequest(byId("candidate:c-new").actions.find((a) => a.id === "reject")!, {}).body), "a candidate's reason isn't needed");
+  });
+  await check("Reject several: each one as it was shown, with the reason; a changed and a decided one stay and are named", async () => {
+    const clean = snapshot(), path = "/api/review/reject-several", ids = ["candidate:c-new", "candidate:c-known", "proposal:p-1", "proposal:p-2"], items = ids.map(shown);
+    assert.ok(ids.every((id) => byId(id).rejectTogether));
+    editItem(".dodd/lessons/queue.json", "c-new", (x) => { x.draft.summary += " Really."; });
+    lessons.markProposalDone(workspace, "p-1", { note: "Built." });
+    const r = await send({ path, body: { items, reason: " Not this month. " } });
+    const refused = r.body.refused as { id: string; reason: string; message: string }[];
+    assert.deepEqual([r.status, r.body.done, refused.map((x) => [x.id, x.reason])], [200, ["candidate:c-known", "proposal:p-2"], [["candidate:c-new", "changed"], ["proposal:p-1", "decided"]]]);
+    assert.ok(refused.every((x) => /^This .*\.$/.test(x.message)));
+    assert.deepEqual([stored("candidate:c-new").status, stored("proposal:p-1").status, stored("proposal:p-1").outcome?.note], ["pending", "done", "Built."]);
+    const known = stored("candidate:c-known"), idea = stored("proposal:p-2");
+    assert.deepEqual([known.status, known.decisionNote, known.decidedBy, idea.status, idea.outcome, idea.decidedBy], ["rejected", "Not this month.", "me", "rejected", { note: "Not this month." }, "me"]);
+    const published = changed(clean, snapshot()).filter((f) => f.startsWith("content/outcomes/"));
+    assert.equal(published.length, 1, `${published}: the candidate's rejection has its outcome, as a single one has`);
+    assert.ok(!read(published[0]).includes("month"), "without the reason, which is private");
+    restore(clean);
+
+    put(".dodd/proposals/queue.json", "{");
+    const broken = await send({ path, body: { items: [items[2], items[1]], reason: "No." } });
+    assert.deepEqual([broken.status, broken.body.done, (broken.body.refused as typeof refused).map((x) => [x.id, x.reason])], [200, ["candidate:c-known"], [["proposal:p-1", "error"]]], "none stops another");
+    assert.doesNotMatch(JSON.stringify(broken.body), /\.dodd|[A-Za-z]:[\\/]/);
+    restore(clean);
+  });
+  await check("Reject several takes 1 to 50 candidates and ideas, each once, and a reason within the limit; anything else writes nothing", async () => {
+    const one = shown("proposal:p-1"), before = snapshot();
+    for (const [body, error] of [
+      [{ items: [], reason: "x" }, /1 to 50/], [{ items: Array.from({ length: 51 }, (_, i) => ({ ...one, id: `proposal:${i}` })), reason: "x" }, /1 to 50/], [{ items: [one, one], reason: "x" }, /twice/],
+      [{ items: [{ ...one, id: `question:${byTask.id}` }], reason: "x" }, /Only lesson candidates and ideas/], [{ items: [{ ...one, id: `update:AA/${proposed.id}` }], reason: "x" }, /Only lesson candidates and ideas/],
+      [{ items: [{ id: one.id }], reason: "x" }, /expected|Invalid/], [{ items: [one] }, /The reason is required/], [{ items: [one], reason: " " }, /The reason is required/], [{ items: [one], reason: "x".repeat(801) }, /at most 800 characters; this one has 801/],
+    ] as [object, RegExp][]) {
+      const r = await send({ path: "/api/review/reject-several", body });
+      assert.equal(r.status, 400, JSON.stringify(r.body));
+      assert.match(String(r.body.error), error);
+    }
+    assert.deepEqual(changed(before, snapshot()), []);
+  });
+  await check("no other caller writes there: no browser, another origin, another site, a host that isn't trusted", async () => {
+    process.env.DODD_ALLOW_REMOTE_WRITES = "1"; // it opens the writes that need no click, never these
+    const before = snapshot(), bare = { host: HOST, "content-type": "application/json" };
+    try {
+      for (const call of [{ path: "/api/review/reject-several", body: { items: [shown("proposal:p-1")], reason: "x" } }]) {
+        for (const headers of [bare, { ...bare, origin: `http://${HOST}` }, { ...bare, "sec-fetch-site": "same-origin" }, { ...BROWSER, origin: "http://localhost:38472" }, { ...BROWSER, "sec-fetch-site": "cross-site" }, { ...BROWSER, host: "dodd.example", origin: "http://dodd.example" }] as Record<string, string>[]) {
+          const r = await send(call, headers);
+          assert.deepEqual([r.status, r.body.code], [403, "browser-only"], `${call.path} ${JSON.stringify(headers)}`);
+        }
+      }
+    } finally {
+      delete process.env.DODD_ALLOW_REMOTE_WRITES;
+    }
+    assert.deepEqual(changed(before, snapshot()), []);
   });
   await check("a merge applies to the lesson and to the idea as they were shown", async () => {
     const clean = snapshot();

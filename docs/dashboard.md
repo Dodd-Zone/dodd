@@ -1272,6 +1272,17 @@ restore and a decision on an idea from a session get `decided` the second time.
 choice when a file changed since it was proposed, when a change is longer than Review shows, or
 when a file isn't available any more. An interrupted update is finished first.
 
+**Reject several** is `POST /api/review/reject-several` with `{ items: [{ id, expected }], reason }`:
+1 to 50 lesson candidates and ideas (`rejectTogether` on the item), each with the `expected` of its
+own Reject. It is as many single decisions as items. The answer names the ones that are `done` and
+the `refused` ones, each with `reason` (`changed`, `decided` or `error`) and a sentence in
+`message`; those stay as they are, and none undoes another.
+
+The reason of a Reject or a Decline is kept with the item, at most 800 characters; a longer one is
+refused, never cut. `decidedBy: "me"` is stored only for a click on the dashboard's own page.
+**Decline** and **Reject several** take nothing else: an agent, curl, another origin and an
+address the dashboard doesn't trust get 403 `browser-only`, and no MCP tool does either.
+
 What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
 (`lib/review-queue.ts`) builds the body and stops while something is missing:
 
@@ -1768,11 +1779,12 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
+| `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
-| `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject`, `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
+| `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |
 | `GET /activity?days&kinds&limit` | Activity events. |
 | `GET /brief[?format=json]` | The short brief that the MCP `dodd_brief` returns, at most 3000 characters (the MCP server passes it on unchanged). Sections shrink in turn instead of the end being cut; sources the dashboard could not read are named as unknown. |

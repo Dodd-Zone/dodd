@@ -9,7 +9,8 @@
 //   task    makes a Dodd task (project: the source mission) and records its id
 //   lesson  queues it as a lesson candidate (decided on the Lessons page)
 //   merge   folds it into proposal `into` (its mentions count for that one)
-//   reject  keeps it as rejected, so it is not offered again
+//   reject  keeps it as rejected, so it is not offered again; `note` is the reason, at most 800
+//           characters, and the dashboard page's own request is recorded as decidedBy "me"
 //   done    it is already built: `note` says where (a PR, a release, a file). Also for an
 //           idea already sent to an issue or a task.
 // expected (merge also: expectedInto, for the idea it goes into): the digests the item was shown
@@ -117,7 +118,7 @@ export async function POST(req: Request) {
         return NextResponse.json(mergeProposal(WORKSPACE_ROOT, cid, into, { expected, expectedInto }));
       }
       case "reject":
-        return NextResponse.json(rejectProposal(WORKSPACE_ROOT, cid, str(body.note) ?? "", { expected }));
+        return NextResponse.json(rejectProposal(WORKSPACE_ROOT, cid, str(body.note) ?? "", { expected, ...(sameOriginBrowserRequest(req) ? { decidedBy: "me" } : {}) }));
       case "done":
         return NextResponse.json(markProposalDone(WORKSPACE_ROOT, cid, { note: str(body.note) ?? "", ref: str(body.ref) ?? "", expected }));
       default:
@@ -128,7 +129,7 @@ export async function POST(req: Request) {
     if (shown) return shown;
     const msg = (err as Error).message;
     // "has no token for it": the Proposals gh account is not signed in (lib/proposals-gh.ts); nothing was posted.
-    const status = /^no proposal|already|required|cannot|no core repo|has no token for it/.test(msg) ? 400 : 500;
+    const status = /^no proposal|already|required|must be at most|cannot|no core repo|has no token for it/.test(msg) ? 400 : 500;
     return NextResponse.json({ error: msg }, { status });
   }
 }
