@@ -15,8 +15,8 @@ import { frameSent, watchResponses } from "../lib/frame-sent";
 
 type Handler = (res: http.ServerResponse, url: string) => unknown;
 
-const require = createRequire(__filename);
-const compression = require("next/dist/compiled/compression") as () => (req: http.IncomingMessage, res: http.ServerResponse, next: () => void) => void;
+const load = createRequire(__filename);
+const compression = load("next/dist/compiled/compression") as () => (req: http.IncomingMessage, res: http.ServerResponse, next: () => void) => void;
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -103,7 +103,7 @@ async function main() {
   // Background work that a request starts, whether its page asked or not, keeps no closed response.
   {
     const held: WeakRef<http.ServerResponse>[] = [];
-    const timers: NodeJS.Timeout[] = [];
+    const timers: ReturnType<typeof setTimeout>[] = [];
     const closed: Promise<unknown>[] = [];
     const server = await serve(async (res, url) => {
       held.push(new WeakRef(res));
