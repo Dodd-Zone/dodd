@@ -546,6 +546,11 @@
       "count": 1
     }
   },
+  "apps/control-plane/components/primitives/text.tsx": {
+    "dodd/legacy-class": {
+      "count": 5
+    }
+  },
   "apps/control-plane/components/projects/ProjectAccess.tsx": {
     "dodd/legacy-class": {
       "count": 12
@@ -772,7 +777,7 @@
   },
   "apps/control-plane/components/shell/AttentionActions.tsx": {
     "dodd/legacy-class": {
-      "count": 6
+      "count": 8
     },
     "dodd/raw-button": {
       "count": 3
