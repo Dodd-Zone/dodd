@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState } from 'react';
 import type { Option } from '../choice/Options.tsx';
 import { textOf, textOr } from '../text.ts';
 
@@ -18,12 +19,21 @@ export const nameOf = (o: ListOption): string => [textOf(o.recordKey), labelOf(o
 /** Chosen values from data or a link, each once. Anything that is not a text is left out. */
 export const valuesOf = (value: unknown): string[] => [...new Set([value].flat().filter((v): v is string => typeof v === 'string'))];
 
-/** What each chosen value is called. One that no option has is shown as it is; a blank one is nothing. */
-export function namesOf(values: readonly string[], options: readonly ListOption[]): string[] {
+export const LOADING = 'Loading…';
+
+/** What each chosen value is called. One that no option has is shown as it was called before, else as it is; a blank one is nothing. */
+export function namesOf(values: readonly string[], options: readonly ListOption[], before?: ReadonlyMap<string, string>, loading = false): string[] {
   return values.flatMap((v) => {
     const option = options.find((o) => valueOf(o) === v);
-    return option ? nameOf(option) : textOf(v) || [];
+    return option ? nameOf(option) : textOf(v) && (before?.get(v) ?? (loading ? LOADING : textOf(v))) || [];
   });
+}
+
+/** `namesOf` for options that come and go: a chosen value keeps its name without them, and while they load it is no raw id. */
+export function useNames(options: readonly ListOption[], loading?: boolean): (values: readonly string[]) => string[] {
+  const [before] = useState(() => new Map<string, string>());
+  useLayoutEffect(() => { for (const o of options) before.set(valueOf(o), nameOf(o)); }, [before, options]);
+  return (values) => namesOf(values, options, before, loading);
 }
 
 /** Whether an option begins with a text, at its key or at its label. */
