@@ -25,6 +25,9 @@
     ],
     "overrides": {
       "next>postcss": "^8.5.23"
+    },
+    "patchedDependencies": {
+      "next@15.5.31": "patches/next-15.5.31.patch"
     }
   }
 }

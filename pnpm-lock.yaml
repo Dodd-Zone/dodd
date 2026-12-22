@@ -7,6 +7,11 @@ settings:
 overrides:
   next>postcss: ^8.5.23
 
+patchedDependencies:
+  next@15.5.31:
+    hash: a2677b86ddbb3085ab002f310130678434e41515d3d933685a13c6e4f03d608f
+    path: patches/next-15.5.31.patch
+
 importers:
 
   .:
@@ -55,7 +60,7 @@ importers:
         version: 18.0.5
       next:
         specifier: ^15.5.31
-        version: 15.5.31(@types/node@22.19.20)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        version: 15.5.31(patch_hash=a2677b86ddbb3085ab002f310130678434e41515d3d933685a13c6e4f03d608f)(@types/node@22.19.20)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       react:
         specifier: ^19.0.0
         version: 19.2.7
@@ -100,8 +105,8 @@ importers:
         specifier: ^17.16.0
         version: 17.16.0(typescript@5.9.3)
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -128,8 +133,8 @@ importers:
         specifier: ^22.10.0
         version: 22.19.20
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -156,8 +161,8 @@ importers:
         specifier: ^22.10.0
         version: 22.19.20
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -206,8 +211,8 @@ importers:
         specifier: ^22.10.0
         version: 22.19.20
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -250,8 +255,8 @@ importers:
         specifier: ^22.10.0
         version: 22.19.20
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -272,8 +277,8 @@ importers:
         specifier: ^22.10.0
         version: 22.19.20
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -294,8 +299,8 @@ importers:
         specifier: ^22.10.0
         version: 22.19.20
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -319,8 +324,8 @@ importers:
         specifier: ^22.10.0
         version: 22.19.20
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -349,8 +354,8 @@ importers:
         specifier: ^19.0.0
         version: 19.2.7(react@19.2.7)
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -382,8 +387,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/tasks
       cron-parser:
-        specifier: ^4.9.0
-        version: 4.9.0
+        specifier: ^5.10.7
+        version: 5.10.7
       node-cron:
         specifier: ^4.2.1
         version: 4.2.1
@@ -392,8 +397,8 @@ importers:
         specifier: ^22.10.0
         version: 22.19.20
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -422,8 +427,8 @@ importers:
         specifier: 1.32.1
         version: 1.32.1(zod@4.6.7)
       tsx:
-        specifier: ^4.19.2
-        version: 4.22.4
+        specifier: ^4.23.16
+        version: 4.23.16
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -1243,10 +1248,9 @@ packages:
       typescript:
         optional: true
 
-  cron-parser@4.9.0:
-    resolution: {integrity: sha512-p0SaNjrHOnQeR8/VnfGbmg9te2kfyYSQ7Sc/j/6DtPL3JQvKxmjO9TSjNFpujqV3vEYYBvNNvXSxzyksBWAx1Q==}
-    engines: {node: '>=12.0.0'}
-    deprecated: v4 is no longer maintained, upgrade to v5
+  cron-parser@5.10.7:
+    resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
+    engines: {node: '>=18'}
 
   cross-spawn@7.1.2:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
@@ -2292,8 +2296,8 @@ packages:
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
-  tsx@4.22.4:
-    resolution: {integrity: sha512-X8EX+XV4QR5xCsrgxaED954zTDfY8KqlDtskKEL0cHhyS/P8b4IFOvGDQpsC9Q1XnLq915wEfwwY/zzskCtmhg==}
+  tsx@4.23.16:
+    resolution: {integrity: sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==}
     engines: {node: '>=18.0.0'}
     hasBin: true
 
@@ -3029,7 +3033,7 @@ snapshots:
     optionalDependencies:
       typescript: 5.9.3
 
-  cron-parser@4.9.0:
+  cron-parser@5.10.7:
     dependencies:
       luxon: 3.7.2
 
@@ -3591,7 +3595,7 @@ snapshots:
     dependencies:
       content-type: 2.1.0
 
-  next@15.5.31(@types/node@22.19.20)(react-dom@19.2.7(react@19.2.7))(react@19.2.7):
+  next@15.5.31(patch_hash=a2677b86ddbb3085ab002f310130678434e41515d3d933685a13c6e4f03d608f)(@types/node@22.19.20)(react-dom@19.2.7(react@19.2.7))(react@19.2.7):
     dependencies:
       '@next/env': 15.5.31
       '@swc/helpers': 0.5.15
@@ -4063,7 +4067,7 @@ snapshots:
   tslib@2.9.1:
     optional: true
 
-  tsx@4.22.4:
+  tsx@4.23.16:
     dependencies:
       esbuild: 0.28.2
     optionalDependencies:

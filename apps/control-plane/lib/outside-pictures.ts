@@ -66,6 +66,7 @@ const isOwn = (url: URL) => url.host === location.host || (url.port === location
 function pictureFor(holder: HTMLElement): HTMLImageElement {
   const img = document.createElement("img");
   img.alt = holder.dataset.description ?? "";
+  img.referrerPolicy = "no-referrer"; // the other website doesn't learn the dashboard's address
   if (holder.dataset.title) img.title = holder.dataset.title;
   return img;
 }
@@ -93,7 +94,7 @@ function load(holder: HTMLElement, button: HTMLButtonElement): void {
 
 /** Makes the placeholders inside `root` work. Returns the clean-up. */
 export function watchPictures(root: HTMLElement): () => void {
-  for (const holder of root.querySelectorAll<HTMLElement>(".outside-picture")) {
+  for (const holder of root.querySelectorAll<HTMLElement>(".outside-picture[data-address]")) {
     const address = holder.dataset.address ?? "";
     if (!isOwn(new URL(address))) continue;
     const img = pictureFor(holder);
