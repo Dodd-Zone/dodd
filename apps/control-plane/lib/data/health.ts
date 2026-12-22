@@ -6,14 +6,17 @@ import "server-only";
 // own checks with it, and what was not read is named. It only reads.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pendingGroups } from "@dodd/activation";
+import { WORKSPACE_CONTENT_DIRS } from "@dodd/core-lib/content-model-defaults";
 import { readData, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { readProjectDocuments, type InvalidProjectManifest } from "@dodd/core-lib/project-identity";
-import { loadLessons } from "@dodd/lessons";
+import { loadLessons, memoryDirFor } from "@dodd/lessons";
 import { localDate } from "@dodd/tasks/derive";
 import { brokenMarkdownLinksAsync } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
 import { CONTENT_DIRS, CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { loadContentModel } from "@/lib/content-model";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
 import { contentHealth, getContentHealth } from "@/lib/data/content-health";
 import { readDoc } from "@/lib/data/doc-cache";
@@ -52,17 +55,20 @@ const linkCache = new Map<string, unknown>();
 // ---------------------------------------------------------------- what could not be read
 
 /** `whole`: the checks can't run at all. Otherwise they ran without this file or folder. */
-interface Gap extends HealthUnread { ids: CheckId[]; whole: boolean }
+interface Gap { source: string; reason: string; ids: CheckId[]; whole: boolean }
 
-/** The checks that read each content folder. Links are checked across all of them. */
-const FOLDERS: Record<string, CheckId[]> = {
+/** The checks that read each content folder, besides the links, which are checked across all of them. */
+const OWN: Record<string, CheckId[]> = {
   missions: ["mission-status", "session-logs"],
   vault: ["vault-sources", "lessons", "lessons-unverified", "known-issues"],
   "ops-runs": ["reports-unread"],
   inbox: ["inbox-old"],
   roadmaps: ["roadmaps"],
-  projects: ["project-files"],
+  tasks: ["roadmaps"],
+  projects: ["project-files", "activation"],
 };
+/** Every folder the item scan reads: one added there is one here. */
+const FOLDERS = Object.fromEntries(WORKSPACE_CONTENT_DIRS.map((folder) => [folder, OWN[folder] ?? []]));
 const LINKS: CheckId[] = ["wiki-links", "file-links"];
 const SESSION_LOG = /^missions\/[^/]+\/sessions\/[^/]+\/(summary|interaction-log)\.md$/;
 
@@ -72,7 +78,7 @@ function readersOf(file: string): CheckId[] {
   if (file === KNOWN_ISSUES) return ["known-issues", "vault-sources"];
   if (/^vault\/lessons\/[^/]+\/README\.md$/.test(file)) return ["lessons", "lessons-unverified"];
   if (file.startsWith("vault/")) return file.endsWith("/README.md") ? ["vault-sources"] : [];
-  if (file.startsWith("roadmaps/")) return ["roadmaps"];
+  if (file.startsWith("roadmaps/") || file.startsWith("tasks/")) return ["roadmaps"];
   const kind = classifyItem(file)?.kind;
   return kind === "mission" ? ["mission-status"] : kind === "report" ? ["reports-unread"] : kind === "inbox-item" ? ["inbox-old"] : [];
 }
@@ -90,13 +96,19 @@ function damaged(raw: string, data: unknown): boolean {
   }
 }
 
+/** A folder that can't be read. Activation also reads the skill folders, so what it found there stays. */
+const unreadableFolder = (source: string, reason: string, ids: CheckId[]): Gap[] => [
+  { source, reason, ids: ids.filter((id) => id !== "activation"), whole: true },
+  { source, reason, ids: ids.filter((id) => id === "activation"), whole: false },
+];
+
 function findGaps(): Gap[] {
   const gaps: Gap[] = [];
   const all = [...new Set([...Object.values(FOLDERS).flat(), ...LINKS])];
   try {
     fs.readdirSync(CONTENT_ROOT);
   } catch {
-    return [{ source: "content", reason: "The folder content/ can't be read.", ids: all, whole: true }];
+    return unreadableFolder("content", "The folder content/ can't be read.", all);
   }
   const file = (rel: string) => {
     const readers = readersOf(rel);
@@ -118,9 +130,8 @@ function findGaps(): Gap[] {
       } catch (e) {
         // A folder that isn't there is empty, not unreadable.
         if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
-        gaps.push(rel === folder
-          ? { source: folder, reason: `The folder content/${folder} can't be read.`, ids, whole: true }
-          : { source: rel, reason: "This folder can't be read.", ids, whole: false });
+        if (rel === folder) gaps.push(...unreadableFolder(folder, `The folder content/${folder} can't be read.`, ids));
+        else gaps.push({ source: rel, reason: "This folder can't be read.", ids, whole: false });
         return;
       }
       for (const entry of entries) {
@@ -134,6 +145,41 @@ function findGaps(): Gap[] {
   }
   return gaps;
 }
+
+/** Whether something that is there can't be read; what isn't there is no fault. */
+function cantRead(read: () => unknown): boolean {
+  try {
+    read();
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
+/** What the activation, size and known-issue checks read outside the walk of content/. */
+function otherGaps(): Gap[] {
+  const gaps: Gap[] = [];
+  const gap = (source: string, reason: string, id: CheckId) => gaps.push({ source, reason, ids: [id], whole: false });
+  for (const folder of [".claude/skills", ".agents/skills"]) {
+    if (cantRead(() => fs.readdirSync(path.join(WORKSPACE_ROOT, folder)))) gap(folder, "This folder can't be read.", "activation");
+  }
+  let projects: fs.Dirent[] = [];
+  try {
+    projects = fs.readdirSync(path.join(CONTENT_ROOT, "projects"), { withFileTypes: true });
+  } catch {
+    /* absent, or named by the walk */
+  }
+  for (const project of projects.filter((p) => p.isDirectory())) {
+    if (cantRead(() => fs.readFileSync(path.join(CONTENT_ROOT, "projects", project.name, "project.yaml")))) gap(`projects/${project.name}`, "The project file can't be read.", "activation");
+  }
+  if (cantRead(() => fs.readFileSync(path.join(CONTENT_ROOT, KNOWN_ISSUES)))) gap(path.posix.dirname(KNOWN_ISSUES), "This file can't be read.", "known-issues");
+  if (cantRead(() => fs.readFileSync(path.join(memoryDirFor(WORKSPACE_ROOT), "MEMORY.md")))) gap("MEMORY.md", "This file can't be read.", "loaded-size");
+  return gaps;
+}
+
+/** An error may quote a path of this computer: only its last name stays. */
+const noPaths = (text: string) =>
+  text.replace(/(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\|(?<=^|[\s'"(])\/(?=[^\s/'"]+\/))[^'"]*/g, (found) => path.posix.basename(found.replace(/\\/g, "/")));
 
 // ---------------------------------------------------------------- the checks
 
@@ -163,7 +209,7 @@ async function contentChecks(now: Date, failed: () => void): Promise<Found & { g
     "wiki-links": report.brokenLinks.map((b) => item(b.sourceTitle, library(b.sourceId), `[[${b.target}]] names no page`)),
     "mission-status": report.missionProblems.map((m) => item(m.title, `/missions/${encodeURIComponent(m.id.split("/")[1])}`, m.status ? `Unknown status "${m.status}"` : "No status")),
     "inbox-old": report.staleInbox.map((n) => item(n.title, `/inbox?${new URLSearchParams({ note: n.id })}`, null, n.date)),
-    roadmaps: report.roadmapProblems.map((r) => item(titles.get(`roadmaps/${r.slug}/README.md`) ?? r.slug, roadmap(r.slug), r.message)),
+    roadmaps: report.roadmapProblems.map((r) => item(titles.get(`roadmaps/${r.slug}/README.md`) ?? r.slug, roadmap(r.slug), noPaths(r.message))),
     gaps: report.sessionGaps.map((s) => ({ folder: path.posix.dirname(s.openId), item: item(s.session, library(s.openId), `No summary (${s.mission})`, s.date || null) })),
   };
 }
@@ -187,15 +233,27 @@ function sessionLogs(gaps: Gapped[], logs: { rel: string; errors: string[] }[], 
   return out;
 }
 
-function knowledgeChecks(titles: Map<string, string>): Found & { logs: { rel: string; errors: string[] }[] } {
+function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reason: string) => void): Found & { logs: { rel: string; errors: string[] }[] } {
   const { report: r } = getKnowledgeHealth();
   const name = (id: string) => titles.get(`vault/lessons/${id}/README.md`) ?? id;
   const kb = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
   const memory = r.instructions.memoryIndex;
+  // An instruction file that is there but can't be read is not "missing".
+  const absent = r.instructions.missingImports.filter((file) => {
+    const unreadable = cantRead(() => fs.readFileSync(file));
+    if (unreadable) gap(path.basename(file), "This file can't be read.");
+    return !unreadable;
+  });
+  const outside = r.instructions.files.some((f) => {
+    const rel = path.relative(WORKSPACE_ROOT, f.file);
+    return rel.startsWith("..") || path.isAbsolute(rel);
+  });
+  const settings = process.env.DODD_CLAUDE_JSON || path.join(os.homedir(), ".claude.json");
+  if (outside && cantRead(() => JSON.parse(fs.readFileSync(settings, "utf8")))) gap("Claude settings", "The record of approved imports can't be read.");
   return {
     "lessons-unverified": r.lessons.stale.map((l) => item(l.title, lesson(l.id), `Last verified ${l.last_verified}`, l.last_verified ?? null)),
     lessons: [
-      ...r.lessons.problems.filter((p) => p.errors.length).map((p) => item(name(p.id), lesson(p.id), p.errors.join("; "))),
+      ...r.lessons.problems.filter((p) => p.errors.length).map((p) => item(name(p.id), lesson(p.id), p.errors.join("; ").replace("(Lessons > Pending)", "(in Review)"))),
       ...r.lessons.deadSources.map((s) => item(name(s.id), lesson(s.id), `Source not found: ${s.detail ?? s.source}`)),
       ...r.lessons.dangling.map((d) => item(name(d.id), lesson(d.id), `Replaced by "${d.superseded_by}", which is not a lesson`)),
       ...r.lessons.duplicates.map((ids) => item(ids.map(name).join(", "), lesson(ids[0]), "Same title")),
@@ -204,7 +262,7 @@ function knowledgeChecks(titles: Map<string, string>): Found & { logs: { rel: st
     "known-issues": r.knownIssues.staleOpen.map((k) => item(`${k.id} ${k.title}`, library(KNOWN_ISSUES), `Last seen ${k.lastSeen}`, k.lastSeen ?? null)),
     "loaded-size": [
       // The workspace's own CLAUDE.md is listed too when it is absent; nothing imports it.
-      ...r.instructions.missingImports.map((file) => item(`${path.basename(file)} is missing`, null, path.resolve(file) === path.resolve(WORKSPACE_ROOT, "CLAUDE.md") ? null : `Imported from the folder ${path.basename(path.dirname(file))}`)),
+      ...absent.map((file) => item(`${path.basename(file)} is missing`, null, path.resolve(file) === path.resolve(WORKSPACE_ROOT, "CLAUDE.md") ? null : `Imported from the folder ${path.basename(path.dirname(file))}`)),
       ...(r.instructions.importsUnapproved ? [item("Imports from outside the workspace are not approved", null, "Start Claude in the workspace and accept the question.")] : []),
       ...(memory?.overLimit ? [item("MEMORY.md is larger than a session loads", null, `${memory.lines} lines, ${kb(memory.bytes)}`)] : []),
     ],
@@ -212,15 +270,25 @@ function knowledgeChecks(titles: Map<string, string>): Found & { logs: { rel: st
   };
 }
 
-/** Why lessons were not checked for age, and the words for who fixes it. */
-function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, string>> } | null {
-  const { activation, lessons, pending, problems } = loadLessons(WORKSPACE_ROOT);
-  const approve = "You approve the lessons first, under Lessons > Pending.";
+/** Why lessons were not checked, and the words for who fixes it. `whole`: none was checked for age. */
+function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, string>>; whole: boolean } | null {
+  const { activation, pending } = loadLessons(WORKSPACE_ROOT);
+  const first = "You approve the lessons first, in Review.";
+  const rest = "agents repair what else is listed.";
   if (activation.status === "corrupt") {
-    return { reason: "The approval state of the lessons is damaged.", fixes: { "lessons-unverified": approve, lessons: "You approve the lessons again, under Lessons > Pending." } };
+    return { reason: "The approval state of the lessons is damaged.", whole: true, fixes: { "lessons-unverified": first, lessons: `You approve the lessons again, in Review; ${rest}` } };
   }
-  const never = activation.status === "none" ? (activation.paused ?? 0) > 0 || problems.length > 0 : !lessons.length && pending.length > 0;
-  return never ? { reason: "No lesson has been approved on this computer.", fixes: { "lessons-unverified": approve } } : null;
+  if (activation.status === "none") {
+    // With only damaged lessons there is nothing to approve.
+    return activation.paused ? { reason: "No lesson has been approved on this computer.", whole: true, fixes: { "lessons-unverified": first, lessons: `You approve the lessons first, in Review; ${rest}` } } : null;
+  }
+  const waiting = pending.filter((p) => p.kind === "new" || p.kind === "too-large" || p.kind === "damaged").length;
+  if (!waiting) return null;
+  return {
+    reason: waiting === 1 ? "1 lesson isn't approved yet and wasn't checked." : `${waiting} lessons aren't approved yet and weren't checked.`,
+    whole: false,
+    fixes: { "lessons-unverified": "You approve the new lessons in Review; you check the others and mark them verified, or ask an agent to.", lessons: `You approve the new lessons in Review; ${rest}` },
+  };
 }
 
 async function fileLinks(gap: (source: string, reason: string) => void): Promise<HealthItem[]> {
@@ -250,7 +318,7 @@ export async function loadHealth(now = new Date()): Promise<Health> {
   let sessionGaps: Gapped[] | null = null;
   try {
     const { titles: t, gaps: g, ...checks } = await contentChecks(now, () => {
-      if (!gaps.some((x) => x.source === "roadmaps")) failed("roadmaps", "The roadmaps can't be checked.", "roadmaps");
+      if (!gaps.some((x) => x.whole && x.ids.includes("roadmaps"))) failed("roadmaps", "The roadmaps can't be checked.", "roadmaps");
     });
     [titles, sessionGaps] = [t, g];
     Object.assign(found, checks);
@@ -259,7 +327,7 @@ export async function loadHealth(now = new Date()): Promise<Health> {
   }
   let fixes: Partial<Record<CheckId, string>> = {};
   try {
-    const { logs, ...checks } = knowledgeChecks(titles);
+    const { logs, ...checks } = knowledgeChecks(titles, (source, reason) => gaps.push({ source, reason, ids: ["loaded-size"], whole: false }));
     Object.assign(found, checks);
     // Both halves are needed: with one missing, the number would look complete and isn't.
     if (sessionGaps) found["session-logs"] = sessionLogs(sessionGaps, logs, titles);
@@ -267,8 +335,8 @@ export async function loadHealth(now = new Date()): Promise<Health> {
     const unapproved = unapprovedLessons();
     if (unapproved) {
       fixes = unapproved.fixes;
-      failed("lessons", unapproved.reason, "lessons-unverified");
       // Without an approval their sources and titles weren't compared either.
+      gaps.push({ source: "lessons", reason: unapproved.reason, ids: ["lessons-unverified"], whole: unapproved.whole });
       gaps.push({ source: "lessons", reason: unapproved.reason, ids: ["lessons"], whole: false });
     }
   } catch {
@@ -290,10 +358,15 @@ export async function loadHealth(now = new Date()): Promise<Health> {
     // Review history doesn't hold these; the reason stands in the row.
     return held.map((h) => item(h.name, null, HELD[h.reason] ?? h.reason));
   });
+  gaps.push(...otherGaps());
+  // The statuses come from content.yaml; with a damaged one the built-in ones would stand in for them.
+  if (loadContentModel().error) failed("content.yaml", "content.yaml can't be read, so the statuses can't be checked.", "mission-status");
   // Never "passing" for what was not read.
   const unread = new Map<string, HealthUnread>();
   for (const { source, reason, ids, whole } of gaps) {
-    if (!unread.has(source)) unread.set(source, { source: clean(titles.get(`${source}/README.md`) ?? titles.get(`${source}/summary.md`) ?? titles.get(source) ?? source), reason });
+    const entry = unread.get(source) ?? { source: clean(titles.get(`${source}/README.md`) ?? titles.get(`${source}/summary.md`) ?? titles.get(source) ?? source), reason, checks: [] };
+    unread.set(source, entry);
+    entry.checks.push(...ids.filter((id) => !entry.checks.includes(id)));
     for (const id of ids) if (whole || found[id]?.length === 0) found[id] = null;
   }
   return buildHealth(found, [...unread.values()], fixes);

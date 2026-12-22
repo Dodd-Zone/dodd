@@ -21,7 +21,8 @@ export interface HealthCheck {
   more: number;
 }
 
-export interface HealthUnread { source: string; reason: string }
+/** `checks`: those that may be incomplete, or could not run, for this reason. */
+export interface HealthUnread { source: string; reason: string; checks: CheckId[] }
 
 export interface Health {
   checks: HealthCheck[];

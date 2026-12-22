@@ -11,6 +11,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { memoryDirFor } from "@dodd/lessons";
 import type { Health } from "../lib/health-checks";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -126,9 +127,9 @@ async function main() {
     const h = read(workspace({ "CLAUDE.md": "Rules.\n", "content/projects": "a file where the folder belongs\n" }));
     const c = byId(h, "project-files");
     assert.deepEqual([c.count, c.group, c.items], [null, "agents", []]);
-    assert.deepEqual(unknown(h), ["file-links", "project-files", "wiki-links"]);
+    assert.deepEqual(unknown(h), ["activation", "file-links", "project-files", "wiki-links"]);
     assert.deepEqual(h.unread.map((u) => u.source), ["projects"]);
-    assert.equal(h.counts.passing, h.checks.length - 3);
+    assert.equal(h.counts.passing, h.checks.length - 4);
   });
 
   await check("a content folder that can't be read makes its checks unknown and names itself; the others stay", () => {
@@ -139,16 +140,17 @@ async function main() {
       "ops-runs": ["reports-unread"],
       inbox: ["inbox-old"],
       roadmaps: ["roadmaps"],
+      tasks: ["roadmaps"],
     };
     for (const [folder, ids] of Object.entries(folders)) {
       const h = read(workspace({ "CLAUDE.md": "Rules.\n", [`content/${folder}`]: "a file where the folder belongs\n" }));
       assert.deepEqual(unknown(h), [...ids, ...links].sort(), folder);
-      assert.deepEqual(h.unread, [{ source: folder, reason: `The folder content/${folder} can't be read.` }], folder);
+      assert.deepEqual(h.unread.map((u) => [u.source, u.reason, [...u.checks].sort()]), [[folder, `The folder content/${folder} can't be read.`, [...ids, ...links].sort()]], folder);
     }
     const bare = temp();
     fs.writeFileSync(path.join(bare, "CLAUDE.md"), "Rules.\n");
     const h = read(bare);
-    assert.deepEqual(h.checks.filter((c) => c.count !== null).map((c) => c.id), ["loaded-size", "activation"], "no content folder");
+    assert.deepEqual(h.checks.filter((c) => c.count !== null).map((c) => c.id), ["loaded-size"], "no content folder");
     assert.equal(h.unread[0].source, "content");
     const empty = read(workspace({ "CLAUDE.md": "Rules.\n" }));
     assert.deepEqual([unknown(empty), empty.unread], [[], []], "folders that aren't there are empty");
@@ -317,6 +319,76 @@ async function main() {
     done = true;
     console.log(`     longest piece for 1 MB: ${Math.round(longest)} ms`);
     assert.ok(longest < 750, `${Math.round(longest)} ms`);
+  });
+
+  await check("every folder the content checks read makes the link checks unknown when it can't be read", async () => {
+    const { WORKSPACE_CONTENT_DIRS } = await import("@dodd/core-lib/content-model-defaults");
+    for (const folder of WORKSPACE_CONTENT_DIRS) {
+      const h = read(workspace({ "CLAUDE.md": "Rules.\n", [`content/${folder}`]: "a file where the folder belongs\n" }));
+      assert.deepEqual([byId(h, "wiki-links").count, byId(h, "file-links").count], [null, null], folder);
+      assert.ok(h.unread.some((u) => u.source === folder && u.checks.includes("wiki-links")), folder);
+    }
+  });
+
+  await check("what the other checks read is named when it can't be; what isn't there is no fault", () => {
+    const outside = temp();
+    fs.writeFileSync(path.join(outside, "rules.md"), "Rules.\n");
+    const ws = workspace({
+      "CLAUDE.md": `@folder.md\n@${path.join(outside, "rules.md")}\n`,
+      ".claude/skills": "a file where the folder belongs\n",
+      "folder.md/x": "a folder where the file belongs\n",
+      "content/vault/learnings/known-issues/README.md/x": "a folder where the file belongs\n",
+      "content/projects/atlas/project.yaml/x": "a folder where the file belongs\n",
+      "claude.json": "{ not json",
+    });
+    const memory = path.join(home, ".claude", "projects", memoryDirFor(ws, {}).split(path.sep).at(-2)!, "memory", "MEMORY.md");
+    fs.mkdirSync(memory, { recursive: true });
+    process.env.DODD_CLAUDE_JSON = path.join(ws, "claude.json");
+    let h: Health;
+    try { h = read(ws); } finally { delete process.env.DODD_CLAUDE_JSON; }
+    for (const id of ["activation", "loaded-size", "known-issues"]) assert.notEqual(byId(h, id).group, "passing", id);
+    const named = Object.fromEntries(h.unread.map((u) => [u.source, u.checks]));
+    assert.deepEqual(named[".claude/skills"], ["activation"]);
+    assert.deepEqual(named["projects/atlas"], ["activation"]);
+    assert.deepEqual(named["vault/learnings/known-issues"], ["known-issues"]);
+    assert.deepEqual(named["MEMORY.md"], ["loaded-size"]);
+    assert.deepEqual(named["folder.md"], ["loaded-size"]);
+    assert.deepEqual(named["Claude settings"], ["loaded-size"]);
+    assert.ok(!byId(h, "loaded-size").items.some((i) => i.title.includes("folder.md")), "not said to be missing");
+  });
+
+  await check("a damaged content.yaml leaves the mission statuses unchecked", () => {
+    const h = read(workspace({ "CLAUDE.md": "Rules.\n", "content.yaml": "{ not: [yaml\n", "content/missions/alpha/README.md": md("title: Alpha\nstatus: active") }));
+    assert.equal(byId(h, "mission-status").count, null);
+    assert.deepEqual(h.unread.filter((u) => u.source === "content.yaml").map((u) => u.checks), [["mission-status"]]);
+  });
+
+  await check("a lesson that isn't approved yet keeps both lesson checks from passing, and Review is where to approve", async () => {
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/vault/lessons/one/README.md": lessonFile("one", `summary: Fine.\nlast_verified: ${today}`) });
+    await approve(ws);
+    fs.mkdirSync(path.join(ws, "content/vault/lessons/two"), { recursive: true });
+    fs.writeFileSync(path.join(ws, "content/vault/lessons/two/README.md"), lessonFile("two", "summary: New.\nlast_verified: 2020-01-01"));
+    const h = read(ws);
+    for (const id of ["lessons", "lessons-unverified"]) {
+      assert.equal(byId(h, id).count, null, id);
+      assert.match(byId(h, id).fixes, /You approve.*Review/, id);
+    }
+    assert.deepEqual(h.unread, [{ source: "lessons", reason: "1 lesson isn't approved yet and wasn't checked.", checks: ["lessons-unverified", "lessons"] }]);
+    // With only a damaged lesson there is nothing to approve.
+    const damagedOnly = read(workspace({ "CLAUDE.md": "Rules.\n", "content/vault/lessons/bad/README.md": "---\nid: [never closed\n---\n" }));
+    assert.ok(!byId(damagedOnly, "lessons").fixes.includes("You approve"), byId(damagedOnly, "lessons").fixes);
+    assert.notEqual(byId(damagedOnly, "lessons-unverified").group, "passing");
+  });
+
+  await check("no path of this computer is in the answer, also for a stream file that is missing", () => {
+    const ws = workspace({
+      "CLAUDE.md": "Rules.\n",
+      "content/roadmaps/road/README.md": md("title: Road\nstatus: active", "A roadmap.\n"),
+      "content/roadmaps/road/roadmap.yaml": "title: Road\nstreams:\n  - file: streams/none.yaml\n",
+    });
+    const h = read(ws);
+    assert.match(byId(h, "roadmaps").items[0].detail!, /none\.yaml/);
+    assert.ok(!JSON.stringify(h).includes(path.basename(ws)), byId(h, "roadmaps").items[0].detail!);
   });
 
   await check("links: files, folders, headings, encodings, code, references and letter case", async () => {
