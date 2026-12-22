@@ -32,7 +32,6 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const text = edit?.text ?? '';
   useLayoutEffect(() => {
     if (!open) return;
-    sent.current = null;
     field.current?.focus();
     field.current?.select();
   }, [open]);
@@ -43,6 +42,10 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   }, [open, text]);
 
   if (!onRename) return undefined;
+  const begin = () => {
+    sent.current = null; // or the title that was saved last would close the field at once
+    setEdit({ record, text: now, saving: renaming });
+  };
   /** `again` sends a title once more that could not be saved. */
   const save = (again: boolean) => {
     const next = oneLine(text);
@@ -65,7 +68,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
       error,
       title: (
         <span data-part="edit" {...keepFocus}>
-          <button ref={button} type="button" className="dodd-focus" data-part="rename" aria-describedby={`${id}-hint`} onClick={() => setEdit({ record, text: now, saving: renaming })}>
+          <button ref={button} type="button" className="dodd-focus" data-part="rename" aria-describedby={`${id}-hint`} onClick={begin}>
             <span data-part="name" dir="auto">{textOr(title, blank)}</span>
           </button>
           <span id={`${id}-hint`} hidden>Edit the title</span>

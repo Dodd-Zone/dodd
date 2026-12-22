@@ -18,6 +18,8 @@ const hasFocus = async (locator, what) => {
 const standStill = async (page) => { await page.clock.install(); await page.clock.pauseAt(new Date(Date.now() + 60_000)); };
 /** Longer than a press is ignored after things have moved. */
 const settled = (page) => page.clock.runFor(600);
+/** All rows of the live list, for a press at a place instead of on an element. */
+const inView = (live) => live.locator(".ex-list-of").evaluate((e) => e.scrollIntoView({ block: "center" }));
 const set = (page, next) => page.evaluate((n) => globalThis.doddPanel(n), next);
 const WINDOW = { page: { width: 700, height: 900 }, sheet: { width: 1024, height: 900 }, panel: { width: 1920, height: 1080 } };
 /** The type of the page at twice its size, as with a browser's text-only zoom. */
@@ -129,6 +131,7 @@ describe("Side panel", { concurrency: true }, () => {
     await standStill(page);
     const { live, panel, title, row } = parts(ex);
     await live.getByRole("button", { name: "Show a message" }).click();
+    await inView(live);
     await row(1).click();
     await hasFocus(title, "the heading");
     const reach = () => page.evaluate(() => ({ list: document.querySelector('[data-example="beside-a-list-live"] .ex-list-of').matches("[inert]"), heading: Boolean(document.querySelector("main > h1").closest("[inert]")), toast: Boolean(document.querySelector('[aria-label="Messages of the panel"]').closest("[inert]")) }));
@@ -169,7 +172,8 @@ describe("Side panel", { concurrency: true }, () => {
   check("a double click opens, closes and decides once, whatever stands under the second press", async ({ page, ex, events }) => {
     await page.setViewportSize(WINDOW.sheet);
     await standStill(page);
-    const { panel, row, close } = parts(ex);
+    const { live, panel, row, close } = parts(ex);
+    await inView(live);
     // Where the row is, the sheet will have its own controls and its scrim.
     const at = await box(row(1));
     await page.mouse.dblclick(at.x + 20, at.y + 20);
@@ -206,7 +210,7 @@ describe("Side panel", { concurrency: true }, () => {
     await same("loading");
     await hasFocus(title, "still the heading");
     await set(page, { state: "error" });
-    const retry = panel.getByRole("button", { name: "Retry" });
+    const retry = panel.getByRole("button", { name: "Retry", exact: true });
     await retry.focus();
     await settled(page);
     await page.keyboard.press("Enter");
@@ -402,6 +406,8 @@ describe("Side panel", { concurrency: true }, () => {
   for (const [what, options, css] of [["360px", { view: "phone" }, ""], ["360px and text of twice the size", { view: "phone" }, LARGE], ["text of twice the size", {}, LARGE]]) {
     check(`${what}: long titles, 40 references, 200 comments and an empty record stay inside, nothing covers anything`, async ({ page }) => {
       if (css) await page.addStyleTag({ content: css });
+      for (const button of await page.getByRole("button", { name: "Show all of them" }).all()) await button.evaluate((b) => b.click());
+      await page.waitForFunction(() => document.querySelectorAll('[data-component="side-panel"] .ex-comments > li').length > 400);
       const wrong = await page.evaluate((phone) => {
         const out = [];
         const shown = (e) => e.getClientRects().length && !e.closest("[popover], [data-part=spoken], svg, .dodd-tip");

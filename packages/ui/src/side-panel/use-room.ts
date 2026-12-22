@@ -24,12 +24,13 @@ export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<H
     const measure = () => {
       const [top, bottom] = [header.current?.offsetHeight ?? 0, footer.current?.offsetHeight ?? 0];
       panel.style.setProperty('--_keyboard', `${keyboard()}px`);
-      panel.style.setProperty('--_header', `${top}px`);
-      panel.style.setProperty('--_footer', `${bottom}px`);
       const room = Math.min(panel.clientHeight, innerHeight) - keyboard();
       // Too little is left between them: then they scroll with the rest.
-      panel.toggleAttribute('data-tall-header', top + bottom > room * 0.6);
-      panel.toggleAttribute('data-tall-footer', bottom > room * 0.5);
+      const [tallTop, tallBottom] = [top + bottom > room * 0.6, bottom > room * 0.5];
+      panel.toggleAttribute('data-tall-header', tallTop);
+      panel.toggleAttribute('data-tall-footer', tallBottom);
+      panel.style.setProperty('--_header', `${tallTop ? 0 : top}px`);
+      panel.style.setProperty('--_footer', `${tallBottom ? 0 : bottom}px`);
 
       const box = footer.current?.getBoundingClientRect();
       const lift = footer.current ? parseFloat(getComputedStyle(footer.current).bottom) || 0 : 0;

@@ -221,12 +221,17 @@ function OverThePage(): ReactElement {
   );
 }
 
-const many = (
-  <>
-    <PanelSection title="References" count={40}>{Array.from({ length: 40 }, (_, i) => <Path key={i} path={i % 7 ? `services/payments/retry-${i}.ts` : `/srv/atlas/${i}/${UNBROKEN}`} />)}</PanelSection>
-    <PanelSection title="Comments" count={200}><ul className="ex-comments">{Array.from({ length: 200 }, (_, i) => comment(i % 3 ? 'Agent' : 'Me', `${i}`, i % 20 ? 'Ran the payment suite again.' : `${LONG}: ${UNBROKEN}`, i))}</ul></PanelSection>
-  </>
-);
+/** Drawn on a press: every browser test loads this page, and most have no use for it. */
+function Many(): ReactElement {
+  const [shown, setShown] = useState(false);
+  if (!shown) return <PanelSection title="References and comments"><Button onClick={() => setShown(true)}>Show all of them</Button></PanelSection>;
+  return (
+    <>
+      <PanelSection title="References" count={40}>{Array.from({ length: 40 }, (_, i) => <Path key={i} path={i % 7 ? `services/payments/retry-${i}.ts` : `/srv/atlas/${i}/${UNBROKEN}`} />)}</PanelSection>
+      <PanelSection title="Comments" count={200}><ul className="ex-comments">{Array.from({ length: 200 }, (_, i) => comment(i % 3 ? 'Agent' : 'Me', `${i}`, i % 20 ? 'Ran the payment suite again.' : `${LONG}: ${UNBROKEN}`, i))}</ul></PanelSection>
+    </>
+  );
+}
 const NAVIGATION = (
   <LocalTabs id="panel-tabs" tabs={REVISION} value="summary">
     <SidePanel
@@ -252,11 +257,11 @@ const panels: Example[] = [
   still('failed, with what is known', { state: 'error', onRetry: nothing, children: <PanelSection title="Notes and brief"><p className="ex-sentence">Read yesterday at 14:02.</p></PanelSection> }),
   still('empty record', { title: ' ', recordKey: null, status: null, facts: [], children: <><PanelSection title="Notes and brief"><p className="ex-sentence">No notes</p></PanelSection><PanelSection title="Comments" count={0} /></> }),
   still('long text', { recordKey: 'INTERNATIONAL-PAYMENTS-104233', title: `${LONG}, see ${UNBROKEN}`, facts: [UNBROKEN], onRename: nothing, children: <PanelSection title={UNBROKEN} count={1204} action={more('All files')}><p className="ex-sentence">{UNBROKEN}</p></PanelSection>, footer: remove }),
-  still('40 references and 200 comments', { children: many, footer: remove }),
+  still('40 references and 200 comments', { children: <Many />, footer: remove }),
   still('right to left', { title: ARABIC, children: <PanelSection title={ARABIC} count={3} /> }),
   { component: 'Side panel', name: 'page of its own', frame: 'ex-full', node: <SidePanel {...TASK} record="page" form="page" takeFocus={false} onClose={undefined} metrics={cards} footer={decision}>{task}</SidePanel> },
   phone('page on a phone', <SidePanel {...TASK} record="phone" form="page" takeFocus={false} onClose={undefined} footer={decision}>{task}</SidePanel>),
-  phone('phone, long record', <SidePanel {...TASK} record="phone long" form="page" takeFocus={false} onClose={undefined} title={`${LONG}, see ${UNBROKEN}`} facts={[UNBROKEN]} footer={decision}>{many}</SidePanel>),
+  phone('phone, long record', <SidePanel {...TASK} record="phone long" form="page" takeFocus={false} onClose={undefined} title={`${LONG}, see ${UNBROKEN}`} facts={[UNBROKEN]} footer={decision}><Many /></SidePanel>),
   phone('phone, title in the top bar', <SidePanel {...TASK} record="phone title" form="page" hideTitle takeFocus={false} onClose={undefined}>{task}</SidePanel>),
   { component: 'Side panel', name: 'beside a list, live', frame: 'ex-full', node: <BesideAList /> },
   { component: 'Side panel', name: 'over the page, live', node: <OverThePage /> },

@@ -15,6 +15,7 @@
   --_outside: var(--_inline);
   --_inside: 0px;
   --_notice-top: 0px;
+  --_clear: calc(var(--_footer, 0px) + var(--_bottom) + var(--dodd-space-sm));
   position: relative;
   isolation: isolate;
   display: flex;
@@ -56,10 +57,8 @@
 .dodd-panel[data-tall-footer] > [data-part='footer'] { position: static; }
 .dodd-panel > [data-part='spoken'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* What takes focus does not end up under the parts that stay in view. */
-.dodd-panel > [data-part='body'] :is(a, button, input, textarea, select, summary, [tabindex]) {
-  scroll-margin-block: calc(var(--_header, 0px) + var(--dodd-space-sm)) calc(var(--_footer, 0px) + var(--_bottom) + var(--dodd-space-sm));
-}
+/* What takes focus does not end up under the parts that stay in view: where the page scrolls each control says so, a panel that scrolls says it once. */
+.dodd-panel > [data-part='body'] :is(a, button, input, textarea, select, summary, [tabindex]) { scroll-margin-block: var(--dodd-space-sm) var(--_clear); }
 
 .dodd-panel-section {
   display: grid;
@@ -99,10 +98,12 @@
     --_outside: 0px;
     --_inside: var(--_inline);
     --_notice-top: var(--_inline);
+    --_clear: var(--dodd-space-sm);
     padding-bottom: var(--_keyboard, 0px);
     border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator);
     background: var(--dodd-color-sidebar);
     overflow-y: auto;
+    scroll-padding-block: var(--_header, 0px) calc(var(--_footer, 0px) + var(--_bottom));
   }
 }
 /* The same for `panel`, a column in every window. */
@@ -117,6 +118,7 @@
   --_outside: 0px;
   --_inside: var(--_inline);
   --_notice-top: var(--_inline);
+  --_clear: var(--dodd-space-sm);
   position: sticky;
   top: var(--panel-top, 0px);
   flex: none;
@@ -127,6 +129,7 @@
   border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator);
   background: var(--dodd-color-sidebar);
   overflow-y: auto;
+  scroll-padding-block: var(--_header, 0px) calc(var(--_footer, 0px) + var(--_bottom));
 }
 @media (width > 1240px) {
   .dodd-panel[data-form='auto'] {
