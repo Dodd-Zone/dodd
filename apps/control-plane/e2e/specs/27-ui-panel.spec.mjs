@@ -339,7 +339,7 @@ describe("Side panel", { concurrency: true }, () => {
     const { panel, row, title } = parts(ex);
     const [field, comment] = ["Title", "Comment"].map((name) => panel.getByRole("textbox", { name, exact: true }));
     await row(1).click();
-    for (const [before, after, leave] of [["Rotate the staging tokens", "Renamed elsewhere", () => page.keyboard.press("Enter")], ["Renamed elsewhere", "And once more", () => row(2).click()]]) {
+    for (const [before, after, leave] of [["Rotate the staging tokens", "Renamed  elsewhere", () => page.keyboard.press("Enter")], ["Renamed elsewhere", "And once more", () => row(2).click()]]) {
       await settled(page);
       await panel.getByRole("button", { name: before, exact: true }).click();
       await field.waitFor();
@@ -375,11 +375,22 @@ describe("Side panel", { concurrency: true }, () => {
       const out = [];
       for (const e of [...root.querySelectorAll(".dodd-panel-section :is(a, button, input, textarea)")].reverse()) {
         e.focus();
-        if (document.activeElement === e && e.getBoundingClientRect().y < root.querySelector("[data-part=notice]").getBoundingClientRect().bottom - 1) out.push(e.outerHTML.slice(0, 80));
+        const [at, over, under] = [e, root.querySelector("[data-part=notice]"), root.querySelector(":scope > [data-part=footer]")].map((el) => el.getBoundingClientRect());
+        if (document.activeElement === e && (at.y < over.bottom - 1 || at.bottom > under.y + 1)) out.push(e.outerHTML.slice(0, 80));
       }
       return out;
     });
-    assert.deepEqual(covered, [], "a focused control stands under the notice");
+    assert.deepEqual(covered, [], "a focused control stands under the notice or the footer");
+    // The same with the keyboard, from the field below; and a button of the notice moves nothing.
+    const field = panel.getByRole("textbox", { name: "Comment", exact: true });
+    await panel.getByRole("button", { name: "Send", exact: true }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await hasFocus(field, "the comment");
+    assert.ok((await box(field)).y >= (await box(notice)).bottom, "the comment stands below the notice");
+    await stop.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    const { y: stood } = await box(panel);
+    await panel.getByRole("button", { name: "Retry", exact: true }).focus();
+    assert.ok(near((await box(panel)).y, stood), "Retry is in view already");
     // Retry takes the notice away: the focus stays in the record, and so does the place.
     await stop.evaluate((e) => e.scrollIntoView({ block: "center" }));
     await set(page, { state: "loading" });

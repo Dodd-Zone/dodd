@@ -60,6 +60,7 @@
 .dodd-panel > [data-part='body'] > [data-part='notice'] { padding: var(--_notice-top) var(--_inline) var(--dodd-space-lg); }
 /* Over a record that is there it stays in view, however far down somebody is. */
 .dodd-panel > [data-part='body'] > [data-part='notice']:not(:last-child) {
+  --_notice: 0px; /* its own controls are not under it */
   position: sticky;
   z-index: 2;
   top: var(--_notice-edge);
