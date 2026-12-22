@@ -1,7 +1,7 @@
 "use client";
 
-// The persistent Dodd shell (v0.53, frames 0149/0150): the 208px rail of seven
-// destinations on the left; the canvas with the 56px top bar (the page's
+// The persistent Dodd shell: the menu of seven destinations on the left (RailNav,
+// 208px, or 64px when collapsed); the canvas with the 56px top bar (the page's
 // title and context line, search, Quick capture), the destination's tab row,
 // then the page. On a phone the rail gives way to the tab bar (PhoneTabs) and
 // the top bar is the page header. Marked a client component because it owns
@@ -19,10 +19,11 @@ import { CaptureModal } from "@/components/shell/CaptureModal";
 import { AppDialogHost } from "@/components/shell/AppDialog";
 import { ProcessModal } from "@/components/shell/ProcessModal";
 import { PhoneTabs } from "@/components/shell/PhoneTabs";
-import { RailNav } from "@/components/shell/RailNav";
+import { RailNav, type RailOwner } from "@/components/shell/RailNav";
 import { DestinationTabs, TopBar, TopBarProvider, fallbackTitle } from "@/components/shell/TopBar";
 import { activeDestinationId, activePageId, destinationForKey, type NavDestination, type NavPage } from "@/lib/nav";
 import { NAVIGATING_EVENT, navigating } from "@/components/shell/navigating";
+import { railCookie } from "@/lib/rail-cookie";
 import { singleKeyAllowed } from "@/lib/shortcuts";
 
 /** A navigation that never lands (an error page that keeps the path) stops showing as pending. */
@@ -73,13 +74,16 @@ function ShellInner({
   nav,
   packs,
   owner,
+  collapsed: startCollapsed,
 }: {
   children: React.ReactNode;
   signals: ShellSignals;
   nav: NavDestination[];
   packs: PackNavGroup[];
-  owner: string;
+  owner: RailOwner;
+  collapsed: boolean;
 }) {
+  const [collapsed, setCollapsed] = useState(startCollapsed);
   const pathname = usePathname();
   const router = useRouter();
   const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh } = useShellUI();
@@ -101,7 +105,7 @@ function ShellInner({
     setPending(null);
   }, [pathname]);
 
-  // The rail's date, from the browser's clock (the server's zone may differ).
+  // The date at the foot of the phone More, from the browser's clock (the server's zone may differ).
   const [date, setDate] = useState("");
   useEffect(() => {
     setDate(new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
@@ -195,10 +199,17 @@ function ShellInner({
       <a id="skip-to-content" className="skip-to-content" href="#main-content">Skip to main content</a>
       {pendingPath ? <div className="nav-progress" role="progressbar" aria-label="Opening the page" /> : null}
       {/* ============== RAIL ============== */}
-      {/* Labelled: pages with their own complementary region would otherwise have two unnamed ones (axe landmark-unique). */}
-      <aside className="rail-col" aria-label="Navigation">
-        <RailNav nav={nav} current={current} badges={badges} partial={{ review: signals.reviewPartial }} owner={owner} date={date} />
-      </aside>
+      <RailNav
+        nav={nav}
+        current={current}
+        counts={{ review: { count: signals.reviewItems, partial: signals.reviewPartial } }}
+        owner={owner}
+        collapsed={collapsed}
+        onCollapse={(next) => {
+          setCollapsed(next);
+          document.cookie = railCookie(next);
+        }}
+      />
 
       <div className="canvas">
         {/* ============== TOP BAR + DESTINATION TABS ============== */}
@@ -209,7 +220,7 @@ function ShellInner({
       </div>
 
       {/* ============== PHONE TAB BAR (760px and below) ============== */}
-      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner} date={date} counts={signals} partial={{ review: signals.reviewPartial }} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} />
+      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={signals} partial={{ review: signals.reviewPartial }} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} />
 
       {/* ============== MODALS (contract hooks) ============== */}
       <Palette nav={pages} />
@@ -230,6 +241,7 @@ export function Shell({
   navError,
   packs = [],
   owner,
+  collapsed,
 }: {
   children: React.ReactNode;
   signals: ShellSignals;
@@ -239,8 +251,10 @@ export function Shell({
   nav: NavDestination[];
   navError: string | null;
   packs?: PackNavGroup[];
-  /** The workspace owner's name, for the rail foot and More. */
-  owner: string;
+  /** The workspace owner, for the menu's footer and More. */
+  owner: RailOwner;
+  /** The menu starts collapsed (lib/rail-cookie.ts). */
+  collapsed: boolean;
 }) {
   // Applied during render (not in an effect) so titles and chips rendered below
   // already use the workspace acronyms and content model, server pass and client.
@@ -249,7 +263,7 @@ export function Shell({
   return (
     <ShellUIProvider>
       <TopBarProvider nav={nav}>
-        <ShellInner signals={signals} nav={nav} packs={packs} owner={owner}>
+        <ShellInner signals={signals} nav={nav} packs={packs} owner={owner} collapsed={collapsed}>
           {contentError && (
             <div className="card-empty" role="alert" style={{ color: "var(--danger)", whiteSpace: "pre-wrap" }}>
               {contentError}

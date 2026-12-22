@@ -3,6 +3,7 @@
 //     top bar, the rail destination and the destination tab marked;
 //   - desktop: a 208px rail of seven destinations with no key boxes, a 56px bar, no page tools; search
 //     opens the palette and Quick capture the brain dump; keys 1-7 open the destinations;
+//   - the menu collapses to 64px, keeps its names and its state after a load;
 //   - 768: Quick capture is its icon and keeps its name;
 //   - phone: a 56px header, one 44px row of 32px chips with 44px hit areas, content by y=104; a page
 //     under a tab shows Back and no chips; More lists Projects, Knowledge, Activity and System, Task settings,
@@ -78,7 +79,7 @@ async function shellState(page) {
     path: location.pathname + location.search,
     h1: document.querySelector(".topbar h1")?.textContent.trim() ?? null,
     h1s: document.querySelectorAll(".topbar h1, main .pf-head h1").length,
-    dest: document.querySelector(".rail a[aria-current]")?.getAttribute("data-page") ?? "",
+    dest: document.querySelector(".dodd-rail a[aria-current]")?.getAttribute("data-page") ?? "",
     tab: document.querySelector('.dest-tabs a[aria-current="page"]')?.getAttribute("data-page") ?? "",
   }));
 }
@@ -99,13 +100,13 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   if (!phone) {
     await go("/tasks");
     const m = await page.evaluate(() => ({
-      rail: document.querySelector(".rail-col").getBoundingClientRect().width,
-      dests: [...document.querySelectorAll(".rail a[data-page]")].map((a) => a.getAttribute("data-page")).join(","),
-      kbd: document.querySelectorAll(".rail kbd").length,
+      rail: document.querySelector(".dodd-rail").getBoundingClientRect().width,
+      dests: [...document.querySelectorAll(".dodd-rail a[data-page]")].map((a) => a.getAttribute("data-page")).join(","),
+      kbd: document.querySelectorAll(".dodd-rail kbd").length,
       bar: document.querySelector(".topbar").getBoundingClientRect().height,
       old: document.querySelectorAll(".page-tools, .ask-btn, .cap-bar").length,
     }));
-    assert.equal(m.rail, 208, "the rail is 208px");
+    assert.equal(m.rail, 208, "the menu is 208px");
     assert.equal(m.dests, "today,review,projects,work,knowledge,activity,system");
     assert.equal(m.kbd, 0, "the rail draws no key boxes");
     assert.equal(m.bar, 56, "the top bar is 56px");
@@ -178,6 +179,39 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   assert.ok(!more.hrefs.includes("/tasks"), "Work's pages are its chip row, not More");
   assert.deepEqual(more.sections, ["Projects", "Knowledge", "Activity", "System", "Installed packs", "Work"]);
   assert.match(more.foot, /Fixture Owner · Owner/);
+});
+
+flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
+  // The menu collapses to 64px, keeps every name and stays so after a load, from the first paint.
+  const rail = page.locator(".dodd-rail");
+  const width = () => rail.evaluate((e) => e.getBoundingClientRect().width);
+  const names = ["Today", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
+  await go("/tasks");
+  assert.equal(await width(), 208);
+  await rail.getByRole("button", { name: "Collapse sidebar" }).click();
+  await eventually(async () => assert.equal(await width(), 64));
+  const canvas = await page.locator(".canvas").evaluate((e) => e.getBoundingClientRect().left);
+  assert.equal(canvas, 64, "the page takes the room");
+  for (const name of names) await rail.getByRole("link", { name: new RegExp(`^${name}`) }).waitFor();
+
+  const work = rail.locator('[data-page="work"]');
+  await work.hover();
+  const tip = rail.locator(".dodd-tooltip", { has: page.locator('[data-page="work"]') }).locator(".dodd-tip");
+  await tip.waitFor();
+  assert.equal(await tip.textContent(), "Work");
+  const [t, w] = [await tip.boundingBox(), await work.boundingBox()];
+  assert.ok(t.x >= w.x + w.width, "the name stands beside the entry, not over the next one");
+  await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 8 });
+  assert.ok(await tip.isVisible(), "the pointer can cross onto the name");
+
+  const html = await (await page.request.get(page.url())).text();
+  assert.match(html, /class="dodd-rail" data-state="collapsed"/, "the first HTML has the width already");
+  await page.reload();
+  assert.equal(await width(), 64);
+  await rail.getByRole("button", { name: "Expand sidebar" }).click();
+  await eventually(async () => assert.equal(await width(), 208));
+  await page.reload();
+  assert.equal(await width(), 208);
 });
 
 flow("shell.bar", { kinds: ["tablet"] }, async ({ page, go }) => {

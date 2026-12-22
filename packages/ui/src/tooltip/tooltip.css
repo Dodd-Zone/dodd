@@ -35,6 +35,8 @@
   content: '';
 }
 
+.dodd-tooltip[data-side='right'] > .dodd-tip::before { inset: 0 calc(-1 * var(--dodd-space-sm)); }
+
 /* Shown by the script: in the top layer, placed inside the window. */
 .dodd-tip:popover-open {
   position: fixed;

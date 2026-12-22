@@ -62,6 +62,9 @@ const badge = (props: Partial<CountBadgeProps>) => render(createElement(CountBad
 test('Count badge: exact, partial, unavailable, and nothing at all for zero', () => {
   assert.match(badge({}), /data-tone="amber" data-state="exact"><span data-part="value" aria-hidden="true">4<\/span><span data-part="name">4 to review</);
   assert.match(badge({ count: 12, partial: true }), /data-state="partial".*>12\+<.*>at least 12 to review</);
+  assert.match(badge({ count: 120, max: 99 }), />99\+<.*>120 to review</, 'a narrow badge is cut, its name is not');
+  assert.match(badge({ count: 120, max: 99, partial: true }), />99\+<.*>at least 120 to review</);
+  assert.match(badge({ count: 99, max: 99 }), />99<.*>99 to review</);
   assert.equal(badge({ count: 0 }), '');
   for (const props of [{ count: null }, { count: undefined }, { count: NaN }, { count: -1 }, { count: 1.5 }, { count: '4' as never }, { count: 0, partial: true }]) {
     const html = badge(props);

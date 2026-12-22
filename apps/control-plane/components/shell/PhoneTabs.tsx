@@ -171,8 +171,8 @@ export function MoreSheet({
           <span>
             {count(counts.unreadReports, "unread report", "unread reports")} · {count(counts.activeMissions, "active mission", "active missions")}
           </span>
-          <span className="rail-owner">
-            <span className="rail-dot" aria-hidden="true" />
+          <span className="dodd-more-owner">
+            <span className="dodd-more-dot" aria-hidden="true" />
             <span suppressHydrationWarning>
               {owner} · Owner{date ? ` · ${date}` : ""}
             </span>

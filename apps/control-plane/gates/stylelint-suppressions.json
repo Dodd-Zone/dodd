@@ -7,6 +7,11 @@
       "count": 163
     }
   },
+  "apps/control-plane/app/library/project-context/project-context.module.css": {
+    "selector-disallowed-list": {
+      "count": 3
+    }
+  },
   "apps/control-plane/app/styles/atlas.css": {
     "selector-disallowed-list": {
       "count": 43
@@ -130,7 +135,7 @@
       "count": 2
     },
     "selector-disallowed-list": {
-      "count": 83
+      "count": 72
     }
   },
   "apps/control-plane/app/styles/state-kit.css": {
@@ -172,11 +177,6 @@
     },
     "selector-disallowed-list": {
       "count": 225
-    }
-  },
-  "apps/control-plane/app/library/project-context/project-context.module.css": {
-    "selector-disallowed-list": {
-      "count": 3
     }
   }
 }

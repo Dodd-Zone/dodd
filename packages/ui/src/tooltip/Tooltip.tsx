@@ -87,7 +87,7 @@ export interface TooltipProps extends Placement {
 export function Tooltip({ text, children, className, ...placement }: TooltipProps): ReactElement {
   const { root, tip } = useTooltip(placement);
   return (
-    <span className={className ? `dodd-tooltip ${className}` : 'dodd-tooltip'} {...root}>
+    <span className={className ? `dodd-tooltip ${className}` : 'dodd-tooltip'} data-side={placement.side === 'right' ? 'right' : undefined} {...root}>
       {children}
       {toReact(tipTree(text), { parts: { root: { ref: tip } } })}
     </span>
