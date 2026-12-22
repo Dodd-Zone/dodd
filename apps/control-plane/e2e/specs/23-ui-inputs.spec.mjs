@@ -251,6 +251,23 @@ describe("Choice chips", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["asked:agent", "asked:agent"]);
   });
 
+  check("a default option that comes late is chosen, but never in place of what somebody has picked", async ({ ex, events }) => {
+    const example = ex("choice-chips", "a-default-that-comes-late");
+    const press = (name) => example.getByRole("button", { name, exact: true }).click();
+    const chosen = async () => { await press("Post"); return (await events()).at(-1); };
+    await press("Load the default");
+    assert.equal(await chosen(), "owner=all", "nobody has picked: the default counts");
+    await press("Take it away");
+    await example.getByRole("radio", { name: "Me", exact: true }).check();
+    await press("Load the default");
+    assert.equal(await chosen(), "owner=me");
+    await press("Reset");
+    assert.equal(await chosen(), "owner=all", "a reset goes back to the default");
+    await press("Take it away");
+    await press("Load the default");
+    assert.equal(await chosen(), "owner=all", "the pick from before the reset does not come back");
+  });
+
   check("a disabled chip cannot be chosen", async ({ ex }) => {
     const example = ex("choice-chips", "disabled");
     const off = example.getByRole("radio", { name: "Overdue" });

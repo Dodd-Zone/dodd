@@ -1,0 +1,99 @@
+/* Record header: key, title, status and facts of one record, its metrics and its tabs. Needs tokens.css, focus.css, key.css, status.css, the CSS of what stands in it, and text-field.css where the title can be edited.
+   Knobs: --record-header-block and --record-header-inline (the space around it), --record-header-line (the width of the line under it), --record-header-ground.
+   Parts: frame, head, line, key, status, facts, fact, tools, title, name, edit, rename, field, error, aside, details, metrics, tabs.
+   Its own width decides how it stands: one under the other up to 760px, in a row above that. */
+.dodd-record-header { container-type: inline-size; min-width: 0; }
+
+.dodd-record-header > [data-part='frame'] {
+  --_block: var(--record-header-block, var(--dodd-space-lg));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dodd-space-md);
+  padding: var(--_block) var(--record-header-inline, var(--dodd-space-lg));
+  border-bottom: var(--record-header-line, var(--dodd-border-width)) solid var(--dodd-color-separator);
+  background: var(--record-header-ground, var(--dodd-color-sidebar));
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-record-header > [data-part='frame'] > :is([data-part='details'], [data-part='tabs']) { min-width: 0; }
+
+.dodd-record-header > [data-part='frame'] > [data-part='head'] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); overflow-wrap: anywhere; }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > * { grid-column: 1 / -1; min-width: 0; }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] { grid-area: 1 / 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='tools'] { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--dodd-space-md); }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > * { min-width: 0; }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-md); }
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] > [data-part='fact'] { min-width: 0; }
+
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] {
+  margin: 0;
+  border-radius: var(--dodd-radius-sm);
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family);
+  letter-spacing: normal;
+}
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] { display: block; margin-inline: calc(-1 * var(--dodd-space-sm)); }
+/* As wide as its text, and marked, so that it is seen to be a control. */
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='rename'] {
+  max-width: 100%;
+  margin: 0;
+  padding: var(--dodd-space-xs) var(--dodd-space-sm);
+  border: 0;
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  overflow-wrap: inherit;
+  cursor: text;
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+@media (hover: hover) {
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='rename']:hover { background: var(--dodd-color-raised); }
+}
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='field'] {
+  height: auto;
+  min-height: 0;
+  padding: calc(var(--dodd-space-xs) - var(--dodd-border-width)) calc(var(--dodd-space-sm) - var(--dodd-border-width));
+  overflow: hidden;
+  font: inherit;
+  letter-spacing: inherit;
+}
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='error'] { margin: 0; color: var(--dodd-color-coral); }
+
+.dodd-record-header > [data-part='frame'] > [data-part='metrics'] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--dodd-space-md); }
+.dodd-record-header > [data-part='frame'] > [data-part='metrics'] > * { min-width: 0; }
+/* The line under the header is the line of the tabs. */
+.dodd-record-header > [data-part='frame'] > [data-part='tabs'] { --tabs-line: 0px; margin-bottom: calc(-1 * var(--_block)); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='rename'] { min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+  /* iOS zooms the page into a field with smaller text. */
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] > [data-part='edit'] > [data-part='field'] { min-height: var(--dodd-size-control-phone); padding-block: calc(var(--dodd-space-md) - var(--dodd-border-width)); font-size: max(16px, var(--dodd-type-section-title-size)); }
+}
+
+@container (width > 760px) {
+  .dodd-record-header > [data-part='frame'] {
+    --_block: var(--record-header-block, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
+    gap: var(--dodd-space-lg);
+    padding-inline: var(--record-header-inline, var(--dodd-space-page));
+  }
+  /* Key, title and status in one line, the facts under them; what stands at the end is beside both. */
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] { grid-template-columns: auto minmax(0, max-content) auto minmax(0, 1fr) fit-content(50%) auto; gap: var(--dodd-space-xs) 0; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] { display: contents; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='key'] { grid-area: 1 / 1; margin-inline-end: var(--dodd-space-md); }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] { grid-area: 1 / 2; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='status'] { grid-area: 1 / 3; margin-inline-start: var(--dodd-space-md); }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] { grid-area: 2 / 1 / auto / 5; gap: var(--dodd-space-xs) 0; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='line'] > [data-part='facts'] > [data-part='fact'] + [data-part='fact']::before { content: '·' / ''; margin-inline: var(--dodd-space-xs); }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='error'] { grid-area: 3 / 1 / auto / 5; }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='aside'] { grid-area: 1 / 5 / span 2; margin-inline-start: var(--dodd-space-xl); }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='tools'] { grid-area: 1 / 6 / span 2; align-self: start; margin-inline-start: var(--dodd-space-lg); }
+  .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='title'] {
+    font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family);
+    letter-spacing: var(--dodd-type-page-title-tracking);
+  }
+  .dodd-record-header > [data-part='frame'] > [data-part='metrics'] { gap: var(--dodd-space-lg); }
+  .dodd-record-header > [data-part='frame'] > [data-part='tabs'] { padding-top: var(--dodd-space-xs); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+}

@@ -67,10 +67,16 @@ test('Document: every way to write the address of another website is held, whate
   for (const tag of ['<img src=https://example.com/a.png>', '<img src=https://example.com/a.png alt="open>', '<img src="a.png" srcset="b.png 1x, https://example.com/b.png 2x">', '<picture><source srcset="//example.com/a.webp"></picture>', '<table background="https://example.com/a.png"></table>', '<p title="<img">x</p><img src="//example.com/a.png">']) {
     assert.doesNotMatch(inside(tag), ASKS, tag);
   }
+  // `srcset` ends an address at the space of HTML only. What the browser may read differently is held too.
+  for (const srcset of ['//exa\ufeffmple.com/a.png', '//exa\u00a0mple.com/a.png 2x', 'a.png 1x,//example.com/a.png', 'a.png,, //example.com/a.png', 'a.png (, 1x) , //example.com/a.png', 'a.png (x, //example.com/a.png', 'a.png,b //example.com/a.png, //example.com/b.png', 'https://examples.test,example.com/a.png', 'https://,example.com/a.png', '//example.com:x/a.png']) {
+    const held = inside(`<img srcset="${srcset}">`);
+    // In brackets that never end, and as a description, it is no address.
+    assert.equal(held.includes('data-held-srcset='), srcset !== 'a.png (x, //example.com/a.png', srcset);
+  }
 });
 
 test('Document: pictures of the workspace stay as they are, and holding one never opens markup', () => {
-  for (const tag of ['<img src="img/plan.png" alt="Plan">', '<img src="/a/b.png?x=1&amp;y=2">', '<img src="data:image/png;base64,//8AAA==">', '<img src="a.png" srcset="a.png 1x, b.png 2x">', '<a href="https://example.com/">x</a>', '<p title="<img src=https://example.com/a.png>">x</p>']) {
+  for (const tag of ['<img src="img/plan.png" alt="Plan">', '<img src="/a/b.png?x=1&amp;y=2">', '<img src="data:image/png;base64,//8AAA==">', '<img src="a.png" srcset="a.png 1x, b.png 2x">', '<img srcset="data:image/png;base64,//8AAA== 1x, b.png 2x">', '<a href="https://example.com/">x</a>', '<p title="<img src=https://example.com/a.png>">x</p>']) {
     assert.equal(inside(tag), tag);
   }
   // Text that looks like a tag inside a value is not touched, and what is added holds no text of the author.
@@ -126,9 +132,11 @@ test('Document: comments, and texts that look like tags, never shift where a tag
   }
   assert.equal(inside('<pre/title="a > b">c</pre>'), '<pre role=group aria-label=Code tabindex=0 /title="a > b">c</pre>', 'what is added does not run into what follows');
   for (const html of LOOKALIKES) assert.doesNotMatch(inside(html), /<(?:pre|table|div)[^>]* tabindex=0 ? ?onfocus|\ssrc="/, html);
+  const list = `<img srcset="${'a.png (, 1x),'.repeat(50_000)}${','.repeat(50_000)}${'('.repeat(50_000)}">`;
   const many = '<!-- <b a=" -->'.repeat(50_000) + '<!--'.repeat(50_000);
   const start = performance.now();
   assert.equal(inside(many), many);
+  assert.equal(inside(list), list);
   assert.ok(performance.now() - start < 2_000, 'thousands of comments take no time');
 });
 

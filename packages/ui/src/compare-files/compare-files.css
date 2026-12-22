@@ -113,6 +113,8 @@
 }
 /* The browser leaves out the blocks out of sight, so that thousands of lines stay quick. */
 .dodd-compare [data-part='block'] { content-visibility: auto; }
+/* The last one has its real height from the start, or a jump to the end would stop before it. A button may stand after it. */
+.dodd-compare [data-part='block']:nth-last-child(-n + 2) { content-visibility: visible; }
 .dodd-compare [data-part='pair'],
 .dodd-compare [data-part='sides'] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .dodd-compare [data-part='pair'] > * + *,

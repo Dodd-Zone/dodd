@@ -35,6 +35,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
+| `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
@@ -186,6 +187,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
   confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
+  One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
 
 `src/examples/actions.tsx`, `status.tsx`, `numbers.tsx` and `charts.tsx` have one example per variant and state. The self-tests, the browser tests
 (`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
@@ -219,7 +221,8 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Two groups with the same `name` in one form are one group to the browser: choosing in one clears the other.
 - After a form reset, a controlled Switch, Checkbox or Radio group shows its first state until the host renders again: reset the host's state too.
 - An uncontrolled group keeps its choice while other options come and go. When the chosen option itself goes, nothing is chosen; when the option
-  of `defaultValue` comes back, it is chosen again. A choice that has to outlive its option belongs to the host (`value`).
+  of `defaultValue` comes back, it is chosen again. An option of `defaultValue` that comes after somebody has picked another one does not
+  replace that pick; it is what a form reset goes back to. A choice that has to outlive its option belongs to the host (`value`).
 - An input without a Field needs an `aria-label` (Search field and Switch have `label` for it). One that nothing names throws;
   a name that is passed but blank gives "Unnamed field".
 - `group` on a Field is for a RadioGroup, ChoiceChips or CheckboxGroup. A Checkbox has its own label.
@@ -233,6 +236,37 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Load `text-field.css` with `search-field.css`, and `button.css` with `switch.css` (its spinner).
 
 `src/examples/inputs.tsx` has the examples, `src/inputs.selftest.ts` the self-test and `apps/control-plane/e2e/specs/23-ui-inputs.spec.mjs` the browser tests.
+
+### Inputs that open a list
+
+```tsx
+<Select label="Status" options={statuses} value={status} onValueChange={setStatus} />
+<Field label="Project"><Combobox name="project" options={projects} defaultValue={task.project} /></Field>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `scrim`, `box`, `head`, `title`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note` |
+| **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
+| **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
+
+- All three need `text-field.css`, `button.css` and `focus.css` too.
+- **Which one:** Select for up to about ten options, Combobox for more or for records. Combobox only chooses: a text that is no option is not
+  taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`.
+- `label` stands in the button before the value ("Status: Open", "Type · 3") and names it: use it in a toolbar. In a Field leave it out.
+- `value` may be what a link brought: a Select takes a list too and names all of it, and a value that no option has is shown as it is, kept
+  and posted. The next choice takes its place. An empty list is the option whose value is `''`, where there is one.
+- The list is in the top layer, 4px from its control, above it when there is no room below. At 760px and less it is a sheet at the lower edge
+  of the screen; the Combobox then has its text field in the sheet.
+- The focus stays on the control, which names the active option (`aria-activedescendant`). Arrows, Home, End, Page Up and Page Down move,
+  Enter chooses, Space too except in a Combobox, letters find an option by its key or label, Tab goes on without choosing.
+- Escape closes the list and is then handled (`defaultPrevented`): a panel or dialog that listens for it must look at that. The next one is theirs.
+- It opens on a click, not on the press before it, so a second click that something else refused does not open it.
+- With a `name` a hidden native `<select>` posts the choice, and a form's own `onChange` hears of it. `form` names one that is not around it.
+  The `required` of a Field is only said; on a Combobox itself the browser checks it too, also with `multiple`.
+- `src/use-popover.ts` and `src/tooltip/place.ts` are what the list shares with Menu: the top layer, the place, the press outside.
+
+`src/examples/selects.tsx` has the examples, `src/selects.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-selects.spec.mjs` the browser tests.
 
 ## Rows and lists
 
@@ -382,6 +416,49 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
 - For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself.
 
 `src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
+
+## Side panel, record header, tabs and section header
+
+The same contract. One record, in the same elements everywhere: a column beside its list from 1241px, a sheet over the page from 761px, a part of the page on a phone.
+
+```tsx
+<div ref={list}><RowList label="Tasks">{rows}</RowList></div>
+{open ? (
+  <SidePanel record={open.id} recordKey={open.id} status={open.status} title={open.title} state={state} onRetry={read}
+    fullPage={hrefOf(open)} as={Link} list={list} onClose={backToList} footer={<Button variant="destructive">Delete</Button>}>
+    <PanelSection title="Notes" action={<TextLink kind="page" href="#edit" label="Edit" />}>…</PanelSection>
+  </SidePanel>
+) : null}
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `header`, `body`, `notice`, `footer`, `spoken` |
+| **Record header** | `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
+| **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
+| **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
+
+- **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`; the host changes its address and takes the panel away.
+- **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
+  them. While it loads, the sections are not drawn.
+- **Another `record`** starts at its top, with `children` drawn anew: what somebody typed for one record does not stand under the next. Keep a draft in the host if it has to come back.
+  The `footer` stays: give a question in it the `record` as well, so that it closes and its answer cannot reach another record.
+- **A window that turns** or changes its size keeps the place in the record, also where the panel becomes a sheet or a part of the page.
+- **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
+  to the open row in `list`, to the row that took its place, to what opened the panel, or to the list.
+- **Escape** closes the topmost thing. A question, a menu or a dialog inside handles its own; in a text field the first press only leaves the field, and a key that is held down counts once. A host's own overlay calls `preventDefault()`.
+- **A double click** opens once: in the press that opens a record, call `refuseSecondPress(event.nativeEvent)`, or its second press can land on what then stands there, or take focus from it.
+- **On a phone** the host hides its list (`usePanelForm()` says when), draws Back in its top bar and sets `--panel-bottom` to the height of its tab bar, and `--panel-top` to that of a top bar that stays in view. The footer stands above that bar and above
+  the keyboard. The panel has no ✕ there. Where the top bar already shows the title, pass `hideTitle`: the panel keeps its name for assistive technology.
+- No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets
+  `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
+- A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, Escape drops what was typed. Set `renaming` while it is saved; a `renameError`
+  keeps what was typed.
+- `status` is a word, a kind with its label, or a control of the host, such as a button that changes it. It stands in the same place and keeps its own look.
+- Local tabs are views of one record. Pages with an address of their own are links, in `tabs` of the header. Every Tab panel stays in the page, so nothing typed in one is lost.
+- A `count` of `null` could not be read: "–", never 0.
+
+`src/examples/panels.tsx` has the examples, `src/panels.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-panel.spec.mjs` the browser tests.
 
 ## Reading
 
