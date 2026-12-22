@@ -11,7 +11,9 @@ use made-up data only: the repository is public.
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
 Inter and JetBrains Mono itself; the tokens name them with system fallbacks.
 
-Consumed as TypeScript source (like `@dodd/tasks`); there is no bundle step. The two generated
+Consumed as TypeScript source (like `@dodd/tasks`); there is no bundle step. The dashboard lists the package in
+`transpilePackages` and imports `tokens.css` and the CSS of each component it uses in `app/globals.css`: a component
+needs the CSS files named at the top of its own (Metric needs `focus.css` and `sparkline.css`). The two generated
 inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 
 | Entry | What it gives |

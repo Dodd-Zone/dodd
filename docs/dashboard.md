@@ -127,9 +127,11 @@ The look is Carbon, the v0.50 design system.
   attention, done and active, and always come with an icon and a word, so a status
   reads with the color removed. Violet marks protected files and proposals.
 - **Shape.** Flat panels, fine dividers, 5px corners. No glows and no gradients.
-- **Tokens** are in `app/styles/tokens.css`: the `--brand-*` values, and the app's
+- **Tokens** come from the component library, `@dodd/ui` (`packages/ui`, `--dodd-*`), loaded
+  first in `app/globals.css`. `app/styles/tokens.css` keeps the names the pages use: the `--brand-*`
+  values, which point at the library's tokens or hold a value of their own where the two still differ, and the app's
   own names (`--surface-*`, `--fg-*`, `--accent`, `--primary`, `--ok`, `--warn`,
-  `--danger`, `--info`, `--protected`) pointing at them. Change a color there;
+  `--danger`, `--info`, `--protected`) pointing at them. New code uses `--dodd-*`;
   `scripts/theme.selftest.ts` pins the values.
 - **Lint gates** stop new raw colors, raw controls and legacy classes; today's
   violations are counted, and no rule's total may go up. `apps/control-plane/gates/README.md` lists the
@@ -338,7 +340,7 @@ harness whose sessions cannot be read, or whose home exists but cannot be listed
 claims (contract-activity rule 3) are not drawn: no session records one yet.
 
 **Workspace** (right column, under continuity). Three counts: projects, active missions,
-and inbox notes / inbound items. Under them, each project with its open tasks and open
+and inbox notes / inbound items; Missions opens `/missions`. Under them, each project with its open tasks and open
 questions (or its status when none waits), linking to its project page. A count that
 cannot be read shows "–" and is named, never shown as zero. The block is streamed
 (`<Suspense>`), so the rest of Today never waits on the project manifests.

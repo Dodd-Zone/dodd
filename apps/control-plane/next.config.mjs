@@ -69,6 +69,8 @@ const nextConfig = {
     "@dodd/core-lib",
     "@dodd/roadmaps",
     "@dodd/tasks",
+    // The component library (packages/ui): its CSS is imported in app/globals.css.
+    "@dodd/ui",
     // Plain ESM with hand-written types (the plugin hooks run it with no build step).
     "@dodd/lessons",
     "@dodd/activation",
