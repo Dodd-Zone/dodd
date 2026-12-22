@@ -40,7 +40,9 @@ export function pathTree({ path, copy = true, missing = false, state = 'idle', c
   const control = copy
     ? el('button', [['type', 'button'], ['class', 'dodd-focus'], ['data-part', 'control'], ['aria-description', 'Copies the path'], ['data-copy', path]], [
         ...inside,
-        state === 'idle' ? el('span', [['data-part', 'icon'], ['aria-hidden', 'true']], [iconTree('copy')]) : copyResult(state),
+        // The icon keeps its place under the words, so the line keeps its size.
+        el('span', [['data-part', 'icon'], ['aria-hidden', 'true']], [iconTree('copy')]),
+        ...(state === 'idle' ? [] : [copyResult(state)]),
       ])
     : // Focusable without a role: keyboard focus is the only way to its tooltip without a pointer.
       el('span', [['class', 'dodd-focus'], ['data-part', 'control'], ['tabindex', '0']], inside);
