@@ -208,9 +208,9 @@ describe("Log", { concurrency: true }, () => {
     assert.deepEqual([await lines.count(), await lines.first().textContent(), await lines.last().textContent()], [2000, "line 2501", "line 4500"]);
     await it.getByRole("group", { name: "Lines" }).evaluate((e) => { e.scrollTop = 0; });
     const first = it.getByText("line 2501", { exact: true });
-    const before = (await box(first)).y;
     const more = it.getByRole("button", { name: "Show 2000 earlier lines" });
-    await more.focus();
+    await more.focus(); // the page scrolls to it
+    const before = (await box(first)).y;
     await page.keyboard.press("Enter");
     await it.getByRole("button", { name: "Show 500 earlier lines" }).waitFor();
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
