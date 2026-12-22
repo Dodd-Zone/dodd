@@ -180,7 +180,7 @@ function damageOf(text: string): string | null {
   const lines = t.split("\n");
   const first = lines.findIndex((l) => l.trim());
   if (/^<{7}(?:\s|$)/.test(lines[first])) return "it starts with a Git conflict";
-  if (first > 0 && /^\uFEFF?---[ \t]*(?:ya?ml|json)?[ \t\r]*$/i.test(lines[first])) return "its frontmatter does not start on the first line";
+  if (first > 0 && /^\uFEFF?---[ \t]*(?:(?:ya?ml|json)[ \t]*)?\r?$/i.test(lines[first])) return "its frontmatter does not start on the first line";
   if (!/^---(?!-)/.test(t)) return null;
   const parts = frontmatterParts(t);
   if (!parts) return "its frontmatter has no closing ---";
