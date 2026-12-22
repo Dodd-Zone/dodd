@@ -51,19 +51,20 @@ export function plannerCron(cron: string): string {
     const week = names === DAYS;
     const num = (s: string) => (/\d/.test(s) ? Number(s) : names.indexOf(s));
     const values: number[] = [];
+    let sunday = false;
     for (const part of field.toLowerCase().split(",")) {
       const [all, from, to, every = "1"] = /^(?:\*|(\d+|[a-z]{3})(?:-(\d+|[a-z]{3}))?)(?:\/(\d+))?$/.exec(part) ?? [];
       const first = from ? num(from) : min;
       const step = Number(every);
       const last = to ? num(to) : from && !all?.includes("/") ? first : max;
       if (!all || first < min || last > max || first > last || step < 1) return field;
-      // 7 is Sunday, like 0. Version 4 also planned Sunday when the step passes over it (2-7/2), so that is listed too.
-      if (week && last === 7) values.push(0, ...(first > 0 && (7 - first) % step ? [0] : []));
+      if (week && last === 7) values.push(0); // 7 is Sunday, like 0
+      sunday ||= week && last === 7 && first > 0 && (7 - first) % step > 0; // version 4 planned it for 2-7/2 too
       for (let v = first; v <= last; v += step) if (!week || last < 7 || (v > 0 && first < 7)) values.push(v);
     }
     const once = [...new Set(values)];
     if (week ? values.length === 8 : once.length === max - min + 1) return "*"; // the week as version 4 counted it: 1-7, not 0-6
-    return once.length < values.length ? once.filter((v) => !week || v < 7).join() : field;
+    return sunday || once.length < values.length ? once.filter((v) => !week || v < 7).join() : field;
   }).join(" ");
 }
 

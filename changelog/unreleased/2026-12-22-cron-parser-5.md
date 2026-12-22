@@ -12,8 +12,9 @@ summary: "Job schedules are planned with cron-parser 5 — the library that work
   `0 9 1-31 * 1`). The saved schedule and what the dashboard shows stay as written.
 - On the night the clock goes back, a time that comes twice is one planned run, the first. Version 4 counted the second one
   too when it looked back.
-- A day-of-month list with 28 to 30 entries beside a day of the week (`0 9 1-30 * 1`) is planned the same way in every
-  month. Version 4 ignored the list in months that were not longer than it.
+- A day-of-month field that names almost every day, or names many days twice, beside a day of the week (`0 9 1-30 * 1`)
+  is planned on the days it names and on that weekday, in every month. Version 4 ignored such a list in some or all
+  months.
 - Known limit: on Lord Howe Island (`Australia/Lord_Howe`) and in Greenland (`America/Nuuk`, `America/Scoresbysund`) the
   last or next run can't be worked out for a short time around a clock change. The job still starts on time; only
   catch-up and the next run shown wait until that time is over.
