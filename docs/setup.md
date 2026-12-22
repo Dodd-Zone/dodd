@@ -347,7 +347,7 @@ On Windows, run `<workspace>\start.bat`. The small workspace shim forwards to
 resolves the workspace and core, preserves the existing startup checks, and:
 
 1. starts nothing when this workspace's dashboard already runs, or when another program or
-   another workspace has the port; each case has its own message. `start.bat --restart`
+   another workspace has the port; each case has its own message. `dodd start --restart`
    stops the running dashboard first (unverified ownership refuses startup);
 2. runs `pnpm install`, `ensure-native.mjs` and `next dev`, or, for a
    [release artifact](#a-release-artifact), `ensure-native.mjs` and `next start`.
@@ -433,7 +433,7 @@ Node entry point instead.
 
 `<workspace>\open.bat` is the everyday shortcut: it opens the dashboard in the
 browser, starting it first (in its own window) when it is not running. Point a
-desktop shortcut at it. It never restarts a running dashboard; `start.bat --restart` does.
+desktop shortcut at it. It never restarts a running dashboard; `dodd start --restart` does.
 `node <core>/ops/scripts/dodd.mjs open --path <page>` opens one page, such as
 `/review/lessons?lesson=<id>` (what `lessons.mjs approve <id>` does); the path takes
 only letters, digits and `/ _ . = ? # -`. With `DODD_NO_BROWSER=1` it only prints

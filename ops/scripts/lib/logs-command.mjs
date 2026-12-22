@@ -2,8 +2,7 @@
 //   0 printed, 1 no log yet, 2 wrong arguments or no such component (dodd.mjs maps the errors).
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
-import { backgroundFile } from './background.mjs';
+import { backgroundRecord } from './background.mjs';
 import { logDirOf, printLog, startLogs } from './start-log.mjs';
 
 const DEFAULT_LINES = 50;
@@ -50,11 +49,19 @@ export async function logsCommand({ ws, options, strategy, write = (x) => proces
     warn(options.component ? `No log for ${options.component} yet: ${path.join(dir, '')} has none.`
       : 'No log yet. dodd start --background writes one; a dashboard started with dodd start prints in its own window.');
     if (!options.follow) return 1;
-  } else if (!options.component && !readJson(backgroundFile(ws))) {
+  } else if (!options.component && !backgroundRecord(ws)) {
     warn('Dodd does not run in the background now. This is the log of the last background start.');
   }
   // `dodd logs | head`: the reader is done, so is this.
   process.stdout.on('error', (e) => { if (e.code === 'EPIPE') process.exit(0); });
-  await printLog({ list, lines: options.lines, follow: options.follow, write, signal });
+  let print = write, masker = null;
+  if (options.component) {
+    // The supervisor masks its role logs with fewer rules than this log has: people share both.
+    const { lineMasker, secretValues } = await import('./log-mask.mjs');
+    masker = lineMasker((line) => write(`${line}\n`), { secrets: secretValues(process.env) });
+    print = (x) => masker.push(Buffer.from(x));
+  }
+  await printLog({ list, lines: options.lines, follow: options.follow, write: print, signal });
+  masker?.end();
   return 0;
 }

@@ -9,15 +9,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { backgroundFile, endTree, liveBackground, takeStartFlags } from './lib/background.mjs';
+import { alreadyRunning, backgroundFile, backgroundRecord, endTree, liveBackground, newRecord, startBackground, takeStartFlags } from './lib/background.mjs';
 import { chainTo, processSnapshot, sameProcess } from './lib/dashboard-ownership.mjs';
-import { lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
+import { SHAPES, lineMasker, maskLine, secretValues } from './lib/log-mask.mjs';
 import { components, parseLogsArgs } from './lib/logs-command.mjs';
 import { createScratch } from './lib/scratch.mjs';
 import { StartLog, logDirOf, printLog, startLogs, tailLines } from './lib/start-log.mjs';
+import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
 import { readJson } from '../../packages/core-lib/src/scheduler-lease.mjs';
 
 const CORE = fileURLToPath(new URL('../../', import.meta.url));
@@ -38,6 +40,52 @@ async function freePort() { // below the usual dynamic ranges, so no other liste
 // Built at run time, so the leak scan has nothing to find in this file.
 const tunnelToken = Buffer.from(JSON.stringify({ a: 'fixture-account', t: 'fixture-tunnel', s: 'fixture-value' })).toString('base64');
 const envValue = ['fixture', 'env', 'value', '0123456789'].join('-');
+
+// What the log must never hold: [shape, text], and where in the output it can stand. {v} is the secret; a
+// shape with a value of its own is one of the shared maskers'. Kept as two tables, so they can move with the patterns.
+const V = ['Zq9v', 'Xk27', 'Lm4T'].join('');
+const letters = (n) => 'aB3dE6gH9k'.repeat(Math.ceil(n / 10)).slice(0, n);
+const base64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const SECRET_SHAPES = [
+  ['NAME_KEY=', 'DB_API_KEY={v}'],
+  ['NAME_KEY_OLD=', 'DB_API_KEY_OLD={v}'],
+  ['a value with a comma', 'DB_PASSWORD=abc,{v}'],
+  ['a value with a semicolon', 'DB_PASSWORD=abc;{v}'],
+  ['a value with a blank', 'password: abc {v}'],
+  ['a quoted value', `SOME_SECRET='abc {v}'`],
+  ['an escaped quote in a value', '{"password": "abc\\"{v}", "user": "me"}'],
+  ['a quote that never closes', 'password="abc {v}'],
+  ['JSON', '{"clientSecret":"{v}"}'],
+  ['JSON inside JSON', '{"body":"{\\"password\\":\\"{v}\\"}"}'],
+  ['JSON inside JSON inside JSON', '{\\\\\\"token\\\\\\":\\\\\\"{v}\\\\\\"}'],
+  ['an inspected object', `{ auth: { user: 'me', pass: '{v}' } }`],
+  ['cookie:', 'cookie: a=1; session={v}'],
+  ['set-cookie:', 'set-cookie: dodd_session={v}; Path=/; HttpOnly'],
+  ['quoted cookies', `'set-cookie': [ 'a=1', 'b={v}' ]`],
+  ['?key=', 'GET /x?key={v}&page=2 200'],
+  ['&access_token=', 'GET /x?page=2&access_token={v} 200'],
+  ['--token value', 'cloudflared tunnel run --token {v} --url x'],
+  ['--api-key=value', 'run --api-key={v} now'],
+  ['a header', 'CF-Access-Client-Secret: {v}'],
+  ['authorization: Basic', 'authorization: Basic {v}{v}='],
+  ['Bearer', 'sent Bearer {v}{v}'],
+  ['token value', 'using token {v} for this'],
+  ['user:password@host', 'postgres://me:{v}@host/db'],
+  ['an @ in a password', 'postgres://me:ab@{v}@host/db'],
+  ['cloudflared connector token', '{v}', tunnelToken],
+  ['JWT', '{v}', [base64({ alg: 'none', typ: 'JWT' }), base64({ sub: 'fixture' }), letters(40)].join('.')],
+  ['GitHub token', '{v}', `gh${'p'}_${letters(36)}`],
+  ['npm token', '{v}', `np${'m'}_${letters(36)}`],
+  ['Google key', '{v}', `AI${'za'}${letters(35)}`],
+  ['Slack token', '{v}', `xo${'xb'}-${letters(24)}`],
+];
+const POSITIONS = [
+  ['alone', (t) => [t]],
+  ['after other text', (t) => [`request 12 failed: ${t}`]],
+  ['before other text', (t) => [`${t} (attempt 2)`]],
+  ["behind a role's prefix", (t) => [`[web] [out] ${t}`]],
+  ['in a very long line', (t) => [`${'word '.repeat(1500)}${t} ${'word '.repeat(4000)}`]],
+];
 
 async function unit() {
   // ---- rotation: size, day, how many files are kept, and what is never deleted
@@ -93,8 +141,32 @@ async function unit() {
   feed.push(Buffer.from(`last SOME_SECRET='${envValue}'`));
   feed.end();
   check('a token and an environment line are masked across chunks', lines.length === 3 && !lines.join('\n').includes(envValue) && lines[0] === 'connector <redacted> started', lines);
-  const masked = [`cloudflared --token ${tunnelToken}`, `"DB_PASSWORD": "${envValue}"`, `Authorization: Basic ${envValue}`, `postgres://me:${envValue}@host/db`, `TOKEN=\u001b[32m${envValue}\u001b[0m`];
-  for (const line of masked) check(`masked: ${line.split(/[ :=]/)[0]}`, !maskLine(line).includes(envValue) && !maskLine(line).includes(tunnelToken), maskLine(line));
+  // Any piece of the value counts, not only the whole of it.
+  const pieces = (value) => [...Array(Math.max(1, value.length - 7)).keys()].map((i) => value.slice(i, i + 8));
+  for (const [shape, text, value = V] of SECRET_SHAPES) for (const [position, place] of POSITIONS) for (const size of [Infinity, 5]) {
+    const input = Buffer.from(place(text.replaceAll('{v}', value)).join('\n') + '\nnext line\n');
+    const seen = [], masker = lineMasker((l) => seen.push(l));
+    for (let at = 0; at < input.length; at += size) masker.push(input.subarray(at, at + size));
+    masker.end();
+    const leaks = pieces(value).filter((p) => seen.join('\n').includes(p));
+    assert.ok(!leaks.length && seen.at(-1) === 'next line', `masked: ${shape}, ${position}, chunks of ${size}: ${JSON.stringify(seen.map((l) => l.slice(-200)))}`);
+  }
+  check(`masked: ${SECRET_SHAPES.length} shapes in ${POSITIONS.length} positions, whole and in chunks of 5 bytes`, true);
+  check('masked: a coloured value', !maskLine(`TOKEN=\u001b[32m${envValue}\u001b[0m`).includes(envValue));
+  const next = [];
+  const asks = lineMasker((l) => next.push(l));
+  asks.push(Buffer.from(`password:\n  ${V}\n[web] [out] "clientSecret": "\n[mcp] [out] other role\n[web] [out] ${V}\napi_key: |\n\n  ${V}\nafter\n`));
+  check('masked: a value on the next line of the same process', !next.join('\n').includes(V) && next.includes('[mcp] [out] other role') && next.at(-1) === 'after' && next[1] === '<redacted>', next);
+  const kept = ['[web] [out]  GET /api/health?scope=web 200 in 16ms', '[web] [out] [dodd] MCP HTTP server not started: DODD_MCP_HTTP=0', '[dodd-mcp] HTTP serving <workspace> at http://127.0.0.1:27462/mcp',
+    'SyntaxError: Unexpected token } in JSON at position 5', 'port 27460, strategy standard, runner pid 28404, node 26.15.0', 'GET /missions?status=active&page=2 200'];
+  check('ordinary lines are kept', kept.every((l) => maskLine(l) === l), kept.map((l) => maskLine(l)));
+  // Openers with no end, and runs of what the patterns repeat: the ways a pattern can look at the same text again and again.
+  const runs = ['token', 'key=', '?key', '&a.b', '--token ', '-key', 'cookie', 'a://', '"password":"', `"password":\\"`, '\\', ' ', `key: '`, 'eyJ-', 'a1'];
+  for (const [shape, re, to] of SHAPES) for (const run of runs) {
+    const cost = scaling((text) => text.replace(re, to), (n) => run.repeat(Math.ceil(n / run.length)), 1000, 4);
+    assert.ok(cost.linear, `the cost of '${shape}' grows with the text for a run of ${JSON.stringify(run)}: ${cost.text}`);
+  }
+  check('the cost of each pattern grows with the line and not faster', true);
   check('a value from the environment is masked in any shape', maskLine(`plain ${envValue} text`, { secrets: secretValues({ FIXTURE_TOKEN: envValue, PWD: '/some/folder' }) }) === 'plain <redacted> text');
   check('an ordinary line is kept', maskLine('[web] [out] GET /api/health 200 in 12ms') === '[web] [out] GET /api/health 200 in 12ms');
   const long = [];
@@ -106,6 +178,12 @@ async function unit() {
   const edge = (word) => `-----${word} ${'PRIVATE'} KEY-----`;
   block.push(Buffer.from(`${edge('BEGIN')}\n${envValue}\n${edge('END')}\nafter\n`));
   check('a private key block is one masked line', pem.join('|') === '<redacted private key>|after', pem);
+
+  // ---- whose claim it is
+  const here = path.join(tmp, 'claims', 'original'), copy = path.join(tmp, 'claims', 'copy');
+  const claim = newRecord({ ws: here, port: 1, runner: { pid: 5, birth: 'x', born: 1 }, nonce: 'n' });
+  for (const ws of [here, copy]) write(backgroundFile(ws), JSON.stringify(claim));
+  check('a claim belongs to the workspace it names, not to a copy of the folder', backgroundRecord(here)?.nonce === 'n' && backgroundRecord(copy) === null);
 
   // ---- arguments
   const args = ['-d', '--port', '1234', '--timeout', '30', '--restart'];
@@ -240,6 +318,24 @@ async function adapter() {
   r = await run('logs', '--component', 'scheduler');
   check('adapter: one log, and --component says so', r.status === 2 && /adapter\/fixture-launch/.test(r.output), r);
 
+  // A copy of the folder made while Dodd runs in the original: it carries the original's claim and nothing else of it.
+  const copied = path.join(tmp, 'copied workspace');
+  fs.cpSync(ws, copied, { recursive: true });
+  for (const name of ['fixture-owner', 'fixture-dashboard.json']) fs.rmSync(path.join(copied, '.dodd', name), { force: true });
+  workspaces.push(copied);
+  assert.ok(readJson(backgroundFile(copied))?.runner.pid === up.record.runner.pid, 'the copy holds the claim');
+  const original = async () => { const now = processSnapshot(); return up.rows.every((x) => sameProcess(x, now.get(x.pid))) && await listening(port); };
+  r = await dodd(CORE, copied, ['stop', ...at]);
+  check("a copied workspace: stop on the original's port leaves the original running", await original(), r);
+  r = await dodd(CORE, copied, ['logs', '--lines', '1']);
+  check('a copied workspace: logs says that no background start runs here', r.status === 0 && /does not run in the background now/.test(r.output), r);
+  const copyPort = await freePort();
+  r = await dodd(CORE, copied, ['start', '-d', '--port', String(copyPort)]);
+  check('a copied workspace: it starts its own Dodd beside the original', r.status === 0 && await listening(copyPort) && tree(copied).record.runner.pid !== up.record.runner.pid && await original(), r);
+  const copyTree = tree(copied);
+  r = await dodd(CORE, copied, ['stop', '--port', String(copyPort)]);
+  check('a copied workspace: stop ends its own Dodd only', r.status === 0 && await gone(copyTree.rows) && await original(), r);
+
   r = await run('start', '-d', '--restart', ...at);
   check('--restart stops, then starts again', r.status === 0 && facts().pid !== first.pid && await gone(up.rows), r);
 
@@ -273,7 +369,44 @@ async function adapter() {
   r = await run('stop', ...at);
   check('stop still ends a foreground start', r.status === 0 && (await foreground).status === 0 && !await listening(port), r);
 
-  const foreign = net.createServer((s) => s.on('error', () => {})).listen(port, '127.0.0.1');
+  // An end (Ctrl+C, a timeout) before the runner has written its claim, and in the moment it does: then the
+  // strategy's own stop finds nothing to end.
+  for (const [when, claimed] of [['before the claim exists', false], ['while the claim is written', true]]) {
+    let mine = [], had = null;
+    const code = await startBackground({ ws, port, strategy: 'adapter/fixture-launch', env, timeoutS: 0.01, command: argv(CORE, ws, ['start', ...at]), stop: async () => {
+      had = !!backgroundRecord(ws);
+      const rows = processSnapshot();
+      mine = [...rows.values()].filter((x) => x.ppid === process.pid);
+      if (claimed) await until(() => backgroundRecord(ws));
+      return 0;
+    } });
+    const now = processSnapshot(), left = mine.filter((x) => sameProcess(x, now.get(x.pid)));
+    const later = await until(() => backgroundRecord(ws), 6000);
+    check(`an end ${when} leaves nothing running`, code === 1 && had === false && mine.length > 0 && !left.length && !later && !await listening(port), { code, had, mine, left, later });
+  }
+
+  // What cannot be written is said, and never with the log of an earlier start.
+  const broken = make('unwritable workspace');
+  write(path.join(broken, '.dodd/logs/dodd-2026-01-01.log'), '2026-01-01T10:00:00.000Z [runner] background start: port 1, strategy standard, runner pid 1, node 1\n2026-01-01T10:00:01.000Z an earlier start\n');
+  write(path.join(broken, '.dodd/run'), 'a file');
+  r = await dodd(CORE, broken, ['start', '-d', ...at]);
+  check('a run folder that cannot be written is named', r.status === 1 && /cannot write in .*run/.test(r.output) && !/an earlier start/.test(r.output), r);
+  fs.rmSync(path.join(broken, '.dodd/run'));
+  fs.rmSync(path.join(broken, '.dodd/logs'), { recursive: true });
+  write(path.join(broken, '.dodd/logs'), 'a file');
+  r = await dodd(CORE, broken, ['start', '-d', ...at]);
+  check('a log folder that cannot be made is named', r.status === 1 && /cannot make its log folder .*logs/.test(r.output) && !fs.existsSync(backgroundFile(broken)), r);
+
+  // This workspace's dashboard under an adapter, with an answer that takes longer than the question waits.
+  const slow = http.createServer((req, res) => setTimeout(() => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ schema: 'dodd.health/1', roles: { web: { pid: process.pid } } })); }, 7000)).listen(port, '127.0.0.1');
+  await new Promise((resolve) => slow.once('listening', resolve));
+  const said = [], tell = (line) => said.push(line);
+  const code = await alreadyRunning(ws, port, { say: tell, warn: tell });
+  check('a dashboard that answers late is not called another program', code === 2 && /did not answer in time/.test(said.join()) && !/used by another program/.test(said.join()), said);
+  slow.closeAllConnections();
+  await new Promise((resolve) => slow.close(resolve));
+
+  const foreign = http.createServer((req, res) => { res.statusCode = 404; res.end('not here'); }).listen(port, '127.0.0.1');
   await new Promise((resolve) => foreign.once('listening', resolve));
   for (const extra of [['-d'], []]) {
     r = await run('start', ...extra, ...at);
