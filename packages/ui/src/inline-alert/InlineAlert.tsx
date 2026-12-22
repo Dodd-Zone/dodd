@@ -43,7 +43,7 @@ export function InlineAlert({ onRetry, retrying = false, takeFocus = false, focu
     slots: {
       // A new element after each try, so that the same words are announced again.
       words: <span key={seen.tries} dir="auto">{alertWords(options.tone, text)}</span>,
-      fold: fold ? <Disclosure label={fold.label} detail={fold.detail}>{toReact(fold.list, {}, 0)}</Disclosure> : null,
+      fold: fold ? <Disclosure label={fold.label} detail={fold.detail}>{toReact(fold.list, {}, 'list')}</Disclosure> : null,
       action: <>{action}{retry}</>,
     },
   });

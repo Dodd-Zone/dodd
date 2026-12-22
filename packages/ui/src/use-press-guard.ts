@@ -9,7 +9,7 @@ const SETTLE_MS = 500;
  * Where controls change places more than once, pass a text that changes with them.
  */
 export function usePressGuard(shown: boolean | string): (e: MouseEvent) => boolean {
-  const since = useRef(0);
+  const since = useRef(-Infinity); // not 0, which is when the page began
   useLayoutEffect(() => {
     if (shown) since.current = performance.now();
   }, [shown]);

@@ -18,6 +18,7 @@ import './numbers.selftest.ts';
 import './charts.selftest.ts';
 import './inputs.selftest.ts';
 import './rows.selftest.ts';
+import './lists.selftest.ts';
 import './feedback.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
@@ -250,7 +251,7 @@ Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-
 Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-strip', 'flow-chart': 'flow-chart' });
 
 // Rows and lists.
-Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure' });
+Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton' });
 
 // Feedback and forms.
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });

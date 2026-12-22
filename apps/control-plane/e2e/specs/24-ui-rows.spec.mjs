@@ -41,6 +41,25 @@ describe("Rows", { concurrency: true }, () => {
     assert.deepEqual(await drain(), []);
   });
 
+  check("a native select is pressed, not the row; a double click on a button that turns into words does not open it", async ({ page, ex, events }) => {
+    const row = ex("row", "controls-that-change").locator(".dodd-row").first();
+    await row.scrollIntoViewIfNeeded();
+    const hit = await row.locator("select").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e; }));
+    assert.deepEqual(hit, [true, true]);
+    const [save] = await boxes(row.getByRole("button", { name: "Save" }));
+    await page.mouse.dblclick(save.x + save.width / 2, save.y + save.height / 2);
+    await row.getByText("Saved").waitFor();
+    assert.deepEqual(await events(), ["saved"]);
+  });
+
+  check("a menu stays open, with its focus, when another part of the row goes", async ({ page, ex }) => {
+    const row = ex("row", "controls-that-change").locator(".dodd-row").last();
+    await row.getByRole("button", { name: "Draft actions" }).click();
+    await row.getByText("File can't be read").waitFor();
+    assert.equal(await row.getByRole("menuitem", { name: "Open" }).isVisible(), true);
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("role")), "menuitem");
+  });
+
   check("a checkbox and a switch keep their presses from a clickable box around them", async ({ page, ex, events }) => {
     const box = ex("row", "controls-in-a-clickable-box");
     await box.getByText("Pick this one").click();
@@ -95,6 +114,8 @@ describe("Rows", { concurrency: true }, () => {
     const heights = (await boxes(ex("row", "states").locator(".dodd-row"))).map((b) => b.height);
     assert.deepEqual(heights.slice(0, 3), [48, 48, 48]);
     const titles = await boxes(ex("row", "odd-data").locator("[data-part=title]"));
+    const mains = await boxes(ex("row", "odd-data").locator("[data-part=main]"));
+    assert.ok(mains[0].width >= 700, `a long reason leaves the titles ${mains[0].width}px`);
     assert.ok(titles.every((t) => t.height <= 40), JSON.stringify(titles.map((t) => t.height)));
     const [first] = await boxes(ex("row-preset", "project").locator(".dodd-row").first());
     assert.ok(first.height >= 56, String(first.height));
@@ -145,9 +166,23 @@ describe("Rows", { concurrency: true }, () => {
     const [key, main, status] = await tops(ex("row-preset", "project").locator(".dodd-row").first(), ["key", "main", "status"]);
     assert.ok(near(key, status, 4) && main > status, JSON.stringify([key, main, status]));
     // The box of a title is as small as its text; its target is the card.
-    const card = ex("row-preset", "task").locator(".dodd-row").first();
-    await card.scrollIntoViewIfNeeded();
-    assert.equal(await card.evaluate((e) => { const r = e.getBoundingClientRect(); return [[4, 4], [r.width - 4, 4], [4, r.height - 4], [r.width / 2, r.height - 4]].every(([x, y]) => document.elementFromPoint(r.x + x, r.y + y) === e.querySelector("a")); }), true);
+    const missed = await page.evaluate(() => {
+      for (const open of document.querySelectorAll(":popover-open")) open.hidePopover(); // the examples of an open menu
+      const cards = [...document.querySelectorAll(":is([data-component=row], [data-component=row-preset], [data-component=group-header]) .dodd-row[data-link]")].filter((e) => e.getClientRects().length);
+      const names = cards.flatMap((card) => {
+        card.scrollIntoView({ block: "center" });
+        const at = (x, y) => document.elementFromPoint(x, y);
+        const middle = (e) => { const b = e.getBoundingClientRect(); return at(b.x + b.width / 2, b.y + b.height / 2); };
+        const r = card.getBoundingClientRect();
+        const title = card.querySelector("[data-part=title]");
+        const edges = [[4, 4], [r.width - 4, 4], [4, r.height - 4], [r.width - 4, r.height - 4]].every(([x, y]) => at(r.x + x, r.y + y) === title);
+        const own = [...card.querySelectorAll("a:not([data-part=title]), button, input, select")].filter((e) => e.getClientRects().length);
+        return edges && title.contains(middle(title)) && own.every((e) => { const hit = middle(e); return e.contains(hit) || hit.closest("label")?.contains(e); }) ? [] : [title.textContent];
+      });
+      return { cards: cards.length, controls: cards.filter((e) => e.querySelector("button")).length, grouped: cards.filter((e) => e.closest("details")).length, names };
+    });
+    assert.deepEqual(missed.names, []);
+    assert.ok(missed.cards > 30 && missed.controls >= 3 && missed.grouped >= 9, JSON.stringify(missed));
   }, { view: "phone" });
 
   check("a narrow list on a wide screen is a list of cards too", async ({ ex }) => {
@@ -178,6 +213,14 @@ describe("Rows", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["closed open", "closed closed", "closed open"]);
     assert.equal(await page.evaluate(() => document.activeElement.tagName), "SUMMARY");
     await ex("disclosure", "open").getByRole("heading", { level: 3, name: "Revision details" }).waitFor();
+  });
+
+  check("disclosure: opened before the script was ready, it follows the next press", async ({ ex }) => {
+    const fold = ex("disclosure", "opened-before-the-script").locator("details");
+    assert.equal(await fold.evaluate((e) => e.open), true);
+    const seen = [];
+    for (let i = 0; i < 3; i += 1) { await fold.locator("summary").click(); seen.push(await fold.evaluate((e) => e.open)); }
+    assert.deepEqual(seen, [false, true, false]);
   });
 
   check("disclosure: the host decides, and focus inside a fold that closes goes to its header", async ({ page, ex, events }) => {

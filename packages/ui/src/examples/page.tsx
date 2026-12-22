@@ -5,6 +5,7 @@ import { chartExamples } from './charts.tsx';
 import { feedbackExamples } from './feedback.tsx';
 import { cases } from './cases.tsx';
 import { inputExamples } from './inputs.tsx';
+import { listExamples } from './lists.tsx';
 import { numberExamples } from './numbers.tsx';
 import { rowExamples } from './rows.tsx';
 import { statusExamples } from './status.tsx';
@@ -16,6 +17,7 @@ const examples = [
   ...chartExamples,
   ...inputExamples,
   ...rowExamples,
+  ...listExamples,
   ...feedbackExamples,
 ];
 
