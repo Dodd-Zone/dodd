@@ -21,7 +21,7 @@ const runDots: Example[] = [
   dots('loading', { runs: undefined, loading: true }),
 ];
 
-const strip = (name: string, lines: readonly HealthLine[] | null): Example => ({
+const strip = (name: string, lines: readonly (HealthLine | null)[] | null): Example => ({
   component: 'Health strip', name,
   node: <div className="ex-chart"><HealthStrip label="Sources" lines={lines} as={(p) => <a {...p} onClick={() => emit(p.href)} />} /></div>,
 });
@@ -31,6 +31,7 @@ const backups: HealthLine = { name: 'Backups', state: 'healthy', text: 'nightly'
 const strips: Example[] = [
   strip('one failed', [jobs, packs, backups]),
   strip('stale and unavailable', [{ name: 'Inbound', state: 'stale', text: 'stale for 2h', detail: 'last sync 14:12' }, { name: 'Backups', state: 'unavailable', detail: 'retry in 5m' }]),
+  strip('an old answer, a newer state and nothing', [{ name: 'Jobs', state: 'unavailable', text: '46 of 47 ok in 24h' }, { name: 'Packs', state: 'paused' as never, text: '3 current' }, null, { name: 'Backups', state: 'healthy', text: 'nightly', href: '#backups' }]),
   strip('all quiet', [{ name: 'All healthy', state: 'healthy' }]),
   strip('loading', [{ name: 'Jobs', state: 'loading' }, { name: 'Packs', state: 'loading' }]),
   strip('no lines', null),
@@ -51,6 +52,7 @@ const flow = (name: string, options: Partial<FlowChartOptions>): Example => {
 const flows: Example[] = [
   flow('two weeks', {}),
   flow('days without a number', { days: days(OPENED.map((n, i) => (i === 4 ? null : n)), CLOSED.map((n, i) => (i === 4 || i === 9 ? null : n))) }),
+  flow('days left out', { days: days(OPENED, CLOSED).filter((_, i) => ![2, 3, 8].includes(i)) }),
   flow('all zeros', { days: days(Array(14).fill(0), Array(14).fill(0)) }),
   flow('one day', { days: days([2], [3]) }),
   flow('large numbers', { days: days(OPENED.map((n) => n * 1370), CLOSED.map((n, i) => (i ? n * 1370 : 1))) }),

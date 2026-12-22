@@ -61,10 +61,11 @@ export function metricTree({ label, value, href, tone = 'neutral', change, bette
 
   const trend: El[] = [];
   if (state === 'ok' && moved) {
-    const { by } = moved;
     const since = textOf(moved.since);
     // 0.1 + 0.2 is 0.3 here.
-    const amount = textOf(moved.amount) || String(Number(Math.abs(by).toPrecision(12)));
+    const amount = textOf(moved.amount) || String(Number(Math.abs(moved.by).toPrecision(12)));
+    // Rounded down to nothing ("0 points"): then it is no change, and neither better nor worse.
+    const by = /\d/.test(amount) && !/[1-9]/.test(amount) ? 0 : moved.by;
     const verdict = by === 0 || !better ? '' : by > 0 === (better === 'up') ? ', better' : ', worse';
     trend.push(
       el('span', [['data-part', 'trend'], ['aria-hidden', 'true']], [
