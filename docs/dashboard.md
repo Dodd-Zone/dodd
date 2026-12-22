@@ -1391,13 +1391,25 @@ shared with the acceptance runner.
 | Flag | Meaning |
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
-| `--only <s>` | Only the spec files whose name contains `<s>` (`--only system`). |
+| `--only <s>` | Only the spec files whose name contains `<s>`, or one of several with commas between them (`--only system,ui-rows`). A name that matches no file stops the run. |
 | `--serve-only` | Build, generate and serve, print the three addresses and wait for Ctrl-C: for exploring a page the way a spec sees it. |
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
 
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
+
+**On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch, and keeps the
+pictures they take for 7 days:
+
+```bash
+gh workflow run browser-specs.yml --ref <branch> -f specs=ui-rows,08-settings
+gh run download <run> -n browser-specs -D <folder>
+```
+
+A spec saves a picture with `await shot("name")` in a `flow`, or with `page.screenshot` into the folder
+`process.env.E2E_OUT`. A spec only for pictures goes on a throwaway branch, not into the pull request. The run is no check of
+a pull request: only `ci` tests everything.
 
 For screenshots run `node apps/control-plane/e2e/run.mjs --serve-only --examples`
 from the checkout. Use the printed `ro` address for populated pages and `empty`

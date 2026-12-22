@@ -5,12 +5,12 @@
 // specs in e2e/specs with Node's test runner in headless Chrome or Edge, each flow at 390x844 (touch)
 // and 1440x900.
 //
-//   node apps/control-plane/e2e/run.mjs [--skip-build] [--only <substr>] [--serve-only] [--keep]
+//   node apps/control-plane/e2e/run.mjs [--skip-build] [--only <names>] [--serve-only] [--keep]
 //     [--out <dir>] [--browser <exe>] [--concurrency <n>]
 //   pnpm --filter @dodd/control-plane e2e [-- --skip-build --only system]
 //
 // --skip-build   reuse .next-e2e from an earlier run (it is kept after a run for that)
-// --only <s>     only the spec files whose name contains <s>
+// --only <s>     only the spec files whose name contains <s>, or one of several with commas between them (system,ui-rows)
 // --serve-only   build, generate and serve, print the three addresses, wait for Ctrl-C (to explore)
 // --examples     with --serve-only, seed both queues and a sample project app for screenshots
 // --keep         keep the workspaces and all output (a failing run always keeps its screenshots)
@@ -66,13 +66,17 @@ const PRIORITY_SPECS = [
   "14-empty.spec.mjs",
 ];
 const rankOf = (f) => { const i = PRIORITY_SPECS.indexOf(f); return i >= 0 ? i : PRIORITY_SPECS.length; };
-const specs = fs.readdirSync(path.join(HERE, "specs"))
-  .filter((f) => f.endsWith(".spec.mjs") && (!values.only || f.includes(values.only)))
-  .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
-if (!specs.length) {
-  console.error(`e2e: no spec file matches "${values.only}"`);
+const allSpecs = fs.readdirSync(path.join(HERE, "specs")).filter((f) => f.endsWith(".spec.mjs"));
+const only = values.only?.split(",").map((s) => s.trim());
+// Each name must match: a typing mistake in one of them would leave its specs out of a run that ends green.
+const unknown = only?.filter((s) => !s || !allSpecs.some((f) => f.includes(s))) ?? [];
+if (unknown.length) {
+  console.error(`e2e: no spec file matches ${unknown.map((s) => JSON.stringify(s)).join(", ")}`);
   process.exit(2);
 }
+const specs = allSpecs
+  .filter((f) => !only || only.some((s) => f.includes(s)))
+  .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
 const root = path.join(fs.realpathSync.native(os.tmpdir()), "dodd-e2e");
 if (values.examples && !values["serve-only"]) throw new Error("--examples requires --serve-only");
 fs.mkdirSync(root, { recursive: true });
