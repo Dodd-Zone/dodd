@@ -504,7 +504,7 @@ describe("Rows", { concurrency: true }, () => {
     };
     const [, ten] = await drawn(10);
     const [list, all] = await drawn(500);
-    assert.deepEqual([ten.row, all.row, all.page <= ten.page], [40, 2000, true], `four a row, and on the document ${ten.page} then ${all.page}`);
+    assert.deepEqual([ten.row, all.row, all.page <= ten.page], [60, 3000, true], `six a row, and on the document ${ten.page} then ${all.page}`);
     await page.mouse.move(...await centre(list.locator(".dodd-row").nth(2).locator(".dodd-time")));
     assert.deepEqual(await tips(page), [EXACT]);
     await page.evaluate(() => { globalThis.looks = 0; });
