@@ -1,3 +1,4 @@
+// @selftest react-server
 // The Review page's one list on a made-up workspace with every kind (lib/data/review-queue.ts):
 //   - loading it only reads: it decides nothing, and its files import only names on a list of reads. Two readers it shares
 //     with other pages write the lessons' parse cache and delete presence records older than 24 hours; nothing else changes;

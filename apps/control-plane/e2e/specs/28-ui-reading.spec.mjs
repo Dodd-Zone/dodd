@@ -49,8 +49,8 @@ describe("Reading", { concurrency: true }, () => {
     const asked = await websites(page);
     for (const name of ["lookalikes", "lookalikes-plain", "lookalikes-after-picture"]) {
       const it = page.locator(`[data-case=${name}]`);
-      assert.equal(await it.locator(".dodd-document").count(), 20, name);
-      assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example]").count(), 0, name);
+      assert.equal(await it.locator(".dodd-document").count(), 23, name);
+      assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example], img[srcset*=\"2x\"]").count(), 0, name);
       // As if the reader went through the page: whatever can take the focus gets it.
       await it.locator("*").evaluateAll((all) => { for (const e of all) e.focus?.(); });
     }
@@ -103,6 +103,7 @@ describe("Reading", { concurrency: true }, () => {
     const answers = { "/gone.png": "broken" };
     const asked = await websites(page, answers);
     await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000); // stands still, so a slow machine can't change what is seen
     const holder = ex("document", "pictures-from-other-websites").locator(".dodd-picture", { hasText: "charts.example.com" }).last();
     await holder.getByRole("button", { name: "Load picture from charts.example.com", exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -218,7 +219,9 @@ describe("Reading", { concurrency: true }, () => {
   check("code block: Copy takes the whole code to the letter, and a selection has no line numbers", async ({ page, ex, events }) => {
     const CODE = "export function nextDelayMs(attempt: number): number {\n  const raw = 30_000 * Math.pow(4, attempt - 1);\n  return Math.min(raw, 900_000);\n}\n";
     const live = ex("code-block", "live");
-    await live.getByRole("button", { name: "Copy retry.ts" }).click();
+    const copy = live.getByRole("button", { name: "Copy retry.ts", exact: true });
+    assert.ok(await copy.getByText("Copy", { exact: true }).isVisible(), "in words, also where there is no tooltip");
+    await copy.click();
     await live.getByRole("status").getByText("Copied").waitFor();
     assert.deepEqual(await events(), [`copied ${JSON.stringify(CODE)}`]);
     const selected = await live.locator("code").evaluate((e) => { const s = getSelection(); s.selectAllChildren(e); return s.toString(); });

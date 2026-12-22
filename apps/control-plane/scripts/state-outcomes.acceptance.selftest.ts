@@ -1,3 +1,4 @@
+// @selftest react-server
 // Acceptance for shareable outcomes (v0.51 package L), through the real dashboard routes,
 // a real git clone and the real state-backup / state-inventory commands. Temp workspace only.
 //
