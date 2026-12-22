@@ -18,6 +18,7 @@ import { folderState, type FolderState } from "@dodd/core-lib/state-layout";
 import { TaskValidationError, issuesOf, type Task } from "./schema.ts";
 import { TaskNotFoundError, type TaskStore } from "./store.ts";
 import { recordActivity } from "./activity.ts";
+import { localDay } from "./derive.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
 import { acknowledgeNumbered, answerPreconditionOf, earlierTarget, notePendingDelivery, TASK_ID, claimAnswerSchema, claimWithdrawalSchema, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, projectNumbered, publishClaim, readNumbered, writeNumberedMirror, type ClaimState, type NumberedClaim } from "./numbered-answers.ts";
 export { answerPreconditionOf, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, DecisionFilesystemError } from "./numbered-answers.ts";
@@ -451,7 +452,7 @@ export function answerAndDeliver(store: TaskStore, stateDir: string, id: string,
     // ... and, like a claim, only to a task created no later than the question.
     const target = q.task_id !== undefined ? q.task_id : taskResolver(store)(q.asked_by.ref, q.created ?? "");
     if (!target) return q;
-    const line = `**Answered ${q.answer!.at.slice(0, 10)} (${q.id}):** ${q.question} -> ${q.answer!.choice}${q.answer!.note ? ` (${q.answer!.note})` : ""}`.replaceAll("\0", "");
+    const line = `**Answered ${localDay(q.answer!.at)} (${q.id}):** ${q.question} -> ${q.answer!.choice}${q.answer!.note ? ` (${q.answer!.note})` : ""}`.replaceAll("\0", "");
     try {
       // Added to the notes as they are under the task's lock, never to a copy read before it.
       store.update(target, (cur: Task) => ({ body: `${cur.body.trimEnd()}${cur.body.trim() ? "\n\n" : ""}${line}\n` }));

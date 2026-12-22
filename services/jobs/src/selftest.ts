@@ -347,6 +347,15 @@ check(
   store.getLastRun("daily-briefing")?.costUsd === 0.02 && JSON.stringify(store.getLastRun("daily-briefing")?.deniedTools) === '["Edit"]',
 );
 
+// a run that cannot be recorded never starts, and must not leave the lock behind: it would refuse every other job
+const brokenStore = Object.assign(Object.create(store), { startRun: () => { throw new Error("database is locked"); } }) as typeof store;
+let started = false;
+const unrecorded = await executeJob(daily, "manual", { store: brokenStore, repoRoot, logDir, lockPath, runner: async (...args) => { started = true; return fakeOk(...args); } }).then(() => null, (e: Error) => e.message);
+check("a run whose start cannot be recorded fails with the reason and starts nothing", unrecorded === "database is locked" && !started, String(unrecorded));
+const lockFree = acquireLock(lockPath, "held-by-test");
+releaseLock(lockPath);
+check("...and the run lock is free again", lockFree === true);
+
 // lock busy -> executeJob returns null and nothing runs; the refusal leaves one distinct record
 const runsBefore = store.recentRuns("daily-briefing", 100).length;
 const lastBefore = store.getLastRun("daily-briefing")?.id;
