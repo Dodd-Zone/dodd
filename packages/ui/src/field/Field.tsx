@@ -4,6 +4,7 @@ import { textOf } from '../text.ts';
 
 interface FieldInfo {
   id: string;
+  label: ReactNode;
   labelId: string;
   helpId?: string;
   errorId?: string;
@@ -36,6 +37,7 @@ export function Field({ label, help, error, required = false, group = false, con
   const id = controlId ?? own;
   const info: FieldInfo = {
     id,
+    label: isBlank(label) ? 'Unnamed field' : label,
     labelId: `${id}-label`,
     helpId: isBlank(help) ? undefined : `${id}-help`,
     errorId: isBlank(error) ? undefined : `${id}-error`,
@@ -46,7 +48,7 @@ export function Field({ label, help, error, required = false, group = false, con
   return (
     <div className={className ? `dodd-field ${className}` : 'dodd-field'} data-group={group || undefined}>
       <Label id={info.labelId} htmlFor={group ? undefined : id} data-part="label" dir="auto">
-        {isBlank(label) ? 'Unnamed field' : label}
+        {info.label}
         {required ? <span data-part="required"> (required)</span> : null}
       </Label>
       <FieldContext value={info}>{children}</FieldContext>
@@ -87,6 +89,15 @@ export function useField(component: string, own: ControlNames, kind: 'control' |
     'aria-required': own['aria-required'] ?? (field.required || undefined),
   };
 }
+
+/** The label of the Field around a control, for the title of what it opens. */
+export function useFieldLabel(): { label: ReactNode; id: string } | undefined {
+  const field = useContext(FieldContext);
+  return field ? { label: field.label, id: field.labelId } : undefined;
+}
+
+/** What a control opens has inputs of its own: the label, help and error of the Field around the control are not theirs. */
+export const OutsideField = ({ children }: { children: ReactNode }): ReactElement => <FieldContext value={null}>{children}</FieldContext>;
 
 /** The error of the group a single checkbox belongs to; the group itself cannot carry `aria-invalid`. */
 export function useGroupError(): string | undefined {

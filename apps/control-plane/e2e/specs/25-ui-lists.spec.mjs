@@ -10,6 +10,8 @@ const standStill = async (page) => { await page.clock.install(); await page.cloc
 const middle = async (locator) => { await locator.scrollIntoViewIfNeeded(); const b = await box(locator); return [b.x + b.width / 2, b.y + b.height / 2]; };
 const under = (page, at, selector) => page.evaluate(([x, y, s]) => document.elementFromPoint(x, y).closest(s)?.textContent, [...at, selector]);
 const again = async (page) => { await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); };
+/** Chooses in a filter as somebody does. */
+const choose = async (bar, filter, option) => { await bar.getByRole("combobox", { name: filter }).click(); await bar.getByRole("option", { name: option }).click(); };
 const live = (bar) => bar.locator("[data-part=live]").textContent();
 
 describe("Lists", { concurrency: true }, () => {
@@ -18,7 +20,7 @@ describe("Lists", { concurrency: true }, () => {
       const bar = ex("register-toolbar", "flat").locator(".dodd-toolbar");
       assert.equal(await bar.getByRole("combobox").count(), 4);
       assert.equal(await bar.getByRole("button", { name: /^Filters/ }).count(), 0);
-      const middles = await bar.locator("[data-part=tools]").evaluate((e) => [...e.querySelectorAll("input[type=search], select, [data-part=count], button[data-part=control]")].filter((c) => c.getClientRects().length).map((c) => { const r = c.getBoundingClientRect(); return r.y + r.height / 2; }));
+      const middles = await bar.locator("[data-part=tools]").evaluate((e) => [...e.querySelectorAll("input[type=search], [data-part=count], button[data-part=control]")].filter((c) => c.getClientRects().length).map((c) => { const r = c.getBoundingClientRect(); return r.y + r.height / 2; }));
       assert.ok(middles.length >= 7 && Math.max(...middles) - Math.min(...middles) <= 2, JSON.stringify(middles));
       const [outer, end] = [await box(bar), await box(bar.locator("[data-part=end]"))];
       assert.ok(Math.abs(end.x + end.width - outer.x - outer.width) < 1, "the end stands at the end");
@@ -29,7 +31,7 @@ describe("Lists", { concurrency: true }, () => {
     const bar = ex("register-toolbar", "in-use").locator(".dodd-toolbar");
     assert.equal(await live(bar), "3 of 3 shown");
     assert.equal(await bar.getByRole("button", { name: "Clear", exact: true }).count(), 0);
-    await bar.getByRole("combobox", { name: "Owner" }).selectOption("agent");
+    await choose(bar, "Owner", "Agent");
     assert.equal(await live(bar), "2 of 3 shown");
     await bar.getByRole("button", { name: "Clear", exact: true }).focus();
     await page.keyboard.press("Enter");
@@ -103,7 +105,7 @@ describe("Lists", { concurrency: true }, () => {
     await standStill(page);
     let at;
     for (const gap of [0, 150, 300, 480]) {
-      await bar.getByRole("combobox", { name: "Owner" }).selectOption("agent");
+      await choose(bar, "Owner", "Agent");
       at = await middle(bar.getByRole("button", { name: "Clear", exact: true }));
       await page.mouse.click(...at);
       assert.equal(await under(page, at, "button"), "Select");
@@ -171,9 +173,9 @@ describe("Lists", { concurrency: true }, () => {
     assert.equal(await toggle.getAttribute("aria-expanded"), "true");
   }, { view: "phone" });
 
-  check("toolbar without a search: the focus of Clear goes to the first filter, a native select", async ({ page, ex }) => {
+  check("toolbar without a search: the focus of Clear goes to the first filter", async ({ page, ex }) => {
     const bar = ex("register-toolbar", "without-a-search").locator(".dodd-toolbar");
-    await bar.getByRole("combobox", { name: "Owner" }).selectOption("agent");
+    await choose(bar, "Owner", "Agent");
     await bar.getByRole("button", { name: "Clear", exact: true }).focus();
     await page.keyboard.press("Enter");
     assert.deepEqual([await live(bar), await focused(page)], ["3 of 3 shown", "Owner"]);
