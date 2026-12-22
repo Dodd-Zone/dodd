@@ -126,7 +126,7 @@ const boxes = (page) => page.evaluate(() => Object.fromEntries(
     name,
     [...document.querySelectorAll(selector)].map((el) => {
       const r = el.getBoundingClientRect();
-      return { id: el.getAttribute("data-page") ?? el.textContent.trim().slice(0, 12), x: r.x, y: r.y, width: r.width, height: r.height };
+      return { id: el.getAttribute("data-page") ?? el.getAttribute("href") ?? el.getAttribute("data-action"), x: r.x, y: r.y, width: r.width, height: r.height };
     }),
   ]),
 ));
@@ -138,14 +138,16 @@ const footOf = async (page) => {
   return foot;
 };
 
-for (const [route, title] of [["/packs", "System"], ["/", "Today"]]) {
+// Routes with a loading boundary. A route without one (/packs, a project, a roadmap, Sessions) sends its
+// frame together with its page, so there the frame also waits for the page's own work.
+for (const [route, title] of [["/", "Today"], ["/inbox", "Work"], ["/system", "System"]]) {
   test(`the menu and the title of ${route} are sent before a 3 s counter source is asked`, async () => {
     set("main", {});
     await read(`${main.base}${route}`, {}); // warm
     set("main", { blockMs: 3000 });
     const asked = blocks("main").length;
     const t0 = Date.now();
-    const got = await read(`${main.base}${route}`, { frame: 'id="page-nav"', title: `data-fallback="${title}"`, ...(route === "/packs" ? { content: "fx-notes" } : {}) });
+    const got = await read(`${main.base}${route}`, { frame: 'id="page-nav"', title: `data-fallback="${title}"` });
     const block = blocks("main")[asked];
     assert.equal(got.status, 200);
     assert.ok(block, "the slow source was asked");
