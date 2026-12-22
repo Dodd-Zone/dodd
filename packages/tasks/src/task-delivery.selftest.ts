@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 import { addComment, listComments } from "./comments.ts";
 import { answerDecision, answerPreconditionOf, askDecision, claimAnswer, claimWithdrawal, getDecision, listDecisions, taskResolver, type Decision } from "./decisions.ts";
 import { openTaskStore } from "./store.ts";
@@ -190,13 +191,33 @@ if (mode === "deliver" || mode === "crash-before-marker") {
 
     // Settled answers with intact records need no lock: reading the task while
     // another process holds the decision lock still succeeds without waiting.
+    // Only the time is retried (one stall on a busy machine is not a lock wait, which
+    // slows all three). Every attempt's results are checked and every try at a store
+    // lock is counted, so a wait in the first attempt alone cannot hide behind a later one.
+    const sqlite = loadSqlite()!;
     const held = withStoreWrite(stateDir, "decision", () => {
-      const start = performance.now();
-      const results = deliverTaskAnswersFor(ctx, task.id);
-      return { results, ms: performance.now() - start };
+      const exec = sqlite.DatabaseSync.prototype.exec;
+      let lockTries = 0;
+      sqlite.DatabaseSync.prototype.exec = function (sql: string) {
+        if (sql.includes("BEGIN IMMEDIATE")) lockTries++;
+        return exec.call(this, sql);
+      };
+      try {
+        const reads: ReturnType<typeof deliverTaskAnswersFor>[] = [];
+        let ms = Infinity;
+        for (let attempt = 0; attempt < 3 && ms >= 450; attempt++) {
+          const start = performance.now();
+          reads.push(deliverTaskAnswersFor(ctx, task.id));
+          ms = Math.min(ms, performance.now() - start);
+        }
+        return { reads, ms, lockTries };
+      } finally {
+        sqlite.DatabaseSync.prototype.exec = exec;
+      }
     });
-    assert.ok(held.results.length > 5 && held.results.every((r) => ["delivered", "withdrawn", "no-task"].includes(r.status)), JSON.stringify(held.results));
+    assert.ok(held.reads.every((results) => results.length > 5 && results.every((r) => ["delivered", "withdrawn", "no-task"].includes(r.status))), JSON.stringify(held.reads));
     assert.ok(held.ms < 450, `no lock wait: ${Math.round(held.ms)} ms`);
+    assert.equal(held.lockTries, 0, "reading settled answers tried a store lock");
     pass("reading a task with settled, intact answers takes no lock");
 
     // An answer that reaches no task keeps being reported to every reader.

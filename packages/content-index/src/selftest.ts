@@ -318,7 +318,6 @@ try {
     utimesSync(file, futureTime, futureTime);
     utimesSync(dir, futureTime, futureTime);
   }
-  const steadyCreatedAt = Date.now();
   assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 1);
   assert.equal(searchContent(futureRoot, { query: "futuretoken0" }).hits.length, 1);
 
@@ -374,6 +373,10 @@ try {
     utimesSync(join(p, ".."), pastTime, pastTime);
   }
 
+  // The wait below counts from here, after the last of these fixtures exists. A folder changed less than
+  // RACY_WINDOW_MS before it was read is read again on the next search, which the zero-readdir checks count.
+  const fixturesCreatedAt = Date.now();
+
   for (const fixture of [
     { name: "software-project", count: 512, kind: "design_note", tags: "implementation build deploy" },
     { name: "document-project", count: 1024, kind: "field_report", tags: "measurement evidence report" },
@@ -392,8 +395,8 @@ try {
     console.log(`index rebuild ${fixture.name} (${fixture.count} Markdown files): ${cold.elapsedMs} ms cold, ${warm.elapsedMs} ms repeat`);
   }
 
-  // Ensure steady-state and future-mtime fixtures are past the 2s racy-clean window, then settle their verifiedAt once.
-  const remainMs = 2150 - (Date.now() - steadyCreatedAt);
+  // Ensure the fixtures made above are past the 2s racy-clean window, then settle the verifiedAt of two once.
+  const remainMs = 2150 - (Date.now() - fixturesCreatedAt);
   if (remainMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, remainMs);
   assert.equal(searchContent(steadyRoot, { query: "steadyold" }).hits.length, 1);
   assert.equal(searchContent(futureRoot, { query: "futuretoken0" }).hits.length, 1);

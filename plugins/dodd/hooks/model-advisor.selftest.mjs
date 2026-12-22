@@ -444,9 +444,23 @@ try {
   check("hook: bad input fails open", bad.status === 0 && bad.stdout === "");
 
   // Timing of the not-due path inside the process (Node startup excluded).
-  runHook(payload("t", "go on"), { DODD_MODEL_ADVICE_TIMING: "1" });
-  runHook(payload("t", "go on"), { DODD_MODEL_ADVICE_TIMING: "1" });
-  const ms = JSON.parse(fs.readFileSync(statePath(ws, "t"), "utf8")).lastMs;
+  // Up to three attempts, each in a new session: one stall on a busy machine is not a slow path,
+  // which fails them all. A missing time is a failure at once.
+  const inProcessMs = (name, run) => {
+    let best = Infinity;
+    for (let attempt = 0; attempt < 3 && best >= 50; attempt++) {
+      const sid = `${name}${attempt || ""}`;
+      run(sid);
+      const ms = JSON.parse(fs.readFileSync(statePath(ws, sid), "utf8")).lastMs;
+      if (typeof ms !== "number") return ms;
+      best = Math.min(best, ms);
+    }
+    return best;
+  };
+  const ms = inProcessMs("t", (sid) => {
+    runHook(payload(sid, "go on"), { DODD_MODEL_ADVICE_TIMING: "1" });
+    runHook(payload(sid, "go on"), { DODD_MODEL_ADVICE_TIMING: "1" });
+  });
   check("hook: the not-due path takes under 50 ms in-process", typeof ms === "number" && ms < 50, String(ms));
 
   // Prompt #1 of a fresh Claude session: no assistant entry, so settings.json gives the model.
@@ -461,8 +475,7 @@ try {
   const rNew2 = runHook({ session_id: "fresh2", hook_event_name: "UserPromptSubmit", cwd: ws, prompt: "what's the status of T-0061?", transcript_path: tNew });
   check("hook: prompt #1 with this session's statusline model -> silent when it fits", rNew2.out === null, JSON.stringify(rNew2));
   // The due path, including the quota and context reads.
-  runHook({ session_id: "due", hook_event_name: "UserPromptSubmit", cwd: ws, prompt: "investigate the root cause of the race in plugins/dodd/hooks/x.mjs", transcript_path: tRun }, { DODD_MODEL_ADVICE_TIMING: "1" });
-  const msDue = JSON.parse(fs.readFileSync(statePath(ws, "due"), "utf8")).lastMs;
+  const msDue = inProcessMs("due", (sid) => runHook({ session_id: sid, hook_event_name: "UserPromptSubmit", cwd: ws, prompt: "investigate the root cause of the race in plugins/dodd/hooks/x.mjs", transcript_path: tRun }, { DODD_MODEL_ADVICE_TIMING: "1" }));
   check("hook: the due path takes under 50 ms in-process", typeof msDue === "number" && msDue < 50, String(msDue));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
