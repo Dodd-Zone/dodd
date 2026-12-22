@@ -54,6 +54,11 @@ describe("Charts", { concurrency: true }, () => {
     check(`flow chart: keeps its size without numbers and while loading (${view})`, async ({ ex }) => {
       const size = async (name) => { const [{ width, height }] = await boxes(ex("flow-chart", name).locator(".dodd-flow-chart")); return [width, height]; };
       const want = await size("two-weeks");
+      // Whether a line wraps depends on the font, so the place of the legend is checked too.
+      for (const name of ["two-weeks", "loading"]) {
+        const [[totals], [legend]] = await Promise.all(["totals", "legend"].map((part) => boxes(ex("flow-chart", name).locator(`[data-part=${part}]`))));
+        assert.equal(legend.y >= totals.bottom, view === "phone", name);
+      }
       for (const name of ["all-zeros", "one-day", "no-history", "unavailable", "loading"]) assert.deepEqual(await size(name), want, name);
     }, { view });
   }
@@ -72,6 +77,9 @@ describe("Charts", { concurrency: true }, () => {
       const wide = await page.locator(`[data-component=${component}] .ex-node > *`).evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().right > innerWidth || e.scrollWidth > e.clientWidth + 1).map((e) => e.outerHTML.slice(0, 90)));
       assert.deepEqual(wide, [], component);
     }
+    const strip = ex("health-strip", "long-text");
+    const [[words], [detail]] = await Promise.all(["text", "detail"].map((part) => boxes(strip.locator(`[data-part=${part}]`))));
+    assert.ok(detail.y >= words.bottom && near(detail.x, words.x), "a detail that wraps starts under the words");
     const bars = (await boxes(ex("flow-chart", "two-weeks").locator("[data-part=bar]"))).sort((a, b) => a.x - b.x);
     assert.ok(bars.every((bar, i) => i === 0 || bar.x >= bars[i - 1].right));
     for (const link of [ex("health-strip", "one-failed").getByRole("link"), ex("flow-chart", "two-weeks").getByRole("link").first()]) assert.ok((await boxes(link))[0].height >= 44);

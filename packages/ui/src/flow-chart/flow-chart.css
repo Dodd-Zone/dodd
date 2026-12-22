@@ -4,6 +4,7 @@
    The chart keeps its size without numbers and while loading. The faint lines are decoration: the axis has their numbers. */
 .dodd-flow-chart {
   position: relative;
+  container-type: inline-size;
   box-sizing: border-box;
   width: 100%;
   max-width: 680px;
@@ -71,6 +72,11 @@
   --_half: calc(var(--flow-chart-gap, 4px) / 2);
   display: block;
   overflow: hidden;
+}
+
+/* On a narrow chart the legend always has its own line, also without totals, so the chart keeps its height. */
+@container (max-width: 460px) {
+  .dodd-flow-chart [data-part='legend'] { flex: 1 0 100%; }
 }
 
 /* 14 days in the width of a phone. */
