@@ -84,11 +84,11 @@ test('no bare arrow icons: they are not in the subset, and the D36 names replace
 
 test('arrow icons: only the allowed names, in the subset and in the generator', () => {
   const subset = JSON.parse(read('scripts/icon-subset.json'));
-  const arrows = [...subset.d36, ...subset.extra].filter((n: string) => /^arrows?(?:-|$)/.test(n));
+  const arrows = [...subset.d36, ...subset.extra].filter((n: string) => /\b(?:arrows?|maximize)\b/.test(n));
   assert.deepEqual(arrows.sort(), ['arrow-bar-to-down', 'arrows-maximize']);
-  assert.throws(() => renderIcons({ names: ['maximize'], version: '1.0.0', svgFor: () => '' }), /maximize is a banned icon/);
-  for (const name of ['arrow', 'arrows', 'arrow-right', 'arrows-sort']) {
-    assert.throws(() => renderIcons({ names: [name], version: '1.0.0', svgFor: () => '' }), /is an arrow icon that is not allowed/, name);
+  // The word counts anywhere in the name, not only at its start.
+  for (const name of ['maximize', 'arrow', 'arrows', 'arrow-right', 'arrows-sort', 'circle-arrow-up', 'window-maximize', 'sort-arrows', 'arrow-bar-to-down-dashed']) {
+    assert.throws(() => renderIcons({ names: [name], version: '1.0.0', svgFor: () => '' }), /has the word "(?:arrows?|maximize)", which is not allowed/, name);
   }
 });
 
@@ -148,6 +148,7 @@ test('status.css colours every kind from tokens only', () => {
 
 // WCAG 2.x relative luminance and contrast ratio of two #RRGGBB colours.
 const luminance = (hex: string) => {
+  assert.match(hex, /^#[0-9a-f]{6}$/i, 'a contrast check needs #RRGGBB: any other form gives NaN, and NaN passes every "too low" test');
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
@@ -166,6 +167,7 @@ const lowContrast = (colour: Record<string, string>) => {
 
 test('contrast: every text colour reads at 4.5:1 on every ground and every tint', () => {
   assert.equal(contrast('#000000', '#FFFFFF'), 21);
+  for (const bad of ['#222', '#22222', '#22222222', '222222', 'rgb(2, 2, 2)', '']) assert.throws(() => contrast(bad, '#FFFFFF'), /needs #RRGGBB/, bad);
   const colour = tokens.color as unknown as Record<string, string>;
   // A new colour token has to be placed in one of these lists, so it cannot skip the check.
   assert.deepEqual(Object.keys(tokens.color).sort(), [...TEXT_COLOURS, ...GROUNDS, 'separator', 'on-emerald', 'outline', 'tint'].sort());
@@ -180,6 +182,14 @@ test('contrast: the control outline and the focus ring reach 3:1 on every ground
   for (const bg of GROUNDS) {
     for (const mark of ['outline', 'emerald'] as const) assert.ok(contrast(tokens.color[mark], tokens.color[bg]) >= 3, `${mark} on ${bg}`);
   }
+});
+
+test('focus ring on an emerald fill: inset it vanishes, so the README asks for an outside ring or on-emerald', () => {
+  const { color } = tokens;
+  assert.ok(contrast(color.emerald, color.emerald) < 3, 'an inset emerald ring cannot be seen on emerald');
+  assert.ok(contrast(color['on-emerald'], color.emerald) >= 3);
+  const line = read('README.md').split(/\r?\n\r?\n/).find((p) => p.includes('--dodd-focus-offset: -2px')) ?? '';
+  assert.ok(/emerald-filled/.test(line) && line.includes('--dodd-focus-color: var(--dodd-color-on-emerald)'), 'the README names the exception');
 });
 
 test('hover is its own tint, subtler than selected', () => {
@@ -297,7 +307,8 @@ test('runtime guards: own-property lookups, supported sizes only, never an empty
 
 test('token source: unsafe values, unsafe keys and name collisions are refused', () => {
   for (const bad of ['red; color: blue', 'a } b', 'a { b', 'url(x)', 'URL(https://x.test)', '{Upper.case}', '{a b}', '{ok.name',
-    '\\75rl(x)', 'red /* x', 'x */', '"open', "'Inter'", '"a(b"', 'a\nb', 'a\u0000b', 'a\u007fb', 'calc(1px', '1px)', ')(', '[1px', '1px]', '([)]']) {
+    '\\75rl(x)', 'red /* x', 'x */', '"open', "'Inter'", '"a(b"', 'a\nb', 'a\u0000b', 'a\u007fb', 'calc(1px', '1px)', ')(', '[1px', '1px]', '([)]',
+    '<b', 'a > b', '1px !important', 'var(--dodd-color-canvas)', 'VAR(--x)', '', '   ']) {
     assert.throws(() => flatten({ a: bad }), /not allowed in a CSS value/, bad);
   }
   assert.deepEqual(flatten({ f: '"Space Grotesk", system-ui', e: 'cubic-bezier(0.2, 0, 0, 1)' }), { '--dodd-f': '"Space Grotesk", system-ui', '--dodd-e': 'cubic-bezier(0.2, 0, 0, 1)' });

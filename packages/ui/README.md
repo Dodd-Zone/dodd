@@ -24,6 +24,8 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
+An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
+ring stays outside, or set `--dodd-focus-color: var(--dodd-color-on-emerald)` on the control.
 
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
 `waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. A later `tone` mapping (healthy,
@@ -38,8 +40,9 @@ The glyph is hidden from assistive technology because the visible word names the
 `tokens.ts` from it (an alias such as `"{color.emerald}"` becomes `var(--dodd-color-emerald)`).
 Never edit the outputs; the self-test fails when they differ from the source. A missing alias
 target, an alias cycle or a non-string value stops the build with a message naming the token.
-A value is written into CSS, so one holding `;`, `{`, `}`, `\`, `/*`, `url(`, a control character,
-unbalanced parentheses or a quote outside a `"Family Name"` (an `{alias}` aside) is refused. A key may
+A value is written into CSS, so a blank one, or one holding `;`, `{`, `}`, `<`, `>`, `!`, `\`, `/*`, `url(`, `var(`
+(name another token as an `{alias}`), a control character, unbalanced parentheses or brackets, or a quote
+outside a `"Family Name"` is refused. A key may
 hold only `a-z`, `0-9`, `.` and `-` in words, and two tokens that end up with one `--dodd-*` name (a dotted
 key beside nested keys, or `a.b` beside `a-b`) stop the build naming both. A `tokens.json` that is not valid
 JSON stops it naming the file.
@@ -63,7 +66,7 @@ The self-test computes contrast for every text colour on `canvas`, `sidebar`, `s
    map, `extra` for other approved uses). Browse names at tabler.io/icons. A name is lower-case words
    joined by dashes (`^[a-z0-9]+(-[a-z0-9]+)*$`); anything else, such as `__proto__`, is refused.
    No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`) and no `maximize`:
-   the script refuses `maximize` and any `arrow-…` or `arrows-…` name that is not on the allow list in
+   the script refuses a name with the word `arrow`, `arrows` or `maximize` anywhere (`circle-arrow-up`) that is not on the allow list in
    `vendor-icons.mjs` (`arrow-bar-to-down`, `arrows-maximize`). The D36 map names
    `arrows-maximize`, `external-link`, `chevron-left`, `trending-up`, `trending-down`, `sort-ascending`
    and `sort-descending` instead (owner, 2026-12-21).
