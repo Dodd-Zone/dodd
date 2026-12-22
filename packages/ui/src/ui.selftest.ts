@@ -25,6 +25,7 @@ import './lists.selftest.ts';
 import './feedback.selftest.ts';
 import './panels.selftest.ts';
 import './reading.selftest.ts';
+import './compare.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -286,10 +287,10 @@ Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 't
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
 
 // Reading.
-Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code' });
+Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'compare-files': 'compare', log: 'log' });
 
 // Inputs.
-Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', select: 'select', combobox: 'combobox' });
+Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', sheet: 'sheet', select: 'select', combobox: 'combobox' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
@@ -486,7 +487,12 @@ test('Path: hidden characters are shown by their code, right-to-left names stay 
     const shown = pathHtml({ path: `x${raw}y`, copy: false });
     assert.ok(shown.includes(`data-part="tail">x[U+${code}]y<`) && !shown.includes(raw!), code);
   }
-  assert.ok(pathHtml({ path: 'a/\u{1f469}\u200d\u{1f467}' }).includes('\u200d'), 'the joiner inside an emoji stays');
+  for (const part of ['\u{1f469}\u200d\u{1f467}', '\u2764\ufe0f', '1\ufe0f\u20e3', '\u{1f3f4}\u{e0067}\u{e0062}\u{e007f}', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645']) {
+    assert.ok(pathHtml({ path: `a/${part}`, copy: false }).includes(part), `a part of an emoji or of a word stays: ${part}`);
+  }
+  for (const [raw, code] of [['\u200d', '200D'], ['\u200c', '200C'], ['\ufe0f', 'FE0F'], ['\u034f', '034F'], ['\u3164', '3164'], ['\u2800', '2800'], ['\u{e0041}', 'E0041']]) {
+    assert.ok(pathHtml({ path: `x${raw}y`, copy: false }).includes(`x[U+${code}]y`), code);
+  }
   const hebrew = pathHtml({ path: '/srv/atlas/ראשון/שני/report.md' });
   assert.ok(hebrew.includes('<bdi dir="ltr">…</bdi><span>/</span><bdi dir="ltr">ראשון</bdi><span>/</span><bdi dir="ltr">שני</bdi><span>/</span>'));
   assert.ok(!pathHtml({ path: '/srv/atlas/projects/report.md' }).includes('<bdi'));

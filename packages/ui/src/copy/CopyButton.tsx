@@ -13,7 +13,7 @@ export interface CopyButtonProps extends Omit<CopyButtonOptions, 'state'>, CopyE
 }
 
 /** Copy button: copies a whole value and says whether it worked. Style it with `copy.css` and `tooltip.css`. */
-export function CopyButton({ value, label, align, className, write, onResult, ref }: CopyButtonProps): ReactElement {
+export function CopyButton({ value, label, words, align, className, write, onResult, ref }: CopyButtonProps): ReactElement {
   const { state, copy } = useCopy(value, { write, onResult });
   const { root, tip } = useTooltip();
   const result = useRef<HTMLSpanElement>(null);
@@ -22,5 +22,5 @@ export function CopyButton({ value, label, align, className, write, onResult, re
     const button = words?.parentElement?.querySelector("[data-part='control']");
     if (words && button) return showAt(words, button);
   }, [state]);
-  return toReact(copyButtonTree({ value, label, state, align, className }), { parts: { root: { ...root, ...ownPresses }, control: { ref, onClick: copy }, tip: { ref: tip }, result: { ref: result } } });
+  return toReact(copyButtonTree({ value, label, words, state, align, className }), { parts: { root: { ...root, ...ownPresses }, control: { ref, onClick: copy }, tip: { ref: tip }, result: { ref: result } } });
 }

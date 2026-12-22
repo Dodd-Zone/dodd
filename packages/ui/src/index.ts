@@ -67,6 +67,9 @@ export { outsideAddress, pictureHtml, PICTURE_STATES, type OutsidePictureOptions
 export { watchDocument } from './document/watch.ts';
 export { CodeBlock, type CodeBlockProps } from './code-block/CodeBlock.tsx';
 export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
+export { CompareFiles, COMPARE_LAYOUTS, type ComparedFile, type CompareFilesProps, type CompareLayout } from './compare-files/CompareFiles.tsx';
+export { diffLines, type DiffLine, type LineDiff, type LineKind } from './compare-files/diff.ts';
+export { Log, type LogProps } from './log/Log.tsx';
 export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';
@@ -91,6 +94,9 @@ export { Checkbox, CheckboxGroup, RadioGroup, type CheckboxProps, type CheckboxG
 export type { Option } from './choice/Options.tsx';
 export { ChoiceChips, type ChoiceChipsProps } from './choice-chips/ChoiceChips.tsx';
 export { Switch, type SwitchProps } from './switch/Switch.tsx';
+export { Sheet, type SheetProps } from './sheet/Sheet.tsx';
+export { useCloseRequest } from './use-close-request.ts';
+export { usePhone } from './use-popover.ts';
 export { Select, type SelectProps } from './select/Select.tsx';
 export type { ListOption } from './select/options.ts';
 export { MultiSelect, type MultiSelectProps } from './multi-select/MultiSelect.tsx';

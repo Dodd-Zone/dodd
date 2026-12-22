@@ -8,17 +8,33 @@ const FETCHES = new Set(['src', 'srcset', 'poster', 'background']);
 export const HELD = 'data-held-';
 export const heldNames = [...FETCHES].map((name) => HELD + name);
 
-/** `srcset` holds several. */
-export const addressesIn = (name: string, value: string): string[] => (name === 'srcset' ? value.split(/[\s,]+/) : [value]);
+/** The space of HTML. `\s` holds more, such as the no-break space, which is part of a name or a value there. */
+const WS = '\\t\\n\\f\\r ';
 
+/** The addresses an attribute asks for. `srcset` holds several, read as a browser reads them: an address ends at a space, so it may hold a comma. */
+export function addressesIn(name: string, value: string): string[] {
+  if (name !== 'srcset') return [value];
+  const found: string[] = [];
+  const address = new RegExp(`[${WS},]*([^${WS}]+)`, 'y');
+  for (let m = address.exec(value); m; m = address.exec(value)) {
+    found.push(m[1].replace(/(?<!,),+$/, ''));
+    if (m[1].endsWith(',')) continue;
+    // What describes it goes on to the next comma that is not in brackets.
+    let at = address.lastIndex;
+    while (at < value.length && value[at] !== ',') at = value[at] === '(' ? value.indexOf(')', at) + 1 || value.length : at + 1;
+    address.lastIndex = at;
+  }
+  return found;
+}
+
+/** Whether a page could ask another host for it. One that can't be read here counts too, because the browser may read it. */
+const mayBeOutside = (address: string) => outsideAddress(address) !== null || !['https', 'http'].every((scheme) => URL.canParse(address, `${scheme}://here.invalid/`));
 /** True unless the address is surely one of this workspace. In doubt it is held, and the browser, which knows its own host, puts it back. */
 function mayAskOthers(name: string, raw: string): boolean {
   const value = raw.replace(/^["']|["']$/g, '').replace(/&amp;/gi, '&');
-  return /&(?:#|\w+;)/.test(value) || addressesIn(name, value).some((address) => outsideAddress(address) !== null);
+  return /&(?:#|\w+;)/.test(value) || addressesIn(name, value).some(mayBeOutside);
 }
 
-/** The space of HTML. `\s` holds more, such as the no-break space, which is part of a name or a value there. */
-const WS = '\\t\\n\\f\\r ';
 /** A comment, in the four ways to end one, or what a browser takes for one; or the start of a tag. */
 const MARKUP = new RegExp(`<!--(?:-?>|[^]*?(?:--!?>|$))|<(?:[!?]|/(?![a-z]))[^>]*>?|<(/?)([a-z][^${WS}/>]*)`, 'gi');
 /** One attribute. A value may hold brackets, and text that looks like a tag. */
