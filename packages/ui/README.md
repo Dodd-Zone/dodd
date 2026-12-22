@@ -24,6 +24,8 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/count-badge`, `/key`, `/tag`, `/owner-mark`, `/working-now`, `/risk-mark`, `/time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
 | `@dodd/ui/metric`, `/sparkline`, `/value-widget`, `/progress`, `/steps` | The number components, each with its `.css` and its plain form (`/metric/html`). See "Numbers". |
 | `@dodd/ui/run-dots`, `/health-strip`, `/flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
+| `@dodd/ui/row`, `/row/presets`, `/row/html`, `/row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
+| `@dodd/ui/disclosure`, `/disclosure/html`, `/disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
@@ -46,7 +48,7 @@ The glyph is hidden from assistive technology because the visible word names the
 `label` keeps the default word, so a status never has an empty name.
 
 A label that comes from data goes through `statusOf(label, map?)`: `<Status {...statusOf(item.state)} />`. It knows the
-design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Open, Returned), `map` adds
+design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
 or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
 It never throws; `Status` itself refuses a `kind` that does not exist.
 
@@ -98,7 +100,7 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 | **Metric** | `label`, `value`, `href`, `tone`, `change` (`by`, `amount`, `since`), `better` (`up`, `down`), `note`, `history`, `stale`, `loading`, `layout` (`card`, `line`), `as` | `--metric-padding` | `label`, `figure`, `value`, `trend`, `since`, `spoken`, `state`, `note` |
 | **Sparkline** | `values` (one a day, oldest first), `label`, `tone`, `loading` | `--sparkline-width`, `--sparkline-height` | `line`, `dot`, `end`, `empty` |
 | **Value widget** | `label`, `value`, `unit`, `asOf`, `state` (`ok`, `loading`, `invalid`, `revoked`) | `--value-widget-padding` | `label`, `value`, `as-of`, `state` |
-| **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
+| **Progress bar** | `label`, `total`, `done`, `running`, `waiting`, `blocked`, `showLabel`, `figure` (`fraction`, `percent`, `of` for "5 of 8"), `legend`, `href`, `as` | `--progress-label-width`, `--progress-figure-width` | `label`, `bar`, `segment`, `figure`, `spoken`, `legend`, `entry` |
 | **Steps** | `label`, `steps`, `current` (an index) | `--steps-gap` | `step`, `glyph`, `name`, `spoken` |
 
 - The host counts, picks the `tone`, builds the address and formats the number: `1204118` is shown as it is, `"1 204 118"` too.
@@ -174,7 +176,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   its last 10 stay; a right-to-left name is cut at its edge instead. The full path is the accessible name, the tooltip and what is copied.
   Control, direction and zero-width characters are shown by their code, such as `[U+202E]`; what is copied stays exact. A blank path is
   drawn as "No path".
-- Menu, Copy button, Path and Inline confirm keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
+- Menu, Copy button, Path, Inline confirm, Checkbox and Switch keep their clicks, Enter and Space to themselves, so they can sit in a clickable row. In the
   plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
@@ -228,6 +230,47 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Load `text-field.css` with `search-field.css`, and `button.css` with `switch.css` (its spinner).
 
 `src/examples/inputs.tsx` has the examples, `src/inputs.selftest.ts` the self-test and `apps/control-plane/e2e/specs/23-ui-inputs.spec.mjs` the browser tests.
+
+## Rows and lists
+
+The same contract. Every list of records is a **RowList** of **Row**s: one row for every kind, and a preset only fills its slots.
+
+```tsx
+<GroupHeader label="ATLAS" mono count={9} level={2} progress={{ total: 13, done: 4 }}>
+  <RowList label="Tasks of ATLAS" layout="task">
+    {tasks.map((t) => <TaskRow key={t.id} recordKey={t.id} title={t.title} href={t.href} owner={t.owner} due={t.due} priority={t.priority} status={t.status} now={now} timeZone={zone} as={Link} />)}
+  </RowList>
+</GroupHeader>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions` |
+| **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `cells`, `status` in px, and `statusFirst`) | `--row-padding`, `--row-gap` | none |
+| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `quiet`), `as` | none | `fact` |
+| **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
+| **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
+| **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
+
+- The link of a row holds its title alone and covers the whole row. What stands in a slot lies above it: a link, a checkbox, a switch or a menu is a target of its own
+  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only links and buttons are.
+- `selected` is the row whose panel is open. Give focus back to it with a `ref` in `linkProps`.
+- The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an
+  empty entry in `meta` where a record has no value. A longer value makes its column wider; past 240px it wraps.
+- In a list narrower than 750px, which is what a 1024px window leaves beside the open menu, each row is a card. That depends on the list, not on the window: beside a
+  panel it happens on a wide screen too. A list and a fold take the width of what they stand in, so it must have one.
+- A title has two lines at most (`--row-title-lines`); all of it is in the page for a screen reader, and the panel shows it.
+- `status` is a word from data (as for `statusOf`) or `{ kind, label }`. Left out, there is none; `null` is "Unknown". The same goes for `recordKey`: `null` is "–".
+- A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then. The `actions` stay.
+- Whether a record is `readOnly` is the host's decision; the row says it in words. A row without an `href` is no link and does not answer to the pointer.
+- Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. The panel has the exact time.
+- Leave out `due` for a finished task: a date that has passed is shown as overdue.
+- A count of a project is a link to its list; a zero is text, and one that can't be read is "–".
+- A fold is a `<details>`: it works without a script, and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
+  inside, focus goes to its header. The header is one control, so `detail` holds no link or button.
+- Without `defaultOpen` a group is open while work is left in its `progress`. The `count` is what the list shows, the `progress` counts all of the group.
+
+`src/examples/rows.tsx` has the examples, `src/rows.selftest.ts` the self-test and `apps/control-plane/e2e/specs/24-ui-rows.spec.mjs` the browser tests.
 
 ## Tokens
 

@@ -1,0 +1,163 @@
+/* Row and Row list: one record a line. Needs tokens.css, focus.css and the CSS of what the slots hold (key.css, status.css, progress.css).
+   Knobs: --row-min-height, --row-padding (at both ends), --row-gap (between columns), --row-title-lines (before a long title is cut).
+   Parts: lead, key, main, title, name, read-only, note, progress, meta, cell, status, fault, actions, fact.
+   The columns belong to the list and the rows share them, so they line up without a table. In a list narrower than 750px each row is a card:
+   750 is what a 1024px window has left beside the open menu. A column's least width (--_…) comes from the layout. */
+.dodd-rows {
+  --_gap: var(--row-gap, var(--dodd-space-lg));
+  --_edge: var(--row-padding, var(--dodd-space-md));
+  --_lead: 0px; --_progress: 0px; --_status: 0px;
+  --_c1: 0px; --_c2: 0px; --_c3: 0px; --_c4: 0px; --_c5: 0px; --_c6: 0px; --_c7: 0px; --_c8: 0px;
+  --_j1: start; --_j2: start; --_j3: start; --_j4: start; --_j5: start; --_j6: start; --_j7: start; --_j8: start;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns:
+    [edge] var(--_edge) [lead] auto [key] auto [main] minmax(var(--dodd-size-row-min), 1fr) [progress] auto
+    [cell] auto [cell] auto [cell] auto [cell] auto [cell] auto [cell] auto [cell] auto [cell] auto
+    [status] auto [actions] auto [edge] var(--_edge);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The border is part of the least height, so rows of one line are exactly that high. */
+.dodd-row {
+  --_line: var(--dodd-size-control);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  box-sizing: border-box;
+  min-height: var(--row-min-height, var(--dodd-size-row-min));
+  margin: 0;
+  padding-block: calc((var(--dodd-size-row-min) - var(--_line)) / 2 - var(--dodd-border-width)) calc((var(--dodd-size-row-min) - var(--_line)) / 2);
+  border-top: var(--dodd-border-width) solid var(--dodd-color-separator);
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  font-variant-numeric: tabular-nums;
+}
+.dodd-row:last-child { border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+
+/* Every slot is centred on the first line of the title, also when the title has two. */
+.dodd-row > [data-part],
+.dodd-row [data-part='cell'] {
+  display: flex;
+  grid-row: 1;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  box-sizing: content-box;
+  min-width: 0;
+  min-height: var(--_line);
+  padding-inline-end: var(--_gap);
+  overflow-wrap: anywhere;
+}
+.dodd-row > [data-part='meta'] { display: contents; }
+.dodd-row > :is([data-part='status'], [data-part='actions'], [data-part='fault']):last-child { padding-inline-end: 0; }
+
+.dodd-row > [data-part='lead'] { grid-column: lead; min-width: var(--_lead); }
+.dodd-row > [data-part='key'] { grid-column: key; max-width: 160px; }
+.dodd-row > [data-part='progress'] { grid-column: progress; min-width: var(--_progress); --progress-figure-width: 48px; }
+.dodd-row > [data-part='progress'] > * { flex: 1; }
+.dodd-row > [data-part='status'] { grid-column: status; min-width: var(--_status); max-width: 200px; }
+.dodd-row > [data-part='actions'] { grid-column: actions; justify-content: end; }
+.dodd-row > [data-part='fault'] { grid-column: progress / actions; }
+
+.dodd-row [data-part='cell'] { max-width: 240px; }
+.dodd-row [data-part='cell']:nth-child(1) { grid-column: cell 1; min-width: var(--_c1); justify-content: var(--_j1); }
+.dodd-row [data-part='cell']:nth-child(2) { grid-column: cell 2; min-width: var(--_c2); justify-content: var(--_j2); }
+.dodd-row [data-part='cell']:nth-child(3) { grid-column: cell 3; min-width: var(--_c3); justify-content: var(--_j3); }
+.dodd-row [data-part='cell']:nth-child(4) { grid-column: cell 4; min-width: var(--_c4); justify-content: var(--_j4); }
+.dodd-row [data-part='cell']:nth-child(5) { grid-column: cell 5; min-width: var(--_c5); justify-content: var(--_j5); }
+.dodd-row [data-part='cell']:nth-child(6) { grid-column: cell 6; min-width: var(--_c6); justify-content: var(--_j6); }
+.dodd-row [data-part='cell']:nth-child(7) { grid-column: cell 7; min-width: var(--_c7); justify-content: var(--_j7); }
+.dodd-row [data-part='cell']:nth-child(8) { grid-column: cell 8; min-width: var(--_c8); justify-content: var(--_j8); }
+
+.dodd-row > [data-part='main'] {
+  grid-column: main;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: calc(var(--dodd-space-xs) / 2) var(--dodd-space-sm);
+  box-sizing: border-box;
+  padding-block: calc((var(--_line) - var(--dodd-type-row-title-line)) / 2);
+}
+
+.dodd-row > [data-part='main'] > [data-part='title'] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--row-title-lines, 2);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+  text-decoration: none;
+  text-underline-offset: var(--dodd-space-xs);
+}
+.dodd-row > [data-part='main'] > [data-part='note'] { flex: 1 0 100%; min-width: 0; color: var(--dodd-color-text-muted); }
+.dodd-row > [data-part='main'] > [data-part='read-only'] { color: var(--dodd-color-text-muted); }
+.dodd-row[data-read-only] > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text-secondary); }
+.dodd-row:not([data-link], [data-fault]) > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text-muted); font-weight: var(--dodd-type-body-weight); }
+
+/* The link covers the row. What has a target of its own lies above it: a whole slot of controls, so that a press beside one does not open the row. */
+.dodd-row > [data-part='main'] > a::after { position: absolute; inset: 0; border-radius: inherit; content: ''; }
+.dodd-row > :is([data-part='lead'], [data-part='actions']):has(:is(a, button, input)),
+.dodd-row :is([data-part='main'] > [data-part='note'], [data-part='progress'], [data-part='cell']) :is(a, button, label) { position: relative; z-index: 1; }
+
+.dodd-row > [data-part='main'] > a:focus-visible { outline-color: transparent; }
+.dodd-row > [data-part='main'] > a:focus-visible::after { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: calc(-1 * var(--dodd-focus-width)); }
+
+.dodd-row [data-part='fact'] { color: inherit; }
+.dodd-row [data-part='fact'][data-tone='attention'] { color: var(--dodd-color-amber); }
+.dodd-row [data-part='fact'][data-tone='quiet'] { color: var(--dodd-color-text-muted); }
+/* Underlined at rest: it leads somewhere else than the row around it. */
+.dodd-row a[data-part='fact'] { border-radius: var(--dodd-radius-sm); text-decoration: underline; text-decoration-color: var(--dodd-color-outline); text-underline-offset: var(--dodd-space-xs); }
+
+/* A bar of its own, not a border: the line between two rows can't colour it. */
+.dodd-row[data-selected] { background: var(--dodd-color-selected); }
+.dodd-row[data-selected]::before { position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--dodd-border-selected-bar); background: var(--dodd-color-emerald); content: ''; }
+.dodd-row[data-selected] .dodd-key { color: var(--dodd-color-text-secondary); }
+
+@media (hover: hover) {
+  .dodd-row[data-link]:not([data-selected]):hover { background: var(--dodd-color-hover); }
+  .dodd-row > [data-part='main'] > a:hover { text-decoration: underline; }
+  .dodd-row a[data-part='fact']:hover { text-decoration-color: currentColor; }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-row { --_line: var(--dodd-size-control-phone); }
+  .dodd-row a[data-part='fact'] { display: inline-flex; align-items: center; justify-content: center; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+}
+
+@container (max-width: 750px) {
+  .dodd-row {
+    --key-width: 0px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--dodd-space-xs) * 1.5) var(--dodd-space-sm);
+    min-height: var(--row-min-height, var(--dodd-size-row-min-phone));
+    padding: var(--dodd-space-md) var(--dodd-space-lg);
+    border: var(--dodd-border-width) solid var(--dodd-color-separator);
+    border-radius: var(--dodd-radius-md);
+    background: var(--dodd-color-surface);
+  }
+  .dodd-row + .dodd-row { margin-top: var(--dodd-space-sm); }
+  .dodd-row > [data-part],
+  .dodd-row [data-part='cell']:nth-child(n) { max-width: 100%; min-width: 0; min-height: 0; padding: 0; }
+  .dodd-row > :is([data-part='main'], [data-part='progress']) { flex: 1 0 100%; box-sizing: border-box; }
+  .dodd-row > [data-part='meta'] { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: var(--dodd-space-xs) calc(var(--dodd-space-xs) * 1.5); }
+  .dodd-row [data-part='cell'] { gap: calc(var(--dodd-space-xs) * 1.5); }
+  .dodd-row [data-part='cell']:empty { display: none; }
+  .dodd-row [data-part='cell']:not(:empty) ~ [data-part='cell']:not(:empty, :has(> .dodd-tag))::before { color: var(--dodd-color-text-muted); content: '·' / ''; }
+  .dodd-row > :is([data-part='status'], [data-part='actions']) { margin-inline-start: auto; }
+  .dodd-rows[data-status-first] :is([data-part='lead'], [data-part='key']) { order: -2; }
+  .dodd-rows[data-status-first] > .dodd-row > [data-part='status'] { order: -1; }
+  .dodd-row[data-selected]::before { border-start-start-radius: inherit; border-end-start-radius: inherit; }
+}
+
+/* Forced colours drop fills: the bar and the ring take system colours. */
+@media (forced-colors: active) {
+  .dodd-row[data-selected]::before { forced-color-adjust: none; background: Highlight; }
+  .dodd-row > [data-part='main'] > a:focus-visible::after { outline-color: Highlight; }
+}

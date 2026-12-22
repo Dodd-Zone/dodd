@@ -1,0 +1,199 @@
+// The rows and lists of @dodd/ui in a real browser: targets, states, columns, narrow places, folds.
+import assert from "node:assert/strict";
+import { describe } from "node:test";
+import { check, rgb, style } from "../lib/examples.mjs";
+
+const boxes = (locator) => locator.evaluateAll((els) => els.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height, right: x + width, bottom: y + height }; }));
+const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;
+const pseudo = (locator, which, prop) => locator.evaluate((e, [w, p]) => getComputedStyle(e, w)[p], [which, prop]);
+/** The left edges of one kind of slot, a row each. */
+const lefts = async (list, part) => (await boxes(list.locator(`.dodd-row > [data-part=${part}]`))).map((b) => Math.round(b.x));
+const same = (numbers) => new Set(numbers).size === 1;
+
+describe("Rows", { concurrency: true }, () => {
+  check("a press anywhere on the row opens it once; a press on a control never does", async ({ page, ex, events }) => {
+    const row = ex("row", "with-controls").locator(".dodd-row");
+    const [box] = await boxes(row);
+    const drain = async () => { const all = await events(); await page.evaluate(() => { globalThis.doddEvents.length = 0; }); return all; };
+    await page.mouse.click(box.x + box.width / 2, box.bottom - 3);
+    assert.deepEqual(await drain(), ["host click", "open #nightly"], "the empty part of the row");
+    await row.locator("[data-part=status]").click();
+    assert.deepEqual(await drain(), ["host click", "open #nightly"], "the status is no control");
+    await row.getByRole("checkbox", { name: "Pick" }).click();
+    await row.getByText("Pick", { exact: true }).click();
+    assert.deepEqual(await drain(), ["picked true", "picked false"]);
+    await row.getByRole("switch").click();
+    assert.deepEqual(await drain(), ["switched false"]);
+    await row.getByRole("button", { name: "Copy name" }).click();
+    assert.deepEqual(await drain(), ["copied"]);
+    await row.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Run now" }).click();
+    assert.deepEqual(await drain(), ["menu run"]);
+    await row.getByRole("link", { name: "2 waiting" }).click();
+    await row.getByRole("link", { name: "Weekly improve" }).click();
+    assert.deepEqual(await drain(), ["open #waiting", "open #requester"]);
+    // The gap between two controls belongs to them.
+    const [controls] = await boxes(row.locator("[data-part=actions]"));
+    await page.mouse.click(controls.right - 2, controls.y + 1);
+    assert.deepEqual(await drain(), []);
+  });
+
+  check("a checkbox and a switch keep their presses from a clickable box around them", async ({ page, ex, events }) => {
+    const box = ex("row", "controls-in-a-clickable-box");
+    await box.getByText("Pick this one").click();
+    await box.getByRole("switch").click();
+    await box.getByRole("checkbox").focus();
+    await page.keyboard.press("Space");
+    assert.equal(await box.getByRole("checkbox").isChecked(), false, "they still work: ticked, then cleared with the keyboard");
+    assert.equal(await box.getByRole("switch").isChecked(), false);
+    assert.deepEqual(await events(), []);
+    await box.getByText("beside them").click();
+    assert.deepEqual(await events(), ["box pressed"]);
+  });
+
+  check("keyboard: the title first, then each control; the ring goes around the row", async ({ page, ex, events }) => {
+    const row = ex("row", "with-controls").locator(".dodd-row");
+    const order = [];
+    await row.getByRole("checkbox").focus();
+    for (let i = 0; i < 7; i += 1) {
+      await page.keyboard.press("Tab");
+      order.push(await page.evaluate(() => document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent));
+    }
+    assert.deepEqual(order.slice(0, 4), ["Nightly backup", "Weekly improve", "2 waiting", "Nightly backup"]);
+    assert.match(order.slice(4).join(" "), /Copy name.*More actions/);
+    const title = row.getByRole("link", { name: "Nightly backup" });
+    await title.focus();
+    assert.deepEqual([await pseudo(title, "::after", "outlineStyle"), await pseudo(title, "::after", "outlineColor")], ["solid", rgb("emerald")]);
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await events(), ["host click", "open #nightly"]);
+  });
+
+  check("states: the bar stands on every selected row, and hover, read-only, no link and a fault differ by more than colour", async ({ page, ex }) => {
+    const rows = ex("row", "states").locator(".dodd-row");
+    const [plain, selected, readOnly, noLink, fault] = [0, 1, 2, 3, 4].map((i) => rows.nth(i));
+    for (const row of [selected, ex("row-preset", "task").locator("[data-selected]")]) {
+      assert.deepEqual([await pseudo(row, "::before", "width"), await pseudo(row, "::before", "backgroundColor"), await style(row, "backgroundColor")], ["2px", rgb("emerald"), rgb("selected")]);
+      assert.equal(await row.locator("[aria-current=true]").count(), 1);
+    }
+    assert.equal(await pseudo(plain, "::before", "content"), "none");
+    await plain.hover();
+    assert.deepEqual([await style(plain, "backgroundColor"), await style(plain.getByRole("link"), "textDecorationLine")], [rgb("hover"), "underline"]);
+    await noLink.hover();
+    assert.deepEqual([await style(noLink, "backgroundColor"), await noLink.getByRole("link").count()], ["rgba(0, 0, 0, 0)", 0]);
+    assert.notEqual(await style(noLink.locator("[data-part=title]"), "fontWeight"), await style(plain.locator("[data-part=title]"), "fontWeight"));
+    await readOnly.getByText("read-only", { exact: true }).waitFor();
+    await fault.getByText("File can't be read").waitFor();
+    // A list that draws its dividers with a border colour does not recolour the bar.
+    await page.addStyleTag({ content: ".dodd-row { border-color: rgb(255, 0, 0) !important; }" });
+    assert.equal(await pseudo(selected, "::before", "backgroundColor"), rgb("emerald"));
+  });
+
+  check("a line is 48px high, a title of two lines makes it grow, and a longer one is cut", async ({ ex }) => {
+    const heights = (await boxes(ex("row", "states").locator(".dodd-row"))).map((b) => b.height);
+    assert.deepEqual(heights.slice(0, 3), [48, 48, 48]);
+    const titles = await boxes(ex("row", "odd-data").locator("[data-part=title]"));
+    assert.ok(titles.every((t) => t.height <= 40), JSON.stringify(titles.map((t) => t.height)));
+    const [first] = await boxes(ex("row-preset", "project").locator(".dodd-row").first());
+    assert.ok(first.height >= 56, String(first.height));
+  });
+
+  // 750px is what a list has left at 1024 beside the open menu.
+  for (const width of [750 + 82, 1024, 1920, 2560]) {
+    check(`columns stand in line at ${width}px, inside a list and from group to group, and the list fills its place`, async ({ page, ex }) => {
+      const context = await page.evaluate(() => innerWidth);
+      assert.equal(context, width);
+      for (const name of ["task", "project", "agenda", "mission"]) {
+        const list = ex("row-preset", name).locator(".dodd-rows");
+        for (const part of ["key", "main", "status"]) assert.ok(same(await lefts(list, part)), `${name}: ${part} ${await lefts(list, part)}`);
+        const [outer] = await boxes(list);
+        for (const row of await boxes(list.locator(".dodd-row"))) assert.ok(near(row.width, outer.width) && row.height < 120, name);
+        const ends = await boxes(list.locator(".dodd-row > [data-part=status]"));
+        assert.ok(ends.every((end) => near(end.right, outer.right - 12, 1)), `${name}: the last column ends at the edge`);
+        const mains = await boxes(list.locator("[data-part=main]"));
+        assert.ok(mains.every((main) => main.width >= 90), `${name}: ${mains.map((m) => m.width)}`);
+      }
+      const groups = ex("group-header", "groups-of-tasks");
+      for (const part of ["key", "main", "status"]) assert.ok(same(await lefts(groups, part)), `groups: ${part} ${await lefts(groups, part)}`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling");
+    }, { viewport: { width, height: 1080 } });
+  }
+
+  check("phone: rows are cards of at least 56px, nothing is cut off, and every target is 44px", async ({ page, ex }) => {
+    for (const component of ["row", "row-preset", "disclosure", "group-header"]) {
+      const wide = await page.locator(`[data-component=${component}] .ex-node *`).evaluateAll((els) => els
+        .filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 0.5 && !e.closest("[popover]"))
+        .map((e) => e.outerHTML.slice(0, 90)));
+      assert.deepEqual(wide, [], component);
+    }
+    const cards = await boxes(page.locator("[data-component=row] .dodd-row, [data-component=row-preset] .dodd-row"));
+    assert.ok(cards.length > 20 && cards.every((card) => card.height >= 56));
+    const small = await page.locator(":is([data-component=row], [data-component=row-preset], [data-component=group-header], [data-component=disclosure]) :is(a[data-part=fact], summary, .dodd-choice, button:not([role=menuitem]))")
+      .evaluateAll((els) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44); }).map((e) => e.outerHTML.slice(0, 90)));
+    assert.deepEqual(small, []);
+    // The parts of a card, from top to bottom; in a project the status stands beside the key.
+    const tops = async (row, parts) => Promise.all(parts.map(async (part) => (await boxes(row.locator(`[data-part=${part}]`).first()))[0].y));
+    const task = await tops(ex("row-preset", "task").locator(".dodd-row").first(), ["key", "main", "status"]);
+    assert.deepEqual(task, [...task].sort((a, b) => a - b));
+    const [key, main, status] = await tops(ex("row-preset", "project").locator(".dodd-row").first(), ["key", "main", "status"]);
+    assert.ok(near(key, status, 4) && main > status, JSON.stringify([key, main, status]));
+  }, { view: "phone" });
+
+  check("a narrow list on a wide screen is a list of cards too", async ({ ex }) => {
+    const [plain, narrow] = await Promise.all(["task", "task-narrow"].map((name) => style(ex("row-preset", name).locator(".dodd-row").first(), "display")));
+    assert.deepEqual([plain, narrow], ["grid", "flex"]);
+    assert.equal(await style(ex("group-header", "groups-of-tasks-narrow").locator("summary"), "borderRadius"), "6px");
+  });
+
+  check("plain HTML: the same row, without a script", async ({ ex, plain }) => {
+    const [a, b] = await Promise.all([ex("row", "states"), plain("row", "states")].map((e) => boxes(e.locator(".dodd-row"))));
+    assert.deepEqual(a.map((r) => [r.width, r.height]), b.map((r) => [r.width, r.height]));
+    const fold = plain("disclosure", "closed").locator("details");
+    await fold.locator("summary").click();
+    assert.equal(await fold.evaluate((e) => e.open), true);
+  });
+
+  check("disclosure: the whole header toggles, by pointer and by keyboard, and says its state", async ({ page, ex, events }) => {
+    const fold = ex("disclosure", "closed").locator("details");
+    const header = fold.locator("summary");
+    const [box] = await boxes(header);
+    assert.ok(box.height >= 44);
+    await page.mouse.click(box.right - 3, box.y + 3);
+    assert.equal(await fold.evaluate((e) => e.open), true);
+    await header.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    assert.deepEqual(await events(), ["closed open", "closed closed", "closed open"]);
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), "SUMMARY");
+    await ex("disclosure", "open").getByRole("heading", { level: 3, name: "Revision details" }).waitFor();
+  });
+
+  check("disclosure: the host decides, and focus inside a fold that closes goes to its header", async ({ page, ex, events }) => {
+    const folds = ex("disclosure", "the-host-decides").locator("details");
+    await folds.nth(0).locator("summary").click();
+    assert.deepEqual([await events(), await folds.nth(0).evaluate((e) => e.open)], [["asked true"], false]);
+    // The browser opens a fold by itself for a search in the page; the host may refuse that too.
+    await folds.nth(0).evaluate((e) => { e.open = true; });
+    await page.waitForFunction(() => globalThis.doddEvents.length === 2);
+    assert.equal(await folds.nth(0).evaluate((e) => e.open), false);
+    await folds.nth(1).getByRole("button", { name: "Close from inside" }).click();
+    assert.equal(await folds.nth(1).evaluate((e) => e.open), false);
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Closed by its content");
+  });
+
+  check("group header: one line between header and rows, and the bars of two groups line up", async ({ ex }) => {
+    const groups = ex("group-header", "groups-of-tasks").locator("details");
+    const [[header], [first]] = await Promise.all([boxes(groups.first().locator("summary")), boxes(groups.first().locator(".dodd-row").first())]);
+    assert.ok(near(first.y, header.bottom - 1), JSON.stringify([header, first]));
+    const bars = await boxes(groups.locator("summary [data-part=bar]"));
+    assert.ok(same(bars.map((b) => Math.round(b.x))) && same(bars.map((b) => Math.round(b.width))), JSON.stringify(bars));
+    assert.deepEqual(await groups.evaluateAll((els) => els.map((e) => e.open)), [true, true, false]);
+  });
+
+  check("forced colours: the selected bar and the ring are drawn in system colours", async ({ ex }) => {
+    const selected = ex("row", "states").locator("[data-selected]");
+    assert.notEqual(await pseudo(selected, "::before", "backgroundColor"), rgb("emerald"));
+    const link = selected.getByRole("link");
+    await link.focus();
+    assert.equal(await pseudo(link, "::after", "outlineStyle"), "solid");
+  }, { forcedColors: "active" });
+});
