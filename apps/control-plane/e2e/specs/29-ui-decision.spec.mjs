@@ -6,6 +6,7 @@ import { escapeIsBack } from "../lib/device.mjs";
 import { check, rgb, style } from "../lib/examples.mjs";
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
+const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 /** Focus moves with the drawing, not with the press. */
 const hasFocus = async (locator, what) => {
   const page = locator.page();
@@ -271,7 +272,7 @@ describe("Decision bar", { concurrency: true }, () => {
     await button("Approve").click();
     await decided(page, { state: "applied" });
     await says(bar, "Queue clear · nothing waits for you");
-    await bar.getByRole("link", { name: "Back to Overview" }).waitFor();
+    assert.equal(await style(bar.getByRole("link", { name: "Back to Overview" }), "backgroundColor"), rgb("raised"), "a grey button, as on the sheet");
   });
 
   check("a new revision takes the ticks and the choices away, says so, and keeps what was typed", async ({ page, ex, events }) => {
@@ -344,6 +345,36 @@ describe("Decision bar", { concurrency: true }, () => {
     await button("Decline").dblclick();
     assert.deepEqual(await events(), ["decline r4"]);
   });
+
+  check("a question whose note is emptied is over: the next letter does not bring it back, and the focus stays in the note", async ({ page, ex, events }) => {
+    await standStill(page);
+    const bar = ex("decision-bar", "question-about-a-note");
+    const [note, ask, cancel] = [bar.getByRole("textbox", { name: "Note" }), bar.getByRole("button", { name: "Ask for changes" }), bar.getByRole("button", { name: "Cancel" })];
+    await settled(page);
+    await note.fill("Good");
+    await ask.click();
+    await hasFocus(cancel, "the safe answer");
+    await note.fill("");
+    await cancel.waitFor({ state: "detached" });
+    await note.press("a");
+    await bar.locator('.dodd-button:has-text("Ask for changes")[data-state=idle]').waitFor();
+    assert.deepEqual([await cancel.count(), await focused(note), await note.inputValue(), await events()], [0, true, "a", []]);
+  });
+
+  check("a blocked choice says why in amber, with the sign", async ({ ex }) => {
+    const reason = ex("decision-bar", "blocked").locator("[data-part=reason]");
+    assert.deepEqual([await reason.textContent(), await reason.locator("svg").count(), await style(reason, "color"), await style(reason, "borderTopWidth")], ["Needs core 0.66", 1, rgb("amber"), "0px"]);
+  });
+
+  check("a phone: the reason stands in place of the effect, and the bar leaves room for the record", async ({ ex }) => {
+    const bar = ex("decision-bar", "open").locator(".dodd-decision");
+    const effects = async () => bar.locator("[data-part=effect]").evaluateAll((all) => all.map((e) => e.getClientRects().length > 0));
+    assert.deepEqual(await effects(), [false, true, false], "Decline needs nothing, so it says what it does");
+    const [whole, note] = [await box(bar), await box(bar.getByRole("textbox", { name: "Note" }))];
+    assert.ok(whole.height - note.height - 8 <= 250, `${whole.height}px, ${note.height}px of them the note`);
+    await bar.getByRole("checkbox").check();
+    assert.deepEqual(await effects(), [true, true, false]);
+  }, { view: "phone" });
 
   check("another answer is sent with its own text", async ({ page, ex, events }) => {
     await standStill(page);

@@ -71,7 +71,8 @@ test('Decision bar: each choice says what it does and what it still needs', () =
   assert.equal((html.match(/aria-describedby="[^"]+-approve [^"]+"/g) ?? []).length, 1, 'the effect and the reason describe the button');
   assert.ok(html.includes('First tick “I read it”') && html.includes('Delivered to every session') && html.includes('It is dropped'));
   assert.equal((html.match(/aria-disabled="true"/g) ?? []).length, 1, 'Decline needs nothing');
-  assert.ok(bar({ choices: [{ ...LESSON[0], blocked: 'Needs core 0.66' }] }).includes('Needs core 0.66'));
+  assert.match(bar({ choices: [{ ...LESSON[0], blocked: 'Needs core 0.66' }] }), /data-part="reason" data-blocked="true"><svg.*<\/svg>Needs core 0\.66</);
+  assert.ok(!html.includes('data-blocked'), 'a tick can be made here');
   assert.ok(bar({ choices: [{ ...LESSON[1], needsNote: true }], note: { label: 'Why' } }).includes('First fill in “Why”'));
   assert.throws(() => bar({ choices: [{ ...LESSON[0], needs: ['seen'] }] }), /approve needs seen, which is not one of the checks/);
 });

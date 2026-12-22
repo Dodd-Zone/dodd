@@ -9,7 +9,7 @@ import { PropertyChip, type PropertyChipProps, type PropertyOption, type Propert
 import { RecordHeader } from '../record-header/RecordHeader.tsx';
 import { Select } from '../select/Select.tsx';
 import { SidePanel } from '../side-panel/SidePanel.tsx';
-import { TextLink } from '../text-link/TextLink.tsx';
+import { LinkButton } from '../link-button/LinkButton.tsx';
 import { emit, type Example } from './actions.tsx';
 
 const nothing = () => {};
@@ -175,7 +175,7 @@ function LiveReview(): ReactElement {
             choices={[...LESSON.slice(0, 1), { ...LESSON[1], tone: 'destructive', confirm: 'Decline this change? It is dropped.' }, LESSON[2]]} checks={REVIEWED} note={NOTE} state={now.state} message={now.message}
             onDecide={(d) => { emit(`${d.choice} ${d.revision} ${d.checks.join()} ${d.note}`.trim()); setNow({ ...now, state: 'busy', message: undefined }); }}
             onCheck={() => emit('check')}
-            after={{ waiting, onNext: () => next('next'), onAnnounced: () => next('by itself'), action: <TextLink href="#overview" label="Back to Overview" /> }}
+            after={{ waiting, onNext: () => next('next'), onAnnounced: () => next('by itself'), action: <LinkButton href="#overview" label="Back to Overview" /> }}
           />
         )}
       />
@@ -187,6 +187,7 @@ const decisions: Example[] = [
   decision('question', { choices: QUESTION, checks: undefined, note: undefined }),
   { component: 'Decision bar', name: 'in a narrow place', frame: 'ex-full', node: <div className="ex-phone"><DecisionBar label="Decision, narrow" choices={LESSON} checks={REVIEWED} note={NOTE} onDecide={nothing} /></div> },
   decision('needs more of the host', { choices: PROPOSAL, checks: undefined, note: undefined, children: <div className="ex-input"><Select label="Merge into" options={[{ value: 'keys', label: 'Prefer idempotency keys' }]} /></div> }),
+  decision('question about a note', { choices: [{ ...LESSON[2], tone: undefined, confirm: 'Send it back to the agent?' }, LESSON[1]], checks: undefined }),
   decision('blocked', { choices: [{ ...LESSON[0], blocked: 'Needs core 0.66' }, LESSON[1]], checks: undefined, note: undefined }),
   decision('busy', { state: 'busy', revisionLabel: 'r4' }),
   decision('applied', { state: 'applied', message: 'Applied: verify-before-claiming is now delivered to every session', after: { waiting: 3, onNext: () => emit('next') } }),
@@ -203,7 +204,7 @@ const confirmations: Example[] = [
   applied('applied', {}),
   applied('next item', { waiting: 3, onNext: () => emit('next') }),
   applied('already applied', { text: '', already: true }),
-  applied('end of queue', { text: 'The answer went to ATLAS-142', waiting: 0, action: <TextLink href="#overview" label="Back to Overview" /> }),
+  applied('end of queue', { text: 'The answer went to ATLAS-142', waiting: 0, action: <LinkButton href="#overview" label="Back to Overview" /> }),
   applied('long text', { text: LONG, waiting: 12, onNext: nothing }, 'ex-narrow'),
 ];
 

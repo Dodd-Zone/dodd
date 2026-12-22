@@ -19,7 +19,7 @@ export interface AppliedConfirmationProps {
   waiting?: number | null;
   /** Opens the next item. */
   onNext?: () => void;
-  /** The way on when nothing waits, such as a link to the Overview. */
+  /** The way on when nothing waits, such as a LinkButton to the Overview. */
   action?: ReactNode;
   /** Called once, when the words have stood long enough: the host then opens the next item by itself. Not after a press on Next. */
   onAnnounced?: () => void;

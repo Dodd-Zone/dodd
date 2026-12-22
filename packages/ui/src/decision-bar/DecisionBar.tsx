@@ -147,6 +147,8 @@ function Bar(props: DecisionBarProps): ReactElement {
 
   // A question whose choice lost what it needs is not asked any more.
   const asking = choices.some((c) => c.id === asked && !missing(c)) ? asked : null;
+  // Nor again once it has it: the question would come back in the middle of a word.
+  if (asked !== null && asking === null) setAsked(null);
   const offers = phase === 'open' || phase === 'failed';
   // A question that closes gives the focus back to its own choice, where that is still offered. Everything else that goes leaves it to the bar.
   const before = useRef(asking);
@@ -157,13 +159,14 @@ function Bar(props: DecisionBarProps): ReactElement {
     const { tone = 'secondary', field, confirm } = choice;
     const effectId = `${id}-${choice.id}`;
     const needs = missing(choice);
+    const blocked = Boolean(textOf(choice.blocked));
     const button = (
-      <Button variant={tone} aria-describedby={effectId} disabledReason={needs} onClick={confirm ? undefined : (e) => { if (!tooSoon(e)) decide(choice); }}>
+      <Button variant={tone} aria-describedby={effectId} disabledReason={needs} blocked={blocked} onClick={confirm ? undefined : (e) => { if (!tooSoon(e)) decide(choice); }}>
         {textOr(choice.label, 'Unnamed choice')}
       </Button>
     );
     return (
-      <div key={choice.id} data-part="choice" data-tone={tone} data-wide={field || asking !== null ? true : undefined} hidden={asking !== null && asking !== choice.id}>
+      <div key={choice.id} data-part="choice" data-tone={tone} data-lacks={needs === undefined ? undefined : true} data-wide={field || asking !== null ? true : undefined} hidden={asking !== null && asking !== choice.id}>
         <span id={effectId} data-part="effect" dir="auto">{textOr(choice.effect, 'What this does is not known')}</span>
         {field ? <Textarea rows={1} aria-label={field.label} placeholder={field.placeholder} value={texts[choice.id] ?? ''} onChange={(e) => setTexts({ ...texts, [choice.id]: e.target.value })} /> : null}
         {confirm ? (
