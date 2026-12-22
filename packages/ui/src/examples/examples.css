@@ -28,6 +28,8 @@ main > section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(
 .ex-wide, .ex-wide > .ex-node { width: min(1000px, 100%); }
 .ex-narrow > .ex-node { max-width: min(280px, 100%); }
 .ex-tall { min-height: 200px; }
+.ex-taller { min-height: 270px; }
+.ex-dialog { padding: var(--dodd-space-xl); border: 1px solid var(--dodd-color-separator); border-radius: 6px; background: var(--dodd-color-surface); color: inherit; }
 .ex-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 48px; padding: 8px 0; box-sizing: border-box; border-block: 1px solid var(--dodd-color-separator); font-weight: 500; }
 .ex code { color: var(--dodd-color-text-secondary); font: 500 12px / 16px var(--dodd-font-mono); overflow-wrap: anywhere; }
 .ex-field { display: inline-flex; align-items: center; gap: 12px; max-width: 100%; box-sizing: border-box; padding-inline-start: 12px; border: 1px solid var(--dodd-color-separator); border-radius: 6px; background: var(--dodd-color-surface); }
@@ -68,3 +70,4 @@ main > section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(
 .ex-nav { display: flex; flex-wrap: wrap; gap: 0 24px; }
 .ex-nav > a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-bottom: 2px solid transparent; color: var(--dodd-color-text-secondary); font-weight: 500; text-decoration: none; }
 .ex-nav > a[aria-current] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
+.ex-plain { margin: 0; padding: 0; border: 0; }

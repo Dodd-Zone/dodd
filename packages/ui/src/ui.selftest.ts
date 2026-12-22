@@ -17,6 +17,7 @@ import './status.selftest.ts';
 import './numbers.selftest.ts';
 import './charts.selftest.ts';
 import './inputs.selftest.ts';
+import './selects.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
 import './feedback.selftest.ts';
@@ -258,7 +259,7 @@ Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 't
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
 
 // Inputs.
-Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch' });
+Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', select: 'select', combobox: 'combobox' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
