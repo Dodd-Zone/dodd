@@ -122,6 +122,8 @@ describe("Back beside a control", { concurrency: true }, () => {
 
 describe("The sheet of a phone", { concurrency: true }, () => {
   check("Back closes it, keeps the choice, gives the focus back, and the page neither moves nor scrolls", async ({ page, ex, events }) => {
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000); // stands still, so a slow machine can't change the gap between two presses
     await escapeIsBack(page);
     const at = await where(page);
     for (const [component, name] of [["select", "closed"], ["multi-select", "some"], ["combobox", "chosen"]]) {
@@ -137,7 +139,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
         assert.equal(await page.evaluate(() => scrollY), scrolled, `${component}: opening scrolls nothing`);
         await close();
         assert.deepEqual([await sheet.count(), await focused(control), await page.evaluate(() => scrollY)], [0, true, scrolled], component);
-        await page.waitForTimeout(550); // longer than a double tap takes, which the control refuses
+        await page.clock.runFor(600); // longer than a double tap takes, which the control refuses
       }
     }
     assert.deepEqual([await events(), await where(page)], [[], at]);
