@@ -18,7 +18,8 @@ describe("Rows", { concurrency: true }, () => {
     const drain = async () => { const all = await events(); await page.evaluate(() => { globalThis.doddEvents.length = 0; }); return all; };
     await page.mouse.click(box.x + box.width / 2, box.bottom - 3);
     assert.deepEqual(await drain(), ["host click", "open #nightly"], "the empty part of the row");
-    await row.locator("[data-part=status]").click();
+    const [status] = await boxes(row.locator("[data-part=status]"));
+    await page.mouse.click(status.x + 20, status.y + status.height / 2);
     assert.deepEqual(await drain(), ["host click", "open #nightly"], "the status is no control");
     await row.getByRole("checkbox", { name: "Pick" }).click();
     await row.getByText("Pick", { exact: true }).click();
@@ -34,8 +35,8 @@ describe("Rows", { concurrency: true }, () => {
     await row.getByRole("link", { name: "Weekly improve" }).click();
     assert.deepEqual(await drain(), ["open #waiting", "open #requester"]);
     // The gap between two controls belongs to them.
-    const [controls] = await boxes(row.locator("[data-part=actions]"));
-    await page.mouse.click(controls.right - 2, controls.y + 1);
+    const [copy] = await boxes(row.locator("[data-part=actions] button").first());
+    await page.mouse.click(copy.x - 4, copy.y + copy.height / 2);
     assert.deepEqual(await drain(), []);
   });
 
