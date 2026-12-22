@@ -60,8 +60,9 @@ void (async () => {
   const { closeDetail } = await import("../lib/use-detail-param");
 
   const turn = () => new Promise((r) => setImmediate(r));
+  // By time, not by turns: some of these wait for a real timer, and 500 turns can be over in two milliseconds.
   const until = async (what: string, done: () => boolean) => {
-    for (let i = 0; i < 500; i++) {
+    for (const end = Date.now() + 10_000; Date.now() < end; ) {
       if (done()) return;
       await turn();
     }
