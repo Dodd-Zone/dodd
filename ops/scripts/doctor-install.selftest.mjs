@@ -407,7 +407,7 @@ try {
   put(SQLITE, 'rebuilt\n');
   a = artRows();
   assert.equal(a.integrity.result, 'ok', a.integrity.detail);
-  assert.match(a.integrity.detail, /^4 of 5 files and 1 links match dodd-release\.json; node_modules\/better-sqlite3\/build\/Release\/better_sqlite3\.node was replaced by ensure-native/);
+  assert.match(a.integrity.detail, /^6 of 7 files and 1 links match dodd-release\.json; node_modules\/better-sqlite3\/build\/Release\/better_sqlite3\.node was replaced by ensure-native/);
   assert.equal(a['native modules']?.result, 'info');
   assert.equal(artRows({ node: sameAbi }).integrity.result, 'fail', 'the same ABI needs no repair');
   // With the installer's receipt, the repair must be the one it recorded.
