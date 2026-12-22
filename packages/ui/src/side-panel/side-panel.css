@@ -28,7 +28,7 @@
 }
 /* Around all of it a ring would be cut off by the window. */
 .dodd-panel:focus-visible { outline-offset: calc(-1 * var(--dodd-focus-width)); }
-.dodd-panel:has(> [data-part='header'] [data-part='tabs']) { --_header-line: var(--dodd-border-width); --_first-line: 0px; }
+.dodd-panel:has(> [data-part='header'] > .dodd-record-header > [data-part='frame'] > [data-part='tabs']) { --_header-line: var(--dodd-border-width); --_first-line: 0px; }
 
 .dodd-panel > [data-part='header'] {
   --record-header-inline: var(--_inline);
@@ -39,7 +39,7 @@
   top: 0;
   min-width: 0;
 }
-.dodd-panel > [data-part='header'] [data-part='tools'] { display: var(--_tools); }
+.dodd-panel > [data-part='header'] > .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='tools'] { display: var(--_tools); }
 .dodd-panel > [data-part='body'] { flex: 1 0 auto; min-width: 0; }
 .dodd-panel > [data-part='body'] > [data-part='notice'] { padding: var(--_notice-top) var(--_inline) var(--dodd-space-lg); }
 .dodd-panel > [data-part='footer'] {

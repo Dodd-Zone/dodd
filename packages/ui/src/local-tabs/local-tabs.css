@@ -32,8 +32,8 @@
   .dodd-tab-list > [data-part='tab']:hover { color: var(--dodd-color-text); }
 }
 
-.dodd-tab-list [data-part='label'] { min-width: 0; overflow-wrap: anywhere; }
-.dodd-tab-list [data-part='count'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); font-variant-numeric: tabular-nums; }
+.dodd-tab-list > [data-part='tab'] > [data-part='label'] { min-width: 0; overflow-wrap: anywhere; }
+.dodd-tab-list > [data-part='tab'] > [data-part='count'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); font-variant-numeric: tabular-nums; }
 
 .dodd-tab-panel { min-width: 0; }
 .dodd-tab-panel[hidden] { display: none; }

@@ -1,5 +1,6 @@
 // Self-test of the side panel, the record header, the local tabs and the section header: their parts, and what missing or broken data says.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { panelExamples } from './examples/panels.tsx';
@@ -132,6 +133,15 @@ test('Side panel: a title shown elsewhere still names it; no close, page or foot
 
 test('Side panel: a section is named by its title', () => {
   assert.match(panel(), /<section aria-labelledby="([^"]+)" class="dodd-panel-section"><div class="dodd-section-header"><h3 data-part="title" id="\1">/);
+});
+
+test('styles: each rule names the way to its own part, so it never reaches a part of what the host puts inside', () => {
+  // Path has a "head" too: as a grid it lost its ellipsis.
+  for (const name of ['side-panel', 'record-header', 'section-header', 'local-tabs']) {
+    const css = readFileSync(new URL(`./${name}/${name}.css`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.ok(css.includes("> [data-part='"), name);
+    assert.deepEqual(css.match(/[\w)\]*]\s+[\w.-]*\[data-part[^{,]*/g), null, name);
+  }
 });
 
 console.log(`${passed} tests passed`);
