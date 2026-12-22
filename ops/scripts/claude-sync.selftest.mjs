@@ -19,7 +19,7 @@ import {
   quoteShellArg,
 } from "./claude-sync.mjs";
 import { formatShortStatus, recordRateLimits } from "./statusline.mjs";
-import { FOLDER_NAMES, ORDINARY_PATHS, POSIX_SHELL, VALUES, receivedArgs, runInPosixShell, writeArgvStub } from "../../packages/core-lib/src/command-shells.mjs";
+import { FOLDER_NAMES, ORDINARY_PATHS, POSIX_SHELL, SCRIPT_FOLDER_NAMES, VALUES, receivedArgs, runInPosixShell, writeArgvStub } from "../../packages/core-lib/src/command-shells.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STATUSLINE = path.join(HERE, "statusline.mjs");
@@ -57,12 +57,12 @@ try {
   else {
     const wrong = [];
     VALUES.filter(Boolean).forEach((existingCmd, i) => {
-      const coreDir = path.join(tmp, "sl-cores", FOLDER_NAMES[i % FOLDER_NAMES.length]);
+      const coreDir = path.join(tmp, "sl-cores", SCRIPT_FOLDER_NAMES[i % SCRIPT_FOLDER_NAMES.length]);
       writeArgvStub(path.join(coreDir, "ops", "scripts", "statusline.mjs"));
       const r = runInPosixShell(buildStatuslineCommand({ coreDir, existingCmd }));
       if (JSON.stringify(receivedArgs(r)) !== JSON.stringify(["--wrap", existingCmd])) wrong.push({ existingCmd, coreDir, out: r.stdout, err: r.stderr });
     });
-    check("buildStatuslineCommand: any existing command and core folder reach statusline.mjs unchanged", wrong.length === 0, wrong);
+    check("buildStatuslineCommand: existing commands and core folders with special characters reach statusline.mjs unchanged", wrong.length === 0, wrong);
 
     const existingCmd = 'node -e "console.log(\\"[line]\\")"';
     const run = (command) => runInPosixShell(command, { input: "{}", env: { CLAUDE_CONFIG_DIR: path.join(tmp, "sl-claude") } }).stdout.trim();

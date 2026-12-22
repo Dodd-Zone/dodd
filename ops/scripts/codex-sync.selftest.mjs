@@ -15,7 +15,7 @@ import { runCodexSync, withDoddHooks, hookStatus, CODEX_HOOKS, CODEX_HOOKS_V1 } 
 import { readTable, readTopLevel, replaceTable, setTopLevel, tableRange, tomlHeaders, splitLines } from './lib/codex-toml.mjs';
 import { buildAgentsMd, flattenImports, readHeader } from './lib/codex-agents-md.mjs';
 import { inspectInstructionImports } from './lib/instruction-imports.mjs';
-import { FOLDER_NAMES, ORDINARY_PATHS, receivedArgs, runAsCodex, writeArgvStub } from '../../packages/core-lib/src/command-shells.mjs';
+import { FOLDER_NAMES, ORDINARY_PATHS, SCRIPT_FOLDER_NAMES, receivedArgs, runAsCodex, writeArgvStub } from '../../packages/core-lib/src/command-shells.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(CORE, 'ops', 'scripts', 'codex-sync.mjs');
@@ -337,7 +337,7 @@ const piece = (res, name) => res.pieces.find((p) => p.piece === name);
   const wrong = [];
   const drive = path.parse(tmp).root;
   for (const [i, name] of FOLDER_NAMES.entries()) {
-    const core = path.join(tmp, 'quoted-cores', name);
+    const core = path.join(tmp, 'quoted-cores', SCRIPT_FOLDER_NAMES[i % SCRIPT_FOLDER_NAMES.length]);
     writeArgvStub(path.join(core, 'plugins', 'dodd', 'hooks', 'codex-hook.mjs'));
     for (const ws of i === 0 ? [drive, path.join(tmp, name)] : [path.join(tmp, name)]) {
       const doc = withDoddHooks(null, { core, ws });
@@ -348,7 +348,7 @@ const piece = (res, name) => res.pieces.find((p) => p.piece === name);
       if (JSON.stringify(receivedArgs(r)) !== JSON.stringify([spec.mode, '--ws', ws])) wrong.push({ name, ws, out: r.stdout, err: r.stderr });
     }
   }
-  check('hooks: any core and workspace folder, a drive root too, reach codex-hook.mjs unchanged and count as set', wrong.length === 0, wrong);
+  check('hooks: core and workspace folders with special characters, and a drive root, reach codex-hook.mjs unchanged and count as set', wrong.length === 0, wrong);
 }
 
 // ------------------------------------------------------------ hooks piece through the CLI, on a temp Codex home

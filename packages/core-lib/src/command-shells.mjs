@@ -53,6 +53,9 @@ export const FOLDER_NAMES = [
   ...(WIN ? [] : ["%QUOTE_PROBE:~0,3% x", 'say "hi"', 'a "b & c" d', "back\\slash", "* ?"]),
 ];
 
+/** Those a script can run from: Node loads no module from a path with a backslash in a folder name (ERR_INVALID_MODULE_SPECIFIER). */
+export const SCRIPT_FOLDER_NAMES = FOLDER_NAMES.filter((name) => !name.includes("\\"));
+
 /** Paths and names seen on ordinary installs. What the sync scripts write for them must never change. */
 export const ORDINARY_PATHS = {
   win32: ["C:\\Users\\u\\dodd", "C:\\work\\First Last\\dodd", "C:\\work\\NAME~1\\dodd", "C:\\work\\José\\dodd", "C:\\work\\R&D (new)\\dodd", "C:\\50% done, it's\\dodd", "D:\\dodd"],

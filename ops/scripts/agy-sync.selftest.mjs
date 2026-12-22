@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildAgyPluginFiles } from "./lib/agy-plugin.mjs";
-import { FOLDER_NAMES, ORDINARY_PATHS, receivedArgs, runInSystemShell, writeArgvStub } from "../../packages/core-lib/src/command-shells.mjs";
+import { FOLDER_NAMES, ORDINARY_PATHS, SCRIPT_FOLDER_NAMES, receivedArgs, runInSystemShell, writeArgvStub } from "../../packages/core-lib/src/command-shells.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CORE = path.resolve(HERE, "..", "..");
@@ -298,14 +298,14 @@ try {
     // Awkward ones: the system's shell runs the commands, and the script says what it received.
     const wrong = [];
     for (const [i, name] of FOLDER_NAMES.entries()) {
-      const coreRoot = path.join(tmp, "quoted-cores", name);
+      const coreRoot = path.join(tmp, "quoted-cores", SCRIPT_FOLDER_NAMES[i % SCRIPT_FOLDER_NAMES.length]);
       writeArgvStub(path.join(coreRoot, "plugins", "dodd", "hooks", "agy-hook.mjs"));
-      const workspace = path.join(tmp, FOLDER_NAMES[(i + 1) % FOLDER_NAMES.length]);
+      const workspace = path.join(tmp, name);
       const r = runInSystemShell(hooksOf(coreRoot, workspace)[i % 5]);
       const got = receivedArgs(r);
       if (got?.length !== 3 || got[1] !== "--ws" || got[2] !== slashes(workspace)) wrong.push({ coreRoot, workspace, out: r.stdout, err: r.stderr });
     }
-    check("hook commands: any core and workspace folder reach agy-hook.mjs unchanged", wrong.length === 0, JSON.stringify(wrong));
+    check("hook commands: core and workspace folders with special characters reach agy-hook.mjs unchanged", wrong.length === 0, JSON.stringify(wrong));
   }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
