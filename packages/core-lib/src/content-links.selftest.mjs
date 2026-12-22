@@ -15,12 +15,34 @@ function check(name, cond, detail = "") {
 // The pattern this module used before the scanner. Where a text has no "(", "'" or "<", nothing changed.
 const FORMER_INLINE = /(\]\()(<?)([^)\s>]+)(>?)((?:\s+"[^"]*")?\))/g;
 const FORMER_REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:\s*)(<?)(\S+?)(>?)(?=\s|$)/gm;
-const formerTargets = (text) => [...[...text.matchAll(FORMER_INLINE)].map((m) => m[3]), ...[...text.matchAll(FORMER_REFERENCE)].map((m) => m[3])];
-// A move leaves a definition with words after its address: the one change to rewriting by these.
-const titleOnly = (all, at, whole) => /^[ \t]*(?:(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*)?\r?$/.test(whole.slice(at + all.length).split("\n")[0]);
+// What can't be an address after "]:": a link, an image, code. In <…> only "](" can't stand.
+const isAddress = (angle, plain) => {
+  const address = angle ?? plain ?? "";
+  return address !== "" && !address.includes("](") && !(angle === undefined && /^(?:!?\[|`)/.test(address));
+};
+// A move leaves a definition with words after its address. Read char by char: nothing, or one title, with escapes,
+// that no empty line cuts.
+const titleOnly = (all, at, whole) => {
+  let i = at + all.length;
+  const blanks = () => { while (whole[i] === " " || whole[i] === "\t") i++; };
+  blanks();
+  const close = { '"': '"', "'": "'", "(": ")" }[whole[i]];
+  if (close) {
+    const from = i++;
+    for (; i < whole.length && whole[i] !== close; i++) {
+      if (whole[i] === "\\") i++;
+      else if (close === ")" && whole[i] === "(") return false;
+    }
+    if (i >= whole.length || /\n[ \t]*\r?\n/.test(whole.slice(from, i))) return false;
+    i++;
+    blanks();
+  }
+  return /^(?:\r?\n|\r?$)/.test(whole.slice(i));
+};
+const formerTargets = (text) => [...[...text.matchAll(FORMER_INLINE)].map((m) => m[3]), ...[...text.matchAll(FORMER_REFERENCE)].map((m) => m[3]).filter((t) => isAddress(undefined, t))];
 const formerRewrite = (text, rewrite) => text
   .replace(FORMER_INLINE, (all, open, lt, target, gt, close) => open + lt + rewrite(target) + gt + close)
-  .replace(FORMER_REFERENCE, (all, open, lt, target, gt, at, whole) => (titleOnly(all, at, whole) ? open + lt + rewrite(target) + gt : all));
+  .replace(FORMER_REFERENCE, (all, open, lt, target, gt, at, whole) => (isAddress(undefined, target) && titleOnly(all, at, whole) ? open + lt + rewrite(target) + gt : all));
 
 // A slow, plain reading of the rules: what an inline link is.
 const CLOSING = /^(?:\)|\s+(?:"[^"]*"|'[^']*'|\([^()]*\))\))/;
@@ -56,7 +78,7 @@ function slowInline(text) {
   return found;
 }
 const REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:[ \t]*(?:\r?\n[ \t]*)?)(?:(<)([^<>\n]*)(>)(?=\s|$)|(<?)(\S+?)(>?)(?=\s|$))/gm;
-const slowTargets = (text) => [...slowInline(text).map((h) => text.slice(h.t, h.e)), ...[...text.matchAll(REFERENCE)].map((m) => m[3] ?? m[6]).filter(Boolean)];
+const slowTargets = (text) => [...slowInline(text).map((h) => text.slice(h.t, h.e)), ...[...text.matchAll(REFERENCE)].filter((m) => isAddress(m[3], m[6])).map((m) => m[3] ?? m[6])];
 const slowRewrite = (text, rewrite) => {
   let out = "", last = 0;
   for (const { t, e } of slowInline(text)) {
@@ -65,7 +87,7 @@ const slowRewrite = (text, rewrite) => {
     last = e;
   }
   return (out + text.slice(last)).replace(REFERENCE, (all, open, lt, angle, gt, lt2, target, gt2, at, whole) =>
-    (!titleOnly(all, at, whole) ? all : lt ? (angle ? open + lt + rewrite(angle) + gt : all) : lt2 && !gt2 ? all : open + lt2 + rewrite(target) + gt2));
+    (!isAddress(angle, target) || !titleOnly(all, at, whole) ? all : lt ? open + lt + rewrite(angle) + gt : lt2 && !gt2 ? all : open + lt2 + rewrite(target) + gt2));
 };
 const tag = (t) => `<${t}>`;
 const same = (text, targets = slowTargets, rewritten = slowRewrite) =>
@@ -89,7 +111,12 @@ check("empty angle marks name nothing", targets("[a](<>)\n[r]: <>") === "");
 check("rewrite keeps the brackets, angle marks and title", rewriteMarkdownTargets("[a](x.md \"t\") [b](<y z.md>)\n[r]: z.md\n[s]: <a b.md>", (t) => `N/${t}`) === "[a](N/x.md \"t\") [b](<N/y z.md>)\n[r]: N/z.md\n[s]: <N/a b.md>");
 check("a definition's address may stand on the next line, never after an empty one", targets("[r]:\n  a.md\n[s]:\r\n b.md\n[t]:\n\n<c.md>") === "a.md|b.md", targets("[r]:\n  a.md\n[s]:\r\n b.md\n[t]:\n\n<c.md>"));
 check("a rewrite says which targets stand in angle marks and leaves one after an open \"<\" alone", rewriteMarkdownTargets("[a](<b.md>) [c](d.md)\n[e]: <f.md>\n[g]: <h <i>>", (t, { angle }) => (angle ? "A" : "P")) === "[a](<A>) [c](P)\n[e]: <A>\n[g]: <h <i>>");
-check("relativeMarkdownTarget still resolves a local target", relativeMarkdownTarget("b/c.md#h", "a/x.md")?.resolved === "a/b/c.md" && relativeMarkdownTarget("https://x.y/z", "a/x.md") === undefined);
+const notes = "[^1]: [paper](a.md)\n[S]: [paper title](b.md)\n[i]: ![x](p.png)\n[T]: `c.ts`\n[U]: <[draft].md>";
+check("a definition whose address would be a link, an image or code has none", targets(notes) === "a.md|b.md|p.png|[draft].md", targets(notes));
+check("and a rewrite leaves its label alone", rewriteMarkdownTargets(notes, () => "n.md") === "[^1]: [paper](n.md)\n[S]: [paper title](n.md)\n[i]: ![x](n.md)\n[T]: `c.ts`\n[U]: <n.md>", rewriteMarkdownTargets(notes, () => "n.md"));
+const titles = '[a]: x.md "The \\"big\\" plan"\n[b]: y.md "a title\nthat goes on"\n[c]: z.md \'it\\\'s\'';
+check("a title may hold escaped quotes and go on over lines", rewriteMarkdownTargets(titles, (t) => `N/${t}`) === titles.replace(/(\[.\]: )/g, "$1N/"), rewriteMarkdownTargets(titles, (t) => `N/${t}`));
+check("relativeMarkdownTarget still resolves a local target",relativeMarkdownTarget("b/c.md#h", "a/x.md")?.resolved === "a/b/c.md" && relativeMarkdownTarget("https://x.y/z", "a/x.md") === undefined);
 
 // --- random text over the characters that matter
 let seed = 20261221;
@@ -104,7 +131,8 @@ const random = (label, alphabet, compare, has) => {
     if (has(text).length) withLinks++;
   }
   check(`40,000 random strings give the ${label}`, !mismatch, JSON.stringify(mismatch));
-  check(`the random strings for the ${label} contain links to compare`, withLinks > 3000, String(withLinks));
+  // (a definition with a link, an image or code behind "]:" holds no address, so fewer strings have one than "]:" suggests)
+  check(`the random strings for the ${label} contain links to compare`, withLinks > 2500, String(withLinks));
 };
 random("matches and rewrites of the rules", ALPHABET, (text) => same(text), slowTargets);
 // A "(" inside an address is where pairs now count; an empty line now ends a definition.
@@ -179,6 +207,11 @@ for (const [name, text] of Object.entries(HOSTILE)) {
 {
   const { ok, ms } = steady(() => rewriteMarkdownTargets(HOSTILE["repeated link openers"], (x) => x));
   check(`rewriting ${BIG / 1024} KiB of repeated link openers stays under ${LIMIT_MS} ms`, ok, `${ms.toFixed(1)} ms`);
+}
+for (const [name, line] of Object.entries({ "never closed": '[a]: x "\n', "with escapes": '[a]: x (\\)\n' })) {
+  const text = line.repeat(BIG / line.length);
+  const { ok, ms } = steady(() => rewriteMarkdownTargets(text, (x) => x));
+  check(`rewriting ${BIG / 1024} KiB of definition titles ${name} stays under ${LIMIT_MS} ms`, ok, `${ms.toFixed(1)} ms`);
 }
 const WIKI_HOSTILE = {
   "wiki openers": "[".repeat(BIG),

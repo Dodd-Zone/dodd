@@ -29,7 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { rewriteJson } from './path-rewrite.mjs';
 import { stateDirOf } from './legacy-names.mjs';
 import { isManagedDir } from './managed.mjs';
-import { relativeMarkdownTarget, rewriteMarkdownTargets } from '../../../packages/core-lib/src/content-links.mjs';
+import { markdownTargets, relativeMarkdownTarget, rewriteMarkdownTargets } from '../../../packages/core-lib/src/content-links.mjs';
 
 const KEEP_TEXT = new Set(['brain', 'ops-runs']);
 const TEXT_FILE = /\.(md|markdown|ya?ml|txt)$/i;
@@ -90,38 +90,58 @@ function walk(dir, base, out) {
 
 // ------------------------------------------------------------------ text rewriting
 
+/** Whether a link spelled so, inline and as a definition, is read as it stands and names `path`. */
+function readsBack(spelled, path, angle) {
+  const written = angle ? `<${spelled}>` : spelled;
+  const read = [...markdownTargets(`[x](${written})\n[x]: ${written}`)];
+  if (read.length !== 2 || read.some((t) => t !== spelled)) return false;
+  const link = relativeMarkdownTarget(spelled, 'x.md');
+  if (!link || link.tail) return false;
+  let named = link.file;
+  try { named = decodeURIComponent(named); } catch { /* read as written */ }
+  return named === path;
+}
+
+// What ends or cuts a link, encoded when a name can't be written as it is.
+const BREAKS = { plain: /[%#?:\s()<>[\]`]/g, angle: /[%#?:<>\]\r\n]/g };
+const encoded = (c) => (c === '(' ? '%28' : c === ')' ? '%29' : encodeURIComponent(c));
+
 /** `path`, which a move computed, written as `file` was: a name that was there keeps its spelling, a new one
- *  is encoded so that it reads back as itself. */
+ *  is encoded so that it reads back as itself. Null when no spelling does. */
 function spellAs(path, file, angle) {
   let decodes = true;
   try { decodeURIComponent(file); } catch { decodes = false; }
   const plain = (s) => (decodes ? decodeURIComponent(s) : s);
   const spelled = new Map(file.split('/').map((s) => [plain(s), s]));
-  const round = !angle && path.split('(').length !== path.split(')').length;
-  return path.split('/').map((name) => {
+  const kept = path.split('/').map((name) => {
     if (spelled.has(name)) return spelled.get(name);
     let out = decodes ? name.replace(/%/g, '%25').replace(/#/g, '%23').replace(/\?/g, '%3F') : name;
     if (!angle || /%20/.test(file)) out = out.replace(/ /g, '%20');
-    if (round || /%2[89]/i.test(file)) out = out.replace(/\(/g, '%28').replace(/\)/g, '%29');
+    if (/%2[89]/i.test(file)) out = out.replace(/\(/g, '%28').replace(/\)/g, '%29');
     return out;
   }).join('/');
+  if (readsBack(kept, path, angle)) return kept;
+  // All of it encoded, also the names that were there: one "%" that decodes to nothing keeps the whole from decoding.
+  const all = path.split('/').map((name) => name.replace(angle ? BREAKS.angle : BREAKS.plain, encoded)).join('/');
+  return readsBack(all, path, angle) ? all : null;
 }
 
 // A link that isn't updated shows up in Knowledge > Health; a damaged text shows up nowhere. When in doubt, a
 // move leaves the text as it is.
 function rewriteTarget(target, oldRel, newRel, moves, { angle }, exists) {
-  // In <…>, quotes, "=" or "://" are a tag or a citation far more often than a file.
-  if (angle && /["=]|:\/\//.test(target)) return target;
+  // In <…>, quotes or "://" are a tag or a citation far more often than a file.
+  if (angle && /"|:\/\//.test(target)) return target;
   const link = relativeMarkdownTarget(target, oldRel);
   if (!link) return target;
   const { file, tail, resolved } = link;
   // Words in <…> are a link only when they name something that is there.
-  if (angle && /[\s']/.test(target) && !exists?.(resolved)) return target;
+  if (angle && /[\s'=]/.test(target) && !exists?.(resolved)) return target;
   const moved = mapPath(resolved, moves);
   if (oldRel === newRel && moved === null) return target;
   let rel = posix.relative(posix.dirname(newRel), moved ?? resolved) || '.';
   if (rel === (posix.relative(posix.dirname(oldRel), resolved) || '.')) return target;
   rel = spellAs(rel, file, angle);
+  if (rel === null) return target;
   if (file.endsWith('/') && !rel.endsWith('/')) rel += '/';
   if (file.startsWith('./') && !rel.startsWith('.')) rel = `./${rel}`;
   return rel + tail;
@@ -232,7 +252,12 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
     for (const o of moves) if (o !== m && (m.from.startsWith(`${o.from}/`) || m.to === o.to)) errors.push(`${m.from} and ${o.from} overlap: move them separately`);
   }
   const re = pathRegex(refs);
-  const exists = (rel) => fs.existsSync(path.join(content, ...rel.split('/')));
+  // Only what stays in content/ is asked for.
+  const exists = (rel) => {
+    const at = path.resolve(content, rel);
+    const inside = path.relative(content, at);
+    return inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside) && fs.existsSync(at);
+  };
   const files = [];
   const steps = new Map();
   for (const oldRel of walk(content, '', [])) {

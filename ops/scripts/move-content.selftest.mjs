@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { applyContentMove, normalizeMoves, planContentMove, rewriteText } from './lib/content-move.mjs';
+import { markdownTargets, relativeMarkdownTarget } from '../../packages/core-lib/src/content-links.mjs';
 import { readQueue, runIntake } from '../../packages/lessons/src/queue.mjs';
 import { readProposals, runProposalsIntake } from '../../packages/lessons/src/proposals.mjs';
 
@@ -153,6 +154,47 @@ try {
     }
     const definitions = (at) => `[a]: ${at}a.md "t"\n[b]: ${at}b.md 't'\r\n[c]: ${at}c.md (t)\n[d]: ${at}d.md\n[e]: <${at}e.md>  \n[f]:\n  ${at}f.md\n"a title below"\n`;
     check('a definition with any title, or none, is rewritten', moved(definitions('')) === definitions('../../missions/m/'), JSON.stringify(moved(definitions(''))));
+    const long = (at) => `[a]: ${at}a.md "The \\"big\\" plan"\n[b]: ${at}b.md "a title\nthat goes on"\n[c]: ${at}c.md 'it\\'s'\r\n[d]: ${at}d.md (a \\) b)\n`;
+    check('a title with an escaped quote, or over two lines, is a title', moved(long('')) === long('../../missions/m/'), JSON.stringify(moved(long(''))));
+    const open = '[e]: e.md "never\n\nclosed"\n[f]: f.md "t" "u"\n';
+    check('a title that an empty line cuts, or two titles, are words', moved(open) === open, JSON.stringify(moved(open)));
+  }
+
+  // ---- a footnote or definition that holds a link or code keeps its label; the link inside follows
+  {
+    const moves = [{ from: 'missions/m', to: 'archive/x/m' }];
+    const notes = (at) => `[^1]: [paper](${at}v.md)\n[S]: [paper title](${at}v.md "t")\n[Source]: [paper](${at}v.md)\n[i]: ![a](${at}p.png)\n[TODO]: \`../../../tools/a.ts\`\n`;
+    const out = rewriteText(notes('../'), 'missions/m/README.md', 'archive/x/m/README.md', moves).text;
+    check('labels and code stay, the links inside are rewritten', out === notes('../../../missions/'), JSON.stringify(out));
+  }
+
+  // ---- a new name is written so that the link reads back and names the same file
+  {
+    for (const name of ['a) (b', '#1', 'q?', '100%', '[draft]', '!note', '`tick`', 'p](q', 'n:1', 'x y', 'a%20b', 'm<n>']) {
+      for (const file of ['x.md', 'g%.md']) {
+        const text = `[a](m/${file}) [c](<m/${file}>)\n[b]: m/${file}\n[d]: <m/${file}>\n`;
+        const out = rewriteText(text, 'missions/README.md', 'missions/README.md', [{ from: 'missions/m', to: `missions/${name}` }]).text;
+        const named = [...markdownTargets(out)].map((t) => relativeMarkdownTarget(t, 'missions/README.md')?.resolved);
+        check(`${name}/${file} reads back as itself`, named.length === 4 && named.every((n) => n === `missions/${name}/${file}`), JSON.stringify([out, named]));
+      }
+    }
+  }
+
+  // ---- angle marks: "=" is like a space, and nothing outside content/ is asked for
+  {
+    const moves = [{ from: 'missions/m', to: 'archive/x/m' }];
+    const equals = (there) => rewriteText('[a](<../m/l=m.md>)', 'missions/o/README.md', 'missions/o/README.md', moves, undefined, () => there).text;
+    check('an address with "=" is rewritten when the file is there, and only then', equals(true) === '[a](<../../archive/x/m/l=m.md>)' && equals(false) === '[a](<../m/l=m.md>)', JSON.stringify([equals(true), equals(false)]));
+    const ws = path.join(TMP, 'outside');
+    put(path.join(ws, 'content', 'missions', 'm', 'a b.md'), 'x\n');
+    put(path.join(ws, 'content', 'vault', 'v.md'), '[x](<../../../../outside dir/s f.md>) [y](<../missions/m/a b.md>)\n');
+    const asked = [];
+    const real = fs.existsSync;
+    fs.existsSync = (p) => { asked.push(String(p)); return real(p); };
+    let plan;
+    try { plan = planContentMove(ws, moves); } finally { fs.existsSync = real; }
+    check('a path that leaves content/ is never asked for', !asked.some((p) => p.includes('outside dir')), JSON.stringify(asked.filter((p) => p.includes('outside dir'))));
+    check('the link beside it is still rewritten', plan.files[0]?.text === '[x](<../../../../outside dir/s f.md>) [y](<../archive/x/m/a b.md>)\n', JSON.stringify(plan.files));
   }
 
   // ---- a real move: links, paths, state, tasks; intakes see nothing new

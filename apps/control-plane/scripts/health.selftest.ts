@@ -164,6 +164,27 @@ async function main() {
     assert.deepEqual(got, [["#nowhere", "heading"], ["Other.md", "case"], ["absent-ref.md", "missing"], ["absent.md", "missing"], ["lost.png", "missing"], ["other.md#third", "heading"]].sort());
   });
 
+  await check("links: definitions with a long title or their address on the next line, and a folder that can't be read", async () => {
+    const { brokenMarkdownLinks } = await import("../../../ops/scripts/lib/markdown-link-check.mjs");
+    const ws = workspace({
+      "content/a/page.md": [
+        '[a]: gone-1.md "The \\"big\\" plan"', '[b]: gone-2.md "a title', 'that goes on"', "[c]:", "  gone-3.md", "",
+        "[^1]: [paper](there.md)", "[S]: [paper title](there.md)", "[TODO]: `a.ts`", "Review", "", "[into](evidence/x.md)",
+      ].join("\n"),
+      "content/a/there.md": "x\n",
+      "content/a/evidence/x.md": "x\n",
+    });
+    const real = fs.readdirSync;
+    (fs as any).readdirSync = (p: string, ...rest: unknown[]) => {
+      if (String(p).endsWith("evidence")) throw Object.assign(new Error("closed"), { code: "EACCES" });
+      return (real as any)(p, ...rest);
+    };
+    let got;
+    try { got = brokenMarkdownLinks(ws); } finally { (fs as any).readdirSync = real; }
+    assert.deepEqual(got.broken.map((b) => b.target).sort(), ["gone-1.md", "gone-2.md", "gone-3.md"]);
+    assert.deepEqual(got.unread, [{ file: "a/evidence", why: "unreadable" }]);
+  });
+
   await check("the dashboard's form lets other work through and two calls share one run", async () => {
     const { brokenMarkdownLinks, brokenMarkdownLinksAsync } = await import("../../../ops/scripts/lib/markdown-link-check.mjs");
     let turns = 0, done = false;

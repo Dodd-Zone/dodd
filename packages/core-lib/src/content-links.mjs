@@ -8,6 +8,23 @@ import path from 'node:path';
 // A definition's address stands on its line or the next one, never after an empty line.
 const REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:[ \t]*(?:\r?\n[ \t]*)?)(?:(<)([^<>\n]*)(>)(?=\s|$)|(<?)(\S+?)(>?)(?=\s|$))/gm;
 
+/** Whether what a definition has after "]:" can be an address. "[^1]: [paper](a.md)" is a footnote that holds a
+ *  link, and "[TODO]: `a.ts`" is code. `angle`: what stands in <…>; else `plain`. */
+const isAddress = (angle, plain) => {
+  const address = angle ?? plain ?? '';
+  return address !== '' && !address.includes('](') && (angle !== undefined || !/^(?:!?\[|`)/.test(address));
+};
+
+// Nothing, or one title, which may hold escaped quotes and go on over lines up to an empty one.
+const TITLE = /[ \t]*(?:(?:"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*'|\([^()\\]*(?:\\[\s\S][^()\\]*)*\))[ \t]*)?(?=\r?\n|\r?$)/y;
+
+/** Whether nothing but a title stands from `at`, where a definition's address ends. */
+export function onlyTitleAt(text, at) {
+  TITLE.lastIndex = at;
+  const found = TITLE.exec(text);
+  return !!found && !/\n[ \t]*\r?\n/.test(found[0]);
+}
+
 /** Yield { t, e, end } for each inline link: the target is text.slice(t, e), the match ends at end. */
 function* inlineLinks(text) {
   const n = text.length;
@@ -158,11 +175,8 @@ export function* wikiLinkTargets(text) {
 
 export function* markdownTargets(text) {
   for (const { t, e } of inlineLinks(text)) yield text.slice(t, e);
-  for (const match of text.matchAll(REFERENCE)) if (match[3] ?? match[6]) yield match[3] ?? match[6];
+  for (const match of text.matchAll(REFERENCE)) if (isAddress(match[3], match[6])) yield match[3] ?? match[6];
 }
-
-// What may follow a definition's address on its line: nothing, or one title.
-const TITLE_ONLY = /^[ \t]*(?:(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*)?\r?$/;
 
 /** `rewrite(target, { angle })` gives the new target; `angle`: it stands in <…>. A target after a "<" that
  *  nothing closes is left alone, and so is a definition with words after its address. */
@@ -177,9 +191,8 @@ export function rewriteMarkdownTargets(text, rewrite) {
   }
   return (out + text.slice(last))
     .replace(REFERENCE, (all, open, lt, angle, gt, lt2, target, gt2, at, whole) => {
-      const end = whole.indexOf('\n', at + all.length);
       // "[TODO]: check the plan" and footnotes are words.
-      if (!TITLE_ONLY.test(whole.slice(at + all.length, end === -1 ? whole.length : end))) return all;
+      if (!isAddress(angle, target) || !onlyTitleAt(whole, at + all.length)) return all;
       if (lt) return angle ? open + lt + rewrite(angle, { angle: true }) + gt : all;
       if (lt2 && !gt2) return all;
       return open + lt2 + rewrite(target, { angle: false }) + gt2;

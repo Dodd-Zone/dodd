@@ -8,13 +8,17 @@
 // The dashboard uses the Async form, which lets other requests through between short pieces of the work.
 import fs from "node:fs";
 import path from "node:path";
-import { markdownTargets, relativeMarkdownTarget } from "../../../packages/core-lib/src/content-links.mjs";
+import { markdownTargets, onlyTitleAt, relativeMarkdownTarget } from "../../../packages/core-lib/src/content-links.mjs";
 import { classifyPath, readContentModel } from "../../../packages/core-lib/src/content-model.mjs";
 
 /** A larger file is named as not checked. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
-/** `text` without its backtick code spans (one paragraph at most), in one pass over its backtick runs. */
+// Stands where code or a comment was until the definitions are read: "[x]: `a`" must not take the next line as
+// its address.
+const GONE = "\0";
+
+/** `text` with its backtick code spans (one paragraph at most) gone, in one pass over its backtick runs. */
 function withoutCodeSpans(text) {
   const runs = [...text.matchAll(/`+|\n[ \t]*\n/g)];
   const next = [], seen = new Map();
@@ -28,7 +32,7 @@ function withoutCodeSpans(text) {
   for (let i = 0; i < runs.length; i++) {
     const close = next[i];
     if (close === undefined) continue;
-    out += text.slice(last, runs[i].index);
+    out += text.slice(last, runs[i].index) + GONE;
     last = runs[close].index + runs[close][0].length;
     i = close;
   }
@@ -40,7 +44,7 @@ function withoutComments(text) {
   for (let open = text.indexOf("<!--"); open !== -1; open = text.indexOf("<!--", from)) {
     const close = text.indexOf("-->", open + 4);
     if (close === -1) break;
-    out += text.slice(from, open);
+    out += text.slice(from, open) + GONE;
     from = close + 3;
   }
   return out + text.slice(from);
@@ -125,9 +129,11 @@ function* parse(source) {
     // "\[x](y)" and "[x\](y)" are words, not links.
     .replace(/(?<!\\)((?:\\\\)*)\\\[([^[\]\n]*)\]\(/g, "$1$2 (")
     .replace(/(?<!\\)((?:\\\\)*)\\\]\(/g, "$1 (")
-    // A footnote, or "[x]: some words", is not a link definition: keep only what follows its label.
-    .replace(/^( {0,3}\[[^\]\n]+\]:)([^\n]*)$/gm, (all, label, rest) =>
-      !label.trimStart().startsWith("[^") && /^[ \t]*(?:<[^<>]*>|\S+)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$/.test(rest) ? all : rest.trimStart());
+    // A footnote, or "[x]: some words", is not a link definition: keep only what follows its label. The address may
+    // stand on the next line.
+    .replace(/^( {0,3}\[[^\]\n]+\]:)([ \t]*(?:\n[ \t]*)?)(<[^<>\n]*>(?=\s|$)|(?!!?\[|`|\0)\S+)?/gm, (all, label, gap, address, at, whole) =>
+      !label.trimStart().startsWith("[^") && address && onlyTitleAt(whole, at + all.length) ? all : all.slice(label.length).trimStart())
+    .replaceAll(GONE, "");
   yield;
   const targets = new Set();
   let n = 0;
@@ -147,11 +153,18 @@ const isWithin = (dir, abs) => {
 };
 
 /** Finds a path by the names in the folders from the workspace's root down, never by asking for the path itself:
- *  { state: "there" | "case" | "missing" | "outside" | "unknown", path }. A link or junction is followed only
- *  when what it says stays inside (reading a link asks nobody else). */
+ *  { state: "there" | "case" | "missing" | "outside", path } or { state: "unknown", name } for what can't be read,
+ *  named from content/. A link or junction is followed only when what it says stays inside (reading a link asks
+ *  nobody else). */
 function finder(ws) {
   // content/ may itself be a link: what it leads to is the workspace's content.
-  const roots = [...new Set([path.resolve(ws), realPath(path.resolve(ws)), realPath(path.resolve(ws, "content"))])];
+  const content = [path.resolve(ws, "content"), realPath(path.resolve(ws, "content"))];
+  const roots = [...new Set([path.resolve(ws), realPath(path.resolve(ws)), content[1]])];
+  const unknown = (abs, base) => {
+    const root = content.find((dir) => isWithin(dir, abs));
+    const name = root ? path.relative(root, abs) : path.join("..", path.relative(base, abs));
+    return { state: "unknown", name: name.split(path.sep).join("/") };
+  };
   const listings = new Map();
   /** { names: Map name → is a link, loose: Map folded name → name }, or null when the folder can't be read. */
   const listing = (dir) => {
@@ -174,7 +187,7 @@ function finder(ws) {
     let at = base, exact = true;
     for (const part of path.relative(base, abs).split(path.sep).filter(Boolean)) {
       const dir = listing(at);
-      if (!dir) return { state: "unknown" };
+      if (!dir) return unknown(at, base);
       let name = part;
       if (!dir.names.has(part)) {
         dir.loose ??= new Map([...dir.names.keys()].map((n) => [fold(n), n]));
@@ -185,7 +198,7 @@ function finder(ws) {
       const next = path.join(at, name);
       if (!dir.names.get(name)) { at = next; continue; }
       let to;
-      try { to = path.resolve(at, fs.readlinkSync(next)); } catch { return { state: "unknown" }; }
+      try { to = path.resolve(at, fs.readlinkSync(next)); } catch { return unknown(next, base); }
       const end = find(to, hops + 1);
       if (end.path === undefined) return end;
       at = end.path;
@@ -253,6 +266,8 @@ function* check(ws, cache) {
       let to = abs;
       if (!here) {
         const end = find(path.resolve(root, link.resolved));
+        // A link into a folder that can't be read was not checked: the folder is named.
+        if (end.state === "unknown") unread.set(end.name, "unreadable");
         if (end.state === "missing" || end.state === "case") found(end.state);
         if (end.state !== "there") continue;
         to = end.path;
@@ -264,6 +279,7 @@ function* check(ws, cache) {
       try {
         if (fs.statSync(to).isDirectory()) {
           const readme = find(path.join(to, "README.md"));
+          if (readme.state === "unknown") unread.set(readme.name, "unreadable");
           if (readme.state === "missing") found("heading", anchor); // a folder with no README has no heading
           if (readme.path === undefined) continue;
           to = readme.path;
