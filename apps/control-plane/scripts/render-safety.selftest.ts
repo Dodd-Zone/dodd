@@ -80,7 +80,7 @@ check("a <placeholder> outside backticks stays visible", placeholder.includes("&
 
 // Only these may import marked: everything else renders through renderMarkdown.
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const ALLOWED = new Set(["lib/markdown.ts", "lib/links.ts", "lib/marked-safe.ts", "scripts/render-safety.selftest.ts"]);
+const ALLOWED = new Set(["lib/markdown.ts", "lib/links.ts", "lib/marked-safe.ts", "scripts/render-safety.selftest.ts", "scripts/outside-pictures.selftest.ts"]);
 const offenders: string[] = [];
 const walk = (dir: string) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

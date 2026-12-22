@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from 'react';
 import { useLostFocus } from '../use-lost-focus.ts';
 import { giveBack, holdBack, placeOf, type Place } from './behind.ts';
 import type { PanelForm } from './use-panel-form.ts';
@@ -34,10 +34,7 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
     const panel = root.current!;
     const active = document.activeElement;
     if (!nowhere() && !panel.contains(active)) opener.current = active;
-    if (shown.current !== record) {
-      if (shown.current !== null) panel.scrollTop = 0;
-      place.current = undefined;
-    }
+    if (shown.current !== record) place.current = undefined;
     // On every change, because the row is no longer marked, or gone, by the time the panel closes.
     place.current = placeOf(list?.current, opener.current) ?? place.current;
     const moved = shown.current !== record;
@@ -45,7 +42,7 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
     const covers = form === 'sheet' && (moved || stood.current !== form) && !panel.contains(active);
     shown.current = record;
     stood.current = form;
-    if ((moved && takeFocus) || covers) target.current?.focus({ preventScroll: form !== 'page' });
+    if ((moved && takeFocus) || covers) target.current?.focus({ preventScroll: form !== 'page' || target.current === panel });
   });
 
   useLayoutEffect(() => (form === 'sheet' ? holdBack(root.current!) : undefined), [form, root]);
@@ -67,7 +64,8 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
       const { list, form, onClose } = now.current;
       const active = document.activeElement;
       const panel = root.current!;
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !onClose) return;
+      // A key that is held down says it again and again: it left a field, and must not go on to close the panel.
+      if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || e.isComposing || !onClose) return;
       if (!nowhere() && !panel.contains(active) && !(form === 'panel' && list?.current?.contains(active))) return;
       if (Array.from(document.querySelectorAll(OTHER_DIALOG)).some((other) => other !== panel && !other.contains(panel))) return;
       e.preventDefault();
@@ -78,6 +76,14 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, [root, target]);
+
+  // A part of the record may take its own control away without a word to the panel: then the panel looks after the focus too.
+  const [, look] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const parts = new MutationObserver(() => { if (nowhere()) look(); });
+    parts.observe(root.current!, { childList: true, subtree: true });
+    return () => parts.disconnect();
+  }, [root]);
 
   // A control that goes away with focus in it. A component in the panel that gives focus on by itself, such as a question, does that first.
   const keepFocus = useLostFocus(() => {

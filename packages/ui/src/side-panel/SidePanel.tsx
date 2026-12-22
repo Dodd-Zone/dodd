@@ -1,5 +1,5 @@
 'use client';
-import { useId, useLayoutEffect, useRef, useState, type ElementType, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ElementType, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from '../button/Button.tsx';
 import { EmptyState } from '../empty-state/EmptyState.tsx';
 import { InlineAlert } from '../inline-alert/InlineAlert.tsx';
@@ -14,13 +14,14 @@ import { isSafeHref } from '../text-link/tree.ts';
 import { usePressGuard } from '../use-press-guard.ts';
 import { usePanelFocus } from './use-panel-focus.ts';
 import { usePanelForm, type PanelForm } from './use-panel-form.ts';
+import { usePanelScroll } from './use-panel-scroll.ts';
 import { useRoom } from './use-room.ts';
 
 export const PANEL_STATES = ['ready', 'loading', 'missing', 'error'] as const;
 export type PanelState = (typeof PANEL_STATES)[number];
 
 export interface SidePanelProps extends RecordHeaderProps {
-  /** The id of the record that is open. When it changes, the panel shows another one: it goes to its top, and takes focus. */
+  /** The id of the record that is open. When it changes, the panel shows another one: it goes to its top, and takes focus. `children` and `footer` start anew, so nothing typed for one record stands under the next. */
   record: string;
   /** How it stands. `auto` follows the window; `sheet` is for a page without a list, `page` for a record at an address of its own. */
   form?: PanelForm;
@@ -80,6 +81,7 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   useLayoutEffect(() => { target.current = heading.current ?? root.current; });
   const hasFooter = !isNothing(footer);
   useRoom(root, top, bottom, hasFooter);
+  usePanelScroll(root, record, wanted, form, takeFocus); // first, because focus may scroll too
   const keepFocus = usePanelFocus({ root, target, list, record, form, alone: wanted === 'page', takeFocus, onClose });
 
   // The second press of the double click that opened this record is not meant for what now stands under it.
@@ -95,9 +97,8 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   };
 
   const name = textOr(title, BLANK[state]);
-  const { hideTitle = false, recordKey, status } = header;
+  const { hideTitle = false } = header;
   const link = isSafeHref(fullPage) && fullPage !== '';
-  const described = recordKey !== undefined || status !== undefined || header.facts?.length;
   return (
     <>
       {form === 'sheet' ? <div className="dodd-panel-scrim" onClickCapture={guard} onClick={close} /> : null}
@@ -109,8 +110,8 @@ export function SidePanel(props: SidePanelProps): ReactElement {
         <div ref={top} data-part="header">
           <PanelHeader
             {...header} title={title} blank={BLANK[state]} record={record} titleRef={heading} onRename={state === 'ready' ? onRename : undefined}
-            titleAttrs={[['id', `${id}-title`], ['class', 'dodd-focus'], ['tabindex', '-1'], ...(described ? [['aria-describedby', `${id}-line`] as const] : [])]}
-            lineAttrs={[['id', `${id}-line`]]}
+            titleAttrs={[['id', `${id}-title`], ['class', 'dodd-focus'], ['tabindex', '-1']]}
+            lineId={`${id}-line`}
             tools={link || onClose ? (
               <>
                 {link ? <TextLink href={fullPage} label="Open full page" kind="page" as={as} /> : null}
@@ -123,9 +124,9 @@ export function SidePanel(props: SidePanelProps): ReactElement {
           {state === 'loading' ? <div data-part="notice"><Skeleton label={textOf(title) ? `Loading ${name}` : 'Loading the record'} layout={{}} note /></div> : null}
           {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} /></div> : null}
           {state === 'error' ? <div data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} onRetry={onRetry} retrying={retrying} focusAfter={target} /></div> : null}
-          {state === 'loading' ? null : children}
+          {state === 'loading' ? null : <Fragment key={record}>{children}</Fragment>}
         </div>
-        {hasFooter ? <div ref={bottom} data-part="footer">{footer}</div> : null}
+        {hasFooter ? <div ref={bottom} data-part="footer"><Fragment key={record}>{footer}</Fragment></div> : null}
         <span data-part="spoken" role="status">{read.said}</span>
       </div>
     </>

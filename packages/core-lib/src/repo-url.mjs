@@ -19,7 +19,8 @@ export function trimRepoEnding(text) {
 /**
  * { scheme, host, port, path } of a remote address, split where Git splits it, or null for a local
  * path. The scp forms (host:path, [host:port]:path) have the scheme "ssh". Scheme and host are in
- * lower case, the user is left out, and the path has no first slash. Takes a text of any length.
+ * lower case, the user is left out, and the path has no first slash. Over http a "?", "#" or "\" ends
+ * the host too and stays in the path. Takes a text of any length.
  */
 export function remoteParts(address) {
   const text = String(address ?? "").trim();
@@ -27,12 +28,13 @@ export function remoteParts(address) {
   const colon = text.indexOf(":", slash === -1 ? 0 : text.lastIndexOf("]", slash) + 1);
   if (colon < 1 || (slash !== -1 && slash < colon)) return null;
   const isUrl = text.startsWith("://", colon);
+  const scheme = isUrl ? text.slice(0, colon).toLowerCase() : "ssh";
   const from = isUrl ? colon + 3 : 0;
-  const to = isUrl ? text.indexOf("/", from) : colon;
-  if (to === -1) return null;
+  const to = isUrl ? from + text.slice(from).search(scheme.includes("http") ? /[/?#\\]/ : /\//) : colon;
+  if (to < from) return null;
   const place = text.slice(from, to).toLowerCase();
   const [host, ...port] = place.slice(place.lastIndexOf("@") + 1).replace(/[[\]]/g, "").split(":");
-  return { scheme: isUrl ? text.slice(0, colon).toLowerCase() : "ssh", host: host.replace(/\.$/, ""), port: port.join(":"), path: text.slice(to + 1) };
+  return { scheme, host: host.replace(/\.$/, ""), port: port.join(":"), path: text.slice(to).replace(/^[/:]/, "") };
 }
 
 const GITHUB_SCHEMES = new Set(["https", "http", "git+https", "ssh", "git+ssh", "ssh+git", "git"]);
@@ -64,6 +66,6 @@ export function repoFromRemoteUrl(url) {
   // Any machine name can be an alias: only the ssh configuration knows what it stands for.
   const alias = /^(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/]([\w.-]+\/[\w.-]+)$/.exec(text);
   if (alias) return alias[1];
-  // Without a scheme the host comes first, as in `gh --repo`: host/owner/name or //host/owner/name.
-  return repoOnGitHub(remoteParts(text) ? text : `https://${text.replace(/^\/\//, "")}`);
+  // Without a scheme the host comes first and goes up to the slash, as in `gh --repo`: host/owner/name or //host/owner/name.
+  return repoOnGitHub(remoteParts(text) ? text : `git://${text.replace(/^\/\//, "")}`);
 }

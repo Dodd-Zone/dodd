@@ -677,14 +677,17 @@ export function repoOfUrl(url) {
 /**
  * The owner/name an address on GitHub ends in, lower case, whatever stands before it and however
  * long it is; null for a local path and for another host. An ssh host alias counts when it names
- * GitHub: github-work, github.com-work, work-github.com. GitHub's host counts anywhere before the repo, as a whole name.
+ * GitHub (github-work, github.com-work, mygithub.com), unless plain folders stand before the repo: GitHub
+ * has none, so that is another machine. GitHub's host counts anywhere before the repo, as a whole name.
  */
 function repoAtEnd(url) {
   const at = remoteParts(trimRepoEnding(String(url ?? "").trim().toLowerCase()));
   if (!at || at.scheme === "file") return null;
   const { host } = at;
-  const isGitHub = (name) => name === "github.com" || name.endsWith(".github.com");
-  const alias = at.scheme.includes("ssh") && (host.split(/[-_]/).some(isGitHub) || (host.includes("github") && !host.includes(".")));
+  const isGitHub = (name) => `.${name}`.replace(/\.$/, "").endsWith(".github.com");
+  const parts = at.path.split("/").filter(Boolean);
+  const machine = parts.length > 2 && parts.every((part) => /^\w[\w.-]*$/.test(part));
+  const alias = at.scheme.includes("ssh") && !machine && (/github\.com(?:[-_]|$)/.test(host) || (host.includes("github") && !host.includes(".")));
   const names = `${host}/${at.port}/${at.path}`.split(/[^\w.\\-]+/).filter(Boolean); // A path with "\" is one name.
   if (!alias && !names.slice(0, -2).some(isGitHub)) return null;
   return names.slice(-2).join("/");
@@ -1012,11 +1015,11 @@ export function outwardRepos(env = process.env) {
   return new Set(["dodd-zone/dodd", ...extra]);
 }
 
-/** owner/name, lower case, from a --repo value (owner/name, github.com/owner/name or a URL); null for none. */
+/** owner/name, lower case, from a --repo value (owner/name, github.com/owner/name or a URL, which gh reads up to a "?" or "#"); null for none. */
 function normRepo(value) {
   if (!value) return null;
   const text = trimRepoEnding(String(value).trim().toLowerCase());
-  return repoOfUrl(text) ?? repoAtEnd(remoteParts(text) ? text : `https://${text}`) ?? text;
+  return repoOfUrl(trimRepoEnding(text.split(/[?#]/, 1)[0])) ?? repoAtEnd(remoteParts(text) ? text : `https://${text}`) ?? text;
 }
 
 // gh <group> <action>: the flags that carry text inline and the ones that name a file.

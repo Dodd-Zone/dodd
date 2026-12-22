@@ -105,7 +105,7 @@ describe("Side panel", { concurrency: true }, () => {
     assert.equal(await closes(), 1);
   });
 
-  check("column, sheet and page are the same elements: a resize keeps focus, typed text and the scroll", async ({ page, ex }) => {
+  check("column, sheet and page are the same elements: a resize keeps focus and typed text", async ({ page, ex }) => {
     await standStill(page);
     const { panel, row } = parts(ex);
     await row(0).click();
@@ -124,6 +124,87 @@ describe("Side panel", { concurrency: true }, () => {
       // Beside a sheet and a column the page scrolls no part of it away.
       assert.equal(await style(panel, "overflowY"), form === "page" ? "visible" : "auto", form);
     }
+  });
+
+  check("a window that turns or changes its size keeps the place in the record", async ({ page, ex }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { panel, row } = parts(ex);
+    await row(0).click();
+    await panel.waitFor();
+    /** How far a heading in the middle of the record is from the upper edge of what is seen of it. */
+    const off = () => panel.evaluate((root) => {
+      const heading = [...root.querySelectorAll("[data-part=body] h3")].find((h) => h.textContent === "Checklist");
+      const head = root.querySelector(":scope > [data-part=header]");
+      const scrolls = getComputedStyle(root).overflowY === "auto";
+      const edge = scrolls ? root.getBoundingClientRect().top + (getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0) : 0;
+      return { off: Math.round(heading.getBoundingClientRect().top - edge), scrolls };
+    });
+    await page.evaluate((by) => scrollBy(0, by), (await off()).off);
+    assert.ok(Math.abs((await off()).off) <= 1);
+    // Drawn twice, so that the scrolling was heard before the window changes again.
+    const drawn = () => page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+    for (const [width, height, scrolls] of [[844, 390, true], [390, 844, false], [1024, 600, true], [700, 900, false], [1920, 1080, true], [390, 844, false]]) {
+      await drawn();
+      await page.setViewportSize({ width, height });
+      const role = width <= 760 ? "region" : width <= 1240 ? "dialog" : "complementary";
+      await page.waitForFunction((r) => document.querySelector('[data-example="beside-a-list-live"] .dodd-panel').getAttribute("role") === r, role);
+      await drawn();
+      const now = await off();
+      assert.ok(now.scrolls === scrolls && Math.abs(now.off) <= 12, `${width}x${height}: ${JSON.stringify(now)}`);
+    }
+  });
+
+  check("another record starts empty, at its top", async ({ page, ex }) => {
+    await standStill(page);
+    const { panel, title, row } = parts(ex);
+    const field = panel.getByRole("textbox", { name: "Comment", exact: true });
+    await row(1).click();
+    await field.fill("Only for this one");
+    await settled(page);
+    await row(2).click();
+    await hasFocus(title, "the heading of the other record");
+    assert.equal(await field.inputValue(), "");
+  });
+
+  check("a held Escape leaves the field and goes no further", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { panel, title, row } = parts(ex);
+    await row(1).click();
+    const field = panel.getByRole("textbox", { name: "Comment", exact: true });
+    await field.fill("Half a thought");
+    for (let i = 0; i < 5; i += 1) await page.keyboard.down("Escape");
+    await page.keyboard.up("Escape");
+    await hasFocus(title, "the heading");
+    assert.deepEqual([await field.inputValue(), await events()], ["Half a thought", ["open ATLAS-141"]]);
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "detached" });
+  });
+
+  check("sheet: what comes to the page later is out of reach too, a message is not, and closing lets go of all of it", async ({ page, ex }) => {
+    await page.setViewportSize(WINDOW.sheet);
+    await standStill(page);
+    const { panel, title, row } = parts(ex);
+    await row(1).click();
+    await hasFocus(title, "the heading");
+    const late = await page.evaluate(async () => {
+      const add = (to, html) => { const e = document.createElement("div"); e.innerHTML = html; to.append(e); return e; };
+      const split = document.querySelector('[data-example="beside-a-list-live"] .ex-split');
+      const list = split.querySelector(".ex-list-of");
+      const [beside, atEnd] = [add(split, '<a href="#late">Late row</a>'), add(document.body, "<button>Late button</button>")];
+      const inside = add(list, '<a href="#late">Late row in the list</a><p aria-live="polite">Late message</p>');
+      await null;
+      const held = (e) => Boolean(e.closest("[inert]"));
+      return [beside.firstChild, atEnd.firstChild, inside.firstChild, list.querySelector(".dodd-rows a"), inside.lastChild].map(held);
+    });
+    assert.deepEqual(late, [true, true, true, true, false]);
+    for (let i = 0; i < 40; i += 1) {
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => /^Late/.test(document.activeElement.textContent)), false);
+    }
+    await title.focus();
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "detached" });
+    assert.equal(await page.locator("[inert]").count(), 0);
   });
 
   check("sheet: the page behind is out of reach, messages are not; a press beside it closes it once", async ({ page, ex, events }) => {
@@ -245,6 +326,11 @@ describe("Side panel", { concurrency: true }, () => {
     await panel.getByRole("textbox", { name: "Comment", exact: true }).focus();
     await set(page, { field: false });
     await hasFocus(title, "the field is gone");
+    const hint = panel.getByRole("button", { name: "Hide this hint" });
+    await hint.focus();
+    await page.keyboard.press("Enter");
+    await hint.waitFor({ state: "detached" });
+    await hasFocus(title, "a part has taken its own button away");
     await row(4).focus();
     await set(page, { state: "loading" });
     await panel.locator(".dodd-skeleton").waitFor();
@@ -326,6 +412,19 @@ describe("Side panel", { concurrency: true }, () => {
     await hasFocus(row(3), "the row, which was hidden while the record was open");
   }, { view: "phone" });
 
+  for (const hideTitle of [false, true]) {
+    check(`a phone, far down a long list: a record opens at its top, ${hideTitle ? "with its title in the top bar" : "with its own title"}`, async ({ page, ex }) => {
+      await standStill(page);
+      const { panel, title, row } = parts(ex);
+      await page.addStyleTag({ content: ".ex-list-of { padding-top: 2400px; }" });
+      await set(page, { hideTitle });
+      await row(3).tap();
+      await hasFocus(hideTitle ? panel : title, "the record");
+      const { y } = await box(panel);
+      assert.ok(y >= -1 && y < 390, `the record begins at ${y}`);
+    }, { view: "phone" });
+  }
+
   check("header: one under the other in a panel, in a row on a page; tabs close it below", async ({ ex }) => {
     const at = async (root, part) => box(root.locator(`[data-part=${part}]`).first());
     const narrow = ex("side-panel", "task").locator(".dodd-record-header");
@@ -398,6 +497,24 @@ describe("Side panel", { concurrency: true }, () => {
     await end("saved");
     await button("From the next field").waitFor();
     assert.equal(await focused(ex("section-header", "with-a-link").getByRole("link")), true, "focus stays where it went");
+  });
+
+  check("title: its field is as high as its text, also when the window gets narrower", async ({ page, ex }) => {
+    const live = ex("record-header", "title-live");
+    await live.getByRole("button", { name: "Verify webhook retry backoff limits" }).click();
+    const field = live.getByRole("textbox", { name: "Title" });
+    await field.fill("Preserve the idempotency key of every payout across retries, also when the bank answers after the cut-off time and the worker has been restarted");
+    const [before, whole] = [(await box(field)).height, await field.evaluate((e) => e.scrollHeight <= e.clientHeight)];
+    assert.ok(whole && before < 80, `a wide window has room for it in one or two lines: ${before}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(([e, h]) => e.offsetHeight > h + 20 && e.scrollHeight <= e.clientHeight, [await field.elementHandle(), before], { timeout: 5_000 }).catch(async () => assert.fail(JSON.stringify([before, await box(field)])));
+    // However long or short the title is, the field stays inside its header and can be typed into.
+    for (const [width, text] of [[360, "Preserve the key of every payout ".repeat(12)], [360, "x".repeat(300)], [1920, "x".repeat(300)], [1920, "Preserve the key of every payout ".repeat(12)], [1920, ""], [360, ""]]) {
+      await page.setViewportSize({ width, height: 844 });
+      await field.fill(text);
+      const [inner, outer] = [await box(field), await box(live.locator(".dodd-record-header"))];
+      assert.ok(inner.x >= outer.x && inner.right <= outer.right + 0.5 && inner.width >= 150, `${width}px, ${text.length} letters: ${JSON.stringify([inner, outer])}`);
+    }
   });
 
   check("tabs: the arrow keys show another one, what was typed stays, and without a script the first look is right", async ({ page, ex, plain, events }) => {

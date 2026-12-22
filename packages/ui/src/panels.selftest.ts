@@ -131,6 +131,16 @@ test('Side panel: a title shown elsewhere still names it; no close, page or foot
   assert.ok(!html.includes('Close panel') && panel({ fullPage: '/work/atlas' }).includes('href="/work/atlas"'));
 });
 
+test('Side panel: a title is described by its line only where there is one', () => {
+  const none = { recordKey: undefined, status: undefined };
+  for (const facts of [undefined, [], [null, '', false]]) assert.ok(!panel({ ...none, facts }).includes('aria-describedby'), JSON.stringify(facts));
+  for (const some of [{ ...none, facts: [null, 'today'] }, { ...none, recordKey: null }, { ...none, status: 'Doing' }]) {
+    const html = panel(some);
+    const id = /aria-describedby="([^"]+)"/.exec(html)?.[1];
+    assert.ok(id && html.includes(`<div data-part="line" id="${id}">`), html);
+  }
+});
+
 test('Side panel: a section is named by its title', () => {
   assert.match(panel(), /<section aria-labelledby="([^"]+)" class="dodd-panel-section"><div class="dodd-section-header"><h3 data-part="title" id="\1">/);
 });

@@ -346,7 +346,8 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   post the FIX on the approved commit too, or push a new commit: a FIX only on the merge commit is gone
   when the same merge is made again. A PR that changes `ci.yml`, or whose tier is heavier now than the one
   reviewed, is reviewed again, and so is a rebase, a squash or a conflict solved by hand. CI runs on the new head as always;
-  the evidence pack stays the one of the reviewed commit. After a release, a merge of a `stage` commit from before it needs a review.
+  the evidence pack stays the one of the reviewed commit, and
+  so does the content check: the new head does not get one of its own yet. After a release, a merge of a `stage` commit from before it needs a review.
   When a lookup fails, nothing is posted and the next run tries again. The reasons are in the job's log and under
   `carries` in its `last-run.json`. The commits are fetched, never checked out, into
   `.dodd/cache/council-queue-reporter/repo.git`, which can be deleted at any time. It needs git 2.38 or newer.
@@ -367,7 +368,7 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   run is a refusal too. **When the PR changes `.github/workflows/ci.yml`**, the head's file must also pass the **base's** workflow lint
   (`lib/workflow-lint.mjs` of the checkout that runs the script, the map and the lint rules of the base commit, the file read at the
   head through the API): a PR's own `ci.yml` defines the `changes` job and the gates, so only a lint that is not the PR's can check them.
-  FIX and HOLD need none of it.
+  **The content of the head must be clean too** ("Content check before a PASS" below). FIX and HOLD need none of it.
 - If the status was posted but reading it back failed, the script says so and exits 3 (a
   failed POST exits 1).
 - **Who posts it: the council GitHub App, a separate status-only app.** Anyone with write access can
@@ -407,6 +408,71 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
   else gets `DODD_COUNCIL_APP_TOKEN_CMD`.
 - Only the coordinator posts it, after the council passed that head; the author never does.
   The PR body section stays the human record.
+
+### Content check before a PASS
+
+`council-status.mjs` checks the content of the PR's exact head against the private word list of the machine it runs
+on, and records a PASS only when the result is clean. The same check as a command:
+
+```bash
+node <core>/ops/scripts/council-scan.mjs --repo <owner>/<name> --pr <n> --sha <head>
+```
+
+It reads GitHub, posts nothing, and exits 0 (clean), 1 (found), 2 (usage) or 3 (not checked). Another script calls
+`scanPullRequest({ repo, pr, head, env })` of `ops/scripts/lib/council-scan.mjs` and gets the saved result. The leak scan in
+CI stays as it is.
+
+- **Setting it up (once per machine that records a PASS).** Without these a PASS is refused, and the message names the missing one:
+  - `LEAK_SCAN_DENYLIST_FILE`: the full path of the word list, a UTF-8 text file outside every repository, in the format the leak
+    scan reads. Only this file counts here, not `LEAK_SCAN_DENYLIST` and not a list in a pack folder.
+  - `LEAK_SCAN_DENYLIST_MIN_TERMS`: the number of words the list must at least have, so that a shortened list is noticed.
+  - `DODD_HOME`: the workspace that keeps the results (a scheduled job uses its `DODD_WORKSPACE_ROOT`).
+- **What is read:** every file the PR changes, as it is at the head; the message, author and committer of each of its commits;
+  title and body. For a release PR that is everything in `main..stage`. A symlink is the path it names. Binary files are counted, not searched.
+- **The PR is data.** Its commits are fetched as objects into an empty bare repository in the scratch folder and read with git
+  plumbing: no checkout, hook, filter or submodule, and no git configuration but the check's own. The scanner is the checkout that runs
+  it (use the installed core: a checkout that contains the head is refused). The allowlist is the `.leak-scan-allow.json` of the PR's
+  base commit, and a PR that changes that file is reported as such.
+- **"Not checked" is no approval.** A missing or short word list, another head, an answer or a file listing that is not complete, a
+  failed fetch, and more than 5,000 files, 5,000 commits, 10 MB in a file, 100 MB together or two minutes all end that way. Only
+  public repositories are supported: git gets no sign-in.
+- **A result is used again** for the same head, base commit, word list and scanner. When only the title or body changed, only they are read again.
+- **PRs from outside** (a fork, or an author who is not a member or collaborator): the outcome is only in the result file. The
+  command prints the same text for every outcome, and the refusal of `council-status` does not say which one it was.
+
+**The result file** is `<workspace>/.dodd/cache/council-scan/<owner>__<name>__<pr>.json` (lower case), one per PR, replaced by every
+run. Its format is a contract for other local tools:
+
+```json
+{
+  "schema": 1,
+  "repo": "Dodd-Zone/dodd",
+  "pr": 7,
+  "head": "<40 hex>",
+  "base": { "ref": "stage", "sha": "<40 hex>" },
+  "text_sha256": "<64 hex>",
+  "scanned_at": "2026-12-22T12:00:00.000Z",
+  "scanner": "council-scan/1 core/0.65.0",
+  "list": { "terms": 7, "modified": "2026-12-15T09:00:00.000Z" },
+  "outside": false,
+  "allowlist_changed": false,
+  "counts": { "files": 12, "binary": 0, "commits": 3 },
+  "verdict": "found",
+  "reason": null,
+  "findings": [{ "rule": "denylist", "file": "docs/a.md", "line": 12 }]
+}
+```
+
+- `verdict` is `clean` (no findings), `found` (at least one) or `not-checked` (no findings, and `reason` is a code from `REASONS` in
+  `lib/council-scan.mjs`; `base`, `text_sha256`, `list`, `allowlist_changed` and `counts` are then `null`, `outside` may be). `reason` is `null` otherwise.
+- `text_sha256` is the SHA-256 of the title, a NUL byte and the body in UTF-8 (nothing for no body). `list` is the number of words and the
+  modification time of the word list.
+- `file` is the path in the repository, or a name that starts with `/`, which no path in git does: `/pr/title`, `/pr/body`,
+  `/commit/<sha>/message`, `/commit/<sha>/people` (line 1 is the author, line 2 the committer) or `/file/<n>`. The last one is a file whose
+  path has a listed word: the n-th line of `git diff --name-only --no-renames <base sha>...<head>`. Line 0 is the path itself.
+- At most 100 findings of files and commits and 100 of title and body are listed. No result holds a word, a masked word or its length.
+- **A reader approves only when** the file parses, `schema` is 1, `repo` (in any letter case), `pr`, `head` and `base.ref` are the ones it is about to act on,
+  `text_sha256` matches the current title and body, `verdict` is `clean` and `findings` is empty. No file, or anything else, is not checked.
 
 ### Landing: merge queue
 

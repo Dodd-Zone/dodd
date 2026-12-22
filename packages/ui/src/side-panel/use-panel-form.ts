@@ -20,10 +20,14 @@ function useMedia(query: string): boolean {
   );
 }
 
+const inWindow = (form: PanelForm, phone: boolean, narrow: boolean): Exclude<PanelForm, 'auto'> =>
+  form === 'panel' || form === 'page' ? form : phone ? 'page' : form === 'sheet' || narrow ? 'sheet' : 'panel';
+
+/** The same at this moment, also before React has heard that the window changed. */
+export const formNow = (form: PanelForm) => inWindow(form, matchMedia(PHONE).matches, matchMedia(SHEET).matches);
+
 /** How a Side panel stands in this window: for a host that hides its list, or draws Back, while a record is open on a phone. */
 export function usePanelForm(form: PanelForm = 'auto'): Exclude<PanelForm, 'auto'> {
   if (!PANEL_FORMS.includes(form)) throw new Error(`unknown panel form: ${String(form)}`);
-  const [phone, narrow] = [useMedia(PHONE), useMedia(SHEET)];
-  if (form === 'panel' || form === 'page') return form;
-  return phone ? 'page' : form === 'sheet' || narrow ? 'sheet' : 'panel';
+  return inWindow(form, useMedia(PHONE), useMedia(SHEET));
 }

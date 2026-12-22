@@ -11,6 +11,12 @@ export interface RenameProps {
   renameError?: string | null;
 }
 
+/** As high as its text, in the width that it has. */
+const fit = (field: HTMLTextAreaElement) => {
+  field.style.height = 'auto';
+  field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+};
+
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The title of a record that can be renamed in place, and what went wrong with it. `record` changing drops an open field. */
@@ -35,11 +41,19 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     field.current?.focus();
     field.current?.select();
   }, [open]);
+  useLayoutEffect(() => { if (field.current) fit(field.current); }, [open, text]);
   useLayoutEffect(() => {
-    if (!field.current) return;
-    field.current.style.height = 'auto';
-    field.current.style.height = `${field.current.scrollHeight + field.current.offsetHeight - field.current.clientHeight}px`;
-  }, [open, text]);
+    const el = field.current;
+    if (!el) return;
+    let width = el.offsetWidth;
+    const sizes = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return; // only its height, by us
+      width = el.offsetWidth;
+      fit(el);
+    });
+    sizes.observe(el);
+    return () => sizes.disconnect();
+  }, [open]);
 
   if (!onRename) return undefined;
   const begin = () => {
@@ -81,7 +95,8 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     title: (
       <span data-part="edit" {...keepFocus}>
         <textarea
-          ref={field} rows={1} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
+          // A wide header makes room for as many letters as `cols` says, and without it for 20.
+          ref={field} rows={1} cols={Math.max(20, text.length)} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
           aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : undefined}
           onChange={(e) => setEdit({ ...edit, text: e.target.value })} onKeyDown={onKeyDown}
           // Not when the whole window loses focus: the field still has it then.

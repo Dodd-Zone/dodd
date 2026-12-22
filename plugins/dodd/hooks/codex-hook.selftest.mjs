@@ -178,6 +178,11 @@ try {
   const homePath = ["C:", "Users", "alice", "notes.txt"].join("\\");
   const outward = runHook("tool", base("PreToolUse", { tool_name: "Bash", tool_input: { command: `gh pr create --repo dodd-zone/dodd --title t --body "see ${homePath}"` } }));
   check("tool Bash: outward text with a local path for dodd-zone/dodd is blocked with the ask note", outward.out?.hookSpecificOutput?.permissionDecision === "deny" && outward.out.hookSpecificOutput.permissionDecisionReason.includes(ASK_NOTE), outward.raw);
+  // One address of the protected repo and another machine's: the same answer as from the other harnesses' hooks.
+  for (const [i, [address, stopped]] of [["mygithub.com:dodd-zone/dodd.git", true], ["https:///GitHub.com/dodd-zone/dodd", true], ["github-backup:mirrors/dodd-zone/dodd.git", false]].entries()) {
+    const push = runHook("tool", base("PreToolUse", { tool_name: "Bash", tool_input: { command: `git push ${address} HEAD:main` } }));
+    check(`tool Bash: the git guard reads the address of a push (${i + 1} of 3)`, push.status === 0 && (push.out?.hookSpecificOutput?.permissionDecision === "deny") === stopped, push.raw);
+  }
   const offGuard = runHook("tool", base("PreToolUse", { cwd: protectedCore, tool_name: "Bash", tool_input: { command: "git reset --hard HEAD~1" } }), { env: { DODD_GIT_GUARD: "0" } });
   check("tool Bash: DODD_GIT_GUARD=0 turns the git guard off", offGuard.out?.hookSpecificOutput?.permissionDecision === undefined, offGuard.raw);
 
