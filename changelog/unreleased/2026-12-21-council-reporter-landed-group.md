@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "The council queue reporter no longer posts a failure on a merge group commit that already landed."
+summary: "No failure on work that already landed — The council queue reporter no longer posts a failure on a merge group commit that is already in stage."
 ---
 
 ## What changed

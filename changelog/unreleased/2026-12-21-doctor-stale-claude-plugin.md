@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "doctor warns when the Claude Code copy of the dodd plugin differs from the core's, with the update command."
+summary: "Doctor spots an outdated dodd plugin — It warns when Claude Code's copy differs from the core's, and shows the update command."
 ---
 
 ## What changed

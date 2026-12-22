@@ -1,6 +1,6 @@
 ---
 type: Security
-summary: "Confine inbox ids, lesson merge targets and path-picker requests to their own folders on every platform."
+summary: "Inbox, lesson and path-picker requests stay in their own folders — Inbox ids, lesson merge targets and path-picker requests are confined on every platform."
 ---
 
 ## What changed

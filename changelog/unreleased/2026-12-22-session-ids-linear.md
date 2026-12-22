@@ -1,6 +1,6 @@
 ---
 type: Security
-summary: "Session-id lookups read a log's frontmatter with a linear row scan."
+summary: "Session lookups are read in linear time — Finding a session id in a log's frontmatter no longer slows down on crafted text."
 ---
 
 ## What changed

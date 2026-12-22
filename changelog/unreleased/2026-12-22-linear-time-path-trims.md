@@ -1,6 +1,6 @@
 ---
 type: Security
-summary: "Linear-time text handling for the slash trims in paths, links and addresses."
+summary: "Long paths and links are read in linear time — The slash trims in paths, links and addresses no longer slow down on crafted text."
 ---
 
 ## What changed

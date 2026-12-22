@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "The scheduled content commit leaves files still being written and scratch folders for the next run."
+summary: "The scheduled content commit skips unfinished files — It leaves files still being written and scratch folders for the next run."
 ---
 
 ## What changed
