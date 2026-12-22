@@ -56,7 +56,7 @@ import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStat
 const USAGE = 'usage: council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]';
 const MAX_PAGES = 20;
 /** No small change is looked at this long after the start of a run: the job ends after two minutes. */
-const SMALL_WINDOW_MS = 45_000;
+const SMALL_WINDOW_MS = 30_000;
 
 const QUERY = 'query($owner:String!,$name:String!,$branch:String!,$after:String){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){entries(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{state baseCommit{oid} headCommit{oid committedDate} pullRequest{number}}}}}}';
 

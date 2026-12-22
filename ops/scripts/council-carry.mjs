@@ -20,7 +20,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CI_FILE } from './lib/ci-attest.mjs';
-import { computeTier, lighter } from './lib/council-pass.mjs';
+import { computeLevel, lighter } from './lib/council-pass.mjs';
 import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, bindingSuffix, councilStatusOf, ghApi, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
 import { runGh } from './lib/gh.mjs';
 
@@ -61,6 +61,8 @@ export function noVerdict(repo, sha, env) {
 
 /** The tier a PASS was given for, from its description ("PASS T1 ..."; "T1 (computed T2)" was reviewed as T1). Null when it names none. */
 export const reviewedTier = (description) => /^PASS (T[123])\b/.exec(String(description ?? ''))?.[1] ?? null;
+/** The review a PASS stands for, as council-status.mjs writes it behind the tier. Null in a PASS from before it did. */
+const reviewWord = (description) => /^PASS T[123](?: \(computed T[123]\))? (full review|one review)\b/.exec(description)?.[1] ?? null;
 
 const NO_CONFIG = '/dev/null'; // git for Windows knows this name; it refuses os.devNull
 function git(dir, args, { timeoutMs = 30_000 } = {}) {
@@ -122,7 +124,7 @@ export function cleanStageMerge({ dir, url, head, reviewed }) {
  * carried | would-carry (dry run) | refused (a review is needed) | retry (a lookup failed; the next run tries again). A head that has a
  * status, or whose first parent has no PASS, is an ordinary pull request and gives no row. Throws only when the listing fails.
  */
-export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = `https://github.com/${repo}.git`, tierOf = computeTier, prove = cleanStageMerge, now: clock = Date.now }) {
+export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = `https://github.com/${repo}.git`, tierOf = computeLevel, prove = cleanStageMerge, now: clock = Date.now }) {
   const rows = [];
   const until = clock() + PROOF_WINDOW_MS;
   for (const { number, head, parents: [reviewed] } of mergedHeads(repo, env)) {
@@ -168,7 +170,7 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = 
         continue;
       }
       const tail = bindingSuffix(number, last.base, last.baseSha);
-      postCouncilStatus(repo, head, 'success', `PASS ${tier} carried from ${reviewed.slice(0, 7)}${tail}`, { env, url: old.status.target_url });
+      postCouncilStatus(repo, head, 'success', `${['PASS', tier, reviewWord(old.status.description), 'carried from', reviewed.slice(0, 7)].filter(Boolean).join(' ')}${tail}`, { env, url: old.status.target_url });
       const mine = councilStatusOf(repo, head, env);
       if (mine?.creatorId !== cfg.botId) throw new Error('the posted status is not the council app\'s');
       row.outcome = 'carried';

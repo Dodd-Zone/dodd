@@ -86,7 +86,7 @@ function main(argv) {
   if (!REPO_RE.test(o['--repo']) || !/^[1-9]\d{0,3}$/.test(o['--count'])) throw new Error('bad --repo or --count');
   const repo = o['--repo'];
   const rule = parseReviewRule(fs.readFileSync(path.join(ROOT, RULE_FILE), 'utf8'));
-  const people = ({ number, head, author }) => (rule.accounts.has(author) ? historyProblem({ repo, pr: number, head, accounts: rule.accounts }) : 'it does not come from our own accounts');
+  const people = ({ number, head, author }) => (rule.accounts.has(author) ? historyProblem({ repo, pr: number, head, accounts: rule.accounts, verdicts: false }) : 'it does not come from our own accounts');
   const rows = lastMerges({ count: Number(o['--count']), page: (n) => ghApi(`repos/${repo}/pulls?state=closed&base=${INTEGRATION_BRANCH}&sort=updated&direction=desc&per_page=100&page=${n}`) }).map((merge) => ({ ...merge, ...reviewOfMerge({ merge, rule, people }) }));
   console.log(reportLines(rows, rule.small.sampleOneIn).join('\n'));
 }

@@ -9,14 +9,19 @@
     "max_line_chars": 1000,
     "sample_one_in": 5,
     "never": [
-      "{,**/}.*",
+      "{,**/}.*{,/**}",
+      "ops/scripts/**",
+      "packages/core-lib/**",
+      "modules/updates/**",
+      "{,**/}{prompts,references,skills,agents,commands}/**",
+      "{,**/}route.{ts,js,tsx}",
+      "{,**/}{proxy,middleware}.{ts,js}",
       "{,**/}e2e/**",
       "{,**/}gates/**",
       "{,**/}{fixtures,__fixtures__,tests,__tests__}/**",
       "{,**/}*{selftest,testkit,fixture,acceptance,smoke,harness,preload,suppressions,known-bugs,baseline}*",
       "{,**/}*{runner,lint,parity,-check}*.{js,mjs,cjs,ts,mts,cts,tsx,json,yml,yaml,sh}",
-      "{,**/}{tsconfig,next.config,eslint.config,vitest.config,playwright.config}*",
-      "ops/scripts/ci-*",
+      "{,**/}{tsconfig*,*.config.*}",
       "ops/parity/**",
       "{,**/}license*"
     ]

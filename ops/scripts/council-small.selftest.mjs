@@ -9,7 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reportOnce, writeLastRun } from './council-queue-reporter.mjs';
 import { NEEDED_CHECKS, smallOnce } from './council-small.mjs';
-import { appEnv, councilConfig, smallChangeText } from './lib/council.mjs';
+import { carryOnce } from './council-carry.mjs';
+import { attestPr } from './lib/council-pass.mjs';
+import { appEnv, councilConfig, smallChangeText, trustedPosters } from './lib/council.mjs';
 import { BASE, world } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -140,6 +142,33 @@ check('a pull request that fails does not keep the next one waiting', rows.lengt
   check('a damaged memory is no answer', ask('none')[0]?.outcome === 'approved');
 }
 
+// --- a run that is ended in the middle: what it did is kept, and the next run goes on behind it
+{
+  const memory = () => JSON.parse(fs.readFileSync(path.join(dir, 'small-changes.json'), 'utf8'));
+  put({ prs: [open({ number: 6 }), open()], checks: green() });
+  fs.writeFileSync(path.join(dir, 'small-changes.json'), JSON.stringify({ 99: { key: 'closed', again: null } }));
+  let during = null;
+  once({ now: () => 5, tierOf: (repo, number) => { if (number === 7) during = memory(); return tier({ review: 'one' })(); } });
+  check('the answer of the first pull request and the start of the second one are saved at once', during[6]?.again === null && during[7]?.again === 5 + 10 * 60_000 && !!during[99], during);
+  check('at the end only the open ones are kept', Object.keys(memory()).join() === '6,7' && memory()[7].again === null, memory());
+}
+
+// --- the merge queue and a carried PASS ask for the level alone: nothing is read for the review
+{
+  const old = verdict({ state: 'success', description: `PASS T3 scores 9 pr=7 base=stage@${BASE}` });
+  const extra = () => get().calls.filter((c) => c === 'history' || c.includes('review-rule')).length;
+  const files = () => get().calls.filter((c) => c.includes('/pulls/7/files')).length;
+  put();
+  const a = attestPr({ repo: 'o/r', number: 7, head: HEAD, baseSha: BASE, env });
+  check('the merge queue reads nothing for the review', a.ok === true && files() === 1 && extra() === 0, get().calls);
+  put({ statuses: { [OTHER]: [old] }, prs: [open({ parents: [OTHER, BASE] })] });
+  const carried = carryOnce({ repo: 'o/r', env, cfg, posters: trustedPosters(env0, cfg), dir, prove: () => ({ ok: true }) });
+  check('a carried PASS reads nothing for the review', carried[0]?.outcome === 'carried' && files() === 1 && extra() === 0, { carried, calls: get().calls });
+  put();
+  once({ tierOf: undefined });
+  check('control: the job for small changes does', get().posts.length === 1 && files() === 2 && extra() === 2, get().calls);
+}
+
 // --- in the reporter: off by default, after the queue, and nothing that goes wrong here fails the run
 const report = (over = {}, on = true) => reportOnce({ repo: 'o/r', env: env0, cfg: { ...cfg, smallChanges: on }, carryDir: path.join(dir, 'repo.git'), carry: () => [], ...over });
 put();
@@ -148,7 +177,7 @@ check('switched off (the default): nothing is asked or posted', cfg.smallChanges
 check('without a folder nothing is asked either', report({ carryDir: null, small: () => { called++; return []; } }).small.length === 0 && called === 0);
 let seen = null;
 let res = report({ now: () => 1000, small: (o) => { seen = o; return [{ number: 7, head: HEAD, outcome: 'retry', reason: `token ${TOKEN}` }]; } });
-check('switched on: it gets the app token, the folder and an end, and a token in a reason is masked', seen.env.GH_TOKEN === TOKEN && seen.dir === dir && seen.until === 46_000 && res.failed === false && !JSON.stringify(res).includes(TOKEN), res);
+check('switched on: it gets the app token, the folder and an end, and a token in a reason is masked', seen.env.GH_TOKEN === TOKEN && seen.dir === dir && seen.until === 31_000 && res.failed === false && !JSON.stringify(res).includes(TOKEN), res);
 res = report({ small: () => { throw new Error('boom'); } });
 check('an error is a row, not a failed run', res.failed === false && res.small[0].outcome === 'retry' && res.small[0].reason === 'boom');
 const root = path.join(tmp, 'ws');

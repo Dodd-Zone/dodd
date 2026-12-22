@@ -267,10 +267,11 @@ check('FIX needs neither tier nor evidence', r.status === 0 && get().posts.at(-1
 {
   const T2 = [{ filename: 'packages/x/src/a.ts', status: 'modified' }];
   put({ ...world() });
-  for (const scores of [null, '9', '9/10', '9 / 10', '9.5/10', '9/', '/9', 'good', '9 out of 10', '99/99']) {
+  for (const scores of [null, '9', '9/10', '9 / 10', '9.5/10', '9/', '/9', 'good', '9 out of 10', '99/99', '10/10', '9/10/8', '8/10, 9', '9, 8/ 10']) {
     r = pass([], {}, scores);
     check(`a T1 PASS with the scores ${JSON.stringify(scores)} is refused, nothing posted`, REFUSED(r, /a full review needs two reviewers/), r);
   }
+  check('the refusal shows how to write two full scores', /"10, 10"/.test(r.stderr), r);
   for (const scores of ['9/8', '9 and 9', '9, 8', '10/9', '10, 10', '8.5/9/9']) {
     put({ ...world() });
     r = pass([], {}, scores);
@@ -290,7 +291,7 @@ check('FIX needs neither tier nor evidence', r.status === 0 && get().posts.at(-1
   put({ ...world({ files: T2, packTier: 'T2', canned: { [`repos/${REPO}/contents/.github/review-rule.json?ref=${BASE}`]: { fail: 'HTTP 502: bad gateway' } } }) });
   r = pass();
   check('a review rule that cannot be read: refused, nothing posted', REFUSED(r, /cannot compute the review tier/), r);
-  check('scoreCount', scoreCount('9') === 1 && scoreCount('9/9/8') === 3 && scoreCount('') === null && scoreCount(undefined) === null && scoreCount('9/11') === null);
+  check('scoreCount', scoreCount('9') === 1 && scoreCount('9/9/8') === 3 && scoreCount('') === null && scoreCount(undefined) === null && scoreCount('9/11') === null && scoreCount('10, 10') === 2 && scoreCount('10/10') === null);
 }
 
 // the evidence pack's tier

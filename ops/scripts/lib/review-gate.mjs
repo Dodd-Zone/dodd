@@ -10,6 +10,8 @@ import { duplicateKey, foldPath, globRegex } from './path-map.mjs';
 export const RULE_FILE = '.github/review-rule.json';
 /** What council-status.mjs writes into the verdict. */
 export const REVIEW_WORD = { full: 'full review', one: 'one review', none: 'one review' };
+/** The words of an approval without a review (council-small.mjs). They never hold "PASS": that word stands for a review. */
+export const SMALL_CHANGE = 'small change, no review needed';
 
 // A test counts by its name, never by its folder; fixture data is JSON, text or a picture.
 export const TEST_NAME = /\.(?:selftest|test|spec)\.(?:[cm]?[jt]sx?)$|(?:^|\/)selftest\.[cm]?[jt]sx?$/;
@@ -52,23 +54,34 @@ export function patchRuns(patch) {
 
 const CODE_LINE = /^\s*(?!\/\/|\*|\/\*)\S/;
 const SKIPS = /\b(?:skip|only|todo|fixme|fails|skipIf|runIf)\s*[(.:[]|\bx(?:it|test|describe)\b/i;
-// What ends a test early, hides a part of it or resets its count. A new test file needs some of these itself.
-const ENDS = /\bprocess\.\w*(?:exit|abort|kill)\w*|\bexitCode\b|\/\*|\*\/|\breturn\s*;|\breturn\s*$|\b(?:failed|failures|errors)\s*(?:=(?!=)|-=|--)/i;
+// What an added line of an existing test may not hold: a word that can end a test or leave a part of it out, wherever it stands; a comment
+// block; a line end inside the line. This and the next two checks catch the ordinary mistakes, not every way to weaken a test: that is why
+// some small changes are looked at later (inSample).
+const REFUSED = /return|skip|only|todo|exit|abort|kill|continue|break|throw|\/\*|\*\/|\r(?!$)|[\u2028\u2029]/i;
 
-/** Could these added lines of a test change what the lines around them do? Only whole statements with closed brackets cannot. */
-function opensOrCloses(added) {
-  const last = added.filter((l) => CODE_LINE.test(l)).at(-1);
-  if (last === undefined) return false;
-  if (!/[;,}]\s*(?:\/\/.*)?$/.test(last)) return true;
+/** Does this line set something that it does not declare itself? The attributes of HTML in a text (`<a href="x"`) and the name of a CSS variable are no assignment. */
+function setsSomething(line) {
+  const rest = line
+    .replace(/(<\w+\s(?:\[\^>\]\*)?)(?:[\w:-]+="[^"=]*"\s*)+/g, '$1')
+    .replace(/[=!]==?|=>|(?<![<>])[<>]=/g, '')
+    .replace(/\b(?:const|let|var)\s+[^=;()]*=/g, '');
+  return /=|\+\+|(?<!var\()--/.test(rest);
+}
+
+/** Are these added lines whole statements? Then they do not change what the lines around them mean. */
+function wholeStatements(added) {
+  const code = added.filter((l) => /^\s*(?!\/\/)\S/.test(l));
+  if (!code.length) return true;
+  if (!/^\s*[\w$@{]/.test(code[0]) || !/[;}]\s*(?:\/\/.*)?$/.test(code.at(-1))) return false;
   const depth = { '(': 0, '[': 0, '{': 0 };
   const opener = { ')': '(', ']': '[', '}': '{' };
   let ticks = 0;
-  for (const c of added.join('\n')) {
+  for (const c of code.join('\n')) {
     if (c in depth) depth[c]++;
-    else if (c in opener && --depth[opener[c]] < 0) return true;
+    else if (c in opener && --depth[opener[c]] < 0) return false;
     else if (c === '`') ticks++;
   }
-  return ticks % 2 === 1 || Object.values(depth).some((n) => n !== 0);
+  return ticks % 2 === 0 && Object.values(depth).every((n) => n === 0);
 }
 
 /** Why a change of a test file could weaken it, or null: a small change may add to a test and nothing else. */
@@ -79,7 +92,7 @@ function weakened(f) {
   if (runs.some((r) => r.removed.length)) return `${f.path}: a test loses or changes a line`;
   if (runs.some((r) => r.added.some((l) => SKIPS.test(l)))) return `${f.path}: a line that can switch a test off`;
   if (f.status === 'added') return null;
-  return runs.some((r) => r.added.some((l) => ENDS.test(l)) || opensOrCloses(r.added)) ? `${f.path}: added lines that can change the test around them` : null;
+  return runs.some((r) => r.added.some((l) => REFUSED.test(l) || setsSomething(l)) || !wholeStatements(r.added)) ? `${f.path}: added lines that can change the test around them` : null;
 }
 
 /**
@@ -97,7 +110,7 @@ export function notSmall({ files, limits, patches }) {
   for (const f of files) {
     if (f.class === 'instruction') return `${f.path}: instructions that agents follow`;
     const held = [f.path, f.from].find((p) => p && !isTest(p) && limits.never.some((re) => re.test(foldPath(p))));
-    if (held) return `${held}: it decides what is tested or checked`;
+    if (held) return `${held}: a place where every change gets a review`;
   }
   const texts = patches();
   for (const f of files) {

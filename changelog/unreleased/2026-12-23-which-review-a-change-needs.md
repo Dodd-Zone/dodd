@@ -5,8 +5,8 @@ summary: "The review tool says which review a pull request needs: two reviewers,
 
 ## What changed
 - `review-tier.mjs --pr` prints `review: { needed, reasons }` with `full`, `one` or `none`. The limits and our own accounts are in `.github/review-rule.json`, read at the pull request's base commit.
-- The `package.json` of a private package that changes only `exports`, to files of that package, is T2 instead of T1.
-- `council-status.mjs` writes "full review" or "one review" into a PASS, and refuses a full review with fewer than two scores.
+- The `package.json` of a private package that only gets new `exports`, for files of that package, is T2 instead of T1.
+- `council-status.mjs` writes "full review" or "one review" into a PASS, and refuses a full review with fewer than two scores. Two full scores are written `10, 10`.
 - `council-queue-reporter` can approve small changes as "small change, no review needed" (`council-small.mjs`), only with the new setting `councilSmallChanges`. The merge queue accepts a PASS or exactly that text.
 - `council-report.mjs` (read-only) shows which review the last merged pull requests needed, and picks small ones to look at later.
 

@@ -18,7 +18,7 @@
 //                                              state.queueSeq = [[nodes], [nodes], ...] answers the 1st listing with the 1st, the 2nd with the 2nd, ... (the last sticks); an entry null = a queue with
 //                                              no merge queue, 'fail' = the listing fails (HTTP 500): a queue that changes between two runs' reads (a group that merges while it is judged)
 //   graphql (open pull requests)               state.openPrs = [{ number, head, parents: [..], ...more fields of the pull request, status? }] (council-carry.mjs, council-small.mjs)
-//   graphql (one pull request's history)        state.history = { headRefOid?, authors: [ids], moves } (review-tier.mjs; default: its head, one own commit, never retargeted)
+//   graphql (one pull request's history)        state.history = { headRefOid?, authors: [ids], verdicts: [the text of the council status of each commit], moves } (review-tier.mjs; default: its head, one own commit, no status, never retargeted); logged in state.calls as "history"
 //   GET .../actions/variables/<name>           state.variables[name]
 //   GET .../compare/<a>...<b>?per_page=1       { status: state.compare["<a>...<b>"] ?? "ahead" }
 //   GET .../compare/stage...<sha>?per_page=1   { status: state.compare["stage...<sha>"] ?? "ahead" } (the bare name: what a tag named stage could answer)
@@ -65,7 +65,9 @@ if (endpoint === 'graphql') {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f' || args[i] === '-F') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
   if (/\bpullRequest\(/.test(f.query ?? '')) {
     const h = { authors: [53573740], moves: 0, ...st.history };
-    out({ data: { repository: { pullRequest: { headRefOid: h.headRefOid ?? st.prs[f.number].head, commits: { totalCount: h.commits ?? h.authors.length, nodes: h.authors.map((id) => ({ commit: { author: { user: id === null ? null : { databaseId: id } } } })) }, timelineItems: { totalCount: h.moves + 8, filteredCount: h.moves } } } } });
+    st.calls = [...(st.calls ?? []), 'history'];
+    fs.writeFileSync(file, JSON.stringify(st));
+    out({ data: { repository: { pullRequest: { headRefOid: h.headRefOid ?? st.prs[f.number].head, commits: { totalCount: h.commits ?? h.authors.length, nodes: h.authors.map((id, i) => ({ commit: { author: { user: id === null ? null : { databaseId: id } }, status: h.verdicts?.[i] ? { context: { description: h.verdicts[i] } } : null } })) }, timelineItems: { totalCount: h.moves + 8, filteredCount: h.moves } } } } });
   }
   if (/\bpullRequests\(/.test(f.query ?? '')) out({ data: { repository: { pullRequests: { nodes: (st.openPrs ?? []).map(({ head, parents = [], status = null, ...more }) => ({ headRefOid: head, commits: { nodes: [{ commit: { oid: head, status, parents: { nodes: parents.map((oid) => ({ oid })) } } }] }, ...more })) } } } });
   if (st.queuePages) {

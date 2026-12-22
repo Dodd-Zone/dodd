@@ -7,6 +7,7 @@
 // against a fake gh (DODD_GH_BIN).
 import { spawnSync } from 'node:child_process';
 import { runGh } from './gh.mjs';
+import { SMALL_CHANGE } from './review-gate.mjs';
 
 export const COUNCIL_CONTEXT = 'dodd/council';
 export const SHA_RE = /^[0-9a-f]{40}$/;
@@ -57,8 +58,6 @@ export function parseBinding(description) {
   return m ? { pr: Number(m[1]), branch: m[2], baseSha: m[3] } : null;
 }
 
-/** The words of an approval without a review (council-small.mjs). They never hold "PASS": that word stands for a review. */
-export const SMALL_CHANGE = 'small change, no review needed';
 /** The whole status text for a small change: the words and the binding, nothing else. */
 export const smallChangeText = (pr, baseSha) => `${SMALL_CHANGE}${bindingSuffix(pr, INTEGRATION_BRANCH, baseSha)}`;
 

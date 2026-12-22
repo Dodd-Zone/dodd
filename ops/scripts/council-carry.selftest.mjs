@@ -160,6 +160,11 @@ check('the next run does nothing: the head has its status', run().length === 0 &
 put({ head: cleanTwice, parents: [clean, stage2], old: status({ description: posts[0].description }) });
 rows = run();
 check('a carried PASS is carried again over the next clean merge', rows[0]?.outcome === 'carried' && get().posts[0].description.startsWith(`PASS T1 carried from ${clean.slice(0, 7)} `), rows);
+for (const [text, want] of [['PASS T1 full review scores 9/9 round 1', 'PASS T1 full review'], ['PASS T1 (computed T3) full review scores 9/9', 'PASS T1 full review'], ['PASS T1 one review carried from abcdef1', 'PASS T1 one review'], ['PASS T1 scores full review', 'PASS T1']]) {
+  put({ old: status({ description: `${text} pr=7 base=stage@${BASE}` }) });
+  run();
+  check(`the carried PASS names the review of the old one, if that does: "${text}"`, get().posts[0]?.description === `${want} carried from ${approved.slice(0, 7)} pr=7 base=stage@${BASE}`, get().posts);
+}
 put();
 rows = run({ dryRun: true });
 check('a dry run posts nothing', rows[0]?.outcome === 'would-carry' && get().posts.length === 0, rows);

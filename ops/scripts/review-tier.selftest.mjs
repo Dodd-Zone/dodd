@@ -231,19 +231,18 @@ check('an invalid new mode throws', throws(() => classifyEntry({ status: 'modifi
 check('an invalid old mode throws', throws(() => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: 'abc', mode: '100644' })));
 check('a numeric mode throws', throws(() => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: 100644, mode: '100644' })));
 
-// --- a private package's manifest that changes nothing but its exports is T2; whatever is not certain stays T1
+// --- a private package's manifest that only gets new exports is T2; whatever is not certain stays T1
 const PKG = { name: '@x/ui', version: '1.0.0', private: true, dependencies: { a: '1' }, exports: { '.': './src/index.ts', './old': { types: './src/old.d.ts', default: './src/old.ts' }, './*': './src/*/index.ts' } };
 const pkgFiles = new Set(['src/index.ts', 'src/new.ts', 'src/a+b.ts', 'inner/package.json', 'inner/x.ts'].map((x) => `packages/ui/${x}`).concat('packages/other/x.ts', 'src/new.ts'));
-const pkg = (over, entry = {}) => ({ path: 'packages/ui/package.json', status: 'modified', oldMode: '100644', mode: '100644', manifest: { before: JSON.stringify(PKG), after: typeof over === 'string' ? over : JSON.stringify({ ...PKG, ...over }), hasFile: (p) => pkgFiles.has(p) }, ...entry });
+const pkg = (over, entry = {}) => ({ path: 'packages/ui/package.json', status: 'modified', oldMode: '100644', mode: '100644', manifest: { before: JSON.stringify(PKG), after: typeof over === 'string' ? over : JSON.stringify({ ...PKG, ...over }), hasFile: (p) => pkgFiles.has(p), hadFile: (p) => p === 'packages/ui/src/taken/index.ts' }, ...entry });
 const withExport = (target, key = './new') => ({ exports: { ...PKG.exports, [key]: target } });
 for (const [name, over] of [
   ['a new entry for a file of the package', withExport('./src/new.ts')],
   ['a new entry with conditions', withExport({ types: './src/new.ts', default: './src/a+b.ts' })],
-  ['a new entry that blocks a path', withExport(null)],
-  ['an entry taken away', { exports: { '.': './src/index.ts' } }],
+  ['a new entry before the others', { exports: { './new': './src/new.ts', ...PKG.exports } }],
 ]) {
   const r = classifyEntry(pkg(over));
-  check(`exports only is T2: ${name}`, r.tier === 'T2' && r.rule === 'exports-only', r);
+  check(`new exports are T2: ${name}`, r.tier === 'T2' && r.rule === 'exports-only', r);
 }
 for (const [name, over, entry] of [
   ['another key changed too', { ...withExport('./src/new.ts'), version: '1.0.1' }],
@@ -263,6 +262,15 @@ for (const [name, over, entry] of [
   ['a target in node_modules', withExport('./node_modules/a/x.js')],
   ['a target in a package inside this one', withExport('./inner/x.ts')],
   ['a target that does not exist', withExport('./src/gone.ts')],
+  ['an existing entry pointed at another file of the package', withExport('./src/new.ts', '.')],
+  ['an entry taken away', { exports: { '.': './src/index.ts' } }],
+  ['an entry taken away and another one added', { exports: { '.': './src/index.ts', './new': './src/new.ts' } }],
+  ['a condition added to an existing entry', withExport({ types: './src/old.d.ts', import: './src/new.ts', default: './src/old.ts' }, './old')],
+  ['the conditions of an existing entry in another order', withExport({ default: './src/old.ts', types: './src/old.d.ts' }, './old')],
+  ['the entries in another order', { exports: { './*': PKG.exports['./*'], '.': PKG.exports['.'], './old': PKG.exports['./old'] } }],
+  ['a new entry for a name that a pattern already gave', withExport('./src/new.ts', './taken')],
+  ['a new entry that blocks a path', withExport(null)],
+  ['a new entry that is a condition', withExport('./src/new.ts', 'default')],
   ['a new pattern', withExport('./src/*/new.ts', './*/new')],
   ['an existing entry pointed at a file that does not exist', withExport('./src/gone.ts', '.')],
   ['one bad target in a list of conditions', withExport({ types: './src/new.ts', default: '../other/x.ts' })],

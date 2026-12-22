@@ -5,6 +5,7 @@
 //   node ops/scripts/review-tier.mjs --base <ref> --head <ref> [--cwd <repo>]
 //   node ops/scripts/review-tier.mjs --pr <n> --repo <owner/name>
 //   options: --floor T1|T2|T3   never report a tier below this (also DODD_REVIEW_TIER_FLOOR)
+//            --level-only       leave `review` out and don't read what only it needs (the merge queue asks this way)
 //
 // Prints one JSON object: { tier, reasons[], files: [{ path, class, tier, rule }], source, floor, review: { needed, reasons[] }, ci: { groups, all } } (ci: the CI groups the
 // same map selects for the diff; `all` when every group is selected).
@@ -23,7 +24,7 @@
 //        can never be T3.
 //   T1 for paths that write data, decide permissions, hold secrets, own or kill processes,
 //        upgrade, migrate, roll back or release, activate or approve, run as hooks, define CI,
-//        or pin dependencies (manifests, lockfiles; a private package's manifest that changes only its `exports` is T2, exportsOnly). The T1 places are the `tiers` of .github/path-map.json; T1_TOKENS stays here.
+//        or pin dependencies (manifests, lockfiles; a private package's manifest that only gets new `exports` is T2, exportsOnly). The T1 places are the `tiers` of .github/path-map.json; T1_TOKENS stays here.
 //   T2 for everything else, including any path no rule names (unknown is T2, never T3),
 //        and for the instructions agents execute (CLAUDE.md, SKILL.md, prompts, templates),
 //        wherever they sit, fixtures and docs included.
@@ -49,7 +50,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
 import { MAP_FILE, contentsText, duplicateKey, foldedT1, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
-import { FIXTURE_DATA, RULE_FILE, TEST_NAME, notSmall, parseReviewRule } from './lib/review-gate.mjs';
+import { FIXTURE_DATA, RULE_FILE, SMALL_CHANGE, TEST_NAME, notSmall, parseReviewRule } from './lib/review-gate.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -245,21 +246,21 @@ export function classifyPath(rawPath, entry = {}, map = checkoutMap()) {
   return place.mapped || r.rule !== place.id ? r : hit('code', r.tier, 'default', CODE_EXT.test(p) ? 'code or configuration' : 'unknown path (unknown is T2)');
 }
 
-// --- a package manifest whose only change is `exports` (T2). Everything that is not certain keeps it T1.
+// --- a package manifest that only gets new `exports` (T2). Everything that is not certain keeps it T1.
 const MANIFEST_RULE = 'manifest-lock';
 const MANIFEST = /^((?:[^/]+\/)+)package\.json$/; // not the root manifest: that one is the workspace
 
-/** Every target of an `exports` value, each as the JSON text of [where, target]. Throws on a value that is not a path, a condition or null. */
-function exportTargets(value, where = []) {
-  if (value === null) return [];
-  if (typeof value === 'string') return [JSON.stringify([where, value])];
-  if (typeof value !== 'object') throw new Error('not an exports value');
-  return Object.entries(value).flatMap(([k, v]) => exportTargets(v, [...where, k]));
+/** Every file an `exports` value names. Throws on anything but a path or conditions with paths. */
+function exportTargets(value) {
+  if (typeof value === 'string') return [value];
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('not a path');
+  return Object.values(value).flatMap(exportTargets);
 }
 
 /**
- * True when <entry> changes nothing but the `exports` of a package that is private before and after, and every new target is a file of
- * that package. `entry.manifest` = { before, after (the two texts, or null), hasFile(path) at the head }.
+ * True when <entry> does nothing but add exports to a package that is private before and after: every export of the base is still there,
+ * unchanged and in the same order, and each new one names files of that package and takes nothing over from an old pattern.
+ * `entry.manifest` = { before, after (the two texts, or null), hasFile(path) at the head, hadFile(path) at the merge base }.
  */
 export function exportsOnly({ status, path: p, oldMode, mode, manifest }) {
   const dir = MANIFEST.exec(p)?.[1];
@@ -271,16 +272,25 @@ export function exportsOnly({ status, path: p, oldMode, mode, manifest }) {
       return json;
     });
     const rest = (json) => JSON.stringify({ ...json, exports: null });
-    if (rest(before) !== rest(after)) return false;
-    const known = new Set(exportTargets(before.exports));
-    return exportTargets(after.exports).filter((t) => !known.has(t)).every((t) => {
-      const [, target] = JSON.parse(t);
+    const old = Object.entries(before.exports);
+    const isNew = ([key]) => !Object.hasOwn(before.exports, key);
+    const now = Object.entries(after.exports);
+    if (rest(before) !== rest(after) || JSON.stringify(now.filter((e) => !isNew(e))) !== JSON.stringify(old)) return false;
+    // Did an old pattern give a file for this name? Then the new export would take its place.
+    const wasThere = (key) => old.some(([pattern, value]) => {
+      const [start, end] = pattern.split('*');
+      if (end === undefined || !key.startsWith(start) || !key.endsWith(end) || key.length < start.length + end.length) return false;
+      const name = key.slice(start.length, key.length - end.length);
+      return exportTargets(value).some((t) => manifest.hadFile(dir + t.replaceAll('*', name).slice(2)));
+    });
+    const isOwnFile = (target) => {
       const parts = target.split('/');
       if (!/^\.\/[\w@.+/-]+$/.test(target) || parts.slice(1).some((x) => ['', '.', '..', 'node_modules'].includes(x))) return false;
       // a folder with a manifest of its own is another package
       const inner = parts.slice(1, -1).some((_, i) => manifest.hasFile(`${dir}${parts.slice(1, i + 2).join('/')}/package.json`));
       return !inner && manifest.hasFile(dir + target.slice(2));
-    });
+    };
+    return old.every(([key]) => key.startsWith('.')) && now.filter(isNew).every(([key, value]) => /^\.(?:\/[\w@.+-]+)*$/.test(key) && !wasThere(key) && exportTargets(value).every(isOwnFile));
   } catch {
     return false;
   }
@@ -399,7 +409,8 @@ export function entriesFromGit({ base, head, cwd = process.cwd() }) {
         const r = spawnSync('git', ['cat-file', 'blob', `${commit}:${e.path}`], { cwd, maxBuffer: MAX_VISUAL_BYTES + 1, windowsHide: true });
         return r.status === 0 ? decodeText(r.stdout) : null;
       };
-      e.manifest = { before: text(mergeBase), after: text(sha.head), hasFile: (p) => /^100(?:644|755) blob /.test(gitRun(cwd, ['ls-tree', '--full-tree', sha.head, '--', p])) };
+      const isFile = (commit) => (p) => /^100(?:644|755) blob /.test(gitRun(cwd, ['ls-tree', '--full-tree', commit, '--', p]));
+      e.manifest = { before: text(mergeBase), after: text(sha.head), hasFile: isFile(sha.head), hadFile: isFile(mergeBase) };
     }
   }
   return { entries, shas: { base: sha.base, head: sha.head, mergeBase } };
@@ -532,7 +543,8 @@ export function entriesFromPr({ pr, repo }) {
       entry.content = blobText(repo, head, f.filename);
     }
     if (hasTwoManifests(entry)) {
-      entry.manifest = { before: blobText(repo, baseTree.get(oldPath), oldPath), after: blobText(repo, head, f.filename), hasFile: (p) => /^100(?:644|755)$/.test(headTree.get(p)?.mode ?? '') };
+      const isFile = (tree) => (p) => /^100(?:644|755)$/.test(tree.get(p)?.mode ?? '');
+      entry.manifest = { before: blobText(repo, baseTree.get(oldPath), oldPath), after: blobText(repo, head, f.filename), hasFile: isFile(headTree), hadFile: isFile(baseTree) };
     }
     return entry;
   });
@@ -590,18 +602,20 @@ function stackedT1(repo, head, stage) {
   return whole.tier === 'T1' ? whole.reasons[0] : null;
 }
 
-const HISTORY = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid commits(first:100){totalCount nodes{commit{author{user{databaseId}}}}} timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT],first:1){filteredCount}}}}'; // totalCount would count every event
+const HISTORY = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid commits(first:100){totalCount nodes{commit{author{user{databaseId}} status{context(name:"dodd/council"){description}}}}} timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT,HEAD_REF_FORCE_PUSHED_EVENT],first:1){filteredCount}}}}'; // totalCount would count every event
 
-/** Why the history of a pull request keeps it from being small, or null: it was stacked on another one, or holds work of somebody else. */
-export function historyProblem({ repo, pr, head, accounts }) {
+/** Why the history of a pull request keeps it from being small, or null: it was stacked or its branch was rewritten, a commit already got a verdict, or somebody else worked on it. Without <verdicts>, a verdict does not count (council-report.mjs: nearly every merged change has one). */
+export function historyProblem({ repo, pr, head, accounts, verdicts = true }) {
   const [owner, name] = repo.split('/');
   const pull = ghObject(['api', 'graphql', '-f', `query=${HISTORY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${pr}`], 'history').data?.repository?.pullRequest;
   const commits = pull?.commits;
   const moves = pull?.timelineItems?.filteredCount;
   if (!Array.isArray(commits?.nodes) || !Number.isInteger(moves)) throw new TierError('the history of the pull request is unreadable');
   if (pull.headRefOid !== head) throw new TierError('the pull request has another head now');
-  if (moves > 0) return 'it was stacked on another pull request before';
+  if (moves > 0) return 'it was stacked on another pull request before, or its branch was rewritten';
   if (commits.nodes.length !== commits.totalCount) return 'it has too many commits';
+  // Any verdict of the council: a PASS can stand on a commit that got a FIX first. Only the text for a small change is none.
+  if (verdicts && commits.nodes.some((c) => c?.commit?.status?.context && !String(c.commit.status.context.description).startsWith(`${SMALL_CHANGE} pr=`))) return 'the council already looked at one of its commits';
   return commits.nodes.every((c) => accounts.has(c?.commit?.author?.user?.databaseId)) ? null : 'it holds a commit that is not from our own accounts';
 }
 
@@ -644,6 +658,7 @@ function parseArgs(argv) {
     else if (a === '--pr') o.prText = take();
     else if (a === '--repo') o.repo = take();
     else if (a === '--floor') o.floor = take();
+    else if (a === '--level-only') o.levelOnly = true;
     else throw new TierError(`unknown argument ${JSON.stringify(a)}`);
   }
   return o;
@@ -701,8 +716,10 @@ export function run(argv, env = process.env) {
     source = { kind: 'pr', repo: o.repo, pr: Number(o.prText), baseSha: loaded.shas.base, headSha: loaded.shas.head, mergeBase: loaded.shas.mergeBase, map: 'base' };
   }
   const result = classifyDiff(loaded.entries, map ? { floor, map } : { floor });
+  const ci = ciGroups(loaded.entries, map ?? checkoutMap());
+  if (o.levelOnly) return { source, ...result, ci };
   const review = pr_ ? reviewOf({ repo: o.repo, pr: Number(o.prText), loaded, result }) : { needed: result.tier === 'T1' ? 'full' : null, reasons: result.tier === 'T1' ? result.reasons : ['a local diff does not say who wrote it: ask with --pr'] };
-  return { source, ...result, review, ci: ciGroups(loaded.entries, map ?? checkoutMap()) };
+  return { source, ...result, review, ci };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {

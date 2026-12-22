@@ -25,6 +25,8 @@ const ACTIONS_APP = 15368;
 // A pull request that needs a review is asked about again when it changes; one whose checks are not green, or that failed otherwise, later.
 const CHECKS_MS = 2 * 60_000;
 const AGAIN_MS = 10 * 60_000;
+// The job ends after two minutes: these two and the start limit of the reporter fit into that.
+const TIER_MS = 20_000;
 const SCAN_MS = 45_000;
 const QUERY = `query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){pullRequests(first:100,states:OPEN,baseRefName:$branch,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number isDraft isCrossRepository updatedAt headRefOid baseRefOid commits(last:1){nodes{commit{oid status{context(name:"${COUNCIL_CONTEXT}"){state}}}}}}}}}`;
 
@@ -70,10 +72,11 @@ const readMemory = (file) => {
  * review (it needs one) | waiting (something was not ready) | retry (a lookup failed). <dir> holds small-changes.json, the answers that need
  * not be asked again. No new one starts after <until>. Throws only when the listing fails.
  */
-export function smallOnce({ repo, env, cfg, dir, dryRun = false, until = Infinity, now = Date.now, tierOf = computeTier, scan = scanPullRequest, attest = attestHeavyJobs, holdsHead = runsFromHead }) {
+export function smallOnce({ repo, env, cfg, dir, dryRun = false, until = Infinity, now = Date.now, tierOf = (r, n, e) => computeTier(r, n, e, { timeoutMs: TIER_MS }), scan = scanPullRequest, attest = attestHeavyJobs, holdsHead = runsFromHead }) {
   const file = path.join(dir, 'small-changes.json');
   const memory = dryRun ? {} : readMemory(file);
   const next = {};
+  const save = (all) => { if (!dryRun) writeJsonAtomic(file, all); };
   const rows = [];
   for (const { number, head, key } of openCandidates(repo, env)) {
     const known = memory[number];
@@ -85,6 +88,9 @@ export function smallOnce({ repo, env, cfg, dir, dryRun = false, until = Infinit
     const row = { number, head, outcome: 'waiting', reason: null };
     rows.push(row);
     let wait = AGAIN_MS;
+    // Saved before and after each one: a run that is ended does not start with the same pull request again.
+    next[number] = { key, again: now() + wait };
+    save({ ...memory, ...next });
     try {
       row.reason = checksProblem(repo, head, env);
       if (row.reason) {
@@ -115,8 +121,9 @@ export function smallOnce({ repo, env, cfg, dir, dryRun = false, until = Infinit
       Object.assign(row, { outcome: 'retry', reason: String(e?.message ?? e).split('\n')[0] });
     } finally {
       next[number] = { key, again: row.outcome === 'review' ? null : now() + wait };
+      save({ ...memory, ...next });
     }
   }
-  if (!dryRun) writeJsonAtomic(file, next);
+  save(next); // without the pull requests that are closed
   return rows;
 }

@@ -9,6 +9,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { FIXTURE_DATA, TEST_NAME, inSample, notSmall, parseReviewRule, patchRuns } from './lib/review-gate.mjs';
+import { foldPath } from './lib/path-map.mjs';
+import { classifyPath } from './review-tier.mjs';
 import { BASE, MERGE_BASE, RULE_TEXT, b64, world } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -61,10 +63,13 @@ not('code with new test data only', /without a new check/, code(), file('ops/fix
 not('no files', /no changed files/);
 not('a T1 file', /is T1/, code(), test(), file('package.json', add('x'), { tier: 'T1' }));
 not('instructions for agents', /instructions/, file('CLAUDE.md', add('Do this.'), { class: 'instruction' }), test());
-for (const p of ['apps/control-plane/e2e/known-bugs.json', 'apps/control-plane/e2e/run.mjs', 'apps/control-plane/gates/policy.json', 'apps/control-plane/gates/eslint-suppressions.json', 'ops/scripts/ci-parallel-packages.mjs', 'ops/scripts/lib/parallel-runner.mjs', 'packages/activation/src/testkit.mjs', 'ops/scripts/fixtures/run.mjs', 'ops/scripts/changelog-check.mjs', 'packages/ui/tsconfig.json', '.gitattributes', 'apps/control-plane/.gitignore', 'OPS/scripts/CI-parallel-packages.mjs']) {
-  not(`${p}, which decides what is tested`, /decides what is tested/, file(p, add('x')), test());
+for (const p of ['apps/control-plane/e2e/known-bugs.json', 'apps/control-plane/e2e/run.mjs', 'apps/control-plane/gates/policy.json', 'apps/control-plane/gates/eslint-suppressions.json', 'ops/scripts/ci-parallel-packages.mjs', 'ops/scripts/lib/parallel-runner.mjs', 'packages/activation/src/testkit.mjs', 'ops/scripts/fixtures/run.mjs', 'ops/scripts/changelog-check.mjs', 'packages/ui/tsconfig.json', '.gitattributes', 'apps/control-plane/.gitignore', 'OPS/scripts/CI-parallel-packages.mjs',
+  'ops/scripts/ensure-native.mjs', 'ops/scripts/new/tool.mjs', 'packages/core-lib/src/gh-accounts.mjs', 'packages/core-lib/package.json', 'modules/updates/dodd.module.yaml', 'apps/control-plane/postcss.config.mjs', '.vscode/tasks.json', 'packages/x/.config/a.json', 'plugins/dodd/commands/x.md', 'plugins/dodd/skills/ship/references/x.md', 'modules/x/prompts/a.md', 'plugins/dodd/agents/a.md',
+  'apps/control-plane/app/foo/route.ts', 'apps/control-plane/app/foo/Route.tsx', 'apps/control-plane/proxy.ts', 'apps/control-plane/middleware.ts']) {
+  not(`${p}, where every change gets a review`, /every change gets a review/, file(p, add('x')), test());
 }
-not('a file moved out of a place that decides what is tested', /decides what is tested/, file('ops/x.mjs', add('x'), { from: 'apps/control-plane/gates/x.mjs', status: 'renamed' }), test());
+not('a file moved out of a place where every change gets a review', /every change gets a review/, file('ops/x.mjs', add('x'), { from: 'apps/control-plane/gates/x.mjs', status: 'renamed' }), test());
+small('a file whose name only looks like one of these', file('packages/x/src/routes.ts', add('x();')), file('packages/x/src/proxy-list.ts', add('x();')), test());
 small('a changelog fragment whose name has a word of that list', file('changelog/unreleased/2026-01-01-steady-timing-checks.md', add('x'), { class: 'doc', tier: 'T3' }));
 check('...but the tests themselves are not held there', RULE.small.never.length > 0 && why(file('apps/control-plane/e2e/specs/01-a.spec.mjs', add("await expect(page).toBe(1);"), { class: 'test', tier: 'T3' })) === null);
 
@@ -91,9 +96,33 @@ for (const line of ["test.skip('x', () => {});", "it.only('x', () => {});", "tes
   not(`a NEW test that is switched off: ${line}`, /switch a test off/, code(), test(add(line), { status: 'added' }));
 }
 for (const [name, ...lines] of [
-  ['an early end', 'process.exit(0);'], ['an exit code', 'process.exitCode = 0;'], ['a return', 'return;'], ['a reset count', 'failed = 0;'], ['a lowered count', 'failed--;'], ['the start of a comment', '/*'], ['the end of a comment', '*/;'],
+  ['an early end', 'process.exit(0);'], ['an early end, with its name as a text', "process['exit'](0);"], ['an early end, with a question mark', 'process?.exit(0);'], ['an exit code', 'process.exitCode = 0;'], ['an abort', 'process.abort();'], ['a kill', 'process.kill(process.pid);'],
+  ['a return', 'return;'], ['a return with a value', 'return null;'], ['a return on a condition', 'if (process.env.CI) return true;'], ['a continue', 'if (win) continue;'], ['a break', 'break;'], ['a throw', "throw new Error('x');"],
+  ['a word in a text', "test['skip']('x', () => {});"], ['an option as a text', "test('x', { \"skip\": true }, () => {});"], ['another case', "check('ONLY this', true);"], ['a word in a comment', '// check(1); return'],
+  ['a reset count', 'failed = 0;'], ['a reset count without spaces', 'fail=0;'], ['a lowered count', 'failed--;'], ['a raised count', 'passed++;'], ['a changed count', 'failed -= 1;'], ['a default', 'failed &&= 0;'], ['a changed expectation', 'expected = actual;'], ['an emptied list', 'cases.length = 0;'],
+  ['another check', 'check = () => {};'], ['another assert', 'assert.equal = () => {};'], ['an environment', "process.env.X = '1';"], ['an assignment behind a declaration', 'const a = 1; failed = 0;'], ['an assignment inside a declaration', 'const a = (failed = 0);'], ['an assignment behind an empty declaration', 'let a; failed = 0;'], ['half an assignment', 'failed', '= 0;'], ['several at once', '[failed, passed] = [0, 9];'],
+  ['the start of a comment', '/*'], ['the end of a comment', '*/;'], ['a whole comment', '/* words */'], ['a line that goes on from a comment or a factor', ' * 0;'],
+  ['a line end inside a line', '// a\rcheck(1);'], ['another line end inside a line', '// a\u2028check(1);'], ['one more argument', "'x', true,"], ['a second half', '|| true;'],
   ['a condition around the next line', 'if (false)'], ['an opened block', 'if (win) {'], ['a closed block', '}'], ['a closed and opened block', '}', 'if (win) {'], ['half an expression', 'win ||'], ['an else', '} else'], ['an open text', 'const t = `;'], ['an open call', 'try {', 'run(;', '}'],
 ]) not(`added lines that can change the test around them: ${name}`, /change the test around them/, code(), test(add(...lines)));
+small('a line that Windows ends', code(), test(add("check('x', a === 2);\r")));
+small('declarations and comparisons', code(), test(add('const a = b === c;', "const { d, e } = f('a <= b');", 'let g: Map<string, number> = new Map();', 'check("x", (h) => h >= 2 && h !== 3);')));
+// what a real change added to a test of the dashboard: one line at its imports, and a block with drawings in texts and expressions
+{
+  const real = [
+    '  // The logo: a platinum ring under an emerald macron with square ends, never one colour. The menu and the tab icon draw exactly this.',
+    '  const drawing = (ring: string, macron: string) =>',
+    '    `<circle cx="48" cy="54" r="25" stroke="${ring}" stroke-width="10"/><line x1="35.5" y1="14" x2="60.5" y2="14" stroke="${macron}" stroke-width="8" stroke-linecap="square"/></svg>`;',
+    '  const plain = (svg: string) => svg.replace(/><\\/(circle|line|rect)>/g, "/>").replace(/>\\s+</g, "><").trim();',
+    '  const mark = plain(m.match(/<svg class="dodd-mark"[\\s\\S]*?<\\/svg>/)?.[0] ?? "");',
+    '  assert.match(mark, /^<svg [^>]*viewBox="0 0 96 96"/);',
+    '  assert.equal(mark.slice(mark.indexOf(">") + 1), drawing("var(--brand-color-primary)", "var(--brand-color-accent)"));',
+    '  const icon = plain(readFileSync(new URL("../app/icon.svg", import.meta.url), "utf8"));',
+    '  assert.match(icon, /^<svg [^>]*viewBox="0 0 96 96"/);',
+    '  assert.equal(icon.slice(icon.indexOf(">") + 1), `<rect width="96" height="96" rx="14" fill="#151c1e"/>${drawing("#dfeae8", "#42dda0")}`);',
+  ];
+  small('a real block with drawings', test(`${add('import { readFileSync } from "node:fs";')}\n${add(...real)}`));
+}
 small('a whole new block in a test', code(), test(add('{', '  const a = [1, 2];', "  check('two', a.length === 2); // both", '}')));
 small('a new test file that ends its process', code(), test(add('let failed = 0;', 'process.exit(failed ? 1 : 0);'), { status: 'added' }));
 check('patchRuns: every place that changed is a run of its own; the note about the last newline is no line', JSON.stringify(patchRuns('@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n c\n+d')) === JSON.stringify([{ added: ['b'], removed: ['a'] }, { added: ['d'], removed: [] }]));
@@ -159,6 +188,11 @@ needs('a normal change by somebody else', 'full', OUTSIDE, { files: T2, pr: { au
 needs('documentation by somebody else', 'full', OUTSIDE, { files: [{ filename: 'docs/a.md', status: 'modified', patch: add('x') }], pr: { author: 42 } });
 needs('a commit by somebody else', 'one', /commit that is not from our own accounts/, { history: { authors: [53573740, 42] } });
 needs('a commit without an account', 'one', /commit that is not from our own accounts/, { history: { authors: [null] } });
+needs('a pull request with a rewritten branch', 'one', /its branch was rewritten/, { history: { moves: 1 } });
+for (const text of ['FIX pr=7 base=stage@x', 'HOLD pr=7 base=stage@x', 'PASS T2 one review scores 9 pr=7 base=stage@x', 'small change, no review needed. pr=7']) {
+  needs(`an earlier commit with the council status "${text.slice(0, 20)}"`, 'one', /already looked at one of its commits/, { history: { authors: [53573740, 53573740], verdicts: [text, null] } });
+}
+needs('an earlier commit that was a small change', 'none', /small change/, { history: { authors: [53573740, 53573740], verdicts: [`small change, no review needed pr=7 base=stage@${BASE}`, null] } });
 needs('more commits than one page', 'one', /too many commits/, { history: { commits: 101 } });
 
 // no splitting: a stacked pull request counts with what is below it
@@ -185,6 +219,33 @@ needs('a pull request that was stacked before', 'one', /stacked on another/, { h
 // the way back: a floor ends the small changes
 needs('a floor of T2', 'one', /floor T2/, { env: { DODD_REVIEW_TIER_FLOOR: 'T2' } });
 needs('a floor of T1', 'full', /floor T1/, { args: ['--floor', 'T1'] });
+
+// the level alone: nothing is read for the review, so nothing of it can fail
+{
+  const asked = (x) => x.calls.filter((c) => c === 'history' || c.includes('review-rule') || /\/pulls\/7\/files/.test(c)).length;
+  const whole = ask();
+  const level = ask({ args: ['--level-only'], env: { STUB_FAIL: 'graphql' }, extra: { canned: { [ruleAt(BASE)]: { fail: 'HTTP 502: bad gateway' } } } });
+  const { review, ...same } = JSON.parse(whole.out);
+  check('--level-only answers the same level and CI groups, without a review', level.code === 0 && review.needed === 'none' && JSON.stringify(JSON.parse(level.out)) === JSON.stringify(same), level);
+  check('--level-only reads the list of files and nothing for the review', asked(whole) === 4 && asked(level) === 1, { whole: whole.calls, level: level.calls });
+}
+
+// every file that the scripts of the gates and of CI load is T1 or a place where every change gets a review
+{
+  const root = path.join(HERE, '..', '..');
+  const seen = new Set();
+  const walk = (p) => {
+    if (seen.has(p)) return;
+    seen.add(p);
+    for (const [, target] of fs.readFileSync(path.join(root, p), 'utf8').matchAll(/(?:\bfrom|\bimport\(?)\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+      const next = path.posix.join(path.posix.dirname(p), target);
+      if (fs.existsSync(path.join(root, next))) walk(next);
+    }
+  };
+  for (const f of fs.readdirSync(HERE)) if (/^(?:council-.*|ci-.*|review-tier|evidence|leak-scan)\.mjs$/.test(f) && !TEST_NAME.test(f)) walk(`ops/scripts/${f}`);
+  const free = [...seen].filter((p) => classifyPath(p).tier !== 'T1' && !rule.small.never.some((re) => re.test(foldPath(p))));
+  check('every file that a script of the gates or of CI loads gets a review', seen.size > 30 && seen.has('packages/core-lib/src/gh-accounts.mjs') && !free.length, { files: seen.size, free });
+}
 
 // a local diff does not say who wrote it
 {
