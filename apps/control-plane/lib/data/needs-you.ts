@@ -32,7 +32,7 @@ export async function loadNeedsYou() {
     getReports(),
     getInbound(),
     getJobs(),
-    // Read from content/tasks/ on every render; nothing is kept in memory.
+    // Checked against content/tasks/ on every render; only changed files are read again.
     Promise.resolve().then(() => timed("tasks list", () => taskStore().list())),
     // The session reader is a child process; a short limit keeps a slow
     // transcript folder from holding anything up (there is then no notice).

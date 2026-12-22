@@ -114,6 +114,11 @@
     "./choice-chips.css": "./src/choice-chips/choice-chips.css",
     "./switch": "./src/switch/Switch.tsx",
     "./switch.css": "./src/switch/switch.css",
+    "./select": "./src/select/Select.tsx",
+    "./select.css": "./src/select/select.css",
+    "./multi-select": "./src/multi-select/MultiSelect.tsx",
+    "./combobox": "./src/combobox/Combobox.tsx",
+    "./combobox.css": "./src/combobox/combobox.css",
     "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
   },
   "scripts": {
