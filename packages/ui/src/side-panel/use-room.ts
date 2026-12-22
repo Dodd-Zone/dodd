@@ -57,4 +57,23 @@ export function useRoom(root: RefObject<HTMLElement | null>, header: RefObject<H
       if (ours && page.style.getPropertyValue(TOASTS) === ours) page.style.setProperty(TOASTS, before);
     };
   }, [root, header, notice, footer, hasNotice, hasFooter]);
+
+  // For a text field the browser brings only the caret into view, and knows nothing of the field's `scroll-margin`.
+  useLayoutEffect(() => {
+    const panel = root.current!;
+    let pressed = false;
+    const onPress = (e: PointerEvent) => { pressed = e.type === 'pointerdown'; };
+    const onFocus = (e: FocusEvent) => {
+      const field = e.target as Element;
+      // Under a mouse button that is held down, text that moves would be selected.
+      if (!pressed && field.matches('input, textarea') && field.closest('[data-part="body"]')?.parentElement === panel) field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    };
+    const presses = ['pointerdown', 'pointerup', 'pointercancel'] as const;
+    for (const name of presses) addEventListener(name, onPress, true);
+    panel.addEventListener('focusin', onFocus);
+    return () => {
+      for (const name of presses) removeEventListener(name, onPress, true);
+      panel.removeEventListener('focusin', onFocus);
+    };
+  }, [root]);
 }

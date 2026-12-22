@@ -61,14 +61,14 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
 
   const begin = () => {
     sent.current = null; // or the title that was saved last would close the field at once
-    setEdit({ record, before: now, text: now, saving: renaming });
+    setEdit({ record, before: oneLine(now), text: now, saving: renaming });
   };
   /** `again` sends a title once more that could not be saved. */
   const save = (again: boolean) => {
     const next = oneLine(text);
     if (!onRename || renaming || (!again && next === sent.current)) return;
     // Nothing was typed: the record may have got another title meanwhile, and the old one must not come back.
-    if (!next || next === now || next === edit?.before) return setEdit(null);
+    if (!next || next === oneLine(now) || next === edit?.before) return setEdit(null);
     sent.current = next;
     onRename(next);
   };
