@@ -116,7 +116,7 @@
 .dodd-compare [data-part='pair'],
 .dodd-compare [data-part='sides'] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .dodd-compare [data-part='pair'] > * + *,
-.dodd-compare [data-part='sides'] > * + * { border-inline-start: var(--_line); }
+.dodd-compare [data-part='sides'] > * + * { border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-compare [data-part='sides'] { border-bottom: var(--_line); color: var(--dodd-color-text-muted); font: var(--_meta); }
 .dodd-compare [data-part='sides'] > * { padding: var(--dodd-space-xs) var(--dodd-space-md); }
 
