@@ -16,7 +16,7 @@ import "server-only";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { readMachineRegistry } from "@dodd/core-lib/project-identity";
 import { loadWorkspaceConfig } from "@dodd/jobs";
@@ -26,7 +26,7 @@ import { SESSION_AGENTS, type SessionAgentId, type SessionAgentTab } from "@/lib
 import { runsBySessionId } from "@/lib/jobs";
 import { sessionTracking } from "@/lib/data/tasks";
 import { isStaging } from "@/lib/staging";
-import { furtherHomes, homeUnreadable, NONE_FURTHER, nothing, sessionFiles, TRANSCRIPT_DIR, usedHomes, type FurtherHomes, type HomeRead } from "@/lib/data/session-homes";
+import { furtherHomes, homeUnreadable, NONE_FURTHER, nothing, sameDir, sessionFiles, TRANSCRIPT_DIR, usedHomes, type FurtherHomes, type HomeRead } from "@/lib/data/session-homes";
 
 const SCRIPT_TIMEOUT_MS = 20_000;
 const FAST_CACHE_MS = 30_000;
@@ -127,7 +127,7 @@ export function allAgentHomes(): { agents: AgentHomes[]; workspace: string | nul
     } catch {
       unread = true;
     }
-    return { agent, homes: [primary, ...further.listed], moved: !scoped && path.resolve(primary) !== standardHome(agent), skipped: further.skipped };
+    return { agent, homes: [primary, ...further.listed], moved: !scoped && !sameDir(primary, standardHome(agent)), skipped: further.skipped };
   });
   return { agents, workspace: scoped ? WORKSPACE_ROOT : null, unread };
 }
@@ -173,20 +173,24 @@ function runSessionsScript(args: string[], timeoutMs: number, agent: SessionAgen
 /** Runs a reader script and gives what it prints. `gone`: the process has ended, which can be long after the time limit. */
 function runReader(script: string, args: string[], timeoutMs: number, env: NodeJS.ProcessEnv, detail = false, gone?: () => void): Promise<ScriptResult> {
   return new Promise((resolve, reject) => {
-    if (!fs.existsSync(script)) {
-      if (gone) queueMicrotask(gone);
-      return reject(new Error(`session reader not found at ${script}`));
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      if (!fs.existsSync(script)) throw new Error(`session reader not found at ${script}`);
+      child = spawn(process.execPath, [script, ...args], { windowsHide: true, env });
+    } catch (err) {
+      gone?.();
+      return reject(err);
     }
-    const child = spawn(process.execPath, [script, ...args], { windowsHide: true, env });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       reject(new Error(`session reader timed out after ${timeoutMs}ms`));
     }, timeoutMs);
+    // First: a process that could not start for want of handles has no stdout, and the next line throws.
+    child.on("error", (err) => { clearTimeout(timer); gone?.(); reject(err); });
     child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
     child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
-    child.on("error", (err) => { clearTimeout(timer); gone?.(); reject(err); });
     child.on("close", (code) => {
       clearTimeout(timer);
       gone?.();
@@ -207,16 +211,37 @@ function runReader(script: string, args: string[], timeoutMs: number, env: NodeJ
 
 /** With the start of the process, which takes a while on a busy computer. */
 const HOME_TIMEOUT_MS = 5_000;
-/** By home. One that hangs stays here until its process has ended, so asking again starts no second one. */
+/** So many homes are read at once, over all requests. */
+const HOMES_AT_ONCE = 4;
+let reading = 0;
+const waiting: (() => void)[] = [];
+/** Never starts `work` before it returns. */
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  await new Promise<void>((go) => {
+    if (reading >= HOMES_AT_ONCE) return void waiting.push(go);
+    reading++;
+    go();
+  });
+  try {
+    return await work();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else reading--;
+  }
+}
+
+/** By home, also one that waits for its turn. One that hangs stays here until its process has ended, so asking again starts no second one. */
 const homeReads = new Map<string, Promise<HomeRead>>();
 
 /** What a home is and holds, for the Providers page, read in a process of its own: a home that does not answer (a dead network folder)
- *  can't be read, and nothing else waits for it longer than the time limit. */
+ *  can't be read, and nothing else waits for it longer than the time limit, which counts from the start of its process. */
 export function readHomeApart(agent: SessionAgentId, home: string, workspaceScoped: boolean): Promise<HomeRead> {
   const key = JSON.stringify([agent, home]);
   const running = homeReads.get(key);
   if (running) return running;
-  const read = runReader(HOME_SCRIPT, [agent, home], HOME_TIMEOUT_MS, providerEnvironment(agent, home, workspaceScoped), false, () => homeReads.delete(key))
+  const env = providerEnvironment(agent, home, workspaceScoped);
+  const read = inTurn(() => runReader(HOME_SCRIPT, [agent, home], HOME_TIMEOUT_MS, env, false, () => homeReads.delete(key)))
     .then((data) => data as HomeRead, () => nothing("unreadable"));
   homeReads.set(key, read);
   return read;

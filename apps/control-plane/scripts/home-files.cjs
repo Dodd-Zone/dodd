@@ -55,7 +55,10 @@ function sessionFiles(agent, home) {
   return out;
 }
 
-const nothing = (state) => ({ state, sessions: null, last: null, unread: 0, untimed: 0 });
+/** The home holds the harness's session folder, so the Sessions page reads it. */
+const holdsSessions = (agent, home) => fs.existsSync(path.join(home, TRANSCRIPT_DIR[agent]));
+
+const nothing = (state, used = false) => ({ state, used, sessions: null, last: null, unread: 0, untimed: 0 });
 
 /** What a home is and holds. Each folder is listed once and no file is opened. A session can be taken up again in an old file, and
  *  neither its name nor its folder's time says so: every file is asked for its time, once. */
@@ -65,9 +68,10 @@ function readHome(agent, home) {
   } catch (err) {
     return nothing(isGone(err) ? "missing" : "unreadable");
   }
+  const used = holdsSessions(agent, home);
   const { files, fault, unread } = sessionFiles(agent, home);
-  if (fault) return nothing(fault === "ENOENT" ? "noSessionFolder" : "unreadable");
-  if (!files.length && unread) return nothing("unreadable");
+  if (fault) return nothing(fault === "ENOENT" ? "noSessionFolder" : "unreadable", used);
+  if (!files.length && unread) return nothing("unreadable", used);
   let last = null;
   let untimed = 0;
   for (const file of files) {
@@ -77,7 +81,7 @@ function readHome(agent, home) {
       if (!isGone(err)) untimed++; // else it went away since it was listed
     }
   }
-  return { state: "readable", sessions: files.length, last, unread, untimed };
+  return { state: "readable", used, sessions: files.length, last, unread, untimed };
 }
 
-module.exports = { TRANSCRIPT_DIR, sessionFiles, readHome, nothing };
+module.exports = { TRANSCRIPT_DIR, holdsSessions, sessionFiles, readHome, nothing };

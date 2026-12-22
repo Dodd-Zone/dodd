@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { SessionAgentId } from "@dodd/tasks/session-agents";
 import { isMachinePath } from "@dodd/core-lib/project-identity";
-import { TRANSCRIPT_DIR } from "../../scripts/home-files.cjs";
+import { holdsSessions } from "../../scripts/home-files.cjs";
 
 export { nothing, sessionFiles, TRANSCRIPT_DIR, type HomeRead, type HomeState } from "../../scripts/home-files.cjs";
 
@@ -38,7 +38,8 @@ export function homeUnreadable(home: string, sub: string): boolean {
 
 /** So many homes with a session folder are read; the others of the list are not. */
 export const FURTHER_MAX = 10;
-const sameDir = (a: string, b: string) => (process.platform === "win32" ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
+/** The same folder: Windows does not tell upper and lower case apart. */
+export const sameDir = (a: string, b: string) => (process.platform === "win32" ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
 
 /** Why entries of the list are no home: not an absolute path, an earlier home again, past the limit, or no list at all. */
 export type SkipReason = "notAbsolute" | "repeated" | "overLimit" | "noList";
@@ -69,7 +70,7 @@ export function usedHomes(agent: SessionAgentId, listed: readonly string[]): str
   const used: string[] = [];
   for (const dir of listed) {
     if (used.length >= FURTHER_MAX) break;
-    if (fs.existsSync(path.join(dir, TRANSCRIPT_DIR[agent]))) used.push(dir);
+    if (holdsSessions(agent, dir)) used.push(dir);
   }
   return used;
 }
