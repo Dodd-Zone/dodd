@@ -1,0 +1,203 @@
+// The feedback routes and their store (app/api/feedback, packages/tasks/src/feedback.ts), on a made-up
+// workspace. The agent's tool is in services/mcp/src/feedback.selftest.ts.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+let passed = 0;
+async function check(name: string, run: () => unknown) {
+  await run();
+  passed++;
+  console.log(`[feedback selftest] OK   ${name}`);
+}
+
+async function main() {
+  const root = fs.mkdtempSync(join(tmpdir(), "dodd-feedback-"));
+  process.env.DODD_HOME = root;
+  for (const key of ["DODD_WORKSPACE", "DODD_TRUSTED_HOSTS", "DODD_ALLOW_REMOTE_WRITES"]) delete process.env[key];
+  fs.mkdirSync(join(root, "content"), { recursive: true });
+  const stateDir = join(root, ".dodd");
+  const folder = join(stateDir, "feedback");
+  try {
+    const list = await import("../app/api/feedback/route");
+    const one = await import("../app/api/feedback/[id]/route");
+    const picture = await import("../app/api/feedback/[id]/image/route");
+    const store = await import("@dodd/tasks/feedback");
+
+    const base = "http://localhost:38472/api/feedback";
+    const page = { host: "localhost:38472", origin: "http://localhost:38472", "sec-fetch-site": "same-origin", "content-type": "application/json" };
+    const post = (url: string, body: unknown, headers: Record<string, string> = page) => new Request(url, { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
+    const at = (id: string) => ({ params: Promise.resolve({ id }) });
+    const send = async (body: unknown, headers?: Record<string, string>) => {
+      const res = await list.POST(post(base, body, headers));
+      return { status: res.status, body: await res.json() };
+    };
+    const decide = async (id: string, body: unknown, headers?: Record<string, string>) => {
+      const res = await one.POST(post(`${base}/${id}`, body, headers), at(id));
+      return { status: res.status, body: await res.json() };
+    };
+    const found = async (query = "") => (await (await list.GET(new Request(base + query))).json()) as { reports: any[]; total: number; all: number; unread: any[] };
+    /** Every file of the workspace, by its path. */
+    const files = () => (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => fs.statSync(join(root, f)).isFile());
+    const stored = () => (fs.existsSync(folder) ? fs.readdirSync(folder) : []);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("made-up picture")]);
+    const image = (bytes: Buffer) => ({ type: "image/png", data: bytes.toString("base64") });
+
+    await check("an empty workspace: no reports, nothing unread", async () => {
+      assert.deepEqual(await found(), { reports: [], total: 0, all: 0, unread: [] });
+    });
+
+    const details = "  Version 1.2.3\r\n\tTypeError: <b>x</b>   made-up-marker-7f3a \u{1F600}\n\n";
+    const happened = `First line\r\n<script>alert(1)</script> ${"é".repeat(5000 - 40)}`.padEnd(5000, ".");
+    let full: any, short: any;
+    await check("a full report and a short one: stored, listed and read back character for character", async () => {
+      const a = await send({ kind: "looks-wrong", happened, expected: "It fits.\r\n", page: "Tasks", record: "/tasks?task=AA-1", details, image: image(png) });
+      assert.equal(a.status, 201, JSON.stringify(a.body));
+      const b = await send({ kind: "idea", happened: "Only this", expected: "", details: "" });
+      assert.equal(b.status, 201);
+      full = (await (await one.GET(new Request(`${base}/${a.body.id}`), at(a.body.id))).json()) as any;
+      short = b.body;
+      assert.deepEqual([full.happened, full.expected, full.details, full.record], [happened, "It fits.\r\n", details, "/tasks?task=AA-1"]);
+      assert.deepEqual([full.state, full.by.who, full.delivery.state, full.image], ["kept", "me", "kept", { type: "image/png", bytes: png.length }]);
+      assert.deepEqual([short.expected, short.details, short.image, short.page], [null, null, null, null]);
+      assert.match(full.id, /^F-[0-9a-f]{12}$/);
+      assert.deepEqual((await found()).reports.map((r) => r.id), [short.id, full.id]);
+      assert.deepEqual([(await found("?kind=idea&who=me&status=kept")).total, (await found("?q=tasks")).total, (await found("?who=agent")).total, (await found("?who=agent")).all], [1, 1, 0, 2]);
+      assert.equal((await list.GET(new Request(`${base}?status=sent`))).status, 400);
+    });
+
+    await check("the details are in exactly one file of the workspace", () => {
+      const holding = files().filter((f) => fs.readFileSync(join(root, f), "utf8").includes("made-up-marker-7f3a"));
+      assert.deepEqual(holding.map((f) => f.replaceAll("\\", "/")), [`.dodd/feedback/${full.id}/report.json`]);
+    });
+
+    await check("the picture comes back as it was, with a policy that lets nothing in it run", async () => {
+      const res = await picture.GET(new Request(`${base}/${full.id}/image`), at(full.id));
+      assert.deepEqual([res.status, res.headers.get("content-type"), res.headers.get("x-content-type-options"), res.headers.get("content-security-policy")], [200, "image/png", "nosniff", "sandbox; default-src 'none'"]);
+      assert.deepEqual(Buffer.from(await res.arrayBuffer()), png);
+      for (const id of [short.id, "F-000000000000", "../x"]) assert.equal((await picture.GET(new Request(base), at(id))).status, 404);
+      assert.equal((await one.GET(new Request(base), at("../x"))).status, 404);
+    });
+
+    await check("every refusal says why and leaves nothing on the disk", async () => {
+      const before = files();
+      const ok = { kind: "idea", happened: "x" };
+      const refused: [unknown, RegExp][] = [
+        [{ ...ok, image: image(Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)])) }, /larger than 5 MB/],
+        [{ ...ok, image: image(Buffer.from("just a text file named shot.png")) }, /PNG, JPEG or WebP/],
+        [{ ...ok, image: image(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')) }, /PNG, JPEG or WebP/],
+        [{ ...ok, image: { data: "not base64!" } }, /PNG, JPEG or WebP/],
+        [{ ...ok, image: {} }, /data is missing/],
+        [{ ...ok, kind: "praise" }, /kind is one of/],
+        [{ ...ok, happened: " \n " }, /Write what happened/],
+        [{ ...ok, happened: "x".repeat(5001) }, /longer than 5000/],
+        [{ ...ok, details: 7 }, /must be text/],
+        ...["https://example.com/a", "//example.com/a", "/\\example.com", "/\t/example.com", "javascript:alert(1)", "tasks"].map((record): [unknown, RegExp] => [{ ...ok, record }, /address of the dashboard/]),
+      ];
+      for (const [body, reason] of refused) {
+        const res = await send(body);
+        assert.equal(res.status, 400, `${reason}`);
+        assert.match(res.body.error, reason);
+      }
+      assert.equal((await send("{not json")).status, 400);
+      const huge = await send(ok, { ...page, "content-length": String(9 * 1024 * 1024) });
+      assert.deepEqual([huge.status, /at most 5 MB/.test(huge.body.error)], [413, true]);
+      assert.deepEqual(files(), before);
+    });
+
+    await check("a write from anything but the dashboard's page is refused", async () => {
+      const before = files();
+      const callers: Record<string, string>[] = [
+        { host: page.host },
+        { host: page.host, origin: page.origin },
+        { ...page, origin: "http://example.com" },
+        { ...page, "sec-fetch-site": "cross-site" },
+      ];
+      for (const headers of callers) {
+        assert.equal((await send({ kind: "idea", happened: "x", image: image(png) }, headers)).status, 403);
+        assert.equal((await decide(short.id, { action: "keep", expected: short.digest }, headers)).status, 403);
+      }
+      assert.deepEqual(files(), before);
+    });
+
+    const agent = (happened: string) => store.addFeedback(stateDir, store.parseNewFeedback({ kind: "missing", happened }), { who: "agent", label: "claude", session: null });
+    await check("a disk that is full or can't be written: a plain error and no half report", async () => {
+      const waiting = agent("Waits while the disk is full");
+      const before = files(), real = fs.writeSync;
+      fs.writeSync = (() => { throw Object.assign(new Error(`ENOSPC: no space left, write '${root}'`), { code: "ENOSPC" }); }) as typeof fs.writeSync;
+      syncBuiltinESMExports();
+      try {
+        const res = await send({ kind: "idea", happened: "x", details: "d", image: image(png) });
+        assert.equal(res.status, 500);
+        assert.match(res.body.error, /couldn't be saved \(ENOSPC\)/);
+        assert.ok(!res.body.error.includes(root));
+        assert.equal((await decide(waiting.id, { action: "keep", expected: store.feedbackDigest(waiting) })).status, 500);
+      } finally {
+        fs.writeSync = real;
+        syncBuiltinESMExports();
+      }
+      assert.deepEqual(files(), before);
+      assert.deepEqual(stored().sort(), [full.id, short.id, waiting.id].sort());
+      store.decideFeedback(stateDir, waiting.id, "reject", store.feedbackDigest(waiting));
+      // A file where the folder belongs: nothing can be written into it.
+      fs.renameSync(folder, `${folder}-aside`);
+      fs.writeFileSync(folder, "in the way");
+      try {
+        const res = await send({ kind: "idea", happened: "x" });
+        assert.deepEqual([res.status, res.body.error.includes(root)], [500, false]);
+        assert.deepEqual((await found()).unread, [{ source: "feedback", reason: "the folder can't be read" }]);
+      } finally {
+        fs.rmSync(folder);
+        fs.renameSync(`${folder}-aside`, folder);
+      }
+    });
+
+    await check("an agent's report waits, is kept or rejected as it was shown, and the owner's can't be rejected", async () => {
+      const first = agent("An agent saw this"), second = agent("And this");
+      const waiting = (await found("?who=agent&status=waiting")).reports;
+      assert.deepEqual(waiting.map((r) => r.id).sort(), [first.id, second.id].sort());
+      const shown = waiting.find((r) => r.id === first.id).digest;
+      assert.deepEqual([(await decide(first.id, { action: "keep" })).status, (await decide(first.id, { action: "delete", expected: shown })).status], [400, 400]);
+      const stale = await decide(first.id, { action: "keep", expected: "0".repeat(64) });
+      assert.deepEqual([stale.status, stale.body.reason], [409, "changed"]);
+      const kept = await decide(first.id, { action: "keep", expected: shown });
+      assert.deepEqual([kept.status, kept.body.state, typeof kept.body.keptAt], [200, "kept", "string"]);
+      const again = await decide(first.id, { action: "reject", expected: shown });
+      assert.deepEqual([again.status, again.body.reason, again.body.at], [409, "decided", kept.body.keptAt]);
+      const other = waiting.find((r) => r.id === second.id).digest;
+      assert.deepEqual((await decide(second.id, { action: "reject", expected: other })).body, { id: second.id, deleted: true });
+      assert.ok(!stored().includes(second.id));
+      const gone = await decide(second.id, { action: "reject", expected: other });
+      assert.deepEqual([gone.status, gone.body.reason], [409, "changed"]);
+      const mine = await decide(short.id, { action: "reject", expected: short.digest });
+      assert.equal(mine.status, 400);
+      assert.ok(stored().includes(short.id));
+    });
+
+    await check("a damaged report is named and the others stay; what a stopped write left is removed", async () => {
+      const bad = "F-aaaaaaaaaaaa", left = join(folder, ".tmp-F-bbbbbbbbbbbb");
+      fs.mkdirSync(join(folder, bad), { recursive: true });
+      fs.writeFileSync(join(folder, bad, "report.json"), '{"details": "made-up-secret', "utf8");
+      fs.mkdirSync(left);
+      const res = await found();
+      assert.equal(res.all, 3);
+      assert.deepEqual(res.unread, [{ source: `feedback/${bad}`, reason: "it is damaged or from a newer Dodd" }]);
+      const direct = await one.GET(new Request(base), at(bad));
+      assert.deepEqual([direct.status, (await direct.text()).includes("made-up-secret")], [500, false]);
+      assert.equal((await send({ kind: "idea", happened: "after" })).status, 201);
+      assert.ok(!fs.existsSync(left));
+    });
+
+    console.log(`[feedback selftest] ${passed} passed`);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -14,7 +14,8 @@
     "./derive": "./src/derive.ts",
     "./session-agents": "./src/session-agents.ts",
     "./selectors": "./src/selectors.ts",
-    "./decisions": "./src/decisions.ts"
+    "./decisions": "./src/decisions.ts",
+    "./feedback": "./src/feedback.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
