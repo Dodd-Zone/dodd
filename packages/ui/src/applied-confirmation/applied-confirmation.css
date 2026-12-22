@@ -30,6 +30,11 @@
 /* Nothing was done now, so nothing celebrates. */
 .dodd-applied[data-state='already'] > [data-part='words'] > :is([data-part='glyph'], [data-part='text']) { color: var(--dodd-color-text-secondary); }
 
+/* A link here is the way on, not a word in a sentence: on a phone it is a target of its own. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-applied > .dodd-link { display: inline-block; box-sizing: border-box; min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); padding-block: calc((var(--dodd-size-control-phone) - var(--dodd-type-body-line)) / 2); }
+}
+
 /* The motion token is 0 for visitors who ask for less motion: the check is then simply there. */
 .dodd-applied[data-state='applied'] > [data-part='words'] > [data-part='glyph'] { animation: dodd-applied-draw var(--dodd-motion-slow) var(--dodd-motion-easing); }
 @keyframes dodd-applied-draw {
