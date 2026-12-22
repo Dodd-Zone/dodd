@@ -52,13 +52,13 @@ const LIST_GAP = 4;
 const LEAST = 120;
 
 /**
- * Shows a list beside its control: at least as wide, and no higher than the room there (`--_room`). Its side goes by the height it had when
- * it opened, so a list that gets shorter as somebody types does not jump.
+ * Shows a list beside its control: at least as wide, and no higher than the room there (`--_room`). Its side goes by the greatest height it
+ * has wanted since it opened: options that come later may move it, but a list that gets shorter as somebody types does not jump.
  */
 export function showListAt(popup: HTMLElement, anchor: Element): () => void {
   let full = 0;
   popup.style.cssText = '';
-  return show(popup, () => {
+  const move = () => {
     const a = anchor.getBoundingClientRect();
     const { clientWidth: width, clientHeight: height } = document.documentElement;
     const room = { below: height - EDGE - a.bottom - LIST_GAP, above: a.top - LIST_GAP - EDGE };
@@ -69,7 +69,21 @@ export function showListAt(popup: HTMLElement, anchor: Element): () => void {
     popup.style.top = above ? 'auto' : `${a.bottom + LIST_GAP}px`;
     popup.style.bottom = above ? `${height - a.top + LIST_GAP}px` : 'auto';
     popup.style.left = `${Math.max(EDGE, Math.min(a.left, width - EDGE - popup.offsetWidth))}px`;
+  };
+  const hide = show(popup, move);
+  // Not a ResizeObserver: a list that is already as high as the room does not get higher, and moving it from there is a loop.
+  const grown = new MutationObserver(() => {
+    const list = popup.querySelector("[data-part='list']");
+    const scrolled = list?.scrollTop ?? 0;
+    popup.style.removeProperty('--_room'); // as high as it wants to be, to measure it
+    move();
+    if (list) list.scrollTop = scrolled;
   });
+  grown.observe(popup, { childList: true, characterData: true, subtree: true });
+  return () => {
+    grown.disconnect();
+    hide();
+  };
 }
 
 /** Shows a sheet over all that can be seen of the page, which is less while a phone's keyboard is there. */

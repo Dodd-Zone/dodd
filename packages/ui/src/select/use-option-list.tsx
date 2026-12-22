@@ -105,7 +105,10 @@ export function useOptionList(props: OptionList) {
     show: () => {
       if (!popup.current || !control.current) return;
       const hide = phone ? showSheet(popup.current) : showListAt(popup.current, control.current.closest('.dodd-input') ?? control.current);
-      if (phone) search?.current?.focus({ preventScroll: true });
+      if (phone && search?.current) {
+        search.current.focus({ preventScroll: true });
+        if (!narrowed) search.current.select(); // typing takes the place of what is chosen
+      }
       return hide;
     },
     owns: (node) => [root.current, ...Array.from(control.current?.labels ?? [])].some((el) => el?.contains(node)),

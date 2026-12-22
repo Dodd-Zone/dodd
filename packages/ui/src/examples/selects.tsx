@@ -95,6 +95,18 @@ function NativeForm(): ReactElement {
   );
 }
 
+/** For a form that is not around them, which is not sent without a watcher. */
+function Elsewhere(): ReactElement {
+  const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); emit(posted(e.currentTarget)); };
+  return (
+    <div className="ex-input">
+      <Field label="Watchers" required><Combobox multiple required form="ex-elsewhere" name="watch" options={PROJECTS} /></Field>
+      <Field label="Priority"><Select form="ex-elsewhere" name="priority" options={PRIORITY} defaultValue="p2" /></Field>
+      <form id="ex-elsewhere" className="ex-cluster" aria-label="Elsewhere" onSubmit={submit}><Button type="submit" variant="primary">Create</Button><Button type="reset">Reset</Button></form>
+    </div>
+  );
+}
+
 const selects: Example[] = [
   { name: 'closed', node: box(<Select aria-label="Priority" options={PRIORITY} defaultValue="p2" onValueChange={(v) => emit(`priority:${v}`)} />) },
   { name: 'open', node: box(<Select aria-label="Priority" options={PRIORITY} defaultValue="p2" defaultOpen={wide()} />), frame: 'ex-tall' },
@@ -131,6 +143,8 @@ const combos: Example[] = [
   { name: 'chosen', node: box(<Field label="Project" help="Where the task belongs."><Combobox options={PROJECTS} defaultValue="atlas" onValueChange={(v) => emit(`project:${v}`)} /></Field>) },
   { name: 'open', node: box(<Combobox aria-label="Project" options={PROJECTS} defaultOpen={wide()} />), frame: 'ex-tall' },
   { name: 'multi', node: box(<Projects first={['atlas', 'orbit']} />) },
+  { name: 'required, for a form elsewhere', node: <Elsewhere /> },
+  { name: 'in a disabled fieldset', node: <fieldset disabled className="ex-input ex-plain"><Field label="Project"><Combobox options={PROJECTS} defaultValue="nova" /></Field></fieldset> },
   { name: 'multi, nothing chosen', node: box(<Projects />) },
   { name: 'error', node: box(<Field label="Project" error="Choose a project." required><Combobox options={PROJECTS} /></Field>) },
   { name: 'disabled', node: box(<><Combobox aria-label="Project" disabled options={PROJECTS} defaultValue="atlas" /><Combobox aria-label="Projects" multiple disabled options={PROJECTS} defaultValue={['atlas']} /></>) },
