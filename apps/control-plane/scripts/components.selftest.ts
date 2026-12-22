@@ -220,14 +220,16 @@ check("RailNav: the mark, six destinations and the owner; no key boxes, no page 
   const nav = resolveNav().destinations;
   const m = html(h(RailNav, { nav, current: "work", badges: { review: 2 }, owner: "D. Chen", date: "Dec 14, 2026" }));
   assert.match(m, /class="rail-brand"[\s\S]*?<span class="rail-wordmark">Dōdd<\/span><span class="rail-sub">Workspace<\/span>/);
-  // The logo is never one colour: a platinum ring under an emerald macron, the same shape as the tab icon's.
-  const mark = m.match(/<svg class="dodd-mark"[\s\S]*?<\/svg>/)?.[0] ?? "";
-  assert.match(mark, /<circle [^>]*stroke="var\(--brand-color-primary\)"/);
-  assert.match(mark, /<line [^>]*stroke="var\(--brand-color-accent\)"/);
-  const icon = readFileSync(new URL("../app/icon.svg", import.meta.url), "utf8");
-  const shape = (svg: string) => ["cx", "cy", "r", "x1", "y1", "x2", "y2", "stroke-width"].map((a) => [...svg.matchAll(new RegExp(` ${a}="([^"]+)"`, "g"))].map((x) => x[1]).join());
-  assert.deepEqual(shape(icon), shape(mark));
-  assert.match(icon, /<circle [^>]*stroke="#dfeae8"[\s\S]*<line [^>]*stroke="#42dda0"/);
+  // The logo: a platinum ring under an emerald macron with square ends, never one colour. The menu and the tab icon draw exactly this.
+  const drawing = (ring: string, macron: string) =>
+    `<circle cx="48" cy="54" r="25" stroke="${ring}" stroke-width="10"/><line x1="35.5" y1="14" x2="60.5" y2="14" stroke="${macron}" stroke-width="8" stroke-linecap="square"/></svg>`;
+  const plain = (svg: string) => svg.replace(/><\/(circle|line|rect)>/g, "/>").replace(/>\s+</g, "><").trim();
+  const mark = plain(m.match(/<svg class="dodd-mark"[\s\S]*?<\/svg>/)?.[0] ?? "");
+  assert.match(mark, /^<svg [^>]*viewBox="0 0 96 96"/);
+  assert.equal(mark.slice(mark.indexOf(">") + 1), drawing("var(--brand-color-primary)", "var(--brand-color-accent)"));
+  const icon = plain(readFileSync(new URL("../app/icon.svg", import.meta.url), "utf8"));
+  assert.match(icon, /^<svg [^>]*viewBox="0 0 96 96"/);
+  assert.equal(icon.slice(icon.indexOf(">") + 1), `<rect width="96" height="96" rx="14" fill="#151c1e"/>${drawing("#dfeae8", "#42dda0")}`);
   assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["today", "work", "review", "knowledge", "activity", "system"]);
   assert.doesNotMatch(m, /<kbd/, "the number keys work without boxes drawn");
   assert.doesNotMatch(m, /ri-sub|data-page="tasks"/, "a destination's pages are tabs, not rail rows");
