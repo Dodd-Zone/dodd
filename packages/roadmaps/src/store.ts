@@ -5,6 +5,7 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { openTaskStore, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
+import { hasProof } from "./proof.ts";
 import { tallyWaiting } from "./waiting.ts";
 import type {
   LinkedTaskSnapshot,
@@ -31,7 +32,7 @@ import type {
   StatusCounts,
 } from "./types.ts";
 
-const VALID_STATUSES = new Set<RoadmapItemStatus>(["done", "doing", "waiting", "blocked", "todo"]);
+const VALID_STATUSES = new Set<RoadmapItemStatus>(["done", "doing", "waiting", "blocked", "todo", "dropped"]);
 const VALID_VIEWS = new Set<RoadmapViewType>(["phases", "timeline", "matrix", "dependencies"]);
 const VALID_KINDS = new Set<RoadmapKind>(["program", "phased-migration", "release-train", "milestone-timeline"]);
 const STALE_MS = 48 * 3_600_000;
@@ -46,14 +47,14 @@ interface PresenceRow {
 }
 
 function emptyCounts(): StatusCounts {
-  return { done: 0, doing: 0, waiting: 0, blocked: 0, todo: 0, total: 0, pct: 0 };
+  return { done: 0, doing: 0, waiting: 0, blocked: 0, todo: 0, dropped: 0, total: 0, pct: 0 };
 }
 
 function tallyStatuses(statuses: RoadmapItemStatus[]): StatusCounts {
   const c = emptyCounts();
   for (const st of statuses) {
     c[st] += 1;
-    c.total += 1;
+    if (st !== "dropped") c.total += 1;
   }
   c.pct = c.total ? Math.round((100 * c.done) / c.total) : 0;
   return c;
@@ -67,6 +68,7 @@ function sumCounts(parts: StatusCounts[]): StatusCounts {
     c.waiting += p.waiting;
     c.blocked += p.blocked;
     c.todo += p.todo;
+    c.dropped += p.dropped;
     c.total += p.total;
   }
   c.pct = c.total ? Math.round((100 * c.done) / c.total) : 0;
@@ -79,7 +81,7 @@ function asStatus(raw: unknown): RoadmapItemStatus {
 }
 
 function taskStatusToRoadmap(t: Task): RoadmapItemStatus {
-  if (t.category === "closed") return "done";
+  if (t.category === "closed") return t.status === "dropped" ? "dropped" : "done";
   if (t.category === "active") return "doing";
   if (t.category === "waiting") return "waiting";
   if (t.category === "blocked") return "blocked";
@@ -382,12 +384,17 @@ function readPrCache(stateDir: string): Map<string, PrStatusSnapshot> {
   return map;
 }
 
+/** Nothing is left to do: every step is done or dropped, and there is at least one. */
+function allSettled(c: StatusCounts): boolean {
+  return c.total + c.dropped > 0 && c.done === c.total;
+}
+
 /** `released`: steps stored as blocked that readiness now reports as todo. They count as blocked here, so a
  *  roadmap does not fall back from active to draft because what it waited on closed. */
 function deriveRoadmapStatus(explicit: string | undefined, counts: StatusCounts, released = 0): string {
   const norm = explicit?.trim().toLowerCase();
   if (norm === "archived" || norm === "on-hold") return norm;
-  if (counts.total > 0 && counts.done === counts.total) return "complete";
+  if (allSettled(counts)) return "complete";
   if (counts.doing > 0 || counts.done > 0 || counts.waiting > 0 || counts.blocked > 0 || released > 0) return "active";
   return "draft";
 }
@@ -409,17 +416,26 @@ function taskResolver(tasks: readonly Task[]): TaskResolver {
   return (ref) => (ref ? byRef.get(ref.trim().toUpperCase()) ?? undefined : undefined);
 }
 
-/** A step's status before readiness: done when its linked task is closed, else as written. */
+/** A step's status before readiness: as its linked task ended (done or dropped) when that task is closed, else
+ *  as written. A step done with proof stays done when its task is dropped: the proof is the step's own. */
 function baseStatus(it: RoadmapStreamItem, resolveTask: TaskResolver): RoadmapItemStatus {
-  return resolveTask(it.task)?.category === "closed" ? "done" : it.status;
+  // Dropping a step is its own decision: a task it shares with another step does not bring it back.
+  if (it.status === "dropped") return "dropped";
+  const task = resolveTask(it.task);
+  if (task?.category !== "closed") return it.status;
+  const ended = taskStatusToRoadmap(task);
+  return ended === "dropped" && it.status === "done" && hasProof(it.note) ? "done" : ended;
 }
+
+/** A dropped blocker will never be done, and nobody said the step can go without it: a person decides. */
+const DROPPED_BLOCKER = "was dropped; if this step can go on without it, remove it from the list";
 
 const normRef = (s: string) => s.trim().toLowerCase();
 
 /** What each step waits for and whether it can start now (ResolvedRoadmapItem.ready).
  *
- *  A ref is a task (id or key, resolved when the task is closed) or a step (its id or number, resolved
- *  when done; `<stream>:<step>` names a step in another stream). A step ref looks in the step's own
+ *  A ref is a task (id or key, resolved when the task is closed but not dropped) or a step (its id or number,
+ *  resolved when done; `<stream>:<step>` names a step in another stream). A step ref looks in the step's own
  *  stream first, then in every stream. A ref with a colon is first a step id as written (`qa:signoff`),
  *  else `<stream>:<step>`. A step linked to the task a ref names (a query row) counts as that task. A ref
  *  never resolves when it names nothing, is not text or a number, names the step itself or its own task,
@@ -443,7 +459,7 @@ function resolveReadiness(streams: RoadmapStream[], resolveTask: TaskResolver): 
   }
   const stepBlocker = (ref: string, step: RoadmapStreamItem): RoadmapBlocker => {
     const st = baseStatus(step, resolveTask);
-    return { ref, kind: "step", title: step.title, status: st, resolved: st === "done" };
+    return { ref, kind: "step", title: step.title, status: st, resolved: st === "done", ...(st === "dropped" ? { reason: DROPPED_BLOCKER } : {}) };
   };
 
   const out = new Map<RoadmapStreamItem, { blockers: RoadmapBlocker[]; ready: boolean }>();
@@ -474,7 +490,10 @@ function resolveReadiness(streams: RoadmapStream[], resolveTask: TaskResolver): 
           if (candidates.length === 1 && candidates[0].it === it) return { ref, kind: "step", resolved: false, reason: "names this step itself" };
           if (task && ownTask && task.id === ownTask.id) return { ref, kind: "task", title: task.title, status: task.status, resolved: false, reason: "is this step's own task" };
           if (task && candidates.length) return { ref, kind: "unknown", resolved: false, reason: `names both task ${task.id} and a step; write the step as <stream>:<step>` };
-          if (task) return { ref, kind: "task", title: task.title, status: task.status, resolved: task.category === "closed" };
+          if (task) {
+            const dropped = taskStatusToRoadmap(task) === "dropped";
+            return { ref, kind: "task", title: task.title, status: task.status, resolved: task.category === "closed" && !dropped, ...(dropped ? { reason: DROPPED_BLOCKER } : {}) };
+          }
           if (candidates.length > 1) {
             const where = [...new Set(candidates.map((x) => x.stream))].join(", ");
             return { ref, kind: "step", resolved: false, reason: `matches ${candidates.length} steps (in ${where}); write it as <stream>:<step>` };
@@ -581,10 +600,12 @@ function readRoadmapDir(
   }
 
   // Expand any query-driven phases before counting task usage.
+  const queryRows = new Set<RoadmapStreamItem>();
   for (const s of rawStreams) {
     for (const p of s.phases) {
       if (p.query && !p.items.length) {
         p.items = queryTasks(p.query, allTasks);
+        for (const it of p.items) queryRows.add(it);
       }
     }
   }
@@ -593,6 +614,9 @@ function readRoadmapDir(
   // case-insensitive id-or-key lookup, and everything below is keyed by the resolved task id.
   const resolveTask = taskResolver(allTasks);
   const taskUse = new Map<string, number>();
+  // Tasks with a step that speaks for them: one still open, or one that is done as the task is. A dropped step beside it
+  // is a decision. A query's row is the task itself and speaks for nothing.
+  const taskHeld = new Set<string>();
   // The first stream whose step uses a task: where a question that task asked waits.
   const taskStream = new Map<string, RoadmapStream>();
   for (const s of rawStreams) {
@@ -600,6 +624,7 @@ function readRoadmapDir(
       for (const it of p.items) {
         const id = resolveTask(it.task)?.id;
         if (id) taskUse.set(id, (taskUse.get(id) ?? 0) + 1);
+        if (id && !queryRows.has(it) && it.status !== "dropped" && (it.status !== "done" || resolveTask(id)?.category === "closed")) taskHeld.add(id);
         if (id && !taskStream.has(id)) taskStream.set(id, s);
       }
     }
@@ -620,17 +645,19 @@ function readRoadmapDir(
     const phases: ResolvedRoadmapPhase[] = s.phases.map((p) => {
       const items: ResolvedRoadmapItem[] = p.items.map((it) => {
         const linked = resolveTask(it.task);
-        let effectiveStatus = it.status;
+        let effectiveStatus = baseStatus(it, resolveTask);
         let drift: string | undefined;
         const rd = readiness.get(it);
 
         if (linked) {
           const isClosed = linked.category === "closed";
-          if (isClosed && it.status !== "done") {
+          if (isClosed && it.status !== effectiveStatus) {
             drift = `Task ${linked.id} is ${linked.status}, stream says ${it.status}`;
-            effectiveStatus = "done";
-          } else if (!isClosed && it.status === "done" && (taskUse.get(linked.id) ?? 0) < 2) {
-            drift = `Stream says done, task ${linked.id} is still ${linked.status}`;
+          } else if (!isClosed && (it.status === "dropped" ? !taskHeld.has(linked.id) : it.status === "done" && (taskUse.get(linked.id) ?? 0) < 2)) {
+            drift = `Stream says ${it.status}, task ${linked.id} is still ${linked.status}`;
+          } else if (it.status === "dropped" && isClosed && taskStatusToRoadmap(linked) === "done" && !taskHeld.has(linked.id)) {
+            // Dropped by hand, or by a sync before the task was reopened and finished: the file can't tell, so a person decides.
+            drift = `Task ${linked.id} is ${linked.status}, but this step is dropped: mark it done with proof, or remove the task from it`;
           }
         }
         if (drift) driftCount += 1;
@@ -656,6 +683,7 @@ function readRoadmapDir(
           ...(rd ? { blockers: rd.blockers } : {}),
           ...(rd?.ready && effectiveStatus === "todo" ? { ready: true } : {}),
           ...(drift ? { drift } : {}),
+          ...(effectiveStatus === "done" && !queryRows.has(it) && !hasProof(it.note) ? { unproven: true } : {}),
           ...(linked ? { linkedTask: toTaskSnapshot(linked) } : {}),
           ...(worker ? { liveWorker: toLiveWorker(worker) } : {}),
           ...(Object.keys(linkStates).length ? { linkStates } : {}),
@@ -667,7 +695,7 @@ function readRoadmapDir(
         title: p.title,
         items,
         counts,
-        complete: counts.total > 0 && counts.done === counts.total,
+        complete: allSettled(counts),
       };
     });
 
@@ -790,6 +818,7 @@ function readRoadmapDir(
     counts: totalCounts,
     driftCount,
     readyCount: resolvedStreams.reduce((n, st) => n + st.readyCount, 0),
+    unprovenCount: resolvedStreams.flatMap((st) => st.phases).flatMap((p) => p.items).filter((i) => i.unproven).length,
     mtime,
     ...(parseError ? { error: parseError } : {}),
   };
@@ -827,6 +856,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         waitingDecisionIds: r.waitingOnOwner.flatMap((w) => (w.kind === "decision" && w.decisionId ? [w.decisionId] : [])),
         driftCount: r.driftCount,
         readyCount: r.readyCount,
+        unprovenCount: r.unprovenCount,
         counts: r.counts,
         mtime: r.mtime,
         ...(r.error ? { error: r.error } : {}),
@@ -905,6 +935,9 @@ function writeStructuredFile(filePath: string, data: unknown): void {
   }
 }
 
+/** Update one step in its stream file. `status: "done"` needs proof in the step's note (the new one, or the
+ *  one it has): "merged" and "task closed" were read as delivered too often. `unprovenOk` is for syncRoadmap,
+ *  which records what a task says; the step then reads as unproven. */
 export function updateRoadmapStep(opts: {
   contentDir: string;
   stateDir: string;
@@ -915,6 +948,7 @@ export function updateRoadmapStep(opts: {
   note?: string;
   task?: string;
   links?: string[];
+  unprovenOk?: boolean;
 }): { updated: boolean; streamUpdatedAt: string } {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(opts.slug)) {
     throw new Error(`Invalid roadmap slug: ${opts.slug}`);
@@ -944,6 +978,9 @@ export function updateRoadmapStep(opts: {
   }
   if (!found) throw new Error(`Step not found in stream ${opts.streamId}: ${opts.stepId}`);
 
+  if (opts.status === "done" && !opts.unprovenOk && !hasProof(opts.note ?? found.note)) {
+    throw new Error(`Step ${opts.stepId} needs proof before it is done: put "Proof: <what was checked, and how>" in its note. Merged or closed is not proof; use "waiting" until it is released and checked.`);
+  }
   if (opts.status !== undefined) found.status = opts.status;
   if (opts.note !== undefined) found.note = opts.note;
   if (opts.task !== undefined) found.task = opts.task;
@@ -967,7 +1004,7 @@ export function syncRoadmap(opts: {
   for (const s of rm.streams) {
     for (const p of s.phases) {
       for (const it of p.items) {
-        if (it.linkedTask?.category === "closed" && it.status !== "done") {
+        if (it.linkedTask?.category === "closed" && it.status !== it.effectiveStatus) {
           const key = it.id ?? it.step ?? it.task ?? it.title;
           updateRoadmapStep({
             contentDir: opts.contentDir,
@@ -975,7 +1012,8 @@ export function syncRoadmap(opts: {
             slug: opts.slug,
             streamId: s.id,
             stepId: key,
-            status: "done",
+            status: it.effectiveStatus,
+            unprovenOk: true,
           });
           updatedCount += 1;
         }

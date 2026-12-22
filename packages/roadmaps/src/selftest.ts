@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askDecision, claimAnswer, getDecision, openTaskStore, taskResolver } from "@dodd/tasks";
+import { hasProof } from "./proof.ts";
 import { auditRoadmaps, getRoadmap, listRoadmaps, roadmapsBriefLine, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
 
 const ws = mkdtempSync(join(tmpdir(), "dodd-roadmaps-test-"));
@@ -390,11 +391,133 @@ phases:
     streamId: "alpha",
     stepId: "1.3",
     status: "done",
-    note: "Updated via MCP helper",
+    note: "Updated via MCP helper. Proof: opened the page",
   });
   assert.equal(upd.updated, true);
+  const alphaFile = join(rmDir, "streams", "alpha.yaml");
+  const beforeRefusal = readFileSync(alphaFile, "utf8");
+  for (const note of [undefined, "Merged in #12", "Waterproof: yes", "Proof:  ", "No proof: nobody has tried it", "Needs proof: TBD", "Proof: none yet", "Proof: TBD", "Proof: pending release", "Proof: not yet", "Proof: not checked by anyone", "Proof: -", "Not proof: merged", "**Proof:** pending release", "Proof: `none`", "Proof: not released", "Proof: awaiting release", "Proof: missing", "Proof: no", "Proof: pending release of 0.64.1 next week", "Proof: https://example.com/pull/1"]) {
+    assert.throws(
+      () => updateRoadmapStep({ contentDir, stateDir, slug: "2026-test-program", streamId: "alpha", stepId: "1.1", status: "done", note }),
+      /needs proof/, `done without proof is refused: ${note}`,
+    );
+  }
+  assert.equal(readFileSync(alphaFile, "utf8"), beforeRefusal, "a refused update writes nothing");
+  for (const note of ["Proof: opened the page", "Proof: pending release. Released; Proof: installed and opened", "Proof: pending list is empty, checked in the page", "Proof: TODO page shows 3 rows, opened it", "Proof:\n40 of 40 tests pass", "**Proof:** opened it", "Proof: pending tab shows 3", "Proof: no errors in 40 runs", "Proof: https://example.com/x opened, 3 rows"]) {
+    assert.equal(hasProof(note), true, `real proof counts: ${note}`);
+  }
   const synced = syncRoadmap({ contentDir, stateDir, slug: "2026-test-program" });
   assert.equal(synced.updatedCount, 1); // step 1.1 had closed task t1 while stream said doing
+  const afterSync = getRoadmap(contentDir, stateDir, "2026-test-program")!.streams[0].phases[0].items;
+  assert.equal(afterSync[0].status, "done");
+  assert.equal(afterSync[0].unproven, true, "a task that closed does not prove its step");
+  assert.equal(afterSync[2].unproven, undefined, "a note with Proof: does");
+
+  // Dropped is neither done nor open: no count treats it as progress, and it releases nothing by itself.
+  {
+    const dropped = store.create({ title: "Dropped task", status: "dropped", owner: "ai", project: "META" });
+    const dir = join(contentDir, "roadmaps", "2026-dropped");
+    const file = join(dir, "roadmap.json");
+    mkdirSync(dir, { recursive: true });
+    const items = [
+      { step: "1", title: "Its task was dropped", status: "doing", task: dropped.id },
+      { step: "2", title: "An older sync wrote done", status: "done", task: dropped.id },
+      { step: "3", title: "Done on its own proof", status: "done", task: dropped.id, note: "Proof: tried it" },
+      { step: "4", title: "Dropped by hand", status: "dropped" },
+      { step: "5", title: "Waits on a dropped step", status: "blocked", blocked_by: ["1"] },
+      { step: "6", title: "Waits on a dropped task", status: "todo", blocked_by: [dropped.id] },
+    ];
+    writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items }] }));
+    const read = () => getRoadmap(contentDir, stateDir, "2026-dropped")!;
+    const rm = read();
+    const got = rm.streams[0].phases[0].items;
+    assert.deepEqual(got.map((i) => i.effectiveStatus), ["dropped", "dropped", "done", "dropped", "blocked", "todo"]);
+    assert.deepEqual([rm.counts.done, rm.counts.dropped, rm.counts.total, rm.counts.pct], [1, 3, 3, 33]);
+    assert.equal(rm.driftCount, 2, "steps 1 and 2 disagree with their dropped task");
+    assert.equal(rm.unprovenCount, 0);
+    assert.ok(!got[4].ready && !got[5].ready);
+    for (const i of [4, 5]) assert.match(got[i].blockers![0].reason!, /was dropped/);
+    assert.equal(rm.status, "active");
+
+    assert.deepEqual(syncRoadmap({ contentDir, stateDir, slug: "2026-dropped" }), { updatedCount: 2, remainingDrifts: 0 });
+    assert.deepEqual(read().streams[0].phases[0].items.map((i) => i.status), ["dropped", "dropped", "done", "dropped", "blocked", "todo"]);
+
+    // Every way a step and its task can disagree is a drift, or is settled by the step's own proof. Never silent.
+    {
+      const at = { contentDir, stateDir, slug: "2026-dropped" };
+      const lone = (status: string, task: string, extra: object = {}) => ({ step: "1", title: "Lone", status, task, ...extra });
+      const put = (...steps: object[]) => writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items: steps }] }));
+      const seen = () => read().streams[0].phases[0].items.map((i) => [i.effectiveStatus, i.drift?.replace(/T-\d+/, "T") ?? null]);
+      const t = store.create({ title: "Changes its mind", owner: "ai", project: "META" });
+      const task = (status: string) => store.update(t.id, { status });
+      const dropped = "but this step is dropped: mark it done with proof, or remove the task from it";
+      const reopened = ["dropped", "Stream says dropped, task T is still doing"];
+      const finished = ["dropped", `Task T is done, ${dropped}`];
+      const two = { ...lone("doing", t.id), step: "2", title: "Shares it" };
+      const proven = lone("done", t.id, { note: "Proof: tried it" });
+      const query = (more: object = {}) => ({ id: "2", title: "Query", query: { project: "META", ...more } });
+      // What each step shows when its task is dropped and synced, then reopened, then finished, then reopened again.
+      for (const [name, steps, synced, afterReopen, afterFinish, more] of [
+        ["one step", [lone("doing", t.id)], 1, [reopened], [finished]],
+        ["two steps, both dropped", [lone("doing", t.id), two], 2, [reopened, reopened], [finished, finished]],
+        // The finished step speaks for the task only while the task is finished too.
+        ["two steps, one done with proof", [proven, two], 1, [["done", null], reopened], [["done", null], ["dropped", null]]],
+        ["a step and a query row", [lone("doing", t.id)], 1, [reopened], [finished], query()],
+        ["a step and a query row of closed tasks too", [lone("doing", t.id)], 1, [reopened], [finished], query({ includeClosed: true })],
+      ] as [string, object[], number, unknown[][], unknown[][], object?][]) {
+        const drifts = (rows: unknown[][]) => rows.filter((r) => r[1]).length;
+        const putAll = () => writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items: steps }, ...(more ? [more] : [])] }));
+        task("dropped"); putAll();
+        assert.deepEqual(syncRoadmap(at), { updatedCount: synced, remainingDrifts: 0 }, name);
+        task("doing");
+        assert.deepEqual(seen(), afterReopen, `${name}: dropped, then reopened`);
+        task("done");
+        assert.deepEqual(seen(), afterFinish, `${name}: then finished`);
+        assert.deepEqual(syncRoadmap(at), { updatedCount: 0, remainingDrifts: drifts(afterFinish) }, `${name}: a sync does not settle it`);
+        task("doing");
+        assert.deepEqual(seen(), afterReopen, `${name}: reopened again`);
+        assert.equal(read().driftCount, drifts(afterReopen), `${name}: counted`);
+      }
+      task("done"); put(lone("done", t.id));
+      task("dropped");
+      assert.deepEqual(seen(), [["dropped", "Task T is dropped, stream says done"]], "finished, then dropped");
+      put(lone("done", t.id, { note: "Proof: tried it" }));
+      assert.deepEqual(seen(), [["done", null]], "finished with its own proof, then dropped");
+      task("doing");
+      assert.deepEqual(seen(), [["done", "Stream says done, task T is still doing"]], "finished, then reopened");
+      for (const status of ["todo", "done", "dropped"]) {
+        put(lone(status, "T-9999"));
+        assert.deepEqual(seen(), [[status, null]], "a task that is gone leaves the step as written");
+        assert.ok(auditRoadmaps(contentDir, stateDir).some((p) => p.slug === "2026-dropped" && /T-9999/.test(p.message)), `and Health names it: ${status}`);
+      }
+    }
+
+    // A step dropped by hand stays dropped when the task it shares with another step is done.
+    const shared = store.create({ title: "Shared and done", status: "done", owner: "ai", project: "META" });
+    const byHand = [
+      { step: "1", title: "Its half was done", status: "done", task: shared.id, note: "No proof needed for the spec. Proof: tried it" },
+      { step: "2", title: "The other half was dropped", status: "dropped", task: shared.id, note: "Dropped by the owner" },
+      { step: "3", title: "Waits on the dropped half", status: "blocked", blocked_by: ["2"] },
+    ];
+    writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items: byHand }] }));
+    const stored = readFileSync(file, "utf8");
+    const kept = read();
+    assert.deepEqual(kept.streams[0].phases[0].items.map((i) => i.effectiveStatus), ["done", "dropped", "blocked"]);
+    assert.deepEqual([kept.counts.done, kept.counts.total, kept.unprovenCount, kept.driftCount], [1, 2, 0, 0]);
+    assert.deepEqual(syncRoadmap({ contentDir, stateDir, slug: "2026-dropped" }), { updatedCount: 0, remainingDrifts: 0 });
+    assert.equal(readFileSync(file, "utf8"), stored, "a sync leaves the drop alone");
+
+    writeFileSync(file, JSON.stringify({ title: "Dropped", phases: [{ id: "1", title: "One", items: items.slice(0, 4) }] }));
+    assert.equal(read().status, "complete", "nothing is left to do");
+    assert.equal(read().streams[0].phases[0].complete, true);
+
+    // A query row is the task itself: it has no note, so it is never asked for proof.
+    writeFileSync(file, JSON.stringify({ title: "Query", phases: [{ id: "1", title: "One", query: { project: "META", includeClosed: true } }] }));
+    const rows = read().streams[0].phases[0].items;
+    assert.equal(rows.find((r) => r.id === dropped.id)?.effectiveStatus, "dropped");
+    assert.equal(rows.find((r) => r.id === t1.id)?.effectiveStatus, "done");
+    assert.ok(rows.every((r) => !r.unproven));
+  }
 
   const probs = auditRoadmaps(contentDir, stateDir);
   assert.ok(probs.some((p) => p.slug === "2026-traversal-check" && p.kind === "error"));
