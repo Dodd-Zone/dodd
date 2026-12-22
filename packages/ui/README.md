@@ -55,6 +55,21 @@ design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, W
 or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
 It never throws; `Status` itself refuses a `kind` that does not exist.
 
+## Adding a component
+
+A component lives in its own folder, `src/<name>/`, and needs no line in `package.json`. These files are its entries:
+
+| File | Entry |
+|---|---|
+| `src/<name>/index.ts`: exports the React component | `@dodd/ui/<name>` |
+| `src/<name>/<name>.css` | `@dodd/ui/<name>.css` |
+| `src/<name>/html.ts`: the plain form, if there is one | `@dodd/ui/<name>/html` |
+
+Every other file stays internal, unless you give it a line in `package.json`. The components that have a line there keep it,
+and that line wins over the pattern: don't add an `index.ts` to them, and give a new `html.ts` of theirs its own line. The
+self-test fails when a file becomes reachable by accident. A component is also named in `src/index.ts`, in `CSS` in
+`scripts/examples-page.mjs` and in `COMPONENT_CSS` in `src/ui.selftest.ts`.
+
 ## Status and labels
 
 The same contract as the action components below. A prop with a fixed set of values refuses any other one. Text, numbers and times
