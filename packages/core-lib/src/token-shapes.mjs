@@ -14,17 +14,23 @@
 // token-shapes.selftest.mjs keeps the patterns the callers used before as a reference: whatever they
 // matched is still found, and the cost is linear.
 
+// A token starts at a word boundary, or right after an escape whose last character is a letter or
+// digit, where there is none: a terminal code ([32m, [K; its escape character may be raw, written out
+// or already stripped), a written-out \n, \r, \t or \u0022, or a percent-encoded character (%3D).
+const ESCAPE = String.raw`(?<=\[[0-9;:]{0,20}[mK]|\\(?:[nrt]|u[0-9A-Fa-f]{4})|%[0-9A-Fa-f]{2})`;
+const START = String.raw`(?:\b|${ESCAPE})`;
+
 // The least characters in the three parts of a JWT, the first without its "eyJ".
 const JWT_STRICT = [10, 10, 5];
 const JWT_LOOSE = [4, 4, 0];
-const JWT_RE = /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}/g;
+const JWT_RE = new RegExp(String.raw`${START}eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}`, "g");
 
 // The value after the app's number: a JWT, whole or cut; any three dotted parts; or one long part.
 const APP_VALUE = String.raw`(?:eyJ[\w-]*(?:\.[\w-]+){0,2}|[\w-]+(?:\.[\w-]+){2}|[\w-]{20,}(?:\.[\w-]+)?)`;
-// No word boundary in front: the prefix is specific enough, and an escaped or encoded text (\nghs_, %3Dghs_) has none.
+// It may start anywhere, even inside a word: the prefix with its number is specific enough.
 const APP = String.raw`gh[pousr]_\d+_${APP_VALUE}`;
-const PLAIN = String.raw`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,})\b`;
-const PLAIN_LOOSE = String.raw`\b(?:gh[pousr]|github_pat)_[\w-]{8,}`;
+const PLAIN = String.raw`${START}(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,})\b`;
+const PLAIN_LOOSE = String.raw`${START}(?:gh[pousr]|github_pat)_[\w-]{8,}`;
 const APP_RE = new RegExp(APP, "g");
 const PLAIN_RE = { strict: new RegExp(PLAIN, "g"), loose: new RegExp(PLAIN_LOOSE, "g") };
 
@@ -36,19 +42,23 @@ function runEnd(text, from) {
   return RUN.lastIndex;
 }
 
-const isWord = (c) => /\w/.test(c);
+const atBoundary = (text, at) => at === 0 || !/\w/.test(text[at - 1]);
+const ESCAPE_AT = new RegExp(ESCAPE, "y");
+function afterEscape(text, at) {
+  ESCAPE_AT.lastIndex = at;
+  return ESCAPE_AT.test(text);
+}
 
 /**
- * Every JWT in the text, as JWT_RE matches it (or the same pattern with other least lengths):
- * [{ id, start, end }]. A run of token characters is read at most three times, as the first, second
- * or third part, however many starts it holds: when one start fails, every later start in the same
- * run fails too.
+ * The JWTs whose start `startsAt` accepts. A run of token characters is read at most three times, as
+ * the first, second or third part, however many starts it holds: when one start fails, every later
+ * start in the same run fails too.
  */
-export function findJwts(text, [head, body, tail] = JWT_STRICT) {
+function scanJwts(text, [head, body, tail], startsAt) {
   const out = [];
   let at = text.indexOf("eyJ");
   while (at !== -1) {
-    if (at > 0 && isWord(text[at - 1])) {
+    if (!startsAt(text, at)) {
       at = text.indexOf("eyJ", at + 3);
       continue;
     }
@@ -80,6 +90,14 @@ function joined(spans) {
     else out.push(s);
   }
   return out;
+}
+
+/**
+ * Every JWT in the text, as JWT_RE matches it (or the same pattern with other least lengths):
+ * [{ id, start, end }]. Two scans, so that a start after an escape never hides one at a boundary.
+ */
+export function findJwts(text, lengths = JWT_STRICT) {
+  return joined([...scanJwts(text, lengths, atBoundary), ...scanJwts(text, lengths, afterEscape)]);
 }
 
 /** Every GitHub token in the text: [{ id, start, end }]. */

@@ -3,7 +3,7 @@
 // they found, the same text where no app token is involved, and cost time linear in the text.
 
 import { findGithubTokens, findJwts, replaceTokens, TOKEN_RULES, tokenSpans } from "./token-shapes.mjs";
-import { APP_TOKEN, cuts, unmasked } from "./fixtures/app-token.mjs";
+import { APP_TOKEN, CLASSIC_TOKEN, cuts, JWT_TOKEN, unmasked } from "./fixtures/app-token.mjs";
 import { shortText } from "./outcomes.mjs";
 import { scaling } from "./scaling-cost.mjs";
 
@@ -40,13 +40,15 @@ const prefix = () => pick(["ghs_", "ghp_", "gho_", "ghu_", "ghr_", "ghx_", "gh_"
 const key = () => `${prefix()}${run(pick([7, 8, 9, 29, 30, 31, 39, 40, 41]), pick(["", "", "_", "-"]))}`;
 const app = () => `${pick(["ghs_", "ghs_", "ghp_", "ghx_"])}${pick(["12", "7", "", "1a"])}_${jwt()}`;
 const JOIN = ["", "", "-", "_", ".", " ", " ", "\n", '"', "'", "/", "=", "@", ":", ",", "é", "x"];
-const randomText = () => Array.from({ length: 1 + ((rand() * 4) | 0) }, () => pick([jwt, jwt, key, key, app])() + pick(JOIN)).join("");
+const ESCAPES = ["\u001b[32m", "[0;1m", "\\n", "\\t", "\\u003d", "%3D", "%0a", "[3", "\\q", "%3", "3D"];
+const randomText = () => Array.from({ length: 1 + ((rand() * 4) | 0) }, () => pick([jwt, jwt, key, key, app])() + (rand() < 0.15 ? pick(ESCAPES) : pick(JOIN))).join("");
 const APP_LIKE = /gh[pousr]_\d+_/;
+const ESCAPED = /[[\\%]/; // The former patterns missed a token right after an escape: such texts may give more.
 const LOG = { loose: true, also: [{ id: "key", re: FORMER_LOG_KEY }] };
 
 {
   const bad = {};
-  const hits = { jwt: 0, github: 0, logJwt: 0, logKey: 0, reporter: 0 };
+  const hits = { jwt: 0, github: 0, logJwt: 0, logKey: 0, reporter: 0, escaped: 0 };
   const note = (name, ok, text) => { if (!ok) bad[name] ??= text; };
   for (let n = 0; n < 60000; n++) {
     const text = randomText();
@@ -56,17 +58,19 @@ const LOG = { loose: true, also: [{ id: "key", re: FORMER_LOG_KEY }] };
     const logKey = matches(FORMER_LOG_KEY, text);
     const reporter = matches(FORMER_REPORTER, text);
     for (const [k, v] of Object.entries({ jwt, github, logJwt, logKey, reporter })) hits[k] += v.length;
-    note("jwt", same(pairs(findJwts(text)), jwt), text);
-    note("jwt loose", same(pairs(findJwts(text, [4, 4, 0])), logJwt), text);
-    note("jwt any length", (findJwts(text, [1, 1, 0]).length > 0) === (matches(FORMER_ANY_JWT, text).length > 0), text);
-    note("github", covers(findGithubTokens(text), github) && (APP_LIKE.test(text) || same(pairs(findGithubTokens(text)), github)), text);
+    const plain = !ESCAPED.test(text);
+    if (!plain) hits.escaped++;
+    note("jwt", covers(findJwts(text), jwt) && (!plain || same(pairs(findJwts(text)), jwt)), text);
+    note("jwt loose", covers(findJwts(text, [4, 4, 0]), logJwt) && (!plain || same(pairs(findJwts(text, [4, 4, 0])), logJwt)), text);
+    note("jwt any length", findJwts(text, [1, 1, 0]).length > 0 ? !plain || matches(FORMER_ANY_JWT, text).length > 0 : !matches(FORMER_ANY_JWT, text).length, text);
+    note("github", covers(findGithubTokens(text), github) && (!plain || APP_LIKE.test(text) || same(pairs(findGithubTokens(text)), github)), text);
     note("scan and mask", covers(tokenSpans(text), [...jwt, ...github]), text);
     note("service log", covers(tokenSpans(text, LOG), [...logJwt, ...logKey]), text);
     note("reporter", covers(tokenSpans(text, { loose: true }), reporter), text);
-    note("rule patterns", covers(matches(TOKEN_RULES[1].re, text).map(([start, end]) => ({ start, end })), github) && same(matches(TOKEN_RULES[0].re, text), jwt), text);
+    note("rule patterns", covers(matches(TOKEN_RULES[1].re, text).map(([start, end]) => ({ start, end })), github) && (plain ? same(matches(TOKEN_RULES[0].re, text), jwt) : !jwt.length || matches(TOKEN_RULES[0].re, text).length > 0), text);
   }
-  check("JWTs: 60,000 random texts give exactly the former matches, at each setting", !bad.jwt && !bad["jwt loose"] && !bad["jwt any length"], bad);
-  check("GitHub tokens: every former match is found, and nothing else where no app token starts", !bad.github, bad);
+  check("JWTs: 60,000 random texts give every former match, and nothing else without an escape, at each setting", !bad.jwt && !bad["jwt loose"] && !bad["jwt any length"], bad);
+  check("GitHub tokens: every former match is found, and nothing else without an escape or an app token", !bad.github, bad);
   check("outcomes, lessons and leak rules: every former match is inside a found token", !bad["scan and mask"], bad);
   check("service log: every former JWT and key match is inside a found token", !bad["service log"], bad);
   check("council reporter: every former match is inside a found token", !bad.reporter, bad);
@@ -78,7 +82,7 @@ const LOG = { loose: true, also: [{ id: "key", re: FORMER_LOG_KEY }] };
 const mask = (options) => (text) => replaceTokens(text, (id) => `[${id}]`, options);
 for (const [name, options] of [["default", {}], ["loose", { loose: true }], ["service log", LOG]]) {
   const bad = unmasked(mask(options));
-  check(`${name}: no piece of an app token is left, in any place or at any cut`, !bad.length, bad);
+  check(`${name}: no piece of a token is left, in any place, nor of an app token at any cut`, !bad.length, bad);
 }
 check("an app token is one finding, and the text around it stays", mask()(`It printed "${APP_TOKEN}".`) === 'It printed "[token-github]".', mask()(`It printed "${APP_TOKEN}".`));
 check("a rule's `re` alone finds an app token whole, and at every cut", [APP_TOKEN, ...cuts(APP_TOKEN)].every((t) => same(matches(TOKEN_RULES[1].re, `x ${t} y`), [[2, 2 + t.replace(/\.$/, "").length]])));
@@ -93,6 +97,31 @@ check("a fourth dotted word after an app token stays", mask()(`${APP_TOKEN}.git`
   check("a key joined to an app token is masked with it", tokenSpans(key, LOG).length === 1 && same(pairs(tokenSpans(key, LOG)), [[0, key.length]]), tokenSpans(key, LOG));
 }
 
+{
+  // Every shape at every setting, right after each kind of escape, and inside a word.
+  const finders = [
+    ["app token", APP_TOKEN, findGithubTokens], ["app token, loose", APP_TOKEN, (t) => findGithubTokens(t, { loose: true })], ["app token, rule pattern", APP_TOKEN, 1],
+    ["JWT", JWT_TOKEN, findJwts], ["JWT, loose", "eyJ" + "ab12.cd34.", (t) => findJwts(t, [4, 4, 0])], ["JWT, any length", "eyJ" + "a.b.", (t) => findJwts(t, [1, 1, 0])], ["JWT, rule pattern", JWT_TOKEN, 0],
+    ...["p", "o", "u", "s", "r"].flatMap((c) => {
+      const token = `gh${c}${CLASSIC_TOKEN.slice(3)}`;
+      return [[`gh${c}_ token`, token, findGithubTokens], [`gh${c}_ token, loose`, `gh${c}_${"fake1234"}`, (t) => findGithubTokens(t, { loose: true })], [`gh${c}_ token, rule pattern`, token, 1]];
+    }),
+    ["fine-grained token", `github_${"pat_"}${"fake_Fine01".repeat(4)}`, findGithubTokens], ["fine-grained token, loose", `github_${"pat_"}${"fake1234"}`, (t) => findGithubTokens(t, { loose: true })], ["fine-grained token, rule pattern", `github_${"pat_"}${"fake_Fine01".repeat(4)}`, 1],
+  ].map(([name, token, by]) => [name, token, typeof by === "number" ? (t) => matches(TOKEN_RULES[by].re, t) : (t) => pairs(by(t))]);
+  const escapes = {
+    "a terminal code": ["\u001b[32m", "\u001b[0;1;31m", "\u001b[m", "\u001b[2K", "[32m", "\\u001b[32m", "\\x1b[32m"],
+    "a written-out escape": ["\\n", "\\r", "\\t", "\\r\\n", "\\\\n", "\\u0022", "\\u003D"],
+    "a percent-encoded character": ["%3D", "%3d", "%22", "%0A", "a%20"],
+  };
+  for (const [kind, prefixes] of Object.entries(escapes)) {
+    const missed = finders.flatMap(([name, token, find]) => prefixes.filter((p) => !same(find(`gave ${p}${token} back`), [[5 + p.length, 5 + p.length + token.length]])).map((p) => `${name} after ${JSON.stringify(p)}`));
+    check(`every shape is found whole right after ${kind}`, !missed.length, missed);
+  }
+  const words = ["my", "x_", "n", "3D", "0m", "[32", "[x3m", "\\q", "\\nx", "\\u00", "%3", "%3Dx", "%zz", "50% of"];
+  const wrong = finders.filter(([name]) => !name.startsWith("app")).flatMap(([name, token, find]) => words.filter((w) => find(`gave ${w}${token} back`).length).map((w) => `${name} after ${JSON.stringify(w)}`));
+  check("a word that only contains the start of a shape is not matched", !wrong.length, wrong);
+}
+
 // --- cost: the ratio between two sizes; for the JWT shape the former pattern must fail the same check
 const SHAPES = [
   ["one run with many starts", (n) => "eyJ-".repeat(n / 4), FORMER_JWT],
@@ -101,6 +130,10 @@ const SHAPES = [
   ["many app prefixes in one run", (n) => "ghs_1_".repeat(n / 6)],
   ["many app prefixes in a second part", (n) => `ghs_1_a.${"ghs_1_".repeat(n / 6)}`],
   ["many app prefixes, one part each", (n) => "ghs_1_a ".repeat(n / 8)],
+  ["many starts after escapes", (n) => "%3DeyJ-\\neyJ-[0meyJ-".repeat(n / 20)],
+  ["one run after an escape", (n) => `%3D${"eyJ-".repeat(n / 4)}`],
+  ["escapes before short prefixes", (n) => "\\nghp_a%3Dghp_a".repeat(n / 15)],
+  ["one long terminal code", (n) => `[${"1;".repeat(n / 2)}mghp_a`],
   ["one long number", (n) => `ghs_${"1".repeat(n)}`],
   ["one long run", (n) => `ghp_${"a".repeat(n)}_`],
 ];

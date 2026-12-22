@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GENERIC, TEXT_RULES, identityRulesFor, localIdentityRules, scanOutward, scanText, textRulesFor } from './lib/leak-rules.mjs';
 import { redactLocal } from '../../packages/core-lib/src/redact-local.mjs';
-import { APP_TOKEN, LONG_APP_TOKEN, PLAIN_APP_TOKEN, around, cuts, leftOf } from '../../packages/core-lib/src/fixtures/app-token.mjs';
+import { APP_TOKEN, JWT_TOKEN, TOKENS, around, cuts, leftOf } from '../../packages/core-lib/src/fixtures/app-token.mjs';
 import { scaling } from '../../packages/core-lib/src/scaling-cost.mjs';
 
 let passed = 0;
@@ -65,16 +65,16 @@ const rules = (r) => r.map((h) => h.rule);
 // ---------- the token rules ----------
 {
   const secret = GENERIC.filter((r) => r.secret); // what commit-content.mjs and a pack's commit check use
-  const texts = [APP_TOKEN, LONG_APP_TOKEN, PLAIN_APP_TOKEN].flatMap((t) => around(t).map(([name, text]) => [name, text, t]));
+  const texts = TOKENS.flatMap(([kind, t]) => around(t).map(([name, text]) => [`${kind} token ${name}`, text, t]));
   for (const [name, text, token] of texts) {
     const hits = scanText(text, secret);
-    check(`token-github: an app token ${name} is one finding that shows none of it`, hits.length === 1 && hits[0].rule === 'token-github' && !leftOf(token, hits[0].shown).length && hits[0].shown.includes(`(${token.length} chars)`), hits);
+    check(`token rules: a ${name} is one finding that shows none of it`, hits.length === 1 && hits[0].rule === (token === JWT_TOKEN ? 'token-jwt' : 'token-github') && !leftOf(token, hits[0].shown).length && hits[0].shown.includes(`(${token.length} chars)`), hits);
   }
   check('token-github: an app token is found at every cut', cuts(APP_TOKEN).every((t) => rules(scanText(`gave ${t}`, secret)).includes('token-github')));
   check('token-github: a name for the format in prose or docs is not a finding', scanText('a `ghs_` token, ghs_<app id>_<jwt>, ghs_07_harmful.svg', secret).length === 0);
   // The contract with the readers of GENERIC that build their own RegExp.
   check('every secret rule keeps a global RegExp', secret.every((r) => r.re instanceof RegExp && r.re.flags.includes('g')));
-  check('the patterns alone find an app token in every place', texts.every(([, text, token]) => secret.some((r) => [...text.matchAll(new RegExp(r.re.source, r.re.flags))].some((m) => m[0] === token))));
+  check('the patterns alone find each token in every place', texts.every(([, text, token]) => secret.some((r) => [...text.matchAll(new RegExp(r.re.source, r.re.flags))].some((m) => m[0] === token))));
   const r = scaling((t) => scanText(t, secret), (n) => 'eyJ-'.repeat(n / 4), 1 << 12);
   check(`the token rules: cost scales linearly (${r.text})`, r.linear);
 }
