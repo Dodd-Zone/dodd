@@ -6,7 +6,7 @@ import { check, rgb, style } from "../lib/examples.mjs";
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
-const sideways = (locator) => locator.evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.scrollWidth > x.clientWidth + 1 && x.tagName !== "PRE" && !/inline|contents/.test(getComputedStyle(x).display) && getComputedStyle(x).overflowX !== "visible" && !x.matches("[data-part=query], .dodd-copy-hidden, [popover]")).map((x) => x.dataset.part ?? x.className));
+const sideways = (locator) => locator.evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.dataset.part !== "spoken" && x.scrollWidth > x.clientWidth + 1 && x.tagName !== "PRE" && !/inline|contents/.test(getComputedStyle(x).display) && getComputedStyle(x).overflowX !== "visible" && !x.matches("[data-part=query], .dodd-copy-hidden, [popover]")).map((x) => x.dataset.part ?? x.className));
 const says = async (it, words) => it.locator("[data-part=count]").filter({ hasText: words }).waitFor();
 /** The hit the reader is at, and whether it can be seen. */
 const at = (it) => it.locator("mark[data-now]").evaluate((mark) => {
@@ -87,7 +87,7 @@ describe("Transcript", { concurrency: true }, () => {
 
   check("a session that goes on stays at its end, until the reader goes up or searches", async ({ ex, events }) => {
     const live = ex("transcript", "live");
-    const room = live.getByRole("group", { name: "Messages" });
+    const room = live.getByRole("group", { name: "Live session, messages", exact: true });
     const gap = () => room.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
     assert.ok(await gap() <= 8);
     await live.getByRole("button", { name: "Say more" }).click();

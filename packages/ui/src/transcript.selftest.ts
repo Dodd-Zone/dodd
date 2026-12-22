@@ -96,7 +96,7 @@ test('every state says so in words', () => {
   const words = (props: Partial<TranscriptProps>) => textInMarkup(show(props));
   assert.equal(words({ entries: undefined }), 'Reading the session…');
   assert.equal(words({ entries: null }), 'Transcript unavailableIt could not be read.');
-  assert.equal(words({ entries: null, reason: 'Codex could not be read.', onRetry: () => {} }), 'Transcript unavailableCodex could not be read.Try again');
+  for (const entries of [null, undefined]) assert.equal(words({ entries, reason: 'Codex could not be read.', onRetry: () => {} }), 'Transcript unavailableCodex could not be read.Try again');
   assert.equal(words({ entries: null, gone: true, onRetry: () => {} }), 'This session is goneIts transcript was deleted, or it is on another machine.', 'nothing to try again');
   assert.equal(words({}), 'Nothing was said in this session.');
   assert.equal(words({ live: true }), 'Nothing was said yet.');

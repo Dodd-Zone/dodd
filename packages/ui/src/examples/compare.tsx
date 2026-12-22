@@ -3,9 +3,11 @@ import { useState, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { CompareFiles, type ComparedFile, type CompareFilesProps } from '../compare-files/CompareFiles.tsx';
 import { Log, type LogProps } from '../log/Log.tsx';
+import { TextLink } from '../text-link/TextLink.tsx';
 import { emit, type Example } from './actions.tsx';
 
 const LONG = 'services/payments/reconcile_every_partner_settlement_before_the_freeze_of_the_ledger_at_the_end_of_the_quarter.yaml';
+const LONG_WARNING = 'NOVA has a newer version of this file, and three other proposals change it too. Ask for a new proposal before you decide, or approve the others first and compare this one again.';
 const ARABIC = 'سياسة إعادة المحاولة (42)';
 
 const POLICY_BEFORE = `# ORBIT Webhook Retry Policy
@@ -55,6 +57,7 @@ export const STATES: readonly ComparedFile[] = [
   { path: 'knowledge/retry/limits.md', from: 'knowledge/limits.md', before: 'Attempts: 4\n', after: 'Attempts: 6\n' },
   { ...LIMITS, path: 'knowledge/based-on-an-old-version.md', stale: true },
   { path: 'knowledge/very-long.md', before: 'one\n', after: 'one\ntwo\nthree\n', cut: true },
+  { path: 'knowledge/old-and-long.md', before: 'one\n', after: 'one\ntwo\n', stale: true, cut: true },
   { path: 'assets/retry-chart.png', before: null, after: null, fault: 'A picture has no lines to compare.' },
   { path: 'knowledge/locked.md', before: undefined, after: 'Attempts: 6\n' },
   { path: 'knowledge/line-ends.md', before: 'one\r\ntwo\r\n', after: 'one\ntwo' },
@@ -97,15 +100,16 @@ const ODD_LOG = `2026-12-22T03:00:01.481Z ${LONG} ${LONG}\n\u001b[32mok\u001b[0m
 
 const log = (name: string, props: Partial<LogProps>): Example => ({ component: 'Log', name, frame: 'ex-read', node: <Log label={`Log, ${name}`} text={FAILED} whole {...props} /> });
 
-/** A run that goes on writing. The host asks for its log again and again. */
-function RunningLog(): ReactElement {
+/** A run that goes on writing. The host asks for its log again and again, and has the whole of it or only its last `most` lines. */
+function RunningLog({ most = Infinity }: { most?: number }): ReactElement {
   const [count, setCount] = useState(30);
   const [status, setStatus] = useState('Running');
-  const text = Array.from({ length: count }, (_, i) => `03:00:${String(i % 60).padStart(2, '0')} Step ${i + 1}\n`).join('');
+  const [run, setRun] = useState(1);
+  const text = Array.from({ length: count }, (_, i) => `03:00:${String(i % 60).padStart(2, '0')} Step ${i + 1}\n`).slice(-most).join('');
   return (
     <div className="ex-stack">
-      <div className="ex-line"><Button onClick={() => setCount(count + 5)}>Write more</Button><Button onClick={() => setStatus('Failed')}>Fail</Button></div>
-      <div className="ex-full ex-log-panel"><Log label="Log of maintenance-review" text={text} whole status={status} write={(value) => emit(`copied ${value.split('\n').length - 1} lines`)} /></div>
+      <div className="ex-line"><Button onClick={() => setCount(count + 5)}>Write more</Button><Button onClick={() => setStatus('Failed')}>Fail</Button><Button onClick={() => setRun(run + 1)}>Another run</Button></div>
+      <div className="ex-full ex-log-panel"><Log label={`Log of maintenance-review, run ${run}`} text={text} whole={most === Infinity} status={status} write={(value) => emit(`copied ${value.split('\n').length - 1} lines`)} /></div>
     </div>
   );
 }
@@ -113,8 +117,9 @@ function RunningLog(): ReactElement {
 const logs: Example[] = [
   log('running', { text: RUNNING, status: 'Running' }),
   log('failed', { status: 'Failed' }),
-  log('finished', { text: '03:00:01 Starting maintenance-review\n03:04:12 Wrote the report\n', status: { kind: 'done', label: 'Success' } }),
+  log('finished', { text: '03:00:01 Starting maintenance-review\n03:04:12 Wrote the report\n', status: 'Success' }),
   log('cut off', { whole: false, status: 'Failed' }),
+  log('cut off, with a way to the whole log', { whole: false, status: 'Failed', note: <>These are its last 3 lines. The whole log is in logs/atlas-142.log on the computer that ran it. <TextLink href="/jobs/retry" label="Open the run" /></> }),
   log('fetching', { text: undefined, status: 'Done' }),
   log('unavailable', { text: null }),
   log('unavailable, with a reason and a way on', { text: null, status: 'Failed', reason: 'The file of this run could not be read. Try again in a moment.', onRetry: () => emit('retry') }),
@@ -123,6 +128,7 @@ const logs: Example[] = [
   log('long and odd lines', { text: ODD_LOG }),
   log('thousands of lines', { text: Array.from({ length: 4_500 }, (_, i) => `line ${i + 1}`).join('\n'), className: 'ex-log-panel' }),
   { component: 'Log', name: 'live', frame: 'ex-read', node: <RunningLog /> },
+  { component: 'Log', name: 'live, only its end', frame: 'ex-read', node: <RunningLog most={30} /> },
 ];
 
 export const compareExamples: readonly Example[] = [
@@ -133,10 +139,17 @@ export const compareExamples: readonly Example[] = [
   compare('out of date and cut off', { files: [{ ...LIMITS, stale: 'NOVA has a newer version of this file. Ask for a new proposal.', cut: true }] }),
   compare('long stretches without a change', { files: [{ path: 'long.md', before: LONG_BEFORE, after: LONG_AFTER }] }),
   { component: 'Compare files', name: 'in a panel with a set height', frame: 'ex-full', node: <div className="ex-compare-panel"><CompareFiles files={[POLICY, LIMITS, GLOSSARY]} /></div> },
+  {
+    component: 'Compare files', name: 'long warnings in a panel with a set height', frame: 'ex-full',
+    node: <div className="ex-compare-panel"><CompareFiles files={[{ ...POLICY, stale: `${LONG_WARNING} ${LONG_WARNING}`, cut: `${LONG_WARNING} ${LONG_WARNING} ${LONG_WARNING}` }]} /></div>,
+  },
   { component: 'Compare files', name: 'narrow', frame: 'ex-full', node: <div className="ex-phone"><CompareFiles files={[POLICY, LIMITS, GLOSSARY]} defaultLayout="split" /></div> },
   compare('long words and odd texts', { files: [{ path: LONG, before: `\t${LONG} ${LONG} ${LONG}\n`, after: `\t<script>alert(1)</script> &amp; **${LONG}**\n${ARABIC}\n` }, { path: ' ', before: 'a', after: 'b' }], defaultLayout: 'split' }),
   compare('no files', { files: [] }),
+  compare('hidden characters', { files: [{ path: 'knowledge/hidden.md', before: 'Retry 3 times\nOwner: ATLAS\nWait 5 min\r\n', after: 'Retry 3\u00a0times\nOwner: AT\u{e0041}LAS\u3164\nWait 5 min\n' }] }),
+  compare('fetching', { files: undefined }),
   compare('files that could not be read', { files: null }),
+  compare('files that could not be read, with a reason and a way on', { files: null, reason: 'The proposal was moved while it was read. Try again in a moment.', onRetry: () => emit('retry') }),
   { component: 'Compare files', name: 'live', frame: 'ex-full', node: <Live /> },
   ...logs,
 ];

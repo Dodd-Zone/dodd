@@ -17,6 +17,8 @@ export interface LineDiff {
   removed: number;
   /** False where the texts differ in too many lines to find out which one became which: those are all removed, then all added. */
   exact: boolean;
+  /** What the lines alone don't show: on how many kept lines the line end changed, and how ("CRLF to LF"). */
+  ends: { count: number; changes: string[] };
 }
 
 /** More removed and added lines than this are not matched line by line: the work grows with the square of it. */
@@ -29,8 +31,12 @@ export function linesOf(text: string): string[] {
   return lines;
 }
 
+/** How each line ends. The last one may have no line end. */
+const endsOf = (text: string): string[] => (text.match(/\r?\n/g) ?? []).map((end) => (end === '\n' ? 'LF' : 'CRLF'));
+
 /** The pairs of equal lines in a shortest way from `a` to `b` (Myers), or `null` when it is longer than MOST_CHANGES. */
 function matches(a: Int32Array, b: Int32Array): [number, number][] | null {
+  if (!a.length || !b.length) return []; // all added or all removed: nothing to find out
   const most = Math.min(a.length + b.length, MOST_CHANGES);
   const zero = most + 1;
   const far = new Int32Array(2 * most + 3); // how far into `a` each diagonal has come
@@ -97,16 +103,25 @@ export function diffLines(before: string, after: string, firstLine = 1): LineDif
 
   const lines: DiffLine[] = [];
   let [x, y, removed, added] = [0, 0, 0, 0];
+  const [oldEnds, newEnds] = [endsOf(before), endsOf(after)];
+  const ends = { count: 0, changes: new Set<string>() };
   const upTo = (nextX: number, nextY: number) => {
     for (; x < nextX; x += 1, removed += 1) lines.push({ kind: 'removed', before: firstLine + x, after: null, text: a[x] });
     for (; y < nextY; y += 1, added += 1) lines.push({ kind: 'added', before: null, after: firstLine + y, text: b[y] });
   };
-  const same = () => { lines.push({ kind: 'same', before: firstLine + x, after: firstLine + y, text: b[y] }); x += 1; y += 1; };
+  const same = () => {
+    lines.push({ kind: 'same', before: firstLine + x, after: firstLine + y, text: b[y] });
+    const [was, is] = [oldEnds[x], newEnds[y]];
+    // A last line without an end that is no longer the last one has got one from the line after it, which shows.
+    if (was !== is && ((was && is) || (x === a.length - 1 && y === b.length - 1))) { ends.count += 1; ends.changes.add(`${was ?? 'none'} to ${is ?? 'none'}`); }
+    x += 1;
+    y += 1;
+  };
   while (x < start) same();
   for (const [nextX, nextY] of middle ?? []) { upTo(start + nextX, start + nextY); same(); }
   upTo(a.length - end, b.length - end);
   while (x < a.length) same();
-  return { lines, added, removed, exact: middle !== null };
+  return { lines, added, removed, exact: middle !== null, ends: { count: ends.count, changes: [...ends.changes] } };
 }
 
 export type Pair = readonly [before: DiffLine | null, after: DiffLine | null];

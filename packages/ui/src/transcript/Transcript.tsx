@@ -37,9 +37,9 @@ export type TranscriptEntry =
   | { kind: 'gap'; count: number };
 
 export interface TranscriptProps extends Pick<CopyEvents, 'write'> {
-  /** Names it, for assistive technology: the title of the session. */
+  /** Names it, for assistive technology: the title of the session. Give another session another `key`, so that it starts fresh. */
   label: string;
-  /** Oldest first. `undefined`: they are being read. `null`: they can't be shown. */
+  /** Oldest first. `undefined`: they are being read for the first time. `null`, or a `reason` without entries: they can't be shown. */
   entries: readonly TranscriptEntry[] | null | undefined;
   /** The session goes on: the end stays in sight while the reader is there. */
   live?: boolean;
@@ -193,7 +193,7 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
   const at = total ? Math.min(hit.at, total - 1) : -1;
   const go = (by: number) => { if (total) setHit({ of: sought, at: (at + by + total) % total, byPress: hit.byPress + 1 }); };
   const some = prepared.length > 0;
-  const onScroll = useFollowEnd(box, entries, live && at < 0);
+  const [, onScroll] = useFollowEnd(box, entries, live && at < 0);
   useLayoutEffect(() => (some && box.current ? watchScrollers([box.current]) : undefined), [some]);
   useLayoutEffect(() => {
     const [mark, room] = [list.current?.querySelector('mark[data-now]'), box.current];
@@ -217,11 +217,13 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
   };
   const count = !find ? '' : total === 0 ? 'No matches' : `${at + 1} of ${firsts.at(-1)! > MOST_HITS ? `the first ${MOST_HITS}` : total}`;
 
-  const [title, why] = entries === undefined ? ['Reading the session…', ''] : entries === null
+  const name = textOr(label, 'Transcript');
+  const unread = entries === null || (!entries && Boolean(textOf(reason)));
+  const [title, why] = !entries && !unread ? ['Reading the session…', ''] : unread
     ? gone ? ['This session is gone', 'Its transcript was deleted, or it is on another machine.'] : ['Transcript unavailable', 'It could not be read.']
     : some ? ['', ''] : [live ? 'Nothing was said yet.' : 'Nothing was said in this session.', ''];
   return (
-    <section className={className ? `dodd-transcript ${className}` : 'dodd-transcript'} aria-label={textOr(label, 'Transcript')}>
+    <section className={className ? `dodd-transcript ${className}` : 'dodd-transcript'} aria-label={name}>
       {some ? (
         <div data-part="header" role="search">
           <SearchField label="Search this session" value={words} onChange={(e) => change(e.target.value)} onKeyDown={onKeyDown} />
@@ -239,11 +241,11 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
       {/* Always there, so that a change of it is announced. */}
       <div data-part="none" role="status">
         {title ? <span data-part="title">{title}</span> : null}
-        {entries === null ? <span data-part="reason" dir="auto">{textOr(reason, why)}</span> : null}
+        {unread ? <span data-part="reason" dir="auto">{textOr(reason, why)}</span> : null}
       </div>
-      {entries === null && !gone && onRetry ? <div data-part="retry"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
+      {unread && !gone && onRetry ? <div data-part="retry"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); onRetry(); }}>Try again</Button></div> : null}
       {some ? (
-        <div ref={box} onScroll={onScroll} className="dodd-focus" data-part="messages" role="group" aria-label="Messages">
+        <div ref={box} onScroll={onScroll} className="dodd-focus" data-part="messages" role="group" aria-label={`${name}, messages`}>
           <ol ref={list} role="list">
             {prepared.map((one, i) => {
               const own = firsts[i] < firsts[i + 1];

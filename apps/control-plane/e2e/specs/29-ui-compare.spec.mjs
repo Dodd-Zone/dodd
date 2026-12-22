@@ -6,7 +6,8 @@ import { check, rgb, style } from "../lib/examples.mjs";
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
-const sideways = (locator) => locator.evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.scrollWidth > x.clientWidth + 1 && !/inline|contents/.test(getComputedStyle(x).display) && getComputedStyle(x).overflowX !== "visible").map((x) => x.dataset.part ?? x.className));
+/** What holds more than its width shows. The words that only a screen reader reads are a pixel wide on purpose. */
+const sideways = (locator) => locator.evaluate((e) => [e, ...e.querySelectorAll("*")].filter((x) => x.dataset.part !== "spoken" && x.scrollWidth > x.clientWidth + 1 && !/inline|contents/.test(getComputedStyle(x).display) && getComputedStyle(x).overflowX !== "visible").map((x) => x.dataset.part ?? x.className));
 const line = (ex, text) => ex.locator("[data-part=line]", { hasText: text });
 
 describe("Compare files", { concurrency: true }, () => {
@@ -69,7 +70,9 @@ describe("Compare files", { concurrency: true }, () => {
     const open = (path) => it.getByRole("list").first().getByRole("button", { name: path }).click();
     await open("knowledge/based-on-an-old-version.md");
     await it.getByRole("status").filter({ hasText: "This file has changed since this comparison was made. Compare it again before you decide." }).waitFor();
-    assert.equal(await style(it.getByText("out of date"), "color"), rgb("amber"));
+    assert.equal(await style(it.getByRole("button", { name: "knowledge/based-on-an-old-version.md" }).getByText("out of date", { exact: true }), "color"), rgb("amber"));
+    // On a phone the list shows only a few files: the header says how many of all are out of date.
+    assert.equal(await it.locator("[data-part=total]").textContent(), "12 files changed, 2 out of date");
     await line(it, "Attempts: 6").waitFor();
     await open("knowledge/very-long.md");
     await it.getByRole("status").filter({ hasText: "too long to show in full" }).waitFor();
@@ -81,7 +84,24 @@ describe("Compare files", { concurrency: true }, () => {
     await open("knowledge/retry/limits.md");
     await it.getByText("Renamed from knowledge/limits.md").waitFor();
     await open("knowledge/line-ends.md");
-    await it.getByText("No line differs, only the ends of lines or an empty line at the end.").waitFor();
+    await it.getByText("No text differs. Line ends change on 2 lines that look the same: CRLF to LF, CRLF to none.", { exact: true }).waitFor();
+  });
+
+  check("files that are being fetched, and files that could not be read with a reason and a way on", async ({ ex, events }) => {
+    await ex("compare-files", "fetching").getByRole("status").getByText("Fetching the changed files…", { exact: true }).waitFor();
+    assert.equal(await ex("compare-files", "fetching").getByRole("button").count(), 0);
+    const unread = ex("compare-files", "files-that-could-not-be-read-with-a-reason-and-a-way-on");
+    await unread.getByRole("status").getByText("The changed files could not be read.", { exact: true }).waitFor();
+    await unread.getByText("The proposal was moved while it was read. Try again in a moment.", { exact: true }).waitFor();
+    await unread.getByRole("button", { name: "Try again" }).click();
+    assert.deepEqual(await events(), ["retry"]);
+  });
+
+  check("what can't be seen in a change shows: hidden characters, other spaces and line ends", async ({ ex }) => {
+    const it = ex("compare-files", "hidden-characters");
+    await it.getByText("Retry 3[U+00A0]times", { exact: true }).waitFor();
+    await it.getByText("Owner: AT[U+E0041]LAS[U+3164]", { exact: true }).waitFor();
+    await it.getByText("Line ends change on 1 line that looks the same: CRLF to LF.", { exact: true }).waitFor();
   });
 
   check("folds: long stretches open by a press, and reading goes on with their first line", async ({ page, ex }) => {
@@ -117,9 +137,12 @@ describe("Compare files", { concurrency: true }, () => {
     console.log(`# 5000 lines, ms from press to picture: ${took.map(Math.round).join(", ")}`);
     assert.ok(took.every((ms) => ms < 2_000), took.join());
     await it.getByText("Too much has changed to compare line by line").waitFor();
+    // The browser lays out the 200 lines in sight and the last 200, which have their real height so that a jump to the end arrives there.
+    const drawn = await it.locator("[data-part=line]").evaluateAll((all) => all.map((e) => e.checkVisibility({ contentVisibilityAuto: true })));
+    assert.deepEqual([drawn.length, drawn[0], drawn[3_000], drawn.at(-1)], [6_000, true, false, true]);
+    assert.ok(drawn.filter(Boolean).length <= 600, `${drawn.filter(Boolean).length} of 6000 lines are laid out`);
     const last = it.locator("[data-part=line]").last();
     const seen = () => last.evaluate((e) => e.checkVisibility({ contentVisibilityAuto: true }));
-    assert.equal(await seen(), false);
     const more = it.getByRole("button", { name: "Show the last 4000 lines" });
     await more.focus();
     await page.keyboard.press("Enter");
@@ -136,10 +159,34 @@ describe("Compare files", { concurrency: true }, () => {
     assert.ok(near((await box(it.locator(".dodd-compare"))).height, 367));
     assert.equal(await lines.getAttribute("tabindex"), "0");
     await lines.focus();
+    // The browser takes the end from the moment of the press: a size that still changes while it scrolls there would leave it short.
+    const state = (e) => ({ top: e.scrollTop, height: e.clientHeight, full: e.scrollHeight, focused: e === document.activeElement });
+    const size = await lines.evaluate(async (e) => {
+      let [last, same] = ["", 0];
+      while (same < 10) {
+        const now = [e.clientHeight, e.scrollHeight, scrollY].join();
+        same = now === last ? same + 1 : 0;
+        last = now;
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+      return last;
+    });
     await page.keyboard.press("End");
-    await page.waitForFunction((e) => e.scrollTop > 0 && Math.abs(e.scrollTop + e.clientHeight - e.scrollHeight) < 2, await lines.elementHandle());
+    await page.waitForFunction((e) => e.scrollTop > 0 && Math.abs(e.scrollTop + e.clientHeight - e.scrollHeight) < 2, await lines.elementHandle())
+      .catch(async (e) => assert.fail(`${e.message} Before the press: ${size}. Now: ${JSON.stringify(await lines.evaluate(state))}`));
     // Where all of it shows there is nothing to stop at.
     assert.equal(await ex("compare-files", "unified").getByRole("group", { name: /^Lines of/ }).getAttribute("tabindex"), null);
+  });
+
+  check("long warnings at a set height leave room for the lines, and all of it can be reached", async ({ ex }) => {
+    const it = ex("compare-files", "long-warnings-in-a-panel-with-a-set-height");
+    const [pane, lines, alerts] = [it.locator("[data-part=pane]"), it.getByRole("group", { name: "Lines of knowledge/retry-policy.md" }), it.locator("[data-part=alerts]")];
+    assert.deepEqual([(await box(pane)).height, (await box(lines)).height >= 120], [320, true]);
+    assert.ok(await alerts.evaluate((e) => e.scrollHeight <= e.clientHeight + 1), "no warning is cut");
+    assert.ok(await pane.evaluate((e) => e.scrollHeight > e.clientHeight));
+    await lines.focus();
+    await pane.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    assert.ok(near((await box(lines)).bottom, (await box(pane)).bottom));
   });
 
   check("a narrow place: the list above, always unified, long words broken, nothing sideways", async ({ ex }) => {
@@ -151,7 +198,7 @@ describe("Compare files", { concurrency: true }, () => {
   });
 
   check("phone, 360px: targets of 44px, nothing sideways", async ({ page, ex }) => {
-    for (const name of ["unified", "split", "every-state-of-a-file", "long-words-and-odd-texts", "long-stretches-without-a-change"]) {
+    for (const name of ["unified", "split", "every-state-of-a-file", "long-words-and-odd-texts", "long-stretches-without-a-change", "hidden-characters", "long-warnings-in-a-panel-with-a-set-height"]) {
       const it = ex("compare-files", name);
       assert.deepEqual(await sideways(it), [], name);
       for (const button of await it.getByRole("button").all()) assert.ok((await box(button)).height >= 44, name);
@@ -177,7 +224,8 @@ describe("Log", { concurrency: true }, () => {
 
   check("a log that is cut off has nothing to copy and says so; the whole one is copied with what is not drawn", async ({ page, ex, events }) => {
     await ex("log", "cut-off").getByText("Only the end of this log: its last 3 lines. What came before is not shown.").waitFor();
-    for (const name of ["cut-off", "fetching", "unavailable", "empty", "running-nothing-written"]) assert.equal(await ex("log", name).getByRole("button").count(), 0, name);
+    await ex("log", "cut-off-with-a-way-to-the-whole-log").getByText("The whole log is in logs/atlas-142.log").waitFor();
+    for (const name of ["cut-off", "cut-off-with-a-way-to-the-whole-log", "fetching", "unavailable", "empty", "running-nothing-written"]) assert.equal(await ex("log", name).getByRole("button").count(), 0, name);
     const live = ex("log", "live");
     await live.getByRole("button", { name: "Copy whole log" }).click();
     await live.getByText("Copied", { exact: true }).first().waitFor();
@@ -189,7 +237,7 @@ describe("Log", { concurrency: true }, () => {
 
   check("a log that grows stays at its end, but not when the reader has gone up; its end is announced", async ({ ex }) => {
     const live = ex("log", "live");
-    const lines = live.getByRole("group", { name: "Lines" });
+    const lines = live.getByRole("group", { name: "Log of maintenance-review, run 1, lines", exact: true });
     const gap = () => lines.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
     assert.equal(await gap(), 0);
     await live.getByRole("button", { name: "Write more" }).click();
@@ -203,11 +251,44 @@ describe("Log", { concurrency: true }, () => {
     await live.getByRole("status").getByText("Failed").waitFor();
   });
 
+  check("a reader further up stays at the same line while the host cuts off the first ones; another run starts at its end", async ({ ex }) => {
+    const live = ex("log", "live-only-its-end");
+    const lines = live.getByRole("group", { name: /, lines$/ });
+    /** The line at the top of the box, and how far below its edge it begins. */
+    const top = () => lines.evaluate((e) => {
+      const edge = e.getBoundingClientRect().top;
+      const first = [...e.querySelectorAll("[data-part=line]")].find((x) => x.getBoundingClientRect().bottom > edge);
+      return [first.querySelector("[data-part=text]").textContent, Math.round(first.getBoundingClientRect().top - edge)];
+    });
+    const gap = () => lines.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
+    const scroll = (to) => lines.evaluate((e, y) => new Promise((done) => { e.addEventListener("scroll", () => requestAnimationFrame(done), { once: true }); e.scrollTop = y; }), to);
+    const write = async (last) => {
+      await live.getByRole("button", { name: "Write more" }).click();
+      await live.getByText(`Step ${last}`, { exact: true }).waitFor();
+      await lines.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    };
+    await scroll(400);
+    const before = await top();
+    await write(35);
+    assert.deepEqual(await top(), before);
+    await write(40);
+    assert.deepEqual(await top(), before);
+    // Its line is gone: the oldest one there is stands at the top.
+    await scroll(20);
+    await write(45);
+    assert.deepEqual([await lines.evaluate((e) => e.scrollTop), (await top())[0]], [0, "Step 16"]);
+    await live.getByRole("button", { name: "Another run" }).click();
+    await live.getByRole("group", { name: "Log of maintenance-review, run 2, lines", exact: true }).waitFor();
+    assert.equal(await gap(), 0);
+    await write(50);
+    assert.equal(await gap(), 0);
+  });
+
   check("thousands of lines: the last ones first, earlier ones by a press, in the same place", async ({ page, ex }) => {
     const it = ex("log", "thousands-of-lines");
     const lines = it.locator("[data-part=line]");
     assert.deepEqual([await lines.count(), await lines.first().textContent(), await lines.last().textContent()], [2000, "line 2501", "line 4500"]);
-    await it.getByRole("group", { name: "Lines" }).evaluate((e) => { e.scrollTop = 0; });
+    await it.getByRole("group", { name: "Log, thousands of lines, lines", exact: true }).evaluate((e) => { e.scrollTop = 0; });
     const first = it.getByText("line 2501", { exact: true });
     const more = it.getByRole("button", { name: "Show 2000 earlier lines" });
     await more.focus(); // the page scrolls to it
