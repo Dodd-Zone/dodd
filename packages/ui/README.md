@@ -252,8 +252,14 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
 
+| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 3: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
+| **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
+| **EmptyState** (also `emptyStateHtml`) | `text`, `action` (one Button or Text link; its words in the plain form) | `--empty-padding` | `text`, `action` |
+| **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |
+
 - The link of a row holds its title alone and covers the whole row. What stands in a slot lies above it: a link, a checkbox, a switch or a menu is a target of its own
-  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only links and buttons are.
+  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only the links, buttons and
+  form controls themselves are. `actions` keeps its presses also while a button in it is only words, such as "Saved".
 - `selected` is the row whose panel is open. Give focus back to it with a `ref` in `linkProps`.
 - The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an
   empty entry in `meta` where a record has no value. A longer value makes its column wider; past 240px it wraps.
@@ -261,16 +267,27 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
   panel it happens on a wide screen too. Rows of a `wide` layout (project, mission) have their metadata under the title up to 960px. A list and a fold take the width of what they stand in, so it must have one.
 - A title has two lines at most (`--row-title-lines`); all of it is in the page for a screen reader, and the panel shows it.
 - `status` is a word from data (as for `statusOf`) or `{ kind, label }`. Left out, there is none; `null` is "Unknown". The same goes for `recordKey`: `null` is "–".
-- A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then. The `actions` stay.
+- A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then, and wraps past 320px. The `actions` stay.
 - Whether a record is `readOnly` is the host's decision; the row says it in words. A row without an `href` is no link and does not answer to the pointer.
 - Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. The panel has the exact time.
 - Leave out `due` for a finished task: a date that has passed is shown as overdue.
 - A count of a project is a link to its list; a zero is text, and one that can't be read is "–".
-- A fold is a `<details>`: it works without a script, and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
+- A fold is a `<details>`: it works without a script (one opened before the script was ready stays open and tells the host), and a search in the page opens it. Its content stays in the page while it is closed. When it closes with focus
   inside, focus goes to its header. The header is one control, so `detail` holds no link or button.
 - Without `defaultOpen` a group is open while work is left in its `progress`. The `count` is what the list shows, the `progress` counts all of the group.
+- The toolbar holds no values: the controls in it are the host's, and so are `active`, the counts and the address. Pass `onClear` only while there is something to clear, and
+  give the Search field no `results`: the toolbar announces the count.
+- In a place at most 750px wide the filters fold behind "Filters · 2". There a filter shows its `chips` under its `label`; one without them keeps its `control`. The count is not
+  on screen there, but still announced.
+- `onSelect` adds "Select". While the host passes a `selection`, "2 selected", what it holds and Cancel take the place of the tools, which stay in the page with what was typed in them.
+  Focus moves to the bar and back to "Select". The checkboxes go in the `lead` of the rows.
+- `state="end"` says "That's everything" and takes the focus of the button. A list with one page needs no Show more.
+- An empty state is for a read that worked and found nothing; one that failed is an alert. When its button brings rows back, the host gives focus to the search.
+- The second press of a double click on Clear, Select, Cancel or Show more is refused where it would hit what stands there now, for half a second and only at that place.
+- Give a skeleton the `layout` of its list: the rows then come in the same columns, and with a preset's name its cards are as high as that preset's usual ones. Rows with a second line need `note`.
 
-`src/examples/rows.tsx` has the examples, `src/rows.selftest.ts` the self-test and `apps/control-plane/e2e/specs/24-ui-rows.spec.mjs` the browser tests.
+`src/examples/rows.tsx` and `src/examples/lists.tsx` have the examples, `src/rows.selftest.ts` and `src/lists.selftest.ts` the self-tests, and `24-ui-rows.spec.mjs` and `25-ui-lists.spec.mjs` in
+`apps/control-plane/e2e/specs/` the browser tests.
 
 ## Tokens
 
