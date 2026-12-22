@@ -60,6 +60,11 @@ describe("Numbers", { concurrency: true }, () => {
     }, { view });
   }
 
+  check("in a line, the change stands on the same line as the words after it", async ({ ex }) => {
+    const [since, note] = await Promise.all(["since", "note"].map((part) => ex("metric", "a-change-as-a-line").locator(`[data-part=${part}]`).boundingBox()));
+    assert.ok(Math.abs(since.y - note.y) < 1, JSON.stringify({ since, note }));
+  });
+
   check("hover: a card gets a lighter ground, a line and a bar an underline", async ({ page, ex }) => {
     const card = ex("metric", "blue").locator(".dodd-metric");
     assert.equal(await style(card, "backgroundColor"), rgb("surface"));

@@ -57,6 +57,8 @@
 .dodd-metric [data-part='trend'] { display: inline-flex; gap: var(--dodd-space-xs); color: var(--_tone); }
 .dodd-metric[data-tone='neutral'] [data-part='trend'] { color: var(--dodd-color-text-secondary); }
 .dodd-metric [data-part='trend'] > svg { flex: none; }
+/* The words, not the icon, stand on the line of the number. */
+.dodd-metric [data-part='trend'] > span { align-self: baseline; }
 .dodd-metric [data-part='state'] { color: var(--dodd-color-text-muted); }
 .dodd-metric[data-state='stale'] [data-part='state'] { color: var(--dodd-color-amber); }
 
