@@ -106,6 +106,11 @@ const cut = buildCounts({ ...input, jobs: { items: [{ ...jobs[0], runs: jobs[0].
 eq(cut.total.failingJobs.days.slice(index("2027-03-31"), index("2027-04-01") + 1), [null, 0], "no runs that far back");
 eq(cut.detail.perDay.failedRuns.slice(index("2027-04-01"), index("2027-04-02") + 1), [null, 1], "the first held day may miss runs");
 
+// A run from long before the days shown still says how the job stood on each of them.
+const old = buildCounts({ ...input, jobs: { items: [{ job: "weekly", label: "Weekly", enabled: true, older: true, runs: [run(1, "failed", "2027-01-10T06:00:00Z")] }] } });
+eq(old.total.failingJobs.days, Array(COUNT_DAYS).fill(1), "failing all along");
+eq(old.detail.perDay.failedRuns, Array(COUNT_DAYS).fill(0), "and no run failed on any of these days");
+
 // Ranking: 3 x waiting + 2 x overdue + due today, then the latest activity; a listed project with nothing stays.
 eq(c.projects.map((p) => [p.key, p.score]), [["WEB", 3 + 2 + 1], ["OPS", 3 + 1], ["IDLE", 0]], "ranking");
 eq([row("WEB").decided, row("OPS").decided], [1, 0], "decided: a withdrawn one and another kind don't count");

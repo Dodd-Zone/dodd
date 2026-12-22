@@ -187,11 +187,14 @@ export function buildCounts(input: CountsInput): Counts {
   }
 
   // Jobs. "Failing" is System > Jobs' rule: the latest run failed. A run that ended on a later day was still
-  // running at the end of the day asked about.
+  // running at the end of the day asked about. A run history grows without end, and naming the day of each old
+  // run would cost more than all the rest: a time well before the days shown is just "before them" ("").
+  const before = input.now.getTime() - (COUNT_DAYS + 2) * 86_400_000;
+  const runDay = (value: string | null | undefined) => (Date.parse(value ?? "") < before ? "" : dayOf(value));
   const jobs = (input.jobs.items ?? []).filter((j) => j.enabled).map((j) => {
     const runs = j.runs.filter((r) => !r.lockBusy).map((r) => {
-      const started = dayOf(r.startedAt) ?? "";
-      return { r, started, ended: dayOf(r.endedAt) ?? started };
+      const started = runDay(r.startedAt) ?? "";
+      return { r, started, ended: runDay(r.endedAt) ?? started };
     }).sort((a, b) => a.r.id - b.r.id);
     return { j, runs, first: j.older ? runs.map((x) => x.started).sort()[0] ?? today : null };
   });
