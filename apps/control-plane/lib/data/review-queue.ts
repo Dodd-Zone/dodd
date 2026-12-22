@@ -2,7 +2,7 @@ import "server-only";
 
 // The reads behind the Review page's one list (lib/review-queue.ts has what an item says and offers). This file
 // only reads: no answer, approval, rejection or write of a store is made or imported here, and the review queue's
-// self-test pins that. Each store is read once per call, and one that can't be read is named in `unread` by a
+// self-test pins that (scripts/review-queue-route.selftest.ts). Each store is read once per call, and one that can't be read is named in `unread` by a
 // fixed sentence (a store's own error may hold a path), so an empty list is never read as "nothing waiting".
 
 import { randomUUID } from "node:crypto";
@@ -83,8 +83,8 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
   }
   const act = shared.activation;
   if (act?.status === "ok") {
-    // A view's key names its project: view:<project>/<app>.
-    for (const group of act.groups) records.push({ kind: "activation", record: { group, changedAt: null, project: projectKey(/^view:([^/]+)\//.exec(group.group)?.[1]) } });
+    // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
+    for (const group of act.groups) records.push({ kind: "activation", record: { group, project: projectKey(/^(?:view|check):([^/]+)\//.exec(group.group)?.[1]) } });
   } else if (act) {
     read("activation", "The set of skills, checks and apps to approve can't be read.", () => {
       const expected = Object.fromEntries(activationSet(WORKSPACE_ROOT).approve.map((g) => [g.group, g.digest]));
@@ -99,7 +99,8 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
   });
 
   read("roadmap", "The roadmaps can't be read.", () => {
-    const r = roadmapOwnerActions(loadRoadmaps(), loadRoadmap);
+    const taskId = (ref: string) => tasks.find((t) => t.id === ref.toUpperCase() || t.key === ref.toUpperCase())?.id ?? null;
+    const r = roadmapOwnerActions(loadRoadmaps(), loadRoadmap, taskId);
     ownerActions = r.ownerActions;
     unread.push(...r.unread);
   });

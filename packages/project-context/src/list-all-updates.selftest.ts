@@ -128,6 +128,32 @@ test("each summary carries every file of its record, a set's receipt, and the re
   assert.ok(all.filter((u) => u.status !== "unavailable").every((u) => u.unavailableReason === undefined));
 });
 
+test("each summary carries what a decision is bound to, as getUpdate gives it for one record", () => {
+  const all = states.service().listAllUpdates().updates;
+  const of = (name: string) => all.find((u) => u.id === want[name].id)!.review;
+  for (const u of all.filter((x) => x.status !== "unavailable")) {
+    const one = states.service().getUpdate({ project: u.project, proposalId: u.id });
+    assert.deepEqual([u.review?.set, u.review?.digest], "files" in one ? [true, one.revisionSetDigest] : [false, one.nextDigest]);
+  }
+  assert.equal(of("source removed"), undefined, "an unavailable record has nothing to decide on");
+  assert.deepEqual(["single pending", "single blocked", "single interrupted", "set pending", "set blocked"].map((n) => of(n)!.changedElsewhere), [false, true, false, false, true]);
+  assert.ok(of("single pending")!.complete && of("set pending")!.complete);
+  const x = make("long");
+  const s = x.addSource("AA", "long");
+  const p = x.service().proposeUpdate({ project: "AA", sourceId: s.id, expectedDigest: hash(read(s.file)), text: read(s.file) + "- A long line of notes.\n".repeat(4000), reason: "long" });
+  assert.equal(p.diff.truncated, true);
+  assert.equal(x.service().listAllUpdates().updates[0].review?.complete, false, "a change longer than a review shows");
+});
+
+test("records that can't be read are counted, and the others are listed", () => {
+  const x = make("damaged");
+  const { p } = single(x, "AA", "s-one");
+  assert.equal("skipped" in x.service().listAllUpdates(), false);
+  fs.writeFileSync(path.join(x.stateDir, `${randomUUID()}.json`), "{");
+  const all = x.service().listAllUpdates();
+  assert.deepEqual([all.updates.map((u) => u.id), all.total, all.skipped], [[p.id], 1, 1]);
+});
+
 test("a record of a project that no longer exists is skipped", () => {
   const x = make("unknown-project");
   const { p } = single(x, "AA", "s-one");

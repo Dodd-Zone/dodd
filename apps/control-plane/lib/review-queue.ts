@@ -109,7 +109,7 @@ export interface CandidateRecord {
 }
 export interface LessonRecord { review: PendingReview; changedAt: string | null }
 export interface UpdateRecord { update: ProjectUpdateSummary; project: string }
-export interface ActivationRecord { group: PendingGroup; changedAt: string | null; project: string | null }
+export interface ActivationRecord { group: PendingGroup; project: string | null }
 export interface ProposalRecord { item: ProposalItem; /** Where "Open an issue" posts; null when it can't. */ repo: string | null; askedBy: ReviewAskedBy | null }
 export interface InboundRecord { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; activityAt: string | null }
 
@@ -222,11 +222,12 @@ const update: Adapter<UpdateRecord> = {
 const activation: Adapter<ActivationRecord> = {
   // A group can wait twice: its files changed, and a restore of it was requested.
   id: ({ group: g }) => (g.state === "restore" ? `${g.group}|restore` : g.group),
-  toItem: ({ group: g, changedAt, project }) => {
+  toItem: ({ group: g, project }) => {
     const name = `${KIND_WORD[g.kind].toLowerCase()} ${groupName(g.group)}`;
     const ask = { new: `Start using the ${name}?`, change: `Use the changed ${name}?`, removal: `Stop using the ${name}?`, restore: `Return the ${name} to revision ${g.restore?.toRevision}?`, damaged: `Approve the ${name} again?`, invalid: `Approve the ${name}?` };
     return {
-      title: ask[g.state], askedBy: null, project, waitingSince: iso(g.restore?.requestedAt ?? changedAt),
+      // Only a restore request has a date: nothing records when a group's files changed.
+      title: ask[g.state], askedBy: null, project, waitingSince: iso(g.restore?.requestedAt),
       state: { word: STATE_WORD[g.state].word, role: STATE_WORD[g.state].role },
       blocked: `It can't be approved: ${approvalOf(g).blocked ?? "there is no approved revision to replace."}`,
     };
@@ -334,7 +335,8 @@ export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?
     }
   }
   for (const [source, n] of damaged) unread.push({ source, reason: `${n} ${KIND_NOUN[source]}${n === 1 ? "" : "s"} can't be read.` });
-  items.sort((a, b) => (a.waitingSince ?? "~").localeCompare(b.waitingSince ?? "~") || a.id.localeCompare(b.id));
+  const since = (i: ReviewQueueItem) => (i.waitingSince ? Date.parse(i.waitingSince) : Number.MAX_SAFE_INTEGER);
+  items.sort((a, b) => since(a) - since(b) || a.id.localeCompare(b.id));
   return {
     items, held, ownerActions: input.ownerActions ?? [], notices: input.notices ?? [],
     count: items.filter((i) => i.decidable).length, partial: unread.some((u) => u.source !== "roadmap"), unread,
@@ -345,8 +347,9 @@ export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?
 type Roadmap = Pick<RoadmapSummary, "slug" | "title" | "status" | "mtime" | "waiting" | "error"> & { project?: string; streamErrors?: unknown[] };
 
 /** What the owner still has to do in the roadmaps that count, the most recently changed roadmap first. Two that name the
- *  same task with the same title give one entry, under the more recent one. `load` gives a roadmap's resolved copy. */
-export function roadmapOwnerActions(roadmaps: Roadmap[], load: (slug: string) => Pick<ResolvedRoadmap, "waitingOnOwner" | "streams"> | null): { ownerActions: ReviewOwnerAction[]; unread: ReviewUnread[] } {
+ *  same task with the same title give one entry, under the more recent one. `load` gives a roadmap's resolved copy,
+ *  `taskId` the id behind the id or key a roadmap names (the Tasks page opens an id only), or null. */
+export function roadmapOwnerActions(roadmaps: Roadmap[], load: (slug: string) => Pick<ResolvedRoadmap, "waitingOnOwner" | "streams"> | null, taskId: (ref: string) => string | null): { ownerActions: ReviewOwnerAction[]; unread: ReviewUnread[] } {
   const ownerActions: ReviewOwnerAction[] = [], unread: ReviewUnread[] = [], seen = new Set<string>();
   for (const r of roadmaps.filter(countsAsWaiting).sort((a, b) => b.mtime - a.mtime)) {
     let full: ReturnType<typeof load> = null;
@@ -355,13 +358,13 @@ export function roadmapOwnerActions(roadmaps: Roadmap[], load: (slug: string) =>
     } catch { /* named below */ }
     if (r.error || r.streamErrors?.length || (r.waiting.actions && !full) || full?.streams.some((s) => s.error)) unread.push({ source: "roadmap", reason: `The roadmap ${r.slug} can't be read in full.` });
     for (const w of full?.waitingOnOwner ?? []) {
-      const key = w.task && `${w.taskKey ?? w.task}\n${w.title}`;
+      const id = w.task ? taskId(w.task) : null, key = w.task && `${id ?? w.task}\n${w.title}`;
       if (w.kind !== "action" || (key && seen.has(key))) continue;
       if (key) seen.add(key);
       ownerActions.push({
         title: w.title, why: w.why ?? null, project: r.project ?? null, roadmap: { slug: r.slug, title: r.title, href: `/roadmaps/${encodeURIComponent(r.slug)}` },
         // A task the roadmap names and nobody has: the action stays, without a link that leads nowhere.
-        task: w.task && w.taskTitle ? { key: w.taskKey ?? w.task, title: w.taskTitle, href: `/tasks?${new URLSearchParams({ task: w.task })}` } : null,
+        task: id && w.taskTitle ? { key: w.taskKey ?? id, title: w.taskTitle, href: `/tasks?${new URLSearchParams({ task: id })}` } : null,
       });
     }
   }
