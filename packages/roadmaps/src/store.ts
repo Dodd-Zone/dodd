@@ -1,8 +1,8 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isScalar, isSeq, parse as parseYaml, parseDocument, stringify as stringifyYaml, visit } from "yaml";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { openTaskStore, type Task } from "@dodd/tasks";
+import { loadTaskSettings, openTaskStore, projectResolver, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
 import { hasProof } from "./proof.ts";
@@ -24,6 +24,7 @@ import type {
   RoadmapOwnerAction,
   RoadmapPhase,
   RoadmapStream,
+  RoadmapStreamError,
   RoadmapStreamItem,
   RoadmapSummary,
   RoadmapTaskQuery,
@@ -519,6 +520,73 @@ function resolveReadiness(streams: RoadmapStream[], resolveTask: TaskResolver): 
 }
 
 
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return !!rel && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/** The README a roadmap's mission reference names (`content/missions/<slug>/README.md`, `missions/<slug>` or a bare
+ *  slug); undefined when it leads out of the content folder. */
+function missionReadme(contentDir: string, ref: string): string | undefined {
+  const clean = ref.trim().replace(/\\/g, "/").replace(/^content\//, "").replace(/\/+$/, "");
+  const path = !clean.includes("/") ? `missions/${clean}/README.md` : clean.toLowerCase().endsWith(".md") ? clean : `${clean}/README.md`;
+  const file = resolve(contentDir, path);
+  return inside(resolve(contentDir), file) ? file : undefined;
+}
+
+/** `project:` of a mission's README; undefined when it can't be read. A link that leads out of the content folder
+ *  is not followed. */
+function missionProject(contentDir: string, file: string): unknown {
+  try {
+    if (!inside(realpathSync(contentDir), realpathSync(file))) return undefined;
+    return parseFrontmatter(readFileSync(file, "utf8").replace(/^\uFEFF/, "")).data.project;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Which project a roadmap belongs to. Made once per call of the store, so the project settings are read once for
+ *  all roadmaps and each mission file at most once. */
+function projectFinder(contentDir: string) {
+  const settings = loadTaskSettings(contentDir);
+  const canonical = projectResolver(settings);
+  const keys = new Set(settings.projects.map((p) => p.key));
+  /** The key of the registered project that `name` (a key, name or alias) stands for. */
+  const keyOf = (name: unknown): string | undefined => {
+    const key = typeof name === "string" || typeof name === "number" ? canonical(String(name)) : null;
+    return key && keys.has(key) ? key : undefined;
+  };
+  const byMission = new Map<string, string | undefined>();
+  const ofMission = (ref: string): string | undefined => {
+    const file = missionReadme(contentDir, ref);
+    if (!file) return undefined;
+    if (!byMission.has(file)) byMission.set(file, keyOf(missionProject(contentDir, file)));
+    return byMission.get(file);
+  };
+  /** The one project all `missions` belong to. */
+  const sharedBy = (missions: string[]): string | undefined => {
+    const found = new Set(missions.map(ofMission));
+    return found.size === 1 ? [...found][0] : undefined;
+  };
+  return { keyOf, sharedBy };
+}
+
+/** Why a stream file can't be read, without a path of this machine: a file error says what kind, a YAML error
+ *  gives its first line (the lines after it quote the file). */
+function readFailure(e: unknown): string {
+  const err = e as NodeJS.ErrnoException;
+  if (err.code === "ENOENT") return "File not found";
+  if (err.syscall) return `File can't be read (${err.code})`;
+  return String(err.message).split("\n")[0].replace(/:$/, "");
+}
+
+/** What a read finds besides the roadmap itself. */
+interface ReadNotes {
+  streamErrors?: RoadmapStreamError[];
+  /** `project:` is written, but names no registered project. */
+  projectProblem?: string;
+}
+
 function readRoadmapDir(
   dir: string,
   slug: string,
@@ -526,6 +594,8 @@ function readRoadmapDir(
   openDecisions: Decision[],
   presenceRows: PresenceRow[],
   prCache: Map<string, PrStatusSnapshot>,
+  projects: ReturnType<typeof projectFinder>,
+  notes: ReadNotes = {},
 ): ResolvedRoadmap {
   const nowMs = Date.now();
   const readmePath = join(dir, "README.md");
@@ -566,6 +636,12 @@ function readRoadmapDir(
 
   const rawStreams: RoadmapStream[] = [];
   const streamsDir = join(dir, "streams");
+  // Where each stream was read from, and why it failed in words that may be shown anywhere.
+  const sources = new Map<RoadmapStream, { file?: string; reason?: string }>();
+  const addStream = (stream: RoadmapStream, file?: string, reason?: string) => {
+    rawStreams.push(stream);
+    sources.set(stream, { file: file?.replace(/\\/g, "/"), reason });
+  };
 
   if (Array.isArray(cfg.streams)) {
     for (let i = 0; i < cfg.streams.length; i++) {
@@ -576,17 +652,18 @@ function readRoadmapDir(
         const abs = resolve(dir, rel);
         const relCheck = relative(dir, abs);
         if (isAbsolute(rel) || relCheck.startsWith("..") || isAbsolute(relCheck)) {
-          rawStreams.push({ id: fallbackId, title: fallbackId, phases: [], error: `Stream path escapes roadmap folder: ${rel}` });
+          // A path written as absolute is named by its file name only.
+          addStream({ id: fallbackId, title: fallbackId, phases: [], error: `Stream path escapes roadmap folder: ${rel}` }, isAbsolute(rel) || isAbsolute(relCheck) ? basename(rel) : relCheck, "Stream path escapes roadmap folder");
           continue;
         }
         try {
           mtime = Math.max(mtime, statSync(abs).mtimeMs);
-          rawStreams.push(normalizeStream(parseDataFile(abs), fallbackId, dir));
+          addStream(normalizeStream(parseDataFile(abs), fallbackId, dir), relCheck);
         } catch (e) {
-          rawStreams.push({ id: fallbackId, title: fallbackId, phases: [], error: (e as Error).message });
+          addStream({ id: fallbackId, title: fallbackId, phases: [], error: (e as Error).message }, relCheck, readFailure(e));
         }
       } else {
-        rawStreams.push(normalizeStream(entry, `stream-${i + 1}`, dir));
+        addStream(normalizeStream(entry, `stream-${i + 1}`, dir));
       }
     }
   } else if (existsSync(streamsDir)) {
@@ -598,9 +675,9 @@ function readRoadmapDir(
       const fallbackId = f.replace(/\.(yaml|yml|json)$/i, "");
       try {
         mtime = Math.max(mtime, statSync(abs).mtimeMs);
-        rawStreams.push(normalizeStream(parseDataFile(abs), fallbackId, dir));
+        addStream(normalizeStream(parseDataFile(abs), fallbackId, dir), `streams/${f}`);
       } catch (e) {
-        rawStreams.push({ id: fallbackId, title: fallbackId, phases: [], error: (e as Error).message });
+        addStream({ id: fallbackId, title: fallbackId, phases: [], error: (e as Error).message }, `streams/${f}`, readFailure(e));
       }
     }
   } else if (Array.isArray(cfg.phases)) {
@@ -772,6 +849,13 @@ function readRoadmapDir(
     }
   }
 
+  const streamErrors = rawStreams.flatMap((s) => {
+    if (!s.error) return [];
+    const from = sources.get(s);
+    return [{ stream: s.id, ...(from?.file ? { file: from.file } : {}), reason: from?.reason ?? s.error }];
+  });
+  if (streamErrors.length) notes.streamErrors = streamErrors;
+
   const rawKind = str(cfg.kind) ?? str(fm.kind);
   const kind: RoadmapKind = rawKind && VALID_KINDS.has(rawKind as RoadmapKind) ? (rawKind as RoadmapKind) : "program";
 
@@ -809,6 +893,16 @@ function readRoadmapDir(
       .filter((u): u is string => !!u)
       .sort((a, b) => (Date.parse(a) || 0) - (Date.parse(b) || 0))
       .pop();
+  const missions = [...new Set([...strArr(fm.missions), ...strArr(cfg.missions), ...resolvedStreams.map((s) => s.mission).filter((m): m is string => !!m)])];
+  const written = [cfg.project, fm.project].find((v) => v !== undefined && v !== null && !(typeof v === "string" && !v.trim()));
+  // A roadmap file that can't be parsed may name another project than the missions do, so they don't speak for it.
+  const project = written !== undefined ? projects.keyOf(written) : parseError ? undefined : projects.sharedBy(missions);
+  if (written !== undefined && !project) {
+    notes.projectProblem =
+      typeof written === "object"
+        ? "project: must be one project's key, name or alias, not a list or a mapping"
+        : `The roadmap's project is "${String(written).trim()}", and no project has that key, name or alias`;
+  }
   // Work on a step's task moves the roadmap even when nobody edits its files.
   const stalled =
     status === "active"
@@ -825,7 +919,8 @@ function readRoadmapDir(
     views,
     summary,
     updated,
-    missions: [...new Set([...strArr(fm.missions), ...strArr(cfg.missions), ...resolvedStreams.map((s) => s.mission).filter((m): m is string => !!m)])],
+    ...(project ? { project } : {}),
+    missions,
     milestones,
     sections: normalizeSections(cfg.sections, dir, "roadmap"),
     streams: resolvedStreams,
@@ -854,10 +949,12 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
   const prCache = readPrCache(stateDir);
+  const projects = projectFinder(contentDir);
 
   return slugs
     .map((slug) => {
-      const r = readRoadmapDir(join(root, slug), slug, allTasks, openDecisions, presenceRows, prCache);
+      const notes: ReadNotes = {};
+      const r = readRoadmapDir(join(root, slug), slug, allTasks, openDecisions, presenceRows, prCache, projects, notes);
       const waiting = tallyWaiting(r.waitingOnOwner);
       return {
         slug: r.slug,
@@ -866,6 +963,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         kind: r.kind,
         summary: r.summary,
         updated: r.updated,
+        ...(r.project ? { project: r.project } : {}),
         streamCount: r.streams.length,
         streams: r.streams.map((s) => ({ id: s.id, title: s.title, pct: s.counts.pct })),
         waiting,
@@ -878,6 +976,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         counts: r.counts,
         mtime: r.mtime,
         ...(r.error ? { error: r.error } : {}),
+        ...(notes.streamErrors ? { streamErrors: notes.streamErrors } : {}),
       };
     })
     .sort((a, b) => b.mtime - a.mtime || a.title.localeCompare(b.title));
@@ -892,7 +991,7 @@ export function getRoadmap(contentDir: string, stateDir: string, slug: string): 
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
   const prCache = readPrCache(stateDir);
-  return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache);
+  return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache, projectFinder(contentDir));
 }
 
 /** The file a stream is read from, looked up in the order readRoadmapDir reads: the files roadmap.yaml lists, else the
@@ -1065,14 +1164,17 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
   const prCache = readPrCache(stateDir);
+  const projects = projectFinder(contentDir);
   const nowMs = Date.now();
   const problems: RoadmapHealthProblem[] = [];
 
   for (const slug of slugs) {
-    const rm = readRoadmapDir(join(root, slug), slug, allTasks, openDecisions, presenceRows, prCache);
+    const notes: ReadNotes = {};
+    const rm = readRoadmapDir(join(root, slug), slug, allTasks, openDecisions, presenceRows, prCache, projects, notes);
     if (rm.error) {
       problems.push({ slug, kind: "error", message: rm.error });
     }
+    if (notes.projectProblem) problems.push({ slug, kind: "unknown-project", message: notes.projectProblem });
     if (countsAsWaiting(rm)) {
       for (const a of rm.staleOwnerActions) {
         problems.push({

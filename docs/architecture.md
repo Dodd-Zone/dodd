@@ -240,7 +240,7 @@ Everything lives in the workspace. The paths below are relative to it.
 | Path | What |
 | --- | --- |
 | `missions/<YYYY-MM-DD-slug>/README.md` | A mission. `status:` in its frontmatter. Sessions in `sessions/<date-slug>/`. |
-| `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. |
+| `roadmaps/<slug>/README.md` | A high-level roadmap (`roadmap.yaml`, optional `streams/*.{yaml,json}`) spanning missions and sessions. Its project: [tasks-and-mcp.md](tasks-and-mcp.md), "The project of a roadmap". |
 | `vault/{decisions,learnings,lessons}/<slug>/README.md` | Long-term reference. |
 | `projects/{work,personal}/<slug>/` | Project pages. |
 | `inbox/<date>-<slug>.md` | The brain dump. Triaged notes move to `inbox/triaged/<YYYY-MM>/`. |

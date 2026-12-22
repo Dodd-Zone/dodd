@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { askDecision, claimAnswer, getDecision, openTaskStore, taskResolver } from "@dodd/tasks";
 import { hasProof } from "./proof.ts";
 import { auditRoadmaps, getRoadmap, listRoadmaps, roadmapsBriefLine, syncRoadmap, tallyWaiting, updateRoadmapStep, waitingText } from "./index.ts";
@@ -644,6 +645,121 @@ phases:
     const named = (n: number) => roadmapsBriefLine(Array.from({ length: n }, (_, i) => ({ ...write(old), slug: `r${i + 1}` })));
     assert.match(named(3), /3 stalled \(r1, r2, …\)/);
     rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Which project a roadmap belongs to, and which stream files can't be read.
+  {
+    const root = join(ws, "projects-ws");
+    const content = join(root, "content");
+    const state = join(root, ".dodd");
+    const put = (path: string, text: string) => {
+      const file = join(root, path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    };
+    put("content/tasks/settings.yaml", "projects:\n  - key: META\n    name: Meta\n    aliases: [Dodd]\n  - key: OPS\n    name: Operations\n");
+    put("content/projects/storefront/project.yaml", "version: 1\nkey: SHOP\nname: Storefront\n");
+    const mission = (slug: string, project?: string) => put(`content/missions/${slug}/README.md`, `---\nstatus: active\n${project ? `project: ${project}\n` : ""}---\n\n# ${slug}\n`);
+    mission("meta-a", "META");
+    mission("meta-b", "dodd");
+    mission("shop", "Storefront");
+    mission("none");
+    mission("stranger", "Nobody");
+    // Outside the content folder: by a relative path, and by a link from inside it.
+    put("outside/README.md", "---\nproject: META\n---\n");
+    symlinkSync(join(root, "outside"), join(content, "missions", "linked"), "junction");
+
+    const steps = "phases:\n  - id: \"1\"\n    title: P\n    items:\n      - title: A\n        status: todo\n";
+    const roadmap = (slug: string, yaml: string, readme = "") => {
+      put(`content/roadmaps/${slug}/roadmap.yaml`, `title: ${slug}\n${yaml}${steps}`);
+      if (readme) put(`content/roadmaps/${slug}/README.md`, `---\n${readme}\n---\n`);
+    };
+    const missions = (...refs: string[]) => `missions: [${refs.join(", ")}]\n`;
+    roadmap("yaml-first", "project: SHOP\n", "project: META");
+    roadmap("from-readme", missions("missions/shop/README.md"), "project: OPS");
+    roadmap("by-name", "project: operations\n");
+    roadmap("by-alias", "project: Dodd\n");
+    roadmap("shared", missions("missions/meta-a/README.md", "content/missions/meta-b/README.md", "meta-a", "missions/meta-b"));
+    roadmap("shared-manifest", "", "missions:\n  - missions/shop/README.md");
+    roadmap("empty-line", `project:\n${missions("meta-a")}`);
+    roadmap("two-projects", missions("meta-a", "shop"));
+    roadmap("one-without", missions("meta-a", "none"));
+    roadmap("one-unknown", missions("meta-a", "stranger"));
+    roadmap("one-missing", missions("meta-a", "missions/gone/README.md"));
+    roadmap("no-mission", "");
+    roadmap("leaves", missions("../outside/README.md"));
+    roadmap("leaves-by-content", missions("content/../outside/README.md"));
+    roadmap("leaves-by-link", missions("missions/linked/README.md"));
+    roadmap("unknown-name", `project: Nobody\n${missions("meta-a")}`);
+    roadmap("not-a-name", `project: [META, SHOP]\n${missions("meta-a")}`);
+    // The mission of a stream counts like a listed one.
+    put("content/roadmaps/stream-mission/streams/a.yaml", `stream: a\ntitle: A\nmission: content/missions/shop/README.md\n${steps}`);
+    // A roadmap file that can't be parsed may name a project of its own.
+    put("content/roadmaps/unparsed/roadmap.yaml", "title: [\n");
+    put("content/roadmaps/unparsed/streams/a.yaml", `stream: a\nmission: meta-a\n${steps}`);
+
+    const expected: Record<string, string | undefined> = {
+      "yaml-first": "SHOP", "from-readme": "OPS", "by-name": "OPS", "by-alias": "META", shared: "META", "shared-manifest": "SHOP",
+      "empty-line": "META", "stream-mission": "SHOP", "two-projects": undefined, "one-without": undefined, "one-unknown": undefined,
+      "one-missing": undefined, "no-mission": undefined, leaves: undefined, "leaves-by-content": undefined, "leaves-by-link": undefined,
+      "unknown-name": undefined, "not-a-name": undefined, unparsed: undefined,
+    };
+    const listed = listRoadmaps(content, state);
+    assert.deepEqual(Object.fromEntries(listed.map((r) => [r.slug, r.project])), expected);
+    for (const [slug, project] of Object.entries(expected)) {
+      const one = getRoadmap(content, state, slug)!;
+      assert.equal(one.project, project, slug);
+      assert.equal("project" in one, !!project, `${slug}: absent, not undefined`);
+    }
+    const unknown = getRoadmap(content, state, "unknown-name")!;
+    assert.equal(unknown.error, undefined, "an unknown project does not make the roadmap unreadable");
+    assert.equal(unknown.counts.total, 1, "the roadmap shows as before");
+    const named = auditRoadmaps(content, state).filter((p) => p.kind === "unknown-project");
+    assert.deepEqual(named.map((p) => p.slug).sort(), ["not-a-name", "unknown-name"]);
+    assert.match(named.find((p) => p.slug === "unknown-name")!.message, /"Nobody"/);
+    assert.ok(listed.every((r) => !("streamErrors" in r)), "a healthy roadmap gives no stream error");
+
+    // The project settings are read once for all roadmaps, each mission file at most once. (The task store reads the
+    // settings once for itself.)
+    const read = fs.readFileSync;
+    const reads: string[] = [];
+    fs.readFileSync = ((path: fs.PathOrFileDescriptor, options?: never) => {
+      reads.push(String(path).replace(/\\/g, "/"));
+      return read(path, options);
+    }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    try {
+      listRoadmaps(content, state);
+    } finally {
+      fs.readFileSync = read;
+      syncBuiltinESMExports();
+    }
+    const times = (end: string) => reads.filter((p) => p.endsWith(end)).length;
+    assert.equal(times("tasks/settings.yaml"), 2);
+    assert.deepEqual(["meta-a", "meta-b", "shop", "none", "stranger"].map((m) => times(`missions/${m}/README.md`)), [1, 1, 1, 1, 1]);
+    assert.equal(times("linked/README.md") + times("outside/README.md"), 0, "nothing outside the content folder is read");
+
+    put("content/roadmaps/broken/streams/healthy.yaml", `stream: healthy\n${steps}`);
+    put("content/roadmaps/broken/streams/torn.yaml", "stream: torn\ntitle: a: b\n");
+    put("content/roadmaps/broken/streams/list.json", "[]");
+    mkdirSync(join(content, "roadmaps", "broken", "streams", "folder.yaml"));
+    put("content/roadmaps/listed/roadmap.yaml", [
+      "title: listed", "streams:", "  - file: streams/gone.yaml", "  - file: ../../.env", `  - file: '${join(root, "outside", "secret.yaml")}'`,
+      "  - just text", "  - stream: inline", "    title: Inline", "",
+    ].join("\n"));
+    const errors = (slug: string) => listRoadmaps(content, state).find((r) => r.slug === slug)!.streamErrors!;
+    const broken = errors("broken");
+    assert.deepEqual(broken.map((e) => [e.stream, e.file]), [["folder", "streams/folder.yaml"], ["list", "streams/list.json"], ["torn", "streams/torn.yaml"]]);
+    assert.match(broken[0].reason, /^File can't be read \(E[A-Z]+\)$/);
+    assert.equal(broken[1].reason, "Stream file must be a mapping");
+    assert.match(broken[2].reason, /at line 2, column \d+$/);
+    assert.deepEqual(errors("listed"), [
+      { stream: "gone", file: "streams/gone.yaml", reason: "File not found" },
+      { stream: ".env", file: "../../.env", reason: "Stream path escapes roadmap folder" },
+      { stream: "secret", file: "secret.yaml", reason: "Stream path escapes roadmap folder" },
+      { stream: "stream-4", reason: "Stream file must be a mapping" },
+    ]);
+    for (const e of [...broken, ...errors("listed")]) assert.ok(!e.reason.includes(basename(ws)) && !(e.file ?? "").includes(basename(ws)), e.reason);
   }
 
   const probs = auditRoadmaps(contentDir, stateDir);

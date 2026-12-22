@@ -897,6 +897,19 @@ A step is `todo`, `doing`, `waiting`, `blocked`, `done` or `dropped`. **Dropped*
 
 A step in `content/roadmaps/<slug>/streams/*.yaml` (or `roadmap.yaml`) can list what it waits for in `blocked_by` and `depends_on`. An entry names a task (`T-0042` or its key `CSA-12`, any case) or another step (its `id` or `step` number, in the same stream first, then any stream; `<stream>:<step>` names a step in a given stream; an entry with a colon is first a step id as written, such as `qa:signoff`). A step linked to the task an entry names, such as a query stream's row for that task, counts as that task. An unquoted number such as `1.2` or `1.10` is read as the text written, in step ids as well as in these lists. A step's own `task:` takes an id or a key the same way. Reading the roadmap resolves each entry: a task is resolved when it is closed and was not dropped, a step when it is done (a linked task that is done makes it done). Something that was dropped stays unresolved, with that as the `reason`: whether the step can go on without it is a decision, made by removing the entry. A step that was stored as `blocked` (or `todo`) with at least one entry, all of them resolved, reports `ready: true`, and a stored `blocked` step then reports `todo` as its effective status. Nothing is written to the stream file: it is derived on every read, so it follows the task the moment it closes, and a step that is started or finished is never reported ready. An entry stays unresolved, with a `reason` the roadmap page shows, when it matches no task or step, is not text or a number (a mapping or a list), names the step itself or the step's own task, matches both a task and a step, matches a step id as written and a different `<stream>:<step>`, or matches more than one step (write it as `<stream>:<step>`): a typo, a duplicate id or a misread value never releases a step. A roadmap whose blocked steps are released stays active rather than going back to draft. `roadmap_get` and `roadmap_list` return `ready`, `blockers` and `readyCount`; the roadmap page marks the step Ready and lists what was waited on; the brief's roadmap line counts ready steps, from the dashboard and in the files-only `dodd_brief` alike.
 
+### The project of a roadmap, and stream files that can't be read
+
+A roadmap says which project it belongs to with `project:` in `roadmap.yaml`, or else in the frontmatter of its `README.md`, like `title` and `status`:
+
+```yaml
+title: Release 2
+project: META   # a project's key, name or alias
+```
+
+Without that line, a roadmap belongs to the one project that all its missions share: the `project:` of each mission's `README.md`, for the missions under `missions:` and the `mission:` of each stream. `roadmap_list`, `roadmap_get` and the store return the project's key as `project`. The field is absent when the missions name several projects, one of them names none or can't be read, or there is no mission: Dodd does not guess. A mission path that leaves `content/`, also through a link, is not read. A `project:` line that names no registered project leaves the field absent, does not fall back to the missions, and is listed in Library > Health; the roadmap itself shows as before. When `roadmap.yaml` can't be parsed, only the README's line counts.
+
+`roadmap_list` also returns `streamErrors` when a stream can't be read: one `{ stream, file, reason }` for each, with `file` relative to the roadmap's folder (absent for a stream written in `roadmap.yaml` itself).
+
 ### Content index limits and measurements
 
 Both tools exclude evidence, brain, task and machine-state folders, hidden entries,
