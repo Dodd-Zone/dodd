@@ -15,7 +15,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn, spawnSync } from "node:child_process";
+import childProcess, { spawn, spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import {
   BoundedLog,
   RESERVED_PORTS,
@@ -187,16 +188,28 @@ try {
     }
     // The cut and the end of the word in different chunks.
     for (const at of [20, 40, 60]) parts.push([`${words}${"x".repeat(1200)}${APP_TOKEN.slice(0, at)}`, `${APP_TOKEN.slice(at)} after the word\n`]);
-    const file = path.join(ws, "lines.json");
-    fs.writeFileSync(file, JSON.stringify(parts));
-    const script = "const w = (ms) => new Promise((r) => setTimeout(r, ms)); (async () => { for (const l of JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))) for (const p of l) { process.stdout.write(p); await w(12); } process.stdout.write('all lines written\\n'); setInterval(() => {}, 1000); })()";
+    // The pieces are handed to the reader of the role's output one by one: written by the role itself, two of them can
+    // arrive as one on a slow machine, and then nothing is cut.
     const lines = [];
-    await supervise({ workspace: ws, echo: (_, line) => lines.push(line), roles: [{ name: "lines", kind: "mcp", stop: "kill", verifiable: false, build: () => ({ command: process.execPath, args: ["-e", script, file], cwd: ws, env: {} }), probe: async () => ({ ok: true }) }] });
-    await eventually(() => lines.some((l) => l.includes("all lines written")), 20000);
+    let output;
+    const realSpawn = childProcess.spawn;
+    childProcess.spawn = (...args) => {
+      const child = realSpawn(...args);
+      output ??= child.stdout;
+      return child;
+    };
+    syncBuiltinESMExports();
+    try {
+      await supervise({ workspace: ws, echo: (_, line) => lines.push(line), roles: [{ name: "lines", kind: "mcp", stop: "kill", verifiable: false, build: () => ({ command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], cwd: ws, env: {} }), probe: async () => ({ ok: true }) }] });
+    } finally {
+      childProcess.spawn = realSpawn;
+      syncBuiltinESMExports();
+    }
+    for (const part of [...parts.flat(), "all lines written\n"]) output.emit("data", part);
     const left = lines.filter((l) => [APP_TOKEN, CLASSIC_TOKEN, JWT_TOKEN].some((t) => leftOf(t, l).length));
     check("a long line cut inside a token leaves no piece of it in the log", lines.some((l) => l.includes("all lines written")) && left.length === 0, `${left.length} lines, ${left[0]?.slice(0, 120)}`);
     const cutLines = lines.filter((l) => l.startsWith("[out] \u2026"));
-    check("the end of a long line stays in the log, marked as cut", cutLines.length > parts.length / 2 && cutLines.some((l) => l.endsWith("after the word")) && cutLines.some((l) => l.includes(" end end end")), `${cutLines.length} of ${parts.length}`);
+    check("the end of a long line stays in the log, marked as cut", cutLines.length === parts.length && cutLines.some((l) => l.endsWith("after the word")) && cutLines.some((l) => l.includes(" end end end")), `${cutLines.length} of ${parts.length}`);
   }
 
   // ---------------------------------------------------------------- tier 2 ----

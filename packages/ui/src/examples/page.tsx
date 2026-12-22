@@ -1,4 +1,5 @@
 // The examples page: every example with its name, then the plain HTML forms. Bundled by scripts/examples-page.mjs.
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
 import { chartExamples } from './charts.tsx';
@@ -8,6 +9,7 @@ import { cases } from './cases.tsx';
 import { inputExamples } from './inputs.tsx';
 import { listExamples } from './lists.tsx';
 import { numberExamples } from './numbers.tsx';
+import { panelExamples } from './panels.tsx';
 import { rowExamples } from './rows.tsx';
 import { selectExamples } from './selects.tsx';
 import { statusExamples } from './status.tsx';
@@ -22,6 +24,7 @@ const examples = [
   ...rowExamples,
   ...listExamples,
   ...feedbackExamples,
+  ...panelExamples,
   ...readingExamples,
 ];
 
@@ -64,4 +67,4 @@ function Page() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(location.hash === '#cases' ? <Cases /> : <Page />);
+createRoot(document.getElementById('root')!).render(<StrictMode>{location.hash === '#cases' ? <Cases /> : <Page />}</StrictMode>);

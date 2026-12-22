@@ -188,7 +188,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
   check("inline alert: a partial read keeps its rows, says again when a retry fails, and gives focus on when it worked", async ({ page, ex, events }) => {
     await standStill(page);
     const live = ex("inline-alert", "partial-read-live");
-    const retry = live.getByRole("button", { name: "Retry" });
+    const retry = live.getByRole("button", { name: "Retry", exact: true }); // not "Retrying…"
     const rows = live.locator(".dodd-row");
     await settled(page);
     await retry.focus();
