@@ -1,7 +1,9 @@
 'use client';
-import { useId, type ChangeEvent, type ComponentPropsWithRef, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, type ChangeEvent, type ComponentPropsWithRef, type ReactElement } from 'react';
 import { useField } from '../field/Field.tsx';
+import { useMergedRef } from '../host-events.ts';
 import { textOr } from '../text.ts';
+import { useFormReset } from '../use-form-reset.ts';
 
 export interface Option {
   value: string;
@@ -22,16 +24,37 @@ export interface OptionsProps extends Omit<ComponentPropsWithRef<'div'>, 'childr
 }
 
 /**
+ * Uncontrolled, the browser holds the choice, and it checks a radio button of `defaultValue` when that is added. This keeps what somebody
+ * picked before. Returns the ref of the group and what to call with the picked button.
+ */
+function useKeptPick() {
+  const group = useRef<HTMLDivElement>(null);
+  const picked = useRef<HTMLInputElement | null>(null);
+  const first = useRef<HTMLInputElement | null>(null);
+  useLayoutEffect(() => {
+    const now = Array.from(group.current?.querySelectorAll('input') ?? []).find((i) => i.defaultChecked) ?? null;
+    const arrived = now !== first.current;
+    first.current = now;
+    if (!picked.current?.isConnected) picked.current = null;
+    else if (now && arrived) picked.current.checked = true;
+  });
+  useFormReset(group, () => { picked.current = null; });
+  return { group, keep: (input: HTMLInputElement) => { picked.current = input; } };
+}
+
+/**
  * One choice among options, as native radio buttons: the browser moves with the arrow keys, keeps one tab stop and
  * posts the value. Radio group and Choice chips are two looks of this.
  */
-export function Options({ component, option, options, value, defaultValue, onValueChange, name, disabled, ...rest }: OptionsProps & { component: string; option: string }): ReactElement {
+export function Options({ component, option, options, value, defaultValue, onValueChange, name, disabled, ref, ...rest }: OptionsProps & { component: string; option: string }): ReactElement {
   const own = useId();
   const names = useField(component, rest, 'group');
+  const { group, keep } = useKeptPick();
+  const groupRef = useMergedRef(group, ref);
   const is = (v: string, chosen: unknown) => typeof chosen === 'string' && v === chosen;
   const seen = new Map<string, number>();
   return (
-    <div {...rest} {...names} role="radiogroup">
+    <div {...rest} {...names} ref={groupRef} role="radiogroup">
       {options.map((o) => {
         const v = o.value ?? '';
         const nth = (seen.get(v) ?? 0) + 1;
@@ -50,7 +73,10 @@ export function Options({ component, option, options, value, defaultValue, onVal
                 value={v}
                 disabled={disabled || o.disabled}
                 {...(value === undefined ? { defaultChecked: is(v, defaultValue) } : { checked: is(v, value) })}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => onValueChange?.(e.target.value)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                  if (value === undefined) keep(e.target);
+                  onValueChange?.(e.target.value);
+                }}
               />
             </span>
             <span data-part="label" dir="auto">{textOr(o.label, textOr(o.value, 'Unnamed'))}</span>

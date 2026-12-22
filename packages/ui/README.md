@@ -37,7 +37,9 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
+| `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
+| `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 An emerald-filled control (a primary button) is the exception, because an inset emerald ring vanishes on it: give the container padding so the
@@ -54,6 +56,21 @@ A label that comes from data goes through `statusOf(label, map?)`: `<Status {...
 design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Complete, Open, Returned, Doing, Dropped, On track, Quiet), `map` adds
 or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
 It never throws; `Status` itself refuses a `kind` that does not exist.
+
+## Adding a component
+
+A component lives in its own folder, `src/<name>/`, and needs no line in `package.json`. These files are its entries:
+
+| File | Entry |
+|---|---|
+| `src/<name>/index.ts`: exports the React component | `@dodd/ui/<name>` |
+| `src/<name>/<name>.css` | `@dodd/ui/<name>.css` |
+| `src/<name>/html.ts`: the plain form, if there is one | `@dodd/ui/<name>/html` |
+
+Every other file stays internal, unless you give it a line in `package.json`. The components that have a line there keep it,
+and that line wins over the pattern: don't add an `index.ts` to them, and give a new `html.ts` of theirs its own line. The
+self-test fails when a file becomes reachable by accident. A component is also named in `src/index.ts`, in `CSS` in
+`scripts/examples-page.mjs` and in `COMPONENT_CSS` in `src/ui.selftest.ts`.
 
 ## Status and labels
 
@@ -107,6 +124,7 @@ All five are in React and in plain HTML. None of them is a tab stop of its own: 
 | **Steps** | `label`, `steps`, `current` (an index) | `--steps-gap` | `step`, `glyph`, `name`, `spoken` |
 
 - The host counts, picks the `tone`, builds the address and formats the number: `1204118` is shown as it is, `"1 204 118"` too.
+- The arrow and the words of a change are emerald when it is for the better and grey when it is for the worse or `better` is not given, whatever the `tone` of the metric.
 - With `better`, a metric calls its change better or worse. Those words are for a screen reader only, as on the approved sheet; on screen, "lower is better"
   leads the note where that is so.
 - A metric without a change or a history is a plain linked count; `layout="card"` keeps it a card in a row of cards. The Overview
@@ -189,8 +207,10 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
   confirms. The half second runs from when the question appears; a refused press does not start it again, so repeated taps confirm in the end.
   Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. One confirm for
-  several rows also needs `key={record}`: without it, asking about the next row while a question is open closes the new question too. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  several rows also needs `key={record}` and a host that keeps which record it asks about: `open={askedFor === id}`, and on closing
+  `setAskedFor((now) => (now === id ? null : now))`. With a plain yes or no, the question that goes away closes the next one too. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
+  One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
 
 `src/examples/actions.tsx`, `status.tsx`, `numbers.tsx` and `charts.tsx` have one example per variant and state. The self-tests, the browser tests
 (`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
@@ -224,7 +244,8 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Two groups with the same `name` in one form are one group to the browser: choosing in one clears the other.
 - After a form reset, a controlled Switch, Checkbox or Radio group shows its first state until the host renders again: reset the host's state too.
 - An uncontrolled group keeps its choice while other options come and go. When the chosen option itself goes, nothing is chosen; when the option
-  of `defaultValue` comes back, it is chosen again. A choice that has to outlive its option belongs to the host (`value`).
+  of `defaultValue` comes back, it is chosen again. An option of `defaultValue` that comes after somebody has picked another one does not
+  replace that pick; it is what a form reset goes back to. A choice that has to outlive its option belongs to the host (`value`).
 - An input without a Field needs an `aria-label` (Search field and Switch have `label` for it). One that nothing names throws;
   a name that is passed but blank gives "Unnamed field".
 - `group` on a Field is for a RadioGroup, ChoiceChips or CheckboxGroup. A Checkbox has its own label.
@@ -238,6 +259,37 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Load `text-field.css` with `search-field.css`, and `button.css` with `switch.css` (its spinner).
 
 `src/examples/inputs.tsx` has the examples, `src/inputs.selftest.ts` the self-test and `apps/control-plane/e2e/specs/23-ui-inputs.spec.mjs` the browser tests.
+
+### Inputs that open a list
+
+```tsx
+<Select label="Status" options={statuses} value={status} onValueChange={setStatus} />
+<Field label="Project"><Combobox name="project" options={projects} defaultValue={task.project} /></Field>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `scrim`, `box`, `head`, `title`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note` |
+| **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
+| **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
+
+- All three need `text-field.css`, `button.css` and `focus.css` too.
+- **Which one:** Select for up to about ten options, Combobox for more or for records. Combobox only chooses: a text that is no option is not
+  taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`.
+- `label` stands in the button before the value ("Status: Open", "Type · 3") and names it: use it in a toolbar. In a Field leave it out.
+- `value` may be what a link brought: a Select takes a list too and names all of it, and a value that no option has is shown as it is, kept
+  and posted. The next choice takes its place. An empty list is the option whose value is `''`, where there is one.
+- The list is in the top layer, 4px from its control, above it when there is no room below. At 760px and less it is a sheet at the lower edge
+  of the screen; the Combobox then has its text field in the sheet.
+- The focus stays on the control, which names the active option (`aria-activedescendant`). Arrows, Home, End, Page Up and Page Down move,
+  Enter chooses, Space too except in a Combobox, letters find an option by its key or label, Tab goes on without choosing.
+- Escape closes the list and is then handled (`defaultPrevented`): a panel or dialog that listens for it must look at that. The next one is theirs.
+- It opens on a click, not on the press before it, so a second click that something else refused does not open it.
+- With a `name` a hidden native `<select>` posts the choice, and a form's own `onChange` hears of it. `form` names one that is not around it.
+  The `required` of a Field is only said; on a Combobox itself the browser checks it too, also with `multiple`.
+- `src/use-popover.ts` and `src/tooltip/place.ts` are what the list shares with Menu: the top layer, the place, the press outside.
+
+`src/examples/selects.tsx` has the examples, `src/selects.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-selects.spec.mjs` the browser tests.
 
 ## Rows and lists
 
@@ -260,7 +312,6 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
-
 | **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 3: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
 | **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
 | **EmptyState** (also `emptyStateHtml`) | `text`, `action` (one Button or Text link; its words in the plain form) | `--empty-padding` | `text`, `action` |
@@ -307,10 +358,47 @@ The same contract. What went wrong stays on the page until it is dealt with; onl
 ```tsx
 const { toasts, show, dismiss } = useToasts();
 <Toasts toasts={toasts} onDismiss={dismiss} />
-<form onChange={() => setState('dirty')}>
-  <FormSection title="Identity"><Field label="Name"><TextField name="name" /></Field></FormSection>
-</form>
-<SaveBar state={state} change="1 unsaved change: name" onSave={save} onDiscard={reset} onReview={compare} />
+```
+
+A form with a Save bar. The host moves `state`: typing makes `clean`, `saved` and `error` to `dirty`; saving makes it `saving`, then `saved`, `conflict` or `error`; `saved` goes
+to `clean` after a moment. When the comparison of a conflict is settled, the host sets `dirty` again.
+
+```tsx
+export function ProjectName({ send, compare }: { send: (name: string) => Promise<'saved' | 'conflict' | 'error'>; compare: () => void }) {
+  const [name, setName] = useState('Payments platform');
+  const [state, setState] = useState<SaveState>('clean');
+  const edits = useRef(0);
+  const stored = useRef(name);
+  const changed = () => {
+    edits.current += 1;
+    // While it saves, a second save would overtake the first; a conflict is settled in the comparison.
+    setState((now) => (now === 'saving' || now === 'conflict' ? now : 'dirty'));
+  };
+  const save = async () => {
+    const sent = edits.current;
+    setState('saving');
+    const end = await send(name).catch(() => 'error' as const);
+    if (end === 'saved') stored.current = name;
+    // What was typed in the meantime is not saved yet.
+    setState(end === 'saved' && edits.current !== sent ? 'dirty' : end);
+  };
+  useEffect(() => {
+    if (state !== 'saved') return;
+    const timer = setTimeout(() => setState('clean'), 4000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return (
+    <>
+      {/* Enter in a field submits the form in every state. */}
+      <form id="project" onChange={changed} onSubmit={(e) => { e.preventDefault(); if (state === 'dirty' || state === 'error') void save(); }}>
+        <FormSection title="Identity">
+          <Field label="Project name"><TextField value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        </FormSection>
+      </form>
+      <SaveBar state={state} change="1 unsaved change: name" form="project" onDiscard={() => { setName(stored.current); setState('clean'); }} onReview={compare} />
+    </>
+  );
+}
 ```
 
 | Component | Props | Knobs | Parts |
@@ -319,7 +407,7 @@ const { toasts, show, dismiss } = useToasts();
 | **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `main`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
 | **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
 | **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
-| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onReview`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `time`, `actions` |
+| **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onReview`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `consequence`, `time`, `actions` |
 
 - One `Toasts` for each page, always mounted: a toast is announced when it is added to a place that was already there. It stands in the lower corner; give it more
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
@@ -331,13 +419,95 @@ const { toasts, show, dismiss } = useToasts();
   "Update time unknown", never fresh. While `refreshing`, data that is already old still says so.
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
 - **Save bar** holds no values and never touches the fields: after an error or a conflict everything typed is still there, as long as the host leaves it alone. `change` says what will change and stays
-  until it is saved; it is cut after three lines.
+  until it is saved; it is cut after three lines, and Save is described by it. With `warns` it is a consequence: amber, announced and never cut.
+- Pass `onReview` or `onDiscard`: without a way to compare, a conflict offers Discard.
 - Keep the bar mounted while it is `clean`. It is as high as nothing then, but it announces the other states, and it takes the focus of a button that goes away.
 - Without `onSave` the button submits the form around the bar, or the one named by `form`; Enter in a field then saves too.
-- The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, so that a field reached with Tab is not under it.
-- Right after its state changes, the bar ignores the pointer for half a second, and so do toasts that move: the second press of a double-click never lands on another button.
+- The bar sticks to the lower edge of the box that scrolls. Give that box a `scroll-padding-bottom` of about 64px, and 112px on a phone, where the buttons stand under the words, so that a field
+  reached with Tab is not under it.
+- Right after its state changes, the bar ignores the pointer for half a second, and so do toasts that move. The second press of a double click on Save, Discard, Retry, Undo or Dismiss
+  is refused too where it would hit the page under them, and a key that is held down presses once.
+- `useToasts` joins equal toasts without an action: a failure that repeats stands there once and is announced each time.
+- For a host's own buttons: `refuseSecondPress(e.nativeEvent)` in a press that takes its button away, `usePressGuard(shown)` for a control that appears under the pointer by itself.
 
 `src/examples/feedback.tsx` has the examples, `src/feedback.selftest.ts` the self-test and `apps/control-plane/e2e/specs/26-ui-feedback.spec.mjs` the browser tests.
+
+## Side panel, record header, tabs and section header
+
+The same contract. One record, in the same elements everywhere: a column beside its list from 1241px, a sheet over the page from 761px, a part of the page on a phone.
+
+```tsx
+<div ref={list}><RowList label="Tasks">{rows}</RowList></div>
+{open ? (
+  <SidePanel record={open.id} recordKey={open.id} status={open.status} title={open.title} state={state} onRetry={read}
+    fullPage={hrefOf(open)} as={Link} list={list} onClose={backToList} footer={<Button variant="destructive">Delete</Button>}>
+    <PanelSection title="Notes" action={<TextLink kind="page" href="#edit" label="Edit" />}>…</PanelSection>
+  </SidePanel>
+) : null}
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `header`, `body`, `notice`, `footer`, `spoken` |
+| **Record header** | `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
+| **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
+| **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
+
+- **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`; the host changes its address and takes the panel away.
+- **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
+  them. While it loads, the sections are not drawn.
+- **Another `record`** starts at its top, with `children` drawn anew: what somebody typed for one record does not stand under the next. Keep a draft in the host if it has to come back.
+  The `footer` stays: give a question in it the `record` as well, so that it closes and its answer cannot reach another record.
+- **A window that turns** or changes its size keeps the place in the record, also where the panel becomes a sheet or a part of the page.
+- **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
+  to the open row in `list`, to the row that took its place, to what opened the panel, or to the list.
+- **Escape** closes the topmost thing. A question, a menu or a dialog inside handles its own; in a text field the first press only leaves the field, and a key that is held down counts once. A host's own overlay calls `preventDefault()`.
+- **A double click** opens once: in the press that opens a record, call `refuseSecondPress(event.nativeEvent)`, or its second press can land on what then stands there, or take focus from it.
+- **On a phone** the host hides its list (`usePanelForm()` says when), draws Back in its top bar and sets `--panel-bottom` to the height of its tab bar, and `--panel-top` to that of a top bar that stays in view. The footer stands above that bar and above
+  the keyboard. The panel has no ✕ there. Where the top bar already shows the title, pass `hideTitle`: the panel keeps its name for assistive technology.
+- No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets
+  `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
+- A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, Escape drops what was typed. Set `renaming` while it is saved; a `renameError`
+  keeps what was typed.
+- `status` is a word, a kind with its label, or a control of the host, such as a button that changes it. It stands in the same place and keeps its own look.
+- Local tabs are views of one record. Pages with an address of their own are links, in `tabs` of the header. Every Tab panel stays in the page, so nothing typed in one is lost.
+- A `count` of `null` could not be read: "–", never 0.
+
+`src/examples/panels.tsx` has the examples, `src/panels.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-panel.spec.mjs` the browser tests.
+
+## Reading
+
+```tsx
+import { asCleanHtml, CodeBlock, Document } from '@dodd/ui';
+
+<Document html={asCleanHtml(renderedAndCleaned)} fields={frontmatter} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
+<CodeBlock name="services/payments/retry.ts" code={source} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
+| **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
+| **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
+
+- **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
+  nothing. Clean means: made by a renderer that writes the author's own HTML as text, without scripts, handlers, `style`, SVG, frames or `<base>`.
+- **What the cleaner must take out, because the document does not hold it:** `image` and `feImage` in SVG, `url()` and `@import` in CSS, `<link>`, `<base>`, `<meta http-equiv="refresh">`, `<object>`, and
+  frames with `srcdoc` or a `data:` address. Each of them can ask another website, or run something, without a press. What is held, on every element: `src`, `srcset`, `poster` and `background`.
+- If SVG other than that of `pictureHtml`, MathML, a form list, a text box, `<style>` or another element whose content is not plain markup was left in, every address after it is held until
+  the browser puts back its own, and code and tables after it get no stop for the Tab key.
+- **Pictures from other websites are not asked for until their button is pressed** (D48), because asking tells the website who reads what, and when. A renderer writes `pictureHtml` for such a picture
+  (`outsideAddress` finds them). A plain `<img>` that was left in the HTML is held back too: its address is renamed before a browser sees it, then it becomes the same button. A second address
+  (`srcset`, `poster`) on another website is dropped for good. Pictures of the page's own host, which only the browser knows, are put back.
+- A picture says that it loads, for at most 30 seconds. One that fails says so and can be tried again. The website does not learn the address of the page (`no-referrer`).
+- The plain form needs `watchDocument(element)` once it is in the page. Without a script the pictures stay unloaded, and the fold with the details still works.
+- Code and tables scroll inside themselves; they are a stop for the Tab key only while there is something to scroll.
+- Each paragraph, heading and cell starts on the side of its own language. The bullets of a list follow the page, unless the renderer gives the list a `dir`.
+- The document has no border, no title of its own and no controls: marking it read is the page's.
+- **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
+  Empty code and code that could not be read (`null`) say so, and have no copy button.
+
+`src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-reading.spec.mjs` the browser tests.
 
 ## Tokens
 
