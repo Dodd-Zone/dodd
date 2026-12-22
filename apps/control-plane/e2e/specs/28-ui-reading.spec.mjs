@@ -47,7 +47,7 @@ describe("Reading", { concurrency: true }, () => {
   check("comments and texts that look like tags: no handler runs and no website is asked, in React and in the plain form", async ({ page, events }) => {
     await page.evaluate(() => { location.hash = "cases"; });
     const asked = await websites(page);
-    for (const name of ["lookalikes", "lookalikes-plain"]) {
+    for (const name of ["lookalikes", "lookalikes-plain", "lookalikes-after-picture"]) {
       const it = page.locator(`[data-case=${name}]`);
       assert.equal(await it.locator(".dodd-document").count(), 20, name);
       assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example]").count(), 0, name);
@@ -157,6 +157,21 @@ describe("Reading", { concurrency: true }, () => {
     await fold.getByText("Details", { exact: true }).click();
     await fold.getByText("ATLAS", { exact: true }).waitFor();
   });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`${view}: text after placeholders is what was written, and its table scrolls in its own box`, async ({ page, ex, plain }) => {
+      for (const it of [ex, plain].map((find) => find("document", "text-after-placeholders"))) {
+        assert.equal(await it.locator(".dodd-picture").count(), 6);
+        await it.getByText('Move the src folder, then set src="a.png" and src = b. See the src folder.', { exact: true }).waitFor();
+        assert.equal(await it.getByRole("link", { name: "the src folder" }).getAttribute("href"), "/x/src/y?src=1");
+        assert.ok((await it.locator("pre").textContent()).startsWith("cp -r src/ background/ && ls poster "));
+        const table = it.locator("[data-part=table]", { has: page.locator("table") });
+        assert.equal(await table.count(), 1);
+        if (view === "phone") assert.ok(await table.evaluate((e) => e.scrollWidth > e.clientWidth));
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width);
+    }, { view });
+  }
 
   check("document: right-to-left text starts at the right", async ({ ex }) => {
     const doc = ex("document", "right-to-left").locator("[data-part=text]");

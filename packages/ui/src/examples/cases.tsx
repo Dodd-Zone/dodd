@@ -9,6 +9,7 @@ import { Path } from '../path/Path.tsx';
 import { TextLink } from '../text-link/TextLink.tsx';
 import { Tooltip } from '../tooltip/Tooltip.tsx';
 import { asCleanHtml, documentHtml } from '../document/tree.ts';
+import { pictureHtml } from '../document/pictures.ts';
 import { Document } from '../document/Document.tsx';
 import { emit, ITEMS } from './actions.tsx';
 import { LOOKALIKES } from './reading.tsx';
@@ -129,5 +130,6 @@ export const cases: Readonly<Record<string, ReactElement>> = {
   'path-blank': <Path path=" " />,
   lookalikes: <div>{LOOKALIKES.map((html) => <Document key={html} html={asCleanHtml(html)} />)}</div>,
   'lookalikes-plain': <div dangerouslySetInnerHTML={{ __html: LOOKALIKES.map((html) => documentHtml({ html: asCleanHtml(html) })).join('') }} />,
+  'lookalikes-after-picture': <div>{LOOKALIKES.map((html) => <Document key={html} html={asCleanHtml(pictureHtml({ address: 'https://charts.example.com/first.png', state: 'failed' }) + html)} />)}</div>,
   'link-blank': <TextLink href="https://example.com/atlas" label=" " kind="external" />,
 };
