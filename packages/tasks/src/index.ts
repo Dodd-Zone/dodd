@@ -17,6 +17,7 @@ export type { Task, TaskFields, TaskPatch, TaskStatus, TaskOwner, TaskPriority, 
 export {
   openTaskStore,
   taskFromText,
+  taskFileData,
   TaskNotFoundError,
   TaskConflictError,
   isOpen,
@@ -71,7 +72,7 @@ export {
   isSessionId,
 } from "./sessions.ts";
 export type { SessionRef, SessionTracking } from "./sessions.ts";
-export { findSessionLogs, sessionContinuityError, NativeHarness, ProviderInstance } from "./session-continuity.ts";
+export { findSessionLogs, sessionLogHarnesses, sessionContinuityError, NativeHarness, ProviderInstance } from "./session-continuity.ts";
 export type { SessionLogMatch } from "./session-continuity.ts";
 export {
   askDecision,

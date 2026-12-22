@@ -9,10 +9,10 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { selftestEnv } from "../../../packages/core-lib/src/test-env.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "lessons-hook.mjs");
-const { DODD_LESSONS_TOOL: _tool, ...inherited } = process.env;
-const ENV = { ...inherited, DODD_HOME: "", JARVIS_HOME: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" };
+const ENV = selftestEnv(process.env, { DODD_HOME: "", JARVIS_HOME: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" });
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-grant-guard-"));
 const ws = path.join(root, "ws");
 fs.mkdirSync(path.join(ws, "content"), { recursive: true });

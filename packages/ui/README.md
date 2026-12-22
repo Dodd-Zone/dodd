@@ -21,6 +21,9 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/icons/react` | `<Icon name="search" size={16} />`: size 16 or 20 (anything else throws), 1.5 px stroke at both, `currentColor`, hidden from assistive technology unless `label` has text. Names are Tabler names; semantic aliases (such as `review`) may be added later. |
 | `@dodd/ui/icons` | `iconSvg(name, { size, label })`: the same icon as an inline SVG string, with no React import, for the View Kit. |
 | `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
+| `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
+
+In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
 
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
 `waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. A later `tone` mapping (healthy,
@@ -35,19 +38,33 @@ The glyph is hidden from assistive technology because the visible word names the
 `tokens.ts` from it (an alias such as `"{color.emerald}"` becomes `var(--dodd-color-emerald)`).
 Never edit the outputs; the self-test fails when they differ from the source. A missing alias
 target, an alias cycle or a non-string value stops the build with a message naming the token.
-A value is written into CSS, so one holding `;`, `{`, `}` or `url(` (an `{alias}` aside) is refused. A key may
+A value is written into CSS, so one holding `;`, `{`, `}`, `\`, `/*`, `url(`, a control character,
+unbalanced parentheses or a quote outside a `"Family Name"` (an `{alias}` aside) is refused. A key may
 hold only `a-z`, `0-9`, `.` and `-` in words, and two tokens that end up with one `--dodd-*` name (a dotted
 key beside nested keys, or `a.b` beside `a-b`) stop the build naming both. A `tokens.json` that is not valid
 JSON stops it naming the file.
 `.gitattributes` keeps the generated text files LF on every checkout (they are compared byte for byte);
 `text=auto` leaves any binary file, such as a font or an image, untouched.
 
+### Surfaces, outline and tints
+
+| Token (`--dodd-color-…`) | Use |
+| --- | --- |
+| `hover` | A row or an unfilled control under the pointer: subtler than `selected`, with no bar. A control filled with `raised` uses `selected` on hover. |
+| `outline` | A control's edge and state indicators: at least 3:1 on every ground. `separator` stays decorative. |
+| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. |
+
+The self-test computes contrast for every text colour on `canvas`, `sidebar`, `surface`, `raised`,
+`hover` and `selected`, and on every tint, and fails under 4.5:1.
+
 ## Icons: how to add one
 
 1. Add the Tabler outline name to `scripts/icon-subset.json` (`d36` for the design direction's
    map, `extra` for other approved uses). Browse names at tabler.io/icons. A name is lower-case words
    joined by dashes (`^[a-z0-9]+(-[a-z0-9]+)*$`); anything else, such as `__proto__`, is refused.
-   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`): the D36 map names
+   No bare arrow icons (`arrow-up`, `arrow-down`, `arrow-up-right`, `arrow-left`) and no `maximize`:
+   the script refuses `maximize` and any `arrow-…` or `arrows-…` name that is not on the allow list in
+   `vendor-icons.mjs` (`arrow-bar-to-down`, `arrows-maximize`). The D36 map names
    `arrows-maximize`, `external-link`, `chevron-left`, `trending-up`, `trending-down`, `sort-ascending`
    and `sort-descending` instead (owner, 2026-12-21).
 2. Run `pnpm --filter @dodd/ui build`. `scripts/vendor-icons.mjs` copies the drawing from the
@@ -71,7 +88,7 @@ like the rest of this repository).
 ## Checks
 
 ```bash
-pnpm --filter @dodd/ui selftest     # token parity, D36 icons, React = plain output, Status, rejection paths
+pnpm --filter @dodd/ui selftest     # token parity, contrast, focus style, D36 icons, React = plain output, Status, rejection paths
 pnpm --filter @dodd/ui typecheck
 pnpm --filter @dodd/ui check:generated   # generated files match their sources
 ```

@@ -52,7 +52,11 @@ Optional; leave the section out when an install has nothing to do.
 - Use only the five labels in `## Upgrade steps`, as `- **Label:** text` bullets
   (indented lines continue a bullet). The release merges every fragment's steps
   by label, in the order above, into `changelog/<version>.md`; with no steps in
-  any fragment it writes `None.`.
+  any fragment it writes `None.`. A step that several fragments repeat word for
+  word is written once.
+- Write each step so that it makes sense beside the steps of other fragments:
+  name the job, command or setting it is about ("the `content-commit` job", not
+  "the job"), and do not say "only" about what another change may also need.
 - A fragment is written once, with the PR, and never edited by another PR. Fix a
   mistake by editing your own.
 

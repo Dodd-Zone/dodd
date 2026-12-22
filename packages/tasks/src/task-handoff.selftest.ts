@@ -146,12 +146,12 @@ if (mode) {
     syncBuiltinESMExports();
     assert.ok(answerAndDeliver(store, stateDir, ack.id, "no", "durable before ack").delivered_at);
     assert.match(store.get(partial.id)!.body.trimStart(), /^Before failure/);
-    // Sustained task conflicts exhaust the bounded retry without acknowledging.
+    // A refused task write leaves the answer pending.
     const conflictQ = ask(partial.id);
     let conflicts = 0;
     store.update = () => { conflicts++; throw new TaskConflictError(partial.id, "fixture-newer"); };
     assert.throws(() => answerAndDeliver(store, stateDir, conflictQ.id, "yes"), TaskConflictError);
-    assert.equal(conflicts, 3);
+    assert.equal(conflicts, 1);
     assert.equal(getDecision(stateDir, conflictQ.id)!.delivered_at, undefined);
     store.update = update;
     assert.ok(answerAndDeliver(store, stateDir, conflictQ.id, "yes").delivered_at);

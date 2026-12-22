@@ -1,6 +1,6 @@
-// Is the dodd plugin Claude Code installed the one this core ships? Claude Code runs the
-// copy in its plugin cache, so a core upgrade fixes nothing until `claude plugin update`
-// refreshes that copy. Read-only: doctor.mjs calls this, and so can a release check.
+// Is the dodd plugin Claude Code installed the one this core ships? Claude Code
+// reads skills, agents and the hook list from the copy in its plugin cache, so a core upgrade
+// changes those only after `claude plugin update`; the hook code runs from the core. Read-only: doctor.mjs calls this, and so can a release check.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';

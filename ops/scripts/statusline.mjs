@@ -46,17 +46,51 @@ export function claudeDir(env = process.env, home = os.homedir()) {
   return env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
 }
 
-export function formatShortStatus(data, home = os.homedir()) {
+// The two windows of Claude Code's `rate_limits`; `seconds` is the window length.
+const WINDOWS = [
+  { key: "five_hour", label: "5h", seconds: 5 * 3600 },
+  { key: "seven_day", label: "7d", seconds: 7 * 86400 },
+];
+
+function formatTimeLeft(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return "<1m";
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  if (d) return h ? `${d}d ${h}h` : `${d}d`;
+  if (h) return m ? `${h}h ${m}m` : `${h}h`;
+  return `${m}m`;
+}
+
+// `resets_at` is in Unix epoch seconds (https://code.claude.com/docs/en/statusline).
+// Returns null when there is nothing current to show: no percentage, or a reset
+// time that has passed, so the percentage belongs to the old window.
+function formatWindow(win, { label, seconds }, now) {
+  const used = win?.used_percentage;
+  if (typeof used !== "number" || !Number.isFinite(used)) return null;
+  const text = `${label}:${Math.round(used)}%`;
+  const resetsAt = win.resets_at;
+  if (typeof resetsAt !== "number" || !Number.isFinite(resetsAt)) return text;
+  const left = resetsAt - now / 1000;
+  if (left <= 0) return null;
+  // Further off than the window is long (with an hour for clock skew) is not a
+  // real reset time, for example one sent in milliseconds.
+  if (left > seconds + 3600) return text;
+  return `${text} (${formatTimeLeft(left)})`;
+}
+
+export function formatShortStatus(data, home = os.homedir(), now = Date.now()) {
   const model = data?.model?.display_name || data?.model?.id || "Claude";
   let cwd = String(data?.workspace?.current_dir || data?.cwd || "");
   if (cwd && home && cwd.startsWith(home)) cwd = "~" + cwd.slice(home.length);
   const parts = [model, cwd].filter(Boolean);
   const ctx = data?.context_window?.used_percentage;
   if (typeof ctx === "number" && Number.isFinite(ctx)) parts.push(`ctx:${Math.round(ctx)}%`);
-  const fh = data?.rate_limits?.five_hour?.used_percentage;
-  if (typeof fh === "number" && Number.isFinite(fh)) parts.push(`5h:${Math.round(fh)}%`);
-  const sd = data?.rate_limits?.seven_day?.used_percentage;
-  if (typeof sd === "number" && Number.isFinite(sd)) parts.push(`7d:${Math.round(sd)}%`);
+  for (const window of WINDOWS) {
+    const text = formatWindow(data?.rate_limits?.[window.key], window, now);
+    if (text) parts.push(text);
+  }
   return parts.join(" ");
 }
 

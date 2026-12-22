@@ -17,6 +17,7 @@ import { recordActivity } from "./activity.ts";
 import type { TaskStore } from "./store.ts";
 import { TaskNotFoundError } from "./store.ts";
 import { answerRecords } from "./task-delivery.ts";
+import { withStoreWrite } from "./write-lock.ts";
 
 export interface CommentAuthor {
   /** "me": typed in the dashboard. "agent": an MCP or API caller. */
@@ -88,9 +89,10 @@ function listLines(file: string): TaskComment[] {
   return out;
 }
 
+/** Takes the task write lock: an add rewrites the file, so two at once would keep only one, and one during a
+ *  delete would leave a comment behind. Throws StoreBusyError when the lock stays taken; nothing is written then.
+ *  Never call it while holding that lock: it waits for itself and fails. */
 export function addComment(store: TaskStore, contentDir: string, stateDir: string, taskId: string, input: CommentInput): TaskComment {
-  const task = store.get(taskId);
-  if (!task) throw new TaskNotFoundError(taskId);
   const text = String(input.text ?? "").replace(/\r\n/g, "\n").trim();
   if (!text) throw new CommentInvalidError("a comment needs some text");
   if (text.length > MAX) throw new CommentInvalidError(`a comment is longer than ${MAX} characters`);
@@ -100,16 +102,21 @@ export function addComment(store: TaskStore, contentDir: string, stateDir: strin
   const session = input.session?.trim();
   if (session && !SESSION_ID.test(session)) throw new CommentInvalidError(`not a session id: ${session}`);
 
-  const comment: TaskComment = {
-    id: `C-${randomBytes(4).toString("hex")}`,
-    at: new Date().toISOString(),
-    author: { kind, name },
-    text,
-    ...(session ? { session } : {}),
-  };
-  const file = fileOf(contentDir, taskId);
-  const before = existsSync(file) ? readFileSync(file, "utf8").trimEnd() : "";
-  writeFileAtomic(file, `${before ? `${before}\n` : ""}${JSON.stringify(comment)}\n`);
+  const { task, comment } = withStoreWrite(stateDir, "task", () => {
+    const task = store.get(taskId);
+    if (!task) throw new TaskNotFoundError(taskId);
+    const comment: TaskComment = {
+      id: `C-${randomBytes(4).toString("hex")}`,
+      at: new Date().toISOString(),
+      author: { kind, name },
+      text,
+      ...(session ? { session } : {}),
+    };
+    const file = fileOf(contentDir, taskId);
+    const before = existsSync(file) ? readFileSync(file, "utf8").trimEnd() : "";
+    writeFileAtomic(file, `${before ? `${before}\n` : ""}${JSON.stringify(comment)}\n`);
+    return { task, comment };
+  });
   recordActivity(stateDir, {
     kind: "task.comment",
     ref: taskId,

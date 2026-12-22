@@ -293,7 +293,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
               <dt>Schedule</dt>
               <dd title={st.cron ?? undefined}>
                 {describeCron(st.cron) ?? st.cron ?? "none"}
-                {st.scheduleOverride ? <span className="pulse-dim"> · changed here</span> : null}
+                {st.scheduleOverride || st.timezoneOverride ? <span className="pulse-dim"> · changed here</span> : null}
               </dd>
               <dt>Next run</dt>
               <dd className={late ? "pulse-late" : undefined}>{late ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled }, { off: schedulerOff, paused })}</dd>
@@ -330,7 +330,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
                 <ScheduleEditor
                   job={job.id}
                   cron={st.cron}
-                  override={st.scheduleOverride ?? null}
+                  override={st.scheduleOverride ?? st.timezoneOverride ?? null}
                   definedCron={st.definedCron ?? null}
                   timezone={st.timezone}
                   onSaved={(note) => {
