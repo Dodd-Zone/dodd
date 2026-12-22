@@ -614,6 +614,8 @@ function readRoadmapDir(
   // case-insensitive id-or-key lookup, and everything below is keyed by the resolved task id.
   const resolveTask = taskResolver(allTasks);
   const taskUse = new Map<string, number>();
+  // Tasks with a step that is not dropped: that step speaks for the task, so a dropped one beside it is a decision.
+  const taskHeld = new Set<string>();
   // The first stream whose step uses a task: where a question that task asked waits.
   const taskStream = new Map<string, RoadmapStream>();
   for (const s of rawStreams) {
@@ -621,6 +623,7 @@ function readRoadmapDir(
       for (const it of p.items) {
         const id = resolveTask(it.task)?.id;
         if (id) taskUse.set(id, (taskUse.get(id) ?? 0) + 1);
+        if (id && it.status !== "dropped") taskHeld.add(id);
         if (id && !taskStream.has(id)) taskStream.set(id, s);
       }
     }
@@ -649,8 +652,11 @@ function readRoadmapDir(
           const isClosed = linked.category === "closed";
           if (isClosed && it.status !== effectiveStatus) {
             drift = `Task ${linked.id} is ${linked.status}, stream says ${it.status}`;
-          } else if (!isClosed && (it.status === "done" || it.status === "dropped") && (taskUse.get(linked.id) ?? 0) < 2) {
+          } else if (!isClosed && (it.status === "dropped" ? !taskHeld.has(linked.id) : it.status === "done" && (taskUse.get(linked.id) ?? 0) < 2)) {
             drift = `Stream says ${it.status}, task ${linked.id} is still ${linked.status}`;
+          } else if (it.status === "dropped" && isClosed && taskStatusToRoadmap(linked) === "done" && !taskHeld.has(linked.id)) {
+            // Dropped by hand, or by a sync before the task was reopened and finished: the file can't tell, so a person decides.
+            drift = `Task ${linked.id} is ${linked.status}, but this step is dropped: mark it done with proof, or remove the task from it`;
           }
         }
         if (drift) driftCount += 1;

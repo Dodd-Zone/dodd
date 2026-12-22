@@ -856,7 +856,7 @@ the local user's privileges: grants scope host actions; they do not sandbox the 
 
 A step is `todo`, `doing`, `waiting`, `blocked`, `done` or `dropped`. **Dropped** means decided against. A step reads as dropped when its stream file says so, or when its linked task was dropped. Dropped steps are counted on their own: they are not in the total, the percentage or the open steps, and a roadmap with nothing left but done and dropped steps is complete.
 
-**Done** asks for proof: the step's note says `Proof:` and what was checked. `roadmap_step_update` refuses `done` without it. A link is not proof, because a merged pull request does not say that anyone tried the result. A step that is done because its task closed, or that an older stream file marks done without proof, still counts as done and carries `unproven: true`; the roadmap page says "No proof" until the roadmap is complete or archived. When a step has its own proof and its task is dropped, it stays done. An older Dodd reads `dropped` in a stream file as `todo`.
+**Done** asks for proof: the step's note says `Proof:` and what was checked. `roadmap_step_update` refuses `done` without it. A link is not proof, because a merged pull request does not say that anyone tried the result. A step that is done because its task closed, or that an older stream file marks done without proof, still counts as done and carries `unproven: true`; the roadmap page says "No proof" until the roadmap is complete or archived. When a step has its own proof and its task is dropped, it stays done. A step stays dropped when its task is finished later, and is marked as drift: mark it done with proof, or remove the task from it. An older Dodd reads `dropped` in a stream file as `todo`.
 
 ### Roadmap steps that become ready
 
