@@ -6,7 +6,7 @@ import { openTaskStore, type Task } from "@dodd/tasks";
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
 import { hasProof } from "./proof.ts";
-import { tallyWaiting } from "./waiting.ts";
+import { countsAsWaiting, tallyWaiting } from "./waiting.ts";
 import type {
   LinkedTaskSnapshot,
   LiveWorkerSnapshot,
@@ -726,12 +726,14 @@ function readRoadmapDir(
   };
 
   const waitingOnOwner: RoadmapWaitingItem[] = [];
+  const staleOwnerActions: RoadmapWaitingItem[] = [];
+  const addAction = (w: RoadmapWaitingItem) => (resolveTask(w.task)?.category === "closed" ? staleOwnerActions : waitingOnOwner).push(w);
   for (const a of normalizeOwnerActions(cfg.owner_actions)) {
-    waitingOnOwner.push({ kind: "action", title: a.title, why: a.why, task: a.task, streamId: a.stream, ...withTaskMeta(a.task) });
+    addAction({ kind: "action", title: a.title, why: a.why, task: a.task, streamId: a.stream, ...withTaskMeta(a.task) });
   }
   for (const s of resolvedStreams) {
     for (const a of s.ownerActions) {
-      waitingOnOwner.push({
+      addAction({
         kind: "action",
         streamId: s.id,
         streamTitle: s.title,
@@ -815,6 +817,7 @@ function readRoadmapDir(
     sections: normalizeSections(cfg.sections, dir, "roadmap"),
     streams: resolvedStreams,
     waitingOnOwner,
+    staleOwnerActions,
     counts: totalCounts,
     driftCount,
     readyCount: resolvedStreams.reduce((n, st) => n + st.readyCount, 0),
@@ -936,8 +939,7 @@ function writeStructuredFile(filePath: string, data: unknown): void {
 }
 
 /** Update one step in its stream file. `status: "done"` needs proof in the step's note (the new one, or the
- *  one it has): "merged" and "task closed" were read as delivered too often. `unprovenOk` is for syncRoadmap,
- *  which records what a task says; the step then reads as unproven. */
+ *  one it has): "merged" and "task closed" were read as delivered too often. */
 export function updateRoadmapStep(opts: {
   contentDir: string;
   stateDir: string;
@@ -948,7 +950,6 @@ export function updateRoadmapStep(opts: {
   note?: string;
   task?: string;
   links?: string[];
-  unprovenOk?: boolean;
 }): { updated: boolean; streamUpdatedAt: string } {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(opts.slug)) {
     throw new Error(`Invalid roadmap slug: ${opts.slug}`);
@@ -958,27 +959,18 @@ export function updateRoadmapStep(opts: {
   const target = findStreamTargetFile(dir, opts.streamId);
   if (!target) throw new Error(`Stream not found: ${opts.streamId}`);
 
-  const doc = parseDataFile(target.file) as Record<string, unknown>;
-  const streamObj =
-    target.isRootConfig && target.streamIndex !== undefined
-      ? ((doc.streams as Record<string, unknown>[])[target.streamIndex])
-      : doc;
-
-  const phases = Array.isArray(streamObj.phases) ? (streamObj.phases as Record<string, unknown>[]) : [];
-  let found: Record<string, unknown> | null = null;
-  for (const p of phases) {
-    const items = Array.isArray(p.items) ? (p.items as Record<string, unknown>[]) : [];
-    for (const it of items) {
-      if (it.id === opts.stepId || it.step === opts.stepId || it.task === opts.stepId || it.title === opts.stepId) {
-        found = it;
-        break;
-      }
-    }
-    if (found) break;
+  const { items, save } = openStream(target);
+  // An id or number names a step before a task or a title does; two steps with the same name are never guessed at.
+  const named = (keys: string[]) => items.filter((it) => keys.some((k) => it[k] === opts.stepId));
+  const matches = [["id", "step"], ["task"], ["title"]].map(named).find((m) => m.length) ?? [];
+  if (!matches.length) throw new Error(`Step not found in stream ${opts.streamId}: ${opts.stepId}`);
+  if (matches.length > 1) {
+    const list = matches.map((it) => `"${it.title ?? it.task}"${it.id ?? it.step ? ` (${it.id ?? it.step})` : ""}`).join(", ");
+    throw new Error(`${opts.stepId} names ${matches.length} steps in stream ${opts.streamId}: ${list}. Name one by its id, or by its exact title.`);
   }
-  if (!found) throw new Error(`Step not found in stream ${opts.streamId}: ${opts.stepId}`);
+  const found = matches[0];
 
-  if (opts.status === "done" && !opts.unprovenOk && !hasProof(opts.note ?? found.note)) {
+  if (opts.status === "done" && !hasProof(opts.note ?? found.note)) {
     throw new Error(`Step ${opts.stepId} needs proof before it is done: put "Proof: <what was checked, and how>" in its note. Merged or closed is not proof; use "waiting" until it is released and checked.`);
   }
   if (opts.status !== undefined) found.status = opts.status;
@@ -986,13 +978,32 @@ export function updateRoadmapStep(opts: {
   if (opts.task !== undefined) found.task = opts.task;
   if (opts.links !== undefined) found.links = opts.links;
 
-  const nowIso = new Date().toISOString();
-  streamObj.updated = nowIso;
-  if (target.isRootConfig && target.streamIndex === undefined) doc.updated = nowIso;
-  writeStructuredFile(target.file, doc);
-  return { updated: true, streamUpdatedAt: nowIso };
+  return { updated: true, streamUpdatedAt: save() };
 }
 
+/** A stream's steps as they are in its file, to edit in place; `save` stamps the stream and writes the file. */
+function openStream(target: NonNullable<ReturnType<typeof findStreamTargetFile>>): { items: Record<string, unknown>[]; save: () => string } {
+  const doc = parseDataFile(target.file) as Record<string, unknown>;
+  const stream =
+    target.isRootConfig && target.streamIndex !== undefined
+      ? ((doc.streams as Record<string, unknown>[])[target.streamIndex])
+      : doc;
+  const phases = Array.isArray(stream.phases) ? (stream.phases as Record<string, unknown>[]) : [];
+  return {
+    items: phases.flatMap((p) => (Array.isArray(p?.items) ? (p.items as Record<string, unknown>[]) : [])).filter((it) => !!it && typeof it === "object"),
+    save: () => {
+      const now = new Date().toISOString();
+      stream.updated = now;
+      if (target.isRootConfig && target.streamIndex === undefined) doc.updated = now;
+      writeStructuredFile(target.file, doc);
+      return now;
+    },
+  };
+}
+
+/** Write how each closed task ended (done or dropped) into every step that names it. The steps are edited by
+ *  their place in the file, so two steps that share a task are both written. A step it marks done has no proof
+ *  of its own and reads as unproven. */
 export function syncRoadmap(opts: {
   contentDir: string;
   stateDir: string;
@@ -1000,25 +1011,24 @@ export function syncRoadmap(opts: {
 }): { updatedCount: number; remainingDrifts: number } {
   const rm = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
   if (!rm) throw new Error(`Roadmap not found: ${opts.slug}`);
+  const resolveTask = taskResolver(openTaskStore({ contentDir: opts.contentDir, stateDir: opts.stateDir }).list());
+  const dir = join(opts.contentDir, "roadmaps", opts.slug);
   let updatedCount = 0;
-  for (const s of rm.streams) {
-    for (const p of s.phases) {
-      for (const it of p.items) {
-        if (it.linkedTask?.category === "closed" && it.status !== it.effectiveStatus) {
-          const key = it.id ?? it.step ?? it.task ?? it.title;
-          updateRoadmapStep({
-            contentDir: opts.contentDir,
-            stateDir: opts.stateDir,
-            slug: opts.slug,
-            streamId: s.id,
-            stepId: key,
-            status: it.effectiveStatus,
-            unprovenOk: true,
-          });
-          updatedCount += 1;
-        }
-      }
+  for (const id of new Set(rm.streams.filter((s) => !s.error).map((s) => s.id))) {
+    const target = findStreamTargetFile(dir, id);
+    if (!target) continue;
+    const { items, save } = openStream(target);
+    let changed = 0;
+    for (const raw of items) {
+      const it = normalizeItem(raw);
+      if (!it || resolveTask(it.task)?.category !== "closed") continue;
+      const ended = baseStatus(it, resolveTask);
+      if (it.status === ended) continue;
+      raw.status = ended;
+      changed += 1;
     }
+    if (changed) save();
+    updatedCount += changed;
   }
   const after = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
   return { updatedCount, remainingDrifts: after?.driftCount ?? 0 };
@@ -1046,6 +1056,17 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
     const rm = readRoadmapDir(join(root, slug), slug, allTasks, openDecisions, presenceRows, prCache);
     if (rm.error) {
       problems.push({ slug, kind: "error", message: rm.error });
+    }
+    if (countsAsWaiting(rm)) {
+      for (const a of rm.staleOwnerActions) {
+        problems.push({
+          slug,
+          kind: "stale-action",
+          streamId: a.streamId,
+          taskId: a.task,
+          message: `Owner action "${a.title}" names a closed task (${a.taskKey ?? a.task}, ${a.taskStatus}): remove it, or point it at an open task`,
+        });
+      }
     }
     for (const s of rm.streams) {
       if (s.error) {

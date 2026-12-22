@@ -519,6 +519,64 @@ phases:
     assert.ok(rows.every((r) => !r.unproven));
   }
 
+  // An owner action whose task is closed is not waiting any more: Health names it, no count does.
+  {
+    const open = store.create({ title: "Still open", owner: "me", project: "META" });
+    const closed = store.create({ title: "Closed", status: "done", owner: "me", project: "META" });
+    const dir = join(contentDir, "roadmaps", "2026-stale-actions");
+    const file = join(dir, "roadmap.json");
+    mkdirSync(join(dir, "streams"), { recursive: true });
+    const owner_actions = [{ title: "Old", task: closed.id }, { title: "Current", task: open.id }, { title: "No task" }, { title: "Typo", task: "T-9999" }];
+    const write = (extra = {}) => writeFileSync(file, JSON.stringify({ title: "Stale actions", owner_actions, ...extra }));
+    write();
+    writeFileSync(join(dir, "streams", "one.json"), JSON.stringify({
+      stream: "one", title: "One",
+      owner_actions: [{ title: "Old in a stream", task: closed.key }],
+      phases: [{ id: "1", title: "One", items: [{ id: "a", title: "A", status: "doing" }] }],
+    }));
+    const rm = getRoadmap(contentDir, stateDir, "2026-stale-actions")!;
+    assert.deepEqual(rm.waitingOnOwner.map((w) => w.title), ["Current", "No task", "Typo"]);
+    assert.deepEqual(rm.staleOwnerActions.map((w) => [w.title, w.streamId, w.taskStatus]), [["Old", undefined, "done"], ["Old in a stream", "one", "done"]]);
+    assert.equal(tallyWaiting(rm.waitingOnOwner).actions, 3);
+    const stale = () => auditRoadmaps(contentDir, stateDir).filter((p) => p.slug === "2026-stale-actions" && p.kind === "stale-action");
+    assert.equal(stale().length, 2);
+    assert.match(stale()[0].message, /"Old" names a closed task/);
+    write({ status: "archived" });
+    assert.equal(stale().length, 0, "an archived roadmap asks for nothing");
+  }
+
+  // Two steps can share a task and have no id: a sync writes both, and an update never guesses between them.
+  {
+    const shared = store.create({ title: "Shared", status: "done", owner: "ai", project: "META" });
+    const dir = join(contentDir, "roadmaps", "2026-shared-task");
+    const file = join(dir, "roadmap.json");
+    mkdirSync(dir, { recursive: true });
+    const items = [
+      { title: "First half", status: "doing", task: shared.id },
+      { title: "Second half", status: "todo", task: shared.id },
+      { id: shared.id, title: "Its id is that task's", status: "todo" },
+      { title: "Twin", status: "todo" },
+      { title: "Twin", status: "todo" },
+    ];
+    writeFileSync(file, JSON.stringify({ title: "Shared", phases: [{ id: "1", title: "One", items }] }));
+    const at = { contentDir, stateDir, slug: "2026-shared-task" };
+    const stored = () => (JSON.parse(readFileSync(file, "utf8")).phases[0].items as { status: string }[]).map((i) => i.status);
+    assert.deepEqual(syncRoadmap(at), { updatedCount: 2, remainingDrifts: 0 });
+    assert.deepEqual(stored(), ["done", "done", "todo", "todo", "todo"]);
+    const synced = readFileSync(file, "utf8");
+    assert.deepEqual(syncRoadmap(at), { updatedCount: 0, remainingDrifts: 0 });
+    assert.equal(readFileSync(file, "utf8"), synced, "a sync with nothing to change does not write");
+
+    const streamId = getRoadmap(contentDir, stateDir, at.slug)!.streams[0].id;
+    updateRoadmapStep({ ...at, streamId, stepId: shared.id, status: "waiting" });
+    assert.deepEqual(stored(), ["done", "done", "waiting", "todo", "todo"], "an id wins over a task link");
+    assert.throws(() => updateRoadmapStep({ ...at, streamId, stepId: "Twin", status: "doing" }), /names 2 steps/);
+    writeFileSync(file, JSON.stringify({ title: "Shared", phases: [{ id: "1", title: "One", items: items.slice(0, 2) }] }));
+    assert.throws(() => updateRoadmapStep({ ...at, streamId, stepId: shared.id, status: "waiting" }), /"First half", "Second half"/);
+    updateRoadmapStep({ ...at, streamId, stepId: "Second half", status: "waiting" });
+    assert.deepEqual(stored(), ["doing", "waiting"]);
+  }
+
   const probs = auditRoadmaps(contentDir, stateDir);
   assert.ok(probs.some((p) => p.slug === "2026-traversal-check" && p.kind === "error"));
 

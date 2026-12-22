@@ -100,9 +100,10 @@ export function isScheduledNow(t: T, today = localDate()): boolean {
   return isOpen(t) && Boolean(t.scheduled) && (t.scheduled as string) <= today;
 }
 
-/** An AI-covered task that can be handed to an agent: still to do, with a brief. */
-export function isReadyForAgent(t: T): boolean {
-  return t.owner === "ai" && categoryOfTask(t) === "open" && briefOf(t.body).length > 0;
+/** An AI-covered task that can be handed to an agent now: still to do, with a brief, and not scheduled for a
+ *  later day. It says nothing about permission to run it. */
+export function isReadyForAgent(t: T, today = localDate()): boolean {
+  return t.owner === "ai" && categoryOfTask(t) === "open" && !(t.scheduled && t.scheduled > today) && briefOf(t.body).length > 0;
 }
 
 const PRIO_RANK: Record<string, number> = { p1: 0, p2: 1, p3: 2 };

@@ -222,7 +222,7 @@ priorities:                       # highest first
 - **Categories** say what a status means: `open` (to pick up; new tasks start in
   the first one), `active` (in progress), `waiting` (on someone else; keeps
   `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Today, the board,
-  the counts, the brief and "ready for an agent" use the category, never the
+  the counts, the brief and "ready for an agent" (which also skips a task scheduled for a later day) use the category, never the
   status name. Keep at least one `open` and one `closed` status.
 - **The default project** (`defaultProject`, a key from `projects`) is where a
   task goes when it is created without one, from any path: the MCP
@@ -796,9 +796,9 @@ workspace points at the core checkout.
 | `session_find` | Find saved workspace logs by full session id, optionally filtered by native harness and logical provider instance. Returns bounded paths and continuation metadata. |
 | `session_log_write` | Write a summary, handoff or checkpoint. Summaries and handoffs can record a dated next action and evidence files. |
 | `roadmap_list` | List roadmaps in `content/roadmaps/` with derived status (`draft`, `active`, `complete`), stream names, progress (dropped steps apart), waiting-on-owner, drift and ready-step counts, and the done steps without proof (`unprovenCount`). |
-| `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, and milestones. |
-| `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. |
-| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. |
+| `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
+| `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by its id or number, then by its task, then by its title; a name that fits two steps is refused and both are listed. |
+| `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
 
 ### Tools from installed packs
 

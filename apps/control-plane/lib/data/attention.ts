@@ -335,7 +335,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         source: "tasks",
       });
     }
-    const ready = open.filter(isReadyForAgent);
+    const ready = open.filter((t) => isReadyForAgent(t, today));
     if (ready.length) {
       items.push({
         id: "tasks:ready-for-agent",
