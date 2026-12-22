@@ -28,6 +28,7 @@ export interface ModelCatalog {
 
 export function defaultCatalog(): ModelCatalog;
 export function parseSimpleYaml(text: string): Record<string, unknown>;
+export function quoteFlowKeys(text: string): string;
 export function readWorkspaceModelOverrides(home: string | null): Partial<ModelCatalog> | null;
 export function mergeCatalog(base: ModelCatalog, override: Partial<ModelCatalog> | null): ModelCatalog;
 export function loadCatalog(home?: string | null, override?: Partial<ModelCatalog> | null): ModelCatalog;

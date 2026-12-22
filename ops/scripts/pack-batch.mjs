@@ -4,11 +4,21 @@ import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { batch } from './lib/pack-batch.mjs';
-import { github } from './lib/pack-github.mjs';
+import { github, ownerPreflight } from './lib/pack-github.mjs';
+import { runGh } from './lib/gh.mjs';
 import { readPackManifestFile } from '../../packages/core-lib/src/pack-host.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 
-export async function run(args, token, request) {
+// The owner's own gh login: the active gh account, never GH_TOKEN (that is the App token here). Null when none.
+export function ghOwnerToken(env = process.env) {
+  const clean = { ...env };
+  for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'DODD_GH_ACCOUNTS']) delete clean[key];
+  const r = runGh(['auth', 'token', '--hostname', 'github.com'], { env: clean });
+  const found = r.status === 0 ? r.stdout.trim() : '';
+  return found && !/\s/.test(found) ? found : null;
+}
+
+export async function run(args, token, request, ownerToken = ghOwnerToken) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     prepare: { type: 'boolean' }, release: { type: 'string' }, minutes: { type: 'string' },
     adopted: { type: 'string', multiple: true },
@@ -35,7 +45,10 @@ export async function run(args, token, request) {
     await sleep(30_000);
     return true;
   };
-  return batch({ target, candidate, mode, review, adopted, api: github(token, writable, request), wait });
+  // The App token makes every write but the release tag, which only the owner may create.
+  const tagToken = mode === 'release' ? ownerToken() : undefined;
+  const preflight = repos => ownerPreflight(request ?? fetch, tagToken, repos);
+  return batch({ target, candidate, mode, review, adopted, api: github(token, writable, request, tagToken), wait, preflight });
 }
 
 // 1: not ready to release (pending, failed or needed work, a candidate that moved during the run, or an

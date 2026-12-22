@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { stateDirOf } from "./names.mjs";
 import { redactSecrets } from "./secrets.mjs";
+import { replaceEmails } from "../../core-lib/src/linear-text.mjs";
 import { checkpointFile, resolveSessionHome } from "./session-home.mjs";
 
 export const CHECKPOINT_MAX = 12 * 1024;
@@ -34,11 +35,9 @@ export const CHECKPOINT_INSTRUCTION = [
   "Never copy secrets, tokens or credential values into the summary.",
 ].join("\n");
 
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-
 /** Secrets and email addresses out of a text bound for the checkpoint. */
 export function redactForCheckpoint(text) {
-  return redactSecrets(String(text ?? "")).replace(EMAIL_RE, (m) => (/@(example\.(com|org|net)|users\.noreply\.github\.com|anthropic\.com)$/i.test(m) ? m : "[redacted:email]"));
+  return replaceEmails(redactSecrets(String(text ?? "")), (m) => (/@(example\.(com|org|net)|users\.noreply\.github\.com|anthropic\.com)$/i.test(m) ? m : "[redacted:email]"));
 }
 
 /** The last `bytes` of a file as text (from a line start), or "". */

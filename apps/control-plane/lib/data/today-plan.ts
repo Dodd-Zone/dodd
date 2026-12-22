@@ -18,6 +18,7 @@
 // by its planned day inside the window (marked "planned"), else it counts under
 // Later. Days with nothing on them are left out; Today always shows.
 
+import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import type { Task } from "@dodd/tasks";
 import { addDays, categoryOfTask, checklistOf, CLOSE_DAYS, compareFocus, daysBetween, focusStep, isOpen, isReadyForAgent } from "@dodd/tasks/derive";
 import { countScope, inScope, scopeHref, type WorkScope } from "@dodd/tasks/selectors";
@@ -135,7 +136,7 @@ export interface PresenceLike {
   targets?: { worktree: string; branch: string | null }[];
 }
 
-const normPath = (p?: string | null) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const normPath = (p?: string | null) => trimTrailingSlashes((p ?? "").replace(/\\/g, "/")).toLowerCase();
 
 /** Which open tasks a Claude session is working on now. A session names its task
  *  only when it set one (presence_set); most do not. So a working record matches,

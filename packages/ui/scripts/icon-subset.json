@@ -1,0 +1,15 @@
+{
+  "$comment": "The approved Tabler outline subset (D36). `d36` is the map in the design direction; `extra` is the research map's other uses. No bare arrow icons (arrow-up, arrow-down, arrow-up-right, arrow-left): use the D36 names instead (owner, 2026-12-21). Add a name here, run `pnpm --filter @dodd/ui build`, commit the result.",
+  "d36": [
+    "layout-dashboard", "clipboard-search", "folders", "briefcase", "books", "activity", "server", "plus", "search",
+    "message-dots", "copy", "x", "arrows-maximize", "external-link", "chevron-right", "chevron-down", "chevron-left",
+    "trending-up", "trending-down", "sort-ascending", "sort-descending", "grip-vertical",
+    "filter", "dots", "calendar", "settings", "lock", "user", "robot-face", "messages", "clock-play", "player-play",
+    "terminal", "git-compare", "git-branch", "package", "refresh", "inbox", "arrow-bar-to-down", "book", "bulb",
+    "heartbeat", "route", "target", "checkbox", "folder", "reload", "trash", "restore", "device-floppy",
+    "alert-triangle", "world", "file-export"
+  ],
+  "extra": [
+    "command", "clock", "file-text", "calendar-time", "file-diff", "plug", "list", "layout-kanban", "message", "file"
+  ]
+}

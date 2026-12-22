@@ -25,6 +25,7 @@ import { ideaKey, readProposals } from "./proposals.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
 import { memoryDirFor } from "./memory.mjs";
 import { stateDirOf } from "./names.mjs";
+import { wikiLinkTargets } from "../../core-lib/src/content-links.mjs";
 
 export const REVIEW_DAYS = 60;
 /** Phrases that are stale in any Dodd workspace (the pre-0.5 content layout). Workspaces add their own. */
@@ -262,8 +263,8 @@ function stalenessChecks(ws, files, { markers, memDir, lessonIds }) {
   const stems = new Set(memFiles.map((f) => f.replace(/\.md$/, "")));
   for (const f of memFiles) {
     const text = readText(path.join(memDir, f)) ?? "";
-    for (const m of text.matchAll(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g)) {
-      const name = m[1].trim().replace(/\.md$/, "");
+    for (const target of wikiLinkTargets(text)) {
+      const name = target.trim().replace(/\.md$/, "");
       if (!stems.has(name) && !lessonIds.has(name)) memLinks.push({ file: f, link: name });
     }
   }

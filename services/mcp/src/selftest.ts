@@ -518,6 +518,52 @@ try {
   check("the first general log creates the general mission's README", r.v.created_mission === "content/missions/general/README.md" && /^type: mission$/m.test(readFileSync(join(lc, "missions", "general", "README.md"), "utf8")), JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: "8888abcd-0000-1111-2222-333344445555", kind: "summary", content: lean(), home: "missions/no-such-mission" }));
   check("a named mission that does not exist is refused", r.err, JSON.stringify(r.v));
+
+  // A named home is never replaced by a folder that records the session somewhere else.
+  mkdirSync(join(lc, "missions", "remote"), { recursive: true });
+  const kept = "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd/summary.md";
+  const before = readFileSync(join(lw, kept), "utf8");
+  for (const kind of ["summary", "handoff"] as const) {
+    r = res(writeSessionLog(lw, { session_id: sid, kind, content: lean("\nanother text\n"), home: "missions/remote" }));
+    check(`a ${kind} for another home than the session's folder is refused, naming the folder`, r.err && r.v.session_folder === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd", JSON.stringify(r.v));
+  }
+  check("the refused writes changed nothing in either mission", readFileSync(join(lw, kept), "utf8") === before && !existsSync(join(lc, "missions", "remote", "sessions")));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean(), home: "not-a-home" }));
+  check("a home that is not missions/<m> is refused also when the session has a folder", r.err && readFileSync(join(lw, kept), "utf8") === before, JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean(), home: "content/missions/2026-11-16-review-x/" }));
+  check("naming the home the session already has reuses its folder", !r.err && r.v.path === kept && r.v.replaced === true, JSON.stringify(r.v));
+  const far = "7777abcd-0000-1111-2222-333344445555";
+  r = res(writeSessionLog(lw, { session_id: far, kind: "summary", content: lean(), home: "missions/remote", slug: "first" }, new Date("2026-11-19T10:00:00Z")));
+  check("a new session goes to the home it names", !r.err && r.v.path === "content/missions/remote/sessions/2026-11-19-first/summary.md", JSON.stringify(r.v));
+  r = res(writeSessionLog(lw, { session_id: far, kind: "handoff", content: lean(), home: "missions/remote" }));
+  check("and its next log joins that folder", !r.err && r.v.folder === "content/missions/remote/sessions/2026-11-19-first" && r.v.created === false, JSON.stringify(r.v));
+
+  // The real path stays where the log belongs: no link on the way, inside content/ or out of it.
+  const outside = join(lw, "outside");
+  mkdirSync(join(outside, "sessions"), { recursive: true });
+  const linkTo = (target: string, ...at: string[]) => { mkdirSync(dirname(join(lc, ...at)), { recursive: true }); symlinkSync(target, join(lc, ...at), "junction"); };
+  linkTo(outside, "missions", "linked");
+  linkTo(outside, "missions", "linked-sessions", "sessions");
+  linkTo(join(lc, "missions", "remote"), "missions", "linked-inside");
+  linkTo(join(lw, "nowhere"), "missions", "dangling", "sessions");
+  for (const [home, link] of [["linked", "missions/linked"], ["linked-sessions", "missions/linked-sessions/sessions"], ["linked-inside", "missions/linked-inside"], ["dangling", "missions/dangling/sessions"]]) {
+    for (const dry_run of [true, false]) {
+      r = res(writeSessionLog(lw, { session_id: "6666abcd-0000-1111-2222-333344445555", kind: "summary", content: lean(), home: `missions/${home}`, dry_run }));
+      check(`a log through the link ${link} is refused${dry_run ? " in a dry run" : ""}`, r.err && r.v.link === `content/${link}`, JSON.stringify(r.v));
+    }
+  }
+  // A folder recorded behind a link is not reused either.
+  mkdirSync(join(outside, "old"));
+  writeFileSync(join(outside, "old", "summary.md"), "---\nsession_id: 5555abcd-0000-1111-2222-333344445555\n---\n# Old\n");
+  r = res(writeSessionLog(lw, { session_id: "5555abcd-0000-1111-2222-333344445555", kind: "summary", content: lean() }));
+  check("a session folder reached through a link is not written to", r.err && readFileSync(join(outside, "old", "summary.md"), "utf8").includes("# Old"), JSON.stringify(r.v));
+  check("nothing was written outside content/ or through the inner link", readdirSync(outside).sort().join() === "old,sessions" && readdirSync(join(outside, "sessions")).length === 0 && readdirSync(join(outside, "old")).join() === "summary.md" && readdirSync(join(lc, "missions", "remote", "sessions")).join() === "2026-11-19-first" && !existsSync(join(lw, "nowhere")));
+  // The workspace's content/ itself may be a link.
+  const moved = mkdtempSync(join(tmpdir(), "dodd-mcp-log-"));
+  symlinkSync(lc, join(moved, "content"), "junction");
+  r = res(writeSessionLog(moved, { session_id: far, kind: "learnings", content: "# L\n" }));
+  check("a workspace whose content/ is itself a link still works", !r.err && existsSync(join(lc, "missions", "remote", "sessions", "2026-11-19-first", "learnings.md")), JSON.stringify(r.v));
+  rmSync(moved, { recursive: true, force: true });
   rmSync(lw, { recursive: true, force: true });
 }
 

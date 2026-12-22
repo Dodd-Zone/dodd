@@ -17,7 +17,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs src/selftest.mjs src/rejection-receipt.selftest.mjs src/lesson-outcomes.selftest.mjs"
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/selftest.mjs src/rejection-receipt.selftest.mjs src/lesson-outcomes.selftest.mjs src/merge-confinement.selftest.mjs src/session-ids.selftest.mjs src/linear-text.selftest.mjs"
   },
   "dependencies": {
     "yaml": "^2.6.1"

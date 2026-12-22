@@ -36,6 +36,7 @@ import { pendingApprovals, readActivationState } from '../../packages/lessons/sr
 import { PAUSED_LINE, currentSetPreview, pendingGroups, readActivation, verifyOutputs } from '../../packages/activation/src/index.mjs';
 import { checkClaudeAttach, checkStatusline, claudeJsonPathFor } from './claude-sync.mjs';
 import { readAttachState } from './lib/attach.mjs';
+import { comparePlugin } from './lib/plugin-drift.mjs';
 import { checkMcpHealth, isLocalDoddMcpUrl } from './lib/mcp-config.mjs';
 import { isManagedMcpPort, parseMcpPort, plannedMcpPort } from '../../packages/core-lib/src/mcp-ports.mjs';
 import { takeMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
@@ -545,6 +546,20 @@ section = 'Claude Code';
     const install = `register the marketplace if needed (claude plugin marketplace add "${CORE_PATH}"), then run claude plugin install dodd@dodd`;
     const observed = scoped.length ? 'no usable plugin cache for this workspace' : 'no installation registered for this workspace';
     (enabled ? warn : info)('dodd plugin installation', `${observed} in ${registry}; ${enablement}: ${install}`);
+  }
+  // Claude Code runs its cached copy of the plugin: a core upgrade changes nothing there until `claude plugin update`.
+  for (const entry of scoped) {
+    if (typeof entry.installPath !== 'string' || !path.isAbsolute(entry.installPath)
+      || readJson(path.join(entry.installPath, '.claude-plugin', 'plugin.json'))?.name !== 'dodd') continue;
+    const cmp = comparePlugin({ corePluginDir: path.join(CORE, 'plugins', 'dodd'), installPath: entry.installPath, registeredVersion: entry.version });
+    const where = `${entry.scope} scope`;
+    if (cmp.state === 'unknown') { skip('dodd plugin version', `${where}: cannot compare (the core's version is ${cmp.core ?? 'unreadable'}, the installed copy's is ${cmp.installed ?? 'unreadable'})`); continue; }
+    // Shell-neutral: an env prefix would be bash-only, so a non-default config dir is named, not inlined.
+    const home = samePath(CLAUDE_DIR, path.join(HOME, '.claude')) ? '' : ` with CLAUDE_CONFIG_DIR set to ${CLAUDE_DIR}`;
+    const update = `claude plugin update dodd@dodd --scope ${entry.scope}${home}`;
+    if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); hook and skill fixes in the core do not run in Claude Code until it is updated: ${update}, then restart the session`);
+    else if (cmp.state === 'drifted') devInfo('dodd plugin version', `${where}: installed ${cmp.installed} matches the core's version but its hooks differ (the plugin changed without a version bump, or the cached copy is out of date): ${update}, then restart the session`);
+    else ok('dodd plugin version', `${where}: ${cmp.installed}, hooks match this core`);
   }
   if (us?.enabledPlugins?.['dodd@dodd']) {
     const h = us.env?.DODD_HOME;

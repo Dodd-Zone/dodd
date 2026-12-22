@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { ago, listPresence } from "@dodd/core-lib/presence";
 import type { BriefNextAction } from "./brief.ts";
 
@@ -52,7 +53,7 @@ function canonical(dir: string): string {
   } catch {
     /* not created yet: the resolved path */
   }
-  p = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  p = trimTrailingSlashes(p.replace(/\\/g, "/"));
   return process.platform === "win32" ? p.toLowerCase() : p;
 }
 

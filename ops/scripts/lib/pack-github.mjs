@@ -5,6 +5,8 @@ import { requireThat, sha } from './pack-bump.mjs';
 // The only writes the batch may make, to a pack repo only: branch objects and refs, its own PR body, the
 // dispatches of the pilot rehearsal and of ci.yml on a compatibility branch, and the annotated release tag.
 // A tag ref must point at a tag object this adapter created, under the same name, so no lightweight tag can be made.
+// The ruleset on v* tags lets only the repository owner create them, so the two tag writes carry the owner's own
+// login (`tagToken`) and every other write the App token. A tag write without an owner token is refused.
 const branch = /^compat\/core-\d+\.\d+\.\d+-[0-9a-f]{40}$/;
 const tagName = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const exact = (value, ...keys) => Object.keys(value ?? {}).sort().join() === keys.join();
@@ -19,16 +21,23 @@ const writes = (repo, method, path, body, made) => /^Dodd-Zone\/dodd-pack-[a-z0-
   : method === 'PATCH' && ((path.startsWith('git/refs/heads/') && branch.test(path.slice(15)) && exact(body, 'force', 'sha') && body.force === false) ||
     (/^pulls\/\d+$/.test(path) && exact(body, 'body'))));
 
-export function github(token, writable, request = fetch) {
+const OWNER_LOGIN = 'release tags are created with the repository owner\'s own gh login, never the App token: ' +
+  'run `gh auth login` as the owner (a repository admin), or `gh auth switch` if another account is active, and repeat the command';
+const tagStep = (method, path, body) => method === 'POST' && (path === 'git/tags' || (path === 'git/refs' && body.ref.startsWith('refs/tags/')));
+
+export function github(token, writable, request = fetch, tagToken = undefined) {
   const made = new Map();
   return async (repo, path, method = 'GET', body) => {
     requireThat(writable || method === 'GET', 'preview is read-only');
     requireThat(method === 'GET' || writes(repo, method, path, body, made), `${method} ${path} is not allowed`);
+    const tagging = tagStep(method, path, body);
+    requireThat(!tagging || tagToken, OWNER_LOGIN);
+    const bearer = tagging ? tagToken : token;
     const response = await request(`https://api.github.com/repos/${repo}/${path}`, {
       method, redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: {
         Accept: 'application/vnd.github+json', 'Content-Type': 'application/json',
-        ...(token && { Authorization: 'Bearer ' + token }),
+        ...(bearer && { Authorization: 'Bearer ' + bearer }),
       },
       body: body && JSON.stringify(body),
     });
@@ -38,6 +47,25 @@ export function github(token, writable, request = fetch) {
     if (method === 'POST' && path === 'git/tags') made.set(result?.sha, body.tag);
     return result;
   };
+}
+
+// Run before a release writes anything: the tag token must be a user login with admin on every pack repo, which is
+// who the ruleset lets create a v* tag. An App installation token has no `user`, so it is refused here, not at the tag.
+export async function ownerPreflight(request, tagToken, repos) {
+  requireThat(tagToken, OWNER_LOGIN);
+  const get = async path => {
+    const response = await request('https://api.github.com/' + path, {
+      method: 'GET', redirect: 'error', signal: AbortSignal.timeout(30_000),
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + tagToken },
+    });
+    requireThat(response.ok, `the owner login was refused by GET ${path} (HTTP ${response.status}): ${OWNER_LOGIN}`);
+    return response.json();
+  };
+  const who = await get('user');
+  requireThat(who?.type === 'User' && who.login, 'the tag token is not a user login: ' + OWNER_LOGIN);
+  for (const repo of repos) {
+    requireThat((await get('repos/' + repo))?.permissions?.admin === true, `${who.login} is not an admin of ${repo}: ${OWNER_LOGIN}`);
+  }
 }
 
 export function oid(value) {
@@ -74,10 +102,14 @@ export async function read(api, commit, path) {
   return new TextDecoder('utf8', { fatal: true }).decode(Buffer.from(blob.content, 'base64'));
 }
 
+// GitHub resolves a commit in git/trees but echoes the requested SHA, so read the commit's tree first:
+// callers compare `tree` with a merge commit's tree and pass it as `base_tree`.
 export async function tree(api, commit) {
-  const result = await api(`git/trees/${oid(commit)}?recursive=1`);
-  requireThat(result && !result.truncated, 'missing or truncated pack tree');
-  return { tree: oid(result.sha), entries: new Map(result.tree.filter(e => e.type !== 'tree')
+  const object = await api(`git/commits/${oid(commit)}`);
+  const sha = oid(object?.tree?.sha);
+  const result = await api(`git/trees/${sha}?recursive=1`);
+  requireThat(result && !result.truncated && result.sha === sha, 'missing or truncated pack tree');
+  return { tree: sha, entries: new Map(result.tree.filter(e => e.type !== 'tree')
     .map(e => [e.path, e.mode + ':' + oid(e.sha)])) };
 }
 

@@ -8,6 +8,7 @@
 // Pinned by scripts/page-titles.selftest.ts, which also checks that every page file uses it.
 
 import type { Metadata } from "next";
+import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { sessionAgent } from "./session-agents";
 
 export const SITE_TITLE = "Dodd";
@@ -91,7 +92,7 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string]> = {
  * An address no page serves gets the missing-page title.
  */
 export function documentTitle(path: string, query: TitleQuery = {}): string {
-  const clean = path.replace(/\/+$/, "") || "/";
+  const clean = trimTrailingSlashes(path) || "/";
   const seg = clean.split("/").filter(Boolean).map((s) => {
     try {
       return decodeURIComponent(s);

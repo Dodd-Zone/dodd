@@ -575,7 +575,13 @@ or uploaded). It only lists the workspace, the org folder, the core, the workspa
 Claude memory folder, git repositories directly beside the org folder and any folder
 in `DODD_FS_ROOTS`; any other folder, a `..` that leaves them and a link or junction
 that leads out all answer 403 (S-24: through a remote gateway the picker used to list
-every folder on the PC). Each reference shows whether it is a folder, a file, missing
+every folder on the PC). A path is first checked as written against those places and only then
+followed through links, so a path that reaches them only through a link from outside them also
+answers 403. A network (UNC) or device path (`\\server\share`, `\\?\`, `\\.\`) answers 403 too,
+and so does a path through a link whose target is one: the dashboard never asks the file system
+about it, so a request cannot make the PC open a network connection. Folder names are compared
+as written on disk, so a name that only folds onto a root's name (a Unicode case variant) is a
+different folder and answers 403. Each reference shows whether it is a folder, a file, missing
 or outside those places (not looked at) now, with a copy button.
 
 ### Task settings `/tasks/settings`

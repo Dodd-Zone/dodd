@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { lineValueAfterKey } from "@dodd/core-lib/linear-text";
 import { publishOutcome } from "@dodd/core-lib/outcomes";
 import { folderState } from "@dodd/core-lib/state-layout";
 import { isMachinePath, normalizeProjectName as norm, projectMatches, readMachineRegistry, readProjectDocuments, type ManifestRecord } from "@dodd/core-lib/project-identity";
@@ -200,7 +201,7 @@ function linkedWorktreeBase(start: string): string | undefined {
     if (stat?.isDirectory()) return undefined;
     if (stat?.isFile() && stat.size <= 4096) {
       try {
-        const gitdir = /^gitdir:\s*(.+?)\s*$/m.exec(textOf(readBounded(dotGit, 4096).bytes))?.[1];
+        const gitdir = lineValueAfterKey(textOf(readBounded(dotGit, 4096).bytes), "gitdir");
         if (!gitdir) return undefined;
         const admin = path.resolve(dir, gitdir);
         const common = path.dirname(path.dirname(admin));

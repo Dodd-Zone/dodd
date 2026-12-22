@@ -238,7 +238,8 @@ after changing a rule.
 
 `ops/scripts/evidence.mjs` records the checks an agent PR claims (`run`), builds the
 evidence pack for the PR body (`build`) and verifies it (`check --pr <n|url>`: the pack
-against the PR head and the hosted CI, failing closed). `node ops/scripts/evidence.mjs selftest`
+against the PR head and the hosted CI, failing closed; a cancelled run counts as a failure
+unless a newer run of the same check on that head succeeded). `node ops/scripts/evidence.mjs selftest`
 runs in the `checks` job (`ci-parallel-checks-scripts.mjs`). It reads GitHub only through
 read-only `gh api` GETs and takes no workspace configuration.
 
@@ -461,7 +462,19 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    fail too), and nothing on a PR head. A failed lookup posts nothing and the next run retries; a
    permanent one (HTTP 404 or 422 on the PR or on the verdict's base commit) fails the group. A status
    it already posted is not posted again, and a failure the app has already posted on the group is never
-   flipped back to success by a second run (the status is read again right before posting). After
+   flipped back to success by a second run (the status is read again right before posting); the reverse is allowed on
+   purpose, since a council FIX or HOLD posted on a PR head after the group's success revokes it and failure must win
+   while the group waits. It also posts no **failure** on a group commit that has already landed: after the status
+   re-read it asks whether the commit is already in `stage`: it resolves the fully qualified `refs/heads/stage`
+   to its tip SHA first (`git/ref/heads/stage`, so a tag named `stage` cannot stand in for the branch), then
+   `compare <tip sha>...<group commit>` must be `behind` or `identical`. It then reports
+   `landed` without a status (a PR that merged between the queue listing and the
+   judge's own lookups no longer has a CI run that lists it as open, so judging it then would put a failure on a commit
+   that landed correctly). Only that answer skips the post: a check that cannot be answered, or a group that is merely not
+   listed any more, posts the failure anyway (the run record's row adds why the check failed),
+   since failure wins while the group waits and holding a revocation back for a
+   run could let the group land with a revoked PASS. A success skips the check. A merge in the few seconds between the
+   check and the post can still leave a red status on a landed commit, which nothing reads. After
    posting, the creator must be the configured bot id; if it is not (the token belongs to another
    app) the run stops, records it and refuses to post again until the configuration changes, instead
    of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the
@@ -595,10 +608,15 @@ person to say where they go.
    new logs and reports into `<state>/proposals/queue.json`. Logs come from every
    mission's session folders; a report is any session folder's `report.md` or a
    job report under `content/ops-runs/`.
-   - A candidate's source and full draft determine its identity. Reordering the
-     source preserves prior reviews; changed content is a new pending revision,
-     linked to earlier same-source/title drafts without inheriting their decisions.
-     Existing IDs, decisions and manually merged mentions are retained.
+   - An idea is known by its source and title (case, punctuation and spacing ignored).
+     Reordering the source preserves prior reviews, and editing the idea's text in
+     the log never queues it again: a match with an existing item of any status
+     (pending, decided or done) counts as a mention, and intake creates, reopens
+     and revises nothing. The item keeps its status and its first wording. Existing
+     IDs, decisions and manually merged mentions are retained. Two ideas under one
+     title in the same source stay two items (each item answers for one draft per run). (The lesson
+     queue differs: an edited candidate there is a reviewable revision, admitted
+     within the weekly budget, `docs/lessons.md`.)
    - Similar titles produce a possible-duplicate hint on a separate idea, rather
      than automatically collapsing different descriptions or a decided item.
    - Ideas that match an open issue in the core repo are marked (best effort,
@@ -2018,8 +2036,8 @@ selection, and abandons it otherwise (`selection-moved`). Within one process the
 re-entrant (a rollback that extracts from the cache, a commit that rolls back).
 
 An installed folder is reused only when its receipt names the same tarball and manifest digest as
-this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`
-and `.next/trace`, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
+this run's fetch and the tree still verifies against that digest (what the running core writes, `.next/cache/`,
+`.next/trace`, `.next/server/route-cache/` and the launcher's `..next.dodd-owners/` records, is no change; a recorded repair counts only for better-sqlite3's binary); a folder
 without a receipt was not made by an installer and is left alone, and a git prepare never removes an
 artifact folder or one `state.json` names. A folder with only one of the receipt and the manifest is
 half an artifact: it is refused, never removed as a failed git prepare, and its revision is never read

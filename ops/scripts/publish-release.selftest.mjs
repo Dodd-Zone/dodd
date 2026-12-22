@@ -168,6 +168,8 @@ try {
   check('a tag not on main is refused (S-15)', r.status === 1 && /not on origin\/main/.test(out(r)), out(r));
   r = run(['0.1.0', '--dir', core, '--repo', origin]);
   check("the core's own origin is refused as a target", r.status === 1 && /own origin/.test(out(r)), out(r));
+  r = run(['0.1.0', '--dir', core, '--repo', `${origin.replace(/\.git$/, '')}/`]);
+  check('its own origin written with a trailing slash is refused too', r.status === 1 && /own origin/.test(out(r)), out(r));
   r = run(['0.3.0', '--dir', core, '--repo', rel], { LEAK_SCAN_DENYLIST: DENY });
   check('a denylisted term in the tree is refused before any push', r.status === 1 && /leak scan found something/.test(out(r)) && refs() === '', out(r));
   check('the finding does not print the denylisted term', !out(r).includes(DENY), out(r));

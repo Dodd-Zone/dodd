@@ -13,6 +13,7 @@
 | A Jira description from markdown | `node ops/scripts/jira-markdown.mjs <file.md> [--out f] [--drop-code]`: removes backticks from link labels, rewrites table cells that start with `0.`/`1.`, shortens SHAs, and exits 1 over the ~31K budget. Jira's import loses those otherwise; re-fetch the issue afterwards to check the round trip. |
 | Token use per session | `node ops/scripts/session-usage.mjs --ws <workspace> [--days 14] [--session <id>] [--json]`: API calls, input, cache-write, cache-read and output tokens per session from Claude Code's transcripts, a weighted total (cache read 0.1, output 5, input 1), and what the Stop-hook continuations cost. Subagent transcripts are not counted. |
 | MEMORY.md size | `doctor.mjs` warns when the workspace's `MEMORY.md` is over 6,000 chars (`DODD_MEMORY_BUDGET`); it loads whole into every session and subagent. Move narrow entries to lessons with `lessons.mjs migrate memory <file>`. |
+| Installed Claude plugin | Claude Code runs a cached copy of the `dodd` plugin, so a core upgrade fixes no hook until `claude plugin update dodd@dodd --scope <scope>` refreshes it. `doctor.mjs` reads `installed_plugins.json` in `CLAUDE_CONFIG_DIR` (else `~/.claude`) and warns, as `dodd plugin version`, when the installed version differs from `plugins/dodd/.claude-plugin/plugin.json`, or the version matches but the hooks (`hooks/` and `run-hook.mjs`) do not; the warning carries the update command. It never writes, and skips the check when no version can be read. |
 | Frontmatter language | The dashboard and the tools parse only YAML and JSON frontmatter (S-01). `doctor.mjs` warns, as `frontmatter language`, for each `.md` under `content/` that opens with `---js`, `---javascript`, `---coffee` or another language, naming the file; change its opening line to `---` (YAML) or move the file. |
 | Lessons vs the old READMEs | `node ops/scripts/lessons.mjs migrate coverage`: which known-issues rows and gotchas no lesson covers yet; the READMEs can be generated from lessons only when none is left. |
 | Entry points | `node ops/scripts/entry-smoke.mjs --base origin/stage` ("Entry-point smoke", below): every CLI, hook and MCP entry point the diff can reach, run for real in a temporary workspace. |
@@ -44,6 +45,7 @@ pnpm --filter @dodd/project-context selftest
 pnpm --filter @dodd/mcp selftest
 pnpm --filter @dodd/lessons selftest
 pnpm --filter @dodd/activation selftest     # approved skill, check and app revisions (docs/activation.md)
+pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status (packages/ui/README.md)
 node ops/scripts/migrations.selftest.mjs
 node packages/core-lib/src/inbound-contract.selftest.mjs   # Inbound row and decision identity, cache ownership, saved links, outward target recheck (synthetic)
 node packages/core-lib/src/outward-action.selftest.mjs   # outward action: account and repository rechecked right before the write (fake gh, fake write)
@@ -193,7 +195,7 @@ It checks:
   the build's; the `integrity` row then says "N-1 of N files match" and names it. Any
   other changed native binary (sharp's, for example), or better-sqlite3's with the
   build's own ABI, is a changed file and fails. What the running dashboard writes into
-  the folder (`.next/cache/`, `.next/trace`, the `<binary>.shared-<pid>-<time>` copy
+  the folder (`.next/cache/`, `.next/trace`, `.next/server/route-cache/`, the launcher's `..next.dodd-owners/` records beside `.next`, the `<binary>.shared-<pid>-<time>` copy
   `ensure-native` leaves beside the binary it replaced) is not counted as a change.
   Hashing every file takes a few seconds; the detail says how long;
 - the workspace config: it parses, the job definitions are valid, the module roots
@@ -837,6 +839,13 @@ everything that commits workspace content goes through it:
   under `content/` and `profiles/`. Git ignore rules apply to untracked files.
   Tracked files remain eligible even if an ignore rule now matches them. Check
   the installed pack's publication settings before enabling the job.
+  A `--machine` run leaves two kinds of file for a later run: new scratch (an untracked
+  file in a `_parts/` or `_tools/` folder, or an untracked `*.tmp` file, under `content/`;
+  a tracked file there commits as usual) and files modified in the last
+  10 minutes, so a draft still being written is not committed half done. Change the
+  wait with `--quiet-minutes N` or `COMMIT_CONTENT_QUIET_MINUTES` (`0` turns it off;
+  scratch always waits). A modified time more than a minute in the future is not recent. Deletions and files named with `--paths` are never held back.
+  The run prints how many files it left; `--dry-run` lists them.
 
 ```bash
 node ops/scripts/commit-content.mjs --paths content/missions/<m>/sessions/<s> --task T-0042

@@ -98,14 +98,17 @@ flow("The agenda names its status change and keeps the waiting queue reachable",
 
 flow("Whole words filters project context and keeps the query", {}, async ({ page, go }) => {
   await go("/library/project-context?project=ATLAS&q=Atla");
-  const toggle = page.getByRole("checkbox", { name: "Whole words", exact: true });
+  const inspector = page.getByRole("region", { name: "Project context inspector", exact: true });
+  const toggle = inspector.getByRole("checkbox", { name: "Whole words", exact: true });
+  const excerpts = inspector.getByText("An excerpt around the match.").filter({ visible: true });
   assert.equal(await toggle.count(), 1);
-  await page.getByText("An excerpt around the match.", { exact: false }).first().waitFor();
+  await excerpts.first().waitFor();
   await toggle.check();
-  await page.getByText(/No matching evidence/).waitFor();
+  // Navigation can leave a hidden copy. Still require exactly one visible empty state.
+  await inspector.getByText(/No matching evidence/).filter({ visible: true }).waitFor();
   await settle(page);
-  assert.equal(await page.locator("#project-context-q").inputValue(), "Atla");
+  assert.equal(await inspector.getByLabel("Focus on a question").inputValue(), "Atla");
   assert.ok(await toggle.isChecked());
   await toggle.uncheck();
-  await page.getByText("An excerpt around the match.", { exact: false }).first().waitFor();
+  await excerpts.first().waitFor();
 });

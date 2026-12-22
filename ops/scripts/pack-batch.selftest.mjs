@@ -1,7 +1,7 @@
 // Stateful, credential-free GitHub fixture. Run with node ops/scripts/pack-batch.selftest.mjs.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { exitCode, run } from './pack-batch.mjs';
+import { exitCode, ghOwnerToken, run } from './pack-batch.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -156,8 +156,10 @@ function fixture(compatible = []) {
       return { status: p.offMain === from ? 'diverged' : 'ahead', merge_base_commit: { sha: from } };
     }
     if (path.startsWith('git/trees/')) {
-      const files = snapshots[path.slice(10)];
-      return { sha: hash(JSON.stringify(files)), tree: Object.entries(files).map(([path, text]) =>
+      // Like GitHub: a commit SHA resolves to its tree, but `sha` echoes the SHA that was asked for.
+      const sha = path.slice(10);
+      const files = trees[sha] || snapshots[sha] || Object.values(snapshots).find(f => hash(JSON.stringify(f)) === sha);
+      return { sha, tree: Object.entries(files).map(([path, text]) =>
         ({ path, type: 'blob', mode: '100644', sha: blob(text) })) };
     }
     if (path === 'git/trees') {
@@ -176,7 +178,13 @@ function fixture(compatible = []) {
       snapshots[sha] = trees[data.tree];
       return { sha };
     }
-    if (path.startsWith('git/commits/')) return commits[path.slice(12)];
+    if (path.startsWith('git/commits/')) {
+      // GitHub's shape: tree and parents are objects. Seeded commits have only a snapshot.
+      const sha = path.slice(12), c = commits[sha];
+      if (!c) return snapshots[sha] ? { sha, tree: { sha: hash(JSON.stringify(snapshots[sha])) }, parents: [] } : null;
+      if (typeof c.tree !== 'string') return c;
+      return { ...c, sha, tree: { sha: c.tree }, parents: c.parents.map(p => ({ sha: p })) };
+    }
     if (path === 'git/refs' || path.startsWith('git/refs/')) {
       const name = path === 'git/refs' ? data.ref.slice(5) : path.slice(9);
       if (method === 'POST' && refs[name]) throw Error('POST git/refs returned HTTP 422');
@@ -261,9 +269,18 @@ function fixture(compatible = []) {
     }
   };
   f.mergeAll = base => Object.keys(packs).forEach(id => f.merge(id, base));
+  // Which credential each HTTP call carried, and who those credentials are: only the owner's is a user with admin.
+  f.calls = [];
+  f.users = { 'Bearer owner-token': { login: 'owner', type: 'User', admin: true } };
   f.request = async (address, options) => {
     assert.equal(options.redirect, 'error');
-    const [, repo, path] = /^https:\/\/api\.github\.com\/repos\/(Dodd-Zone\/[\w-]+)\/(.+)$/.exec(address);
+    const auth = options.headers.Authorization;
+    f.calls.push({ url: address.slice('https://api.github.com/'.length), method: options.method, auth, body: options.body && JSON.parse(options.body) });
+    if (address === 'https://api.github.com/user') {
+      return f.users[auth] ? Response.json({ login: f.users[auth].login, type: f.users[auth].type }) : new Response('{}', { status: 403 });
+    }
+    const [, repo, path = ''] = /^https:\/\/api\.github\.com\/repos\/(Dodd-Zone\/[\w-]+)(?:\/(.+))?$/.exec(address);
+    if (!path) return Response.json({ full_name: repo, permissions: { admin: Boolean(f.users[auth]?.admin) } });
     const result = await api(repo, path, options.method, options.body && JSON.parse(options.body));
     if (path.endsWith('/dispatches')) return new Response(null, { status: 204 });
     return Response.json(result, { status: result === null ? 404 : 200 });
@@ -682,6 +699,16 @@ for (const base of ['stage', 'main']) {
   assert.match(gh(await f.run('release', report)).reason, /merge parents or tree/, base);
   assert.equal(p.tags['v0.3.3'], undefined, base);
 }
+// git/trees/<commit> echoes the commit SHA, so a row must record the head's real tree, which the merge keeps.
+{
+  const f = fixture(others);
+  const row = gh(await f.run('prepare'));
+  const p = f.packs.github;
+  assert.notEqual(row.tree, row.head);
+  assert.equal(row.tree, hash(JSON.stringify(p.snapshots[row.head])));
+  f.merge('github', 'stage');
+  assert.equal(p.commits[p.refs['heads/stage']].tree.sha, row.tree);
+}
 console.log('ok: existing tags, main moved after the merge, double run');
 
 {
@@ -783,7 +810,7 @@ console.log('ok: candidate drift, unexpected merge parents and manual branch cha
   }
   // The tag is the one publication write: a tag object, then a v<semver> ref to that object and no other.
   const made = 'a'.repeat(40);
-  const tagApi = github('token', true, async () => Response.json({ sha: made }, { status: 201 }));
+  const tagApi = github('token', true, async () => Response.json({ sha: made }, { status: 201 }), 'owner');
   const object = { tag: 'v1.2.3', message: 'Dodd github pack 1.2.3', object: base, type: 'commit' };
   const tag = (name, sha) => tagApi(repo, 'git/refs', 'POST', { ref: 'refs/tags/' + name, sha });
   await assert.rejects(tag('v1.2.3', made), /not allowed/);
@@ -814,7 +841,7 @@ console.log('ok: candidate drift, unexpected merge parents and manual branch cha
     const review = await run([...args, '--prepare'], 'fixture', f.request);
     assert.equal(gh(review).state, 'verified', gh(review).reason);
     fs.writeFileSync(file, JSON.stringify(review), { flag: 'wx' });
-    const release = () => run([...args, '--release', file], 'fixture', f.request);
+    const release = () => run([...args, '--release', file], 'fixture', f.request, () => 'owner-token');
     assert.equal(gh(await release()).state, 'pending');
     f.merge('github', 'stage');
     assert.equal(gh(await release()).state, 'pending');
@@ -827,6 +854,70 @@ console.log('ok: candidate drift, unexpected merge parents and manual branch cha
   }
 }
 console.log('ok: CLI preview, prepare, saved review and release through the HTTP adapter');
+
+{
+  // Release tags are made with the owner's own gh login. The App token keeps every other write.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pack batch '));
+  try {
+    const file = path.join(dir, 'reviewed.json');
+    const f = fixture(others);
+    const args = ['0.64', candidate, '--minutes', '0'];
+    const review = await run([...args, '--prepare'], 'app-token', f.request);
+    fs.writeFileSync(file, JSON.stringify(review), { flag: 'wx' });
+    const release = owner => run([...args, '--release', file], 'app-token', f.request, owner);
+    // The tag step: a tag object, then a refs/tags ref.
+    const isTag = call => call.method === 'POST' && (call.url.endsWith('/git/tags') || call.body?.ref?.startsWith('refs/tags/'));
+    const writesNow = () => f.writes.length;
+    // No owner login, a non-user token or a non-admin: stop before anything is opened or tagged.
+    for (const [why, owner, expected] of [
+      ['no gh login', () => null, /gh auth login/],
+      ['an App token', () => 'app-token', /refused by GET user/],
+      ['a user without admin', () => 'reader-token', /not an admin/],
+      ['a bot login', () => 'bot-token', /not a user login/],
+    ]) {
+      f.users['Bearer reader-token'] = { login: 'reader', type: 'User', admin: false };
+      f.users['Bearer bot-token'] = { login: 'helper[bot]', type: 'Bot', admin: true };
+      const before = writesNow();
+      f.calls.length = 0;
+      await assert.rejects(release(owner), expected, why);
+      assert.equal(writesNow(), before, why);
+      assert(!f.calls.some(c => c.method !== 'GET'), why);
+    }
+    f.merge('github', 'stage');
+    assert.equal(gh(await release(() => 'owner-token')).state, 'pending');
+    f.merge('github', 'main');
+    // Keep the calls of the run that opened the Release PR: they are the non-tag writes checked below.
+    const result = await release(() => 'owner-token');
+    assert.equal(gh(result).state, 'published', gh(result).reason);
+    const post = f.calls.filter(c => c.method !== 'GET');
+    const tags = post.filter(isTag);
+    assert.equal(tags.length, 2, 'one tag object and one tag ref');
+    assert(tags.every(c => c.auth === 'Bearer owner-token'), 'the tag step uses the owner login');
+    const otherWrites = post.filter(c => !tags.includes(c));
+    assert(otherWrites.some(c => c.url.endsWith('/pulls')), 'the Release PR is among the other writes');
+    assert(otherWrites.every(c => c.auth === 'Bearer app-token'), 'every other write uses the App token');
+    assert(f.calls.filter(c => c.auth === 'Bearer owner-token').every(c => /^(user|repos\/[^/]+\/[^/]+)$/.test(c.url) || tags.includes(c)),
+      'the owner login is used for the check and the tag only');
+    assert(!f.calls.some(c => c.url === 'user' && c.auth === 'Bearer app-token'));
+    // The owner's token is gh's own login: an ambient GH_TOKEN (the App token) is never passed to `gh auth token`.
+    const stub = path.join(dir, 'gh-stub.mjs');
+    fs.writeFileSync(stub, "const a = process.argv.slice(2).join(' ');\n" +
+      "if (a !== 'auth token --hostname github.com' || process.env.GH_TOKEN || process.env.GITHUB_TOKEN) process.exit(1);\n" +
+      "console.log(process.env.STUB_LOGIN ?? '');\n");
+    const ambient = { DODD_GH_BIN: stub, GH_TOKEN: 'app-token', GITHUB_TOKEN: 'app-token', STUB_LOGIN: 'owner-token' };
+    assert.equal(ghOwnerToken(ambient), 'owner-token');
+    assert.equal(ghOwnerToken({ ...ambient, STUB_LOGIN: '' }), null);
+    // The adapter itself refuses a tag write when it holds no owner token.
+    const bare = github('app-token', true, assert.fail);
+    for (const [url, data] of [['git/tags', { tag: 'v0.3.3', message: 'm', object: candidate, type: 'commit' }],
+      ['git/refs', { ref: 'refs/tags/v0.3.3', sha: candidate }]]) {
+      await assert.rejects(bare('Dodd-Zone/dodd-pack-github', url, 'POST', data), /owner|not allowed/);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+console.log('ok: release tags use the owner login, the App token keeps the other writes');
 
 {
   // An adopted pack is not in the catalog: its own range decides whether the target breaks it.

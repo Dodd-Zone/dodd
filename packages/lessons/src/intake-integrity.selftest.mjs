@@ -6,7 +6,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expireCandidates, mutateQueue, readQueue, rejectCandidate, runIntake } from "./queue.mjs";
-import { openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
+import { markProposalDone, openProposalIssues, readProposals, rejectProposal, runProposalsIntake } from "./proposals.mjs";
 import { runGh } from "../../../ops/scripts/lib/gh.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -98,6 +98,49 @@ if (process.argv[2] === "--writer") {
     write(dup, [], ideas.toReversed());
     runProposalsIntake(dup);
     ok(readProposals(dup).items.length === 2, "proposal reorder preserves source identities");
+
+    // Editing the idea's text in the log, then running intake again, never queues it twice: not when it is
+    // still pending, and not when it was decided (done, rejected). Only a new title is a new idea.
+    const edited = workspace("proposal-edit");
+    const idea = (title, summary) => ({ title, summary, layer: "core" });
+    write(edited, [], [idea("Cache the brief", "First wording."), idea("Retire the old job", "First wording."), idea("Keep waiting", "First wording.")]);
+    runProposalsIntake(edited);
+    const byTitle = (title) => readProposals(edited).items.filter((i) => i.draft.title === title);
+    markProposalDone(edited, byTitle("Cache the brief")[0].cid, { note: "built", ref: "release" });
+    rejectProposal(edited, byTitle("Retire the old job")[0].cid, "no");
+    const before = readProposals(edited).items.map((i) => ({ cid: i.cid, status: i.status, summary: i.draft.summary }));
+    write(edited, [], [idea("Cache the brief", "Second wording."), idea("Retire the old job", "Second wording."), idea("Keep waiting", "Second wording.")]);
+    const again = runProposalsIntake(edited);
+    ok(again.added === 0 && again.mentions === 3 && again.errors.length === 0, `an edited draft adds nothing (${JSON.stringify(again)})`);
+    ok(JSON.stringify(readProposals(edited).items.map((i) => ({ cid: i.cid, status: i.status, summary: i.draft.summary }))) === JSON.stringify(before), "decided and pending items keep their status and wording");
+    write(edited, [], [idea("cache the brief!", "Third wording."), idea("Retire the old job", "Third wording."), idea("Keep waiting", "Third wording."), idea("A new idea", "Brand new.")]);
+    const third = runProposalsIntake(edited);
+    ok(third.added === 1 && third.mentions === 3 && readProposals(edited).items.length === 4, `a retitled-by-case-or-punctuation draft is the same idea; a new title is new (${JSON.stringify(third)})`);
+    ok(runProposalsIntake(edited).read === 0 && readProposals(edited).items.length === 4, "an unchanged log is not read again");
+
+    // Two different ideas under one title in the same log are two items, and stay two after both are edited.
+    const twins = workspace("proposal-twins");
+    write(twins, [], [idea("Fix the tests", "The flaky one."), idea("Fix the tests", "The slow one.")]);
+    const first = runProposalsIntake(twins);
+    ok(first.added === 2 && readProposals(twins).items.length === 2, `two ideas with one title in one source are both kept (${JSON.stringify(first)})`);
+    write(twins, [], [idea("Fix the tests", "The flaky one, edited."), idea("Fix the tests", "The slow one, edited.")]);
+    const twinsAgain = runProposalsIntake(twins);
+    ok(twinsAgain.added === 0 && twinsAgain.mentions === 2 && readProposals(twins).items.length === 2, `editing both adds nothing (${JSON.stringify(twinsAgain)})`);
+    // A new idea written ABOVE an unchanged one under the same title is a new item, not a mention of the old one.
+    const above = workspace("proposal-twin-above");
+    write(above, [], [idea("Fix the tests", "The flaky one.")]);
+    runProposalsIntake(above);
+    write(above, [], [idea("Fix the tests", "The slow one."), idea("Fix the tests", "The flaky one.")]);
+    const aboveRun = runProposalsIntake(above);
+    ok(aboveRun.added === 1 && aboveRun.mentions === 0 && readProposals(above).items.map((i) => i.draft.summary).sort().join("|") === "The flaky one.|The slow one.", `a same-title idea added above an unchanged one is kept (${JSON.stringify(aboveRun)})`);
+    ok(readProposals(above).items.every((i) => !i.revises && !i.supersededBy), "a same-title twin is not labelled a revision of the other idea");
+    // The same title in another Unicode normalization form is the same idea.
+    const nfc = workspace("proposal-nfc");
+    write(nfc, [], [idea("Caf\u00e9 brief", "First.")]);
+    runProposalsIntake(nfc);
+    write(nfc, [], [idea("Cafe\u0301 brief", "Second.")]);
+    const nfcRun = runProposalsIntake(nfc);
+    ok(nfcRun.added === 0 && nfcRun.mentions === 1, `NFC and NFD titles are one idea (${JSON.stringify(nfcRun)})`);
     const failure = openProposalIssues("example/repo", () => ({ status: 1, stdout: "", stderr: "offline" }));
     runProposalsIntake(dup, { openIssues: failure });
     ok(readProposals(dup).items[1].openIssue && readProposals(dup).items[1].issueLookup.status === "error", "issue failure preserves last-known matching hint with stale metadata");

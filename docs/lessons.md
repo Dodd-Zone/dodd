@@ -507,14 +507,17 @@ sources once to adopt their exact drafts without changing existing IDs or decisi
 Candidate identity includes its source and complete draft, rather than its array
 position. Reordering entries preserves reviews; changing a draft creates a new
 pending revision, with notices on the older and newer drafts when their source
-and title match. Old decisions are retained. A changed title is a separate
+and title match (lesson candidates; a proposals idea with the same source and title
+is never queued again). Old decisions are retained. A changed title is a separate
 candidate because intake cannot infer whether it is a rename or a different idea.
 Recurrences are matched by source, lesson and event text rather than array position.
 
 Intake keeps source provenance and the complete draft digest on every candidate.
 It bounds recurring fact intake to three new candidates per run and uses the
-30-day, three-session threshold for repeated failures. An edited source creates
-a pending revision linked to the prior decision. Similar ideas remain separate
+30-day, three-session threshold for repeated failures. An edited lesson
+candidate creates a pending revision linked to the prior decision; an edited
+improvement idea in the proposals queue never does (the same source and title is
+the same idea in any status, `docs/shipping.md`, "Ideas from sessions"). Similar ideas remain separate
 with a duplicate hint, and invalid source portions remain retryable. Recurrence
 records retain whether the lesson was injected, so escalation can distinguish a
 lesson that fired from one that was unavailable.

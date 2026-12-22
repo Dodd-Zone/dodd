@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
+import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 
 import {
   OPS_RUNS_DIR, ROOT, VAULT_DIRS, VIEWS_CONFIG_FILE, WORKSPACE_ROOT, itemRoot,
@@ -408,7 +409,7 @@ export function applyView(items: Item[], view: View | null | undefined): Item[] 
   if (typeof f.reviewed === "boolean") out = out.filter((it) => it.reviewed === f.reviewed);
   if (f.job) out = out.filter((it) => it.job === f.job);
   if (f.under) {
-    const prefix = String(f.under).replace(/\/+$/, "") + "/";
+    const prefix = trimTrailingSlashes(String(f.under)) + "/";
     out = out.filter((it) => it.id.startsWith(prefix));
   }
   if (f.tag) out = out.filter((it) => (it.tags || []).map((t) => String(t).toLowerCase()).includes(String(f.tag).toLowerCase()));

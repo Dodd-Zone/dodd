@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { newlineTerminatedLines } from "./linear-text.mjs";
 
 // Stripping a fence works before package installation (plugin setup and hooks).
 const require = createRequire(import.meta.url);
@@ -104,7 +105,7 @@ export function patchFrontmatter(raw, updates, quoteStrings = false) {
     }
     return parts.open + header + parts.close + parts.body;
   }
-  const lines = parts?.yaml.match(/[^\n]*\n/g) ?? [];
+  const lines = newlineTerminatedLines(parts?.yaml ?? "");
   for (const [key, value] of Object.entries(updates)) {
     const replacement = quoteStrings && typeof value === "string"
       ? `${key}: '${value.replace(/'/g, "''")}'${eol}`

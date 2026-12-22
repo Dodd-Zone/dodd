@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
+import { trimTrailingSlashes } from "../../../packages/core-lib/src/trim-text.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -984,7 +985,7 @@ export function outwardRepos(env = process.env) {
   return new Set(["dodd-zone/dodd", ...extra]);
 }
 
-const normRepo = (r) => (r ? String(r).toLowerCase().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/+$/, "") : null);
+const normRepo = (r) => (r ? trimTrailingSlashes(String(r).toLowerCase().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "")) : null);
 
 // gh <group> <action>: the flags that carry text inline and the ones that name a file.
 const GH_TEXT = {

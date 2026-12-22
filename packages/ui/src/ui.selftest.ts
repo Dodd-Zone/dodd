@@ -1,0 +1,301 @@
+// Hermetic self-test: tokens, icons and status. Run with `pnpm --filter @dodd/ui selftest`.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup as render } from 'react-dom/server';
+import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
+import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs';
+import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
+import { Icon, iconSvg, iconNodes, isIconName, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml } from './index.ts';
+
+const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (p: string) => readFileSync(join(root, p), 'utf8');
+let passed = 0;
+const test = (name: string, fn: () => void) => {
+  fn();
+  passed += 1;
+  console.log(`ok - ${name}`);
+};
+
+// The names in the design direction's D36 icon map, written out here on purpose:
+// a name dropped from the subset must fail this test. Bare arrow icons are banned (owner, 2026-12-21).
+const BANNED_ARROWS = ['arrow-up', 'arrow-down', 'arrow-up-right', 'arrow-left', 'maximize'];
+const D36 = [
+  'layout-dashboard', 'clipboard-search', 'folders', 'briefcase', 'books', 'activity', 'server', 'plus', 'search',
+  'message-dots', 'copy', 'x', 'arrows-maximize', 'external-link', 'chevron-right', 'chevron-down', 'chevron-left',
+  'trending-up', 'trending-down', 'sort-ascending', 'sort-descending', 'grip-vertical', 'filter', 'dots', 'calendar', 'settings', 'lock', 'user', 'robot-face', 'messages', 'clock-play', 'player-play', 'terminal',
+  'git-compare', 'git-branch', 'package', 'refresh', 'inbox', 'arrow-bar-to-down', 'book', 'bulb', 'heartbeat', 'route',
+  'target', 'checkbox', 'folder', 'reload', 'trash', 'restore', 'device-floppy', 'alert-triangle', 'world', 'file-export',
+];
+
+test('token files are in step with tokens.json', () => {
+  assert.deepEqual(buildTokens({ check: true }), []);
+  assert.deepEqual(vendorIcons({ check: true }), []);
+});
+
+test('token parity: tokens.css and the TS export hold the same values', () => {
+  const block = read('src/tokens/tokens.css').match(/:root \{([^}]*)\}/)?.[1] ?? '';
+  const css = Object.fromEntries([...block.matchAll(/^\s*(--[a-z0-9-]+):\s*(.+);$/gm)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(css, { ...cssVariables });
+  const source = JSON.parse(read('src/tokens/tokens.json'));
+  assert.deepEqual({ ...cssVariables }, flatten(source));
+  assert.equal(cssVar('color-canvas'), 'var(--dodd-color-canvas)');
+  assert.equal(tokens.color.canvas, '#05090A');
+});
+
+test('token values match Dodd Carbon v2', () => {
+  assert.equal(cssVariables['--dodd-color-emerald'], '#42DDA0');
+  assert.equal(cssVariables['--dodd-color-amber'], '#F3B15D');
+  assert.equal(cssVariables['--dodd-color-coral'], '#FF7887');
+  assert.equal(cssVariables['--dodd-type-page-title-size'], '20px');
+  assert.equal(cssVariables['--dodd-radius-md'], '6px');
+  assert.equal(cssVariables['--dodd-space-page'], '32px');
+  assert.equal(cssVariables['--dodd-focus-color'], 'var(--dodd-color-emerald)');
+  assert.ok(read('src/tokens/tokens.css').includes('prefers-reduced-motion'));
+});
+
+test('every D36 icon resolves to a drawing', () => {
+  for (const name of D36) {
+    assert.ok(isIconName(name), `${name} missing`);
+    assert.ok(iconNodes[name].length > 0);
+  }
+  const subset = JSON.parse(read('scripts/icon-subset.json'));
+  assert.deepEqual([...subset.d36].sort(), [...D36].sort());
+  assert.equal(Object.keys(iconNodes).length, subset.d36.length + subset.extra.length);
+  assert.equal(Object.keys(iconNodes).length, 63);
+});
+
+test('no bare arrow icons: they are not in the subset, and the D36 names replace them', () => {
+  const subset = JSON.parse(read('scripts/icon-subset.json'));
+  for (const name of BANNED_ARROWS) {
+    assert.ok(![...subset.d36, ...subset.extra].includes(name), `${name} is banned`);
+    assert.ok(!isIconName(name), `${name} is still drawn`);
+  }
+  for (const name of ['arrows-maximize', 'external-link', 'chevron-left', 'trending-up', 'trending-down', 'sort-ascending', 'sort-descending', 'arrow-bar-to-down']) {
+    assert.ok(isIconName(name), `${name} missing`);
+  }
+  assert.ok(!/\b(?:arrow-up|arrow-down|arrow-up-right|arrow-left|maximize)\b/.test(read('src/icons/data.generated.ts').replace(/"arrows-maximize"/g, '')));
+});
+
+test('vendored icons: pinned version, licence kept, safe markup only', () => {
+  const pinned = JSON.parse(read('package.json')).devDependencies['@tabler/icons'];
+  assert.equal(tablerVersion, pinned);
+  assert.match(read('vendor/tabler/LICENSE'), /MIT License[\s\S]*Permission is hereby granted/);
+  assert.match(read('src/icons/data.generated.ts'), /vendor\/tabler\/LICENSE/);
+  for (const name of Object.keys(iconNodes)) assert.ok(!/script|href|url\(|http|style|on[a-z]+=/i.test(iconSvg(name as never)), name);
+  const root24 = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
+  assert.throws(() => parseSvg('bad', `${root24}<script>alert(1)</script></svg>`), /unexpected markup/);
+  assert.throws(() => parseSvg('bad', `${root24}<path d="M0 0" onload="x"/></svg>`), /not allowed/);
+  assert.throws(() => parseSvg('bad', `${root24}<image href="x"/></svg>`), /unexpected markup/);
+});
+
+test('Icon: size, 1.5px stroke, currentColor, hidden unless labelled', () => {
+  assert.equal(strokeWidthFor(16), '2.25');
+  assert.equal(strokeWidthFor(20), '1.8');
+  const a = renderToStaticMarkup(createElement(Icon, { name: 'search' }));
+  assert.match(a, /^<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">/);
+  const b = renderToStaticMarkup(createElement(Icon, { name: 'search', size: 20, label: 'Search' }));
+  assert.match(b, /width="20"[^>]*stroke-width="1.8"[^>]*role="img" aria-label="Search"/);
+  assert.ok(!b.includes('aria-hidden'));
+});
+
+test('the plain SVG string equals the React output for every icon', () => {
+  for (const name of Object.keys(iconNodes)) {
+    for (const size of [16, 20] as const) {
+      assert.equal(iconSvg(name as never, { size }), renderToStaticMarkup(createElement(Icon, { name: name as never, size })), `${name}@${size}`);
+    }
+  }
+  assert.equal(iconSvg('x', { label: 'Close "now"' }), renderToStaticMarkup(createElement(Icon, { name: 'x', label: 'Close "now"' })));
+  assert.throws(() => iconSvg('nope' as never), /unknown icon/);
+});
+
+test('Status renders all eight kinds with an accessible name', () => {
+  assert.equal(STATUS_KINDS.length, 8);
+  for (const kind of STATUS_KINDS) {
+    const html = renderToStaticMarkup(createElement(Status, { kind }));
+    assert.match(html, new RegExp(`data-kind="${kind}"`));
+    assert.match(html, new RegExp(`<span data-part="label">${STATUS_LABEL[kind]}</span>`));
+    assert.match(html, /<span data-part="glyph" aria-hidden="true"><svg /);
+    assert.ok(html.includes('<svg') && /stroke="currentColor"/.test(html));
+    assert.ok(!/fill="(?!none|currentColor)/.test(html), 'no coloured fill');
+    assert.equal(statusHtml(kind), html, `plain HTML equals React for ${kind}`);
+  }
+  assert.equal(new Set(STATUS_KINDS.map((k) => renderToStaticMarkup(createElement(Status, { kind: k })).match(/<svg.*<\/svg>/)![0])).size, 8);
+  assert.match(renderToStaticMarkup(createElement(Status, { kind: 'late', label: 'Overdue <1d>' })), /Overdue &lt;1d&gt;/);
+});
+
+test('status.css colours every kind from tokens only', () => {
+  const css = read('src/status/status.css');
+  for (const kind of STATUS_KINDS) assert.ok(css.includes(`data-kind='${kind}'`), kind);
+  assert.ok(!/#[0-9a-f]{3,8}\b/i.test(css), 'no literal colours');
+  for (const m of css.matchAll(/var\((--dodd-[a-z0-9-]+)/g)) assert.ok(m[1] in cssVariables, `${m[1]} is not a token`);
+});
+
+test('package metadata: generated files exist, Node 24 floor', () => {
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.engines.node, '>=24');
+  for (const f of ['src/tokens/tokens.css', 'src/tokens/tokens.ts', 'src/icons/data.generated.ts', 'vendor/tabler/LICENSE', 'README.md']) assert.ok(existsSync(join(root, f)), f);
+});
+
+test('generated files are LF in a checkout: .gitattributes says so, and CRLF is caught as stale', () => {
+  const generated = ['src/tokens/tokens.css', 'src/tokens/tokens.ts', 'src/icons/data.generated.ts', 'vendor/tabler/LICENSE'];
+  let attrs = '';
+  try {
+    attrs = execFileSync('git', ['check-attr', 'text', 'eol', '--', ...generated], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    console.log('skip - not a git checkout: .gitattributes rule not checked');
+  }
+  if (attrs) for (const f of generated) assert.ok(attrs.includes(`${f}: eol: lf`) && attrs.includes(`${f}: text: auto`), `${f} is not text=auto eol=lf`);
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-crlf-'));
+  try {
+    const crlf = (p: string) => readFileSync(join(root, p), 'utf8').replace(/\r?\n/g, '\r\n');
+    mkdirSync(join(tmp, 'src', 'tokens'), { recursive: true });
+    mkdirSync(join(tmp, 'src', 'icons'), { recursive: true });
+    mkdirSync(join(tmp, 'vendor', 'tabler'), { recursive: true });
+    mkdirSync(join(tmp, 'scripts'));
+    writeFileSync(join(tmp, 'src/tokens/tokens.json'), read('src/tokens/tokens.json'));
+    for (const f of generated) writeFileSync(join(tmp, f), crlf(f));
+    for (const f of ['package.json', 'scripts/icon-subset.json']) writeFileSync(join(tmp, f), read(f));
+    assert.deepEqual(buildTokens({ check: true, dir: join(tmp, 'src/tokens') }), ['tokens.css', 'tokens.ts']);
+    assert.deepEqual(vendorIcons({ check: true, root: tmp }), ['src/icons/data.generated.ts', 'vendor/tabler/LICENSE']);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('.gitattributes: a binary file under packages/ui is left alone, a text file is normalised to LF', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-attrs-'));
+  try {
+    const git = (...args: string[]) => spawnSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd: tmp, encoding: 'utf8' });
+    if (git('init', '-q').status !== 0) return console.log('skip - git is unavailable: binary handling not checked');
+    const rule = read('../../.gitattributes').split(/\r?\n/).find((l) => l.startsWith('packages/ui/**'));
+    assert.ok(rule, 'rule for packages/ui is missing');
+    writeFileSync(join(tmp, '.gitattributes'), `${rule}\n`);
+    mkdirSync(join(tmp, 'packages', 'ui'), { recursive: true });
+    writeFileSync(join(tmp, 'packages/ui/font.woff2'), Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0x0d, 0x0a, 0x00, 0xff]));
+    writeFileSync(join(tmp, 'packages/ui/note.txt'), 'one\r\ntwo\r\n');
+    assert.equal(git('add', '.').status, 0);
+    const eol = git('ls-files', '--eol', '--', 'packages/ui').stdout;
+    assert.match(eol, /i\/-text[^\n]*packages\/ui\/font\.woff2/, 'a binary file must stay binary');
+    assert.match(eol, /i\/lf[^\n]*packages\/ui\/note\.txt/, 'a text file must be stored with LF');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('token source: a missing alias, an alias cycle and a non-string value are refused with a clear message', () => {
+  assert.throws(() => flatten({ a: { x: '{b.nope}' }, b: { y: '1px' } }), /a\.x refers to \{b\.nope\}, which does not exist/);
+  assert.throws(() => flatten({ a: '{b}', b: '{c}', c: '{a}' }), /alias cycle a -> b -> c -> a/);
+  assert.throws(() => flatten({ a: '{a}' }), /alias cycle a -> a/);
+  assert.throws(() => flatten({ a: { x: 4 } }), /a\.x must be a string or a group/);
+  assert.deepEqual(flatten({ $comment: 'x', a: { b: '1px', c: '{a.b}' } }), { '--dodd-a-b': '1px', '--dodd-a-c': 'var(--dodd-a-b)' });
+});
+
+test('icon source: the root svg and repeated or malformed attributes are checked', () => {
+  const svg = (root: string, body = '<path d="M0 0" />') => `<svg ${root}>${body}</svg>`;
+  const ok = 'xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+  assert.equal(parseSvg('ok', svg(ok)).length, 1);
+  assert.throws(() => parseSvg('bad', svg(ok.replace('0 0 24 24', '0 0 16 16'))), /viewBox="0 0 16 16" differs/);
+  assert.throws(() => parseSvg('bad', svg(`${ok} onload="x"`)), /root attribute onload is not allowed/);
+  assert.throws(() => parseSvg('bad', svg(ok.replace('fill="none" ', ''))), /root attribute fill is missing/);
+  assert.throws(() => parseSvg('bad', svg(`${ok} width="24"`)), /attribute width is repeated on <svg>/);
+  assert.throws(() => parseSvg('bad', svg(ok, '<path d="M0 0" d="M1 1" />')), /attribute d is repeated on <path>/);
+  assert.throws(() => parseSvg('bad', svg(ok, '<path d="M0 0" / >')), /unexpected markup/);
+  assert.throws(() => parseSvg('bad', svg(`${ok} data-x=1`)), /malformed attributes on <svg>/);
+});
+
+test('runtime guards: own-property lookups, supported sizes only, never an empty accessible name', () => {
+  for (const bad of ['constructor', '__proto__', 'toString', 'nope', '']) {
+    assert.throws(() => iconSvg(bad as never), /unknown icon/, bad);
+    assert.throws(() => statusHtml(bad as never), /unknown status/, bad);
+  }
+  for (const size of [0, 12, 18, 24, -16, NaN, '16', null]) {
+    assert.throws(() => iconSvg('search', { size: size as never }), /unsupported icon size/, String(size));
+  }
+  assert.throws(() => strokeWidthFor(0 as never), /unsupported icon size/);
+  for (const label of ['', '   ', '\n\t']) {
+    const html = iconSvg('search', { label });
+    assert.ok(html.includes('aria-hidden="true"') && !html.includes('aria-label'), `blank label ${JSON.stringify(label)} is decorative`);
+  }
+  assert.match(iconSvg('search', { label: '  Search  ' }), /role="img" aria-label="Search"/);
+  for (const kind of STATUS_KINDS) {
+    for (const label of ['', '  ']) assert.match(statusHtml(kind, { label }), new RegExp(`<span data-part="label">${STATUS_LABEL[kind]}</span>`));
+  }
+  assert.match(statusHtml('done', { label: ' Shipped ' }), /<span data-part="label">Shipped<\/span>/);
+});
+
+test('token source: unsafe values, unsafe keys and name collisions are refused', () => {
+  for (const bad of ['red; color: blue', 'a } b', 'a { b', 'url(x)', 'URL(https://x.test)', '{Upper.case}', '{a b}', '{ok.name']) {
+    assert.throws(() => flatten({ a: bad }), /not allowed in a CSS value/, bad);
+  }
+  assert.deepEqual(flatten({ a: 'rgba(0, 0, 0, 0.5)', b: '{a} 1px', c: { d: '0 0 4px {a}' } }), {
+    '--dodd-a': 'rgba(0, 0, 0, 0.5)', '--dodd-b': 'var(--dodd-a) 1px', '--dodd-c-d': '0 0 4px var(--dodd-a)',
+  });
+  for (const key of ['A', 'a b', 'a;b', 'a_b', '__proto__', 'a..b', '.a', 'a.', '-a', 'a--b', 'a/b', '']) {
+    const source = JSON.parse(`{ ${JSON.stringify(key)}: "1px" }`);
+    assert.throws(() => flatten(source), /may only hold a-z, 0-9/, JSON.stringify(key));
+  }
+  assert.throws(() => flatten({ g: { 'Bad Key': '1px' } }), /key "Bad Key" under g may only hold/);
+  assert.throws(() => flatten({ 'a.b': '1px', a: { b: '2px' } }), /a\.b is defined twice/);
+  assert.throws(() => flatten({ a: { b: '1px' }, 'a.b': '2px' }), /a\.b is defined twice/);
+  assert.throws(() => flatten({ 'a.b': '1px', 'a-b': '2px' }), /a\.b and a-b both become --dodd-a-b/);
+  assert.throws(() => flatten({ a: { b: '1px' }, 'a-b': '2px' }), /a\.b and a-b both become --dodd-a-b/);
+  assert.deepEqual(flatten({ 'a.b': '1px', c: { d: '2px' } }), { '--dodd-a-b': '1px', '--dodd-c-d': '2px' });
+});
+
+test('icon names: only lower-case words joined by dashes reach the generator', () => {
+  const svgFor = () => '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 0" /></svg>';
+  for (const bad of ['__proto__', 'constructor ', 'Upper', 'a_b', 'a--b', '-a', 'a-', '../x', 'a/b', 'a.svg', '', 'a b', 5, null]) {
+    assert.throws(() => renderIcons({ names: ['ok', bad as never], version: '1.0.0', svgFor }), /is not a valid icon name/, String(bad));
+  }
+  assert.throws(() => renderIcons({ names: ['a', 'a'], version: '1.0.0', svgFor }), /lists a name twice/);
+  const out = renderIcons({ names: ['arrows-maximize', 'x1'], version: '1.0.0', svgFor });
+  assert.ok(out.includes('"arrows-maximize": ') && out.includes('"x1": '));
+  assert.ok(!Object.hasOwn(Object.getPrototypeOf({}), 'path'), 'the prototype stays untouched');
+});
+
+test('generator inputs: a bad JSON file or a missing package is reported by name', () => {
+  assert.throws(() => vendorIcons({ check: true, resolvePackage: () => { throw new Error('Cannot find module'); } }), /@tabler\/icons package is not installed \(run: pnpm install\)/);
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-json-'));
+  try {
+    mkdirSync(join(tmp, 'scripts'));
+    mkdirSync(join(tmp, 'src', 'tokens'), { recursive: true });
+    writeFileSync(join(tmp, 'package.json'), read('package.json'));
+    writeFileSync(join(tmp, 'scripts/icon-subset.json'), '{ "d36": [ "x", ');
+    assert.throws(() => vendorIcons({ check: true, root: tmp }), (e: Error) => e.message.includes('icon-subset.json') && /JSON/.test(e.message));
+    writeFileSync(join(tmp, 'scripts/icon-subset.json'), JSON.stringify({ d36: 'x', extra: [] }));
+    assert.throws(() => vendorIcons({ check: true, root: tmp }), /"d36" must be a list of icon names/);
+    writeFileSync(join(tmp, 'scripts/icon-subset.json'), JSON.stringify({ d36: ['__proto__'], extra: [] }));
+    assert.throws(() => vendorIcons({ check: true, root: tmp }), /"__proto__" is not a valid icon name/);
+    writeFileSync(join(tmp, 'package.json'), '{ "devDependencies": ');
+    assert.throws(() => vendorIcons({ check: true, root: tmp }), (e: Error) => e.message.includes('package.json') && /JSON/.test(e.message));
+    writeFileSync(join(tmp, 'src/tokens/tokens.json'), '{ "color": { ');
+    assert.throws(() => buildTokens({ check: true, dir: join(tmp, 'src/tokens') }), (e: Error) => e.message.includes('tokens.json') && /JSON/.test(e.message));
+    writeFileSync(join(tmp, 'src/tokens/tokens.json'), JSON.stringify({ a: 'x; y' }));
+    assert.throws(() => buildTokens({ check: true, dir: join(tmp, 'src/tokens') }), /a holds a character or form that is not allowed/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('run directly through a junction or symlink, the generators still run', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'dodd-ui-link-'));
+  try {
+    const link = join(tmp, 'ui');
+    symlinkSync(root, link, 'junction');
+    for (const [script, out] of [['build-tokens.mjs', 'tokens up to date'], ['vendor-icons.mjs', 'icons up to date']]) {
+      const res = spawnSync(process.execPath, [join(link, 'scripts', script), '--check'], { encoding: 'utf8' });
+      assert.equal(res.status, 0, res.stderr);
+      assert.equal(res.stdout.trim(), out, `${script} printed nothing through the link`);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+console.log(`${passed} tests passed`);
