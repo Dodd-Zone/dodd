@@ -17,12 +17,12 @@ flow("phone.current-link", phone, async ({ page, go }) => {
     });
   };
   await go("/inbound");
-  await checkCurrent(".dest-tabs");
-  await page.locator('.dest-tabs [data-page="inbox"]').click();
+  await checkCurrent(".canvas > .dodd-tabs");
+  await page.locator('.canvas > .dodd-tabs [data-page="inbox"]').click();
   await page.waitForURL("**/inbox");
-  await checkCurrent(".dest-tabs");
+  await checkCurrent(".canvas > .dodd-tabs");
   await go("/library/health");
-  await checkCurrent(".dest-tabs");
+  await checkCurrent(".canvas > .dodd-tabs");
   await go("/projects/ATLAS?tab=settings");
   await checkCurrent(".pf-tabs");
 });

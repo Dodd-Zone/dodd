@@ -25,7 +25,7 @@ void (async () => {
   };
   check("one heading, the page frame's", () => {
     assert.equal((m.match(/<h1[ >]/g) ?? []).length, 1);
-    assert.match(m, /<h1 class="pf-title">Page not found<\/h1>/);
+    assert.match(m, /<h1>Page not found<\/h1>/);
   });
   check("an empty block says no page matches, not that a read failed", () => {
     assert.match(m, /data-state="empty"/);

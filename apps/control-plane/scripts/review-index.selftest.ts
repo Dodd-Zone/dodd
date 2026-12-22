@@ -234,21 +234,19 @@ check("the list: the title is the link, the word has a glyph, an empty list says
 check("the page on the frame: heading, page tabs with counts, one list; the other tab's list is not drawn", () => {
   const idx = buildReviewIndex(mixed);
   const needs = renderToStaticMarkup(h(ReviewScreen, { tab: "needs", index: idx }));
-  assert.match(needs, /<h1 class="pf-title">Review<\/h1>/);
-  assert.match(needs, /<nav aria-label="Review lists" class="pf-tabs c-tablist rv-tabs"><a class="c-tab" aria-current="page" href="\/review">/);
-  assert.match(needs, /<a class="c-tab" href="\/review\/activation"><span>Activation<\/span>/, "Activation is one of Review's tabs");
+  assert.match(needs, /<h1>Review<\/h1>/);
+  assert.match(needs, /<nav aria-label="Review lists" class="dodd-tabs pf-tabs"><a aria-current="page" href="\/review">/);
+  assert.match(needs, /<a href="\/review\/activation"><span>Activation<\/span>/, "Activation is one of Review's tabs");
   assert.match(needs, /href="\/review\?tab=history"/);
   assert.equal(needs.match(/aria-current="page"/g)?.length, 1, "exactly one current tab");
-  assert.match(needs, new RegExp(`<span class="c-tab-badge">${idx.needs.length}</span>`));
-  assert.match(needs, new RegExp(`<span class="c-tab-badge">${idx.history.length}</span>`));
+  assert.match(needs, new RegExp(`<span data-part="count" data-tone="warn">${idx.needs.length}</span>`));
+  assert.match(needs, new RegExp(`<span data-part="count">${idx.history.length}</span>`));
   assert.match(needs, /<section class="pf-register-list" role="region" aria-label="Needs decision register"/);
   assert.match(needs, /<ul class="rv-list" aria-label="Needs decision">/);
   assert.ok(!needs.includes('aria-label="History"'), "History is not drawn on the Needs decision tab");
   assert.ok(needs.includes('data-item-id="update:ATL:a-int"') && !needs.includes('data-item-id="update:BCN:b-changed"'));
   assert.ok(!needs.includes("c-inspector"), "no inspector on Needs decision: a row opens its own page");
-  // The Later queue needs an engine (Q87): a placeholder tab, not a link.
-  assert.match(needs, /<span class="c-tab rv-tab-later"[^>]*><span>Later<\/span>/);
-  assert.ok(!/href="[^"]*later/i.test(needs), "Later is not a link");
+  assert.ok(!/>Later</.test(needs), "only tabs that have a page");
   // The kind filter: one chip per kind with items, with counts; ?kind= keeps only that kind.
   assert.match(needs, /<nav aria-label="Filter by kind" class="rv-filter"><a class="rv-filter-chip" aria-current="true" href="\/review">All <span>6<\/span><\/a>/);
   assert.match(needs, /href="\/review\?kind=lesson">Lesson <span>2<\/span>/);
@@ -256,7 +254,7 @@ check("the page on the frame: heading, page tabs with counts, one list; the othe
   assert.ok(lessons.includes('data-item-id="lesson:alpha"') && !lessons.includes('data-item-id="update:ATL:a-int"'), "?kind=lesson shows lessons only");
   assert.match(lessons, /aria-current="true" href="\/review\?kind=lesson"/);
   const hist = renderToStaticMarkup(h(ReviewScreen, { tab: "history", index: idx }));
-  assert.match(hist, /<a class="c-tab" aria-current="page" href="\/review\?tab=history">/);
+  assert.match(hist, /<a aria-current="page" href="\/review\?tab=history">/);
   assert.match(hist, /<ul class="rv-list" aria-label="History">/);
   assert.ok(hist.includes('data-item-id="update:BCN:b-changed"') && !hist.includes('data-item-id="update:ATL:a-int"'));
   // A History row opens its receipt in the inspector (?item=), keeping the tab.

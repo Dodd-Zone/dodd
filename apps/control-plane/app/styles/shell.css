@@ -3,8 +3,8 @@
    PhoneTabs.tsx). v0.53 shell, frames 0149 (desktop) and 0150 (phone):
    flat panels, fine dividers, no decorative background.
 
-   Desktop: the menu (dodd-rail.css) beside the canvas: the 56px top bar (title, context line, search,
-   Quick capture), the destination's tab row, then the page. At 760px
+   Desktop: the menu (dodd-rail.css) beside the canvas: the top bar and the destination's tabs
+   (dodd-topbar.css), then the page. At 760px
    and below the rail gives way to the phone tab bar and More, and the
    top bar is the page header.
    ============================================================= */
@@ -55,86 +55,6 @@
    register cell) otherwise belongs to .page-container, is not clipped by the
    scroller, and stretches the page frame (desktop) or the whole .app (phone). */
 .tk-board, .mr-wrap { position: relative; }
-
-/* The top bar: the page's title and context line (PageTitle, portalled into
-   .tb-slot), then search and Quick capture. Empty, the slot shows the
-   destination's name until the page's heading arrives. */
-.topbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  height: 56px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-0);
-}
-.tb-slot { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
-.tb-slot:empty::before { content: attr(data-fallback); font: 600 18px/24px var(--font-display); color: var(--fg); }
-.tb-tools { flex: none; display: flex; align-items: center; gap: 10px; }
-.tb-search {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  width: 240px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface-1);
-  color: var(--fg-3);
-  font: 400 13px var(--font-sans);
-  text-align: left;
-  cursor: pointer;
-}
-.tb-search > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tb-search:hover { color: var(--fg-2); border-color: var(--fg-3); }
-.tb-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tb-search kbd { flex: none; padding: 0; border: 0; background: none; font: 500 12px/1 var(--font-mono); color: var(--fg-3); }
-/* Quick capture is platinum, the shell's one filled action (Q89; the page's committing action is emerald). */
-.tb-capture { height: 32px; min-height: 32px; padding: 0 12px; gap: 6px; font-size: 13px; white-space: nowrap; }
-
-/* The destination's pages as tabs (Work, Knowledge, Activity, System). */
-.dest-tabs {
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 24px;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.dest-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  padding: 0 8px;
-  border-bottom: 2px solid transparent;
-  color: var(--fg-2);
-  font: 500 13px var(--font-sans);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.dest-tab:hover { color: var(--fg); }
-.dest-tab[aria-current="page"] { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
-.dest-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.dest-tab-count { color: var(--fg-3); font: 500 12px var(--font-mono); }
-.dest-tab[aria-current="page"] .dest-tab-count { color: var(--fg-2); }
-
-@media (max-width: 1240px) {
-  .tb-search { width: 200px; }
-}
-@media (max-width: 1024px) {
-  .topbar, .dest-tabs { padding: 0 16px; }
-  .tb-search { width: auto; }
-  .tb-search > span { display: none; }
-  /* Quick capture collapses to its icon (its aria-label keeps the name). */
-  .tb-capture { padding: 0 9px; }
-  .tb-capture > span { display: none; }
-}
 
 /* ---- The phone's More sheet (components/shell/PhoneTabs.tsx); the tab bar and the phone's top bar are dodd-phone.css ---- */
 .phone-more-backdrop { align-items: flex-end; }
@@ -203,24 +123,6 @@ button.phone-more-row { width: 100%; border: 0; background: transparent; text-al
   }
   .canvas { height: auto; min-height: 0; }
   .page-container { overflow: visible; }
-  .tb-tools { display: none; }
-  /* One 44px row of 32px chips (0150 a); it fades out at the end where it scrolls. A page
-     under a tab hides it: its Back is the way out. */
-  .dest-tabs { gap: 6px; min-height: 44px; padding: 6px 16px; border-bottom: 0; }
-  :is(.dest-tabs, .pf-tabs)[data-earlier-tabs] { --fade-start: 16px; }
-  :is(.dest-tabs, .pf-tabs)[data-more-tabs] { --fade-end: 16px; }
-  :is(.dest-tabs, .pf-tabs):is([data-earlier-tabs], [data-more-tabs]) {
-    mask-image: linear-gradient(to right, transparent, black var(--fade-start, 0px),
-      black calc(100% - var(--fade-end, 0px)), transparent);
-  }
-  .dest-tabs[data-detail] { display: none; }
-  .dest-tab {
-    position: relative; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius);
-    background: var(--surface-1);
-  }
-  /* The hit area is 44px tall: the chip plus the row's padding (DESIGN.md: 32px chips, 44px targets). */
-  .dest-tab::after { content: ""; position: absolute; inset: -6px -3px; }
-  .dest-tab[aria-current="page"] { background: var(--surface-2); border-color: var(--fg-3); }
 }
 
 /* ---- Confirm and notice dialogs (components/shell/AppDialog.tsx), in place of the browser's ---- */

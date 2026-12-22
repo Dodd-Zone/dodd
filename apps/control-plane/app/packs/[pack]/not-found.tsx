@@ -9,7 +9,7 @@ import { EmptyBlock } from "@/components/ui/StateBlocks";
 export default function PackNotFound() {
   return (
     <div className="sys">
-      <PageHeading title="System" sub="Pack page not found" back={{ href: "/packs", label: "Packs" }} />
+      <PageHeading title="Pack page not found" trail={[{ href: "/packs", label: "Packs" }]} />
       <div className="sys-body">
         <div className="pulse-page pk-hosted">
           <EmptyBlock

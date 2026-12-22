@@ -68,7 +68,6 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-head { display: flex; flex-direction: column; gap: 6px; }
 .ll-title { margin: 0; font: 600 18px/26px var(--font-display); }
 .ll-lead { margin: 0; max-width: 78ch; color: var(--fg-2); font: 400 14px/20px var(--font-sans); overflow-wrap: anywhere; }
-.ll-page > .pf-tabs { margin-top: 0; }
 .ll-alert { margin: 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-tile); background: var(--warn-weak); overflow-wrap: anywhere; }
 
 /* Learning intake policy: three short lines, beside the queue it governs. */

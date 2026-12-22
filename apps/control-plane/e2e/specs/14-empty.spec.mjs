@@ -27,7 +27,7 @@ flow("empty", { server: "empty", parallel: true }, async ({ page, phone, go, wri
     await input.fill(title);
     await write(() => input.press("Enter"));
   } else {
-    await page.getByRole("button", { name: "Quick capture" }).click();
+    await page.getByRole("button", { name: "Capture", exact: true }).click();
     const input = page.getByRole("dialog").locator("input, textarea").first();
     await input.fill(title);
     await write(() => input.press("Enter"));

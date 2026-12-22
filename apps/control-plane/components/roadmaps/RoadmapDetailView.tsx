@@ -260,7 +260,7 @@ export function RoadmapDetailView({
             <span className="rm-key">{roadmap.slug}</span> · {roadmap.kind}
           </>
         }
-        back={{ href: "/roadmaps", label: "Roadmaps" }}
+        trail={[{ href: "/roadmaps", label: "Roadmaps" }]}
       />
 
       <section className="rm-summary-card" aria-label="Roadmap progress">

@@ -38,7 +38,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   if (!read.ok) {
     return (
       <div className="projects">
-        <PageHeading title="Project" back={{ href: "/projects", label: "Projects" }} />
+        <PageHeading title="Project" trail={[{ href: "/projects", label: "Projects" }]} />
         <ErrorBlock title="Could not read the projects" source="content/projects/*/project.yaml">{read.error}</ErrorBlock>
       </div>
     );

@@ -2,9 +2,9 @@
 //   - every address, old and new, reaches its page: the final address with its query, the h1 in the
 //     top bar, the rail destination and the destination tab marked;
 //   - desktop: a 208px rail of seven destinations with no key boxes, a 56px bar, no page tools; search
-//     opens the palette and Quick capture the brain dump; keys 1-7 open the destinations;
+//     opens the palette and Capture the brain dump; keys 1-7 open the destinations;
 //   - the menu collapses to 64px, keeps its names and its state after a load;
-//   - 768: Quick capture is its icon and keeps its name;
+//   - 768: search drops its word and keeps its name, Capture keeps its word;
 //   - phone: a 56px header, one 44px row of 32px chips with 44px hit areas, content by y=104; a page
 //     under a tab shows Back and no chips; More lists Projects, Knowledge, Activity and System, Task settings,
 //     and the owner at its foot.
@@ -74,13 +74,13 @@ async function open(page, url, reloads) {
 async function shellState(page) {
   await page.locator(".topbar h1").waitFor({ timeout: 10_000 });
   // The page's own content may hold an h1 (a rendered README); the page heading's server copy must be gone.
-  await page.waitForFunction(() => !document.querySelector("main .sr-only .pf-head"), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => !document.querySelector("main .sr-only [data-part='heading']"), null, { timeout: 5000 }).catch(() => {});
   return page.evaluate(() => ({
     path: location.pathname + location.search,
     h1: document.querySelector(".topbar h1")?.textContent.trim() ?? null,
-    h1s: document.querySelectorAll(".topbar h1, main .pf-head h1").length,
+    h1s: document.querySelectorAll(".topbar h1, main .sr-only [data-part='heading'] h1").length,
     dest: document.querySelector(".dodd-rail a[aria-current]")?.getAttribute("data-page") ?? "",
-    tab: document.querySelector('.dest-tabs a[aria-current="page"]')?.getAttribute("data-page") ?? "",
+    tab: document.querySelector('.canvas > .dodd-tabs a[aria-current="page"]')?.getAttribute("data-page") ?? "",
   }));
 }
 
@@ -104,28 +104,48 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
       dests: [...document.querySelectorAll(".dodd-rail a[data-page]")].map((a) => a.getAttribute("data-page")).join(","),
       kbd: document.querySelectorAll(".dodd-rail kbd").length,
       bar: document.querySelector(".topbar").getBoundingClientRect().height,
+      tabs: document.querySelector(".canvas > .dodd-tabs").getBoundingClientRect().bottom,
       old: document.querySelectorAll(".page-tools, .ask-btn, .cap-bar").length,
     }));
     assert.equal(m.rail, 208, "the menu is 208px");
     assert.equal(m.dests, "today,review,projects,work,knowledge,activity,system");
     assert.equal(m.kbd, 0, "the rail draws no key boxes");
-    assert.equal(m.bar, 56, "the top bar is 56px");
+    assert.equal(m.bar, 64, "the top bar over tabs is 64px");
+    assert.equal(m.tabs, 103, "the line under the tabs is at 102, as in frame 0035");
     assert.equal(m.old, 0, "the old brain-dump field and Ask or jump are gone");
 
-    // Search opens the palette; Quick capture opens the capture dialog as the brain dump (Q83).
+    // Search opens the palette; Capture opens the capture dialog as the brain dump (Q83).
     await page.locator(".tb-search").click();
     await page.getByRole("dialog").last().waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" });
-    // Quick capture is platinum, not the emerald of a committing action (Q89).
-    assert.equal(await page.locator(".tb-capture").evaluate((b) => getComputedStyle(b).backgroundColor), "rgb(223, 234, 232)", "Quick capture is platinum");
-    await page.locator(".tb-capture").click();
+    await page.locator(".topbar").getByRole("button", { name: "Capture", exact: true }).click();
     await page.locator('[aria-modal="true"] #capture-title').waitFor();
     assert.equal((await page.locator("#capture-title").textContent())?.trim(), "Quick capture");
     // Frames 0182/0183: a project picker (optional) and Save to Inbox.
     await page.getByRole("button", { name: "Save to Inbox" }).waitFor();
     await page.getByRole("group", { name: "Project (optional)" }).waitFor();
     await page.keyboard.press("Escape");
+
+    // A page inside another one: the trail in place of the tabs, each of its pages a link.
+    for (const [url, above] of [["/tasks/settings", ["/tasks"]], ["/projects/ATLAS", ["/projects"]], ["/review/lessons?lesson=brand-new-lesson", ["/review", "/review/lessons"]]]) {
+      await go(url);
+      const trail = page.locator(".topbar").getByRole("navigation", { name: "Location" });
+      await trail.waitFor();
+      assert.deepEqual(await trail.getByRole("link").evaluateAll((a) => a.map((x) => x.getAttribute("href"))), above, url);
+      assert.equal(await page.locator(".canvas > .dodd-tabs").filter({ visible: true }).count(), 0, `${url}: no destination tabs`);
+      await trail.getByRole("link").last().click();
+      await page.waitForURL((u) => u.pathname === above.at(-1));
+    }
+    assert.equal(await page.getByRole("navigation", { name: "Location" }).count(), 1, "Lesson changes lies in Review");
+
+    // No sideways scroll and one line of title at every width of the design.
+    for (const width of [1024, 1440, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 900 });
+      await go("/tasks");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${width}: no sideways scroll`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     // Number keys 1-7 open the destinations, without boxes drawn.
     for (const [key, to] of KEYS) {
@@ -137,33 +157,30 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     return;
   }
 
-  // Phone: the header and one row of chips, then the page (0150 a).
+  // Phone: the header and one row of tabs, then the page.
   await go("/tasks?view=list");
   const head = await page.evaluate(() => {
-    const chip = document.querySelector(".dest-tab");
-    const after = getComputedStyle(chip, "::after");
+    const tabs = document.querySelector(".canvas > .dodd-tabs");
     return {
       bar: document.querySelector(".topbar").getBoundingClientRect().height,
-      chip: chip.getBoundingClientRect().height,
-      hit: chip.getBoundingClientRect().height - 2 * parseFloat(after.top),
-      row: document.querySelector(".dest-tabs").getBoundingClientRect().bottom,
-      tools: getComputedStyle(document.querySelector(".tb-tools")).display,
+      tab: tabs.querySelector("a").getBoundingClientRect().height,
+      row: tabs.getBoundingClientRect().bottom,
+      tools: getComputedStyle(document.querySelector(".topbar [data-part='tools']")).display,
     };
   });
   assert.ok(head.bar <= 60, `the header is ${head.bar}px`);
-  assert.equal(Math.round(head.chip), 32, "chips are 32px");
-  assert.ok(Math.round(head.hit) >= 44, `a chip's hit area is ${head.hit}px`);
+  assert.ok(head.tab >= 44, `a tab is ${head.tab}px high`);
   assert.ok(head.row <= 104, `the first content starts at ${head.row}`);
   assert.equal(head.tools, "none", "no search or capture in the phone header");
 
-  // A page under a tab: Back in the header, no chip row.
+  // A page under a tab: Back in the header, no destination tabs.
   for (const url of ["/tasks/settings", "/projects/ATLAS"]) {
     await go(url);
     await page.locator(".topbar h1").waitFor();
-    const d = await page.evaluate(() => ({ back: document.querySelector(".topbar .dodd-phone-back")?.checkVisibility() ?? false, mark: document.querySelector(".dodd-phone-brand").checkVisibility(), chips: document.querySelector(".dest-tabs")?.checkVisibility() ?? false }));
+    const d = await page.evaluate(() => ({ back: document.querySelector(".topbar .dodd-phone-back")?.checkVisibility() ?? false, mark: document.querySelector(".dodd-phone-brand").checkVisibility(), tabs: document.querySelector(".canvas > .dodd-tabs")?.checkVisibility() ?? false }));
     assert.ok(d.back, `${url}: Back is in the header`);
     assert.equal(d.mark, false, `${url}: Back takes the place of the mark`);
-    assert.equal(d.chips, false, `${url}: no chip row`);
+    assert.equal(d.tabs, false, `${url}: no destination tabs`);
   }
 
   // Back is the page before when it was one of ours; opened on its own, it is the page above.
@@ -210,7 +227,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     foot: d.querySelector(".phone-more-foot").textContent,
   }));
   for (const h of ["/projects", "/library/lessons", "/activity", "/status", "/packs", "/tasks/settings"]) assert.ok(more.hrefs.includes(h), `More lists ${h}`);
-  assert.ok(!more.hrefs.includes("/tasks"), "Work's pages are its chip row, not More");
+  assert.ok(!more.hrefs.includes("/tasks"), "Work's pages are its tabs, not More");
   assert.deepEqual(more.sections, ["Projects", "Knowledge", "Activity", "System", "Installed packs", "Work"]);
   assert.match(more.foot, /Fixture Owner · Owner/);
 });
@@ -249,16 +266,18 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
 });
 
 flow("shell.bar", { kinds: ["tablet"] }, async ({ page, go }) => {
-  // At 768 Quick capture is its icon and keeps its name; a short title is not cut.
+  // At 768 search drops its word and keeps its name, Capture keeps its word; a short title is not cut.
   await go("/tasks/settings");
   await eventually(async () => {
     const m = await page.evaluate(() => {
-      const b = document.querySelector(".tb-capture");
+      const b = document.querySelector(".topbar [data-part='search']");
       const h1 = document.querySelector(".topbar h1");
-      return { label: b?.getAttribute("aria-label"), text: b && getComputedStyle(b.querySelector("span")).display, cut: h1 ? h1.scrollWidth > h1.clientWidth + 1 : null };
+      return { label: b?.getAttribute("aria-label"), text: b && getComputedStyle(b.querySelector("span")).display, cut: h1 ? h1.scrollWidth > h1.clientWidth + 1 : null, wide: document.documentElement.scrollWidth };
     });
-    assert.equal(m.label, "Quick capture");
-    assert.equal(m.text, "none", "only the icon shows");
+    assert.equal(m.label, "Search everything");
+    assert.equal(m.text, "none", "its word gives way");
     assert.equal(m.cut, false, "Task settings fits the bar");
+    assert.equal(m.wide, 768, "no sideways scroll");
   });
+  await page.locator(".topbar").getByRole("button", { name: "Capture", exact: true }).waitFor();
 });

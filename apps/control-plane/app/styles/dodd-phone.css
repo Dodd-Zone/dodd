@@ -41,7 +41,8 @@
   .dodd-phone-tabs .dodd-count-badge { min-height: 16px; margin-block: calc(-1 * var(--dodd-border-width)); }
 
   /* ---- Top bar: the mark, or Back on a detail page, and the title at the right ---- */
-  .topbar { gap: var(--dodd-space-md); height: auto; min-height: 56px; padding: 6px var(--dodd-space-lg); }
+  .topbar { gap: var(--dodd-space-md); padding: 6px var(--dodd-space-lg); }
+  .topbar > [data-part='tools'], .dodd-trail { display: none; }
 
   .dodd-phone-brand {
     display: flex;
@@ -73,27 +74,11 @@
     text-decoration: none;
   }
 
-  .topbar [data-part='heading'] { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0; text-align: end; }
+  .topbar [data-part='heading'] { grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 0; text-align: end; }
   .topbar [data-part='heading'] > :is(h1, p) { grid-column: 2; min-width: 0; }
+  .topbar > [data-part='slot']:empty::before { text-align: end; }
 
   /* A long title makes the bar taller instead of being cut; the line under it stays one line. */
-  .topbar h1 {
-    font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family);
-    letter-spacing: var(--dodd-type-page-title-tracking);
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .topbar p {
-    display: block;
-    color: var(--dodd-color-text-muted);
-    font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .topbar p::before { content: none; }
-  /* Part of the line's text, so the line is cut at its end and not before the link. */
-  .topbar p a { display: inline; }
-  .topbar [data-part='slot']:empty::before { flex: 1; font: var(--dodd-type-page-title-weight) var(--dodd-type-page-title-size) / var(--dodd-type-page-title-line) var(--dodd-type-page-title-family); text-align: end; }
+  .topbar h1 { white-space: normal; overflow-wrap: anywhere; }
+  .topbar p { color: var(--dodd-color-text-muted); }
 }

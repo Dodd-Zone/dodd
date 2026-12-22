@@ -254,7 +254,7 @@ export function InboxView({
                 </EmptyBlock>
               ) : (
                 <EmptyBlock title="The Inbox is empty" className="ib-state">
-                  Captured thoughts wait here until you process them into a task or another item, or archive them. Use Quick capture to add one.
+                  Captured thoughts wait here until you process them into a task or another item, or archive them. Use Capture to add one.
                 </EmptyBlock>
               )
             }

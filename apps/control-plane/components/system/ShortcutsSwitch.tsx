@@ -28,7 +28,7 @@ export function ShortcutsSwitch() {
           <span>Single-key shortcuts</span>
         </label>
         <Text role="meta" tone="muted">
-          <b>n</b> opens Quick capture, <b>1</b> to <b>6</b> go to a destination, and <b>j</b> and <b>k</b> move through a list. They never act while you type in a field. This setting is kept in this browser only; Ctrl K and Esc always work.
+          <b>n</b> opens Capture, <b>1</b> to <b>7</b> go to a destination, and <b>j</b> and <b>k</b> move through a list. They never act while you type in a field. This setting is kept in this browser only; Ctrl K and Esc always work.
         </Text>
       </div>
     </section>
