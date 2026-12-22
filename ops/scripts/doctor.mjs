@@ -547,7 +547,8 @@ section = 'Claude Code';
     const observed = scoped.length ? 'no usable plugin cache for this workspace' : 'no installation registered for this workspace';
     (enabled ? warn : info)('dodd plugin installation', `${observed} in ${registry}; ${enablement}: ${install}`);
   }
-  // Claude Code runs its cached copy of the plugin: a core upgrade changes nothing there until `claude plugin update`.
+  // Claude Code reads skills, agents and the hook list from its cached copy: a core upgrade changes those only after
+  // `claude plugin update`. The hook code runs from the core (plugins/dodd/run-hook.mjs).
   for (const entry of scoped) {
     if (typeof entry.installPath !== 'string' || !path.isAbsolute(entry.installPath)
       || readJson(path.join(entry.installPath, '.claude-plugin', 'plugin.json'))?.name !== 'dodd') continue;
@@ -557,7 +558,7 @@ section = 'Claude Code';
     // Shell-neutral: an env prefix would be bash-only, so a non-default config dir is named, not inlined.
     const home = samePath(CLAUDE_DIR, path.join(HOME, '.claude')) ? '' : ` with CLAUDE_CONFIG_DIR set to ${CLAUDE_DIR}`;
     const update = `claude plugin update dodd@dodd --scope ${entry.scope}${home}`;
-    if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); hook and skill fixes in the core do not run in Claude Code until it is updated: ${update}, then restart the session`);
+    if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); changed skills, agents and hook registrations reach Claude Code only with the plugin update: ${update}, then restart the session`);
     else if (cmp.state === 'drifted') devInfo('dodd plugin version', `${where}: installed ${cmp.installed} matches the core's version but its hooks differ (the plugin changed without a version bump, or the cached copy is out of date): ${update}, then restart the session`);
     else ok('dodd plugin version', `${where}: ${cmp.installed}, hooks match this core`);
   }

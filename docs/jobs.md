@@ -100,7 +100,10 @@ managedBy: jobs
 **When**
 - `frequency` (`hourly`, `daily`, `weekly`, ...) with `time` (`HH:MM`, or `:MM`
   for hourly) and `day_of_week`. An explicit `cron` wins over these.
-- `timezone`: required.
+- `timezone`: required, an IANA name. A workspace can read the schedule in another zone with
+  `jobs.<name>.timezone`, and set another schedule with `jobs.<name>.cron`. Write the time you mean plus the
+  name of its zone; never convert ([configuration.md](configuration.md)). Moments that code writes (runs,
+  created, captured) stay in UTC.
 - `runIsoWeeks: even|odd`: makes a weekly job biweekly. Off weeks are recorded
   as skips.
 - `graceMin` (default 30): how long past a fire before System calls the job late.

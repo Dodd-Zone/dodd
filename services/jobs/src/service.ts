@@ -13,12 +13,13 @@ import {
   isSchedulerPaused,
   loadWorkspaceConfig,
   scheduleOverride,
+  timezoneOverride,
   categoryOverride,
   groupOverride,
   defaultJobGroup,
   jobNote,
   writeJobNote,
-  writeJobCron,
+  writeJobSchedule,
   writeJobEnabled,
   writeSchedulerPaused,
   type JobConfig,
@@ -30,7 +31,7 @@ import type { RenderContext } from "./render.ts";
 import { INTERRUPTED_CLEANUP_NOT_VERIFIED, RUN_LOCK_BUSY, openRunStore, type RunStore, type RunRow, type JobStateRow } from "@dodd/run-state";
 import { CANCELLED_AT_SHUTDOWN, isHeld, readLock, type RunResult } from "@dodd/claude-runner";
 import { toCron } from "./derive-cron.ts";
-import { isSeedRecord, nextFireIso, planRuns } from "./catchup.ts";
+import { isSeedRecord, nextFireIso, planRuns, validTimezone } from "./catchup.ts";
 import { REFUSED_PREFIX, executeJob, type JobRunner } from "./execute.ts";
 import { recordActivity } from "@dodd/tasks";
 
@@ -160,8 +161,10 @@ export interface JobWithState {
   managedBy: string;
   enabled: boolean;
   cron: string | null;
-  /** IANA timezone the schedule is read in. */
+  /** IANA timezone the schedule is read in: jobs.<name>.timezone, else the definition's. */
   timezone: string;
+  /** The zone the definition's own schedule (definedCron) is read in when nothing overrides it. */
+  definedTimezone: string;
   lastRun: RunRow | null;
   lastSuccessAt: string | null;
   nextDueAt: string | null;
@@ -174,11 +177,13 @@ export interface JobWithState {
   last30d: Window30d;
   /** The schedule from dodd.config.yaml jobs.<name>.cron (set in Pulse), or null for the definition's. */
   scheduleOverride: string | null;
+  /** jobs.<name>.timezone, or null. It can be set without a cron: the job's own schedule in another zone. */
+  timezoneOverride: string | null;
   /** dodd.config.yaml jobs.<name>.note: why the job is set as it is here (why it is off, say), or null. */
   note: string | null;
   /** The definition's own schedule as cron, for "reset to default". */
   definedCron: string | null;
-  /** Why the override cannot be used (the job is then not scheduled), or null. */
+  /** Why the job is not scheduled: its override, its own schedule or its zone cannot be used. Null when it can. */
   scheduleError: string | null;
   /** Failed runs in a row, newest back to the last success (skipped runs are passed over). */
   consecutiveFailures: number;
@@ -294,6 +299,9 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
     const lastRun = svc.store.getLastRun(cfg.name);
     const enabled = isJobEnabled(svc, cfg);
     const nextDueAt = st?.nextDueAt ?? null;
+    // A schedule the workspace sets has the editor's strict rules. A definition's own is only wrong when the scheduler refuses it.
+    const refusal = cfg.managedBy === "jobs" || override || cfg.timezone !== defined.timezone ? scheduleRefusal(cfg) : null;
+    const scheduleError = override ? cronError(override, cfg.timezone) : refusal;
     return {
       name: cfg.name,
       // The workspace's jobs.<name>.category / .group win over the definition's
@@ -309,17 +317,20 @@ export function listJobsWithState(svc: JobsService, now: Date = new Date()): Job
       enabled,
       cron,
       timezone: cfg.timezone,
+      definedTimezone: defined.timezone,
       lastRun,
       lastSuccessAt: st?.lastSuccessAt ?? null,
-      nextDueAt,
+      // A job off its schedule has no next run to promise. A due time that has passed stays: it says how late the job is.
+      nextDueAt: refusal && nextDueAt && Date.parse(nextDueAt) > now.getTime() ? null : nextDueAt,
       graceMin: cfg.graceMin,
       late: isLate({ managedBy: cfg.managedBy, enabled, nextDueAt, graceMin: cfg.graceMin, lastRun }, now),
       recent,
       last30d: window30d(svc.store.runsSince(cfg.name, since)),
       scheduleOverride: override,
+      timezoneOverride: timezoneOverride(defined.name, ws),
       note: jobNote(cfg.name, ws),
       definedCron,
-      scheduleError: override ? cronError(override, cfg.timezone) : null,
+      scheduleError,
       consecutiveFailures: failureStreak(recent),
       agent: cfg.runner === "claude" ? {
         harness: String((cfg as JobConfig & { agentHarness?: string }).agentHarness ?? "claude-code"),
@@ -507,7 +518,7 @@ export function setJobNote(svc: JobsService, name: string, note: string | null):
 }
 
 // --- schedule overrides and pause-all -------------------------------------------
-// Both live in dodd.config.yaml (jobs.<name>.cron, scheduler.paused), are read
+// They live in dodd.config.yaml (jobs.<name>.cron and .timezone, scheduler.paused), are read
 // at the moment of use (the file is mtime-cached), and never mutate svc.jobs:
 // the dashboard and the scheduler each hold a service, and both must see an
 // edit made through either one, or by hand.
@@ -516,10 +527,12 @@ export function setJobNote(svc: JobsService, name: string, note: string | null):
 export function effectiveJob(svc: JobsService, cfg: JobConfig): JobConfig {
   const ws = loadWorkspaceConfig(svc.workspaceRoot, svc.workspaceConfigPath);
   const override = scheduleOverride(cfg.name, ws);
+  const timezone = timezoneOverride(cfg.name, ws);
   const agent = ws.error || cfg.name !== "dodd-improve-weekly" ? undefined : ws.config.jobs?.[cfg.name]?.agent;
   return {
     ...cfg,
     ...(override ? { cron: override } : {}),
+    ...(timezone ? { timezone } : {}),
     ...(agent ? { model: agent.model ?? cfg.model, promptFile: agent.promptFile, agentHarness: agent.harness, reasoningEffort: agent.reasoningEffort } : {}),
   };
 }
@@ -534,6 +547,20 @@ export function findJob(svc: JobsService, name: string): JobConfig | undefined {
   return cfg && effectiveJob(svc, cfg);
 }
 
+const unknownZone = (timezone: string) => `unknown time zone '${timezone}': use a name such as Europe/London`;
+
+/** Why the scheduler leaves a job unscheduled, or null when it registers it. */
+export function scheduleRefusal(cfg: JobConfig): string | null {
+  let expr: string;
+  try {
+    expr = toCron(cfg);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  if (!cron.validate(expr)) return `not a valid cron expression: '${expr}'`;
+  return validTimezone(cfg.timezone) ? null : unknownZone(cfg.timezone);
+}
+
 /** Why a cron expression cannot schedule a job, or null when it can. Both
  *  node-cron (which fires it) and cron-parser (which plans catch-up) must
  *  accept it, or "when it fires" and "when it should have fired" disagree. */
@@ -541,6 +568,7 @@ export function cronError(expr: string, timezone: string): string | null {
   const e = expr.trim();
   if (e.split(/\s+/).length !== 5) return "use five fields: minute hour day-of-month month day-of-week";
   if (!cron.validate(e)) return `not a valid cron expression: '${e}'`;
+  if (!validTimezone(timezone)) return unknownZone(timezone);
   try {
     parser.parseExpression(e, { tz: timezone }).next();
   } catch (err) {
@@ -621,23 +649,28 @@ function reseedNextDue(svc: JobsService, cfg: JobConfig): void {
 
 export interface ScheduleResult {
   job: string;
-  /** The schedule now in effect, as cron. */
+  /** The schedule now in effect, as cron, and the zone it is read in. */
   cron: string | null;
+  timezone: string;
   override: string | null;
   /** A fire the change made look missed was recorded as skipped instead of run. */
   skippedCatchup: boolean;
 }
 
-/** Set (cron) or clear (null) a job's schedule override in dodd.config.yaml.
+/** Set (cron) or clear (null) a job's schedule override in dodd.config.yaml. A schedule is always written with
+ *  its zone: the one given, else the one in effect now, which is what the caller saw beside the old schedule. A zone in
+ *  the file that Dodd doesn't know is replaced by the job's own, or a new schedule could never repair it.
  *  Validates before writing; the running scheduler picks it up within 30 s. */
-export function setJobSchedule(svc: JobsService, name: string, expr: string | null): ScheduleResult {
+export function setJobSchedule(svc: JobsService, name: string, expr: string | null, timezone?: string): ScheduleResult {
   const defined = svc.jobs.find((j) => j.name === name);
   if (!defined) throw new Error(`unknown job: ${name}`);
+  const current = effectiveJob(svc, defined).timezone;
+  const zone = timezone?.trim() || (validTimezone(current) ? current : defined.timezone);
   if (expr !== null) {
-    const err = cronError(expr, defined.timezone);
+    const err = cronError(expr, zone);
     if (err) throw new Error(err);
   }
-  writeJobCron(svc.workspaceRoot, name, expr, svc.workspaceConfigPath);
+  writeJobSchedule(svc.workspaceRoot, name, expr === null ? null : { cron: expr, timezone: zone }, svc.workspaceConfigPath);
   const cfg = effectiveJob(svc, defined);
   let effective: string | null = null;
   try {
@@ -645,16 +678,16 @@ export function setJobSchedule(svc: JobsService, name: string, expr: string | nu
   } catch {
     effective = null;
   }
-  const skippedCatchup = settleCatchup(svc, cfg, `schedule changed to '${effective}'`);
+  const skippedCatchup = settleCatchup(svc, cfg, `schedule changed to '${effective}' (${cfg.timezone})`);
   reseedNextDue(svc, cfg);
   recordActivity(svc.stateDir, {
     kind: "job.schedule",
     ref: name,
     title: `${defined.display?.name || name}: schedule ${expr === null ? "back to the default" : "changed"}`,
-    detail: effective ?? undefined,
+    detail: effective ? `${effective} (${cfg.timezone})` : undefined,
     href: `/pulse?job=${encodeURIComponent(name)}`,
   });
-  return { job: name, cron: effective, override: expr === null ? null : expr.trim(), skippedCatchup };
+  return { job: name, cron: effective, timezone: cfg.timezone, override: expr === null ? null : expr.trim(), skippedCatchup };
 }
 
 export interface PauseResult {

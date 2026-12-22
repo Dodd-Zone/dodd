@@ -255,16 +255,18 @@ const contextOutput = (event, parts) => {
   const context = parts.map(text).filter(Boolean).join("\n\n");
   return context ? JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: context } }) : "";
 };
-const stopOutput = (reasons) => {
+const stopOutput = (reasons, message = "") => {
   const reason = reasons.map(text).filter(Boolean).join("\n\n");
-  return reason ? JSON.stringify({ decision: "block", reason }) : "{}";
+  const systemMessage = text(message);
+  return JSON.stringify({ ...(reason ? { decision: "block", reason } : {}), ...(systemMessage ? { systemMessage } : {}) });
 };
 
 /**
  * What the hook does for one Codex event; returns the stdout text (for the selftest too).
- * opts: { env, ws (the workspace, else found from cwd), now, started (ms epoch: the budgets count from it) }.
+ * opts: { env, ws (the workspace, else found from cwd), now, started (ms epoch: the budgets count from it),
+ * verifyMs (when verify on Stop is cut off; verify-hook.mjs has the default) }.
  */
-export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null, now = new Date(), started = Date.now() } = {}) {
+export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null, now = new Date(), started = Date.now(), verifyMs } = {}) {
   const empty = mode === "stop" || mode === "verify" ? "{}" : "";
   try {
     if (!MODES.includes(mode)) return "";
@@ -300,8 +302,8 @@ export function runCodexHook(mode, input, { env = process.env, ws: wsArg = null,
     }
 
     if (mode === "verify") {
-      const v = decideVerify({ ...payload, cwd, hook_event_name: "Stop" }, childEnv);
-      return stopOutput(v?.decision === "block" ? [v.reason] : []);
+      const v = decideVerify({ ...payload, cwd, hook_event_name: "Stop" }, childEnv, { deadlineMs: verifyMs });
+      return stopOutput(v?.decision === "block" ? [v.reason] : [], v?.systemMessage);
     }
 
     if (mode === "session-start") {

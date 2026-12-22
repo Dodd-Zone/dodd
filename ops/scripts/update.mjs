@@ -24,7 +24,8 @@
 //    the processes that hold the checkouts other than the dashboard itself (open
 //    Claude sessions run the Dodd MCP server from the core). Anything blocking:
 //    status "blocked" with the list, and nothing is stopped; with --stop-mcp, Dodd
-//    MCP servers are stopped first when they are all that blocks.
+//    MCP servers are stopped first when they are all that blocks. Short agent-hook jobs
+//    (the Stop-hook verify) are waited for, up to about 20 seconds, when nothing else blocks.
 // 2. prepare the update transaction (upgrade.mjs --phase prepare) while the dashboard runs:
 //    installs, the smoke test and the new core's check of the planned packs. A failure
 //    stops here, with nothing stopped (status "failed").
@@ -171,6 +172,12 @@ function plan() {
 
 // A Dodd MCP server: <checkout>/services/mcp/bin/dodd-mcp.mjs, started by a Claude session.
 const MCP_SERVER = /[\\/]services[\\/]mcp[\\/]bin[\\/]dodd-mcp\.mjs/i;
+// A short agent-hook job: the Stop-hook verify (`wt.mjs hook-stop` / `hook-verify`) and the Claude Code, Codex
+// or Antigravity hook script that started it and waits for it. It ends some seconds after an agent's turn.
+const HOOK_JOB = /[\\/](?:wt\.mjs["']*\s+["']*hook-(?:stop|verify)|verify-hook\.mjs|codex-hook\.mjs["']*\s+["']*verify|agy-hook\.mjs["']*\s+["']*stop)(?![\w.-])/i;
+// How long to wait for hook jobs. The dashboard gives --check 60 seconds, the plan included, so --check looks again
+// only in its first 40 seconds. DODD_UPDATE_HOOK_WAIT_MS is for tests only.
+const HOOK_WAIT_MS = Number(process.env.DODD_UPDATE_HOOK_WAIT_MS) > 0 ? Number(process.env.DODD_UPDATE_HOOK_WAIT_MS) : 20000;
 
 /** Fast Windows TCP listener lookup via netstat -ano (avoids loading NetTCPIP in PowerShell). */
 function firstListenerPidWin(port) {
@@ -192,37 +199,46 @@ function firstListenerPidWin(port) {
   return anyListening ? matched : null;
 }
 
-/** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, name, cmd, mcp }]. */
+/** A PowerShell string literal. PowerShell takes the typographic quotes for an apostrophe too, so each one is doubled. */
+const psQuote = (s) => `'${s.replace(/['\u2018-\u201b]/g, '$&$&')}'`;
+
+/** Processes that hold the checkouts, other than the dashboard's own tree and this one: [{ pid, parent, name, cmd, mcp }]. */
 function holders(dirs) {
   if (!win) return [];
   const listenerPid = firstListenerPidWin(PORT);
   const ps = [
-    `$dirs = @(${dirs.map((d) => `'${d.replace(/'/g, "''")}'`).join(', ')})`,
+    `$dirs = @(${dirs.map(psQuote).join(', ')})`,
     '$all = @{}; Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ForEach-Object { $all[[int]$_.ProcessId] = $_ }',
     // This updater and the shells that started it.
     `$skip = @{}; $cur = $all[${process.pid}]; while ($cur -and -not $skip.ContainsKey([int]$cur.ProcessId)) { $skip[[int]$cur.ProcessId] = 1; $cur = $all[[int]$cur.ParentProcessId] }`,
-    // The dashboard: the listener on the port, up through node/pnpm/cmd to its window, and everything under that.
+    // The dashboard: the listener on the port and its launcher. The climb goes up through node/pnpm/cmd, but those
+    // are also what an agent or a terminal that started the launcher looks like: what is excused is the tree under
+    // the highest of them whose command line names a checkout, the workspace or start.bat (else the listener's).
+    `$marks = @($dirs) + ${psQuote(WS)}`,
+    "function Test-Launcher($p) { $c = ([string]$p.CommandLine).Replace('/', '\\'); $c -match '(^|[\\\\ \"])start\\.bat' -or @($marks | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 }",
     listenerPid !== null
       ? `$l = ${listenerPid ? `@{ OwningProcess = ${listenerPid} }` : '$null'}`
       : `$l = Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1`,
     'if ($l) {',
-    '  $top = $all[[int]$l.OwningProcess]',
-    "  while ($top) { $p = $all[[int]$top.ParentProcessId]; if ($p -and $p.CreationDate -le $top.CreationDate -and @('node.exe','pnpm.exe','cmd.exe') -contains $p.Name) { $top = $p } else { break } }",
-    '  $queue = New-Object System.Collections.Queue; $queue.Enqueue([int]$top.ProcessId)',
-    '  while ($queue.Count) { $id = $queue.Dequeue(); if ($skip.ContainsKey($id)) { continue }; $skip[$id] = 1; $all.Values | Where-Object { [int]$_.ParentProcessId -eq $id } | ForEach-Object { $queue.Enqueue([int]$_.ProcessId) } }',
+    '  $top = $all[[int]$l.OwningProcess]; $root = $top',
+    "  while ($top) { $p = $all[[int]$top.ParentProcessId]; if ($p -and $p.CreationDate -le $top.CreationDate -and @('node.exe','pnpm.exe','cmd.exe') -contains $p.Name) { $top = $p; if (Test-Launcher $p) { $root = $p } } else { break } }",
+    // The walk has its own visited set: started by the dashboard, this updater's ancestors are in $skip already,
+    // and their other children (a pack's service beside the dashboard) still belong to the launcher.
+    '  $seen = @{}; $queue = New-Object System.Collections.Queue; if ($root) { $queue.Enqueue([int]$root.ProcessId) }',
+    '  while ($queue.Count) { $id = $queue.Dequeue(); if ($seen.ContainsKey($id)) { continue }; $seen[$id] = 1; $skip[$id] = 1; $all.Values | Where-Object { [int]$_.ParentProcessId -eq $id } | ForEach-Object { $queue.Enqueue([int]$_.ProcessId) } }',
     '}',
     // The health widget pack is not a blocker: upgrade.mjs stops it before installing, and the dashboard starts it again.
-    "$p = @($all.Values | Where-Object { $c = $_.CommandLine; -not $skip.ContainsKey([int]$_.ProcessId) -and $c -and $c -notlike '*dodd-health.ps1*' -and @($dirs | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 } | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" })",
+    "$p = @($all.Values | Where-Object { $c = $_.CommandLine; -not $skip.ContainsKey([int]$_.ProcessId) -and $c -and $c -notlike '*dodd-health.ps1*' -and @($dirs | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 } | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$($_.CommandLine)\" })",
     "$p -join \"`n\"",
   ].join('\n');
   const file = path.join(os.tmpdir(), `dodd-update-check-${process.pid}.ps1`);
-  fs.writeFileSync(file, ps);
+  fs.writeFileSync(file, `\ufeff${ps}`); // Windows PowerShell reads a file without a BOM in the PC's own code page
   try {
     const r = run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]);
     return r.output.trim().split(/\r?\n/).filter(Boolean).map((l) => {
-      const [pid, name, ...rest] = l.split('\t');
+      const [pid, parent, name, ...rest] = l.split('\t');
       const cmd = rest.join('\t');
-      return { pid: Number(pid), name, cmd, mcp: MCP_SERVER.test(cmd) };
+      return { pid: Number(pid), parent: Number(parent), name, cmd, mcp: MCP_SERVER.test(cmd) };
     });
   } finally {
     fs.rmSync(file, { force: true });
@@ -397,12 +413,34 @@ const dirs = [CORE, ...(p.packs ?? []).map((x) => x.dir)];
 // The versions layout installs beside running code: Dodd MCP servers are not holders there.
 const sideBySide = p.layout === 'versions';
 const holdersNow = () => holders(dirs).filter((h) => !(sideBySide && h.mcp));
-let held = p.blockers?.length ? [] : holdersNow();
+let waited = null;
+/** Is this a short hook job, or a program one of them started (tsx starts an esbuild service from the core)? */
+function ofHookJob(h, list) {
+  for (const seen = new Set(); h && !seen.has(h.pid); h = list.find((x) => x.pid === h.parent)) {
+    if (HOOK_JOB.test(h.cmd)) return true;
+    seen.add(h.pid);
+  }
+  return false;
+}
+/** holdersNow, looked at again for a bounded time while everything that blocks is a short hook job. */
+async function holdersAfterHooks() {
+  const from = Date.now();
+  let list = holdersNow();
+  while (list.length && list.every((h) => ofHookJob(h, list)) && Date.now() - from < HOOK_WAIT_MS && !(flag('--check') && process.uptime() > 40)) {
+    await sleep(1000);
+    list = holdersNow();
+    waited = `waited ${Math.round((Date.now() - from) / 1000)} s for agent hook jobs`;
+  }
+  return list;
+}
+// Only an update or restart that would go ahead waits: nothing to install never refuses.
+const goes = flag('--restart-only') || !(p.error || p.upToDate);
+let held = p.blockers?.length ? [] : goes ? await holdersAfterHooks() : holdersNow();
 const block = held.map(describe);
 
 if (flag('--check')) {
   // mcpOnly: everything that blocks is a Dodd MCP server, so --stop-mcp would get past it.
-  console.log(JSON.stringify({ plan: p, blockers: block, mcpServers: held.filter((h) => h.mcp).map((h) => h.pid), mcpOnly: held.length > 0 && held.every((h) => h.mcp) }, null, 2));
+  console.log(JSON.stringify({ plan: p, blockers: block, mcpServers: held.filter((h) => h.mcp).map((h) => h.pid), mcpOnly: held.length > 0 && held.every((h) => h.mcp), ...(waited ? { waited } : {}) }, null, 2));
   process.exit(0);
 }
 
@@ -410,6 +448,7 @@ log(`Dodd update ${stamp}: workspace ${WS}, core ${CORE}, port ${PORT}`);
 try { pruneRestartLogs(); } catch { /* the logs folder is best effort */ }
 console.log(`Dodd update: workspace ${WS}, port ${PORT}. Log: ${logFile}`);
 for (const w of p.warnings ?? []) log(`warning: ${w}`);
+if (waited) say(`This update ${waited}.`);
 if (p.error) {
   status('failed', { error: p.error });
   say(`Not updated, nothing was stopped: no plan: ${p.error}`);
@@ -433,7 +472,9 @@ if (held.length && flag('--stop-mcp') && held.every((h) => h.mcp)) {
   log(`Stopping ${held.length} Dodd MCP server(s); their Claude sessions lose the Dodd tools until restarted.`);
   const left = stopMcp(held);
   await sleep(500);
-  held = holdersNow();
+  const before = waited;
+  held = await holdersAfterHooks();
+  if (waited !== before) say(`This update ${waited}.`);
   if (left.length) log(`still running: ${left.join(', ')}`);
 }
 if (held.length) {

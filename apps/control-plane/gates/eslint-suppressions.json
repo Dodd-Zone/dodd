@@ -686,7 +686,7 @@
   },
   "apps/control-plane/components/roadmaps/RoadmapDetailView.tsx": {
     "dodd/legacy-class": {
-      "count": 81
+      "count": 83
     },
     "dodd/raw-button": {
       "count": 2

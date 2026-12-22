@@ -6,6 +6,7 @@ import { cache } from "react";
 import { listSessionFolders, parentLabel, parseSessionPath } from "@dodd/lessons/session-roots";
 
 import { CONTENT_DIRS, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
+import { localDate } from "@dodd/tasks/derive";
 import { auditRoadmaps, type RoadmapHealthProblem } from "@dodd/roadmaps";
 import { contentModel } from "@/lib/content-model";
 import { readDoc } from "@/lib/data/doc-cache";
@@ -133,10 +134,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Age is measured from the document's own date, not its mtime: a checkout
  *  or a bulk edit touches every file and would make the whole tier look new. */
 function ageOf(item: Item, now: number): { date: string; ageDays: number } {
-  const dated = /^\d{4}-\d{2}-\d{2}/.test(item.date || "") ? Date.parse(item.date.slice(0, 10)) : NaN;
+  const written = /^\d{4}-\d{2}-\d{2}/.test(item.date || "") ? item.date.slice(0, 10) : "";
+  const dated = written ? Date.parse(written) : NaN;
   const at = Number.isFinite(dated) ? dated : item.mtime;
   return {
-    date: new Date(at).toISOString().slice(0, 10),
+    date: Number.isFinite(dated) ? written : localDate(new Date(at)),
     ageDays: Math.floor((now - at) / DAY_MS),
   };
 }

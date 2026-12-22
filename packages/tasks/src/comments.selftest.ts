@@ -3,12 +3,32 @@
 //
 //   pnpm --filter @dodd/tasks selftest
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { addComment, listComments } from "./comments.ts";
 import { captureNote, readNote, updateNote } from "./inbox.ts";
 import { openTaskStore } from "./store.ts";
+import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
+
+const WRITES = 10;
+const [, , mode, childState, childContent, childTask, startAt] = process.argv;
+if (mode === "writer") {
+  // One of two agents commenting on the same task: both start at the same moment and try again when told it is busy.
+  const store = openTaskStore({ stateDir: childState, contentDir: childContent });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, Number(startAt) - Date.now()));
+  for (let i = 0; i < WRITES; ) {
+    try {
+      addComment(store, childContent, childState, childTask, { text: `${process.pid} #${i}`, author: { kind: "agent", name: "writer" } });
+      i++;
+    } catch (error) {
+      if (!(error instanceof StoreBusyError)) throw error;
+    }
+  }
+  process.exit(0);
+}
 
 const root = fs.mkdtempSync(join(tmpdir(), "dodd-comments-"));
 const stateDir = join(root, ".dodd"), contentDir = join(root, "content");
@@ -103,6 +123,31 @@ try {
     fs.writeFileSync(fileOf(task4.id), `{"id":"C-seed0003","text":"a${" ".repeat(96 * 1024)}b"}\n`);
     const second = steady(() => { addComment(store, contentDir, stateDir, task4.id, { text: "one more", author: me }); });
     assert.ok(second.ok, `${second.ms.toFixed(1)} ms`);
+  });
+
+  check("while another write holds the task lock, a comment is refused as busy and nothing is written", () => {
+    const held = store.create({ title: "Held" });
+    addComment(store, contentDir, stateDir, held.id, { text: "first", author: me });
+    const before = fs.readFileSync(fileOf(held.id), "utf8");
+    withStoreWrite(stateDir, "task", () => {
+      assert.throws(() => addComment(store, contentDir, stateDir, held.id, { text: "second", author: me }), StoreBusyError);
+    });
+    assert.equal(fs.readFileSync(fileOf(held.id), "utf8"), before);
+    addComment(store, contentDir, stateDir, held.id, { text: "second", author: me });
+    assert.deepEqual(listComments(contentDir, held.id).map((c) => c.text), ["first", "second"], "the lock is free again");
+  });
+
+  const busy = store.create({ title: "Two writers" });
+  const startTogether = String(Date.now() + 3_000);
+  await Promise.all([1, 2].map(() => new Promise<void>((done, fail) => {
+    const p = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), "writer", stateDir, contentDir, busy.id, startTogether], { stdio: ["ignore", "ignore", "inherit"], windowsHide: true });
+    p.on("error", fail);
+    p.on("exit", (code) => (code === 0 ? done() : fail(new Error(`writer exit ${code}`))));
+  })));
+  check("two processes commenting at the same moment lose nothing", () => {
+    const texts = listComments(contentDir, busy.id).map((c) => c.text);
+    assert.equal(texts.length, 2 * WRITES);
+    assert.equal(new Set(texts).size, 2 * WRITES);
   });
 
   check("an inbox note keeps its words and inner blanks; only its trailing blanks go", () => {
