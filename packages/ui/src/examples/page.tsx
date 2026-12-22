@@ -1,13 +1,17 @@
 // The examples page: every example with its name, then the plain HTML forms. Bundled by scripts/examples-page.mjs.
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
 import { chartExamples } from './charts.tsx';
 import { feedbackExamples } from './feedback.tsx';
+import { readingExamples } from './reading.tsx';
 import { cases } from './cases.tsx';
 import { inputExamples } from './inputs.tsx';
 import { listExamples } from './lists.tsx';
 import { numberExamples } from './numbers.tsx';
+import { panelExamples } from './panels.tsx';
 import { rowExamples } from './rows.tsx';
+import { selectExamples } from './selects.tsx';
 import { statusExamples } from './status.tsx';
 
 const examples = [
@@ -16,9 +20,12 @@ const examples = [
   ...numberExamples,
   ...chartExamples,
   ...inputExamples,
+  ...selectExamples,
   ...rowExamples,
   ...listExamples,
   ...feedbackExamples,
+  ...panelExamples,
+  ...readingExamples,
 ];
 
 const id = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -60,4 +67,4 @@ function Page() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(location.hash === '#cases' ? <Cases /> : <Page />);
+createRoot(document.getElementById('root')!).render(<StrictMode>{location.hash === '#cases' ? <Cases /> : <Page />}</StrictMode>);

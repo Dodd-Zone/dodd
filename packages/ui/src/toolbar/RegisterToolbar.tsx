@@ -137,8 +137,9 @@ export function RegisterToolbar({ label, search, filters = [], sort, active, onC
           {more}
         </div>
       </div>
+      {/* Focus moves here, so its name leaves the number to the live text: it is read once. */}
       {selection ? (
-        <div ref={bar} role="group" aria-label={picked} tabIndex={-1} className="dodd-focus" data-part="selection">
+        <div ref={bar} role="group" aria-label="Selection" tabIndex={-1} className="dodd-focus" data-part="selection">
           <span data-part="picked" aria-hidden="true">{picked}</span>
           {selection.children}
           <Button variant="quiet" onClick={selection.onCancel}>Cancel</Button>
