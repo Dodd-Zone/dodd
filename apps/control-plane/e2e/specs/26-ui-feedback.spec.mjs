@@ -372,9 +372,23 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await name.press("Enter");
     await state("conflict");
     await settled(page);
-    await form.getByRole("button", { name: "Review" }).click();
-    assert.deepEqual(await events(), ["save Atlas", "save Atlas 2", "save Atlas 2", "compare"]);
-    assert.equal(await name.inputValue(), "Atlas 3");
+    const review = async (end) => { await settled(page); await form.getByRole("button", { name: "Review" }).click(); await answer(page, "doddCompare", end); };
+    await review(null);
+    await state("conflict");
+    assert.deepEqual([await name.inputValue(), await events()], ["Atlas 3", ["save Atlas", "save Atlas 2", "save Atlas 2", "compare Atlas 3"]], "a comparison that is only closed changes nothing");
+    // Settled: the form can be saved again, and Discard goes back to what is stored now.
+    await review({ stored: "Theirs", chosen: "Atlas 3" });
+    await state("dirty");
+    await form.getByRole("button", { name: "Save" }).waitFor();
+    await save("conflict");
+    await state("conflict");
+    await review({ stored: "Theirs", chosen: "Both" });
+    await state("dirty");
+    assert.equal(await name.inputValue(), "Both");
+    await settled(page);
+    await form.getByRole("button", { name: "Discard" }).click();
+    assert.equal(await name.inputValue(), "Theirs");
+    await state("clean");
   });
 
   check("save bar: in the form of the README, Discard goes back to what was saved last", async ({ page, ex }) => {
