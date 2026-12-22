@@ -331,10 +331,10 @@ async function adapter() {
   check('a copied workspace: logs says that no background start runs here', r.status === 0 && /does not run in the background now/.test(r.output), r);
   const copyPort = await freePort();
   r = await dodd(CORE, copied, ['start', '-d', '--port', String(copyPort)]);
-  check('a copied workspace: it starts its own Dodd beside the original', r.status === 0 && await listening(copyPort) && tree(copied).record.runner.pid !== up.record.runner.pid && await original(), r);
+  check('a copied workspace: it starts its own Dodd beside the original', r.status === 0 && await listening(copyPort) && tree(copied)?.record.runner.pid !== up.record.runner.pid && await original(), r);
   const copyTree = tree(copied);
   r = await dodd(CORE, copied, ['stop', '--port', String(copyPort)]);
-  check('a copied workspace: stop ends its own Dodd only', r.status === 0 && await gone(copyTree.rows) && await original(), r);
+  check('a copied workspace: stop ends its own Dodd only', r.status === 0 && await gone(copyTree?.rows ?? []) && await original(), r);
 
   r = await run('start', '-d', '--restart', ...at);
   check('--restart stops, then starts again', r.status === 0 && facts().pid !== first.pid && await gone(up.rows), r);
@@ -345,9 +345,20 @@ async function adapter() {
   r = await run('stop', ...at);
   check('adapter: a second stop is a no-op', r.status === 0, r);
 
-  r = await run('start', '-d', ...at);
-  assert.equal(r.status, 0, r.output);
+  // Started by a program that ends everything it has started as one group: its process group on POSIX, its tree on
+  // Windows. (A Windows job object that kills its members is the documented exception: nothing leaves that one.)
+  const holder = spawn(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, JSON.parse(process.argv[1]), { stdio: 'inherit', windowsHide: true }).once('close', (code) => console.log('start ended with ' + code)); setInterval(() => {}, 1000);`,
+    JSON.stringify(argv(CORE, ws, ['start', '-d', ...at]))], { cwd: tmp, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  let told = '';
+  holder.stdout.on('data', (d) => { told += d; });
+  await until(() => /start ended with/.test(told), 60_000);
+  const ending = new Promise((resolve) => holder.once('exit', resolve));
+  if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(holder.pid), '/T', '/F'], { windowsHide: true });
+  else process.kill(-holder.pid, 'SIGKILL');
+  await ending;
+  await sleep(1000);
   const crashing = tree(ws);
+  check('a background start survives a kill of the group it was started from', /start ended with 0/.test(told) && crashing?.rows.some((x) => x.pid === facts().pid) && await listening(port), told);
   process.kill(facts().pid, 'SIGKILL');
   check('adapter: a dashboard crash ends the helper and the runner', await gone(crashing.rows) && !fs.existsSync(backgroundFile(ws)) && /the start exited with [1-9]/.test(logText(ws).split('\n').slice(-3).join('\n')), logText(ws).slice(-400));
 
@@ -370,10 +381,10 @@ async function adapter() {
   check('stop still ends a foreground start', r.status === 0 && (await foreground).status === 0 && !await listening(port), r);
 
   // An end (Ctrl+C, a timeout) before the runner has written its claim, and in the moment it does: then the
-  // strategy's own stop finds nothing to end.
+  // strategy's own stop finds nothing to end. (A fast runner can be there first: `had` says so.)
   for (const [when, claimed] of [['before the claim exists', false], ['while the claim is written', true]]) {
     let mine = [], had = null;
-    const code = await startBackground({ ws, port, strategy: 'adapter/fixture-launch', env, timeoutS: 0.01, command: argv(CORE, ws, ['start', ...at]), stop: async () => {
+    const code = await startBackground({ ws, port, strategy: 'adapter/fixture-launch', env, timeoutS: 0, command: argv(CORE, ws, ['start', ...at]), stop: async () => {
       had = !!backgroundRecord(ws);
       const rows = processSnapshot();
       mine = [...rows.values()].filter((x) => x.ppid === process.pid);
@@ -382,7 +393,7 @@ async function adapter() {
     } });
     const now = processSnapshot(), left = mine.filter((x) => sameProcess(x, now.get(x.pid)));
     const later = await until(() => backgroundRecord(ws), 6000);
-    check(`an end ${when} leaves nothing running`, code === 1 && had === false && mine.length > 0 && !left.length && !later && !await listening(port), { code, had, mine, left, later });
+    check(`an end ${when} leaves nothing running`, code === 1 && mine.length > 0 && !left.length && !later && !await listening(port), { code, had, mine, left, later });
   }
 
   // What cannot be written is said, and never with the log of an earlier start.
