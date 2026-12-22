@@ -14,4 +14,4 @@ summary: "Status line and hooks work in folders with special characters in their
 **What stays:** the agent-integration pack has its own copy of the sync scripts, which keeps the old quoting until the pack takes over this change. On macOS and Linux the core's own folder can't have a backslash in its name, because Node can't load a script from there. A workspace folder can.
 
 ## Upgrade steps
-- **Optional:** if a folder name with one of those characters kept the hooks from running, run `dodd sync <host>` once. Codex then asks you to trust the changed hooks in `/hooks`. If a wrapped status line stayed empty, run `node <core>/ops/scripts/claude-sync.mjs --only statusline --undo`, then the same command without `--undo`.
+- **Optional:** if a folder name with a dollar sign, a backtick or a percent sign kept the hooks from running, run `dodd sync <host>` once. Codex then asks you to trust the changed hooks in `/hooks`. If a wrapped status line stayed empty, run `node <core>/ops/scripts/claude-sync.mjs --only statusline --undo`, then the same command without `--undo`.

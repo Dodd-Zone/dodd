@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "A task file with a blank line before its frontmatter is no longer written over, and one broken task file no longer stops the lookup of a project by an old label."
+summary: "Blank lines before a task's frontmatter no longer let a tool write over it — such a file now shows as a broken task file, and one broken task file no longer stops the lookup of a project by an old label."
 ---
 
 ## What changed

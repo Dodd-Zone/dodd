@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "The @dodd/ui charts say when data is missing or old: Health strip, Flow chart and Run dots. Nothing in an install changes: no host uses the package yet."
+summary: "Shared UI package: charts say when data is missing or old — Health strip, Flow chart and Run dots. Nothing in an install changes: no host uses @dodd/ui yet."
 ---
 
 ## What changed

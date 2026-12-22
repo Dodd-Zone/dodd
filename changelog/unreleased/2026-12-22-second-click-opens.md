@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "A second click on a task on the board always opens it, and a roadmap no longer shows a merged pull request as open"
+summary: "A second click on a task on the board always opens it — and a roadmap no longer shows a merged pull request as open."
 ---
 
 ## What changed

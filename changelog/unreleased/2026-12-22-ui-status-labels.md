@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "The @dodd/ui package gains its status and label components: status tones, Count badge, Key, Tag, Owner mark, Working now, Risk mark and Time. Nothing in an install changes: no host uses the package yet."
+summary: "Shared UI package: status and label components — status tones, Count badge, Key, Tag, Owner mark, Working now, Risk mark and Time. Nothing in an install changes: no host uses @dodd/ui yet."
 ---
 
 ## What changed

@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "A job in a time zone Dodd doesn't know never keeps the scheduler from starting, and its details on System > Jobs say why it doesn't run."
+summary: "A job in an unknown time zone never keeps the scheduler from starting — and its details on System > Jobs say why it doesn't run."
 ---
 
 ## What changed

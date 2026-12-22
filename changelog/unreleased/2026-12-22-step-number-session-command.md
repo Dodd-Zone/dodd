@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "A number shared by two steps no longer updates the wrong one, and a Codex session no longer gets Claude's resume command."
+summary: "A number shared by two steps no longer updates the wrong one — and a Codex session no longer gets Claude's resume command."
 ---
 
 ## What changed

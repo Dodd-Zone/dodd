@@ -10,6 +10,6 @@ summary: "Run Dodd without a terminal: `dodd start --background` and `dodd logs`
 - **Changed:** `dodd start` while this workspace's dashboard runs now says so, with its address, and starts nothing (exit 0). It used to stop the dashboard and start it again. `dodd start --restart` does that now, for launch adapters too. Another program or another workspace on the port has its own message.
 
 ## Upgrade steps
-- **After:** if you restart Dodd by running `start.bat` or `dodd start` again, run `dodd start --restart` instead.
+- **After:** if you restart Dodd by running `start.bat` or `dodd start` again, run `dodd start --restart` instead. 0.64 does not know `--restart` and `--background` and refuses them, so change such a script back if you go back.
 - **Optional:** `dodd start --background --restart` moves a running dashboard into the background.
-- **Verify:** `dodd start --background`, close the terminal, then `dodd logs` in a new one.
+- **Verify:** `dodd start --background --restart`, close the terminal, then `dodd logs` in a new one.

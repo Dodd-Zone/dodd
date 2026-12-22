@@ -11,4 +11,4 @@ summary: "Roadmaps show dropped steps apart from done ones, and done asks for pr
 - `roadmap_step_update` refuses `done` until the step's note says `Proof:` and what was checked. Steps that are done without it still count and are marked: `unproven` in the tools, "No proof" on the page. A complete or archived roadmap isn't marked.
 
 ## Upgrade steps
-- **Optional:** run `roadmap_sync` on an active roadmap to correct steps whose task was dropped. An older Dodd reads `dropped` in a stream file as `todo`, so after a rollback those steps show as open.
+- **Optional:** run `roadmap_sync` on an active roadmap to correct steps whose task was dropped. An older Dodd reads `dropped` in a stream file as `todo`, so after a rollback those steps show as open, and `roadmap_sync` there writes them as done. A `roadmap_sync` on this release corrects that.
