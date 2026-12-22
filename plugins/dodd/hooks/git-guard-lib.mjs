@@ -677,14 +677,14 @@ export function repoOfUrl(url) {
 /**
  * The owner/name an address on GitHub ends in, lower case, whatever stands before it and however
  * long it is; null for a local path and for another host. An ssh host alias counts when it names
- * GitHub: github-work, github.com-work. GitHub's host counts anywhere before the repo, as a whole name.
+ * GitHub: github-work, github.com-work, work-github.com. GitHub's host counts anywhere before the repo, as a whole name.
  */
 function repoAtEnd(url) {
   const at = remoteParts(trimRepoEnding(String(url ?? "").trim().toLowerCase()));
   if (!at || at.scheme === "file") return null;
   const { host } = at;
   const isGitHub = (name) => name === "github.com" || name.endsWith(".github.com");
-  const alias = at.scheme.includes("ssh") && (/^github\.com[-_]/.test(host) || (host.includes("github") && !host.includes(".")));
+  const alias = at.scheme.includes("ssh") && (host.split(/[-_]/).some(isGitHub) || (host.includes("github") && !host.includes(".")));
   const names = `${host}/${at.port}/${at.path}`.split(/[^\w.\\-]+/).filter(Boolean); // A path with "\" is one name.
   if (!alias && !names.slice(0, -2).some(isGitHub)) return null;
   return names.slice(-2).join("/");

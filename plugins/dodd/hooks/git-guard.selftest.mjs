@@ -318,12 +318,12 @@ check("repoOfUrl: ssh alias, https, scp", repoOfUrl("git@github-personal:dodd-zo
     `https://${"u".repeat(3000)}${"@"}github.com/dodd-zone/dodd.git`, `https://github.com/dodd-zone/dodd${"/".repeat(3000)}`, `https://github.com${"/".repeat(3000)}dodd-zone/dodd`, `git@github.com:dodd-zone/dodd${".git".repeat(1000)}`,
     "https://github.com:x/dodd-zone/dodd", "ssh://git@github.com:22/~/dodd-zone/dodd",
     "https::https://github.com/dodd-zone/dodd", `https::https://user${"@"}GitHub.com:443/dodd-zone/dodd.git`, "https://example.org/https://github.com/dodd-zone/dodd", "https://example.org/github.com/dodd-zone/dodd.git", "https://example.org/github.com:dodd-zone/dodd", "https://example.org/?u=github.com/dodd-zone/dodd",
-    `git${"@"}example.org:github.com/dodd-zone/dodd`, "work:github.com/dodd-zone/dodd", "https://github.com:dodd-zone/dodd",
+    `git${"@"}example.org:github.com/dodd-zone/dodd`, "work:github.com/dodd-zone/dodd", "https://github.com:dodd-zone/dodd", "work-github.com:dodd-zone/dodd", "ssh://work-github.com/dodd-zone/dodd",
   ];
   const other = [
     "/srv/git/dodd-zone/dodd.git", "../dodd-zone/dodd", "C:/tmp/github/dodd-zone/dodd.git", "'C:\\tmp\\github.com\\dodd-zone\\dodd'", "file:///srv/github/dodd-zone/dodd", "file://github/dodd-zone/dodd", "./github:dodd-zone/dodd",
     "https://gitlab.com/dodd-zone/dodd", "https://gitlab.com:443/github/dodd-zone/dodd", `ssh://git${"@"}github.example.org:22/dodd-zone/dodd`, "https://github.com.example.org/dodd-zone/dodd", "https://notgithub.com:443/dodd-zone/dodd", `https://github.com${"@"}example.org/dodd-zone/dodd`,
-    "https://notgithub.com/dodd-zone/dodd", "https://www.notgithub.com/dodd-zone/dodd", "notgithub.com:dodd-zone/dodd", "https://example.org/notgithub.com/dodd-zone/dodd", "https://example.org/github.com.example.org/dodd-zone/dodd", "https://example.org/github.com/someone/dodd",
+    "https://notgithub.com/dodd-zone/dodd", "https://www.notgithub.com/dodd-zone/dodd", "https://work-github.com/dodd-zone/dodd", "notgithub.com:dodd-zone/dodd", "https://example.org/notgithub.com/dodd-zone/dodd", "https://example.org/github.com.example.org/dodd-zone/dodd", "https://example.org/github.com/someone/dodd",
     "/srv/github.com/dodd-zone/dodd", "../github.com/dodd-zone/dodd", "file:///srv/github.com/dodd-zone/dodd",
     "https://GitHub.com/someone/dodd", "ssh://git@github.com:22/dodd-zone/dodd-cli", "https://github.com:443/dodd-zone/dodd.wiki.git", "github-work:someone/dodd",
   ];
