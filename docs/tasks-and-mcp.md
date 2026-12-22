@@ -591,8 +591,10 @@ the workspace the server runs for (`DODD_HOME`):
   `date` and `dry_run`.
 - **The folder** (`packages/lessons/src/session-home.mjs`, shared with the
   checkpoint hook), first match wins:
-  1. the folder that already records this session;
-  2. the `home` given;
+  1. the `home` given: the folder there that already records this session, else
+     a new one. When another mission's folder records the session, the write is
+     refused and names that folder; leave out `home` to write there;
+  2. the folder that already records this session;
   3. the session's task (the presence record's `task`, else a task whose
      `sessions:` lists the id): its first `links:` entry that names a mission;
   4. the parent session's home (presence `parent`);
@@ -608,7 +610,9 @@ the workspace the server runs for (`DODD_HOME`):
     is added;
   - a `schema: 3` summary or a `schema: 2` interaction log must pass its schema;
   - only these file names, only inside a session folder, at most 64 KB
-    (a checkpoint 12 KB).
+    (a checkpoint 12 KB);
+  - no link on the way from `content/` to the file, whether it points outside
+    `content/` or to another folder in it (`content/` itself may be a link).
 - **A checkpoint** goes to the session's local
   `.dodd/sessions/<id>/checkpoint.md`, never into `content/`, and is never
   committed. Harnesses without the pre-compaction hook use it before `/compact`.

@@ -236,6 +236,8 @@ function ciOnHead(sha, cwd, ghBase) {
   let url = null;
   let complete = false;
   const seen = new Set();
+  const cancelled = []; // failures unless a newer run of the same check succeeded
+  const succeeded = []; // { key, id, suite } of the successful runs a cancelled one may be excused by
   for (let page = 1; page <= 20; page++) {
     const r = ghGet(`${ghBase}/commits/${sha}/check-runs?per_page=100&page=${page}`, cwd);
     if (!r.ok) return unavailable(`check-runs: ${r.error}`);
@@ -252,7 +254,14 @@ function ciOnHead(sha, cwd, ghBase) {
       const name = run.name || String(run.id);
       if (run.head_sha.toLowerCase() !== sha) return fail(`check run "${name}" belongs to ${run.head_sha.slice(0, 12) || 'no SHA'}, not the head`);
       if (run.status !== 'completed') return fail(`check run "${name}" is ${JSON.stringify(run.status)}, not completed`);
-      if (run.conclusion === 'success') successes++;
+      // A check is one name from one app. Run ids grow, but a re-run of an older workflow run gets a new id
+      // too and still checks what that run was started for: it keeps the older check suite.
+      const key = isObj(run.app) && Number.isInteger(run.app.id) && run.name ? `${run.app.id} ${run.name}` : null;
+      const suite = isObj(run.check_suite) && Number.isInteger(run.check_suite.id) ? run.check_suite.id : null;
+      if (run.conclusion === 'success') {
+        successes++;
+        if (key) succeeded.push({ key, id: run.id, suite });
+      } else if (run.conclusion === 'cancelled') cancelled.push({ key, id: run.id, suite, name });
       else if (run.conclusion !== 'neutral' && run.conclusion !== 'skipped') return fail(`check run "${name}" concluded ${JSON.stringify(run.conclusion)}`);
       if (!url && typeof run.html_url === 'string') url = run.html_url;
     }
@@ -262,6 +271,11 @@ function ciOnHead(sha, cwd, ghBase) {
     if (!d.check_runs.length) break;
   }
   if (!complete) return fail(`check-runs truncated (${fetched} of ${total} fetched)`);
+  // A cancelled run blocks unless the same check ran again later on this commit and succeeded: editing
+  // a PR's text, for example, cancels the check in progress and starts a new one. A re-run of an older run is not later.
+  for (const c of cancelled) {
+    if (!(c.key && c.suite !== null && succeeded.some((s) => s.key === c.key && s.id > c.id && s.suite >= c.suite))) return fail(`check run "${c.name}" concluded "cancelled" and no newer run of it succeeded`);
+  }
 
   const s = ghGet(`${ghBase}/commits/${sha}/status?per_page=100&page=1`, cwd);
   if (!s.ok) return unavailable(`status: ${s.error}`);

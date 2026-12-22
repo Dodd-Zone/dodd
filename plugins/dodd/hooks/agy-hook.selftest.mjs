@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { cleanAgyPrompt, mapAgyToolCall } from "./agy-hook.mjs";
 import { readPresence } from "../../../packages/core-lib/src/presence.mjs";
+import { selftestEnv } from "../../../packages/core-lib/src/test-env.mjs";
 import { activationsFile, createBaseline } from "../../../packages/lessons/src/activation.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -114,8 +115,8 @@ const SESSION = "54f63748-3549-4ca5-8de9-6391152e1fd5";
  * otherwise beats --ws, so the hook reads the real workspace, not the temp one).
  */
 function cleanEnv(extra = {}) {
-  const env = { ...process.env, DODD_CLAUDE_JSON: path.join(tmp, "no-claude.json") };
-  for (const k of ["DODD_HOME", "JARVIS_HOME", "DODD_HARNESS", "DODD_LESSONS", "DODD_PRESENCE", "DODD_MODEL_ADVICE", "DODD_LESSONS_STOP", "T3CODE_THREAD_ID"]) delete env[k];
+  const env = selftestEnv(process.env, { DODD_CLAUDE_JSON: path.join(tmp, "no-claude.json") });
+  delete env.T3CODE_THREAD_ID;
   return { ...env, ...extra };
 }
 
