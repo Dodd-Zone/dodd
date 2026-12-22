@@ -504,9 +504,17 @@ describe("Side panel", { concurrency: true }, () => {
     await live.getByRole("button", { name: "Verify webhook retry backoff limits" }).click();
     const field = live.getByRole("textbox", { name: "Title" });
     await field.fill("Preserve the idempotency key of every payout across retries, also when the bank answers after the cut-off time and the worker has been restarted");
-    const before = (await box(field)).height;
+    const [before, whole] = [(await box(field)).height, await field.evaluate((e) => e.scrollHeight <= e.clientHeight)];
+    assert.ok(whole && before < 80, `a wide window has room for it in one or two lines: ${before}`);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForFunction(([e, h]) => e.offsetHeight > h + 20 && e.scrollHeight <= e.clientHeight, [await field.elementHandle(), before], { timeout: 5_000 }).catch(async () => assert.fail(JSON.stringify([before, await box(field)])));
+    // However long or short the title is, the field stays inside its header and can be typed into.
+    for (const [width, text] of [[360, "Preserve the key of every payout ".repeat(12)], [360, "x".repeat(300)], [1920, "x".repeat(300)], [1920, "Preserve the key of every payout ".repeat(12)], [1920, ""], [360, ""]]) {
+      await page.setViewportSize({ width, height: 844 });
+      await field.fill(text);
+      const [inner, outer] = [await box(field), await box(live.locator(".dodd-record-header"))];
+      assert.ok(inner.x >= outer.x && inner.right <= outer.right + 0.5 && inner.width >= 150, `${width}px, ${text.length} letters: ${JSON.stringify([inner, outer])}`);
+    }
   });
 
   check("tabs: the arrow keys show another one, what was typed stays, and without a script the first look is right", async ({ page, ex, plain, events }) => {

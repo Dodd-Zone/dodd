@@ -95,7 +95,8 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     title: (
       <span data-part="edit" {...keepFocus}>
         <textarea
-          ref={field} rows={1} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
+          // A wide header makes room for as many letters as `cols` says, and without it for 20.
+          ref={field} rows={1} cols={Math.max(20, text.length)} dir="auto" className="dodd-input dodd-focus" data-part="field" aria-label="Title" value={text} readOnly={renaming}
           aria-busy={renaming || undefined} aria-invalid={failed ? true : undefined} aria-describedby={failed ? `${id}-error` : undefined}
           onChange={(e) => setEdit({ ...edit, text: e.target.value })} onKeyDown={onKeyDown}
           // Not when the whole window loses focus: the field still has it then.
