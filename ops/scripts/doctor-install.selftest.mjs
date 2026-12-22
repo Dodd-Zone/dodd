@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildStatuslineCommand } from './claude-sync.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
-import { artifactCoreRows, artifactStartProblem, isRuntimeFile } from './lib/doctor-artifact.mjs';
+import { artifactCoreRows, artifactStartProblem, isRouteCacheCopy, isRuntimeFile } from './lib/doctor-artifact.mjs';
 import { assembleArtifact, createLink } from './lib/release-artifact.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
@@ -308,6 +308,11 @@ try {
   put('package.json', '{"name":"fixture","version":"1.2.3"}\n');
   put('packages/core-lib/package.json', '{"name":"@dodd/core-lib"}\n');
   put('apps/control-plane/.next/BUILD_ID', 'fixture-build\n');
+  // A prerendered route as Next ships it, and below the copy a running dashboard leaves in its route cache.
+  const ICON = '<svg/>\n';
+  const ICON_META = { status: 200, headers: { 'cache-control': 'public, max-age=31536000', 'content-type': 'image/svg+xml' }, routeCache: { isFallback: false } };
+  put('apps/control-plane/.next/server/app/icon.svg.body', ICON);
+  put('apps/control-plane/.next/server/app/icon.svg.meta', JSON.stringify(ICON_META));
   put(SQLITE, 'native\n');
   put(SHARP, 'sharp native\n');
   createLink(art, { path: 'node_modules/@dodd/core-lib', target: '../../packages/core-lib', type: 'dir' });
@@ -323,7 +328,7 @@ try {
   assert.equal(a['release artifact']?.result, 'info');
   assert.match(a['release artifact'].detail, /^dodd-core 1\.2\.3 for .* \(tag v1\.2\.3, commit abababababab\)/);
   assert.equal(a.integrity?.result, 'ok', a.integrity?.detail);
-  assert.match(a.integrity.detail, /^5 files and 1 links match dodd-release\.json/);
+  assert.match(a.integrity.detail, /^7 files and 1 links match dodd-release\.json/);
   assert.equal(a.platform, undefined);
   // The launcher's quick check: a valid manifest for this platform with the release's build.
   assert.equal(artifactStartProblem(art), null);
@@ -339,19 +344,47 @@ try {
   assert.equal(artRows().integrity.result, 'ok', 'runtime files are not extra');
   // A normal dashboard run also leaves Next's route cache (served icon.svg) under .next/server and, beside
   // .next, the remote-access launcher's owner records (a folder per launch, with an ignore file).
-  put('apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.body', '<svg/>\n');
-  put('apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.meta', '{}\n');
+  const ROUTES = 'apps/control-plane/.next/server/route-cache/';
+  const ENTRY = `${ROUTES}APP_ROUTE/46324d98b8e71cdc62410a339bc8cac206ca0a652c8fd0a60955b78d02081b73/$/icon.svg`;
+  put(`${ENTRY}.body`, ICON);
+  put(`${ENTRY}.meta`, JSON.stringify({ ...ICON_META, routeCacheLastModified: 1700000000000 }));
   put('apps/control-plane/..next.dodd-owners/.gitignore', '*\n');
   put('apps/control-plane/..next.dodd-owners/owner-1234/state.json', '{}\n');
   fs.mkdirSync(path.join(art, 'apps/control-plane/..next.dodd-owners/owner-empty'), { recursive: true });
-  assert.equal(artRows().integrity.result, 'ok', 'route cache and owner records are not extra');
-  assert.equal(isRuntimeFile('apps/control-plane/.next/server/route-cache/APP_ROUTE/0a1b/$/icon.svg.meta'), true);
+  fs.mkdirSync(path.join(art, ROUTES, 'APP_ROUTE/empty'), { recursive: true });
+  assert.equal(artRows().integrity.result, 'ok', artRows().integrity.detail);
+  // The route cache is judged by content: a copy passes only while it says what the shipped file says.
+  const flagged = (rel, text, why) => {
+    const before = fs.existsSync(path.join(art, rel)) ? fs.readFileSync(path.join(art, rel)) : null;
+    put(rel, text);
+    const row = artRows().integrity;
+    assert.equal(row.result, 'fail', why);
+    assert.ok(row.detail.startsWith(`1 not in the release (${rel})`), `${why}: ${row.detail}`);
+    if (before) put(rel, before);
+    else fs.rmSync(path.join(art, rel));
+  };
+  flagged(`${ENTRY}.body`, '<svg></svg>\n', 'a body with other bytes');
+  flagged(`${ENTRY}.meta`, JSON.stringify({ ...ICON_META, status: 404 }), 'a meta with another status');
+  flagged(`${ENTRY}.meta`, JSON.stringify({ ...ICON_META, headers: { ...ICON_META.headers, 'content-type': 'text/plain' } }), 'a meta with another header value');
+  flagged(`${ENTRY}.meta`, JSON.stringify({ ...ICON_META, headers: { ...ICON_META.headers, 'x-other': '1' } }), 'a meta with an added header');
+  flagged(`${ENTRY}.meta`, '{', 'a meta that is not JSON');
+  flagged(`${ENTRY}.html`, ICON, 'another file type');
+  flagged(`${ENTRY.replace('icon.svg', 'other.svg')}.body`, ICON, 'an entry with no shipped counterpart');
+  flagged(`${ROUTES}icon.svg.body`, ICON, 'an entry outside the folders Next uses');
+  put(`${ENTRY}.meta`, JSON.stringify({ routeCacheLastModified: 1, headers: Object.fromEntries(Object.entries(ICON_META.headers).reverse()), status: 200 }));
+  assert.equal(artRows().integrity.result, 'ok', 'the time and the key order do not count');
+  // A path that climbs out is never the running core's, under any of its folders.
+  const manifest = JSON.parse(fs.readFileSync(path.join(art, 'dodd-release.json'), 'utf8'));
+  assert.equal(isRouteCacheCopy(art, manifest, `${ENTRY}.body`), true);
+  for (const sep of ['/', '\\']) {
+    assert.equal(isRouteCacheCopy(art, manifest, `${ENTRY.replace('icon.svg', ['x', '..', 'icon.svg'].join(sep))}.body`), false);
+    assert.equal(isRuntimeFile(`apps/control-plane/.next/cache/${['x', '..', '..', 'BUILD_ID'].join(sep)}`), false);
+  }
+  assert.equal(isRouteCacheCopy(art, manifest, `${ROUTES}../`), false);
   assert.equal(isRuntimeFile('apps/control-plane/..next.dodd-owners/.gitignore'), true);
   assert.equal(isRuntimeFile('apps/control-plane/..next.dodd-owners/owner-empty/'), true);
   // Anchored: the same names elsewhere, and build output next to them, are still extra.
-  assert.equal(isRuntimeFile('node_modules/x/apps/control-plane/.next/server/route-cache/a'), false);
-  assert.equal(isRuntimeFile('apps/control-plane/.next/server/route-cache'), false);
-  assert.equal(isRuntimeFile('apps/control-plane/.next/server/app/route-cache/a'), false);
+  for (const rel of [`node_modules/x/${ENTRY}.body`, ROUTES.slice(0, -1), 'apps/control-plane/.next/server/app/route-cache/icon.svg.body']) assert.equal(isRouteCacheCopy(art, manifest, rel), false, rel);
   assert.equal(isRuntimeFile('apps/control-plane/..next.dodd-owners'), false);
   assert.equal(isRuntimeFile('apps/control-plane/..next.dodd-owners-x/a'), false);
   assert.equal(isRuntimeFile('apps/other/..next.dodd-owners/a'), false);
@@ -368,7 +401,7 @@ try {
   assert.equal(isRuntimeFile(`${SQLITE}.shared-1-x`, [SQLITE]), false);
   put('apps/control-plane/.next/server/x.js', 'planted\n');
   assert.match(artRows().integrity.detail, /1 not in the release \(apps\/control-plane\/\.next\/server\/x\.js\)/);
-  fs.rmSync(path.join(art, 'apps/control-plane/.next/server'), { recursive: true });
+  fs.rmSync(path.join(art, 'apps/control-plane/.next/server/x.js'));
   // better-sqlite3's binary replaced for another Node ABI is ensure-native's repair: integrity holds
   // but never says every file matches. With the build's own ABI it is a change.
   put(SQLITE, 'rebuilt\n');
