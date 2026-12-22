@@ -7,7 +7,7 @@
 import { dirname, join } from "node:path";
 import { configFileOf, repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
 import cron from "node-cron";
-import parser from "cron-parser";
+import { CronExpressionParser } from "cron-parser";
 import {
   effectiveEnabled,
   isSchedulerPaused,
@@ -570,7 +570,7 @@ export function cronError(expr: string, timezone: string): string | null {
   if (!cron.validate(e)) return `not a valid cron expression: '${e}'`;
   if (!validTimezone(timezone)) return unknownZone(timezone);
   try {
-    parser.parseExpression(e, { tz: timezone }).next();
+    CronExpressionParser.parse(e, { tz: timezone }).next();
   } catch (err) {
     return `cannot plan '${e}': ${(err as Error).message}`;
   }

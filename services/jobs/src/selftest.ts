@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import parser from "cron-parser";
+import { CronExpressionParser } from "cron-parser";
 import { repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
 import { defaultJobGroup, discoverModules, listModules, loadWorkspaceConfig, moduleContributions, resolveModuleConfig, writeJobEnabled, type JobConfig } from "@dodd/job-config";
 import { discoverJobDefinitions, jobSources } from "./discover.ts";
@@ -88,7 +88,7 @@ const dir = mkdtempSync(join(tmpdir(), "jobs-"));
 const store = openRunStore(join(dir, "rs.db"));
 const daily = byName("daily-briefing");
 const now = new Date("2026-06-10T12:00:00.000Z");
-const prevFire = parser.parseExpression(toCron(daily), { currentDate: now, tz: daily.timezone }).prev().toISOString();
+const prevFire = CronExpressionParser.parse(toCron(daily), { currentDate: now, tz: daily.timezone }).prev().toDate().toISOString();
 
 // planRuns takes the caller's effective-enabled check; these cases are about
 // seed/catchup/handled, so the job is on.
@@ -138,6 +138,27 @@ check("success at prevFire -> handled", plan[0].reason === "handled");
 
 plan = planRuns([daily], store, now, () => false);
 check("disabled (effective check false) -> disabled", plan[0].reason === "disabled");
+
+// 02:30 on the two nights the clock changes in Berlin: the spring change skips it, the autumn change repeats it.
+{
+  const night = { ...daily, name: "clock-change", cron: "30 2 * * *", timezone: "Europe/Berlin" };
+  const fires = (at: string) => { const [p] = planRuns([night], store, new Date(at), on); return `${p.prevFire} ${p.nextFire}`; };
+  const spring = [fires("2026-03-28T12:00:00.000Z"), fires("2026-03-29T12:00:00.000Z")];
+  check("spring clock change: the skipped 02:30 is planned an hour later on the clock, and the next night is back at 02:30",
+    spring.join() === "2026-03-28T01:30:00.000Z 2026-03-29T01:30:00.000Z,2026-03-28T01:30:00.000Z 2026-03-30T00:30:00.000Z", spring.join());
+  const autumn = [fires("2026-10-24T12:00:00.000Z"), fires("2026-10-25T01:45:00.000Z"), fires("2026-10-25T12:00:00.000Z")];
+  check("autumn clock change: the repeated 02:30 is one fire, the first, both before and after it",
+    autumn.join() === "2026-10-24T00:30:00.000Z 2026-10-25T00:30:00.000Z,2026-10-25T00:30:00.000Z 2026-10-26T01:30:00.000Z,2026-10-25T00:30:00.000Z 2026-10-26T01:30:00.000Z", autumn.join());
+}
+
+// A well-formed expression that can never fire (31 February) is an error with a reason; the job after it is still planned.
+{
+  const never = "0 9 31 2 *";
+  const [bad, good] = planRuns([{ ...daily, name: "never-fires", cron: never }, { ...daily, name: "beside-it" }], store, now, on);
+  check("an expression that can never fire is an error that says why, and the job beside it is still planned",
+    bad.reason === "error" && /day of month/.test(bad.detail ?? "") && good.reason === "seed", JSON.stringify([bad, good]));
+  check("cronError gives the same reason", /day of month/.test(cronError(never, "UTC") ?? ""), String(cronError(never, "UTC")));
+}
 
 // A run abandoned by a hard kill is still "running" in SQLite. The first job
 // delayed b-minute's 09:00 slot until after 09:01, and never reached c-minute.
