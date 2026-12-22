@@ -3,7 +3,7 @@
 //
 //   node --import tsx services/mcp/src/local-day.selftest.ts
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NIGHTS, inZone } from "../../../packages/core-lib/src/night-clock.mjs";
@@ -18,6 +18,7 @@ function check(name: string, cond: boolean, detail = ""): void {
 }
 
 const ws = mkdtempSync(join(tmpdir(), "dodd-mcp-day-"));
+mkdirSync(join(ws, "content"));
 for (const [i, night] of NIGHTS.entries()) {
   const session = `${i + 1}111abcd-0000-1111-2222-333344445555`;
   const result = inZone(night.zone, () => writeSessionLog(ws, { session_id: session, kind: "summary", content: "# Night\n", dry_run: true }, new Date(night.at)));

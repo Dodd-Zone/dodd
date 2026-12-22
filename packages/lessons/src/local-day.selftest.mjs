@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { NIGHTS, clockImport, inZone } from "../../core-lib/src/night-clock.mjs";
 import { selftestEnv } from "../../core-lib/src/test-env.mjs";
+import { createBaseline } from "./activation.mjs";
 import { FACTS_VERSION, factsDir } from "./facts.mjs";
 import { readQueue, runIntake } from "./queue.mjs";
 import { loadLessons } from "./store.mjs";
@@ -53,6 +54,8 @@ for (const [i, night] of NIGHTS.entries()) {
   const where = `${night.zone} at ${night.hour === 0 ? "00:30" : "23:30"}`;
   const ws = path.join(root, `ws${i}`);
   put(lessonFile(ws), LESSON);
+  // Only approved lessons are loaded and exported.
+  createBaseline(ws, () => LESSON);
 
   inZone(night.zone, () => {
     check(`${where}: the test process is in that zone`, new Date(at).getHours() === night.hour, String(new Date(at).getHours()));
@@ -86,7 +89,8 @@ for (const [i, night] of NIGHTS.entries()) {
     encoding: "utf8",
     env: selftestEnv(process.env, { TZ: night.zone, DODD_NO_BROWSER: "1" }),
   });
-  const exported = run.status === 0 ? fs.readFileSync(path.join(out, "night-lesson", "README.md"), "utf8") : "";
+  const exportedFile = path.join(out, "night-lesson", "README.md");
+  const exported = fs.existsSync(exportedFile) ? fs.readFileSync(exportedFile, "utf8") : "";
   check(`${where}: an exported lesson has the local day`, exported.includes(`exported ${night.day} from another Dodd workspace`), run.stderr || exported);
   check(`${where}: an exported lesson keeps its own dates`, /^created: 2026-06-10$/m.test(exported) && /^last_verified: 2026-06-10$/m.test(exported), exported);
 }
