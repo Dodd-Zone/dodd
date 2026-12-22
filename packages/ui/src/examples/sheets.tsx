@@ -1,10 +1,12 @@
 // What closes on Back: the Sheet, and a panel of the page with `useCloseRequest`. Made-up data.
 import { useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
+import { Combobox } from '../combobox/Combobox.tsx';
 import { Field } from '../field/Field.tsx';
 import { Menu } from '../menu/Menu.tsx';
 import { Select } from '../select/Select.tsx';
 import { Sheet } from '../sheet/Sheet.tsx';
+import { SidePanel } from '../side-panel/SidePanel.tsx';
 import { TextField } from '../text-field/TextField.tsx';
 import { useCloseRequest } from '../use-close-request.ts';
 import { emit, type Example } from './actions.tsx';
@@ -102,11 +104,31 @@ function Panel(): ReactElement {
   );
 }
 
+/** The Side panel over the page, with inputs of its own. */
+function RecordPanel(): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Open the task</Button>
+      {open ? (
+        <SidePanel record="ATLAS-142" title="Retry failed payouts" form="sheet" onClose={() => { emit('record closed'); setOpen(false); }}>
+          <div className="ex-stack">
+            <Select label="Priority" options={[{ value: 'p1', label: 'P1' }, { value: 'p2', label: 'P2' }]} defaultValue="p2" onValueChange={(v) => emit(`priority:${v}`)} />
+            <Field label="Project"><Combobox options={[{ value: 'atlas', recordKey: 'ATLAS', label: 'Payments' }]} /></Field>
+            <Menu label="Task actions" items={[{ id: 'copy', label: 'Copy link', icon: 'copy' }]} onSelect={emit} />
+          </div>
+        </SidePanel>
+      ) : null}
+    </>
+  );
+}
+
 export const sheetExamples: readonly Example[] = [
   { component: 'Sheet', name: 'with a text field', node: <Note /> },
   { component: 'Sheet', name: 'kept open by its host', node: <Kept /> },
   { component: 'Sheet', name: 'longer than the window', node: <Report /> },
   { component: 'Sheet', name: 'in a clickable row', node: <InRow /> },
   { component: 'Sheet', name: 'of a list that stays open', node: <KeptList /> },
+  { component: 'Sheet', name: 'in a side panel', node: <RecordPanel /> },
   { component: 'Close request', name: 'a panel of the page', node: <Panel /> },
 ];
