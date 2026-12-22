@@ -67,7 +67,6 @@ export { outsideAddress, pictureHtml, PICTURE_STATES, type OutsidePictureOptions
 export { watchDocument } from './document/watch.ts';
 export { CodeBlock, type CodeBlockProps } from './code-block/CodeBlock.tsx';
 export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
-export { refuseSecondPress } from './second-press.ts';
 export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';
