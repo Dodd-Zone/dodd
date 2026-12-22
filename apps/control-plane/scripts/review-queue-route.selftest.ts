@@ -612,12 +612,16 @@ async function main() {
   await check("a knowledge update shows its whole reason and each file's text, now and as proposed, or that it changed meanwhile", async () => {
     const clean = snapshot(), u = String.fromCodePoint, reason = `${"Why it is so. ".repeat(40).trim()}${u(0x202e)}!`, file = "content/projects/aa/a-new.md";
     const text = `# Notes\nOriginal.\n- Added${u(0x200b)}.\n`, p = context.proposeUpdate({ project: "AA", sourceId: "a-new", expectedDigest: BASE, text, reason });
-    const v = await full(`update:AA/${p.id}`), part = { path: "projects/aa/a-new.md", line: 3, before: "", proposed: "- Added[U+200B].", holds: "before", cut: false };
+    const v = await full(`update:AA/${p.id}`), part = { path: "projects/aa/a-new.md", line: 3, before: "", proposed: "- Added[U+200B].", holds: "before", cut: false, note: null };
     assert.equal(v.summary, reason.replace(u(0x202e), "[U+202E]"), "whole");
     assert.deepEqual([v.files, fact(v, "Shown as")], [[part], p.nextDigest]);
     assert.deepEqual((await full(`update:BB/${set.id}`)).files.map((f) => [f.path, f.line, f.before, f.proposed, f.holds]), ["b-one", "b-two"].map((n) => [`projects/bb/${n}.md`, 3, "", "- Added.", "before"]));
     assert.deepEqual((await full(`update:AA/${moved.id}`)).files.map((f) => f.holds), ["other"]);
     assert.deepEqual((await full("candidate:c-new")).files, []);
+    for (const blank of ["# Notes\n\nOriginal.\n", "# Notes\nOriginal.", "# Notes\nOriginal.\n\n\n"]) {
+      const b = context.proposeUpdate({ project: "AA", sourceId: "a-new", expectedDigest: BASE, text: blank, reason: "Only blank" });
+      assert.equal((await full(`update:AA/${b.id}`)).files[0].note, "Only blank lines change, or the line break at the end.", JSON.stringify(blank));
+    }
     // The list is read at once and the update after it, so a write right after the call falls between the two.
     const between = async (write: () => void) => { const reading = loadReviewItem(`update:AA/${p.id}`); write(); const seen = await reading; restore(kept); return seen.status === "unread" ? seen.reason : seen.status; };
     const kept = snapshot(), changedNow = "It changed while it was read. Open it again.", record = `.dodd/knowledge-updates/${p.id}.json`, after = "# Notes\nOriginal.\n- Another.\n";

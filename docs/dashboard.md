@@ -1307,7 +1307,8 @@ reads only the store of its kind. It also only reads. `status` says what became 
     Inbound, whose own pages show the content;
   - `files`: for a knowledge update, each file it writes: `path`, and from `line` on the text it
     was proposed on (`before`) and the `proposed` one. `holds` says which of them the file has now,
-    or `other`; `cut` that the change is longer than Review shows. When the update isn't the one
+    or `other`; `cut` that the change is longer than Review shows; `note` what changes when the
+    two texts can't show it, such as blank lines. When the update isn't the one
     in the list any more, the answer is `unread`;
   - `evidence`: `references` (paths, as text; nothing opens them) and `sessions` (with a link
     when the session's log names it);

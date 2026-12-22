@@ -135,6 +135,7 @@ function updatePanel({ update: u }: UpdateRecord): Panel | null {
   const whole = readUpdate(WORKSPACE_ROOT, u.project, u.id), digest = "files" in whole ? whole.revisionSetDigest : whole.nextDigest;
   const files = ("files" in whole ? whole.files : [whole]).map((f): ReviewFile => ({
     path: visible(f.path), line: f.diff.startLine, before: visible(f.diff.removed), proposed: visible(f.diff.added), cut: f.diff.truncated,
+    note: !/\S/.test(f.diff.removed + f.diff.added) ? "Only blank lines change, or the line break at the end." : visible(f.diff.removed) === visible(f.diff.added) ? "Only line endings change." : null,
     holds: f.currentDigest === f.baseDigest ? "before" : f.currentDigest === f.nextDigest ? "proposed" : "other",
   }));
   if (digest !== u.review?.digest || whole.status !== u.status || files.some((f) => f.holds === "other") !== u.review.changedElsewhere) return null;

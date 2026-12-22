@@ -131,6 +131,8 @@ export interface ReviewFile {
   holds: "before" | "proposed" | "other";
   /** The change is longer than Review shows, so the update can't be approved here. */
   cut: boolean;
+  /** Says what changes when the two texts can't show it, such as blank lines. */
+  note: string | null;
 }
 export type ReviewItemView =
   | {
@@ -294,16 +296,17 @@ const candidate: Adapter<CandidateRecord> = {
     const first = held ? { first: call("admit") } : {};
     // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
     const memory = item.source.kind === "memory", outside = staging && memory, risk = memory ? "outside" as const : null;
+    const pointer = memory ? ["The memory file it came from is replaced by a pointer to the lesson."] : [];
     const writes = [
       lessonsOn ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.",
       ...(always ? ["It goes to every session."] : []), ...(guard ? [guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
       ...(prompts.length ? [`Its trigger ${quote(prompts[0], 80)} fits nearly every message.`] : []),
-      ...(memory ? ["The memory file it came from is replaced by a pointer to the lesson."] : []),
+      ...pointer,
       ...(edits.length ? ["It writes the original wording, not the suggested one."] : []),
     ].join(" ");
     return [
       ...(valid && !exists && !outside ? [act("accept", "Accept", writes, call("accept"), { risk, needs: read({ always, guard, prompts }), ...first })] : []),
-      ...(outside ? [] : [act("merge", "Merge", target ? `Adds the source to the lesson ${quote(target.title)}, without a new lesson.` : "Adds the source to a lesson you have, without a new lesson.", call("merge"), { risk, needs: ["target"], ...aim(target), ...first })]),
+      ...(outside ? [] : [act("merge", "Merge", [target ? `Adds the source to the lesson ${quote(target.title)}, without a new lesson.` : "Adds the source to a lesson you have, without a new lesson.", ...pointer].join(" "), call("merge"), { risk, needs: ["target"], ...aim(target), ...first })]),
       // Rejecting a held one would have to admit it first, which uses up a place of this week.
       ...(held ? [] : [act("reject", "Reject", "Keeps it as rejected, so it isn't offered again.", call("reject"))]),
     ].map((a, i) => (i === 0 ? { ...a, primary: true } : a));

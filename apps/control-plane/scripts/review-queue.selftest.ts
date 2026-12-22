@@ -124,7 +124,8 @@ check("candidates: Accept or Merge as the main choice, held ones admit first and
   for (const a of held.actions) assert.deepEqual(a.first, { method: "POST", path: "/api/lessons/candidates", body: { cid: "c1", action: "admit", expected: D("2") } });
   assert.deepEqual([held.rejectTogether, reviewItem(candidate()).rejectTogether, reviewItem(proposal()).rejectTogether, reviewItem(question()).rejectTogether], [false, true, true, false]);
   assert.equal(reviewItem(candidate({ source: { kind: "memory", path: "m.md" } })).risk, "outside");
-  assert.match(reviewItem(candidate({ source: { kind: "memory", path: "m.md" } })).effect, / The memory file it came from is replaced by a pointer to the lesson\.$/);
+  for (const id of ["accept", "merge"]) assert.match(action(candidate({ source: { kind: "memory", path: "m.md" } }), id).effect, / The memory file it came from is replaced by a pointer to the lesson\.$/);
+  assert.doesNotMatch(action(candidate(), "merge").effect, /memory file/);
 });
 
 check("a candidate that reaches every session, or that guards, says so, and Accept needs a yes that it was read", () => {
