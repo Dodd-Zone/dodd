@@ -120,7 +120,7 @@ describe("Path picker", { concurrency: true }, () => {
   for (const view of ["desktop", "phone"]) {
     check(`a folder typed to its end is taken by Enter and by going on, and opened by a press, ${view}`, async ({ page, ex, events }) => {
       const form = ex("path-picker", "folders-only");
-      const control = form.locator("[data-part=control]");
+      const control = form.locator("input[data-part=control]"); // the buttons of the form have such a part too
       const field = view === "phone" ? form.locator("[data-part=search]") : control;
       const sent = async () => {
         await form.getByRole("button", { name: "Add" }).click();
