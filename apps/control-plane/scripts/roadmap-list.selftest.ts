@@ -25,7 +25,7 @@ void (async () => {
   const NOW = Date.parse("2026-12-15T10:00:00Z");
   const counts = (done: number, total: number) => ({ done, doing: 0, waiting: 0, blocked: 0, todo: total - done, total, pct: Math.round((done / total) * 100) }) as RoadmapSummary["counts"];
   const summary = (over: Partial<RoadmapSummary>): RoadmapSummary => ({
-    slug: "core", title: "Public core", status: "active", kind: "program", streamCount: 2, streams: [], waiting: { actions: 0, decisions: 0, total: 0 }, waitingCount: 0, driftCount: 0, readyCount: 0, counts: counts(9, 14), mtime: NOW - 2 * 3600_000, ...over,
+    slug: "core", title: "Public core", status: "active", kind: "program", streamCount: 2, streams: [], waiting: { actions: 0, decisions: 0, total: 0 }, waitingCount: 0, driftCount: 0, readyCount: 0, unprovenCount: 0, counts: counts(9, 14), mtime: NOW - 2 * 3600_000, ...over,
   });
   const roadmaps = [
     summary({ waiting: { actions: 1, decisions: 1, total: 2 }, waitingCount: 2, driftCount: 1 }),

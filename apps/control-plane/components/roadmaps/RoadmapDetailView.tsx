@@ -9,6 +9,7 @@ import type {
   ResolvedRoadmapStream,
   RoadmapCustomSection,
   RoadmapItemStatus,
+  StatusCounts,
 } from "@dodd/roadmaps/types";
 import { tallyWaiting, waitingText, type WaitingTally } from "@dodd/roadmaps/waiting";
 import type { ProjectChoice, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
@@ -44,7 +45,11 @@ const STATUS_META: Record<RoadmapItemStatus, { label: string }> = {
   waiting: { label: "Waiting" },
   blocked: { label: "Blocked" },
   todo: { label: "To do" },
+  dropped: { label: "Dropped" },
 };
+/** The statuses a count line shows: dropped steps are named only when there are some. */
+const counted = (order: RoadmapItemStatus[], c: StatusCounts): RoadmapItemStatus[] => (c.dropped ? [...order, "dropped"] : order);
+const isOpenStep = (st: RoadmapItemStatus) => st !== "done" && st !== "dropped";
 
 type FilterMode = "open" | "you" | "all" | "done";
 
@@ -99,17 +104,17 @@ function CustomSections({
 }
 
 const FILTER_TOOLTIP: Record<FilterMode, string> = {
-  open: "Show steps that are not yet done",
+  open: "Show steps that are neither done nor dropped",
   you: "Show open steps assigned to you (owner: me)",
-  all: "Show all steps including completed ones",
+  all: "Show all steps, done and dropped ones included",
   done: "Show only completed steps",
 };
 
 function matchesFilter(it: ResolvedRoadmapItem, filter: FilterMode, q: string): boolean {
   const st = it.effectiveStatus;
-  if (filter === "open" && st === "done") return false;
+  if (filter === "open" && !isOpenStep(st)) return false;
   if (filter === "done" && st !== "done") return false;
-  if (filter === "you" && (it.owner !== "me" || st === "done")) return false;
+  if (filter === "you" && (it.owner !== "me" || !isOpenStep(st))) return false;
   if (q) {
     const hay = `${it.title} ${it.note ?? ""} ${it.task ?? ""} ${it.step ?? ""}`.toLowerCase();
     if (!hay.includes(q)) return false;
@@ -133,7 +138,7 @@ function StreamCard({ s, waiting, onSelect }: { s: ResolvedRoadmapStream; waitin
       </div>
       <CompletionBar done={s.counts.done} total={s.counts.total} pct={s.counts.pct} />
       <div className="rm-scounts">
-        {STATUS_ORDER.map((st) => (
+        {counted(STATUS_ORDER, s.counts).map((st) => (
           <span key={st}>
             <i className={`rm-dot rm-g-${st}`} />
             {s.counts[st]} {STATUS_META[st].label.toLowerCase()}
@@ -268,6 +273,9 @@ export function RoadmapDetailView({
     );
   }, [roadmap.waitingOnOwner, q]);
 
+  // A finished or archived roadmap is history: its steps are not asked for proof any more.
+  const asksForProof = roadmap.status !== "complete" && roadmap.status !== "archived";
+
   return (
     <div className="rm-page">
       <PageHeading
@@ -296,13 +304,18 @@ export function RoadmapDetailView({
               <Icon name="success" size={13} /> {roadmap.readyCount} ready
             </span>
           ) : null}
+          {asksForProof && roadmap.unprovenCount > 0 ? (
+            <span className="rm-badge" title={'Done steps whose note does not say what was checked ("Proof: ...")'}>
+              {roadmap.unprovenCount} without proof
+            </span>
+          ) : null}
           <RoadmapLive state={live} />
         </div>
         {roadmap.counts.total > 0 ? (
           <CompletionBar done={roadmap.counts.done} total={roadmap.counts.total} pct={roadmap.counts.pct} />
         ) : null}
         <div className="rm-scounts">
-          {SUMMARY_ORDER.map((st) => (
+          {counted(SUMMARY_ORDER, roadmap.counts).map((st) => (
             <span key={st}>
               <i className={`rm-dot rm-g-${st}`} />
               {roadmap.counts[st]} {STATUS_META[st].label.toLowerCase()}
@@ -522,7 +535,7 @@ export function RoadmapDetailView({
                         const meta = STATUS_META[it.effectiveStatus];
                         return (
                           <li key={`${it.id ?? it.title}-${idx}`} className="rm-item" data-status={it.effectiveStatus}>
-                            <StatusTag tone={it.ready ? "todo" : it.effectiveStatus} className="rm-pill">
+                            <StatusTag tone={it.ready ? "todo" : it.effectiveStatus === "dropped" ? "off" : it.effectiveStatus} className="rm-pill">
                               {it.ready ? "Ready" : meta.label}
                             </StatusTag>
                             <div className="rm-item-body">
@@ -536,6 +549,7 @@ export function RoadmapDetailView({
                                 ) : null}
                               </div>
                               {it.note ? <div className="rm-note">{it.note}</div> : null}
+                              {asksForProof && it.unproven ? <div className="rm-note">No proof: the note does not say what was checked.</div> : null}
                               {it.blockers?.length ? (
                                 <div className="rm-note" data-testid="rm-blockers">
                                   {it.ready ? "Unblocked: " : "Waiting on: "}

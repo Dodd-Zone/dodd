@@ -246,7 +246,7 @@ export async function handoverChecks(dir: string, check: Check): Promise<void> {
       check(
         "handover: an unknown timezone is skipped before anything registers; the scheduler starts",
         c.status().state === "owner" && c.status().ready &&
-          /cannot schedule b-badtz: unknown timezone[\s\S]*scheduled a-valid/.test(log) && !/scheduled b-badtz/.test(log),
+          /cannot schedule b-badtz: unknown time zone[\s\S]*scheduled a-valid/.test(log) && !/scheduled b-badtz/.test(log),
         c.status().state,
       );
       await c.stop();

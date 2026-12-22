@@ -13,7 +13,7 @@ const CSS = [
   'tokens/tokens', 'focus/focus', 'status/status', 'tooltip/tooltip', 'button/button', 'text-link/text-link',
   'count-badge/count-badge', 'key/key', 'tag/tag', 'owner-mark/owner-mark', 'working-now/working-now', 'risk-mark/risk-mark', 'time/time',
   'sparkline/sparkline', 'metric/metric', 'value-widget/value-widget', 'progress/progress', 'steps/steps',
-  'examples/examples',
+  'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm', 'examples/examples',
 ];
 
 export async function examplesPage() {

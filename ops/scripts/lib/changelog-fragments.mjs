@@ -149,9 +149,14 @@ export function sortFragments(list) {
 /** The CHANGELOG line of a fragment (release-notes.mjs maps PRs by this exact line). */
 export const fragmentBullet = (f) => `- **${f.type}:** ${f.summary}`;
 
-/** Upgrade-step entry lists merged by label (Before, Automatic, After, Optional, Verify; list order within a label), or "None.". */
+/** Upgrade-step entry lists merged by label (Before, Automatic, After, Optional, Verify; list order within a label), or "None.".
+ *  A step that several fragments repeat word for word (blanks aside) is written once. */
 export function mergeSteps(lists) {
-  const all = lists.flat();
+  const seen = new Set();
+  const all = lists.flat().filter((e) => {
+    const key = `${e.label}\0${e.text.trim().replace(/\s+/g, ' ')}`;
+    return !seen.has(key) && seen.add(key);
+  });
   if (!all.length) return 'None.';
   const rank = (l) => (STEP_LABELS.includes(l) ? STEP_LABELS.indexOf(l) : STEP_LABELS.length);
   return all.map((e, i) => ({ e, i })).sort((a, b) => rank(a.e.label) - rank(b.e.label) || a.i - b.i)

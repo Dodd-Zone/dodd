@@ -59,8 +59,11 @@ export const WorkspaceConfigSchema = z
         z
           .object({
             enabled: z.boolean().optional(),
-            /** Schedule override (5-field cron, the job's timezone); replaces the definition's schedule. Set from Pulse. */
+            /** Schedule override (5-field cron, read in `timezone` below); replaces the definition's schedule. Set from Pulse. */
             cron: z.string().optional(),
+            /** IANA zone the schedule is read in (Europe/London), instead of the definition's. A `cron` without it
+             *  is read in the definition's zone, so a schedule written before this key existed keeps its times. */
+            timezone: z.string().optional(),
             /** Category override (display.category): the kind of work, a label and filter on System > Jobs. */
             category: z.string().optional(),
             /** Group override (display.group, else the module): the section System > Jobs files the job under here. */
@@ -253,6 +256,13 @@ export function scheduleOverride(name: string, ws: LoadedWorkspaceConfig): strin
   return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
+/** The zone override for one job (jobs.<name>.timezone), or null. Ignored when the file is broken. */
+export function timezoneOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
+  if (ws.error) return null;
+  const v = ws.config.jobs?.[name]?.timezone;
+  return typeof v === "string" && v.trim() ? v.trim() : null;
+}
+
 /** The category override for one job (jobs.<name>.category), or null. Ignored when the file is broken. */
 export function categoryOverride(name: string, ws: LoadedWorkspaceConfig): string | null {
   if (ws.error) return null;
@@ -321,11 +331,15 @@ function deleteAndPrune(doc: ReturnType<typeof parseDocument>, path: string[], m
   }
 }
 
-/** Set or clear (null) jobs.<name>.cron, the schedule override. The caller validates the expression. */
-export function writeJobCron(workspaceRoot: string, name: string, cron: string | null, filePath?: string): void {
+/** Set jobs.<name>.cron and the zone it is read in, or clear both (null). The caller validates them. */
+export function writeJobSchedule(workspaceRoot: string, name: string, schedule: { cron: string; timezone: string } | null, filePath?: string): void {
   editWorkspaceConfig(workspaceRoot, filePath, (doc) => {
-    if (cron === null) deleteAndPrune(doc, ["jobs", name, "cron"], 2);
-    else doc.setIn(["jobs", name, "cron"], cron.trim());
+    if (schedule === null) {
+      for (const key of ["cron", "timezone"]) if (doc.hasIn(["jobs", name, key])) deleteAndPrune(doc, ["jobs", name, key], 2);
+    } else {
+      doc.setIn(["jobs", name, "cron"], schedule.cron.trim());
+      doc.setIn(["jobs", name, "timezone"], schedule.timezone);
+    }
   });
 }
 

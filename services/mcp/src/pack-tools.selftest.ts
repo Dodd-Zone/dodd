@@ -18,6 +18,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { moduleCandidates, moduleRootsOf } from "@dodd/core-lib/pack-commands";
 import { installedTaskSubject } from "@dodd/tasks/installed-actions";
 import { openInstalledTaskGrantStore } from "@dodd/tasks/installed-grants";
+import { DEFAULT_MCP_PORT } from "@dodd/core-lib/mcp-ports";
 import { startLoopbackProxy } from "./loopback.ts";
 import { createDoddServer } from "./server.ts";
 
@@ -283,18 +284,30 @@ try {
   };
 
   const runHttpAndBridge = async () => {
-    const child = spawn(process.execPath, [LAUNCHER, "--http", "--host", "127.0.0.1", "--port", "0"], { env: fxHttp.env, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
-    cleanups.push(() => { child.kill(); });
-    const url = await new Promise<string>((ok, fail) => {
-      let err = "";
-      const timer = setTimeout(() => fail(new Error(`HTTP server did not start: ${err}`)), 30_000);
-      child.stderr.on("data", (d: Buffer) => {
-        err += d;
-        const m = /at (http:\/\/127\.0\.0\.1:(\d+)\/mcp)/.exec(err);
-        if (m) { clearTimeout(timer); ok(m[1]); }
+    // The configured port is one this test holds: a launcher that ignored `--port 0` could not listen,
+    // and the OS never hands out a port in use. Comparing with fixed port numbers would fail by chance.
+    // Another program on the machine may look at a new listening port: hang up, or close() waits for its connection.
+    const held = net.createServer((s) => { s.destroy(); });
+    await new Promise<void>((ok, fail) => { held.once("error", fail); held.listen(0, "127.0.0.1", ok); });
+    cleanups.push(() => new Promise<void>((ok) => { held.close(() => ok()); }));
+    const heldPort = String((held.address() as net.AddressInfo).port);
+    const startHttp = async (): Promise<string> => {
+      const child = spawn(process.execPath, [LAUNCHER, "--http", "--host", "127.0.0.1", "--port", "0"], { env: { ...fxHttp.env, DODD_MCP_PORT: heldPort }, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+      cleanups.push(() => { child.kill(); });
+      return new Promise<string>((ok, fail) => {
+        let err = "";
+        const timer = setTimeout(() => fail(new Error(`HTTP server did not start: ${err}`)), 30_000);
+        child.stderr.on("data", (d: Buffer) => {
+          err += d;
+          const m = /at (http:\/\/127\.0\.0\.1:(\d+)\/mcp)/.exec(err);
+          if (m) { clearTimeout(timer); ok(m[1]); }
+        });
       });
-    });
-    check("http: the launcher listens on an ephemeral port", !["38472", "38473", "38474", "38475"].includes(new URL(url).port));
+    };
+    // The OS may hand out the default port. Then a second server, started while the first one holds it, must get another.
+    let url = await startHttp();
+    if (Number(new URL(url).port) === DEFAULT_MCP_PORT) url = await startHttp();
+    check("http: `--port 0` beats DODD_MCP_PORT and the default port", ![0, Number(heldPort), DEFAULT_MCP_PORT].includes(Number(new URL(url).port)), url);
     const httpClient = new Client({ name: "pack-tools-http", version: "0" });
     await httpClient.connect(new StreamableHTTPClientTransport(new URL(url)));
     cleanups.push(() => httpClient.close());

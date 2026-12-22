@@ -7,7 +7,7 @@
 // comments itself and names its agent (see services/mcp).
 
 import { NextResponse } from "next/server";
-import { CommentInvalidError, TaskNotFoundError, addComment, deliverTaskAnswersFor, listComments, type CommentAuthor } from "@dodd/tasks";
+import { CommentInvalidError, StoreBusyError, TaskNotFoundError, addComment, deliverTaskAnswersFor, listComments, type CommentAuthor } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { taskStore } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
@@ -63,6 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   } catch (e) {
     if (e instanceof TaskNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     if (e instanceof CommentInvalidError) return NextResponse.json({ error: e.message }, { status: 400 });
+    if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
     throw e;
   }
 }

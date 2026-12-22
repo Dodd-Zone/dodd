@@ -88,7 +88,7 @@ const bars: Example[] = [
   progress('unavailable', { label: 'Steps', total: null }),
   progress('more parts than the total', { label: 'Steps', total: 2, done: 3, legend: true }),
   progress('long text', { label: 'Reconcile every partner settlement before the freeze', total: 12, done: 4, waiting: 2, showLabel: true, legend: true }),
-].map((e) => ({ ...e, node: <div className="ex-wide">{e.node}</div>, html: `<div class="ex-wide">${e.html}</div>` }));
+].map((e) => ({ ...e, node: <div className="ex-bar">{e.node}</div>, html: `<div class="ex-bar">${e.html}</div>` }));
 
 const steps = (name: string, options: Partial<StepsOptions>): Example => {
   const all = { label: 'Release', steps: ['Plan', 'Build', 'Review', 'Ship', 'Measure'], current: 2, ...options };
