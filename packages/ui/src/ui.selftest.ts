@@ -10,10 +10,12 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { buildTokens, flatten } from '../scripts/build-tokens.mjs';
 import { vendorIcons, parseSvg, renderIcons } from '../scripts/vendor-icons.mjs';
 import { cssVariables, tokens, cssVar } from './tokens/tokens.ts';
-import { Button, BUTTON_VARIANTS, Icon, iconSvg, iconNodes, isIconName, isSafeHref, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
+import { Button, BUTTON_VARIANTS, copyButtonHtml, COPY_STATES, CopyButton, Icon, iconSvg, iconNodes, isIconName, isSafeHref, Path, pathHtml, shortenPath, strokeWidthFor, tablerVersion, STATUS_KINDS, STATUS_LABEL, Status, statusHtml, TextLink, textLinkHtml, TEXT_LINK_KINDS, type ButtonProps } from './index.ts';
 import { actionExamples } from './examples/actions.tsx';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
+// React reports a wrong attribute or a missing key as a console error: here that is a failure.
+console.error = (...args: unknown[]) => assert.fail(`console.error: ${args.map(String).join(' ')}`);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 let passed = 0;
@@ -211,7 +213,7 @@ test('focus.css: one ring from the focus tokens, on keyboard focus only, kept in
 });
 
 // The contract of the component list: tokens only, documented knobs, stable part names.
-const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'button', 'text-link': 'link' };
+const COMPONENT_CSS: Record<string, string> = { tooltip: 'tooltip', button: 'button', 'text-link': 'link', copy: 'copy', path: 'path', menu: 'menu', confirm: 'confirm' };
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
@@ -232,7 +234,9 @@ test('component CSS: colours from tokens only, every knob and part named in the 
 
 test('examples: every plain form is byte for byte the React output', () => {
   const plain = actionExamples.filter((e) => e.html !== undefined);
-  assert.ok(plain.length >= TEXT_LINK_KINDS.length);
+  for (const [component, least] of [['Text link', TEXT_LINK_KINDS.length], ['Copy button', COPY_STATES.length], ['Path', 10]] as const) {
+    assert.ok(plain.filter((e) => e.component === component).length >= least, component);
+  }
   for (const e of plain) assert.equal(e.html, renderToStaticMarkup(e.node), `${e.component} · ${e.name}`);
   for (const e of actionExamples) assert.ok(renderToStaticMarkup(e.node).length > 0, e.name);
   const names = actionExamples.map((e) => `${e.component} ${e.name}`);
@@ -271,6 +275,9 @@ test('Button: an icon-only button without a name and a disabled one without a re
     assert.throws(() => button(props as ButtonProps), /needs an icon and a label/, JSON.stringify(props));
   }
   assert.throws(() => button({ children: 'Go', disabledReason: ' ' }), /needs a reason/);
+  for (const wrong of ['Start night-reconcile', ' ', '']) assert.throws(() => button({ children: 'Run now', 'aria-label': wrong }), /aria-label .* must contain the visible text/, wrong);
+  assert.match(button({ children: ['Run ', createElement('b', { key: 'b' }, 'now')], 'aria-label': 'run now, night-reconcile' }), /<button[^>]* aria-label="run now, night-reconcile"/);
+  assert.ok(!button({ children: 'Run now', 'aria-label': 'Run now, atlas', busy: true, busyLabel: 'Starting…' }).includes('aria-label'), 'the words shown are the name');
   assert.throws(() => button({ children: 'Go', variant: 'danger' as never }), /unknown variant/);
 });
 
@@ -279,7 +286,10 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.match(textLinkHtml({ href: 'https://x.test', label: 'X', kind: 'external' }), /target="_blank" rel="noopener noreferrer"><span data-part="label">X<\/span><svg[^>]*aria-label="[^"]*opens in a new tab/);
   assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', count: 0 }), /Unread · <\/span><span data-part="count">0<\/span>/);
   assert.match(textLinkHtml({ href: '#m', label: 'All', kind: 'more' }), /<svg[^>]*aria-hidden="true"/);
-  assert.throws(() => textLinkHtml({ href: '#', label: ' ' }), /needs a label/);
+  // A blank label never leaves a link without a name, and a refused address promises no new tab.
+  assert.match(textLinkHtml({ href: '/tasks', label: ' ' }), /data-part="label">\/tasks</);
+  assert.match(textLinkHtml({ href: '', label: '' }), /data-part="label">No address</);
+  assert.ok(!/target=|rel=|<svg|new tab/.test(textLinkHtml({ href: 'javascript:x', label: 'X', kind: 'external' })));
   assert.throws(() => textLinkHtml({ href: '#', label: 'x', kind: 'button' as never }), /unknown text link kind/);
   for (const good of ['/tasks?q=a:b', '#x', 'tasks/T-1', '?tab=a', 'https://x.test', 'HTTP://x.test', 'mailto:me@example.com', '']) assert.ok(isSafeHref(good), good);
   for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:x', 'data:text/html,x', 'vbscript:x', 'file:///etc', 'blob:x']) {
@@ -291,6 +301,79 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   const as = (href: string, kind?: 'external') => renderToStaticMarkup(createElement(TextLink, { href, label: 'x', kind, as: Router }));
   assert.match(as('/tasks'), /data-router="yes"/);
   assert.ok(!as('https://x.test', 'external').includes('data-router') && !as('javascript:x').includes('data-router'));
+});
+
+test('Path: the end of a path, in its own separators', () => {
+  const shown = (path: string) => { const { lead, head, tail } = shortenPath(path); return lead + head + tail; };
+  const cases: Array<[path: string, shown: string]> = [
+    // POSIX and home
+    ['/srv/atlas/projects/orbit/project.yaml', '…/projects/orbit/project.yaml'],
+    ['~/work/atlas/project.yaml', '…/work/atlas/project.yaml'],
+    ['content/projects/atlas/project.yaml', '…/projects/atlas/project.yaml'],
+    // Three parts or fewer are shown whole
+    ['/etc/atlas/hosts', '/etc/atlas/hosts'], ['~/atlas/a.md', '~/atlas/a.md'], ['~', '~'], ['~/', '~/'], ['a.md', 'a.md'], ['atlas/', 'atlas/'],
+    // Windows: a drive counts as a part, and either separator stays as written
+    ['D:\\work\\atlas\\projects\\project.yaml', '…\\atlas\\projects\\project.yaml'],
+    ['D:/work/atlas/projects/a.md', '…/atlas/projects/a.md'],
+    ['D:\\work/atlas\\projects/a.md', '…/atlas\\projects/a.md'],
+    ['D:\\atlas\\a.md', 'D:\\atlas\\a.md'],
+    ['work\\atlas\\projects\\a.md', '…\\atlas\\projects\\a.md'],
+    // A network share: server and share are parts
+    ['\\\\studio\\shared\\atlas\\a.md', '…\\shared\\atlas\\a.md'], ['\\\\studio\\shared\\a.md', '\\\\studio\\shared\\a.md'], ['\\\\studio', '\\\\studio'],
+    // A drive or the root alone
+    ['D:', 'D:'], ['D:\\', 'D:\\'], ['/', '/'],
+    // A trailing separator stays, and doubled ones are not extra parts
+    ['/srv/atlas/projects/orbit/', '…/atlas/projects/orbit/'], ['D:\\a\\b\\c\\d\\', '…\\b\\c\\d\\'], ['/a//b//c/d', '…//b//c/d'], ['//a/b/c', '//a/b/c'],
+    // Spaces, dots, and a backslash inside a POSIX name
+    ['/srv/my work/week 51/final report.md', '…/my work/week 51/final report.md'], ['/srv/a/ b /c .md', '…/a/ b /c .md'], ['/srv/a/b/odd\\name', '…/a/b/odd\\name'],
+  ];
+  for (const [path, want] of cases) assert.equal(shown(path), want, path);
+  assert.deepEqual(shortenPath('/srv/atlas/projects/orbit/project.yaml'), { lead: '…/projects/orbit/', head: '', tail: 'project.yaml' });
+  // A long name comes in two pieces: the end always stays, and no character is split.
+  assert.deepEqual(shortenPath('/a/b/c/2026-12-weekly-report-final.md'), { lead: '…/b/c/', head: '2026-12-weekly-repor', tail: 't-final.md' });
+  const family = '👩‍👩‍👧';
+  assert.deepEqual(shortenPath(`${family.repeat(16)}`), { lead: '', head: family.repeat(6), tail: family.repeat(10) });
+  const long = `/srv/${'a'.repeat(200_000)}/${'/'.repeat(200_000)}b/c/d`;
+  assert.equal(shown(long).length, 200_000 + '…/b/c/d'.length);
+});
+
+test('Path and Copy button: the full value is what is named, shown in the tooltip and copied', () => {
+  const full = 'D:\\work & play\\atlas\\projects\\project.yaml';
+  const html = pathHtml({ path: full });
+  const escaped = full.replace('&', '&amp;');
+  assert.ok(html.includes(`data-copy="${escaped}"`) && html.includes(`<span data-part="full">${escaped}</span>`) && html.includes(`aria-hidden="true">${escaped}</span>`));
+  assert.match(html, /<span data-part="text" aria-hidden="true">/);
+  assert.match(html, /<span class="dodd-copy-hidden" data-part="live" role="status"><\/span>/);
+  assert.match(pathHtml({ path: full, state: 'failed' }), /role="status">Copy failed</);
+  assert.ok(!/<button|data-copy|role="status"/.test(pathHtml({ path: full, copy: false })), 'without copy there is nothing to press');
+  assert.match(pathHtml({ path: full, missing: true }), /data-missing="true".*Missing/);
+  for (const blank of ['', '  ']) {
+    assert.equal(pathHtml({ path: blank, className: 'x' }), '<span class="dodd-path x"><span data-part="none">No path</span></span>');
+    assert.equal(renderToStaticMarkup(createElement(Path, { path: blank })), pathHtml({ path: blank }));
+  }
+  assert.equal(renderToStaticMarkup(createElement(Path, { path: full, missing: true, className: 'x' })), pathHtml({ path: full, missing: true, className: 'x' }));
+  assert.match(copyButtonHtml({ value: 'a "b"', label: 'Copy command' }), /data-copy="a &quot;b&quot;"><span class="dodd-copy-hidden" data-part="label">Copy command</);
+  assert.throws(() => copyButtonHtml({ value: 'a', label: ' ' }), /needs a label/);
+  assert.throws(() => copyButtonHtml({ value: 'a', state: 'done' as never }), /unknown copy state/);
+  assert.equal(renderToStaticMarkup(createElement(CopyButton, { value: 'a' })), copyButtonHtml({ value: 'a' }));
+});
+
+test('Path: hidden characters are shown by their code, right-to-left names stay apart, the copied value is exact', () => {
+  const disguised = '/a/b/c/report\u202emd.exe';
+  const html = pathHtml({ path: disguised });
+  assert.ok(html.includes(`data-copy="${disguised}"`), 'the copied value is exact');
+  assert.equal(html.split('\u202e').length, 2, 'the character itself is in the copied value only');
+  assert.ok(html.includes('>/a/b/c/report[U+202E]md.exe</span>') && html.includes('data-part="tail">report[U+202E]md.exe<'));
+  for (const [raw, code] of [['\n', '000A'], ['\r', '000D'], ['\t', '0009'], ['\u2028', '2028'], ['\u200f', '200F'], ['\u2067', '2067'], ['\u200b', '200B'], ['\u0085', '0085']]) {
+    const shown = pathHtml({ path: `x${raw}y`, copy: false });
+    assert.ok(shown.includes(`data-part="tail">x[U+${code}]y<`) && !shown.includes(raw!), code);
+  }
+  assert.ok(pathHtml({ path: 'a/\u{1f469}\u200d\u{1f467}' }).includes('\u200d'), 'the joiner inside an emoji stays');
+  const hebrew = pathHtml({ path: '/srv/atlas/ראשון/שני/report.md' });
+  assert.ok(hebrew.includes('<bdi dir="ltr">…</bdi><span>/</span><bdi dir="ltr">ראשון</bdi><span>/</span><bdi dir="ltr">שני</bdi><span>/</span>'));
+  assert.ok(!pathHtml({ path: '/srv/atlas/projects/report.md' }).includes('<bdi'));
+  const name = `${'ש'.repeat(20)}.md`;
+  assert.deepEqual(shortenPath(`/a/b/c/${name}`), { lead: '…/b/c/', head: name, tail: '' });
 });
 
 test('package metadata: generated files exist, Node 24 floor', () => {

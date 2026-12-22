@@ -1,0 +1,17 @@
+import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+
+/** Longer than the second press of a double-click or double-tap takes. */
+const SETTLE_MS = 500;
+
+/**
+ * For a control that can appear under the pointer: tells whether a press came too soon after `shown` turned true
+ * to be meant for it, such as the second press of a double-click on the button it replaced. Keys always count.
+ */
+export function usePressGuard(shown: boolean): (e: MouseEvent) => boolean {
+  const since = useRef(0);
+  useLayoutEffect(() => {
+    if (shown) since.current = performance.now();
+  }, [shown]);
+  // The time of the press itself, not of its handling, so a slow page cannot let it through. A key press has detail 0.
+  return (e) => e.detail !== 0 && e.nativeEvent.timeStamp - since.current < SETTLE_MS;
+}

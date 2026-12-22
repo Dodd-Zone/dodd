@@ -1,0 +1,58 @@
+/* Copy button: an icon that becomes "Copied" or "Copy failed". Needs tokens.css, focus.css and tooltip.css.
+   Knobs: --copy-size. Parts: control, label, result, tip, live. */
+.dodd-copy {
+  --_size: var(--copy-size, var(--dodd-size-control));
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-copy { --_size: var(--copy-size, var(--dodd-size-control-phone)); }
+}
+
+.dodd-copy > [data-part='control'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--_size);
+  height: var(--_size);
+  margin: 0;
+  padding: 0;
+  border: var(--dodd-border-width) solid transparent;
+  border-radius: var(--dodd-radius-md);
+  background: none;
+  color: var(--dodd-color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--dodd-motion-fast) var(--dodd-motion-easing), color var(--dodd-motion-fast) var(--dodd-motion-easing);
+}
+
+.dodd-copy > [data-part='control']:focus-visible { color: var(--dodd-color-text); }
+
+@media (hover: hover) {
+  .dodd-copy > [data-part='control']:hover { background: var(--dodd-color-hover); color: var(--dodd-color-text); }
+}
+
+/* Shared with Path. */
+.dodd-copy-result {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dodd-space-xs);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  white-space: nowrap;
+}
+
+.dodd-copy-result[data-result='copied'] { color: var(--dodd-color-emerald); }
+.dodd-copy-result[data-result='failed'] { color: var(--dodd-color-coral); }
+
+/* Read by assistive technology only: the name and the announced result. */
+.dodd-copy-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

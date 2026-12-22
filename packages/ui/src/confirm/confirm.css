@@ -1,0 +1,49 @@
+/* Inline confirm: a question and its two buttons on one line, or stacked. Needs tokens.css, focus.css, button.css
+   and tooltip.css. Knobs: --confirm-gap. Parts: question, actions, confirm, cancel, busy. */
+.dodd-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dodd-space-sm) var(--confirm-gap, var(--dodd-space-md));
+  max-width: 100%;
+}
+
+.dodd-confirm[data-layout='stacked'] { display: flex; flex-direction: column; align-items: flex-start; gap: var(--confirm-gap, var(--dodd-space-md)); }
+
+.dodd-confirm > [data-part='question'],
+.dodd-confirm > [data-part='busy'] {
+  min-width: 0;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  overflow-wrap: anywhere;
+}
+
+.dodd-confirm[data-tone='cost'] > [data-part='question'] { color: var(--dodd-color-amber); }
+
+.dodd-confirm > [data-part='actions'] { display: inline-flex; flex-wrap: wrap; gap: var(--dodd-space-sm); }
+.dodd-confirm [data-part='confirm'],
+.dodd-confirm [data-part='cancel'] { display: inline-flex; max-width: 100%; }
+
+/* As tall as the buttons it replaces, so the row keeps its height. */
+.dodd-confirm > [data-part='busy'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  min-height: var(--dodd-size-control);
+  border-radius: var(--dodd-radius-sm);
+  color: var(--dodd-color-blue);
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-confirm > [data-part='busy'] { min-height: var(--dodd-size-control-phone); }
+}
+
+/* Here both choices have an edge: the action in coral, the way out in a quiet grey. */
+.dodd-confirm[data-tone='destructive'] [data-part='confirm'] > * > button { border-color: var(--dodd-color-coral); background: var(--dodd-color-raised); }
+.dodd-confirm[data-tone='destructive'] [data-part='cancel'] > * > button { border-color: var(--dodd-color-separator); background: var(--dodd-color-surface); }
+
+@media (hover: hover) {
+  /* Named in full to win over the hover of the variant in button.css. */
+  .dodd-confirm[data-tone='destructive'] [data-part='confirm'] > .dodd-button[data-variant] > button:hover { background: var(--dodd-color-selected); }
+  .dodd-confirm[data-tone='destructive'] [data-part='cancel'] > .dodd-button[data-variant] > button:hover { background: var(--dodd-color-raised); }
+}

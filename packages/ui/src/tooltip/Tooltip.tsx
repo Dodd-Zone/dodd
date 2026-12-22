@@ -20,17 +20,32 @@ export function useTooltip(placement?: Placement) {
     stop.current = null;
   }, []);
   useEffect(() => hide, [hide]);
+  /** Its control has opened something, such as a menu: that takes the place of the tip, and the next Escape. */
+  const expanded = () => tip.current?.previousElementSibling?.getAttribute('aria-expanded') === 'true';
   const show = () => {
     const popup = tip.current;
     const control = popup?.previousElementSibling;
-    if (!popup || !control || stop.current) return;
+    if (!popup || !control || stop.current || expanded()) return;
     const unplace = showAt(popup, control, placement);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') hide();
+      if (e.key !== 'Escape') return;
+      // This Escape was for the tip: a menu, panel or dialog around it stays open.
+      e.preventDefault();
+      e.stopPropagation();
+      hide();
     };
     document.addEventListener('keydown', onKey, true);
+    // While the tip shows, the host may replace the control or take the tip away, or the control may open something.
+    const wrapper = popup.parentElement!;
+    const watcher = new MutationObserver(() => {
+      if (popup.previousElementSibling === control && !expanded()) return;
+      hide();
+      if (wrapper.matches(':hover') || wrapper.querySelector(':focus-visible')) show();
+    });
+    watcher.observe(wrapper, { childList: true, subtree: true, attributeFilter: ['aria-expanded'] });
     stop.current = () => {
       document.removeEventListener('keydown', onKey, true);
+      watcher.disconnect();
       unplace();
     };
   };
@@ -58,13 +73,14 @@ export interface TooltipProps extends Placement {
   text: string;
   /** One control. */
   children: ReactElement;
+  className?: string;
 }
 
 /** Tooltip: the name of a control, on hover and keyboard focus. An icon-only `Button` brings its own. */
-export function Tooltip({ text, children, ...placement }: TooltipProps): ReactElement {
+export function Tooltip({ text, children, className, ...placement }: TooltipProps): ReactElement {
   const { root, tip } = useTooltip(placement);
   return (
-    <span className="dodd-tooltip" {...root}>
+    <span className={className ? `dodd-tooltip ${className}` : 'dodd-tooltip'} {...root}>
       {children}
       {toReact(tipTree(text), { parts: { root: { ref: tip } } })}
     </span>
