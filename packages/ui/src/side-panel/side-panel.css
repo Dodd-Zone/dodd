@@ -1,13 +1,16 @@
 /* Side panel: one record as a column beside its list, as a sheet over the page, or as a part of the page. Needs tokens.css, focus.css, record-header.css, section-header.css,
    button.css, tooltip.css, text-link.css, and for its states skeleton.css, row.css, key.css, empty-state.css, inline-alert.css and disclosure.css.
    Knobs: --panel-width, --panel-height and --panel-top (of the column, and what stays in view above it), --panel-bottom (what stands below it on a phone), --panel-padding, --panel-layer.
-   Parts: header, reading, body, notice, footer, spoken. A box around it with a transform, a filter or a container-type would hold the sheet inside it. */
+   Parts: reading, header, body, notice, footer, spoken. A box around it with a transform, a filter or a container-type would hold the sheet inside it. */
 
 /* A part of the page: its ground is the page's, and the app's own bar has the way back. The names with an underscore are what the other forms change. */
 .dodd-panel {
   --_inline: var(--panel-padding, var(--dodd-space-lg));
   --_bottom: max(var(--panel-bottom, 0px), var(--_keyboard, 0px));
   --_ground: transparent;
+  --_solid: var(--dodd-color-canvas);
+  --_edge: var(--panel-top, 0px);
+  --_notice-edge: var(--_edge);
   --_header-line: 0px;
   --_first-line: var(--dodd-border-width);
   --_stick: static;
@@ -41,10 +44,11 @@
   min-width: 0;
 }
 .dodd-panel > [data-part='header'] > .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='tools'] { display: var(--_tools); }
-/* The record is there and is read again: a quiet line at the upper edge. The motion tokens are 0 for visitors who ask for less motion, so it stands still. */
-.dodd-panel > [data-part='header'] > [data-part='reading'] {
+/* The record is there and is read again: a quiet line at the upper edge of what is seen of it. It takes no room. The motion tokens are 0 for visitors who ask for less motion, so it stands still. */
+.dodd-panel > [data-part='reading'] { position: sticky; z-index: 4; top: var(--_edge); flex: none; height: 0; pointer-events: none; }
+.dodd-panel > [data-part='reading']::before {
+  content: '';
   position: absolute;
-  z-index: 1;
   inset: 0 0 auto;
   border-top: calc(2 * var(--dodd-border-width)) solid var(--dodd-color-text-secondary);
   animation: dodd-panel-reading calc(4 * var(--dodd-motion-slow)) var(--dodd-motion-easing) infinite alternate;
@@ -54,6 +58,19 @@
 }
 .dodd-panel > [data-part='body'] { flex: 1 0 auto; min-width: 0; }
 .dodd-panel > [data-part='body'] > [data-part='notice'] { padding: var(--_notice-top) var(--_inline) var(--dodd-space-lg); }
+/* Over a record that is there it stays in view, however far down somebody is. */
+.dodd-panel > [data-part='body'] > [data-part='notice']:not(:last-child) {
+  position: sticky;
+  z-index: 2;
+  top: var(--_notice-edge);
+  box-sizing: border-box;
+  max-height: 40dvh;
+  padding-block: var(--dodd-space-md);
+  border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator);
+  background: var(--_solid);
+  overflow-y: auto;
+}
+.dodd-panel > [data-part='body'] > [data-part='notice'] + .dodd-panel-section { border-top-width: 0; }
 .dodd-panel > [data-part='footer'] {
   position: sticky;
   z-index: 3;
@@ -71,7 +88,7 @@
 
 /* What takes focus does not end up under the parts that stay in view: where the page scrolls each control says so, a panel that scrolls says it once.
    With `:where`, a margin that the host gives its own control wins. */
-:where(.dodd-panel > [data-part='body']) :where(a, button, input, textarea, select, summary, [tabindex]) { scroll-margin-block: var(--dodd-space-sm) var(--_clear); }
+:where(.dodd-panel > [data-part='body']) :where(a, button, input, textarea, select, summary, [tabindex]) { scroll-margin-block: calc(var(--dodd-space-sm) + var(--_notice, 0px)) var(--_clear); }
 
 .dodd-panel-section {
   display: grid;
@@ -104,6 +121,9 @@
     --_inline: var(--panel-padding, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
     --_bottom: var(--_keyboard, 0px);
     --_ground: var(--dodd-color-sidebar);
+    --_solid: var(--dodd-color-sidebar);
+    --_edge: 0px;
+    --_notice-edge: var(--_header, 0px);
     --_header-line: var(--dodd-border-width);
     --_first-line: 0px;
     --_stick: sticky;
@@ -124,6 +144,9 @@
   --_inline: var(--panel-padding, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
   --_bottom: var(--_keyboard, 0px);
   --_ground: var(--dodd-color-sidebar);
+  --_solid: var(--dodd-color-sidebar);
+  --_edge: 0px;
+  --_notice-edge: var(--_header, 0px);
   --_header-line: var(--dodd-border-width);
   --_first-line: 0px;
   --_stick: sticky;

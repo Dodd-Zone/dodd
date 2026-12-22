@@ -336,6 +336,59 @@ describe("Side panel", { concurrency: true }, () => {
     });
   }
 
+  check("a title field in which nobody typed sends nothing, also when the record got another title meanwhile", async ({ page, ex, events }) => {
+    await standStill(page);
+    const { panel, row, title } = parts(ex);
+    const [field, comment] = ["Title", "Comment"].map((name) => panel.getByRole("textbox", { name, exact: true }));
+    await row(1).click();
+    for (const [before, after, leave] of [["Rotate the staging tokens", "Renamed elsewhere", () => page.keyboard.press("Enter")], ["Renamed elsewhere", "And once more", () => row(2).click()]]) {
+      await settled(page);
+      await panel.getByRole("button", { name: before, exact: true }).click();
+      await field.waitFor();
+      // The comment comes or goes with the new title, which the open field does not show.
+      const there = await comment.count() === 1;
+      await set(page, { title: after, field: !there });
+      await comment.waitFor({ state: there ? "detached" : "attached" });
+      await leave();
+      await field.waitFor({ state: "detached" });
+    }
+    await title.filter({ hasText: "Check dead-letter alerts" }).waitFor();
+    assert.deepEqual((await events()).filter((e) => e.startsWith("rename")), []);
+  });
+
+  check("a phone, far down a record: that it is read again, and that this failed, stays in view", async ({ page, ex }) => {
+    await standStill(page);
+    const { panel, row } = parts(ex);
+    await row(1).tap();
+    const stop = panel.getByRole("button", { name: "Stop", exact: true });
+    await stop.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    assert.ok((await box(panel)).y < -100, "far down");
+    await set(page, { state: "loading" });
+    const reading = panel.locator("[data-part=reading]");
+    await reading.waitFor({ state: "attached" });
+    assert.ok(near((await box(reading)).y, 0), "the line stands at the upper edge");
+    await set(page, { state: "error" });
+    const alert = panel.getByRole("alert");
+    await alert.waitFor();
+    const { y, bottom } = await box(alert);
+    assert.ok(y >= 0 && bottom <= 400, `the notice stands from ${y} to ${bottom}`);
+    const notice = panel.locator("> [data-part=body] > [data-part=notice]");
+    const covered = await panel.evaluate((root) => {
+      const out = [];
+      for (const e of [...root.querySelectorAll(".dodd-panel-section :is(a, button, input, textarea)")].reverse()) {
+        e.focus();
+        if (document.activeElement === e && e.getBoundingClientRect().y < root.querySelector("[data-part=notice]").getBoundingClientRect().bottom - 1) out.push(e.outerHTML.slice(0, 80));
+      }
+      return out;
+    });
+    assert.deepEqual(covered, [], "a focused control stands under the notice");
+    // Retry takes the notice away: the focus stays in the record, and so does the place.
+    await stop.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await set(page, { state: "loading" });
+    await notice.waitFor({ state: "detached" });
+    assert.ok((await box(panel)).y < -100, "still far down");
+  }, { view: "phone" });
+
   check("a menu that is drawn at the end of the page never counts as what opened a sheet", async ({ page, ex }) => {
     await standStill(page);
     const over = ex("side-panel", "over-the-page-live");
@@ -349,6 +402,16 @@ describe("Side panel", { concurrency: true }, () => {
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached" });
     await hasFocus(more, "the button of the menu");
+    // The host reads first and opens the sheet later: nobody can tell what was pressed, and there is no list.
+    await settled(page);
+    await more.click();
+    await item("Read it first").click();
+    await item("Read it first").waitFor({ state: "detached" });
+    await settled(page);
+    await hasFocus(sheet.getByRole("heading", { level: 2 }), "the heading, later");
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    await hasFocus(page.locator("main"), "the content of the page");
     // A menu of the record itself, whose last item closes the sheet too.
     const open = over.getByRole("button", { name: "Open ATLAS-142" });
     await settled(page);
@@ -566,7 +629,7 @@ describe("Side panel", { concurrency: true }, () => {
     await hasFocus(title, "a part has taken its own button away");
     await row(4).focus();
     await set(page, { state: "loading" });
-    await panel.locator(".dodd-skeleton").waitFor();
+    await panel.locator("[data-part=reading]").waitFor({ state: "attached" });
     assert.equal(await focused(row(4)), true, "focus in the list is left alone");
     // Panels that stand on the page from the start took no focus.
     await page.reload();
@@ -732,6 +795,16 @@ describe("Side panel", { concurrency: true }, () => {
     assert.deepEqual((await events()).slice(2), ["rename For the first mission"], "sent for the mission that it was typed for");
     await end("saved");
     assert.equal(await button("Retry once more").count(), 1, "the other mission keeps its own");
+    // A save that fails too late says so in a message, not under the title of the other mission.
+    await page.evaluate(() => globalThis.doddMission("one"));
+    await button("For the first mission").click();
+    await field.fill("Too late");
+    await page.evaluate(() => globalThis.doddMission("two"));
+    await button("Retry once more").waitFor();
+    await end("Could not save the title: the file is locked");
+    await page.locator("[data-part=toast]").filter({ hasText: "the file is locked" }).waitFor();
+    assert.deepEqual([await button("Retry once more").count(), await page.locator('[data-example="title-live"] .dodd-record-header [role=alert]').count()], [1, 0]);
+    await button("Retry once more").focus();
     await page.keyboard.press("Enter");
     await field.fill("From the next field");
     await ex("section-header", "with-a-link").getByRole("link").focus();

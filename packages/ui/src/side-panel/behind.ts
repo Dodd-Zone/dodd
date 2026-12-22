@@ -54,7 +54,7 @@ export function placeOf(list: Element | null | undefined, opener: Element | null
   return row && { row, index: rows.indexOf(row) };
 }
 
-/** Gives focus back: to the row, to the one that took its place, to what opened the record, else to the list. */
+/** Gives focus back: to the row, to the one that took its place, to what opened the record, to the list, else to what the page is about: a sheet that a host opens later than the press does not know its opener. */
 export function giveBack(list: HTMLElement | null | undefined, place: Place | undefined, opener: Element | null): void {
   const rows = rowsOf(list);
   const next = place && rows[Math.min(place.index, rows.length - 1)];
@@ -63,7 +63,8 @@ export function giveBack(list: HTMLElement | null | undefined, place: Place | un
     el.focus();
     if (document.activeElement === el) return;
   }
-  if (!list) return;
-  if (list.tabIndex < 0 && !list.hasAttribute('tabindex')) list.tabIndex = -1;
-  list.focus();
+  const rest = list ?? document.querySelector<HTMLElement>('main, [role="main"]');
+  if (!rest) return;
+  if (rest.tabIndex < 0 && !rest.hasAttribute('tabindex')) rest.tabIndex = -1;
+  rest.focus({ preventScroll: !list });
 }

@@ -97,7 +97,10 @@ function LiveTitle(): ReactElement {
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState('one');
-  (globalThis as { doddMission?: (record: string) => void }).doddMission = setRecord;
+  const { toasts, show, dismiss } = useToasts();
+  const shown = useRef(record);
+  shown.current = record;
+  (globalThis as { doddMission?: (record: string) => void }).doddMission = (next) => { setError(null); setRecord(next); };
   const rename = (next: string) => {
     emit(`rename ${next}`);
     setError(null);
@@ -105,10 +108,16 @@ function LiveTitle(): ReactElement {
     (globalThis as { doddTitle?: (end: string) => void }).doddTitle = (end) => {
       setSaving(null);
       if (end === 'saved') setTitles((before) => ({ ...before, [record]: next }));
-      else setError(end);
+      else if (shown.current === record) setError(end);
+      else show({ text: end }); // under the title it would be about the other mission
     };
   };
-  return <RecordHeader record={record} recordKey="ATLAS-142" status="Doing" title={titles[record]} onRename={rename} renaming={saving === record} renameError={error} />;
+  return (
+    <>
+      <RecordHeader record={record} recordKey="ATLAS-142" status="Doing" title={titles[record]} onRename={rename} renaming={saving === record} renameError={error} />
+      <Toasts toasts={toasts} onDismiss={dismiss} label="Messages of the title" />
+    </>
+  );
 }
 const MISSION = { recordKey: 'ATLAS', title: 'Payouts reliability', status: 'Active', facts: ['Started 2 Dec', 'last activity 12 min ago'] };
 const headers: Example[] = [
@@ -267,7 +276,7 @@ function OverThePage(): ReactElement {
   return (
     <>
       <Button onClick={(e) => { refuseSecondPress(e.nativeEvent); setOpen(true); }}>Open ATLAS-142</Button>
-      <MenuAtTheEnd label="More of ATLAS-142" items={[{ name: 'Open it', act: () => setOpen(true) }]} />
+      <MenuAtTheEnd label="More of ATLAS-142" items={[{ name: 'Open it', act: () => setOpen(true) }, { name: 'Read it first', act: () => { setTimeout(setOpen, 300, true); } }]} />
       {open ? <SidePanel {...TASK} record="ATLAS-142" form="sheet" onClose={() => { emit('close sheet'); setOpen(false); }} footer={remove}>{task}<PanelSection title="Linked"><Button onClick={(e) => { refuseSecondPress(e.nativeEvent); setLinked(true); }}>Open ATLAS-143</Button><MenuAtTheEnd label={`Actions, ${seen} seen`} items={[{ name: 'Seen', stays: true, act: () => setSeen(seen + 1) }, { name: 'Archive', act: () => setOpen(false) }]} /></PanelSection></SidePanel> : null}
       {linked ? <SidePanel record="ATLAS-143" recordKey="ATLAS-143" title="Rotate the staging tokens" form="sheet" onClose={() => { emit('close linked'); setLinked(false); }} /> : null}
     </>
