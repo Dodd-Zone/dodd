@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { scaling } from "../../core-lib/src/scaling-cost.mjs";
 import { redactForCheckpoint } from "./checkpoint.mjs";
-import { redactSecrets } from "./secrets.mjs";
+import { findSecrets, redactSecrets } from "./secrets.mjs";
 import { resolveSessionHome } from "./session-home.mjs";
 
 let pass = 0;
@@ -28,7 +28,7 @@ const randomText = (alphabet, maxLen) => {
 // --- checkpoint email redaction
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const formerRedact = (text) => redactSecrets(String(text ?? "")).replace(EMAIL_RE, (m) => (/@(example\.(com|org|net)|users\.noreply\.github\.com|anthropic\.com)$/i.test(m) ? m : "[redacted:email]"));
-const ALPHABET = ["a", "b", ".", "-", "@", " ", "\n", "example.com", "x", "y.io", "example.org", "users.noreply.github.com", "anthropic.com", "z.dev"];
+const ALPHABET = ["a", "b", "A", "Z", ".", "-", "@", " ", "\n", "example.com", "x", "y.io", "Y.IO", "example.org", "users.noreply.github.com", "anthropic.com", "z.dev"];
 let bad = "";
 for (let n = 0; n < 20000 && !bad; n++) {
   const text = randomText(ALPHABET, 14);
@@ -42,6 +42,12 @@ for (const [name, hostile] of [["a long run of address characters", (n) => "a".r
   check(`checkpoint: ${name} scales linearly (${a.text})`, a.linear);
   const b = scaling(formerRedact, hostile, 1 << 10, 9);
   check(`checkpoint: the same check fails on the former code (${b.text})`, !b.linear);
+}
+
+// --- token shapes, through the functions that read session text
+for (const [name, fn] of [["findSecrets", findSecrets], ["redactSecrets", redactSecrets], ["redactForCheckpoint", redactForCheckpoint]]) {
+  const r = scaling(fn, (n) => "eyJ-".repeat(n / 4), 1 << 12);
+  check(`${name}: a long run of token characters scales linearly (${r.text})`, r.linear);
 }
 
 // --- session home: a task lists the session in frontmatter, with or without a trailing comment
