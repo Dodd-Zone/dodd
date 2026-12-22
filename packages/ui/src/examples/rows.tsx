@@ -1,5 +1,5 @@
 // One example per kind and state of the rows and lists (sheets 06 Rows and 06 Lists), with made-up data.
-import { useEffect, useRef, useState, type ComponentProps, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactElement } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { Checkbox } from '../choice/Choice.tsx';
@@ -11,6 +11,7 @@ import { Menu } from '../menu/Menu.tsx';
 import { AgendaRow, MissionRow, ProjectRow, RoadmapRow, TaskRow, type TaskRowProps } from '../row/presets.tsx';
 import { Row, RowFact, RowList, type RowProps } from '../row/Row.tsx';
 import { rowListHtml, type RowListOptions, type RowOptions } from '../row/tree.ts';
+import { SidePanel } from '../side-panel/SidePanel.tsx';
 import { Switch } from '../switch/Switch.tsx';
 import { emit, type Example } from './actions.tsx';
 import { NOW, ZONE } from './status.tsx';
@@ -93,6 +94,29 @@ function Many(): ReactElement {
   );
 }
 
+/** Rows that open a sheet, which takes the focus and gives it back. The host moves the focus down the list with the arrow key. */
+function Opens(): ReactElement {
+  const [open, setOpen] = useState<number | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const down = (e: KeyboardEvent) => {
+    if (e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const links = [...list.current!.querySelectorAll<HTMLElement>('[data-part=title]')];
+    links[links.indexOf(e.target as HTMLElement) + 1]?.focus();
+  };
+  return (
+    <div ref={list} onKeyDown={down}>
+      <RowList label="Missions that open" layout="mission">
+        {[1, 2, 3].map((n) => (
+          <MissionRow key={n} {...at} recordKey={`O-${n}`} title={`Opens ${n}`} href={`#o-${n}`} selected={open === n} progress={{ total: 9, done: 4 }}
+            lastActivity="2026-12-22T09:53:00Z" linkProps={{ onClick: (e) => { e.preventDefault(); setOpen(n); } }} />
+        ))}
+      </RowList>
+      {open ? <SidePanel record={`O-${open}`} title={`Opens ${open}`} form="sheet" list={list} onClose={() => setOpen(null)} /> : null}
+    </div>
+  );
+}
+
 const rows: Example[] = [
   both('states', [
     RETRY,
@@ -116,6 +140,7 @@ const rows: Example[] = [
   full('Row', 'with controls', <Controls />),
   full('Row', 'controls that change', <Changing />),
   full('Row', 'many rows', <Many />),
+  full('Row', 'rows that open', <Opens />),
   {
     component: 'Row', name: 'controls in a clickable box',
     node: <div className="ex-line" onClick={() => emit('box pressed')}><Checkbox label="Pick this one" /><Switch label="Keep it on" defaultChecked /><span>beside them</span></div>,

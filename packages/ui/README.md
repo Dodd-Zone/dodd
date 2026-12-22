@@ -325,8 +325,9 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. They take `exact="row"`, as the presets do,
   and a progress bar in a row has a tip with its counts: "70 done · 12 running · 3 waiting · 247 to do", or "Progress unavailable". The pointer over the
   text shows its tip, though the link lies over it: a press there still opens the row. The mouse may move onto a tip: it stays while the mouse is
-  in its box, and a press there reaches the row under it. With the keyboard on the row one tip shows, the time's, or without a time the bar's;
-  Escape hides it and goes on, so that a panel around the list closes with the same press. The exact time is also the description of the row's link, not part of its name. A finger and a pen see no
+  in its box, and a press there reaches the row under it. A row that Tab or an arrow key brought the focus to shows one tip, the time's, or without
+  a time the bar's; focus that a script gives, as a closed panel does, shows none. A tip goes when the focus moves out of its row. Escape hides it
+  and goes on, so that a panel around the list closes with the same press. The exact time is also the description of the row's link, not part of its name. A finger and a pen see no
   tip: the panel has the exact time. Load `tooltip.css` with `row.css`. The plain form has no script, so no such tips: its times and bars are as they were.
 - Leave out `due` for a finished task: a date that has passed is shown as overdue.
 - With `progressUnder` (roadmap) the bar stands under the title and its number under the bar. On a card every progress stands there.

@@ -17,6 +17,8 @@ let shown: { tip: HTMLElement; off: () => void } | null = null;
 let over: HTMLElement | null = null;
 /** Where the mouse was last seen on a row, or anywhere while a tip shows. */
 let at = { x: 0, y: 0 };
+/** The link that Tab or an arrow key brought the focus to. Focus that a script or the browser gave has no tip. */
+let keyed: Element | null = null;
 
 function hide(): void {
   shown?.off();
@@ -29,6 +31,9 @@ function show(tip: HTMLElement): void {
   const unplace = showAt(tip, tip.previousElementSibling!, { align: 'start' });
   const stop = new AbortController();
   const listen = { capture: true, signal: stop.signal };
+  // Focus that goes elsewhere, such as into a sheet, takes the tip with it, also from under a resting mouse.
+  const row = tip.closest('.dodd-row')!;
+  document.addEventListener('focusin', (e) => { if (!row.contains(e.target as Node)) hide(); }, listen);
   // Escape goes on: a panel around the list closes with the same press.
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); }, listen);
   document.addEventListener('pointerdown', hide, listen);
@@ -61,7 +66,7 @@ function under(target: Element | null, x: number, y: number): HTMLElement | null
 }
 
 const keyboardTip = (row: Element) =>
-  titleOf(row)?.matches(':focus-visible') ? (row.querySelector<HTMLElement>('[data-row-tip="time"]') ?? row.querySelector<HTMLElement>('[data-row-tip]')) : null;
+  keyed && keyed === titleOf(row) ? (row.querySelector<HTMLElement>('[data-row-tip="time"]') ?? row.querySelector<HTMLElement>('[data-row-tip]')) : null;
 
 /** The mouse is on the text of `tip`, or on none; off a text, a row with the keyboard has its own tip back. */
 function point(tip: HTMLElement | null): void {
@@ -86,12 +91,21 @@ function watch(row: HTMLElement): () => void {
   // A finger and a pen open the record, which shows the exact time.
   row.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') follow(e.clientX, e.clientY, e.target as Element); }, listen);
   row.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') follow(e.clientX, e.clientY, e.relatedTarget as Element | null); }, listen);
-  row.addEventListener('focusin', (e) => {
-    const tip = e.target === titleOf(row) ? keyboardTip(row) : null;
+  // A Tab or arrow key that comes up on the link without having gone down there is the one that brought the focus.
+  let arrived = false;
+  row.addEventListener('focusin', (e) => { if (e.target === titleOf(row)) arrived = true; }, listen);
+  row.addEventListener('keydown', (e) => { if (e.target === titleOf(row)) arrived = false; }, listen);
+  row.addEventListener('keyup', (e) => {
+    if (!arrived || e.target !== titleOf(row) || !/^(Tab$|Arrow)/.test(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    arrived = false;
+    keyed = e.target as Element;
+    const tip = keyboardTip(row);
     if (tip) show(tip);
   }, listen);
   row.addEventListener('focusout', (e) => {
-    if (e.target === titleOf(row) && shown && row.contains(shown.tip)) hide();
+    if (e.target !== titleOf(row)) return;
+    keyed = null;
+    if (shown && row.contains(shown.tip)) hide();
   }, listen);
   return () => stop.abort();
 }

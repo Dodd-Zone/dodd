@@ -369,6 +369,41 @@ describe("Rows", { concurrency: true }, () => {
     await settles([]);
   });
 
+  check("row tips: a tip under a resting mouse goes when the focus goes into a sheet", async ({ page, ex }) => {
+    const rows = ex("row", "rows-that-open").locator(".dodd-row");
+    await rows.nth(2).getByRole("link").focus();
+    const time = rows.first().locator(".dodd-time time");
+    await page.mouse.move(...await centre(time));
+    const [tip] = await boxes(page.locator("[data-row-tip]:popover-open"));
+    await page.mouse.move(tip.x + 4, tip.bottom - 3);
+    assert.deepEqual(await tips(page), [EXACT]);
+    await page.keyboard.press("Enter");
+    await page.getByRole("dialog", { name: "Opens 3" }).waitFor();
+    assert.deepEqual(await tips(page), []);
+  });
+
+  check("row tips: focus that a closed panel gives back has no tip, focus by Tab or an arrow key has", async ({ page, ex }) => {
+    const rows = ex("row", "rows-that-open").locator(".dodd-row");
+    const link = rows.first().getByRole("link");
+    await link.scrollIntoViewIfNeeded();
+    await link.click();
+    await page.getByRole("dialog", { name: "Opens 1" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement.textContent === "Opens 1");
+    assert.deepEqual(await tips(page), [], "given back");
+    // Neither a pointer that passes a text nor a key that leaves the focus where it is brings one.
+    await page.mouse.move(...await centre(rows.first().locator(".dodd-time time")));
+    await page.mouse.move(1, 1);
+    await page.keyboard.press("ArrowUp");
+    assert.deepEqual(await tips(page), []);
+    const open = () => Promise.all([0, 1].map((i) => rows.nth(i).locator("[data-row-tip]:popover-open").count()));
+    await page.keyboard.press("ArrowDown");
+    assert.deepEqual(await open(), [0, 1], "by an arrow key");
+    await page.keyboard.press("Shift+Tab");
+    assert.deepEqual(await open(), [1, 0], "by Tab");
+  });
+
   check("row tips add no tab stop, and a press on the time or the bar opens the row as before", async ({ page, ex, events }) => {
     const list = await many(ex, 10);
     const stops = list.locator("a[href], button, input, select, [tabindex]");
@@ -387,7 +422,7 @@ describe("Rows", { concurrency: true }, () => {
         if (how === "ctrl") await page.keyboard.down("Control");
         const [tab] = await Promise.all([page.context().waitForEvent("page"), page.mouse.click(...at, { button: how === "middle" ? "middle" : "left" })]);
         if (how === "ctrl") await page.keyboard.up("Control");
-        await tab.waitForURL(/#n-3$/);
+        await tab.waitForURL(/#n-3$/, { waitUntil: "commit" }); // the address is enough; the whole page can take longer than a test has
         await tab.close();
       }
     }
