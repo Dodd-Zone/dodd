@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "The @dodd/ui package gains its number components: Metric, Sparkline, Value widget, Progress bar and Steps. Nothing in an install changes: no host uses the package yet."
+summary: "Shared UI package: number components — Metric, Sparkline, Value widget, Progress bar and Steps. Nothing in an install changes: no host uses @dodd/ui yet."
 ---
 
 ## What changed

@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Refresh on a roadmap page says how many pull requests are left, and a feed name can no longer reach a file outside the feed cache"
+summary: "Refresh on a roadmap page says how many pull requests are left — and a feed name can no longer reach a file outside the feed cache."
 ---
 
 ## What changed

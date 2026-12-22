@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "The @dodd/ui package gains its first components: Button, Text link and Tooltip. Nothing in an install changes: no host uses the package yet."
+summary: "Shared UI package: Button, Text link and Tooltip — Nothing in an install changes: no host uses @dodd/ui yet."
 ---
 
 ## What changed

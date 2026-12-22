@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "The @dodd/ui package gains hover, control-outline and tint colours and one keyboard focus style. Nothing in an install changes: no host uses the package yet."
+summary: "Shared UI package: hover, outline and tint colours and one focus style — Nothing in an install changes: no host uses @dodd/ui yet."
 ---
 
 ## What changed
