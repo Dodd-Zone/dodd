@@ -104,6 +104,8 @@ describe("Time", { concurrency: true }, () => {
     const pen = (type, dx = 5) => cdp.send("Input.dispatchMouseEvent", { type, x: x + dx, y: y + 5, pointerType: "pen", button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
     await control.evaluate((el) => {
       globalThis.pointers = [];
+      // Chromium follows a change of the layout with a mouse event of its own at the same place; a pen has none.
+      for (const type of ["pointerover", "pointerout"]) window.addEventListener(type, (e) => { if (e.pointerType === "mouse") e.stopImmediatePropagation(); }, true);
       el.addEventListener("pointerover", (e) => globalThis.pointers.push(e.pointerType));
       el.parentElement.querySelector(".dodd-tip").addEventListener("beforetoggle", (e) => globalThis.pointers.push(e.newState));
     });
