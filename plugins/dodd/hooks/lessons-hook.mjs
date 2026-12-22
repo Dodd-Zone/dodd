@@ -874,7 +874,7 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // Both ways to read the lines count: the end of a line can look like `\` and not be one.
     const whole = joined(text) === text ? segments : [...segments, ...segmentsOf(joined(text)).map(unquote)];
     if (whole.some((s) => SHELL_LOCK_RES[1].test(s) && !readOnlySegment(s))) return LOCK_REASON;
-    const trust = (SHELL_INDIRECT_RE.test(runs) && namesTrust(unquote(runs))) || whole.some((s) => namesTrust(s) && !readOnlySegment(s));
+    const trust = (SHELL_INDIRECT_RE.test(runs) && [runs, joined(runs)].some((s) => namesTrust(unquote(s)))) || whole.some((s) => namesTrust(s) && !readOnlySegment(s));
     const grant = grantCommandReason(full, text, powershell, ws);
     if (grant) return grant;
     if (APPROVE_WORD_RE.test(skeleton) && (APPROVE_ROUTE_RE.test(skeleton) || ACTIVATION_ROUTE_RE.test(skeleton))) {
@@ -895,7 +895,7 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // A single-line MCP string (a shell tool's command) with `pack-grant` and a yes or a confirm (Q58): no relief here.
     if (strings.some((v) => !/[\r\n]/.test(v) && GRANT_NAME_RE.test(v.replace(/[\\'"`^$]/g, "")) && /yes|confirm/i.test(v))) return GRANT_REASON;
     if (strings.some((v) => !/[\r\n]/.test(v) && SHELL_LOCK_RES[1].test(v.replace(/[\\'"`^$]/g, "")))) return LOCK_REASON;
-    const long = toolInputText(args).length > LAST_MAX;
+    const long = JSON.stringify(args).length > LAST_MAX;
     let trust = strings.some((v) => !/[\r\n]/.test(v) && SHELL_TRUST_RES[1].test(v.replace(/[\\'"`^$]/g, "")));
     if (trust && long) return TRUST_REASON;
     if (BROWSER_TOOLS.test(tool) && strings.some((v) => LESSONS_PAGE_RE.test(pagePath(v)))) return BROWSER_TOOL_REASON;

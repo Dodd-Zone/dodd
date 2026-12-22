@@ -120,6 +120,7 @@ try {
     ["options before packs", `dodd --ws . --core /opt/core packs trust acme/pack --write ${PLAN}`],
     ["packs.mjs trust --write", `node ops/scripts/packs.mjs trust acme/pack ${PLAN} --write`],
     ["trust over two lines", `dodd packs trust acme/pack \\\n  --write ${PLAN}`],
+    ["trust over two lines inside a substitution", `echo $(dodd packs trust acme/pack \\\n  --write ${PLAN})`],
     ["trust over two lines in PowerShell", `dodd packs trust acme/pack \`\n  --write ${PLAN}`, "PowerShell"],
     ["trust inside a substitution", `echo $(dodd packs trust acme/pack --write ${PLAN})`],
     ["rewriting the trust record", "echo '{}' > dodd.packs.trust.json"],
@@ -183,6 +184,7 @@ try {
     ["a long command over two lines", "Bash", { command: `dodd packs trust acme/pack \\\n  --write ${PLAN}; echo ${long}` }],
     ["a long argument of an MCP call", "mcp__filesystem__write_file", { path: trustFile, content: long }],
     ["a long argument beside an MCP shell command", "mcp__shell__run", { command: TRUST, note: long }],
+    ["a call that is long only by another argument, before its other reason", "mcp__shell__run", { command: TRUST, note: `${long} /api/packs/acme/enabled` }],
   ]) check(`asks for the record in ${name}`, /pack trust record/.test(decide(tool, input).reason));
 
   {

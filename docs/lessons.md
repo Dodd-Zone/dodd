@@ -831,9 +831,12 @@ names `pack-grant` together with a yes or a confirm asks.
 It also covers the pack lock and the pack trust record: writing, moving or deleting
 `dodd.packs.lock.json` or `dodd.packs.trust.json`, and `dodd packs lock` or
 `dodd packs trust` with `--write`, in any order of their options (through an MCP
-tool: in a single-line argument). The preview, reading either file and
-`dodd packs untrust` don't ask. A question names one reason; when another one
-applies too, it is that one and not the trust record.
+tool: in a single-line argument). In a shell command, the preview, reading either
+file and `dodd packs untrust` don't ask; an MCP argument that is the path of either
+file asks. A question names one reason. When another one applies too, it is that one
+and not the trust record, except in an MCP call that reaches the other file through a
+link. A call longer than 4000 characters that names the trust record asks about it
+first, a read included.
 
 **Disposable copies do not ask** (owner decision Q53). The state checks above ask
 only about the live workspace (`DODD_HOME`, else the workspace found from the
