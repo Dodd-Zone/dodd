@@ -155,7 +155,7 @@ describe("Time", { concurrency: true }, () => {
     const tip = example.locator(".dodd-tip");
     await example.getByRole("button").tap();
     assert.ok(await tip.isVisible());
-    await page.locator("h1").tap();
+    await page.locator("main > h1").tap();
     assert.ok(!(await tip.isVisible()));
   }, { view: "phone" });
 

@@ -9,8 +9,16 @@ const near = (a, b, by = 1) => Math.abs(a - b) <= by;
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 /** Marks an element, to see later whether it is still the same one. */
 const mark = (locator) => locator.evaluate((e) => { e.dataset.seen = "yes"; });
+/** The page's time and that of its presses stand still, so a slow machine can't change the gap between two presses. */
+const standStill = async (page) => { await page.clock.install(); await page.clock.pauseAt(Date.now() + 60_000); };
 /** Longer than a press is ignored after things have moved. */
-const settled = (page) => page.waitForTimeout(600);
+const settled = (page) => page.clock.runFor(600);
+const middle = async (locator) => { const b = await box(locator); return [b.x + b.width / 2, b.y + b.height / 2]; };
+/** The second click of a double click, 150 ms after the first, where the pointer still is. */
+const again = async (page) => { await page.clock.runFor(150); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); };
+/** Counts the clicks that reach what stands under the components. */
+const countClicks = (page) => page.evaluate(() => { globalThis.reached = 0; document.addEventListener("click", () => { globalThis.reached += 1; }); });
+const reached = (page) => page.evaluate(() => globalThis.reached);
 const answer = (page, name, value) => page.evaluate(([n, v]) => globalThis[n](v), [name, value]);
 const COMPONENTS = ["toast", "inline-alert", "freshness-line", "form-section", "save-bar"];
 
@@ -65,6 +73,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
   });
 
   check("toast: focus goes to the next one, then back to where it was; a double-click uses one only", async ({ page, ex, events }) => {
+    await standStill(page);
     const live = ex("toast", "live");
     const undo = live.getByRole("button", { name: "Undo" });
     const trash = live.getByRole("button", { name: "Trash" });
@@ -87,6 +96,76 @@ describe("Feedback and forms", { concurrency: true }, () => {
     assert.equal(await undo.count(), 1);
   });
 
+  check("toast: a key that is held down uses one, and does not press what gets focus after the last one", async ({ page, ex, events }) => {
+    const live = ex("toast", "live");
+    const trash = live.getByRole("button", { name: "Trash" });
+    await trash.click();
+    await trash.click();
+    await trash.focus();
+    for (const [left, holder] of [[1, "Undo"], [0, "Trash"]]) {
+      await live.getByRole("button", { name: "Undo" }).first().focus();
+      for (let i = 0; i < 4; i += 1) await page.keyboard.down("Enter"); // the later ones are repeats
+      assert.deepEqual([await live.getByRole("button", { name: "Undo" }).count(), await page.evaluate(() => document.activeElement.textContent)], [left, holder]);
+      await page.keyboard.up("Enter");
+    }
+    assert.equal((await events()).filter((e) => e === "undo").length, 2);
+    await page.keyboard.press("Enter");
+    assert.equal(await live.getByRole("button", { name: "Undo" }).count(), 1, "a press of its own counts");
+  });
+
+  check("toast: the same error again takes the place of the first and is announced again; toasts with an action stay apart", async ({ page, ex }) => {
+    await standStill(page); // or a slow machine lets the first toast go before the last one is there
+    const live = ex("toast", "live");
+    const errors = live.locator("[role=alert] [data-part=toast]");
+    for (const name of ["Fail", "Trash", "Trash"]) await live.getByRole("button", { name }).click();
+    await mark(errors);
+    for (let i = 0; i < 5; i += 1) await live.getByRole("button", { name: "Fail" }).click();
+    assert.deepEqual([await errors.count(), await errors.getAttribute("data-seen"), await live.locator("[role=status] [data-part=toast]").count()], [1, null, 2]);
+  });
+
+  check("the second click of a double click on Undo, Dismiss, Discard or a quick Retry does not reach the page", async ({ page, ex, events }) => {
+    await standStill(page);
+    const toasts = ex("toast", "live");
+    for (const [opens, closes] of [["Trash", "Undo"], ["Fail", "Dismiss"]]) {
+      await toasts.getByRole("button", { name: opens }).click();
+      await settled(page);
+      await countClicks(page);
+      const button = toasts.getByRole("button", { name: closes });
+      await page.mouse.click(...await middle(button));
+      await button.waitFor({ state: "detached" });
+      const first = await reached(page);
+      await again(page);
+      assert.equal(await reached(page), first, closes);
+      await settled(page);
+    }
+    const form = ex("save-bar", "live");
+    await form.getByRole("textbox", { name: "Name" }).fill("Atlas");
+    await settled(page);
+    const discard = form.getByRole("button", { name: "Discard" });
+    await discard.scrollIntoViewIfNeeded();
+    await page.mouse.click(...await middle(discard));
+    await discard.waitFor({ state: "detached" });
+    let before = await reached(page);
+    await again(page);
+    assert.equal(await reached(page), before, "Discard");
+
+    const place = ex("inline-alert", "instead-of-a-page");
+    await place.getByRole("button", { name: "Open a broken page" }).click();
+    await settled(page);
+    const retry = place.getByRole("button", { name: "Retry" });
+    await retry.scrollIntoViewIfNeeded();
+    const at = await middle(retry);
+    await page.mouse.click(...at);
+    await retry.waitFor({ state: "detached" });
+    before = await reached(page);
+    await again(page);
+    assert.equal(await reached(page), before, "Retry");
+    await settled(page);
+    await page.mouse.click(...at);
+    assert.ok(await reached(page) > before, "a later press at the same place counts");
+    assert.deepEqual((await events()).filter((e) => ["undo", "discard", "reset"].includes(e)), ["undo", "discard", "reset"]);
+  });
+
   check("toast: in the lower corner, inside the window, and the page under the empty part can be pressed", async ({ page, ex }) => {
     for (const name of ["success", "error", "with-an-action", "long-and-missing-text"]) {
       const [frame, place] = await Promise.all([box(ex("toast", name).locator(".ex-window")), box(ex("toast", name).locator(".dodd-toasts"))]);
@@ -105,8 +184,9 @@ describe("Feedback and forms", { concurrency: true }, () => {
   });
 
   check("inline alert: a partial read keeps its rows, says again when a retry fails, and gives focus on when it worked", async ({ page, ex, events }) => {
+    await standStill(page);
     const live = ex("inline-alert", "partial-read-live");
-    const retry = live.getByRole("button", { name: "Retry" });
+    const retry = live.getByRole("button", { name: "Retry", exact: true }); // not "Retrying…"
     const rows = live.locator(".dodd-row");
     await settled(page);
     await retry.focus();
@@ -131,6 +211,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
   });
 
   check("inline alert: one in the place of a page takes focus, and has a way out", async ({ page, ex, events }) => {
+    await standStill(page);
     const place = ex("inline-alert", "instead-of-a-page");
     await place.getByRole("button", { name: "Open a broken page" }).click();
     const alert = place.locator(".dodd-alert");
@@ -192,6 +273,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
   });
 
   check("save bar: what was typed and focus survive an error and a conflict, and focus never falls to the page", async ({ page, ex, events }) => {
+    await standStill(page);
     const live = ex("save-bar", "live");
     const bar = live.locator(".dodd-save-bar");
     const name = live.getByRole("textbox", { name: "Name" });
@@ -242,24 +324,102 @@ describe("Feedback and forms", { concurrency: true }, () => {
   });
 
   check("save bar: the second press of a double-click never retries or reviews", async ({ page, ex, events }) => {
+    await standStill(page);
     const live = ex("save-bar", "live");
     await live.getByRole("textbox", { name: "Name" }).fill("Atlas");
     await settled(page);
-    // In one go, and by the bar's state instead of drawn frames: on a slow machine two frames can take longer than the half second.
-    const press = (end) => live.locator(".dodd-save-bar").evaluate(async (bar, state) => {
-      const click = (detail) => bar.querySelector("[data-part=actions] > :last-child button").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
-      const shows = async (want) => { while (bar.dataset.state !== want) await new Promise((done) => setTimeout(done)); };
-      click(1);
-      await shows("saving");
-      globalThis.doddSave(state);
-      await shows(state);
-      click(2);
-    }, end);
+    const press = async (end) => {
+      const button = live.locator("[data-part=actions] button").last();
+      await button.scrollIntoViewIfNeeded();
+      await page.mouse.click(...await middle(button));
+      await live.getByText("Saving…").waitFor();
+      await answer(page, "doddSave", end);
+      await live.locator(`[data-state=${end}]`).waitFor();
+      await page.mouse.move(...await middle(button));
+      await again(page);
+    };
     await press("error");
     assert.deepEqual(await events(), ["save Atlas"]);
     await settled(page);
     await press("conflict");
     assert.deepEqual(await events(), ["save Atlas", "save Atlas"], "a later press on Retry works");
+  });
+
+  check("save bar: the form of the README saves once, keeps later text and settles a conflict", async ({ page, ex, events }) => {
+    await standStill(page);
+    const form = ex("save-bar", "the-form-of-the-readme");
+    const name = form.getByRole("textbox", { name: "Project name" });
+    const state = async (want) => { await form.locator(`[data-state=${want}]`).waitFor({ state: "attached" }); assert.equal(await page.evaluate(() => location.href), "https://examples.test/", "the browser never submits it by itself"); };
+    const save = async (end) => { await name.press("Enter"); await state("saving"); await answer(page, "doddSend", end); };
+    await name.press("Enter");
+    await state("clean");
+    await name.fill("Atlas");
+    await state("dirty");
+    // Typing while it saves: no second save, and "Saved" does not hide the later text.
+    await name.press("Enter");
+    await state("saving");
+    await name.fill("Atlas 2");
+    await name.press("Enter");
+    await state("saving");
+    await answer(page, "doddSend", "saved");
+    await state("dirty");
+    assert.deepEqual([await name.inputValue(), await events()], ["Atlas 2", ["save Atlas"]]);
+    await save("broken");
+    await state("error");
+    await save("conflict");
+    await state("conflict");
+    await name.fill("Atlas 3");
+    await name.press("Enter");
+    await state("conflict");
+    await settled(page);
+    await form.getByRole("button", { name: "Review" }).click();
+    assert.deepEqual(await events(), ["save Atlas", "save Atlas 2", "save Atlas 2", "compare"]);
+    assert.equal(await name.inputValue(), "Atlas 3");
+  });
+
+  check("save bar: in the form of the README, Discard goes back to what was saved last", async ({ page, ex }) => {
+    await standStill(page);
+    const form = ex("save-bar", "the-form-of-the-readme");
+    const name = form.getByRole("textbox", { name: "Project name" });
+    // A press right after the bar has changed would count as the second one of a double click.
+    const discard = async () => { await settled(page); await form.getByRole("button", { name: "Discard" }).click(); await settled(page); };
+    await name.fill("Atlas");
+    await discard();
+    assert.equal(await name.inputValue(), "Payments platform");
+    await name.fill("Atlas 2");
+    await name.press("Enter");
+    await form.getByText("Saving…").waitFor();
+    await answer(page, "doddSend", "saved");
+    await name.fill("Atlas 3");
+    await discard();
+    assert.equal(await name.inputValue(), "Atlas 2");
+  });
+
+  check("save bar: Saved goes after a moment, and a new change does not wait for that", async ({ page, ex }) => {
+    await standStill(page);
+    const form = ex("save-bar", "the-form-of-the-readme");
+    const name = form.getByRole("textbox", { name: "Project name" });
+    for (const next of ["clean", "dirty"]) {
+      await name.fill(`Atlas ${next}`);
+      await name.press("Enter");
+      await form.getByText("Saving…").waitFor();
+      await answer(page, "doddSend", "saved");
+      await form.getByText("Saved", { exact: true }).waitFor();
+      if (next === "dirty") await name.fill("Nova");
+      await page.clock.runFor(4_100);
+      await form.locator(`[data-state=${next}]`).waitFor({ state: "attached" });
+    }
+  });
+
+  check("save bar: Save says what it saves, a consequence is announced in full, and a conflict always has a way out", async ({ page, ex }) => {
+    const bar = (name) => ex("save-bar", name);
+    await bar("dirty").getByRole("button", { name: "Save", description: "2 unsaved changes: description, default tab" }).waitFor();
+    assert.equal(await bar("dirty").getByRole("status").getByText("2 unsaved changes").count(), 0, "it changes with every field, so it is not announced");
+    assert.equal(await bar("dirty-with-a-consequence").getByRole("status").getByText("its 14 tasks move to Waiting").count(), 1);
+    await page.addStyleTag({ content: ".ex-form { width: 200px; }" });
+    const cut = (name) => bar(name).locator("[data-part=change]").evaluate((e) => e.scrollHeight > e.clientHeight + 1);
+    assert.deepEqual([await cut("long-text"), await cut("dirty-with-a-consequence")], [true, false]);
+    assert.deepEqual(await bar("conflict-nothing-to-compare").getByRole("button").allTextContents(), ["Discard"]);
   });
 
   check("save bar: without onSave it submits its form, also from Enter in a field, and stands across a page", async ({ page, ex, events }) => {

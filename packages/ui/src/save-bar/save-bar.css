@@ -1,6 +1,6 @@
 /* Save bar: what will change and the button that saves it, at the lower edge of the form. Needs tokens.css, focus.css, button.css and tooltip.css.
    Knobs: --save-bar-bottom (more where a bar stands at the bottom), --save-bar-width (of the content in a `page` strip).
-   Parts: text, status, glyph, change, time, actions. */
+   Parts: text, status, glyph, change, consequence, time, actions. */
 .dodd-save-bar {
   position: sticky;
   z-index: 2;
@@ -45,8 +45,8 @@
 .dodd-save-bar:is([data-state='conflict'], [data-state='error']) > [data-part='text'] { padding-inline-start: var(--_glyph); }
 .dodd-save-bar:is([data-state='conflict'], [data-state='error']) [data-part='status'] { margin-inline-start: calc(-1 * var(--_glyph)); }
 
-/* A list of many fields must not cover the form: after three lines it is cut, and all of it is there for assistive technology. */
-.dodd-save-bar [data-part='change'] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+/* A list of many fields must not cover the form: after three lines it is cut, and all of it is there for assistive technology. A consequence is never cut. */
+.dodd-save-bar [data-part='change']:not([data-tone]) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .dodd-save-bar [data-part='change'][data-tone='attention'] { color: var(--dodd-color-amber); }
 
 .dodd-save-bar > [data-part='time'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }

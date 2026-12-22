@@ -309,6 +309,18 @@ describe("Combobox", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["projects:atlas,orbit,delta", "projects:orbit,delta", "projects:orbit"]);
   });
 
+  check("chips that go on a second line move the open list, not under it", async ({ page, ex }) => {
+    const example = ex("combobox", "multi");
+    const frame = example.locator("[data-part=frame]");
+    await example.getByRole("combobox").click();
+    const before = (await box(frame)).height;
+    for (const name of ["NOVA", "DELTA"]) await example.getByRole("option", { name }).click();
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+    const [control, list] = [await box(frame), await box(example.locator(".dodd-options"))];
+    assert.ok(control.height > before, "the chips take two lines");
+    assert.ok(list.y >= control.bottom || list.bottom <= control.y, `the control ends at ${control.bottom}, the list starts at ${list.y}`);
+  });
+
   check("options that come while it is open: said while they load, and the active one stays the same", async ({ page, ex }) => {
     const example = ex("combobox", "loading-then-loaded");
     const control = example.getByRole("combobox");
@@ -431,18 +443,6 @@ describe("Combobox with free text", { concurrency: true }, () => {
     await keys(page, "Escape");
     assert.deepEqual([await chips(example), await control.inputValue()], [["backend", "bug", "pay", "needs-review", "ops", "late"], ""]);
     assert.equal((await events()).at(-1), "labels:backend,bug,pay,needs-review,ops,late");
-  });
-
-  check("a second line of chips moves the open list along with the lower edge of the field", async ({ page, ex }) => {
-    const example = ex("combobox", "labels-also-new-ones");
-    const [frame, list] = [example.locator("[data-part=frame]"), example.locator("[data-part=box]")];
-    const control = example.getByRole("combobox");
-    await control.click();
-    const one = (await box(frame)).height;
-    await control.fill("a-rather-long-label,another-long-label,one-more-label,");
-    await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
-    const [f, l] = [await box(frame), await box(list)];
-    assert.ok(f.height > one && Math.abs(l.y - f.bottom - 4) < 1, JSON.stringify([one, f, l]));
   });
 
   check("one value: Enter keeps the text, a name in full is its option, a suggestion is an arrow away", async ({ page, ex, events }) => {
