@@ -15,11 +15,19 @@
     "./status/html": "./src/status/html.ts",
     "./status.css": "./src/status/status.css",
     "./focus.css": "./src/focus/focus.css",
+    "./button": "./src/button/Button.tsx",
+    "./button.css": "./src/button/button.css",
+    "./text-link": "./src/text-link/TextLink.tsx",
+    "./text-link/html": "./src/text-link/html.ts",
+    "./text-link.css": "./src/text-link/text-link.css",
+    "./tooltip": "./src/tooltip/Tooltip.tsx",
+    "./tooltip.css": "./src/tooltip/tooltip.css",
     "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
   },
   "scripts": {
     "build": "node scripts/build-tokens.mjs && node scripts/vendor-icons.mjs",
     "check:generated": "node scripts/build-tokens.mjs --check && node scripts/vendor-icons.mjs --check",
+    "examples": "node scripts/examples-page.mjs",
     "typecheck": "tsc --noEmit",
     "selftest": "node --import tsx src/ui.selftest.ts"
   },

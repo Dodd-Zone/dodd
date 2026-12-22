@@ -198,13 +198,25 @@ The look is Carbon, the v0.50 design system.
 - **One history contract for details** (`lib/use-detail-param.ts`). Every detail is in the
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
   `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
-  the list adds a history entry, so Back (a phone's back gesture) closes it; switching to
-  another record replaces it, so one Back still returns to the list. The ✕ and Escape go
-  back to the list's entry when that is the one before, so a later Back does not reopen
-  what was just closed; after a deep link they replace the address instead. Today, a
+  the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
+  first choice is made with the arrow keys or the Inbox's Process; switching to another
+  record replaces it, so one Back still returns to the list. The ✕ and Escape go
+  back to the page of the dashboard you came from: the list, or the mission a task was
+  opened from. They stay on the page and only drop the record when the entry before is the
+  same page with anything else in its address (a filter or search changed while the record
+  was open is kept), after a deep link, in a new tab, after another site, and in a browser
+  without the Navigation API, so closing never leaves the dashboard. The page you land on
+  is read again, so a delete or a status change made just before closing shows (Today is
+  the exception: it shows such a change after a reload). Today, a
   roadmap, System and Sessions write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).
+- **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
+  parameters once and reads and writes them through the module: several values are comma
+  separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
+  dropped, and a change replaces the address (no history entry) and keeps the open record.
+  No page uses it yet; the rebuilt pages do. `lib/tasks-redirects.ts` holds the old Tasks
+  addresses and their new ones; it is not switched on until the Tasks page is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
   long path has a copy button beside it (`components/primitives/CopyValue.tsx`). The page

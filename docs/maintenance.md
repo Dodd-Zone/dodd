@@ -45,7 +45,7 @@ pnpm --filter @dodd/project-context selftest
 pnpm --filter @dodd/mcp selftest
 pnpm --filter @dodd/lessons selftest
 pnpm --filter @dodd/activation selftest     # approved skill, check and app revisions (docs/activation.md)
-pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status (packages/ui/README.md)
+pnpm --filter @dodd/ui selftest             # component library foundation: token parity, the D36 icon subset, Status, the action components (packages/ui/README.md)
 node ops/scripts/migrations.selftest.mjs
 node packages/core-lib/src/inbound-contract.selftest.mjs   # Inbound row and decision identity, cache ownership, saved links, outward target recheck (synthetic)
 node packages/core-lib/src/outward-action.selftest.mjs   # outward action: account and repository rechecked right before the write (fake gh, fake write)
@@ -285,6 +285,16 @@ the core's release comes from depends on how it was installed:
   core's update needs Node and the platform's tools to stop the dashboard
   (PowerShell on Windows), not pnpm or git.
 - **A clone:** the newest release tag fetched from `origin`, then `pnpm install`.
+
+**What blocks an update (Windows).** Before anything stops, the updater looks for programs
+that run from the core or pack folders, and refuses while one does (`blockers` in `dodd update
+--check`; "Close these first" on the Status page). The dashboard and what its launcher started,
+a pack's own service included, do not count. The launcher is found by going up from the program
+on the dashboard's port to the highest `node`, `pnpm` or `cmd` parent whose command line names
+the core, a pack, the workspace or `start.bat`; what an agent or a terminal above it started
+separately still blocks, unless its own command line names one of them. When all that blocks is
+an agent's Stop-hook verify (`wt hook-stop`, `wt hook-verify`), the updater looks again for up to
+about 20 seconds and says that it waited. On macOS and Linux the updater does not check this.
 
 **Packs** update the git way in this release, with either kind of core: each pack
 moves to its newest release tag whose range fits the core. **That needs git.**

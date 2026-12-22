@@ -289,6 +289,47 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     }
     check(`zone ${zone}: the scheduler starts, registers only the other job and runs nothing`, !failure && registered === 1 && runs === 0, JSON.stringify({ failure, registered, runs }));
   }
+
+  // The zone is saved while the start catches up another job: that job's script writes it, so the plan is already made.
+  const config = join(ws, "dodd.config.yaml");
+  writeFileSync(join(code, "job.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(config)}, "jobs:\\n  zone-biweekly:\\n    timezone: UTC+4\\n  zone-daily:\\n    timezone: UTC+4\\n");\n`);
+  define("a-first", { cron: "0 9 * * *" });
+  writeFileSync(config, "jobs: {}\n");
+  const dbPath = join(ws, "during.db");
+  const st = openRunStore(dbPath);
+  for (const name of ["a-first", ...jobs.map((cfg) => cfg.name)]) st.setNextDue(name, "2026-01-01T09:00:00.000Z");
+  st.close();
+  let handle: Awaited<ReturnType<typeof startScheduler>> | undefined;
+  let failure = "";
+  const ran = (name: string) => handle?.svc.store.recentRuns(name, 10).filter((r) => r.status !== "skipped").length;
+  try {
+    process.env.DODD_HOME = ws;
+    handle = await startScheduler({ repoRoot: code, dbPath, cronSchedule: () => ({ stop() {} }) });
+    // The definition's own schedule or zone is wrong here, not one the workspace set.
+    const svc = handle.svc;
+    const withOwn = (extra: Partial<JobConfig>) => ({ ...svc, jobs: svc.jobs.map((cfg) => (cfg.name === "zone-fine" ? { ...cfg, ...extra } : cfg)) });
+    const rowOf = (from: typeof svc) => listJobsWithState(from).find((r) => r.name === "zone-fine");
+    const own = withOwn({ timezone: "local" });
+    const row = () => rowOf(own);
+    check("a wrong zone in the job's own definition is reported on its row", Boolean(row()?.scheduleError?.includes("local")), String(row()?.scheduleError));
+    own.store.setNextDue("zone-fine", new Date(Date.now() + 3_600_000).toISOString());
+    check("a job off its schedule promises no next run", row()?.nextDueAt === null, String(row()?.nextDueAt));
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    svc.store.setNextDue("zone-fine", later);
+    const six = rowOf(withOwn({ cron: "0 */10 * * * *" }));
+    check("a definition's schedule that the scheduler accepts, such as six fields, gets no reason and keeps its next run", six?.scheduleError === null && six.nextDueAt === later, JSON.stringify([six?.scheduleError, six?.nextDueAt]));
+    const none = rowOf(withOwn({ cron: undefined, frequency: "sometimes" }));
+    check("a definition with no usable schedule says why", Boolean(none?.scheduleError?.includes("cannot derive cron")), String(none?.scheduleError));
+    own.store.setNextDue("zone-fine", "2026-01-01T09:00:00.000Z");
+    check("...but a due time that has passed stays on the row", row()?.nextDueAt === "2026-01-01T09:00:00.000Z", String(row()?.nextDueAt));
+  } catch (e) {
+    failure = (e as Error).message;
+  }
+  check("a zone saved while the start catches up another job doesn't stop the start, and the later jobs still run",
+    !failure && ran("a-first") === 1 && ran("zone-biweekly") === 0 && ran("zone-daily") === 0 && ran("zone-fine") === 1,
+    JSON.stringify({ failure, runs: ["a-first", "zone-biweekly", "zone-daily", "zone-fine"].map(ran) }));
+  await handle?.stop();
+  if (oldHome === undefined) delete process.env.DODD_HOME; else process.env.DODD_HOME = oldHome;
 }
 
 // --- 2a. backfill: cost and denials are read back out of a claude run log ---
