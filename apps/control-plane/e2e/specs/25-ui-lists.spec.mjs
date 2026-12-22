@@ -121,8 +121,19 @@ describe("Lists", { concurrency: true }, () => {
     const bar = place.locator(".dodd-toolbar");
     await standStill(page);
     await bar.getByRole("button", { name: /^Filters/ }).click();
-    await bar.getByRole("radiogroup", { name: "Owner" }).getByRole("radio", { name: "Me" }).click();
-    const at = await middle(bar.getByRole("button", { name: "Clear", exact: true }));
+    const me = bar.getByRole("radiogroup", { name: "Owner" }).getByRole("radio", { name: "Me" });
+    const clear = bar.getByRole("button", { name: "Clear", exact: true });
+    const down = async (locator) => (await box(locator)).y - (await box(bar)).y;
+    // Once without a second tap, to see how far the first row comes up into the place of the button.
+    await me.click();
+    const bottom = (await down(clear)) + (await box(clear)).height;
+    await clear.click();
+    const row = await down(place.locator(".dodd-row").first());
+    assert.ok(bottom - row >= 8, `the row starts at ${row}px, the button ended at ${bottom}px`);
+    await page.clock.runFor(600);
+    await me.click();
+    const [x] = await middle(clear);
+    const at = [x, (await box(bar)).y + (row + bottom) / 2];
     await page.clock.runFor(600);
     await page.touchscreen.tap(...at);
     assert.equal(await live(bar), "3 of 3 shown");
