@@ -27,6 +27,7 @@ import { extractImprovements, intakeProblems, listLogs, parseLog } from "./logs.
 import { beginIdentityIntake, draftDigest, readQueueState, sourceCandidate, withQueueLock } from "./queue-state.mjs";
 import { addCandidate, listReports, listSessionReports } from "./queue.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
+import { NOTE_MAX, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { ShownStateError, assertShown, assertTarget } from "./shown-state.mjs";
 import { writeFileAtomic } from "./store.mjs";
 
@@ -255,20 +256,33 @@ function pendingIdea(q, cid, expected) {
 }
 
 /** `outcome`: what to record, or a function that makes it from the stored idea, in the queue's lock. */
-function decide(ws, cid, status, outcome = {}, { expected } = {}) {
+function decide(ws, cid, status, outcome = {}, { expected, decidedBy } = {}) {
+  const by = takenBy(decidedBy);
   return mutate(ws, (q) => {
     const item = pendingIdea(q, cid, expected);
     const result = typeof outcome === "function" ? outcome(item) : outcome;
     item.status = status;
     item.decided = new Date().toISOString();
     item.outcome = result;
+    Object.assign(item, by);
     delete item.suggestion;
     return item;
   });
 }
 
+/** `note`: the owner's reason, kept in the outcome. `opts.decidedBy`: "me" only from the dashboard's own route, after its check. */
 export function rejectProposal(ws, cid, note = "", opts = {}) {
-  return decide(ws, cid, "rejected", note ? { note } : {}, opts);
+  const reason = ownerNote(note, "reason");
+  return decide(ws, cid, "rejected", reason ? { note: reason } : {}, opts);
+}
+
+/** The owner asks for changes to an idea that waits. It decides nothing: it waits as before. */
+export function askProposalChanges(ws, cid, note, { expected } = {}) {
+  return mutate(ws, (q) => {
+    const item = pendingIdea(q, cid, expected);
+    putChangesAsked("proposal", item, note);
+    return item;
+  });
 }
 
 /** Fold one item into another: its mentions (and itself) count for the target (`expectedInto`: the target's "proposal-target" digest). */
@@ -308,7 +322,6 @@ export function proposalToTask(ws, cid, task, opts = {}) {
   return decide(ws, cid, "task", typeof task === "function" ? (item) => ({ ref: task(item) }) : { ref: task }, opts);
 }
 
-const NOTE_MAX = 800;
 const clip = (s, n) => {
   const t = String(s ?? "").trim();
   return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t;

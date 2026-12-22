@@ -671,6 +671,22 @@ decision writes them.
   (docs/dashboard.md, "Review").
 - Without `expected` a decision takes the item as it is stored, as the command line does.
 
+### The owner's notes
+
+A note or reason is at most 800 characters (`NOTE_MAX`); a longer one is refused with a sentence
+that says so, never cut. They are private, like the queue: the tracked outcome of a rejection
+doesn't have them.
+
+- **The reason of a rejection:** `decisionNote` on a candidate (`rejectCandidate`), `outcome.note`
+  on an idea (`rejectProposal`). `decidedBy: "me"` stands beside the time when the owner clicked in
+  the dashboard. Only its own route gives that, after its check of the request; the command line
+  leaves it out. Rejecting a candidate again changes neither.
+- **"Please change this"** (`askCandidateChanges`, `askProposalChanges`) decides nothing: the item
+  waits as before, under the same digest. `changesAsked` holds the last note, its time and the
+  digest of the version it is about (`shown`); `history` holds every one. Read it with
+  `changesAskedOf(kind, item)`: it gives the note only while the item is still that version. When
+  the candidate's source is edited, the revision reads as new, with the note in its history.
+
 **Needs you** shows:
 - the number of candidates waiting;
 - lessons that do not validate;

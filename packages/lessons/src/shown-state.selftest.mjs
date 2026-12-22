@@ -8,8 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  LESSONS_DIR, ShownStateError, acceptCandidate, addCandidate, admitCandidate, issueDigest, markProposalDone, mergeCandidate, mergeProposal, mutateQueue,
-  proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, readQueue, rejectCandidate, rejectProposal, shownDigest,
+  LESSONS_DIR, NOTE_MAX, ShownStateError, acceptCandidate, addCandidate, admitCandidate, askCandidateChanges, askProposalChanges, changesAskedOf, issueDigest, markProposalDone, mergeCandidate, mergeProposal, mutateQueue,
+  proposalIssue, proposalToIssue, proposalToLesson, proposalToTask, readProposals, readQueue, rejectCandidate, rejectProposal, rejectionOutcomeOf, runIntake, shownDigest,
 } from "./index.mjs";
 import { sourceCandidate } from "./queue-state.mjs";
 
@@ -231,6 +231,77 @@ try {
       assert.notEqual(w.p().status, "pending", name);
       assert.throws(() => decide(w), (e) => !(e instanceof ShownStateError) && /is already/.test(e.message), name);
     }
+  });
+  check("a rejection keeps the owner's reason and who took it; without them the record is as before", () => {
+    const w = workspace(), plain = workspace();
+    rejectCandidate(w.ws, "c", { note: "  Too narrow.  ", decidedBy: "me" });
+    rejectProposal(w.ws, "p", " Not now. ", { decidedBy: "me" });
+    assert.deepEqual([w.c().decisionNote, w.c().decidedBy, w.p().outcome, w.p().decidedBy], ["Too narrow.", "me", { note: "Not now." }, "me"]);
+    const once = w.files();
+    assert.deepEqual(rejectCandidate(w.ws, "c", { note: "Another reason." }), { cid: "c" });
+    assert.deepEqual(w.files(), once, "a second rejection changes neither the reason nor who decided");
+    assert.ok(!JSON.stringify(rejectionOutcomeOf(w.ws, "c")).includes("narrow"), "the reason stays out of the tracked outcome");
+    rejectCandidate(plain.ws, "c");
+    rejectProposal(plain.ws, "p");
+    assert.deepEqual(["decidedBy", "decisionNote"].filter((k) => k in plain.c() || k in plain.p()), [], "nobody is named by default");
+    assert.deepEqual(plain.p().outcome, {});
+    const before = plain.files();
+    for (const decidedBy of ["agent", "", null, true]) assert.throws(() => rejectProposal(plain.ws, "q", "", { decidedBy }), /decidedBy/);
+    assert.throws(() => rejectCandidate(plain.ws, "h", { decidedBy: "agent" }), /decidedBy/);
+    assert.deepEqual(plain.files(), before);
+  });
+
+  check("a reason or note over the limit is refused with a sentence and never cut", () => {
+    const w = workspace(), whole = "a".repeat(NOTE_MAX), long = `${whole}a`, before = w.files();
+    const over = new RegExp(`must be at most ${NOTE_MAX} characters; this one has ${NOTE_MAX + 1}\\.$`);
+    for (const act of [() => rejectCandidate(w.ws, "c", { note: long }), () => rejectProposal(w.ws, "p", long), () => askCandidateChanges(w.ws, "c", long), () => askProposalChanges(w.ws, "p", long)]) assert.throws(act, over);
+    for (const act of [() => askCandidateChanges(w.ws, "c", "  "), () => askProposalChanges(w.ws, "p", "")]) assert.throws(act, /note is required/);
+    assert.deepEqual(w.files(), before);
+    askCandidateChanges(w.ws, "c", whole);
+    rejectProposal(w.ws, "p", whole);
+    assert.deepEqual([changesAskedOf("candidate", w.c()).note, w.p().outcome.note], [whole, whole]);
+  });
+
+  check("asking for changes decides nothing: the item waits, its digest stays, a second note replaces the first and both are kept", () => {
+    for (const [kind, of, ask, cid, status] of [["candidate", "c", askCandidateChanges, "c", "pending"], ["candidate", "c", askCandidateChanges, "h", "deferred"], ["proposal", "p", askProposalChanges, "p", "pending"]]) {
+      const w = workspace(), item = () => w[of](cid), expected = shownDigest(kind, item());
+      assert.equal(changesAskedOf(kind, item()), null);
+      ask(w.ws, cid, " Shorter, please. ", { expected });
+      const first = changesAskedOf(kind, item());
+      assert.deepEqual([first.note, item().status, shownDigest(kind, item())], ["Shorter, please.", status, expected]);
+      const once = JSON.stringify(item());
+      ask(w.ws, cid, "Shorter, please.", { expected });
+      assert.equal(JSON.stringify(item()), once, "the same note again is the same note");
+      ask(w.ws, cid, "And name the port.", { expected });
+      assert.equal(changesAskedOf(kind, item()).note, "And name the port.");
+      assert.deepEqual(item().history.map((e) => [e.event, e.note]), [["changes-asked", "Shorter, please."], ["changes-asked", "And name the port."]]);
+      w.edit(kind === "candidate" ? "lessons" : "proposals", cid, (i) => { i.draft.summary = "Another."; });
+      assert.equal(changesAskedOf(kind, item()), null, "about an earlier version");
+      assert.equal(item().changesAsked.note, "And name the port.", "the store keeps it");
+      refused(w, "changed", () => ask(w.ws, cid, "Once more.", { expected }));
+    }
+    const w = workspace(), candidate = shownDigest("candidate", w.c()), idea = shownDigest("proposal", w.p());
+    rejectCandidate(w.ws, "c"); rejectProposal(w.ws, "p");
+    refused(w, "decided", () => askCandidateChanges(w.ws, "c", "Late.", { expected: candidate }));
+    refused(w, "decided", () => askProposalChanges(w.ws, "p", "Late.", { expected: idea }));
+    assert.throws(() => askCandidateChanges(w.ws, "c", "Late."), /already rejected/);
+  });
+
+  check("a candidate whose source is edited after a note reads as new, and still has the note", () => {
+    const w = workspace(), dir = path.join(w.ws, "content/missions/general/sessions/2026-12-01-ports");
+    const log = (summary) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "interaction-log.md"), `---\ndate: 2026-12-01\nsession_id: one\n---\n\`\`\`yaml\nlesson-candidates: ${JSON.stringify([{ title: "Read the log", summary, category: "action", triggers: { prompt: ["log"] } }])}\n\`\`\`\n`); };
+    const waiting = () => readQueue(w.ws).items.filter((i) => i.draft.title === "Read the log" && !i.supersededBy);
+    log("Read it first.");
+    runIntake(w.ws);
+    const [first] = waiting();
+    askCandidateChanges(w.ws, first.cid, "Say which log.");
+    log("Read the job's log first.");
+    runIntake(w.ws);
+    const [next, ...rest] = waiting();
+    assert.deepEqual([rest.length, next.revises, next.status], [0, first.cid, first.status]);
+    assert.notEqual(shownDigest("candidate", next), shownDigest("candidate", first));
+    assert.equal(changesAskedOf("candidate", next), null, "the note was about the earlier version");
+    assert.deepEqual([next.changesAsked.note, next.changesAsked.shown, next.history.map((e) => e.note)], ["Say which log.", shownDigest("candidate", first), ["Say which log."]]);
   });
   console.log(`shown state: ${passed} passed`);
 } finally {
