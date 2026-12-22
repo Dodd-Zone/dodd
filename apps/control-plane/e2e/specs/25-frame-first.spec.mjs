@@ -28,7 +28,9 @@ const OUT = process.env.E2E_OUT;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** How late the frame of a held page leaves: far longer than a pause could put the counters off, so
  *  counters asked on a timer are asked first. */
-const FRAME_MS = 1000;
+const FRAME_MS = 2000;
+/** Marks the requests of this spec: the preload holds and delays no others. */
+const WATCHED = { "x-e2e-watched": "1" };
 
 let tmp;
 let workspace;
@@ -99,7 +101,7 @@ function read(url, marks, whenSeen) {
     const seen = {};
     let text = "";
     let then;
-    http.get(url, { headers: { "accept-encoding": "gzip" } }, (res) => {
+    http.get(url, { headers: { "accept-encoding": "gzip", ...WATCHED } }, (res) => {
       const body = res.headers["content-encoding"] === "gzip" ? res.pipe(zlib.createGunzip()) : res;
       body.setEncoding("utf8");
       body.on("data", (chunk) => {
@@ -117,7 +119,7 @@ function read(url, marks, whenSeen) {
 }
 
 async function open(server, kind) {
-  const context = await browser.newContext(VIEWPORTS[kind]);
+  const context = await browser.newContext({ ...VIEWPORTS[kind], extraHTTPHeaders: WATCHED });
   const page = await context.newPage();
   const problems = [];
   page.on("pageerror", (e) => problems.push(e.message));
@@ -199,11 +201,10 @@ for (const kind of ["desktop", "phone"]) {
       await page.goto("about:blank");
       const source = hold("main");
       const loading = page.goto(url("/inbound"), { waitUntil: "commit" });
-      await sleep(1500);
-      await shot(page, `${kind}-1500ms`);
       await loading;
       await hydrated(page, 20_000);
       await source.asked();
+      await shot(page, `${kind}-waiting`);
       assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" }, `nothing before the values arrive: no dash, no ?, no 0\n${logOf("main").slice(-25).join("\n")}`);
       const early = await boxes(page);
       if (kind === "phone") {

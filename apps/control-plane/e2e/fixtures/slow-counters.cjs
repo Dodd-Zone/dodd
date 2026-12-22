@@ -41,13 +41,19 @@ if (control) {
     return current.run(request, () => emit.call(this, event, request, ...rest));
   };
 
+  // Only what the spec itself asks for is held or made late, and never a link prefetch: a request from
+  // anywhere else (a program that looks at new local ports) must not take the hold.
+  const watched = () => {
+    const headers = current.getStore()?.headers;
+    return !!headers && !!headers["x-e2e-watched"] && !headers["next-router-prefetch"];
+  };
+
   // The Review count's change stamp asks about this folder on every read of the number.
   const nap = new Int32Array(new SharedArrayBuffer(4));
   const held = new WeakSet();
   fs.statSync = function (file, ...rest) {
     const request = current.getStore();
-    // A link prefetch is not the request a case watches: it never holds.
-    if (request && !request.headers["next-router-prefetch"] && !held.has(request) && normal(file).endsWith(".dodd/knowledge-updates") && wanted().hold) {
+    if (watched() && !held.has(request) && normal(file).endsWith(".dodd/knowledge-updates") && wanted().hold) {
       held.add(request);
       note("block");
       const end = Date.now() + GIVE_UP_MS;
@@ -62,20 +68,26 @@ if (control) {
     return readdirSync.call(this, dir, ...rest);
   };
 
+  // zlib defines createGzip read-only: a plain assignment does nothing here, and says nothing.
   const createGzip = zlib.createGzip;
-  zlib.createGzip = function (...args) {
-    const zip = createGzip.apply(this, args);
-    const { frameMs } = wanted();
-    if (frameMs) {
-      const transform = zip._transform;
-      zip._transform = function (...chunk) {
-        zip._transform = transform;
-        note("late");
-        setTimeout(() => transform.apply(this, chunk), frameMs);
-      };
-    }
-    return zip;
-  };
+  Object.defineProperty(zlib, "createGzip", {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: function (...args) {
+      const zip = createGzip.apply(this, args);
+      const { frameMs } = wanted();
+      if (frameMs && watched()) {
+        const transform = zip._transform;
+        zip._transform = function (...chunk) {
+          zip._transform = transform;
+          note("late");
+          setTimeout(() => transform.apply(this, chunk), frameMs);
+        };
+      }
+      return zip;
+    },
+  });
 
   const execFile = childProcess.execFile;
   const let_go = async () => {

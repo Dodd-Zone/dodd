@@ -82,21 +82,27 @@ function follow(response: ServerResponse): Reply {
 export function watchResponses(): void {
   if (shared.watching) return;
   shared.watching = true;
-  // Next asks zlib for a response's compression in the context of its request.
-  const makers = zlib as unknown as Record<"createGzip" | "createDeflate", (...args: unknown[]) => Zip>;
-  for (const name of ["createGzip", "createDeflate"] as const) {
-    const make = makers[name];
-    makers[name] = function (this: unknown, ...args: unknown[]): Zip {
-      const zip = make.apply(this, args);
-      const reply = shared.current.getStore();
-      if (reply) reply.zip = zip;
-      return zip;
-    };
-  }
   // Published right before the server hands the request on, in the same call: what follows sees it.
   subscribe("http.server.request.start", (message) => {
     shared.current.enterWith(follow((message as { response: ServerResponse }).response));
   });
+  // Next asks zlib for a response's compression in the context of its request. zlib defines these two
+  // read-only, so an assignment throws.
+  const makers = zlib as unknown as Record<"createGzip" | "createDeflate", (...args: unknown[]) => Zip>;
+  for (const name of ["createGzip", "createDeflate"] as const) {
+    const make = makers[name];
+    Object.defineProperty(zlib, name, {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: function (this: unknown, ...args: unknown[]): Zip {
+        const zip = make.apply(this, args);
+        const reply = shared.current.getStore();
+        if (reply) reply.zip = zip;
+        return zip;
+      },
+    });
+  }
 }
 
 /** Resolves once the frame of the current request's page is on its way. */
