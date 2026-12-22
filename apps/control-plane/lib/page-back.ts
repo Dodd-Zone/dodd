@@ -6,11 +6,19 @@ import type { Entry, NavigationLike } from "@/lib/use-detail-param";
 
 /** The entry Back returns to, or null when there is none in this app (a page opened from a message or a bookmark). */
 export function pageBefore(nav: NavigationLike | undefined, here: string): Entry | null {
-  const entry = nav?.entries()[(nav.currentEntry?.index ?? -1) - 1];
+  const entries = nav?.entries() ?? [];
+  const page = (url: string | null | undefined) => (url ? url.split("#")[0] : null);
+  // A jump link ("#ts-statuses") adds an entry of the page it is on: to return to one would look like a dead button.
+  let i = (nav?.currentEntry?.index ?? 0) - 1;
+  while (i >= 0 && page(entries[i]?.url) === page(here)) i--;
+  const entry = entries[i];
   if (!entry?.url) return null;
   const [prev, now] = [new URL(entry.url), new URL(here)];
-  // An /api/ answer is not a page, and the same address again would look like a dead button.
-  return prev.origin !== now.origin || prev.pathname.startsWith("/api/") || prev.href === now.href ? null : entry;
+  // An /api/ answer is not a page.
+  if (prev.origin !== now.origin || prev.pathname.startsWith("/api/")) return null;
+  // Of a page with jumps, the entry it was opened by: Next may not draw one that a "#" link made.
+  while (i > 0 && page(entries[i - 1]?.url) === page(entry.url)) i--;
+  return entries[i]!;
 }
 
 /** Go to the page before and say which one it is, or null: the caller's link then does its own work. */

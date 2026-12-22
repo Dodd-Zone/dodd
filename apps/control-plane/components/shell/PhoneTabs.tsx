@@ -1,8 +1,8 @@
 "use client";
 
-// The phone shell (760px and below; shell.css shows it and hides the rail): a
+// The phone shell (760px and below; app/styles/dodd-phone.css shows it, dodd-rail.css hides the menu): a
 // tab bar fixed along the bottom, over the safe area (component sheet 0009,
-// frame 0039; app/styles/dodd-phone.css), and the More sheet: Today, Review with
+// frame 0039), and the More sheet: Today, Review with
 // its count, Capture, Work, More (Today, Work, Capture, More without Review). The tab and More model is lib/nav.ts
 // (phoneTabs, moreSections), pinned by scripts/nav.selftest.ts.
 //
