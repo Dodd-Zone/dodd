@@ -206,7 +206,8 @@ The look is Carbon, the v0.50 design system.
   same page with anything else in its address (a filter or search changed while the record
   was open is kept), after a deep link, in a new tab, after another site, and in a browser
   without the Navigation API, so closing never leaves the dashboard. The page you land on
-  is read again, so a delete or a status change made just before closing shows. Today, a
+  is read again, so a delete or a status change made just before closing shows (Today is
+  the exception: it shows such a change after a reload). Today, a
   roadmap, System and Sessions write the address with the browser's own history (their
   server render does not read it). A page with no register column (Today, a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).

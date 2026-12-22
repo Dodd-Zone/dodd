@@ -26,8 +26,10 @@
 // { shallow: true } is for a page whose server render does not read the record
 // (Today, a roadmap, System, Sessions): the address is written with the
 // browser's own pushState / replaceState, which Next keeps in step with
-// useSearchParams, so nothing is fetched. It is also the only way that works on
-// Today: a router.push from "/" to "/?task=" is fetched but never committed.
+// useSearchParams, so opening fetches nothing. It is also the only way that works
+// on Today: a router.push from "/" to "/?task=" is fetched but never committed.
+// The same holds there for router.refresh(), so Today at "/" shows a change only
+// after a reload, closed record or not.
 
 import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -73,6 +75,17 @@ export function backEntry(param: string | string[], nav: NavigationLike | undefi
   return entry;
 }
 
+/**
+ * Read the page again, in a task of its own and only if the user is still there. Asked for in the same turn as
+ * the history change, Next 15.5 loses it: its router is still applying that change (every action is async), and
+ * when the change dropped a refresh in flight, the next one is queued behind the dropped one and never runs.
+ */
+function readAgain(router: Router, stillThere: () => boolean) {
+  setTimeout(() => {
+    if (stillThere()) router.refresh();
+  }, 0);
+}
+
 /** Close the record named by `param` (one name, or all that name it, as ?group=&state=): back to the page of this app it was opened from, else replace. */
 export function closeDetail(router: Router, param: string | string[], { shallow = false }: { shallow?: boolean } = {}) {
   const here = window.location.href;
@@ -83,18 +96,15 @@ export function closeDetail(router: Router, param: string | string[], { shallow 
     // same entry again, so two presses cannot walk one page further (out of the app).
     const going = nav.traverseTo(back.key);
     going.committed.catch(() => {});
-    // Once there (also if the promise rejects), and only if the user has not moved on: read the page again.
-    going.finished
-      .catch(() => {})
-      .then(() => {
-        if (nav.currentEntry?.key === back.key) router.refresh();
-      });
+    // Once there, also if the promise rejects.
+    going.finished.catch(() => {}).then(() => readAgain(router, () => nav.currentEntry?.key === back.key));
     return;
   }
   const target = withoutParam(here, param, here);
   if (shallow) {
     window.history.replaceState(null, "", target);
-    router.refresh();
+    const at = window.location.href;
+    readAgain(router, () => window.location.href === at);
   } else router.replace(target, { scroll: false }); // a navigation: it reads the page itself
 }
 

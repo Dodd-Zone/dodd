@@ -111,9 +111,19 @@ check("a record opened from its own list goes back to it", () => {
   assert.deepEqual(close(["/", "/?task=T-0003"], "task", { shallow: true }), ["back to /"]);
 });
 
-check("a deep link or a new tab stays in Dodd: the address is replaced with the list", () => {
+// The read of the page is asked for in a later task.
+const settled = () => new Promise((r) => setTimeout(r, 10));
+
+/** close() on a shallow page, with what it does in a later task too. */
+async function closeShallow(urls: (string | null)[], param = "task", opts: { api?: boolean } = {}) {
+  const calls = close(urls, param, { ...opts, shallow: true });
+  await settled();
+  return calls;
+}
+
+await checkAsync("a deep link or a new tab stays in Dodd: the address is replaced with the list", async () => {
   assert.deepEqual(close(["/tasks?view=board&task=T-0003"]), ["replace /tasks?view=board"]);
-  assert.deepEqual(close(["/system?job=notes-digest"], "job", { shallow: true }), ["replaceState /system", "refresh"]);
+  assert.deepEqual(await closeShallow(["/system?job=notes-digest"], "job"), ["replaceState /system", "refresh"]);
 });
 
 check("an entry from another site is never gone back to", () => {
@@ -122,9 +132,9 @@ check("an entry from another site is never gone back to", () => {
   assert.deepEqual(close(["http://127.0.0.1:4001/", "/tasks?task=T-0003"]), ["replace /tasks"], "another port is another app");
 });
 
-check("without the Navigation API close replaces", () => {
+await checkAsync("without the Navigation API close replaces", async () => {
   assert.deepEqual(close(["/missions?mission=alpha", "/tasks?task=T-0003"], "task", { api: false }), ["replace /tasks"]);
-  assert.deepEqual(close(["/tasks", "/tasks?task=T-0003"], "task", { api: false, shallow: true }), ["replaceState /tasks", "refresh"]);
+  assert.deepEqual(await closeShallow(["/tasks", "/tasks?task=T-0003"], "task", { api: false }), ["replaceState /tasks", "refresh"]);
 });
 
 check("an entry that is not a page is not gone back to", () => {
@@ -138,10 +148,10 @@ check("an entry that still shows the record is replaced, or ✕ would not close 
   assert.deepEqual(close(["/?task=T-0003", "/tasks?task=T-0003"]), ["back to /?task=T-0003"]);
 });
 
-check("a filter changed while the record was open stays: replace, not Back", () => {
+await checkAsync("a filter changed while the record was open stays: replace, not Back", async () => {
   assert.deepEqual(close(["/tasks?view=list", "/tasks?view=list&q=run&task=T-0003"]), ["replace /tasks?view=list&q=run"]);
   assert.deepEqual(close(["/tasks?q=old&view=list", "/tasks?view=list&q=new&task=T-0003"]), ["replace /tasks?view=list&q=new"]);
-  assert.deepEqual(close(["/system?status=failing", "/system?job=notes-digest"], "job", { shallow: true }), ["replaceState /system", "refresh"]);
+  assert.deepEqual(await closeShallow(["/system?status=failing", "/system?job=notes-digest"], "job"), ["replaceState /system", "refresh"]);
   // Unchanged, in another order and encoding, is still the list.
   assert.deepEqual(close(["/tasks?status=todo,doing&view=list", "/tasks?view=list&status=todo%2Cdoing&task=T-0003"]), ["back to /tasks?status=todo,doing&view=list"]);
 });
@@ -174,7 +184,12 @@ check("a second press before the first lands asks for the same entry, not one fu
   assert.deepEqual(b.calls, ["back to /tasks", "back to /tasks"]);
 });
 
-const settled = () => new Promise((r) => setTimeout(r, 0));
+await checkAsync("the read is not asked for in the same turn as the history change, where the router loses it", async () => {
+  const calls = close(["/?task=T-0001"], "task", { shallow: true });
+  assert.deepEqual(calls, ["replaceState /"]);
+  await settled();
+  assert.deepEqual(calls, ["replaceState /", "refresh"]);
+});
 
 await checkAsync("after going back the page is read again, also when the traversal's promise rejects", async () => {
   for (const urls of [["/missions?mission=alpha", "/tasks?task=T-0003"], ["/tasks", "/tasks?task=T-0003"]]) {
