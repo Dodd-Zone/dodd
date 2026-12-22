@@ -3,7 +3,7 @@
 // details are kept as the user left them, in that one file: never log them or put them in an error text.
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
@@ -104,32 +104,46 @@ export function parseNewFeedback(input: Record<string, unknown>): FeedbackFields
 const folder = (stateDir: string) => join(stateDir, "feedback");
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? "";
 
-function readReport(root: string, id: string): FeedbackReport {
-  const file = join(root, id, "report.json");
-  // ENOENT inside a folder that is there is a damaged report like any other.
-  if (!lstatSync(join(root, id)).isDirectory() || !existsSync(file) || !lstatSync(file).isFile()) throw new SyntaxError("not a report");
-  const stored = JSON.parse(readFileSync(file, "utf8")) as { schema?: unknown } | null;
-  if (typeof stored?.schema === "number" && stored.schema > 1) throw new NewerReport();
-  const report = ReportSchema.parse(stored);
-  if (report.id !== id) throw new SyntaxError("not a report");
-  return report;
-}
-class NewerReport extends Error {}
-/** Why a report can't be read. Never the parser's own words: they quote the file. */
-const unreadable = (e: unknown) =>
-  e instanceof NewerReport ? "it was made by a newer Dodd" : codeOf(e) ? "it can't be read" : "it is damaged or from a newer Dodd";
-
-/** What rejecting an unreadable report is bound to: its bytes, none when there is no file. Undefined
- *  when they can't be read now, so that a file held for a moment is never deleted unseen. */
-function bytesDigest(root: string, id: string): string | undefined {
-  const file = join(root, id, "report.json");
+/** Nothing is at this path. Any other failure, a refused access included, is thrown. */
+function statOf(path: string) {
   try {
-    const there = lstatSync(join(root, id)).isDirectory() && existsSync(file) && lstatSync(file).isFile();
-    return createHash("sha256").update(there ? readFileSync(file) : "").digest("hex");
-  } catch {
-    return undefined;
+    return lstatSync(path);
+  } catch (e) {
+    if (codeOf(e) === "ENOENT") return null;
+    throw e;
   }
 }
+
+/** What was read is damaged or newer. Rejecting it is bound to exactly those bytes: none when there is no file. */
+class Unreadable extends Error {
+  readonly digest: string;
+  constructor(bytes: Buffer, readonly newer = false) {
+    super("not a report");
+    this.digest = createHash("sha256").update(bytes).digest("hex");
+  }
+}
+
+/** The report, or null when there is none. Throws `Unreadable`, or the system's error when it can't be
+ *  read now: nothing is known about such a report, so that it is never deleted unseen. */
+function readReport(root: string, id: string): FeedbackReport | null {
+  const dir = join(root, id), file = join(dir, "report.json");
+  const holder = statOf(dir);
+  if (!holder) return null;
+  if (!holder.isDirectory() || !statOf(file)?.isFile()) throw new Unreadable(Buffer.alloc(0));
+  const bytes = readFileSync(file);
+  try {
+    const stored = JSON.parse(bytes.toString("utf8")) as { schema?: unknown } | null;
+    if (typeof stored?.schema === "number" && stored.schema > 1) throw new Unreadable(bytes, true);
+    const report = ReportSchema.parse(stored);
+    if (report.id !== id) throw new Unreadable(bytes);
+    return report;
+  } catch (e) {
+    throw e instanceof Unreadable ? e : new Unreadable(bytes);
+  }
+}
+/** Why a report can't be read. Never the parser's own words: they quote the file. */
+const unreadable = (e: unknown) =>
+  !(e instanceof Unreadable) ? "it can't be read" : e.newer ? "it was made by a newer Dodd" : "it is damaged or from a newer Dodd";
 
 /** Removes what it can. What is held open now is left to the next cleaning. */
 function discard(target: string): void {
@@ -174,10 +188,10 @@ export function readFeedback(stateDir: string): { reports: FeedbackReport[]; unr
   for (const id of names.filter((n) => ID.test(n))) {
     discardCopies(join(root, id), HOUR);
     try {
-      reports.push(readReport(root, id));
+      const report = readReport(root, id);
+      if (report) reports.push(report); // null: rejected while the list was read
     } catch (e) {
-      // Rejected while the list was read: not there is not damaged.
-      if (existsSync(join(root, id))) unread.push({ source: `feedback/${id}`, reason: unreadable(e), id, digest: bytesDigest(root, id) });
+      unread.push({ source: `feedback/${id}`, reason: unreadable(e), id, ...(e instanceof Unreadable ? { digest: e.digest } : {}) });
     }
   }
   reports.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
@@ -190,7 +204,6 @@ export function getFeedback(stateDir: string, id: string): FeedbackReport | null
   try {
     return readReport(folder(stateDir), id);
   } catch (e) {
-    if (!existsSync(join(folder(stateDir), id))) return null;
     throw new FeedbackError("unavailable", `The report ${id} can't be read: ${unreadable(e)}.`);
   }
 }
@@ -273,7 +286,8 @@ export function decideFeedback(stateDir: string, id: string, action: "keep" | "r
   return write(stateDir, "The decision couldn't be saved", (root) => {
     const dir = join(root, id);
     const changed = (message: string) => new FeedbackError("changed", message);
-    if (!ID.test(id) || !existsSync(dir)) throw changed("This report isn't there any more. Nothing was done.");
+    const gone = "This report isn't there any more. Nothing was done.";
+    if (!ID.test(id)) throw changed(gone);
     discardCopies(dir);
     /** Once it is moved the report is rejected, whether or not its files can be deleted right now. */
     const reject = () => {
@@ -281,17 +295,17 @@ export function decideFeedback(stateDir: string, id: string, action: "keep" | "r
       move(dir, aside);
       discard(aside);
     };
-    let report: FeedbackReport;
+    let report: FeedbackReport | null;
     try {
       report = readReport(root, id);
     } catch (e) {
+      if (!(e instanceof Unreadable)) throw new FeedbackError("unavailable", `The report ${id} can't be read just now. Nothing was done.`);
       if (action === "keep") throw invalid(`This report can't be kept: ${unreadable(e)}.`);
-      const digest = bytesDigest(root, id);
-      if (!digest) throw new FeedbackError("unavailable", `The report ${id} can't be read just now. Nothing was done.`);
-      if (digest !== expected) throw changed("This report changed since it was shown. Look at it again; nothing was done.");
+      if (e.digest !== expected) throw changed("This report changed since it was shown. Look at it again; nothing was done.");
       reject();
       return "unread";
     }
+    if (!report) throw changed(gone);
     if (report.by.who !== "agent" && action === "reject") throw invalid("Your own report can't be rejected.");
     if (report.state !== "waiting") throw new FeedbackError("decided", "This report was already kept. Nothing was done.", report.keptAt);
     if (feedbackDigest(report) !== expected) throw changed("This report changed since it was shown. Look at it again; nothing was done.");

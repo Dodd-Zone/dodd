@@ -294,6 +294,56 @@ async function main() {
       assert.deepEqual([stored(), (await found()).unread], [[], []]);
     });
 
+    await check("a whole report that can't be read for a moment gets no digest and is never deleted", async () => {
+      clear();
+      const picture = { type: "image/png" as const, data: png };
+      const waiting = store.addFeedback(stateDir, store.parseNewFeedback({ kind: "missing", happened: "Held for a moment" }), { who: "agent", label: "claude", session: null }, picture);
+      const real = { lstatSync: fs.lstatSync, existsSync: fs.existsSync, readFileSync: fs.readFileSync };
+      const whole = real.readFileSync(report(waiting.id));
+      const inReport = (p: unknown) => String(p).endsWith(join(waiting.id, "report.json"));
+      const failing = (code: string) => Object.assign(new Error(`${code}: stand-in`), { code });
+      /** Access refused: existsSync then says "not there", as the real one does. */
+      const refused = (matches: (p: unknown) => boolean) => () => {
+        fs.lstatSync = ((p: fs.PathLike, ...rest: []) => { if (matches(p)) throw failing("EACCES"); return real.lstatSync(p, ...rest); }) as typeof fs.lstatSync;
+        fs.existsSync = (p) => !matches(p) && real.existsSync(p);
+      };
+      /** Only the first read of an operation fails, as when another program holds the file for a moment. */
+      let reads = 0;
+      const once = (code: string) => () => {
+        reads = 0;
+        fs.readFileSync = ((p: fs.PathOrFileDescriptor, ...rest: []) => { if (inReport(p) && reads++ % 2 === 0) throw failing(code); return real.readFileSync(p, ...rest); }) as typeof fs.readFileSync;
+      };
+      const under = async <T>(fault: () => void, run: () => Promise<T>) => {
+        fault();
+        syncBuiltinESMExports();
+        try {
+          return await run();
+        } finally {
+          Object.assign(fs, real);
+          syncBuiltinESMExports();
+        }
+      };
+      const faults = {
+        "a report in a folder without access": refused(inReport),
+        "a store folder that can't be entered": refused((p) => String(p).includes(waiting.id)),
+        "EACCES from the read": once("EACCES"),
+        "EBUSY from the read": once("EBUSY"),
+      };
+      for (const [name, fault] of Object.entries(faults)) {
+        const listed = await under(fault, () => found());
+        assert.deepEqual([listed.all, listed.unread], [0, [{ source: `feedback/${waiting.id}`, reason: "it can't be read", id: waiting.id }]], name);
+        assert.equal((await under(fault, () => one.GET(new Request(base), at(waiting.id)))).status, 500, name);
+        for (const expected of [createHash("sha256").update(whole).digest("hex"), createHash("sha256").update("").digest("hex")]) {
+          const res = await under(fault, () => decide(waiting.id, { action: "reject", expected }));
+          assert.equal(res.status, 500, name);
+          assert.match(res.body.error, /Nothing was done/, name);
+        }
+        assert.deepEqual(fs.readdirSync(join(folder, waiting.id)).sort(), ["image.png", "report.json"], name);
+      }
+      assert.deepEqual(store.getFeedback(stateDir, waiting.id), waiting);
+      assert.deepEqual((await found()).reports.map((r) => r.id), [waiting.id]);
+    });
+
     console.log(`[feedback selftest] ${passed} passed`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
