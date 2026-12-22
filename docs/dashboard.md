@@ -1282,7 +1282,11 @@ What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
 `risk`, on an action and for the main choice on the item, says that it posts publicly (`public`) or
 writes outside the workspace (`outside`). `suggested` is the advice of the monthly review for a
 candidate or an idea, when the item offers that action: `action` is the action's id, `target` what
-to merge into while that one exists, and `note` the reason.
+to merge into while that one exists, and `note` the reason. `edits` names the fields of a
+candidate's draft that the advice changes, with a label and the advised value, or is null. Accept
+as it stands writes the original wording, and its `effect` says so. The list cuts the values; the
+item in full has them whole, each with `send`: what the page puts into `edits` of Accept's body
+when the owner takes that change, or null when the route has no field for it.
 
 `reach` says when a lesson candidate goes to every session (`always`), asks before or refuses
 matching tool calls (`guard`), or has a prompt trigger that fits nearly every message (`prompts`

@@ -24,7 +24,9 @@ export async function loadReviewItem(id: string): Promise<ReviewItemView> {
   for (const record of stores.records) {
     if ((ADAPTERS[record.kind].id as (r: unknown) => string)(record.record) !== ref || (record.kind === "update" && !isOpen(record.record.update))) continue;
     try {
-      return waiting(reviewItem(record), panel(record));
+      const item = reviewItem(record), edits = record.kind === "candidate" ? record.record.edits : [];
+      if (item.suggested?.edits) item.suggested.edits = edits.map((e) => ({ ...e, value: visible(e.value) }));
+      return waiting(item, panel(record));
     } catch {
       return { status: "unread", id, reason: "Its record is damaged, so it can't be shown." };
     }

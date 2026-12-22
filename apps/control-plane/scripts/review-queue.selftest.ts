@@ -22,7 +22,7 @@ const question = (more: object = {}): ReviewRecord => ({ kind: "question", recor
 } });
 const candidate = (item: object = {}, more: Partial<CandidateRecord> = {}): ReviewRecord => ({ kind: "candidate", record: {
   item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s" }, why: "", created: DAY(1), ...item }),
-  expected: D("2"), held: false, exists: false, target: null, valid: true, always: false, guard: null, prompts: [], staging: false, lessonsOn: true, askedBy: null, ...more,
+  expected: D("2"), held: false, exists: false, target: null, edits: [], valid: true, always: false, guard: null, prompts: [], staging: false, lessonsOn: true, askedBy: null, ...more,
 } });
 const ALPHA = { id: "alpha", title: "Alpha", expected: D("3") };
 const lesson = (more: object = {}): ReviewRecord => ({ kind: "lesson", record: { changedAt: DAY(4), review: as({
@@ -190,10 +190,14 @@ check("the advice of the monthly review is given only for an action the item off
   const advise = (action: string, more: object = {}) => ({ suggestion: { action, note: ` Same\n${"rule"} `, at: DAY(1), ...more } });
   const idea = { id: "c9", title: "Older idea", expected: D("5") }, of = (r: ReviewRecord) => reviewItem(r).suggested;
   assert.deepEqual([of(candidate()), of(proposal())], [null, null]);
-  assert.deepEqual(of(candidate(advise("merge", { target: "alpha" }), { target: ALPHA })), { action: "merge", target: { id: "alpha", title: "Alpha" }, note: "Same rule" });
-  assert.deepEqual(of(candidate(advise("merge", { target: "gone" }), { target: ALPHA, exists: true })), { action: "merge", target: null, note: "Same rule" }, "the target of Merge is another lesson");
-  assert.deepEqual(of(proposal(advise("merge", { target: "c9" }), { target: idea })), { action: "merge", target: { id: "c9", title: "Older idea" }, note: "Same rule" });
-  assert.deepEqual(of(proposal(advise("task", { note: "" }))), { action: "task", target: null, note: null });
+  assert.deepEqual(of(candidate(advise("merge", { target: "alpha" }), { target: ALPHA })), { action: "merge", target: { id: "alpha", title: "Alpha" }, note: "Same rule", edits: null });
+  assert.deepEqual(of(candidate(advise("merge", { target: "gone" }), { target: ALPHA, exists: true })), { action: "merge", target: null, note: "Same rule", edits: null }, "the target of Merge is another lesson");
+  assert.deepEqual(of(proposal(advise("merge", { target: "c9" }), { target: idea })), { action: "merge", target: { id: "c9", title: "Older idea" }, note: "Same rule", edits: null });
+  assert.deepEqual(of(proposal(advise("task", { note: "" }))), { action: "task", target: null, note: null, edits: null });
+  const edited = candidate(advise("accept"), { edits: [{ label: "Detail", value: `a\n${"b".repeat(300)}`, send: { detail: "x" } }] }), [edit] = of(edited)!.edits!;
+  assert.deepEqual([edit.label, edit.value.length <= 200, edit.value.startsWith("a b"), "send" in edit], ["Detail", true, true, false], "short in the list");
+  assert.match(action(edited, "accept").effect, / It writes the original wording, not the suggested one\.$/);
+  assert.doesNotMatch(action(candidate(advise("accept")), "accept").effect, /original wording/);
   for (const r of [candidate(advise("keep")), candidate(advise("tool-fix")), candidate(advise("accept"), { exists: true }), candidate(advise("reject"), { held: true }), proposal(advise("keep")), proposal(advise("issue"), { repo: null })]) assert.equal(of(r), null);
 });
 

@@ -52,6 +52,13 @@ export interface ReviewNotice {
   state: { word: string; role: ReviewRole };
   actions: ReviewAction[];
 }
+/** One field of a candidate's draft that the advice to accept it changes; `value` is the advised one. The list cuts it. */
+export interface ReviewEdit {
+  label: string;
+  value: string;
+  /** Only in the item in full: what goes into `edits` of Accept's body to take this change; null when the route can't take it. */
+  send?: Record<string, unknown> | null;
+}
 export interface ReviewAskedBy { kind: "task" | "job" | "session" | "agent" | "source"; ref: string; label: string; href: string | null }
 export interface ReviewQueueItem {
   /** "<kind>:<id>", as in the address (?item=). */
@@ -73,7 +80,7 @@ export interface ReviewQueueItem {
   reach: { always: boolean; guard: "ask" | "deny" | null; prompts: string[] } | null;
   /** What the monthly review advised for a candidate or an idea; null when there is no advice, or the item doesn't offer it.
    *  `action` is the id of one of `actions`. A merge names its target while that one exists. */
-  suggested: { action: string; target: { id: string; title: string } | null; note: string | null } | null;
+  suggested: { action: string; target: { id: string; title: string } | null; note: string | null; edits: ReviewEdit[] | null } | null;
   /** False: nothing can be chosen now; `state` says why. */
   decidable: boolean;
   /** May be chosen for "Reject several". */
@@ -155,6 +162,8 @@ export interface CandidateRecord {
   exists: boolean;
   /** The lesson to merge into: the suggested one, else the one that exists. */
   target: ReviewTarget | null;
+  /** What the advice to accept it changes in the draft, whole. */
+  edits: ReviewEdit[];
   /** The draft is a valid lesson as it is. */
   valid: boolean;
   /** What the lesson would have, as Accept writes it. */
@@ -216,8 +225,8 @@ const act = (id: string, label: string, effect: string, call: ReviewAction["call
   ({ id, label, effect, risk: null, primary: false, needs: [], call, ...more });
 const aim = (t: ReviewTarget | null) => (t ? { target: { ...t, title: line(t.title, 200) } } : {});
 /** The advice stored with a candidate or an idea. `target` is the one of the Merge action, which is the suggested one when it exists. */
-const advice = (s: { action: string; target?: string; note?: string } | undefined, target: ReviewTarget | null) => (s ? {
-  suggested: { action: s.action, note: line(String(s.note ?? ""), 500) || null, target: s.action === "merge" && target?.id === s.target ? { id: target!.id, title: line(target!.title, 200) } : null },
+const advice = (s: { action: string; target?: string; note?: string } | undefined, target: ReviewTarget | null, edits: ReviewEdit[] = []) => (s ? {
+  suggested: { action: s.action, edits: edits.length ? edits.map(({ label, value }) => ({ label, value: line(value, 200) })) : null, note: line(String(s.note ?? ""), 500) || null, target: s.action === "merge" && target?.id === s.target ? { id: target!.id, title: line(target!.title, 200) } : null },
 } : {});
 const WAITING = { word: "Waiting", role: "info" } as const;
 
@@ -252,15 +261,15 @@ export const isAnswer = (o: unknown): o is string => typeof o === "string" && o.
 
 const candidate: Adapter<CandidateRecord> = {
   id: (r) => r.item.cid,
-  toItem: ({ item, held, exists, target, valid, always, guard, prompts, staging, askedBy }) => ({
+  toItem: ({ item, held, exists, target, edits, valid, always, guard, prompts, staging, askedBy }) => ({
     title: `Make ${quote(item.draft.title)} a lesson?`, askedBy, project: null,
     waitingSince: iso(held ? item.reopenedAt ?? item.created : item.admittedAt ?? item.reopenedAt ?? item.created),
-    reach: always || guard || prompts.length ? { always, guard, prompts: prompts.map((w) => line(w, 80)) } : null, ...advice(item.suggestion, target),
+    reach: always || guard || prompts.length ? { always, guard, prompts: prompts.map((w) => line(w, 80)) } : null, ...advice(item.suggestion, target, edits),
     blocked: "It would change a memory file outside this staging copy.",
     state: staging && item.source.kind === "memory" ? { word: "Not on a staging copy", role: "muted" } : item.supersededBy ? { word: "A newer draft exists", role: "warn" } : exists ? { word: "The lesson exists already", role: "info" }
       : !valid ? { word: "Draft isn't a valid lesson", role: "warn" } : held ? { word: "Over this week's limit", role: "muted" } : WAITING,
   }),
-  actions: ({ item, expected, held, exists, target, valid, always, guard, prompts, staging, lessonsOn }) => {
+  actions: ({ item, expected, held, exists, target, edits, valid, always, guard, prompts, staging, lessonsOn }) => {
     const call = (action: string) => post("/api/lessons/candidates", { cid: item.cid, action, expected });
     const first = held ? { first: call("admit") } : {};
     // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
@@ -269,6 +278,7 @@ const candidate: Adapter<CandidateRecord> = {
       lessonsOn ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.",
       ...(always ? ["It goes to every session."] : []), ...(guard ? [guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
       ...(prompts.length ? [`Its trigger ${quote(prompts[0], 80)} fits nearly every message.`] : []),
+      ...(edits.length ? ["It writes the original wording, not the suggested one."] : []),
     ].join(" ");
     return [
       ...(valid && !exists && !outside ? [act("accept", "Accept", writes, call("accept"), { risk, needs: always || guard || prompts.length ? ["reviewed"] : [], ...first })] : []),

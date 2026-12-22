@@ -137,6 +137,7 @@ async function main() {
   const { loadReviewQueue } = await import("../lib/data/review-queue");
   const { loadReviewItem } = await import("../lib/data/review-item");
   const { reviewRequest } = await import("../lib/review-queue");
+  const { recheckContributions } = await import("../lib/data/contributions");
   type Item = Awaited<ReturnType<typeof loadReviewQueue>>["items"][number];
   type Action = Item["actions"][number];
   const { closeContentWatchers } = await import("../lib/content-watch");
@@ -161,7 +162,7 @@ async function main() {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
-      "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "broadPrompts", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
+      "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
       "@dodd/activation": ["PendingGroup", "currentSetPreview"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
@@ -170,7 +171,7 @@ async function main() {
       "@/lib/review-reader": ["ReviewSources", "readReviewInput"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
       "@/lib/activation-view": ["KIND_WORD", "STATE_WORD", "approvalOf", "groupName"],
-      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAskedBy", "ReviewEvidence", "ReviewItemView", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions"],
+      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAskedBy", "ReviewEdit", "ReviewEvidence", "ReviewItemView", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions"],
     };
     const problems = (text: string): string[] => {
       const found: string[] = [];
@@ -436,6 +437,33 @@ async function main() {
     restore(clean);
     assert.equal((await full("candidate:c-new")).summary, "## Lesson\n\nCheck the port first, always.", "the summary once");
   });
+  await check("advice with an edited draft names each change; Accept writes the original, and with what each change sends, the advised lesson", async () => {
+    const clean = snapshot(), RLO = String.fromCodePoint(0x202e), detail = `${"Look at the port. ".repeat(30).trim()}${RLO}`, file = "content/vault/lessons/check-the-port-first/README.md";
+    const advise = (draft: object) => editItem(".dodd/lessons/queue.json", "c-new", (x) => Object.assign(x, { suggestion: { action: "accept", note: "Shorter", at: DAY(2), draft } }));
+    const draft = { title: "Check the port", summary: "Check the port, always.", id: "check-port", severity: "high", detail, guard: "ask", triggers: { tools: ["^Bash$"], input: ["port{1,2}"] } };
+    advise(draft);
+    const listed = (await loadReviewQueue()).items.find((i) => i.id === "candidate:c-new")!, v = await full("candidate:c-new"), edits = v.item.suggested!.edits!;
+    assert.deepEqual(edits.map((e) => [e.label, e.value]), [["Title", draft.title], ["Summary", draft.summary], ["Lesson", draft.id], ["Severity", "high"], ["Guard", "ask"], ["Detail", detail.replace(RLO, "[U+202E]")], ["Triggers", "tools: ^Bash$; input: port{1,2}"]], "the category stays, so it isn't named");
+    assert.deepEqual(listed.suggested!.edits!.map((e) => e.label), edits.map((e) => e.label));
+    assert.ok(listed.suggested!.edits!.every((e) => e.value.length <= 200 && !("send" in e)), "short in the list");
+    const accept = v.item.actions.find((a) => a.id === "accept")!, call = reviewRequest(accept);
+    assert.match(accept.effect, / It writes the original wording, not the suggested one\.$/);
+    assert.equal((await send(call)).status, 200);
+    assert.match(read(file), /title: Check the port first\n/);
+    restore(clean);
+    advise(draft);
+    assert.equal((await send({ ...call, body: { ...call.body, edits: Object.assign({}, ...edits.map((e) => e.send)) } })).status, 200);
+    const queued = lessons.readQueue(workspace).items.find((i) => i.cid === "c-new")!, advised = lessons.lessonFromCandidate(queued, draft as object);
+    const written = read("content/vault/lessons/check-port/README.md");
+    assert.deepEqual([lessons.parseFrontmatter(written), lessons.splitFrontmatter(written)!.body.trim()], [advised.fm, advised.body.trim()]);
+    restore(clean);
+    advise({ triggers: { prompt: ["port"], cwd: ["D:/work"] } });
+    assert.deepEqual((await full("candidate:c-new")).item.suggested!.edits, [{ label: "Triggers", value: "prompt: port; cwd: D:/work", send: null }], "the route has no field for folders");
+    advise({ title: "Check the port first" });
+    const none = (await full("candidate:c-new")).item;
+    assert.deepEqual([none.suggested!.edits, none.actions.some((a) => /original wording/.test(a.effect))], [null, false], "it changes nothing");
+    restore(clean);
+  });
   await check("the merge targets are the ones that exist, each bound to its text: the route takes one as it is given", async () => {
     const clean = snapshot();
     put("content/vault/lessons/broken/README.md", "No frontmatter here.\n");
@@ -616,7 +644,7 @@ async function main() {
     editItem(".dodd/lessons/queue.json", "c-new", (x) => Object.assign(x, { suggestion: { ...suggestion, target: "never-was" }, draft: { ...x.draft, triggers: { prompt: ["port", "the"] } } }));
     editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { suggestion: { ...suggestion, target: "p-2" } }));
     const q = await loadReviewQueue(), of = (id: string) => q.items.find((i) => i.id === id)!;
-    assert.deepEqual(of("candidate:c-known").suggested, { action: "merge", target: { id: "beta", title: "Title beta" }, note: "Same rule" });
+    assert.deepEqual(of("candidate:c-known").suggested, { action: "merge", target: { id: "beta", title: "Title beta" }, note: "Same rule", edits: null });
     assert.equal(of("candidate:c-known").actions.find((a) => a.id === "merge")!.target!.id, "beta");
     assert.deepEqual([of("candidate:c-new").suggested?.target, of("candidate:c-new").reach], [null, { always: false, guard: null, prompts: ["the"] }]);
     assert.deepEqual(of("proposal:p-1").suggested?.target, { id: "p-2", title: "Name the ports" });
@@ -631,6 +659,7 @@ async function main() {
       assert.match(await effect(byRealJob.id), /goes to the job's next run/, file);
       restore(clean);
     }
+    recheckContributions(); // else the damaged module files may count for two more seconds
   });
   await check("damaged settings of the projects are named, and so are the knowledge updates, which need them; every other item is still there", async () => {
     const clean = snapshot();

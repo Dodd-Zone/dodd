@@ -340,7 +340,8 @@ try {
     }
     check("dodd open --path opens that dashboard page", code === 0 && lines.some((l) => l.endsWith(`localhost:${server.address()?.port ?? ""}/review/lessons?lesson=two`) || /\/review\/lessons\?lesson=two$/.test(l)), lines.join("|"));
     check("dodd open --path accepts only safe page paths", OPEN_PATH_RE.test("/library/lessons?tab=pending#two") && OPEN_PATH_RE.test("/review/lessons?lesson=two") && !OPEN_PATH_RE.test("/a&calc") && !OPEN_PATH_RE.test("//evil.example") && !OPEN_PATH_RE.test("/a b"));
-    const two = "/review?view=history&kind=lesson";
+    check("dodd open --path accepts an item of the Review list, and a : only in the query", ["/review?item=question:Q-mg9x1k2a7f3c", "/review?item=activation:skill:claude/one", "/review?kind=question&item=question:Q-mg9x1k2a7f3c"].every((p) => OPEN_PATH_RE.test(p)) && ["/a:b", "/a:b?c=1", "/a#b:c", "/a?b=1#c:d", ":/a?b=1", "/a?b&c:d=1"].every((p) => !OPEN_PATH_RE.test(p)));
+    const two = "/review?kind=question&item=question:Q-mg9x1k2a7f3c";
     check("dodd open --path accepts two values in the query, and an & nowhere else", OPEN_PATH_RE.test(two) && ["/a?b&calc", "/a?b=1&calc&c=2", "/a?b=1&c=2&d=3", "/a&b=2", "/a#b&c=2", "/a?b=1&c=%PATH%", '/a?b=1&c="x', "/a?b=1&c=2 d", "/a?b=1&c=2\n", "/a?b=1&&c=2"].every((p) => !OPEN_PATH_RE.test(p)));
     const { openerArgs } = await import("../../../ops/scripts/lib/action-runtime.mjs");
     const url = `http://localhost:1${two}`;

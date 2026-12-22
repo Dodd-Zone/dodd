@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { answerPreconditionOf, findSessionLogs, projectResolver, readDecisions, shownQuestionDigest, taskResolver, type Decision, type Task } from "@dodd/tasks";
 import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
-import { broadPrompts, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem } from "@dodd/lessons";
+import { broadPrompts, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem, type Triggers } from "@dodd/lessons";
 import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import { currentSetPreview as activationSet } from "@dodd/activation";
 import { parseInboundDecisionId } from "@dodd/core-lib/inbound-contract";
@@ -26,7 +26,7 @@ import { loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore } from "@/lib/data/tasks";
 import { readReviewInput, type ReviewSources } from "@/lib/review-reader";
 import { isStaging } from "@/lib/staging";
-import { buildReviewQueue, isAnswer, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewKind, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewRecord, type ReviewTarget, type ReviewUnread } from "@/lib/review-queue";
+import { buildReviewQueue, isAnswer, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewEdit, type ReviewKind, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewRecord, type ReviewTarget, type ReviewUnread } from "@/lib/review-queue";
 
 /** How long the list waits for the Inbound feed: a provider that hangs can't hold the page longer than this. */
 const INBOUND_WAIT_MS = 8_000;
@@ -105,7 +105,7 @@ export async function readStores(only?: ReviewKind): Promise<ReviewStores> {
       const { id, fm } = lessonFromCandidate(item), same = lessonTarget(id);
       records.push({ kind: "candidate", record: {
         item, expected: shownDigest("candidate", item), held, exists: same !== null, target: (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null) ?? same,
-        valid: !validateLesson(fm, id).errors.length, always: fm.always === true, guard: fm.guard === "ask" || fm.guard === "deny" ? fm.guard : null,
+        edits: advisedEdits(item), valid: !validateLesson(fm, id).errors.length, always: fm.always === true, guard: fm.guard === "ask" || fm.guard === "deny" ? fm.guard : null,
         prompts: broadPrompts((fm.triggers as { prompt?: string[] }).prompt ?? []),
         staging, lessonsOn, askedBy: sourceOf(item.source, jobs),
       } });
@@ -170,6 +170,22 @@ function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResol
     }
   }
   return id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
+}
+
+/** What the advice to accept a candidate changes in the lesson that Accept writes, each with the edit its route takes for it.
+ *  Advised triggers replace all of the draft's, as they are stored and checked; the route has no field for folders. */
+function advisedEdits(item: QueueItem): ReviewEdit[] {
+  const draft = item.suggestion?.action === "accept" ? item.suggestion.draft : undefined;
+  if (!draft) return [];
+  const now = lessonFromCandidate(item), then = lessonFromCandidate(item, draft), { cwd, ...triggers } = then.fm.triggers as Partial<Triggers>;
+  const text = (t: unknown) => Object.entries(t as Partial<Triggers>).map(([k, v]) => `${k}: ${v.join(", ")}`).join("; ") || "none";
+  const field = (label: string, key: string, before: unknown, after: unknown) => ({ label, before: String(before ?? ""), value: String(after ?? ""), send: { [key]: after } as ReviewEdit["send"] });
+  return [
+    field("Title", "title", now.fm.title, then.fm.title), field("Summary", "summary", now.fm.summary, then.fm.summary), field("Lesson", "id", now.id, draft.id ? then.id : now.id),
+    field("Category", "category", now.fm.category, then.fm.category), field("Severity", "severity", now.fm.severity, then.fm.severity),
+    field("Guard", "guard", now.fm.guard, then.fm.guard), field("Detail", "detail", item.draft.detail, draft.detail || item.draft.detail),
+    { label: "Triggers", before: text(now.fm.triggers), value: text(then.fm.triggers), send: cwd || !Object.keys(triggers).length ? null : triggers },
+  ].filter((e) => e.before !== e.value).map(({ label, value, send }) => ({ label, value, send }));
 }
 
 /** A lesson to merge into, bound to the text it has now; null when there is no such lesson. */
