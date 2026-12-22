@@ -1,0 +1,170 @@
+/* Compare files: what changed in each file, line by line. Needs tokens.css, focus.css, button.css, inline-alert.css and disclosure.css.
+   Knobs: --compare-max-height (longer lines and a longer list then scroll).
+   Parts: header, total, body, files, file, name, counts, count, change, warning, pane, path, alerts, note, none, sides, lines, block, pair, line, number, sign, text, fold, words, reason, retry; of the choice between unified and split: control, label. */
+.dodd-compare {
+  --_mono: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  --_meta: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  --_line: var(--dodd-border-width) solid var(--dodd-color-separator);
+  --_digits: 1; /* how long the highest line number is; each file sets its own */
+  --_rows: 0; /* how many of its lines always have room; each file sets its own, 5 at most */
+  container-type: inline-size;
+  box-sizing: border-box;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--_line);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-sidebar);
+  color: var(--dodd-color-text-secondary);
+  font: var(--_mono);
+}
+
+.dodd-compare > [data-part='header'] {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: var(--dodd-space-md);
+  min-height: calc(var(--dodd-size-control) + var(--dodd-space-md));
+  padding: 0 var(--dodd-space-md);
+  border-bottom: var(--_line);
+}
+.dodd-compare > [data-part='header'] > [data-part='total'] { align-self: center; padding: var(--dodd-space-xs) 0; }
+
+/* Radio buttons that look like words with a line under the chosen one. */
+.dodd-compare-layouts { display: flex; gap: var(--dodd-space-lg); }
+.dodd-compare-layout { display: grid; min-width: var(--dodd-size-control); color: var(--dodd-color-text-muted); font: var(--_meta); cursor: pointer; }
+.dodd-compare-layout > * { display: grid; grid-area: 1 / 1; }
+.dodd-compare-layout > [data-part='label'] { place-self: center; pointer-events: none; }
+.dodd-compare-layout [data-part='control'] {
+  --dodd-focus-offset: calc(-1 * var(--dodd-focus-width));
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0 solid transparent;
+  border-bottom-width: var(--dodd-border-selected-bar);
+  cursor: inherit;
+  appearance: none;
+}
+.dodd-compare-layout [data-part='control']:checked { border-color: var(--dodd-color-emerald); }
+.dodd-compare-layout:has(:checked) { color: var(--dodd-color-text); }
+@media (hover: hover) {
+  .dodd-compare-layout:hover { color: var(--dodd-color-text); }
+  .dodd-compare [data-part='file']:not([aria-current]):hover { background: var(--dodd-color-raised); }
+}
+
+.dodd-compare > [data-part='none']:not(:empty) { display: grid; gap: var(--dodd-space-xs); padding: var(--dodd-space-xl) var(--dodd-space-md); font: var(--_meta); overflow-wrap: anywhere; }
+.dodd-compare > [data-part='none'] > [data-part='reason'] { color: var(--dodd-color-text-muted); }
+.dodd-compare > [data-part='retry'] { padding: 0 var(--dodd-space-md) var(--dodd-space-xl); }
+
+.dodd-compare > [data-part='body'] { display: grid; grid-template-columns: minmax(0, 1fr); }
+.dodd-compare > [data-part='body'][data-list] { grid-template-columns: 280px minmax(0, 1fr); }
+.dodd-compare [data-part='pane'] { display: flex; flex-direction: column; min-width: 0; max-height: var(--compare-max-height, none); overflow: auto; }
+/* At a set height only the lines give way, and never all of them: with long warnings the whole pane scrolls. */
+.dodd-compare [data-part='pane'] > :not([data-part='lines']) { flex: none; }
+
+.dodd-compare [data-part='files'] { max-height: var(--compare-max-height, none); margin: 0; padding: 0; overflow: auto; border-inline-end: var(--_line); list-style: none; }
+.dodd-compare [data-part='files'] > li { border-bottom: var(--_line); }
+.dodd-compare [data-part='file'] {
+  --dodd-focus-offset: calc(-1 * var(--dodd-focus-width));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px var(--dodd-space-md);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(var(--dodd-size-control) + var(--dodd-space-sm));
+  margin: 0;
+  padding: var(--dodd-space-sm) var(--dodd-space-md);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.dodd-compare [data-part='file'][aria-current] { background: var(--dodd-color-selected); color: var(--dodd-color-text); }
+.dodd-compare [data-part='name'] { min-width: 0; overflow-wrap: anywhere; }
+
+.dodd-compare [data-part='counts'] { display: inline-flex; flex-wrap: wrap; gap: 0 var(--dodd-space-sm); font-variant-numeric: tabular-nums; }
+.dodd-compare [data-part='count'],
+.dodd-compare [data-part='change'] { color: var(--dodd-color-text-muted); }
+.dodd-compare [data-part='counts'] > [data-kind='added'] { color: var(--dodd-color-emerald); }
+.dodd-compare [data-part='counts'] > [data-kind='removed'] { color: var(--dodd-color-coral); }
+.dodd-compare :is([data-part='counts'], [data-part='total']) > [data-part='warning'] { color: var(--dodd-color-amber); }
+
+.dodd-compare [data-part='path'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--dodd-space-md);
+  box-sizing: border-box;
+  min-height: var(--dodd-size-control);
+  padding: var(--dodd-space-xs) var(--dodd-space-md);
+  border-bottom: var(--_line);
+  color: var(--dodd-color-text-muted);
+}
+.dodd-compare [data-part='note'],
+.dodd-compare [data-part='pane'] > [data-part='none'] { margin: 0; padding: var(--dodd-space-md); font: var(--_meta); overflow-wrap: anywhere; }
+.dodd-compare [data-part='pane'] > [data-part='none'] { padding: var(--dodd-space-xl) var(--dodd-space-md); }
+.dodd-compare [data-part='note'] { border-bottom: var(--_line); }
+.dodd-compare [data-part='alerts'] { --alert-padding: var(--dodd-space-md); display: grid; gap: var(--dodd-space-sm); padding: var(--dodd-space-md); border-bottom: var(--_line); }
+
+.dodd-compare [data-part='lines'] {
+  --dodd-focus-offset: calc(-1 * var(--dodd-focus-width));
+  position: relative;
+  min-height: calc(var(--_rows) * var(--dodd-type-mono-line) * 1.5);
+  overflow: auto;
+  background: var(--dodd-color-canvas);
+}
+/* The browser leaves out the blocks out of sight, so that thousands of lines stay quick. */
+.dodd-compare [data-part='block'] { content-visibility: auto; }
+/* The last one has its real height from the start, or a jump to the end would stop before it. A button may stand after it. */
+.dodd-compare [data-part='block']:nth-last-child(-n + 2) { content-visibility: visible; }
+.dodd-compare [data-part='pair'],
+.dodd-compare [data-part='sides'] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.dodd-compare [data-part='pair'] > * + *,
+.dodd-compare [data-part='sides'] > * + * { border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-compare [data-part='sides'] { border-bottom: var(--_line); color: var(--dodd-color-text-muted); font: var(--_meta); }
+.dodd-compare [data-part='sides'] > * { padding: var(--dodd-space-xs) var(--dodd-space-md); }
+
+.dodd-compare [data-part='line'] {
+  display: grid;
+  grid-template-columns: max(24px, var(--_digits) * 1ch) 1ch minmax(0, 1fr);
+  column-gap: var(--dodd-space-sm);
+  min-height: calc(var(--dodd-type-mono-line) * 1.5);
+  padding: 0 var(--dodd-space-md);
+  line-height: calc(var(--dodd-type-mono-line) * 1.5);
+}
+.dodd-compare [data-part='line'] > [data-part='text'] { overflow-wrap: anywhere; white-space: pre-wrap; tab-size: 4; }
+.dodd-compare [data-part='line'] > [data-part='number'] { margin-inline-end: var(--dodd-space-xs); color: var(--dodd-color-text-muted); font-variant-numeric: tabular-nums; text-align: end; user-select: none; }
+.dodd-compare [data-part='line'] > [data-part='sign'] { user-select: none; }
+.dodd-compare [data-part='line'][data-kind='added'] { background: var(--dodd-color-tint-emerald); color: var(--dodd-color-text); }
+.dodd-compare [data-part='line'][data-kind='removed'] { background: var(--dodd-color-tint-coral); color: var(--dodd-color-text); }
+.dodd-compare [data-part='line'][data-kind='added'] > :not([data-part='text']) { color: var(--dodd-color-emerald); }
+.dodd-compare [data-part='line'][data-kind='removed'] > :not([data-part='text']) { color: var(--dodd-color-coral); }
+.dodd-compare [data-part='pair'] > [data-kind='none'] { background: var(--dodd-color-sidebar); }
+
+.dodd-compare [data-part='fold'] { display: flex; justify-content: center; border-block: var(--_line); background: var(--dodd-color-sidebar); }
+
+/* No room for the list beside the lines: it stands above them, and no longer than a few files. */
+@container (max-width: 639.98px) {
+  .dodd-compare > [data-part='body'][data-list] { grid-template-columns: minmax(0, 1fr); }
+  .dodd-compare [data-part='files'] { max-height: calc(var(--dodd-size-control-phone) * 5.5); border-inline-end: 0; }
+}
+@container (max-width: 899.98px) {
+  .dodd-compare[data-layout='split'] > [data-part='body'][data-list] { grid-template-columns: minmax(0, 1fr); }
+  .dodd-compare[data-layout='split'] [data-part='files'] { max-height: calc(var(--dodd-size-control-phone) * 5.5); border-inline-end: 0; }
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-compare [data-part='file'] { min-height: var(--dodd-size-control-phone); }
+  .dodd-compare-layout { min-width: var(--dodd-size-control-phone); min-height: var(--dodd-size-control-phone); }
+}
+
+@media (forced-colors: active) {
+  .dodd-compare [data-part='file'][aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .dodd-compare [data-part='file'][aria-current] * { color: HighlightText; }
+  .dodd-compare-layout [data-part='control']:checked { border-color: Highlight; }
+}
