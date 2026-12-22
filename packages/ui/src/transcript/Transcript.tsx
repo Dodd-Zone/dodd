@@ -211,8 +211,9 @@ export function Transcript({ label, entries, live = false, gone = false, reason,
     go(e.shiftKey ? -1 : 1);
   };
   const toEnd = () => {
-    if (box.current) box.current.scrollTop = box.current.scrollHeight;
     list.current?.lastElementChild?.scrollIntoView({ block: 'end' });
+    // What stands under the last entry belongs to the end too.
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
   };
   const count = !find ? '' : total === 0 ? 'No matches' : `${at + 1} of ${firsts.at(-1)! > MOST_HITS ? `the first ${MOST_HITS}` : total}`;
 

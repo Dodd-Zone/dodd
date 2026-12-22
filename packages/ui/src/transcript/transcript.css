@@ -53,6 +53,8 @@
 .dodd-transcript > [data-part='messages'] > ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--dodd-space-lg) + var(--dodd-space-xs)); margin: 0; padding: 0; list-style: none; }
 /* The browser leaves out what is out of sight, so that a session of thousands of messages stays quick. Room for the focus ring of what is in it. */
 .dodd-transcript [data-part='entry'] { box-sizing: border-box; min-width: 0; margin: calc(-1 * var(--dodd-space-xs)); padding: var(--dodd-space-xs); content-visibility: auto; contain-intrinsic-block-size: auto 80px; }
+/* The last ones have their real height from the start, or the end would move away while a reader stands at it. */
+.dodd-transcript [data-part='entry']:nth-last-child(-n + 40) { content-visibility: visible; }
 .dodd-transcript [data-kind='message'] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-xs); }
 .dodd-transcript [data-kind='message'] > .dodd-code { margin-block: var(--dodd-space-sm); }
 
