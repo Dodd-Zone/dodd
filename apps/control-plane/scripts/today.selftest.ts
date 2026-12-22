@@ -72,6 +72,11 @@ check("strip: agent work planned for later is not ready today, and shows as agen
   const p = buildWorkPlan([laterAgent], TODAY, []);
   assert.equal(p.readyTotal, 0);
   assert.equal(p.horizon.days.find((d) => d.date === "2026-11-17")?.tasks[0]?.bucket, "agent");
+  // Due within the week it was offered to the owner, before their own work.
+  const mine = task({ title: "mine" });
+  const due = buildWorkPlan([{ ...laterAgent, due: "2026-11-18" }, mine], TODAY, []);
+  assert.deepEqual(due.open.map((t) => t.id), [mine.id]);
+  assert.equal(due.horizon.days.find((d) => d.date === "2026-11-18")?.tasks[0]?.bucket, "agent");
 });
 check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.label), ["Today", "Fri 13", "Tue 17", "Thu 19"]));
 

@@ -215,7 +215,8 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
   const waiting = take((t) => inScope(t, "waiting", today));
   const overdue = take((t) => inScope(t, "overdue-workable", today));
   const doing = take((t) => cat(t) === "active" || ctx.live?.has(t.id) === true);
-  take((t) => isReadyForAgent(t, today)); // shown as ready for an agent, not as open work
+  // An agent's work, not the owner's: shown as ready for an agent, or on its planned day when that is still to come.
+  take((t) => isReadyForAgent(t, t.scheduled ?? today));
   // The ready list is its own scope, not this bucket: a ready task that is overdue or started is still ready.
   const readyAll = open.filter((t) => inScope(t, "ready", today));
   const rest = take((t) => cat(t) === "open" && (!t.scheduled || t.scheduled <= today || focusStep(t, today) === 1));

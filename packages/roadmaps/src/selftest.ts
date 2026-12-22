@@ -582,6 +582,25 @@ phases:
     assert.deepEqual(stored(), ["doing", "waiting"]);
   }
 
+  // A write lands only in a file the roadmap reads: the listed ones, past one that can't be parsed.
+  {
+    const dir = join(contentDir, "roadmaps", "2026-listed");
+    mkdirSync(join(dir, "streams"), { recursive: true });
+    const done = store.create({ title: "Listed", status: "done", owner: "ai", project: "META" });
+    const stream = (items: object[]) => JSON.stringify({ stream: "one", title: "One", phases: [{ id: "1", title: "One", items }] });
+    const put = (name: string, text: string) => writeFileSync(join(dir, name), text);
+    const status = (name: string) => (JSON.parse(readFileSync(join(dir, name), "utf8")).phases[0].items as { status: string }[]).map((i) => i.status);
+    put("roadmap.json", JSON.stringify({ title: "Listed", streams: [{ file: "broken.json" }, { file: "live.json" }] }));
+    put("broken.json", "{ half written");
+    put("live.json", stream([{ step: "2", title: "By number", status: "todo", task: done.id }, { id: "2", title: "By id", status: "todo" }]));
+    put("streams/old.json", stream([{ step: "2", title: "Left behind", status: "todo", task: done.id }]));
+    const at = { contentDir, stateDir, slug: "2026-listed" };
+    assert.deepEqual(syncRoadmap(at), { updatedCount: 1, remainingDrifts: 0 });
+    assert.deepEqual([status("live.json"), status("streams/old.json")], [["done", "todo"], ["todo"]]);
+    updateRoadmapStep({ ...at, streamId: "one", stepId: "2", status: "waiting" });
+    assert.deepEqual(status("live.json"), ["done", "waiting"], "an id wins over another step's number");
+  }
+
   // Stalled: active, and neither its files nor a task its steps link to moved for 14 days.
   {
     const dir = join(contentDir, "roadmaps", "2026-stalled");

@@ -895,52 +895,49 @@ export function getRoadmap(contentDir: string, stateDir: string, slug: string): 
   return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache);
 }
 
+/** The file a stream is read from, looked up in the order readRoadmapDir reads: the files roadmap.yaml lists, else the
+ *  streams folder, else the roadmap file itself. A file that can't be parsed is passed over; a write never lands in one
+ *  the roadmap doesn't read. */
 function findStreamTargetFile(
   dir: string,
   streamId: string,
 ): { file: string; isRootConfig: boolean; streamIndex?: number } | null {
+  const read = (abs: string): Record<string, unknown> | null => {
+    try {
+      const raw = parseDataFile(abs);
+      return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+  const idOf = (raw: Record<string, unknown>, abs: string) => str(raw.stream) ?? str(raw.id) ?? basename(abs).replace(/\.(yaml|yml|json)$/i, "");
+  const holds = (abs: string) => {
+    const raw = read(abs);
+    return raw !== null && idOf(raw, abs) === streamId;
+  };
+  const rootFile = [join(dir, "roadmap.yaml"), join(dir, "roadmap.yml"), join(dir, "roadmap.json")].find((p) => existsSync(p));
+  const cfg = rootFile ? read(rootFile) : null;
+  if (rootFile && cfg && Array.isArray(cfg.streams)) {
+    for (const [i, entry] of (cfg.streams as (Record<string, unknown> | null)[]).entries()) {
+      if (!entry || typeof entry !== "object") continue;
+      if (typeof entry.file === "string") {
+        const abs = resolve(dir, entry.file);
+        const relCheck = relative(dir, abs);
+        if (isAbsolute(entry.file) || relCheck.startsWith("..") || isAbsolute(relCheck)) continue;
+        if (holds(abs)) return { file: abs, isRootConfig: false };
+      } else if ((str(entry.stream) ?? str(entry.id) ?? `stream-${i + 1}`) === streamId) {
+        return { file: rootFile, isRootConfig: true, streamIndex: i };
+      }
+    }
+    return null;
+  }
   const streamsDir = join(dir, "streams");
   if (existsSync(streamsDir)) {
-    for (const f of readdirSync(streamsDir).sort()) {
-      if (!/\.(yaml|yml|json)$/i.test(f)) continue;
-      const abs = join(streamsDir, f);
-      try {
-        const raw = parseDataFile(abs) as Record<string, unknown> | null;
-        const id = str(raw?.stream) ?? str(raw?.id) ?? f.replace(/\.(yaml|yml|json)$/i, "");
-        if (id === streamId) return { file: abs, isRootConfig: false };
-      } catch {
-        /* ignore */
-      }
-    }
+    const file = readdirSync(streamsDir).filter((f) => /\.(yaml|yml|json)$/i.test(f)).sort().map((f) => join(streamsDir, f)).find(holds);
+    return file ? { file, isRootConfig: false } : null;
   }
-  const yamlPath = [join(dir, "roadmap.yaml"), join(dir, "roadmap.yml"), join(dir, "roadmap.json")].find((p) =>
-    existsSync(p),
-  );
-  if (!yamlPath) return null;
-  try {
-    const cfg = parseDataFile(yamlPath) as Record<string, unknown> | null;
-    if (cfg && Array.isArray(cfg.streams)) {
-      for (let i = 0; i < cfg.streams.length; i++) {
-        const entry = cfg.streams[i] as Record<string, unknown> | undefined;
-        if (!entry) continue;
-        if (typeof entry.file === "string") {
-          const abs = resolve(dir, entry.file);
-          const relCheck = relative(dir, abs);
-          if (isAbsolute(entry.file) || relCheck.startsWith("..") || isAbsolute(relCheck)) continue;
-          if (!existsSync(abs)) continue;
-          const sub = parseDataFile(abs) as Record<string, unknown> | null;
-          const id = str(sub?.stream) ?? str(sub?.id) ?? basename(abs).replace(/\.(yaml|yml|json)$/i, "");
-          if (id === streamId) return { file: abs, isRootConfig: false };
-        } else {
-          const id = str(entry.stream) ?? str(entry.id) ?? `stream-${i + 1}`;
-          if (id === streamId) return { file: yamlPath, isRootConfig: true, streamIndex: i };
-        }
-      }
-    } else if (cfg && Array.isArray(cfg.phases) && streamId === (str(cfg.stream) ?? str(cfg.id) ?? "main")) {
-      return { file: yamlPath, isRootConfig: true };
-    }
-  } catch {
-    /* ignore */
+  if (rootFile && cfg && Array.isArray(cfg.phases) && streamId === (str(cfg.stream) ?? str(cfg.id) ?? "main")) {
+    return { file: rootFile, isRootConfig: true };
   }
   return null;
 }
@@ -975,9 +972,9 @@ export function updateRoadmapStep(opts: {
   if (!target) throw new Error(`Stream not found: ${opts.streamId}`);
 
   const { items, save } = openStream(target);
-  // An id or number names a step before a task or a title does; two steps with the same name are never guessed at.
-  const named = (keys: string[]) => items.filter((it) => keys.some((k) => it[k] === opts.stepId));
-  const matches = [["id", "step"], ["task"], ["title"]].map(named).find((m) => m.length) ?? [];
+  // An id names a step before a number, a task or a title does; two steps with the same name are never guessed at.
+  const named = (key: string) => items.filter((it) => it[key] === opts.stepId);
+  const matches = ["id", "step", "task", "title"].map(named).find((m) => m.length) ?? [];
   if (!matches.length) throw new Error(`Step not found in stream ${opts.streamId}: ${opts.stepId}`);
   if (matches.length > 1) {
     const list = matches.map((it) => `"${it.title ?? it.task}"${it.id ?? it.step ? ` (${it.id ?? it.step})` : ""}`).join(", ");
