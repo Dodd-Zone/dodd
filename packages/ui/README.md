@@ -357,7 +357,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
 - **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
   them. While it loads, the sections are not drawn.
 - **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
-  to the open row in `list`, to what opened the panel, to the row that took its place, or to the list.
+  to the open row in `list`, to the row that took its place, to what opened the panel, or to the list.
 - **Escape** closes the topmost thing. A question, a menu or a dialog inside handles its own; in a text field the first press only leaves the field. A host's own overlay calls `preventDefault()`.
 - **A double click** opens once: in the press that opens a record, call `refuseSecondPress(event.nativeEvent)`, or its second press can land on what then stands there.
 - **On a phone** the host hides its list (`usePanelForm()` says when), draws Back in its top bar and sets `--panel-bottom` to the height of its tab bar. The footer stands above that bar and above

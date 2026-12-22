@@ -22,15 +22,15 @@ export interface Place { row: HTMLElement; index: number }
 /** The row whose record is open, and the how manieth it is. */
 export function placeOf(list: Element | null | undefined, opener: Element | null): Place | undefined {
   const rows = [...(list?.querySelectorAll<HTMLElement>(ROW) ?? [])];
-  const index = rows.findIndex((row) => row.closest('[data-selected]') || row === opener);
-  return index < 0 ? undefined : { row: rows[index], index };
+  const row = rows.find((r) => r.closest('.dodd-row[data-selected]')) ?? rows.find((r) => r === opener);
+  return row && { row, index: rows.indexOf(row) };
 }
 
-/** Gives focus back: to the row, to what opened the record, to the row that took its place, else to the list. */
+/** Gives focus back: to the row, to the one that took its place, to what opened the record, else to the list. */
 export function giveBack(list: HTMLElement | null | undefined, place: Place | undefined, opener: Element | null): void {
   const rows = [...(list?.querySelectorAll<HTMLElement>(ROW) ?? [])];
   const next = place && rows[Math.min(place.index, rows.length - 1)];
-  for (const el of [place?.row, opener, next]) {
+  for (const el of [place?.row, next, opener]) {
     if (!(el instanceof HTMLElement) || !el.isConnected) continue;
     el.focus();
     if (document.activeElement === el) return;

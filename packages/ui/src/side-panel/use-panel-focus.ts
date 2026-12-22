@@ -25,6 +25,7 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
   const opener = useRef<Element | null>(null);
   const place = useRef<Place | undefined>(undefined);
   const shown = useRef<string | null>(null);
+  const stood = useRef(form);
   const lost = useRef(false);
   const now = useRef({ list, alone, onClose, form });
   now.current = { list, alone, onClose, form };
@@ -40,9 +41,11 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
     // On every change, because the row is no longer marked, or gone, by the time the panel closes.
     place.current = placeOf(list?.current, opener.current) ?? place.current;
     const moved = shown.current !== record;
+    // Behind a sheet nothing can keep focus.
+    const covers = form === 'sheet' && (moved || stood.current !== form) && !panel.contains(active);
     shown.current = record;
-    const kept = panel.contains(active) || Boolean(active?.closest('.dodd-toasts, dialog, [aria-modal="true"]') && !panel.contains(active));
-    if (moved ? takeFocus || (form === 'sheet' && !kept) : form === 'sheet' && !kept) target.current?.focus({ preventScroll: form !== 'page' });
+    stood.current = form;
+    if ((moved && takeFocus) || covers) target.current?.focus({ preventScroll: form !== 'page' });
   });
 
   useLayoutEffect(() => (form === 'sheet' ? holdBack(root.current!) : undefined), [form, root]);

@@ -23,7 +23,7 @@
   min-width: 0;
   color: var(--dodd-color-text);
   font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* Around all of it a ring would be cut off by the window. */
 .dodd-panel:focus-visible { outline-offset: calc(-1 * var(--dodd-focus-width)); }
