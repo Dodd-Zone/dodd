@@ -28,7 +28,8 @@ function dynamicPortRange() {
   return [49152, 65535];
 }
 const [dynamicLow, dynamicHigh] = dynamicPortRange();
-const DODD_PORTS = [38472, 38473, 38474, 38475, 38476];
+// Dodd's own, and the two whose MCP port (2 above) would be one of them.
+const DODD_PORTS = [38470, 38471, 38472, 38473, 38474, 38475, 38476];
 const pickedPorts = new Set();
 const bindable = (port) => new Promise(resolve => {
   const s = net.createServer(); s.once('error', () => resolve(false)); s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
