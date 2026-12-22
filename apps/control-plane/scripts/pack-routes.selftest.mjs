@@ -253,8 +253,13 @@ async function checkInbound(workspace, get, origin) {
     signal: AbortSignal.timeout(120_000),
   });
   const reviewIds = (html) => [...html.matchAll(/<li[^>]*data-item-id="([^"]+)"/g)].map(match => match[1]);
-  // "unavailable" also stands for "at least 0": nothing waits, but a source (here the broken one) could not be read.
-  const railCount = (html) => (/count waiting for a decision unavailable/.test(html) ? "unavailable" : html.match(/>(?:at least )?(\d+) waiting for a decision</)?.[1] ?? "0");
+  // The menu's number follows the frame: the response carries it as data for the shell, not as markup. "unavailable" also
+  // stands for "at least 0": nothing waits, but a source (here the broken one) could not be read.
+  const railCount = (html) => {
+    const found = html.match(/reviewItems\\?":(\d+|null),\\?"reviewPartial\\?":(true|false)/);
+    assert.ok(found, "the page carries the shell's counts");
+    return found[1] === "null" || (found[1] === "0" && found[2] === "true") ? "unavailable" : found[1];
+  };
   const rowKeys = (html) => [...html.matchAll(/<tr\b[^>]*\bdata-row-key="([^"]+)"/g)].map(match => match[1]);
 
   assert.match(await page(BOOKMARK), /No Inbound sources are installed/);
