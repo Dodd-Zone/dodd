@@ -1,0 +1,9 @@
+---
+type: Added
+summary: "The session lists tell your own sessions from those an agent started — each row says who started it and where it ran, and titles leave out the note T3 Code puts before a thread's message."
+---
+
+## What changed
+- The Claude Code and Codex session readers add `startedBy` (`me` or `agent`) and `ranIn` (`t3`, `terminal`, `desktop`, `other` or null) to every row and to a session's details. `agent` means that T3 Code marked the session: another thread or a T3 schedule sent its first message, it continues a delegated thread, or Codex recorded it as a subagent thread.
+- `GET /api/sessions` and the readers (`--by`) take `by=me|agents|all`. The choice is made before the limit, in every folder. Without it everything is listed as before, so today's Sessions page shows the same sessions.
+- A session's title no longer starts with T3 Code's `[T3 Code: …]` note.

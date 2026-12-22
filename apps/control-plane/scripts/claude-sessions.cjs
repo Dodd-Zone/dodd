@@ -21,6 +21,8 @@
 //   --project <name>       case-insensitive substring on basename(cwd)
 //   --since <dur>          7d / 2w / 30d / 24h / 60m — filter by mtime
 //   --all                  include junk sessions (default: hidden)
+//   --by me|agents|all     who started the session (default: everything). A T3 thread or
+//                          schedule marks its first message; see startedBy in sessions-shared.cjs
 //
 // Common:
 //   --limit <n>            max results (default 50)
@@ -34,8 +36,11 @@ const readline = require('readline');
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
 const FAST_READ_BYTES = 65536;
+// A long handover can push the first message past the fast read.
+const FAR_READ_BYTES = 262144;
 const {
   parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, readHead, finishList,
+  startedBy, wantedBy, withoutT3Note, ranIn,
 } = require('./sessions-shared.cjs');
 
 const opts = parseArgs(process.argv.slice(2));
@@ -228,9 +233,15 @@ function detectRename(obj) {
   return m ? m[1].trim() : null;
 }
 
+/** The first thing said to the session: it tells who started it. */
+const firstMessage = (userMessages) => userMessages.find((m) => !m.isMeta);
+
 function pickLabel({ renameLabel, summaryLabel, userMessages }) {
-  if (renameLabel) return renameLabel.slice(0, 240);
-  if (summaryLabel) return summaryLabel.slice(0, 240);
+  for (const given of [renameLabel, summaryLabel]) {
+    const name = given && withoutT3Note(given);
+    if (name) return name.slice(0, 240);
+  }
+  userMessages = userMessages.map((m) => ({ ...m, content: withoutT3Note(m.content) })).filter((m) => m.content);
 
   // Tier 1: among first 5 genuine candidates, prefer the most informative
   const genuineCandidates = userMessages.filter(isGenuineUser).slice(0, 5);
@@ -285,14 +296,14 @@ function listProjectFiles() {
   return files;
 }
 
-function readSessionFast(filePath) {
+function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
 
-  const lines = readHead(filePath, FAST_READ_BYTES);
+  const lines = readHead(filePath, bytes);
   if (!lines) return null;
 
-  let sessionId = null, cwd = null, startTime = null;
+  let sessionId = null, cwd = null, startTime = null, entrypoint = null;
   let firstAssistantModel = null;
   let renameLabel = null, summaryLabel = null;
   const userMessages = [];
@@ -315,6 +326,7 @@ function readSessionFast(filePath) {
     if (!sessionId && obj.sessionId) sessionId = obj.sessionId;
     if (!cwd && obj.cwd) cwd = obj.cwd;
     if (!startTime && obj.timestamp) startTime = obj.timestamp;
+    if (!entrypoint && obj.entrypoint) entrypoint = obj.entrypoint;
 
     if (obj.type === 'user' && obj.message) {
       // Without the blocks the harness injects (a linked session's first message
@@ -326,6 +338,10 @@ function readSessionFast(filePath) {
     }
   }
 
+  const first = firstMessage(userMessages);
+  // Who started it needs the first message. The plain list hides a session
+  // without one in the fast read, as it always did.
+  if (!first && (opts.by || opts.includeJunk) && bytes < FAR_READ_BYTES && stat.size > bytes) return readSessionFast(filePath, FAR_READ_BYTES);
   if (!sessionId) return null;
 
   const label = pickLabel({ renameLabel, summaryLabel, userMessages });
@@ -342,13 +358,15 @@ function readSessionFast(filePath) {
     mtime: stat.mtime.toISOString(),
     sizeBytes: stat.size,
     model: shortModel(firstAssistantModel),
+    startedBy: startedBy(first && first.content),
+    ranIn: ranIn(entrypoint),
     label,
     job,
     isJunk,
   };
 }
 
-async function readSessionDeep(filePath, { timeline = false, terms = null } = {}) {
+async function readSessionDeep(filePath, { timeline = false, terms = null, by = null } = {}) {
   const search = terms && terms.length ? newSearch(terms) : null;
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
@@ -356,7 +374,8 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
   const fileStream = fs.createReadStream(filePath, { encoding: 'utf8' });
   const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
 
-  let sessionId = null, cwd = null, startTime = null, endTime = null;
+  let sessionId = null, cwd = null, startTime = null, endTime = null, entrypoint = null;
+  let who = null;
   let firstAssistantModel = null;
   let renameLabel = null, summaryLabel = null;
   const userMessages = [];
@@ -407,6 +426,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
     }
     if (!sessionId && obj.sessionId) sessionId = obj.sessionId;
     if (!cwd && obj.cwd) cwd = obj.cwd;
+    if (!entrypoint && obj.entrypoint) entrypoint = obj.entrypoint;
 
     if (obj.isSidechain === true) sidechainCount++;
     if (typeof obj.costUSD === 'number') costUSD += obj.costUSD;
@@ -417,6 +437,11 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
       // starts with a system-reminder, which became its title).
       const c = flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
       if (c) userMessages.push({ timestamp: obj.timestamp || null, content: c, isMeta: !!obj.isMeta });
+      if (who === null && c && !obj.isMeta) {
+        who = startedBy(c);
+        // The search leaves a session it is not asked about here, not at the end of the file.
+        if (!wantedBy(who, by)) { fileStream.destroy(); return null; }
+      }
       if (search) {
         if (!obj.isMeta) searchChunk(search, 'you', textBlocks(obj.message.content).replace(INJECTED_BLOCKS, ''));
         if (Array.isArray(obj.message.content)) {
@@ -564,6 +589,8 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
       total: inputTokens + outputTokens + cacheCreationTokens + cacheReadTokens,
     },
     costUSD,
+    startedBy: who || 'me',
+    ranIn: ranIn(entrypoint),
     label,
     isJunk,
     userMessages,
@@ -606,8 +633,8 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
   }
 
   const sessions = filterTerms.length
-    ? await processInChunks(files, opts.concurrency, (f) => readSessionDeep(f, { terms: filterTerms }))
-    : files.map(readSessionFast);
+    ? await processInChunks(files, opts.concurrency, (f) => readSessionDeep(f, { terms: filterTerms, by: opts.by }))
+    : files.map((f) => readSessionFast(f));
   const out = finishList(sessions, opts, filterTerms.length > 0);
 
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');

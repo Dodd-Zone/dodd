@@ -8,7 +8,7 @@ const { replaceTokens } = require('../../../packages/core-lib/src/token-shapes.m
 
 /** The readers' common flags (see claude-sessions.cjs for what each does). */
 function parseArgs(argv) {
-  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, includeJunk: false, concurrency: 16 };
+  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, concurrency: 16 };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--limit' && argv[i + 1]) {
       o.limit = parseInt(argv[++i], 10) || 50;
@@ -20,6 +20,8 @@ function parseArgs(argv) {
       o.projectScope = argv[++i].toLowerCase();
     } else if (argv[i] === '--since' && argv[i + 1]) {
       o.sinceMs = parseDuration(argv[++i]);
+    } else if (argv[i] === '--by' && argv[i + 1]) {
+      o.by = argv[++i];
     } else if (argv[i] === '--all') {
       o.includeJunk = true;
     } else if (argv[i] === '--concurrency' && argv[i + 1]) {
@@ -37,6 +39,42 @@ function parseDuration(s) {
   const unit = m[2].toLowerCase();
   const mult = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[unit];
   return n * mult;
+}
+
+// Who started a session. T3 Code puts a note before a message that did not come
+// from the person: another thread sent it, or a schedule did. A child of a
+// thread that goes on in a new session starts with a handover that names it. A
+// handover of any other thread does not say who started it, so it stays "me".
+const AGENT_START = /^(?:\[T3 Code: (?:the agent in T3 thread |scheduled task )|Context handoff \([^)]*\):?\s*Thread:\s*thread:delegated-task:)/;
+const T3_NOTE = /^\s*\[T3 Code:(?:"[^"]*"|[^\]"])*\]\s*/;
+
+/** "agent" or "me", from the first message of a session (without the blocks a harness adds). */
+function startedBy(firstMessage) {
+  return AGENT_START.test(firstMessage || '') ? 'agent' : 'me';
+}
+
+/** Whether --by asks for a session: "me", "agents", or everything ("all" and no --by). */
+function wantedBy(who, by) {
+  if (!by || by === 'all') return true;
+  return by === 'agents' ? who === 'agent' : who !== 'agent';
+}
+
+/** A message as a title: without T3 Code's note. Nothing is left of a note that was cut off. */
+function withoutT3Note(text) {
+  const rest = text.replace(T3_NOTE, '');
+  return /^\s*\[T3 Code:/.test(rest) ? '' : rest;
+}
+
+// Where a session ran, from what the harness writes about itself: Claude Code's
+// `entrypoint`, Codex's `originator`.
+const RAN_IN = new Map([
+  ['t3-code', 't3'], ['cli', 'terminal'], ['sdk-cli', 'terminal'], ['claude-desktop', 'desktop'],
+  ['T3 Code', 't3'], ['codex-tui', 'terminal'], ['codex_exec', 'terminal'], ['Codex Desktop', 'desktop'],
+]);
+
+/** "t3", "terminal", "desktop", "other" (a name not seen before), or null when the file does not say. */
+function ranIn(value) {
+  return value && typeof value === 'string' ? RAN_IN.get(value) || 'other' : null;
 }
 
 /** --project (substring of the folder name) and --since (by mtime). */
@@ -237,7 +275,8 @@ function finishList(sessions, opts, deep) {
     sessions = sessions.filter(s => s && s.sessionId);
     sessions.sort((a, b) => (b.mtime || '').localeCompare(a.mtime || ''));
   }
-  sessions = sessions.filter((s) => passesScope(s, opts));
+  // Before the cap, so that newer sessions of the other kind take no place.
+  sessions = sessions.filter((s) => wantedBy(s.startedBy, opts.by) && passesScope(s, opts));
   if (!opts.includeJunk) sessions = sessions.filter(s => !s.isJunk);
   sessions = sessions.slice(0, opts.limit);
   // Deep-scan fields stay out of a list: the detail call returns them.
@@ -247,6 +286,10 @@ function finishList(sessions, opts, deep) {
 module.exports = {
   parseArgs,
   parseDuration,
+  startedBy,
+  wantedBy,
+  withoutT3Note,
+  ranIn,
   passesScope,
   maskSecrets,
   buildSnippet,
