@@ -133,6 +133,7 @@ describe("Editable collection", { concurrency: true }, () => {
   });
 
   check("one that takes the place of another goes only when a third one takes its place", async ({ page, ex, events }) => {
+    await standStill(page);
     const example = ex("editable-collection", "replaced-when-it-is-saved");
     const used = example.locator("[data-part=used]");
     await example.getByRole("button", { name: "Remove Backlog" }).click();
@@ -144,6 +145,7 @@ describe("Editable collection", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["remove:backlog:doing"]);
     const by = (name) => example.getByRole("combobox", { name: `Replacement for ${name}` }).locator("[data-part=value]").textContent();
     assert.deepEqual([await by("Backlog"), await by("Blocked")], ["Doing", "Doing"], "no replacement is one that goes itself");
+    await later(page); // "Keep" stands where "Remove" was, so a press that comes at once is refused
     await example.getByRole("button", { name: "Keep Backlog" }).click();
     assert.equal(await by("Blocked"), "Backlog");
   });
