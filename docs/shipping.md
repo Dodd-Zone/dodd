@@ -421,10 +421,13 @@ This is the scan to run before a push: it reads what the push would publish, not
 
 - **What is read:** every commit of the current branch that `origin/stage` does not have, with each content it gives a file, the file
   names, the message, the author and the committer; and the name of the branch. Uncommitted changes are not part of a push: `--untracked` reads them.
-- **The base** is the branch as it was fetched last. `--base <ref>` names another one, `--base origin/main` in a repository without `stage`.
-- **The rules** and `.leak-scan-allow.json` are those of the file scan. A file name or a branch name with a finding is not printed.
-- **Exit:** 0 clean, 1 findings, 2 not checked: no base that can be read, no branch checked out, a commit or file that git cannot
-  read, or more than the limits below.
+- **The base** is the branch of the remote as it was fetched last, never a local branch: that one can hold commits nobody has pushed.
+  `--base <remote>/<branch>` names another one, `--base origin/main` in a repository without `stage`.
+- **The rules** and `.leak-scan-allow.json` are those of the file scan. A file name or a branch name with a finding is not printed, nor is
+  an address or the folder.
+- **Only output with a line `[leak-scan] push:` counts.** Dodd up to 0.65.0 ignores `--push`, scans the files and says "clean" about those.
+- **Exit:** 0 clean; 1 findings, no word list or an allowlist that is not valid; 2 not checked: an unknown argument, no base that can be
+  read, no branch checked out, a commit or file that git cannot read, or more than the limits below.
 - **After a finding** in an earlier commit a new commit does not help: rewrite the branch before the push.
 
 ### Content check before a PASS

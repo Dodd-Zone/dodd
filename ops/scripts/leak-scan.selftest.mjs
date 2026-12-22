@@ -198,7 +198,7 @@ try {
   git(repo, 'init', '-q', '-b', 'stage');
   commit({ 'README.md': 'hello\n', 'old.md': 'zorblaxcorp\n', '.leak-scan-allow.json': '[{ "path": "fixtures/**", "rule": "denylist", "reason": "invented words" }]' });
   let p = push();
-  check('--push without a base: not checked, exit 2', unread(p, /the base is not a commit/), p);
+  check('--push without a base: not checked, exit 2', unread(p, /the base is not a fetched branch/), p);
   git(repo, 'update-ref', 'refs/remotes/origin/stage', 'stage');
   start('feat/fine');
   commit({ 'a.md': 'a\n', 'fixtures/x.txt': 'quuxhost\n' });
@@ -231,6 +231,10 @@ try {
   const said = commit({ 'a.md': 'a\n' }, 'Title\n\nseen at quuxhost', '--author', 'Zorblaxcorp Bot <bot@example.com>');
   p = push();
   check('--push finds a listed word in a message and in a name', p.status === 1 && p.lines.map((l) => l.split('  ')[0]).join() === `the author of commit ${said},the message of commit ${said}:3`, p);
+  start('feat/address');
+  const sent = commit({ 'a.md': 'a\n' }, 'A change', '--author', `Bot <bot@${'zorblaxcorp'}.test>`);
+  p = push();
+  check('--push finds an address, and does not print it', p.status === 1 && p.lines.sort().join() === ['denylist  (denylisted term)', 'email  (an address)'].map((l) => `the author of commit ${sent}  ${l}`).join(), p);
   start('feat/zorblaxcorp-login');
   p = push();
   check('--push finds a listed word in the branch name, and does not print the name', p.status === 1 && p.lines.join() === 'the name of the branch  denylist  (denylisted term)' && !p.stdout.includes('login'), p);
@@ -249,7 +253,9 @@ try {
   check('--push reads an old version that a merge kept', p.status === 1 && p.lines.join() === `old.md@${kept}:1  denylist  (denylisted term)`, p);
   git(repo, 'update-ref', 'refs/remotes/origin/other', git(repo, 'commit-tree', '-m', 'Other', 'stage^{tree}').trim());
   check('--push with a base that has nothing in common: not checked', unread(push('--base', 'origin/other'), /no common commit/));
-  check('--push --base takes another base', clean(push('--base', 'feat/merging')) && unread(push('--base', 'origin/nowhere'), /the base is not a commit/));
+  check('--push with a local branch as the base, or a name no remote has: not checked', ['feat/merging', 'stage', 'refs/heads/stage', 'HEAD', 'origin/nowhere'].every((b) => unread(push('--base', b), /the base is not a fetched branch/)));
+  git(repo, 'update-ref', 'refs/remotes/origin/merging', 'feat/merging');
+  check('--push --base takes another branch of the remote', clean(push('--base', 'origin/merging')));
   start('feat/large');
   commit({ 'large.txt': 'a'.repeat((10 << 20) + 1) });
   p = push();
@@ -261,7 +267,11 @@ try {
     const r = run(['--root', repo, ...a], TERMS);
     return r.status === 2 && r.stdout === '' && /usage/.test(r.stderr);
   }));
-  check('--push prints no listed word', heard.length > 20 && !/zorblax|quuxhost/i.test(heard.join('')));
+  check('an argument that is not known: exit 2, nothing is read and it is not printed', [['--pusch'], ['--push', '--bse', 'origin/stage'], ['quuxhost'], ['--text', textFile, '--all']].every((a) => {
+    const r = run(['--root', repo, ...a], TERMS);
+    return r.status === 2 && r.stdout === '' && /unknown argument/.test(r.stderr) && !r.stderr.includes('quuxhost');
+  }));
+  check('--push prints no listed word, no branch and no folder', heard.length > 20 && !/zorblax|quuxhost|feat\/|leak-scan-selftest-/i.test(heard.join('')));
 } finally {
   try {
     fs.rmSync(TMP, { recursive: true, force: true });
