@@ -83,8 +83,12 @@ export function showListAt(popup: HTMLElement, anchor: Element): () => void {
     if (list) list.scrollTop = scrolled;
   });
   grown.observe(popup, { childList: true, characterData: true, subtree: true });
+  // Another line of chips in the control: its lower edge moves.
+  const wrapped = new ResizeObserver(move);
+  wrapped.observe(anchor);
   return () => {
     grown.disconnect();
+    wrapped.disconnect();
     hide();
   };
 }

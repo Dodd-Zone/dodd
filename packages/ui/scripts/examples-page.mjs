@@ -18,7 +18,7 @@ const CSS = [
   'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm',
   'toast/toast', 'inline-alert/inline-alert', 'freshness/freshness', 'form-section/form-section', 'save-bar/save-bar',
   'field/field', 'text-field/text-field', 'search-field/search-field', 'choice/choice', 'choice-chips/choice-chips', 'switch/switch',
-  'sheet/sheet', 'select/select', 'combobox/combobox', 'typed-field/typed-field', 'date-picker/date-picker', 'time-picker/time-picker',
+  'sheet/sheet', 'select/select', 'combobox/combobox', 'typed-field/typed-field', 'date-picker/date-picker', 'time-picker/time-picker', 'path-picker/path-picker',
   'examples/examples',
 ];
 

@@ -127,6 +127,8 @@
     "./date-picker.css": "./src/date-picker/date-picker.css",
     "./time-picker": "./src/time-picker/TimePicker.tsx",
     "./time-picker.css": "./src/time-picker/time-picker.css",
+    "./path-picker": "./src/path-picker/PathPicker.tsx",
+    "./path-picker.css": "./src/path-picker/path-picker.css",
     "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
   },
   "scripts": {

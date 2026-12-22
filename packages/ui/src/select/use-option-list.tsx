@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, t
 import { Button } from '../button/Button.tsx';
 import { useFieldLabel, type ControlNames } from '../field/Field.tsx';
 import { Icon } from '../icons/Icon.tsx';
+import type { IconName } from '../icons/svg.ts';
 import { refuseSecondPress } from '../second-press.ts';
 import { textOf } from '../text.ts';
 import { showListAt } from '../tooltip/place.ts';
@@ -25,10 +26,26 @@ export interface ListProps extends OpenProps {
   empty?: string;
 }
 
+/** An option that a component adds to its list, such as a folder to go into. */
+export interface RowOption extends ListOption {
+  icon?: IconName;
+  /** It leads to other options, so the list stays open. */
+  opens?: boolean;
+  /** Its label is a name of a file or the like. */
+  code?: boolean;
+}
+
 /** How a list closed: by a choice, by Escape, or because somebody went on to something else. */
 type Closed = 'pick' | 'escape' | 'leave';
 
 interface OptionList extends ListProps {
+  options: readonly RowOption[];
+  /** Said under the options. */
+  note?: string;
+  /** How many options a text found, where the list has others too. */
+  matches?: number;
+  /** The word of the button of its sheet, where that takes what is typed. */
+  done?: string;
   values: readonly string[];
   several: boolean;
   disabled?: boolean;
@@ -59,7 +76,7 @@ function Said({ words }: { words: string }): ReactElement {
 
 /** The list of a Select, Multi-select or Combobox. What has the focus names the active option. */
 export function useOptionList(props: OptionList) {
-  const { options, loading = false, empty = 'No options', values, several, disabled, names, root, control, onPick, onClosed, onClear, search, narrowed = false } = props;
+  const { options, loading = false, empty = 'No options', note = '', matches, done, values, several, disabled, names, root, control, onPick, onClosed, onClear, search, narrowed = false } = props;
   const [asked, setOpen] = useOpen(props);
   const open = asked && !disabled;
   const phone = usePhone();
@@ -107,13 +124,17 @@ export function useOptionList(props: OptionList) {
     setOpen(false);
     onClosed?.('leave');
   };
+  /** Other options now: start at the first one again. */
+  const restart = (key = true) => {
+    setActive(null);
+    setByKey(key);
+  };
   const pick = (index: number, press?: globalThis.MouseEvent) => {
     if (!free(index)) return;
     activate(index, press ? 'pointer' : 'key');
-    if (!several) {
-      if (press) refuseSecondPress(press); // the second click of a double click would hit what was under the list
-      close('pick'); // first, so that focus the host moves stays where it puts it
-    }
+    if (!several && press) refuseSecondPress(press); // the second click of a double click would hit what was under the list, or comes instead
+    if (options[index].opens) restart(!press);
+    else if (!several) close('pick'); // first, so that focus the host moves stays where it puts it
     onPick(valueOf(options[index]));
   };
 
@@ -192,7 +213,7 @@ export function useOptionList(props: OptionList) {
   };
 
   const optionId = (i: number) => `${id}-${i}`;
-  const option = (o: ListOption, i: number) => {
+  const option = (o: RowOption, i: number) => {
     const [key, hint] = [textOf(o.recordKey), textOf(o.hint)];
     return (
       <div
@@ -208,17 +229,19 @@ export function useOptionList(props: OptionList) {
         onClick={(e) => pick(i, e.nativeEvent)}
       >
         {several ? <span data-part="tick"><Icon name="check" /></span> : null}
+        {o.icon ? <span data-part="lead"><Icon name={o.icon} /></span> : null}
         {key ? <span data-part="key" dir="auto">{key}</span> : null}
-        <span data-part="text" dir="auto">{labelOf(o)}</span>
+        <span data-part="text" data-code={o.code} dir="auto">{labelOf(o)}</span>
         {hint ? <span data-part="hint" dir="auto">{hint}</span> : null}
-        {several ? null : <Icon name="check" />}
+        {o.opens ? <span data-part="lead"><Icon name="chevron-right" /></span> : several ? null : <Icon name="check" />}
       </div>
     );
   };
   const label = names['aria-label'];
   const labelledBy = label ? undefined : (names['aria-labelledby'] ?? field?.id);
   const called = { 'aria-label': label ?? (labelledBy ? undefined : 'Options'), 'aria-labelledby': labelledBy };
-  const none = loading ? LOADING : options.length ? '' : empty;
+  const found = matches ?? options.length;
+  const none = loading ? LOADING : note || (options.length ? '' : empty);
   const aria = {
     role: 'combobox',
     'aria-haspopup': 'listbox',
@@ -240,11 +263,7 @@ export function useOptionList(props: OptionList) {
       if (open) close('leave');
       else openList(e.detail === 0);
     },
-    /** Other options now: start at the first one again. */
-    restart: () => {
-      setActive(null);
-      setByKey(true);
-    },
+    restart,
     onBlur: (e: FocusEvent) => {
       if (open && e.relatedTarget && !root.current?.contains(e.relatedTarget)) leave();
     },
@@ -256,7 +275,7 @@ export function useOptionList(props: OptionList) {
         popup={popup}
         data-several={several || undefined}
         title={label ?? field?.label ?? 'Options'}
-        done={several ? 'Done' : undefined}
+        done={done ?? (several ? 'Done' : undefined)}
         actions={onClear ? <Button variant="quiet" onClick={clear}>Clear</Button> : undefined}
         start={search ?? list}
         onClose={(press) => close(press ? 'leave' : 'escape')}
@@ -275,7 +294,7 @@ export function useOptionList(props: OptionList) {
           {options.map(option)}
         </div>
         <span data-part="note" aria-hidden="true">{none}</span>
-        <Said words={none || (narrowed ? `${options.length} ${options.length === 1 ? 'match' : 'matches'}` : '')} />
+        <Said words={none || (narrowed ? `${found} ${found === 1 ? 'match' : 'matches'}` : '')} />
       </Popup>
     )),
   };
