@@ -557,7 +557,8 @@ has it; the writer never reads `.dodd/machine.yaml`.
 writes the plan the preview showed, with the same flags. Writing the lock is the owner's
 confirmation: the Dodd plugin's guard asks before an agent runs it or edits
 `dodd.packs.lock.json` directly, as it does for the pack switch (in Claude Code and Antigravity;
-it is a speed bump with the same gaps as that guard, and Codex has no tool hook).
+it is a speed bump with the same gaps as that guard, and Codex has no tool hook). The guard
+also covers the pack trust record, `dodd.packs.trust.json` ([lessons.md](lessons.md), "The guard").
 
 1. It takes `.dodd/updates/packs-write.lock` for the whole write, so a second writer is refused
    (`write-running`); a lock left by a process that is gone is taken over.

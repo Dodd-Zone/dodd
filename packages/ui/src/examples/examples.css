@@ -10,6 +10,7 @@ main > section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(
 .ex-node { min-width: 0; max-width: 100%; }
 .ex-sentence { margin: 0; overflow-wrap: anywhere; color: var(--dodd-color-text-secondary); }
 .ex-end { display: flex; justify-content: flex-end; }
+.ex-at-end { position: fixed; z-index: 9999; inset: 0 auto auto 0; }
 .ex:has(.ex-end), .ex:has(.ex-end) > .ex-node { width: 100%; }
 .ex-plain { min-width: 44px; min-height: 44px; border: 1px solid var(--dodd-color-outline); border-radius: 6px; background: none; color: inherit; font: inherit; }
 .ex-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); }
