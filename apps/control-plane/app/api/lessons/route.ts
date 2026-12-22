@@ -3,6 +3,7 @@ import { ActivationError, approveCurrentLessons } from "@dodd/lessons";
 import { getLessonsState } from "@/lib/data/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
+import { CHANGED, setRefusal } from "@/lib/review-refusal";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
@@ -41,7 +42,7 @@ export async function POST(req: Request) {
   try {
     return NextResponse.json(approveCurrentLessons(WORKSPACE_ROOT, { expected: expected as Record<string, string> }), { headers });
   } catch (err) {
-    if (err instanceof ActivationError) return NextResponse.json({ error: err.message, code: err.code }, { status: 409, headers });
+    if (err instanceof ActivationError) return NextResponse.json({ error: err.message, code: err.code, ...(err.code === "stale" ? CHANGED : err.code === "exists" ? setRefusal(WORKSPACE_ROOT, "lesson") : {}) }, { status: 409, headers });
     return NextResponse.json({ error: (err as Error).message }, { status: 500, headers });
   }
 }

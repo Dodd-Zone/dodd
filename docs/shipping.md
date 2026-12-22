@@ -736,7 +736,11 @@ person to say where they go.
    Nothing is posted until a person presses the button or runs the command. The
    dashboard's `POST /api/proposals` `issue` action (and its `force` past a leak-scan
    finding) answers only the Proposals page's own same-origin request: curl, an
-   agent's fetch or a script gets 403 `browser-only`.
+   agent's fetch or a script gets 403 `browser-only`. Every action takes an optional
+   `expected` (a merge also `expectedInto`), the digest the idea was shown with;
+   `preview` gives `expectedText`, and `issue` with it posts exactly that text. When
+   the stored idea differs, the answer is 409 with a `reason` and nothing is done
+   (docs/lessons.md, "A decision applies to what was shown").
 4. **Suggestions.** `dodd:improve` reviews the queue and leaves a suggestion on
    each item it looked at: the action it recommends (`done`, `merge`, `issue`,
    `task`, `lesson`, `reject` or `keep`), a target for a merge, and why

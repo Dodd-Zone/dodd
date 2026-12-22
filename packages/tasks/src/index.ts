@@ -90,6 +90,7 @@ export {
   claimAnswer,
   claimWithdrawal,
   answerPreconditionOf,
+  shownQuestionDigest,
   taskResolver,
   DecisionConflictError,
   DecisionPartialWriteError,

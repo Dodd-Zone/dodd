@@ -20,8 +20,8 @@ import { TaskNotFoundError, type TaskStore } from "./store.ts";
 import { recordActivity } from "./activity.ts";
 import { localDay } from "./derive.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
-import { acknowledgeNumbered, answerPreconditionOf, earlierTarget, notePendingDelivery, TASK_ID, claimAnswerSchema, claimWithdrawalSchema, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, projectNumbered, publishClaim, readNumbered, writeNumberedMirror, type ClaimState, type NumberedClaim } from "./numbered-answers.ts";
-export { answerPreconditionOf, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, DecisionFilesystemError } from "./numbered-answers.ts";
+import { acknowledgeNumbered, answerPreconditionOf, earlierTarget, notePendingDelivery, shownQuestionDigest, TASK_ID, claimAnswerSchema, claimWithdrawalSchema, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, projectNumbered, publishClaim, readNumbered, writeNumberedMirror, type ClaimState, type NumberedClaim } from "./numbered-answers.ts";
+export { answerPreconditionOf, shownQuestionDigest, DecisionConflictError, DecisionPartialWriteError, DecisionStateError, DecisionFilesystemError } from "./numbered-answers.ts";
 export type { ClaimAnswerInput, ClaimWithdrawalInput } from "./numbered-answers.ts";
 
 export const AskerSchema = z.object({
@@ -391,14 +391,15 @@ export interface ClaimOptions {
 export function claimAnswer(stateDir: string, id: string, input: unknown, opts: ClaimOptions = {}): Decision {
   const parsed = claimAnswerSchema.safeParse(input);
   if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
-  const { choice, note, expected, requestId } = parsed.data;
-  return saveClaim(stateDir, id, { kind: "answer", choice, ...(note ? { note } : {}) }, expected, requestId, opts);
+  const { choice, note, ...bound } = parsed.data;
+  return saveClaim(stateDir, id, { kind: "answer", choice, ...(note ? { note } : {}) }, bound, opts);
 }
 
 export function claimWithdrawal(stateDir: string, id: string, input: unknown, opts: ClaimOptions = {}): Decision {
   const parsed = claimWithdrawalSchema.safeParse(input);
   if (!parsed.success) throw new TaskValidationError(issuesOf(parsed.error));
-  return saveClaim(stateDir, id, { kind: "withdraw", reason: parsed.data.reason }, parsed.data.expected, parsed.data.requestId, opts);
+  const { reason, ...bound } = parsed.data;
+  return saveClaim(stateDir, id, { kind: "withdraw", reason }, bound, opts);
 }
 
 /** A task claim's target, decided once: an earlier claim's, else the ask-time
@@ -413,16 +414,19 @@ function claimTarget(stateDir: string, stored: Decision, top: ClaimState | null,
   return opts.resolveTask(stored.asked_by.ref, stored.created ?? "");
 }
 
-function saveClaim(stateDir: string, id: string, payload: { kind: "answer"; choice: string; note?: string } | { kind: "withdraw"; reason: string }, expected: string, requestId: string, opts: ClaimOptions): Decision {
+function saveClaim(stateDir: string, id: string, payload: { kind: "answer"; choice: string; note?: string } | { kind: "withdraw"; reason: string }, { expected, requestId, shown }: { expected: string; requestId: string; shown?: string }, opts: ClaimOptions): Decision {
   return withDecisionWrite(stateDir, () => {
     const stored = readStoredDecision(stateDir, id);
     if (!stored) throw new DecisionNotFoundError(id);
     const top = readNumbered(stateDir, id);
     const q = projectNumbered(stateDir, stored, top);
-    if (payload.kind === "answer" && !q.allow_other && !q.options.includes(payload.choice)) throw new TaskValidationError([{ field: "choice", message: `pick one of: ${q.options.join(", ")}` }]);
     const previous = top?.claim;
     const samePayload = previous?.kind === payload.kind && (payload.kind === "answer" ? previous.kind === "answer" && previous.choice === payload.choice && previous.note === payload.note : previous.kind === "withdraw" && previous.reason === payload.reason);
-    if (previous?.expected === expected && previous.requestId === requestId && samePayload) return q;
+    const retry = previous?.expected === expected && previous.requestId === requestId && samePayload;
+    // Before the choice is checked: an option may be missing because the question changed.
+    if (shown !== undefined && !retry && (shownQuestionDigest(q) !== shown || answerPreconditionOf(q) !== expected)) throw new DecisionConflictError(q);
+    if (payload.kind === "answer" && !q.allow_other && !q.options.includes(payload.choice)) throw new TaskValidationError([{ field: "choice", message: `pick one of: ${q.options.join(", ")}` }]);
+    if (retry) return q;
     if (answerPreconditionOf(q) !== expected || previous?.requestId === requestId) throw new DecisionConflictError(q);
     const rev = (top?.rev ?? 0) + 1;
     if (!Number.isSafeInteger(rev)) throw new DecisionStateError("answer revision space exhausted");

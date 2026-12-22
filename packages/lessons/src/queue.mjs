@@ -17,6 +17,7 @@ import { listMemoryCandidates, markMemoryMoved, memoryToDraft } from "./memory.m
 import { listSessionFolders } from "./session-roots.mjs";
 import { aggregateFacts, listFacts } from "./facts.mjs";
 import { ActivationError, activationRecord, currentLesson, recordDigest } from "./activation.mjs";
+import { assertShown, assertTarget, shownDigest } from "./shown-state.mjs";
 import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, validateLesson, writeFileAtomic } from "./store.mjs";
 
 const QUEUE_VERSION = 1;
@@ -89,11 +90,13 @@ function admitItem(item, now, expiryDays) {
 
 /**
  * Admit one held-back candidate now, over the weekly budget (the owner's override). It
- * counts in the window like any admitted item.
+ * counts in the window like any admitted item. `expected` (here and in the decisions below):
+ * the candidate's shownDigest; when the stored one differs, nothing is written (shown-state.mjs).
  */
-export function admitCandidate(ws, cid, { now = Date.now() } = {}) {
+export function admitCandidate(ws, cid, { now = Date.now(), expected } = {}) {
   return mutateQueue(ws, (q) => {
     const item = q.items.find((i) => i.cid === cid);
+    assertShown("candidate", item, expected);
     if (!item) throw new Error(`no candidate ${cid}`);
     if (item.status !== "deferred") throw new Error(`candidate ${cid} is already ${item.status}`);
     if (item.supersededBy) throw new Error(`candidate ${cid} was superseded by ${item.supersededBy}; admit that one`);
@@ -422,8 +425,9 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
 
 // ------------------------------------------------------------------ decisions
 
-function pendingItem(q, cid) {
+function pendingItem(q, cid, expected) {
   const item = q.items.find((i) => i.cid === cid);
+  assertShown("candidate", item, expected);
   if (!item) throw new Error(`no candidate ${cid}`);
   if (item.status !== "pending") throw new Error(`candidate ${cid} is already ${item.status}`);
   return item;
@@ -472,10 +476,13 @@ export function lessonFromCandidate(item, edits = {}) {
   return { id, fm, body };
 }
 
-/** Accept a candidate: write it as a new lesson, mark it accepted, and move its memory. */
-export function acceptCandidate(ws, cid, edits = {}) {
+/**
+ * Accept a candidate: write it as a new lesson, mark it accepted, and move its memory.
+ * `expected` stands for the stored candidate, also when `edits` change some of its fields.
+ */
+export function acceptCandidate(ws, cid, edits = {}, { expected } = {}) {
   return mutateQueue(ws, (q) => {
-    const item = pendingItem(q, cid);
+    const item = pendingItem(q, cid, expected);
     const { id, fm, body } = lessonFromCandidate(item, edits);
     const { errors } = validateLesson(fm, id);
     if (errors.length) throw new Error(errors.join("; "));
@@ -514,13 +521,21 @@ function lessonReadme(ws, id) {
   return file;
 }
 
-/** Merge a candidate into an existing lesson: add it as a source, re-verify the lesson. */
-export function mergeCandidate(ws, cid, into) {
+/**
+ * Merge a candidate into an existing lesson: add it as a source, re-verify the lesson.
+ * `expectedInto`: the shownDigest of the lesson's file ("lesson-target"), compared with the
+ * text the edit is made on.
+ */
+export function mergeCandidate(ws, cid, into, { expected, expectedInto } = {}) {
   return mutateQueue(ws, (q) => {
-    const item = pendingItem(q, cid);
+    const item = pendingItem(q, cid, expected);
     const file = lessonReadme(ws, into);
-    if (!fs.existsSync(file)) throw new Error(`no lesson "${into}"`);
-    editFrontmatter(file, (doc) => {
+    if (!fs.existsSync(file)) {
+      assertTarget("lesson-target", null, expectedInto);
+      throw new Error(`no lesson "${into}"`);
+    }
+    editFrontmatter(file, (doc, text) => {
+      assertTarget("lesson-target", text, expectedInto);
       const cur = doc.get("sources", true);
       const ref = sourceRef(item);
       const list = Array.isArray(doc.toJS().sources) ? doc.toJS().sources : [];
@@ -538,11 +553,11 @@ export function mergeCandidate(ws, cid, into) {
 }
 
 /** Reject once; retries reuse the private receipt without rewriting the queue. */
-export function rejectCandidate(ws, cid) {
+export function rejectCandidate(ws, cid, { expected } = {}) {
   return withQueueLock(queueFile(ws), () => {
     const q = readQueue(ws);
     const previous = q.items.find((item) => item.cid === cid);
-    if (previous?.status === "rejected" && previous.rejectionOutcome !== undefined) {
+    if (previous?.status === "rejected" && previous.rejectionOutcome !== undefined && (expected === undefined || shownDigest("candidate", previous) === expected)) {
       if (!previous.rejectionOutcome || typeof previous.rejectionOutcome.id !== "string"
           || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(previous.rejectionOutcome.id)
           || typeof previous.decidedAt !== "string" || !Number.isFinite(Date.parse(previous.decidedAt))) {
@@ -550,7 +565,7 @@ export function rejectCandidate(ws, cid) {
       }
       return { cid };
     }
-    const item = pendingItem(q, cid);
+    const item = pendingItem(q, cid, expected);
     Object.assign(item, {
       status: "rejected", decidedAt: new Date().toISOString(),
       rejectionOutcome: { id: crypto.randomUUID() },

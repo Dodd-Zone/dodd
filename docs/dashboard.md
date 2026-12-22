@@ -1232,7 +1232,7 @@ yet): questions, lesson candidates, lesson changes, knowledge updates, activatio
 from sessions and Inbound requests in one list, oldest first, an item without a date last.
 Each item says what is asked, who asked, its project and what the main choice does, and
 carries the calls that decide it: routes that exist, bound to the digest, revision or answer
-state it shows, so a choice about an old state is refused. `count` is the items that can be
+state it shows. `count` is the items that can be
 decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
 (`ownerActions`) and the paused notices are given beside the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
@@ -1240,8 +1240,42 @@ least": a store or an Inbound source that can't be read, a damaged question, can
 or knowledge update, an undecided knowledge update whose file was moved or whose project was
 renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
 what one read takes. A roadmap that can't be read in full is named without `partial`, because
-owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
-neither listed nor named here. Reading the list decides and writes nothing.
+owner actions aren't counted; so are the projects' settings (`source: "project"`), without
+which items show no project. A skill or app folder that is a link can't be approved; it is
+neither listed nor named here.
+
+Reading the list decides nothing. Two of the readers it shares with other pages write as they
+do there: the lessons' parse cache (`.dodd/lessons/index.json`) is written again when a lesson
+file changed, and reading the roadmaps deletes the presence records of sessions that were last
+seen more than 24 hours ago.
+
+**A decision in Review applies to the item as it was shown.** Every call that depends on the
+item's state carries the digests it was shown with. When the stored item is another one, the
+route writes nothing and answers 409 with a sentence in `error` and a `reason`:
+
+- `{ error, reason: "changed" }`: the item, or what it would be merged into, isn't what was shown;
+- `{ error, reason: "decided", at }`: it was decided meanwhile; `at` is the time, or null when
+  the store keeps none. This one wins when it changed too.
+
+A 409 without `reason` is another refusal, for example the leak scan's or a busy store. The same
+approval sent twice is one approval, and is answered as done.
+
+What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
+(`lib/review-queue.ts`) builds the body and stops while something is missing:
+
+- `needs`: what the owner gives first (`reviewed`, `confirm`, `reason`, `note`, `text`,
+  `target`). A merge takes the target's id and digest; `target` holds the suggested one, which
+  is still the owner's to choose.
+- `first`: a call that runs before it without another click, such as admitting a held candidate.
+- `preview`: a call whose answer the owner reads before a second click. For an issue it gives the
+  exact text and `expectedText`, and only that text is posted.
+- `onlyWith: "findings"`: offered only when the preview found something, as **Post anyway** is.
+
+`reach` says when a lesson candidate goes to every session (`always`) or asks before or refuses
+matching tool calls (`guard`); its Accept then needs `reviewed`. Text that agents wrote is quoted
+and cleaned of invisible characters, and an option that reads like one of Dodd's own buttons is
+shown as `Option 1: "…"`. "Asked by" never shows a path, and names a job only when there is one of
+that name now.
 
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
@@ -1674,7 +1708,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
-| `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject`, `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. |
+| `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject`, `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |
 | `GET /activity?days&kinds&limit` | Activity events. |
 | `GET /brief[?format=json]` | The short brief that the MCP `dodd_brief` returns, at most 3000 characters (the MCP server passes it on unchanged). Sections shrink in turn instead of the end being cut; sources the dashboard could not read are named as unknown. |

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createProjectContextService, ProjectContextError, projectWriteSignals } from "@dodd/project-context";
+import { CHANGED, decidedAt, type Refusal } from "./review-refusal";
 
 const project = z.string().trim().min(1).max(200);
 const id = z.guid();
@@ -30,7 +31,19 @@ export function knowledgeUpdateResponse(input: unknown, workspaceRoot: string, o
     const body = args.action === "list" ? service.listUpdates(args) : args.action === "get" ? service.getUpdate(args) : args.action === "propose" ? service.proposeUpdate(args) : args.action === "propose-related" ? service.proposeRelatedUpdate(args) : args.action === "reconcile" ? service.reconcileUpdate(args) : args.action === "propose-related-restore" ? service.proposeRelatedRestore(args) : args.action === "restore" ? service.proposeRestore(args) : service.applyUpdate(args);
     return { status: 200, body };
   } catch (error) {
-    if (error instanceof ProjectContextError) return { status: ["update_conflict", "update_busy", "project_conflict"].includes(error.code) ? 409 : 400, body: { code: error.code, error: error.message, ...(error.code === "project_conflict" ? { details: error.details } : {}) } };
+    if (error instanceof ProjectContextError) return { status: ["update_conflict", "update_busy", "project_conflict"].includes(error.code) ? 409 : 400, body: { code: error.code, error: error.message, ...(error.code === "project_conflict" ? { details: error.details } : {}), ...(error.code === "update_conflict" ? refusal(parsed.data, workspaceRoot) : {}) } };
     return { status: 500, body: { code: "internal_error", error: "The knowledge update could not be completed. Review its state before retrying." } };
+  }
+}
+
+/** Why a decision on a proposal was refused, as every Review action says it (lib/review-refusal.ts). */
+function refusal(args: z.infer<typeof Input>, workspaceRoot: string): Refusal | object {
+  if (args.action !== "apply" && args.action !== "reconcile") return {};
+  try {
+    const u = createProjectContextService({ workspaceRoot }).getUpdate(args);
+    if (!("files" in u)) return u.status === "applied" ? decidedAt(u.appliedAt) : CHANGED;
+    return u.receipt && u.receipt.status !== "intent" ? decidedAt(u.receipt.appliedAt) : CHANGED;
+  } catch {
+    return CHANGED; // it can't be read any more
   }
 }
