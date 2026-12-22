@@ -9,5 +9,5 @@
 const OPTIONS = ['--no-concurrent-recompilation', '--no-concurrent-sparkplug'];
 if (process.platform !== 'win32' && process.execve && !OPTIONS.every((o) => process.execArgv.includes(o))) {
   try { process.execve(process.execPath, [process.execPath, ...process.execArgv, ...OPTIONS, ...process.argv.slice(1)]); }
-  catch { /* it stays as it was started: the command matters more than its end */ }
+  catch { /* refused by the system: Node 26.1 and newer go on without the options; Node 24 and 26.0 end here, before anything has run */ }
 }

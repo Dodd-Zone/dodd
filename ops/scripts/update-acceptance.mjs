@@ -234,7 +234,10 @@ function sh(file, args, { cwd = OUT, label = path.basename(file), extraEnv = {},
   fs.writeFileSync(log, `$ ${file} ${args.join(' ')}\n(cwd ${cwd})\nexit ${r.status}${r.error ? ` error ${r.error.message}` : ''}\n--- stdout\n${r.stdout ?? ''}\n--- stderr\n${r.stderr ?? ''}`);
   if (r.error?.code === 'ETIMEDOUT') {
     const seen = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim().split('\n').slice(-3).join(' | ').slice(-300);
-    throw new Error(`${label} (pid ${r.pid}) stalled: no exit in ${Math.round(timeout / 1000)} s, stopped; ${path.relative(OUT, log)} has what it printed: ${seen || 'nothing'}${fs.existsSync(stallFile(r.pid)) ? `; ${path.relative(OUT, stallFile(r.pid))} has the states of its threads` : ''}`);
+    const states = (() => { try { return fs.readFileSync(stallFile(r.pid), 'utf8').trim().split('\n'); } catch { return null; } })();
+    // Printed too: on a hosted runner the log is all that is left of the run.
+    if (states) console.error(`update-acceptance: the threads of ${label} (pid ${r.pid}):\n${states.slice(0, 200).join('\n')}${states.length > 200 ? `\n(${states.length - 200} more lines)` : ''}`);
+    throw new Error(`${label} (pid ${r.pid}) stalled: no exit in ${Math.round(timeout / 1000)} s, stopped; ${path.relative(OUT, log)} has what it printed: ${seen || 'nothing'}${states ? `; ${path.relative(OUT, stallFile(r.pid))} has the states of its threads` : ''}`);
   }
   if (fileOutput && (r.error || r.status === null)) {
     throw new Error(`${label} did not exit normally: ${r.error?.message ?? r.signal} (see ${path.relative(OUT, log)})`);

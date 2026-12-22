@@ -57,7 +57,7 @@ import { fileURLToPath } from 'node:url';
 const V8_OPTIONS = ['--no-concurrent-recompilation', '--no-concurrent-sparkplug'];
 if (process.platform !== 'win32' && process.execve && !V8_OPTIONS.every((o) => process.execArgv.includes(o))) {
   try { process.execve(process.execPath, [process.execPath, ...process.execArgv, ...V8_OPTIONS, ...process.argv.slice(1)]); }
-  catch { /* it stays as it was started: the command matters more than its end */ }
+  catch { /* refused by the system: Node 26.1 and newer go on without the options; Node 24 and 26.0 end here, before anything has run */ }
 }
 
 const argv = process.argv.slice(2);
