@@ -26,7 +26,8 @@
 .topbar [data-part='heading'] { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; column-gap: var(--dodd-space-lg); }
 .topbar :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar p { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
-.topbar p a { color: inherit; text-decoration: none; }
+/* Inline: a link that is a box of its own is cut whole, with everything after it. */
+.topbar p a { display: inline; color: inherit; font: inherit; text-decoration: none; }
 .topbar p a:hover { color: var(--dodd-color-text); text-decoration: underline; }
 
 /* ---- Search and Capture ---- */
@@ -69,6 +70,7 @@
 .dodd-tabs { display: flex; flex: none; gap: var(--dodd-space-xl); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); overflow-x: auto; scrollbar-width: none; }
 
 .dodd-tabs > a {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -86,7 +88,9 @@
 
 .dodd-tabs > a:hover { color: var(--dodd-color-text); }
 .dodd-tabs > [aria-current='page'] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
-.dodd-tabs > a:focus-visible { outline: var(--dodd-focus-width) solid var(--dodd-focus-color); outline-offset: calc(-1 * var(--dodd-focus-width)); }
+/* The ring stands clear of the word; the row clips anything outside its own height. */
+.dodd-tabs > a:focus-visible { outline: 0; }
+.dodd-tabs > a:focus-visible::after { content: ''; position: absolute; inset: 4px -6px; border-radius: var(--dodd-radius-sm); outline: var(--dodd-focus-width) solid var(--dodd-focus-color); }
 .dodd-tabs [data-part='count'] { color: var(--dodd-color-text-muted); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); font-variant-numeric: tabular-nums; }
 .dodd-tabs [data-tone='warn'] { color: var(--dodd-color-amber); }
 .canvas > .dodd-tabs { padding-inline: var(--frame-px); }

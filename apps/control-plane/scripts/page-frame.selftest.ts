@@ -151,6 +151,7 @@ void (async () => {
 
   check("the title and the line beside it stay on one line, the title wraps on phones, and wide lists scroll separately", () => {
     assert.match(bar, /\.topbar :is\(h1, p\) \{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
+    assert.match(bar, /\.topbar p a \{ display: inline;/, "a link in the line does not cut it early");
     assert.match(phone.match(/\.topbar h1 \{[^}]*\}/)![0], /white-space: normal;\s*overflow-wrap: anywhere/);
     assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /overflow-x: auto/);
     assert.match(rules.match(/\.pf-register-list \{[^}]*\}/)![0], /min-width: 0/);

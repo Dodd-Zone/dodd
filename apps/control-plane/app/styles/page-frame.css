@@ -17,7 +17,6 @@
 
 /* ---- Page tabs: links to the page's own sections ---- */
 /* Project pages can start a new group of tabs: a line before it. The look is .dodd-tabs (dodd-topbar.css). */
-.pf-tabs > [data-group] { position: relative; }
 .pf-tabs > [data-group]::before { content: ""; position: absolute; left: -12px; top: 30%; bottom: 30%; border-left: 1px solid var(--line); }
 
 /* ---- L1 register + inspector ---- */

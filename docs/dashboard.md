@@ -103,7 +103,7 @@ does). A page's `PageHeading` gives the title and the line; the shell draws them
 with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
 `/tasks/settings`) keeps its own title. Before the page hydrates, the bar shows the
 destination's name and the h1 stays in the page for screen readers. A title or line that does not fit
-is cut and shows its whole text as a tooltip. At 1024px and below search shows only its icon.
+is cut and shows its whole text as a tooltip. At 1024px and below search shows its icon and Ctrl K.
 
 **Tabs.** Under the title on Work, Knowledge, Activity and System: the
 destination's pages as links, the current one underlined in emerald. Inbound and Dodd

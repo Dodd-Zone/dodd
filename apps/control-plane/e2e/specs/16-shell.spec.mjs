@@ -4,7 +4,7 @@
 //   - desktop: a 208px rail of seven destinations with no key boxes, a 56px bar, no page tools; search
 //     opens the palette and Capture the brain dump; keys 1-7 open the destinations;
 //   - the menu collapses to 64px, keeps its names and its state after a load;
-//   - 768: search is its icon and keeps its name, Capture keeps its word;
+//   - 768: search drops its word and keeps its name, Capture keeps its word;
 //   - phone: a 56px header, one 44px row of 32px chips with 44px hit areas, content by y=104; a page
 //     under a tab shows Back and no chips; More lists Projects, Knowledge, Activity and System, Task settings,
 //     and the owner at its foot.
@@ -266,7 +266,7 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
 });
 
 flow("shell.bar", { kinds: ["tablet"] }, async ({ page, go }) => {
-  // At 768 search is its icon and keeps its name, Capture keeps its word; a short title is not cut.
+  // At 768 search drops its word and keeps its name, Capture keeps its word; a short title is not cut.
   await go("/tasks/settings");
   await eventually(async () => {
     const m = await page.evaluate(() => {
@@ -275,7 +275,7 @@ flow("shell.bar", { kinds: ["tablet"] }, async ({ page, go }) => {
       return { label: b?.getAttribute("aria-label"), text: b && getComputedStyle(b.querySelector("span")).display, cut: h1 ? h1.scrollWidth > h1.clientWidth + 1 : null, wide: document.documentElement.scrollWidth };
     });
     assert.equal(m.label, "Search everything");
-    assert.equal(m.text, "none", "only the icon shows");
+    assert.equal(m.text, "none", "its word gives way");
     assert.equal(m.cut, false, "Task settings fits the bar");
     assert.equal(m.wide, 768, "no sideways scroll");
   });
