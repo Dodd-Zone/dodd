@@ -840,11 +840,13 @@ phases:
     const file = join(content, task.path!);
     const realNow = Date.now;
     const realStat = fs.statSync;
+    // The types call it read-only; syncBuiltinESMExports() hands what is set here to the store's own import.
+    const disk = fs as { statSync: typeof fs.statSync };
     Date.now = () => realNow() + 10_000; // old enough to be kept
     try {
       tasks.list();
       const held = realStat(file, { bigint: true });
-      fs.statSync = ((path: string, options?: { bigint?: boolean }) =>
+      disk.statSync = ((path: string, options?: { bigint?: boolean }) =>
         path === file && options?.bigint ? held : (realStat as (...a: unknown[]) => unknown)(path, options)) as typeof fs.statSync;
       syncBuiltinESMExports();
       writeFileSync(file, readFileSync(file, "utf8").replace("status: doing", "status: done"));
@@ -852,7 +854,7 @@ phases:
       assert.equal(syncRoadmap({ contentDir: content, stateDir: state, slug: "2026-kept" }).updatedCount, 1);
       assert.equal(JSON.parse(readFileSync(roadmap, "utf8")).phases[0].items[0].status, "done");
     } finally {
-      fs.statSync = realStat;
+      disk.statSync = realStat;
       syncBuiltinESMExports();
       Date.now = realNow;
     }
