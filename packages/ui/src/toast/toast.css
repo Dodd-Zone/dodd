@@ -6,7 +6,9 @@
   inset-inline-end: var(--dodd-space-lg);
   bottom: calc(var(--toast-bottom, var(--dodd-space-lg)) + env(safe-area-inset-bottom, 0px));
   display: flex;
-  flex-direction: column;
+  /* From the bottom up: where they don't all fit, the newest are in view and the rest is a scroll away. */
+  flex-direction: column-reverse;
+  box-sizing: border-box;
   max-width: calc(100% - 2 * var(--dodd-space-lg));
   max-height: calc(100% - var(--toast-bottom, var(--dodd-space-lg)) - var(--dodd-space-lg));
   overflow-y: auto;
@@ -15,6 +17,7 @@
 }
 
 .dodd-toasts > [data-part='list'] { display: flex; flex-direction: column; align-items: flex-end; }
+.dodd-toasts > [data-part='list'][role='status'] { order: 1; }
 
 .dodd-toasts [data-part='toast'] {
   position: relative;

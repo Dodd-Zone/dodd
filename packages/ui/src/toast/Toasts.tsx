@@ -75,7 +75,7 @@ function Card({ toast: { id, tone = 'success', text, action }, onDismiss, tooSoo
  * added to it later. Style it with `toast.css`, `button.css`, `tooltip.css` and `focus.css`.
  */
 export function Toasts({ toasts, onDismiss, label, className }: ToastsProps): ReactElement {
-  const place = useRef<HTMLElement>(null);
+  const place = useRef<HTMLDivElement>(null);
   /** What had focus before it came here. */
   const from = useRef<Element | null>(null);
   // Every toast that comes or goes moves the others, maybe one under a pointer that is pressing.
@@ -86,8 +86,9 @@ export function Toasts({ toasts, onDismiss, label, className }: ToastsProps): Re
   });
   for (const { tone = 'success' } of toasts) if (!TOAST_TONES.includes(tone)) throw new Error(`unknown toast tone: ${String(tone)}`);
   return (
-    <section
+    <div
       ref={place}
+      role="region"
       tabIndex={-1}
       aria-label={textOr(label, 'Messages')}
       className={className ? `dodd-toasts ${className}` : 'dodd-toasts'}
@@ -103,7 +104,7 @@ export function Toasts({ toasts, onDismiss, label, className }: ToastsProps): Re
           {toasts.filter((t) => (t.tone ?? 'success') === tone).map((t) => <Card key={t.id} toast={t} onDismiss={onDismiss} tooSoon={tooSoon} />)}
         </div>
       ))}
-    </section>
+    </div>
   );
 }
 

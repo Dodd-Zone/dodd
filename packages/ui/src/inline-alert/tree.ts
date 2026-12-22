@@ -51,7 +51,7 @@ export function sourcesFold(sources: InlineAlertOptions['sources']): { label: st
 
 export const alertWords = (tone: AlertTone, text: unknown): string => textOr(text, TONES[tone]?.blank ?? '');
 
-/** Parts: band, glyph, text, spoken, unknown, action, sources, name, reason. `own` holds the places that React fills itself. */
+/** Parts: band, main, glyph, text, spoken, unknown, action, sources, name, reason. `own` holds the places that React fills itself. */
 export function inlineAlertTree({ tone, text, sources, action, className }: InlineAlertOptions, own: { words?: El; fold?: El } = {}): El {
   if (!ALERT_TONES.includes(tone)) throw new Error(`unknown alert tone: ${String(tone)}`);
   const { spoken, role } = TONES[tone];
@@ -59,12 +59,14 @@ export function inlineAlertTree({ tone, text, sources, action, className }: Inli
   const end = typeof action === 'object' && action !== null ? [action] : textOf(action);
   return el('div', [['class', className ? `dodd-alert ${className}` : 'dodd-alert'], ['data-tone', tone]], [
     el('div', [['data-part', 'band']], [
-      el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [tone === 'info' ? glyphTree('running') : tone === 'error' ? glyphTree('failed') : iconTree('alert-triangle')]),
-      // The words alone are announced, not the button and the fold beside them.
-      el('div', [['data-part', 'text'], ...(role ? [['role', role] as const] : [])], [
-        el('span', [['data-part', 'spoken']], spoken),
-        own.words ?? el('span', [['dir', 'auto']], alertWords(tone, text)),
-        ...(tone === 'partial' && !fold ? [el('span', [['data-part', 'unknown']], ' · what is missing is not known')] : []),
+      el('div', [['data-part', 'main']], [
+        el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [tone === 'info' ? glyphTree('running') : tone === 'error' ? glyphTree('failed') : iconTree('alert-triangle')]),
+        // The words alone are announced, not the button and the fold beside them.
+        el('div', [['data-part', 'text'], ...(role ? [['role', role] as const] : [])], [
+          el('span', [['data-part', 'spoken']], spoken),
+          own.words ?? el('span', [['dir', 'auto']], alertWords(tone, text)),
+          ...(tone === 'partial' && !fold ? [el('span', [['data-part', 'unknown']], ' · what is missing is not known')] : []),
+        ]),
       ]),
       ...(end.length ? [el('div', [['data-part', 'action']], end)] : []),
     ]),

@@ -91,6 +91,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
     for (const name of ["success", "error", "with-an-action", "long-and-missing-text"]) {
       const [frame, place] = await Promise.all([box(ex("toast", name).locator(".ex-window")), box(ex("toast", name).locator(".dodd-toasts"))]);
       assert.ok(near(place.right, frame.right - 17) && near(place.bottom, frame.bottom - 17) && place.y >= frame.y && place.x >= frame.x, `${name} ${JSON.stringify([frame, place])}`);
+      assert.ok(near((await box(ex("toast", name).locator("[data-part=toast]").last())).bottom, place.bottom), `${name}: the last one is in view, with nothing below it`);
     }
     assert.ok((await box(ex("toast", "success").locator("[data-part=toast]"))).height >= 40);
     assert.equal(await style(ex("toast", "success").locator(".dodd-toasts"), "pointerEvents"), "none");
@@ -114,7 +115,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
     const busy = live.getByRole("button", { name: "Retrying…" });
     await busy.waitFor();
     assert.deepEqual([await rows.count(), await focused(busy)], [2, true]);
-    await busy.click();
+    await page.keyboard.press("Enter");
     assert.deepEqual(await events(), ["retry"], "not twice at once");
     await answer(page, "doddRead");
     await retry.waitFor();
@@ -152,6 +153,9 @@ describe("Feedback and forms", { concurrency: true }, () => {
       const [g, t] = [await box(glyph), await box(alert.locator("[data-part=text]"))];
       assert.ok(t.x > g.right && near(t.y, g.y), name);
     }
+    // Also where a button makes the band higher.
+    const withButton = ex("inline-alert", "with-an-action");
+    assert.ok(near((await box(withButton.locator("[data-part=glyph]"))).y, (await box(withButton.locator("[data-part=text]"))).y));
     assert.equal(new Set([glyphs.info, glyphs.warning, glyphs.error]).size, 3);
     const fold = plain("inline-alert", "partial").locator("details");
     assert.equal(await fold.getByText("feeds/bank-b.json").isVisible(), false);
@@ -265,6 +269,10 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await page.keyboard.press("Enter");
     await form.getByText("Saving…").waitFor();
     assert.deepEqual(await events(), ["save Atlas"]);
+    for (const name of ["conflict", "error"]) {
+      const [words, change] = await Promise.all(["[role=status] > [dir=auto]", "[data-part=change]"].map((part) => box(ex("save-bar", name).locator(part))));
+      assert.ok(near(words.x, change.x) && change.y >= words.bottom - 1, `${name}: the change stands under the words`);
+    }
     const strip = ex("save-bar", "across-a-page").locator(".dodd-save-bar");
     const [outer, text, actions] = await Promise.all([strip, strip.locator("[data-part=text]"), strip.locator("[data-part=actions]")].map(box));
     assert.ok(outer.width > 1000 && near(actions.right - text.x, 760), JSON.stringify([outer, text, actions]));
@@ -273,6 +281,9 @@ describe("Feedback and forms", { concurrency: true }, () => {
   for (const [what, options, css] of [["360px", { view: "phone" }, ""], ["360px and text of twice the size", { view: "phone" }, LARGE], ["text of twice the size", {}, LARGE]]) {
     check(`${what}: long texts, long faults and right-to-left text stay inside, nothing covers anything`, async ({ page }) => {
       if (css) await page.addStyleTag({ content: css });
+      // What is folded away counts too.
+      await page.locator("[data-component=inline-alert] details").evaluateAll((folds) => { for (const fold of folds) fold.querySelector("summary").click(); });
+      await page.waitForFunction(() => document.querySelectorAll("[data-component=inline-alert] details:not([open])").length === 0);
       const wrong = await page.evaluate((components) => {
         const out = [];
         const shown = (e) => e.getClientRects().length && !e.closest("[popover], [data-part=spoken], [data-part=exact], svg");
@@ -287,7 +298,7 @@ describe("Feedback and forms", { concurrency: true }, () => {
             if (!root.matches(".dodd-toasts") && b.bottom > r.bottom + 0.5) out.push(`${name}${e.outerHTML.slice(0, 80)} sticks out below`);
           }
           // Texts and controls beside each other never lie on each other.
-          for (const parent of [root, ...root.querySelectorAll("[data-part=band], [data-part=toast], [data-part=actions], [data-part=action], li")]) {
+          for (const parent of [root, ...root.querySelectorAll("[data-part=band], [data-part=main], [data-part=toast], [data-part=actions], [data-part=action], li")]) {
             const boxes = [...parent.children].filter(shown).map((e) => [e, e.getBoundingClientRect()]).filter(([, b]) => b.width && b.height);
             boxes.forEach(([e, a], i) => boxes.slice(i + 1).forEach(([, b]) => {
               if (Math.min(a.right, b.right) - Math.max(a.x, b.x) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) > 1) out.push(`${name}${e.outerHTML.slice(0, 80)} lies on what follows`);

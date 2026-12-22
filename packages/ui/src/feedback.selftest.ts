@@ -33,7 +33,7 @@ test('examples: every plain form is byte for byte the React output, and no name 
 const toasts = (...all: Partial<ToastItem>[]) => render(createElement(Toasts, { toasts: all.map((t, id) => ({ id, text: 'Saved', ...t })), onDismiss: nothing }));
 
 test('Toast: each stands in one live region, which is there before any toast', () => {
-  assert.match(toasts(), /^<section tabindex="-1" aria-label="Messages" class="dodd-toasts"><div data-part="list" role="status" aria-atomic="false"><\/div><div data-part="list" role="alert" aria-atomic="false"><\/div><\/section>$/);
+  assert.match(toasts(), /^<div role="region" tabindex="-1" aria-label="Messages" class="dodd-toasts"><div data-part="list" role="status" aria-atomic="false"><\/div><div data-part="list" role="alert" aria-atomic="false"><\/div><\/div>$/);
   const html = toasts({ text: 'Copied' }, { text: 'Lost', tone: 'error' });
   assert.match(html, /role="status"[^>]*>(?:(?!role=).)*Copied(?:(?!role=).)*<\/div><div data-part="list" role="alert"[^>]*>(?:(?!role=).)*Lost/);
   assert.equal(html.match(/Copied/g)?.length, 1);
@@ -52,7 +52,7 @@ const alert = (options: Partial<InlineAlertOptions> = {}) => inlineAlertHtml({ t
 test('Inline alert: every tone says what it is, and only its words are announced', () => {
   assert.deepEqual(ALERT_TONES.map((tone) => words(alert({ tone, sources: [{ name: 'a' }] })).split('|')[0]), ['Note: ', 'Warning: ', 'Error: ', 'Incomplete: ']);
   assert.deepEqual(ALERT_TONES.map((tone) => / role="(status|alert)"/.exec(alert({ tone }))?.[1]), [undefined, 'status', 'alert', 'status']);
-  assert.match(render(createElement(InlineAlert, { tone: 'error', text: 'Broken', onRetry: nothing })), /role="alert"><span data-part="spoken">Error: <\/span><span dir="auto">Broken<\/span><\/div><div data-part="action">.*Retry/);
+  assert.match(render(createElement(InlineAlert, { tone: 'error', text: 'Broken', onRetry: nothing })), /role="alert"><span data-part="spoken">Error: <\/span><span dir="auto">Broken<\/span><\/div><\/div><div data-part="action">.*Retry/);
   assert.throws(() => alert({ tone: 'fatal' as never }), /unknown alert tone: fatal/);
   assert.throws(() => render(createElement(InlineAlert, { tone: 'constructor' as never, text: 'x' })), /unknown alert tone/);
 });

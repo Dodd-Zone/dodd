@@ -289,7 +289,7 @@ const { toasts, show, dismiss } = useToasts();
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Toasts** (React only) | `toasts` (`id`, `text`, `tone`: `success` or `error`, one `action`), `onDismiss`, `label`; `useToasts()` keeps the list | `--toast-bottom`, `--toast-layer` | `list`, `toast`, `glyph`, `text`, `spoken` |
-| **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
+| **Inline alert** | `tone` (`info`, `warning`, `error`, `partial`), `text`, `sources` (`name`, `reason`), `action`; in React also `onRetry` with `retrying`, `takeFocus`, `focusAfter` | `--alert-padding` | `band`, `main`, `glyph`, `text`, `spoken`, `unknown`, `action`, `sources`, `name`, `reason` |
 | **Freshness line** | `updatedAt`, `now`, `timeZone`, `staleAfter` (minutes), `refreshing`, `exact` | `--freshness-gap` | `glyph`, `text` |
 | **Form section**, **Form row** (React only) | `title`, `level`, `note` | `--form-section-padding`, `--form-section-gap`, `--form-section-column` | `head`, `title`, `note` |
 | **Save bar** (React only) | `state` (`clean`, `dirty`, `saving`, `saved`, `conflict`, `error`), `change`, `warns`, `message`, `savedAt`, `saveLabel`, `onSave` or `form`, `onDiscard`, `onReview`, `layout` (`box`, `page`) | `--save-bar-bottom`, `--save-bar-width` | `text`, `status`, `glyph`, `change`, `time`, `actions` |

@@ -15,4 +15,4 @@
 .dodd-freshness[data-refreshing] > [data-part='glyph'] { color: var(--dodd-color-blue); }
 .dodd-freshness > [data-part='text'] { min-width: 0; font-variant-numeric: tabular-nums; }
 /* The time is a part of the sentence: its font and its colour. */
-.dodd-freshness > [data-part='text'] > .dodd-time { vertical-align: middle; color: inherit; font: inherit; }
+.dodd-freshness > [data-part='text'] > .dodd-time { vertical-align: baseline; color: inherit; font: inherit; }

@@ -1,5 +1,5 @@
 /* Inline alert: a band that says what is wrong and what to do. Needs tokens.css, focus.css and disclosure.css, and button.css for its buttons.
-   Knobs: --alert-padding. Parts: band, glyph, text, spoken (for assistive technology), unknown, action, sources, name, reason. */
+   Knobs: --alert-padding. Parts: band, main, glyph, text, spoken (for assistive technology), unknown, action, sources, name, reason; of the fold: label. */
 .dodd-alert {
   --_padding: var(--alert-padding, var(--dodd-space-lg));
   box-sizing: border-box;
@@ -13,13 +13,14 @@
 
 .dodd-alert > [data-part='band'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-md); padding: var(--_padding); }
 
+/* Where it is narrow, only the action goes below. */
+.dodd-alert > [data-part='band'] > [data-part='main'] { display: flex; flex: 1 1 calc(100% - 200px); align-items: flex-start; gap: inherit; min-width: min(240px, 100%); }
 /* As high as a line of the text, so that it stands beside the first one. */
-.dodd-alert > [data-part='band'] > [data-part='glyph'] { display: inline-flex; flex: none; align-self: flex-start; align-items: center; height: var(--dodd-type-body-line); color: var(--dodd-color-amber); }
-.dodd-alert[data-tone='info'] > [data-part='band'] > [data-part='glyph'] { color: var(--dodd-color-blue); }
-.dodd-alert[data-tone='error'] > [data-part='band'] > [data-part='glyph'] { color: var(--dodd-color-coral); }
+.dodd-alert [data-part='main'] > [data-part='glyph'] { display: inline-flex; flex: none; align-items: center; height: var(--dodd-type-body-line); color: var(--dodd-color-amber); }
+.dodd-alert[data-tone='info'] [data-part='main'] > [data-part='glyph'] { color: var(--dodd-color-blue); }
+.dodd-alert[data-tone='error'] [data-part='main'] > [data-part='glyph'] { color: var(--dodd-color-coral); }
 
-/* Always beside the glyph; where it is narrow, the action goes below. */
-.dodd-alert > [data-part='band'] > [data-part='text'] { position: relative; flex: 1 1 calc(100% - 200px); min-width: min(200px, 100% - var(--dodd-space-xxl)); overflow-wrap: anywhere; }
+.dodd-alert [data-part='main'] > [data-part='text'] { position: relative; min-width: 0; overflow-wrap: anywhere; }
 .dodd-alert > [data-part='band'] > [data-part='action'] { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); max-width: 100%; }
 
 .dodd-alert [data-part='spoken'] {
@@ -40,6 +41,7 @@
   border-radius: 0 0 var(--dodd-radius-md) var(--dodd-radius-md);
 }
 .dodd-alert > .dodd-disclosure[data-variant='box'] > summary { padding-inline: var(--_padding); }
+.dodd-alert > .dodd-disclosure[data-variant='box'] > summary > [data-part='label'] { color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 
 .dodd-alert [data-part='sources'] { display: grid; gap: var(--dodd-space-sm); margin: 0; padding: 0; list-style: none; }
 .dodd-alert [data-part='sources'] > li {
