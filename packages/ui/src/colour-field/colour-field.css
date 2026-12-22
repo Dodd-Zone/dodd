@@ -1,0 +1,15 @@
+/* Colour field: a typed colour with a sample of it. Needs typed-field.css and what that needs. No knobs. Parts: frame, sample, control. */
+.dodd-colour-field.dodd-combobox > [data-part='frame'] { gap: calc(var(--dodd-space-sm) + var(--dodd-space-xs) / 2); padding-inline: calc(var(--dodd-space-md) - var(--dodd-border-width)); }
+.dodd-colour-field [data-part='sample'] {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--dodd-size-icon-sm);
+  height: var(--dodd-size-icon-sm);
+  /* Its edge stays with a colour, or one as dark as the field could not be seen. */
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-sm);
+  background-color: var(--dodd-color-canvas);
+}
+@media (forced-colors: active) {
+  .dodd-colour-field [data-part='sample'] { forced-color-adjust: none; border-color: CanvasText; }
+}

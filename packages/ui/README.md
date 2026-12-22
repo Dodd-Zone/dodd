@@ -38,6 +38,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
 | `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `typed-field.css`. See "Dates and times". |
 | `@dodd/ui/path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
+| `@dodd/ui/colour-field`, `/editable-collection`, `/schedule-editor` | A colour, a list of things in an order of their own, and when something runs, each with its `.css`. See "Colours, collections and schedules". |
 | `@dodd/ui/sheet`, `/sheet.css`, `/use-close-request` | What a phone opens over the page, and Back for what is open. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 
@@ -342,6 +343,34 @@ useCloseRequest(open, () => setOpen(false)); // in a panel, which is no dialog
 - A folder that was only opened is not taken, and a word without a separator only looks for something. Escape brings the chosen path back.
 
 `src/examples/paths.tsx` has the examples, `src/paths.selftest.ts` the self-test and `apps/control-plane/e2e/specs/30-ui-paths.spec.mjs` the browser tests.
+
+### Colours, collections and schedules
+
+```tsx
+<Field label="Colour"><ColourField value={colour} onValueChange={setColour} /></Field>
+<EditableCollection label="Statuses" noun="status" items={statuses} removed={trash} onAdd={add} onRename={rename} onMove={move} onRemove={remove} onRestore={restore} />
+<ScheduleEditor label={job.name} cron={job.cron} timezone={job.timezone} localTimezone={zone} now={now} describe={describeCron} onSave={save} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **ColourField** (`colour-field.css`) | `value` or `defaultValue` ("#3DDC97", `''` for none), `onValueChange`, `name`, and every other prop of the `<input>` | `--input-height` | `frame`, `sample`, `control`, `error` |
+| **EditableCollection** (`editable-collection.css`) | `label`, `noun`, `items` (`id`, `name`, `fields`, `usedBy`, `replacement`, `error`), `removed`, `onAdd`, `onRename`, `onMove`, `onRemove`, `onRestore`, `headingLevel`, `hideLabel` | `--collection-name-width` | `head`, `title`, `items`, `item`, `line`, `handle`, `name`, `fields`, `error`, `replace`, `used`, `choice`, `empty`, `removed`, `spoken` |
+| **ScheduleEditor** (`schedule-editor.css`) | `label`, `cron`, `timezone`, `localTimezone`, `now`, `timezones`, `onTimezoneChange`, `next`, `describe`, `validate`, `onSave`, `onReset`, `open`, `defaultOpen`, `onOpenChange` | `--schedule-max-width` | `line`, `code`, `box`, `choices`, `mode`, `time`, `expression`, `days`, `day`, `zone`, `words`, `error`, `actions` |
+
+- **ColourField** works like the date and the time: it reads "3ddc97" and "#3d9" too and writes them in one way.
+- **EditableCollection** keeps nothing. Each change goes to the host, which gives back the new `items`; leave a handler out and its control is gone.
+  A row is moved with its handle: the arrow keys, Home and End, or a drag. Its new place is announced.
+- An item with `usedBy` is removed only with a replacement (`onRemove(id, replacement)`). A host that saves later leaves it in the list with its
+  `replacement`; Keep then calls `onRestore`. Names that are blank or used twice are the host's to find: set the `error` of the item.
+- **ScheduleEditor** makes an hourly, daily, weekday or weekly schedule by choices. Any other expression stays as it is: `describe` gives its words, and
+  without them the expression itself is shown. `validate` says what is wrong with one that was typed.
+- The clock is named beside the schedule: "local time (UTC+4)", or the place of `timezone` when it is not `localTimezone`. With `timezones` another
+  one can be chosen: `onTimezoneChange` tells it at once, `onSave(cron, timezone)` saves both.
+- `onSave` and `onReset` may return a promise: the editor closes when it is fulfilled, and stays open with the message of its error when it is not.
+  Leave `onReset` out while the default is in use.
+
+`src/examples/fields.tsx` has the examples, `src/fields.selftest.ts` the self-test and `apps/control-plane/e2e/specs/31-ui-fields.spec.mjs` the browser tests.
 
 ## Rows and lists
 

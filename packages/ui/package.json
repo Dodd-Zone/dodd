@@ -129,6 +129,12 @@
     "./time-picker.css": "./src/time-picker/time-picker.css",
     "./path-picker": "./src/path-picker/PathPicker.tsx",
     "./path-picker.css": "./src/path-picker/path-picker.css",
+    "./colour-field": "./src/colour-field/ColourField.tsx",
+    "./colour-field.css": "./src/colour-field/colour-field.css",
+    "./editable-collection": "./src/editable-collection/EditableCollection.tsx",
+    "./editable-collection.css": "./src/editable-collection/editable-collection.css",
+    "./schedule-editor": "./src/schedule-editor/ScheduleEditor.tsx",
+    "./schedule-editor.css": "./src/schedule-editor/schedule-editor.css",
     "./vendor/tabler/LICENSE": "./vendor/tabler/LICENSE"
   },
   "scripts": {
