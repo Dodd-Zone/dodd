@@ -63,13 +63,14 @@ for (let n = 0; n < 60000 && !bad; n++) {
   found += blocks.length;
 }
 check("session log: 60,000 generated texts give the former YAML blocks", !bad && found > 5000, bad || String(found));
-for (const [name, hostile] of [["fences that never close", (n) => " ```yaml\n".repeat(n / 8)], ["a long last line", (n) => "```yaml".repeat(n / 8)], ["many short blocks", (n) => "```yaml\na\n```\n".repeat(n / 16)]]) {
+const LOG_SHAPES = [(n) => " ```yaml\n".repeat(n / 8), (n) => "```yaml".repeat(n / 8), (n) => "```yaml\na\n```\n".repeat(n / 16)];
+for (const [i, hostile] of LOG_SHAPES.entries()) {
   const a = scaling(yamlBlocks, hostile, 1 << 12);
-  check(`session log: ${name}: cost scales linearly (${a.text})`, a.linear);
+  check(`session log: text shape ${i + 1}: cost scales linearly (${a.text})`, a.linear);
 }
 {
-  const b = scaling(formerBlocks, (n) => " ```yaml\n".repeat(n / 8), 1 << 10, 9);
-  check(`session log: the same check fails on the former pattern (${b.text})`, !b.linear);
+  const b = scaling(formerBlocks, LOG_SHAPES[0], 1 << 10, 9);
+  check(`session log: text shape 1: the same check fails on the former pattern (${b.text})`, !b.linear);
   const block = (yaml) => `\n\`\`\`yaml\n${yaml}\n\`\`\`\n`;
   const signals = "friction-signals:\n  - type: retry\n    what: w";
   const sized = (size) => `note: ${"x".repeat(size - "note: ".length)}`;

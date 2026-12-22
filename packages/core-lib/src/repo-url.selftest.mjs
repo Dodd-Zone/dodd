@@ -54,7 +54,7 @@ for (let from = 0, round = 0; round < 3; round++) {
   const to = ENDS.length;
   for (; from < to; from++) for (const part of ["/", ".git", ".git/"]) ENDS.push(ENDS[from] + part);
 }
-check(`${ENDS.length} orders of slashes and .git at the end name the same repo, in every URL form and for every caller`, FORMS.every((form) => ENDS.every((end) =>
+check(`${ENDS.length} endings name the same repo, in every URL form and for every caller`, FORMS.every((form) => ENDS.every((end) =>
   [repoFromRemoteUrl, viaAccounts, viaProposals].every((read) => read(form + end) === "Owner/na.me") && repoOfUrl(form + end) === "owner/na.me")));
 check("the ending is cut alone: a name that contains git stays whole", trimRepoEnding("o/my.gitops") === "o/my.gitops" && trimRepoEnding("o/git") === "o/git" && trimRepoEnding("///.git") === "" && trimRepoEnding("") === "");
 check("the callers share one function", viaAccounts === repoFromRemoteUrl && viaProposals === repoFromRemoteUrl);
@@ -63,12 +63,13 @@ check("no value, no repo", [null, undefined, "", "/", ".git", "not a url", "C:/t
 const long = (n) => `https://github.com/owner/${"n".repeat(n - "https://github.com/owner/".length)}`;
 check("a text up to the length limit is read, a longer one is not a repo", repoFromRemoteUrl(long(REPO_URL_MAX))?.startsWith("owner/nnn") && repoFromRemoteUrl(long(REPO_URL_MAX + 1)) === null);
 
-for (const [name, make] of [["a repeated host", (n) => "github.com:".repeat(n / 8)], ["a long name", (n) => `git@github.com:o/${"n".repeat(n)}`], ["many endings", (n) => `https://github.com/o/n${".git/".repeat(n / 8)}`]]) {
+const SHAPES = [(n) => "github.com:".repeat(n / 8), (n) => `git@github.com:o/${"n".repeat(n)}`, (n) => `https://github.com/o/n${".git/".repeat(n / 8)}`];
+for (const [i, make] of SHAPES.entries()) {
   const a = scaling(repoFromRemoteUrl, make, 1 << 7);
-  check(`${name}: cost scales linearly (${a.text})`, a.linear);
+  check(`text shape ${i + 1}: cost scales linearly (${a.text})`, a.linear);
 }
-const b = scaling(former, (n) => "github.com:".repeat(n / 8), 1 << 10, 9);
-check(`a repeated host: the same check fails on the former pattern (${b.text})`, !b.linear);
+const b = scaling(former, SHAPES[0], 1 << 10, 9);
+check(`text shape 1: the same check fails on the former pattern (${b.text})`, !b.linear);
 
 console.log(`\n${pass}/${total} passed`);
 process.exit(pass === total ? 0 : 1);

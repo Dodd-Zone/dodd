@@ -407,7 +407,8 @@ Each session folder has one log: `interaction-log.md` when it exists (the full
 log, written on request, whose `summary.md` then has no YAML block), else a
 `schema: 3` `summary.md` (`listLogs` in `packages/lessons/src/logs.mjs`). The
 intakes, `lessons.mjs logs` and content health read both the same way, so a
-signal is never counted twice.
+signal is never counted twice. A YAML block of more than 100,000 characters is
+reported and skipped, in every kind of log.
 
 Older logs (no `schema: 2` or `3`) are read tolerantly by the full validator.
 Intake reports malformed YAML and invalid candidate/recurrence fields in every
