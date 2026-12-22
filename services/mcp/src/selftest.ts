@@ -653,6 +653,37 @@ try {
     writeFileSync(file, covers(`session_id: ${a1}\nsession_ids:\n- ${a1}\n- ${a2}\n`, "Two."));
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Only mine.") }));
     check(`a ${kind} keeps the sessions of a list written without indent`, r.err && r.v.missing_sessions?.join() === a2, JSON.stringify(r.v));
+    // The new text may write its list in any form YAML allows.
+    for (const [form, rows] of Object.entries({
+      "without indent": `session_ids:\n- ${a1}\n- ${a2}\n`,
+      "over several lines": `session_ids: [${a1},\n  ${a2}]\n`,
+      "with comments": `session_ids:\n  - ${a1} # me\n  - ${a2} # the other\n`,
+    })) {
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(rows, "Both, rewritten.") }));
+      check(`a ${kind} naming all its sessions in a list ${form} is accepted`, !r.err && readFileSync(file, "utf8").includes("Both, rewritten."), JSON.stringify(r.v));
+    }
+    // The list cannot be read in full: the old text has to stay.
+    for (const [form, rows] of Object.entries({
+      "broken YAML and a list without indent": `title: Fix: x\nsession_id: ${a1}\nsession_ids:\n- ${a1}\n- ${a2}\n`,
+      "broken YAML and a list over several lines": `title: Fix: x\nsession_ids: [${a1},\n  ${a2}]\n`,
+      "entries that are not plain ids": `session_id: ${a1}\nsession_ids:\n  - id: ${a2}\n`,
+    })) {
+      const half = covers(rows, "Notes of two.");
+      writeFileSync(file, half);
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Only mine.") }));
+      check(`a ${kind} with ${form} is not replaced without its text`, r.err && readFileSync(file, "utf8") === half, JSON.stringify(r.v));
+      r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_ids: [${a1}, ${a2}]\n`, `${half}\nAnd mine.`) }));
+      check(`and with its whole text it is`, !r.err && readFileSync(file, "utf8").includes("And mine."), JSON.stringify(r.v));
+    }
+    writeFileSync(file, covers(`title: Fix: x\nsession_id: ${a1}\n`, "Mine alone."));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers(`session_id: ${a1}\n`, "Mine again.") }));
+    check(`a ${kind} with broken YAML that plainly names only this session is rewritten`, !r.err, JSON.stringify(r.v));
+    // A file that opens with a rule has no frontmatter: what stands between two rules is text.
+    const ruled = "---\n\n---\n\nKeep me.\n\n---\n\nThe end.\n";
+    writeFileSync(file, ruled);
+    writeFileSync(join(lw, sharedDir, "interaction-log.md"), covers(`session_id: ${a1}\n`, "x"));
+    r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "The end.") }));
+    check(`a ${kind} that opens with a rule keeps the text between its rules`, r.err && readFileSync(file, "utf8") === ruled, JSON.stringify(r.v));
     // No id can be read: only a text that keeps the whole body may replace it.
     const unnamed = "---\r\ntype: session\r\n---\r\n\r\n# Old\r\n\r\nSomebody's notes.\r\n";
     writeFileSync(file, unnamed);
@@ -664,6 +695,9 @@ try {
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: covers("", "A log only this session is named in.") }));
     check(`a ${kind} only this session is named in is rewritten`, !r.err && r.v.replaced === true, JSON.stringify(r.v));
   }
+  const many = Array.from({ length: 60 }, (_, i) => `cccc${String(i).padStart(4, "0")}-0000-1111-2222-333344445555`);
+  r = res(writeSessionLog(lw, { session_id: a1, kind: "summary", content: covers(`session_id: ${a1}\nsession_ids: [${many.join(", ")}]\n`, "Many.") }));
+  check("a long list of sessions gets no second session_id row", !r.err && readFileSync(join(lw, sharedDir, "summary.md"), "utf8").match(/^session_id:/gm)?.length === 1, JSON.stringify(r.v));
   writeFileSync(join(lw, sharedDir, "interaction-log.md"), covers(`session_id: ${a2}\n`, "x"));
   r = res(writeSessionLog(lw, { session_id: a1, kind: "interaction-log", content: covers(`session_ids: [${a1}, ${a2}]\n`, "y") }));
   check("another session's interaction log is still not replaced, whatever the new text names", r.err && readFileSync(join(lw, sharedDir, "interaction-log.md"), "utf8").includes(`session_id: ${a2}`), JSON.stringify(r.v));

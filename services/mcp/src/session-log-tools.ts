@@ -12,7 +12,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "no
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
+import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
 import { findSessionLogs, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, type SessionLogMatch } from "@dodd/tasks";
 
 /** The file each kind writes, and its size cap in bytes. */
@@ -38,7 +38,7 @@ function fail(message: string, extra: Record<string, unknown> = {}): CallToolRes
 /** Put `session_id: <id>` into the frontmatter when no id key is there; a text without
  *  frontmatter gets one. Returns the new text. */
 export function withSessionId(text: string, sessionId: string): string {
-  if (sessionIdsInHead(text.slice(0, 2000)).length) return text;
+  if (sessionIdsInHead(text).length) return text;
   if (/^---\r?\n/.test(text)) return text.replace(/^---\r?\n/, (m) => `${m}session_id: ${sessionId}\n`);
   return `---\nsession_id: ${sessionId}\n---\n\n${text}`;
 }
@@ -63,31 +63,39 @@ function linkedPart(contentDir: string, rel: string): { path: string; link: bool
   return null;
 }
 
-/** The session ids a log's frontmatter names. Read both ways: the line reader every walker uses,
- *  and as YAML, which also takes a list written without indent or over several lines. */
-function namedSessions(text: string): string[] {
-  const data = parseLog(text).frontmatter as Record<string, unknown>;
-  const yaml = SESSION_ID_KEYS.flatMap((key) => [data[key]].flat()).filter((v): v is string => typeof v === "string" && isSessionId(v));
-  return [...new Set([...sessionIdsInHead(text), ...yaml])];
+/** The session ids a log's frontmatter names, and whether every one could be read. Read both ways:
+ *  the line reader every walker uses, and as YAML, which also takes a list written without indent,
+ *  over several lines or with comments. Where the YAML is broken, only plain `key: <id>` rows count
+ *  as read in full. */
+function namedSessions(text: string): { ids: string[]; complete: boolean; frontmatter: boolean } {
+  const data = parseFrontmatter(text);
+  const rows = data
+    ? SESSION_ID_KEYS.flatMap((key) => [data[key] ?? []].flat()).map(String)
+    : (/^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "").split("\n")
+        .flatMap((row) => SESSION_ID_KEYS.filter((key) => row.startsWith(`${key}:`)).map((key) => row.slice(key.length + 1).trim().replace(/^(["'])(.*)\1$/, "$2")));
+  const ids = [...new Set([...sessionIdsInHead(text), ...rows.filter(isSessionId)])];
+  return { ids, complete: ids.length > 0 && rows.every(isSessionId), frontmatter: data !== null };
 }
 
 /** Why the summary or handoff at `file` must not be replaced with `text`, or null. One file can
- *  cover several sessions, so a new text has to name every session the old one names. When no id
- *  can be read from the old one, it can be anyone's: the new text has to hold all of its body. */
+ *  cover several sessions, so a new text has to name every session the old one names. When the old
+ *  one's sessions cannot all be read, it can be anyone's: the new text also has to hold all of its
+ *  body, or the whole old text when its frontmatter cannot be told from its body. */
 function wouldDrop(file: string, text: string, sessionId: string): { why: string; extra: Record<string, unknown> } | null {
-  const old = readFileSync(file, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
-  const ids = namedSessions(old);
-  if (ids.length) {
-    const named = new Set(sessionIdsInHead(text));
-    const missing = ids.filter((id) => id !== sessionId && !named.has(id));
-    return missing.length
-      ? { why: "covers sessions your text does not name. Read it, carry over its content, list those sessions and your own in `session_ids: [<id>, <id>]` in the frontmatter, and write again", extra: { missing_sessions: missing } }
-      : null;
+  const lines = (t: string) => t.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  const old = lines(readFileSync(file, "utf8"));
+  const next = lines(text);
+  const has = namedSessions(old);
+  const named = new Set(namedSessions(next).ids);
+  const missing = has.ids.filter((id) => id !== sessionId && !named.has(id));
+  if (missing.length) {
+    return { why: "covers sessions your text does not name. Read it, carry over its content, list those sessions and your own in `session_ids: [<id>, <id>]` in the frontmatter, and write again", extra: { missing_sessions: missing } };
   }
-  const body = old.replace(/^---\n[\s\S]*?\n---/, "").trim();
-  return text.replace(/\r\n/g, "\n").includes(body)
+  if (has.complete) return null;
+  const kept = (has.frontmatter ? old.replace(/^---\n[\s\S]*?\n---/, "") : old).trim();
+  return next.includes(kept)
     ? null
-    : { why: "names no session id that can be read, so it can be any session's log. Read it and write again with everything below its frontmatter kept unchanged in your text", extra: {} };
+    : { why: `does not say in a readable way which sessions it covers, so it can be any session's log. Read it and write again with ${has.frontmatter ? "everything below its frontmatter" : "its whole text, the first lines included,"} kept unchanged in your text. If this tool refuses that text (too long, or it looks like a credential), the file has to be edited by hand`, extra: {} };
 }
 
 export interface SessionLogArgs {

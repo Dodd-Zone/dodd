@@ -630,8 +630,10 @@ the workspace the server runs for (`DODD_HOME`):
   - **a shared summary or handoff keeps its sessions.** When the file there names
     sessions besides the caller (`session_id`, `session_ids`), the new text must
     name all of them, or the write is refused, in a dry run too, and lists the
-    missing ids. When no id can be read from the file there, the new text must hold
-    everything below that file's frontmatter, unchanged. The check covers who is
+    missing ids. When the sessions of the file there cannot all be read, the new text
+    must also hold everything below that file's frontmatter, unchanged (the whole old
+    text when its frontmatter cannot be read either). A text this tool cannot take
+    (too long, or it looks like a credential) has to be edited in the file by hand. The check covers who is
     named, not what the text says: carrying over the content is the caller's job.
     An `interaction-log.md` that names only other sessions is refused outright;
   - no link on the way from `content/` to the file, whether it points outside

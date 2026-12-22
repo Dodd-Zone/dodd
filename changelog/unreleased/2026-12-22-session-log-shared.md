@@ -6,8 +6,10 @@ summary: "Shared summaries and handoffs keep their session list — session_log_
 ## What changed
 - A `summary.md` or `handoff.md` that names sessions besides the caller is replaced only by a text
   that names all of them. Otherwise the write is refused (also in a dry run), nothing changes, and
-  the answer lists the missing ids. When no session id can be read from the file, the new text must
-  hold everything below its frontmatter unchanged.
+  the answer lists the missing ids. When the sessions of the file cannot all be read, the new text
+  must also hold everything below its frontmatter unchanged, or the whole old text when its
+  frontmatter cannot be read either.
+- A log whose frontmatter is longer than 2000 characters no longer gets a second `session_id` row.
 - A folder behind a link no longer hides a real folder that records the same session. When the only
   record is behind a link, naming a mission without one as `home` now works.
 - A `home` written in another letter case than the mission folder (Windows, macOS) now takes the
