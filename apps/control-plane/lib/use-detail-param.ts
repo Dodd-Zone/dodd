@@ -116,9 +116,12 @@ export function useDetailParam(param: string, { shallow = false }: { shallow?: b
   // The record last asked for and not yet rendered: the next call compares with it, so Down then Up before the
   // first move lands goes back to the first row instead of doing nothing.
   const asked = useRef<string | null>(null);
+  // Any other change of the address drops a move still in flight (typing in the list's search on a slow load), and
+  // then the same row must open on the next click.
+  const query = params.toString();
   useEffect(() => {
     asked.current = null;
-  }, [value]);
+  }, [value, query]);
 
   const open = useCallback(
     (id: string) => {

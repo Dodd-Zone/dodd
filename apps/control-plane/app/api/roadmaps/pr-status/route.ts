@@ -102,6 +102,6 @@ async function refresh(prUrls: string[], force: boolean): Promise<Record<string,
     : failed
       ? `gh could not check ${failed} of ${toFetch.length} pull requests: offline, signed out or without access.`
       : undefined;
-  const note = left && !missing ? `Checked ${toFetch.length} pull requests, ${left} left: press Refresh again.` : undefined;
+  const note = left && !missing ? `Asked about ${toFetch.length} pull requests, ${left} left: press Refresh again.` : undefined;
   return { updated, total: prUrls.length, failed: missing ? toFetch.length - updated : failed, left, ...(note ? { note } : {}), ...(error ? { error } : {}) };
 }

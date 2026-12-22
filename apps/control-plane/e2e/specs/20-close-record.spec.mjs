@@ -134,6 +134,28 @@ for (const [name, list, param] of [["tasks", "/tasks?view=list", "task"], ["miss
   });
 }
 
+// On a slow load, typing in the search drops the move a click has started; the next click on that row opens it.
+flow("address.dropped-click", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
+  const title = `Clicked twice ${Date.now()}`;
+  const id = await seed(page, base, title);
+  await go("/tasks?view=list");
+  const row = page.locator(`[data-register-row="${id}"] a.rg-row-link`);
+  const slow = /[?&]task=/;
+  await page.route(slow, async (route) => {
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.continue().catch(() => {});
+  });
+  const asked = page.waitForRequest((r) => slow.test(r.url()));
+  await row.click();
+  await asked;
+  await page.getByRole("searchbox", { name: "Search tasks" }).fill(title);
+  await eventually(() => assert.equal(new URL(page.url()).searchParams.get("q"), title));
+  assert.equal(new URL(page.url()).searchParams.get("task"), null, "the first click has not landed");
+  await page.unroute(slow, { behavior: "ignoreErrors" });
+  await row.click();
+  await eventually(() => assert.equal(new URL(page.url()).searchParams.get("task"), id, "the second click opens the row"));
+});
+
 // The same for the note the Inbox shows by default, when processing it is what first names it.
 flow("address.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
   const text = `Close check ${Date.now()}`;

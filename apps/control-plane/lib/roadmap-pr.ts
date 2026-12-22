@@ -65,7 +65,9 @@ export interface PrFreshness {
 }
 
 /**
- * The roadmap with the newer of the two cached states on each link, and the age of what it shows.
+ * The roadmap with the newer of the two cached states on each link, and the age of what it shows. Merged is final:
+ * an Inbound search that began before the merge does not reopen it, and Refresh would not ask for it again.
+ * Only the Inbound cache knows the CI result, so its word stays while both agree on the state.
  * The roadmap store knows neither the times nor the pack's row types, so it can't choose.
  * The given roadmap is not changed (it is memoized).
  */
@@ -77,14 +79,17 @@ export function withPrStates(stateDir: string, roadmap: ResolvedRoadmap): { road
   for (const url of urls) {
     const own = cache[url.toLowerCase()];
     const other = inbound[url.toLowerCase()];
-    const hit = own && other ? (Date.parse(own.checkedAt) > Date.parse(other.checkedAt) ? own : other) : (own ?? other);
-    if (hit) newer.set(url, hit);
+    const both = [own, other].filter((v) => v !== undefined).sort((a, b) => (Date.parse(b.checkedAt) || 0) - (Date.parse(a.checkedAt) || 0));
+    const hit = both.find((v) => v.state === "merged") ?? both[0];
+    if (hit) newer.set(url, { ...hit, ci: other?.state === hit.state ? other.ci : undefined });
   }
   const overlay = (states: Record<string, PrStatusSnapshot> | undefined, links: string[]) => {
     const out = { ...states };
     for (const u of links) {
       const hit = newer.get(u);
       if (hit) out[u] = { state: hit.state, draft: hit.draft, ci: hit.ci ?? (states?.[u]?.state === hit.state ? states[u].ci : undefined) };
+      // The GitHub pack's word for a pull request without checks: nothing to show.
+      if (out[u]?.ci === "none") out[u] = { ...out[u], ci: undefined };
     }
     return Object.keys(out).length ? out : undefined;
   };
