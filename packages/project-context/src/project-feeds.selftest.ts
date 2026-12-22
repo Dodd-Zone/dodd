@@ -105,6 +105,15 @@ try {
     machine({});
     assert.deepEqual(readFeed(root, "ATLAS", "btc"), { state: "revoked" }, "the entry was removed");
     assert(!fs.existsSync(cacheOf("ATLAS", "btc")), "reading a revoked feed deletes its value");
+    // A widget's feed name is text from project.yaml: a path in it reaches no file.
+    const victim = path.join(root, ".dodd", "cache", "victim.json");
+    fs.writeFileSync(victim, "{}");
+    assert.equal(path.resolve(path.dirname(cacheOf("ATLAS", "x")), "../../victim.json"), victim);
+    for (const name of ["../../victim", "..\\..\\victim"]) {
+      assert.deepEqual(readFeed(root, "ATLAS", name), { state: "revoked" });
+      assert.deepEqual(await refreshFeed(root, "ATLAS", name, { force: true }), { state: "revoked" });
+      assert(fs.existsSync(victim), `${name}: a file outside the project's cache folder is never deleted`);
+    }
     // Adding the entry back never serves the value from before the revocation.
     machine({ btc: feed("/ok") });
     assert.deepEqual(readFeed(root, "ATLAS", "btc"), { state: "pending" });

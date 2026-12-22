@@ -11,7 +11,7 @@ import { Icon } from "@/components/ui/Icon";
 
 export function RefreshControl({ summary, url, body, label }: {
   summary: string;
-  /** The POST that updates the cache. It answers { error? }. */
+  /** The POST that updates the cache. It answers { note?, error? }. */
   url: string;
   body?: Record<string, unknown>;
   /** The button's accessible name: what it refreshes. */
@@ -21,15 +21,18 @@ export function RefreshControl({ summary, url, body, label }: {
   const [sending, setSending] = useState(false);
   const [rendering, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const busy = sending || rendering;
 
   async function refresh() {
     setSending(true);
     setError(null);
+    setNote(null);
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
-      const answer = (await res.json().catch(() => ({}))) as { error?: string };
+      const answer = (await res.json().catch(() => ({}))) as { note?: string; error?: string };
       if (answer.error || !res.ok) setError(answer.error ?? `Refresh failed (HTTP ${res.status}).`);
+      setNote(answer.note ?? null);
       startTransition(() => router.refresh());
     } catch {
       setError("Refresh failed: the dashboard did not answer.");
@@ -40,7 +43,7 @@ export function RefreshControl({ summary, url, body, label }: {
 
   return (
     <div className="c-refresh">
-      <span className="c-refresh-age" role="status">{busy ? "Refreshing…" : summary}</span>
+      <span className="c-refresh-age" role="status">{busy ? "Refreshing…" : note ? `${summary} · ${note}` : summary}</span>
       <Button icon="refresh" onClick={refresh} disabled={busy} aria-busy={busy || undefined} aria-label={label}>
         Refresh
       </Button>

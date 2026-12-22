@@ -119,6 +119,8 @@ function readCache(workspaceRoot: string, project: string, provider: HttpProvide
   } catch { return null; }
 }
 function dropCache(workspaceRoot: string, project: string, name: string) {
+  // The name can come from a widget in project.yaml: "../x" is a path, never a cache file of ours.
+  if (!NAME.test(name)) return;
   try { fs.rmSync(cacheFile(workspaceRoot, project, name), { force: true }); } catch { /* a cache */ }
 }
 
