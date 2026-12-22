@@ -49,8 +49,8 @@ describe("Reading", { concurrency: true }, () => {
     const asked = await websites(page);
     for (const name of ["lookalikes", "lookalikes-plain", "lookalikes-after-picture"]) {
       const it = page.locator(`[data-case=${name}]`);
-      assert.equal(await it.locator(".dodd-document").count(), 20, name);
-      assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example]").count(), 0, name);
+      assert.equal(await it.locator(".dodd-document").count(), 23, name);
+      assert.equal(await it.locator("pre[onfocus], table[onfocus], img[src*=example], img[srcset*=\"2x\"]").count(), 0, name);
       // As if the reader went through the page: whatever can take the focus gets it.
       await it.locator("*").evaluateAll((all) => { for (const e of all) e.focus?.(); });
     }
