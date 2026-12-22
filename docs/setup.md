@@ -453,7 +453,9 @@ The window stays open after the dashboard stops or fails, so its last lines stay
 readable. After `dodd update` restarts the dashboard, it runs in a minimised window
 that closes when the dashboard stops, and its output (the launcher's checks,
 `ensure-native`, the dashboard) goes to `.dodd/updates/<time>-restart-<n>.log` instead,
-one file per attempt, which the update names when the start fails (the newest 10 are kept). When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
+one file per attempt, which the update names when the start fails (the newest 10 are kept). A
+dashboard that ran [in the background](#in-the-background) starts there again, without a
+window, and `dodd logs` shows its output. When pnpm's Windows shim is broken (pnpm 11 or later installed by npm
 with `ignore-scripts=true` never gets its native binary), the script runs pnpm's
 Node entry point instead.
 
