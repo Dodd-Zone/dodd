@@ -19,8 +19,8 @@ const placeKey = () => {
   return key ? `dodd.list:${key}` : null;
 };
 
-/** Focus in a list, and how many of its rows are shown. Back returns to the row that was opened, and focus on a row that goes away moves to the next one. */
-export function useListFocus(pageSize: number) {
+/** Focus in a list, and how many of its rows are shown. `ready`: its rows have been read. Back returns to the row that was opened, and focus on a row that goes away moves to the next one. */
+export function useListFocus(pageSize: number, ready: boolean) {
   const list = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(pageSize);
   const back = useRef<Place | null>(null);
@@ -38,7 +38,7 @@ export function useListFocus(pageSize: number) {
 
   useLayoutEffect(() => {
     const place = back.current;
-    if (place && limit >= place.limit) {
+    if (place && ready && limit >= place.limit) {
       back.current = null;
       rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
       scrollers().forEach((el, i) => { if (el) el.scrollTop = place.tops[i] ?? 0; });

@@ -1,23 +1,24 @@
 "use client";
 
-// A list page: toolbar, alerts, rows in one or more groups, Show more and the empty states, over a view of loadPage
+// A list page: toolbar, alerts, rows in one or more groups, Show more and the empty states, over the view of a page's loader
 // (lib/pages/page-view.ts). The page says what its fields, rows and words are; what every list does the same is here:
-// the address, "N of M", refresh and retry, focus, and which of empty, filtered away and failed is meant.
+// the address, "N of M", first load, refresh and retry, focus, and which of empty, filtered away and failed is meant.
+// The toolbar is there, and works, before the rows are. The page's loading.tsx draws the same list without a `view`.
 // Styles: app/styles/dodd-page.css. Example: app/page-kit.
 
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
-  Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, RegisterToolbar, RowList, SearchField, ShowMore,
-  type GroupHeaderProps, type RegisterToolbarProps, type RowListProps,
+  Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
+  type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
 } from "@dodd/ui";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { asChips, everything, isSet, matching, type ListFields, type ListValues } from "@/lib/pages/list-spec";
-import type { PageView } from "@/lib/pages/page-view";
 import { FilterSelect } from "./FilterSelect";
 import { refuseSecondPress } from "./second-press";
 import { useListAddress } from "./use-list-address";
 import { useListFocus } from "./use-list-focus";
 import { usePageRefresh } from "./use-page-refresh";
+import { usePageView, type Loading } from "./use-page-view";
 
 /** What the times in a row are read against. */
 export interface RowClock {
@@ -26,11 +27,13 @@ export interface RowClock {
 }
 
 export interface ListPageProps<R> {
-  view: PageView<{ rows: R[] }>;
+  /** `loadX()`, not awaited. */
+  view: Loading<{ rows: R[] }>;
   /** One record and several: ["roadmap", "roadmaps"]. */
   noun: readonly [one: string, many: string];
   layout: RowListProps["layout"];
-  fields: ListFields<R>;
+  /** A function where the choices come from the rows, such as the projects. Until those are read it gets none. */
+  fields: ListFields<R> | ((rows: R[]) => ListFields<R>);
   /** A Row with a `key`. */
   row: (row: R, clock: RowClock) => ReactElement;
   /** Fields held at a value, for the same list inside a project: no control, not in the address, and "of M" counts inside it. */
@@ -42,22 +45,28 @@ export interface ListPageProps<R> {
   /** For a list without records. Default: "No roadmaps yet". */
   none?: string;
   pageSize?: number;
+  /** The rows without content of the first load: about as many as come, and `note` if they have a second line. */
+  skeleton?: Pick<SkeletonOptions, "rows" | "note">;
   /** What else stands in the toolbar. */
   toolbar?: Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
   /** The open record, beside the list on a wide screen. */
   panel?: ReactNode;
 }
 
-export function ListPage<R>({ view, noun: [one, many], layout, fields, row, fixed = {}, groups, events, none, pageSize = 50, toolbar, panel }: ListPageProps<R>) {
+export function ListPage<R>({ view: given, noun: [one, many], layout, fields: of, row, fixed = {}, groups, events, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<R>) {
   const timeZone = useWorkspaceZone() ?? "UTC";
-  const { values, set } = useListAddress(fields, fixed);
-  const { now, refreshing, refresh } = usePageRefresh(view.asOf, events);
-  const { list, limit, setLimit, watch } = useListFocus(pageSize);
-  const search = useRef<HTMLInputElement>(null);
+  const arrived = usePageView(given, { rows: [] as R[] });
+  // The last view stays until the next one is there, and a refresh that fails keeps the rows that were read before, under the alert.
+  const [view, setView] = useState(arrived);
+  const [good, setGood] = useState(arrived?.error ? null : arrived);
+  if (arrived && arrived !== view) setView(arrived);
+  if (arrived && !arrived.error && arrived !== good) setGood(arrived);
 
-  // A refresh that fails keeps the rows that were read before, under the alert.
-  const [good, setGood] = useState(view.error ? null : view);
-  if (!view.error && good !== view) setGood(view);
+  const fields = typeof of === "function" ? of(good?.rows ?? []) : of;
+  const { values, set } = useListAddress(fields, fixed, Boolean(good));
+  const { now, refreshing, refresh } = usePageRefresh(view?.asOf, view ? events : undefined);
+  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(view));
+  const search = useRef<HTMLInputElement>(null);
 
   const free = Object.entries(fields).filter(([name]) => !(name in fixed));
   const open = Object.fromEntries(free);
@@ -90,7 +99,7 @@ export function ListPage<R>({ view, noun: [one, many], layout, fields, row, fixe
   const box = free.find(([, field]) => field.kind === "search");
   const rowList = (label: string, rows: R[]) => <RowList key="" label={label} layout={layout}>{rows.map((r) => row(r, { now, timeZone }))}</RowList>;
   const partial = good?.partial ?? [];
-  const alert = { onRetry: refresh, retrying: refreshing, focusAfter: list };
+  const alert = { onRetry: refresh, retrying: refreshing || !arrived, focusAfter: list };
 
   return (
     <div className="dodd-page" data-panel={panel ? "" : undefined}>
@@ -102,22 +111,23 @@ export function ListPage<R>({ view, noun: [one, many], layout, fields, row, fixe
           sort={control("sort")[0]?.control}
           active={changed.filter(([, field]) => field.kind === "filter").length}
           onClear={changed.length ? () => set(first) : undefined}
-          shown={good ? shown : null}
+          shown={good ? shown : view ? null : undefined}
           total={good ? scope.length : null}
           {...toolbar}
         />
-        {view.error ? (
+        {view?.error ? (
           <InlineAlert key="error" tone="error" text={good ? `${Many} could not be read again. These are the ones from before.` : `${Many} could not be read`} sources={[view.error]} {...alert} />
         ) : partial.length ? (
           <InlineAlert key="partial" tone="partial" text={partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many} could not be read` : "Some of this page could not be read"} sources={partial} {...alert} />
         ) : null}
+        {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...skeleton} />}
         <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch}>
           {drawn.map(({ id, rows }) => {
             if (!groups) return rowList(Many, rows);
             const head = groups.head(id, scope.filter((r) => groups.of(r) === id));
             return <GroupHeader key={id} {...head}>{rowList(String(head.label), rows)}</GroupHeader>;
           })}
-          {good && !scope.length && !partial.length && !view.error ? <EmptyState text={none ?? `No ${many} yet`} /> : null}
+          {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} /> : null}
           {scope.length && !found.length ? (
             <EmptyState
               text={`No ${many} match these filters`}

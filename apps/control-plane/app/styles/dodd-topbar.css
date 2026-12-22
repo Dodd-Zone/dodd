@@ -26,8 +26,8 @@
 /* The title takes the width it needs; the line beside it gives way first. */
 .topbar [data-part='heading'] { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; column-gap: var(--dodd-space-lg); }
 @media (min-width: 761px) {
-  /* Beside a line the title leaves it room, so that a long one can't push it out. */
-  .topbar [data-part='heading']:has(p) { grid-template-columns: fit-content(calc(100% - 4 * var(--dodd-space-xxl))) minmax(0, 1fr); }
+  /* Beside a line the title takes at most this much, so that a long one can't push the line out. */
+  .topbar [data-part='heading']:has(p) { grid-template-columns: fit-content(70%) minmax(0, 1fr); }
 }
 .topbar :is(h1, p) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar p { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }

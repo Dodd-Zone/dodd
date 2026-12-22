@@ -14,7 +14,7 @@ export default async function PageKitExample() {
   return (
     <>
       <PageHeading title="Page kit" sub="An example with made-up tasks" />
-      <ExampleList view={await loadExamplePage(state)} state={state} />
+      <ExampleList view={loadExamplePage(state)} state={state} />
     </>
   );
 }

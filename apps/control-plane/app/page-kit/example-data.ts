@@ -1,7 +1,7 @@
 // Made-up records for the example of the page kit. The cookie `dodd-example` says which state to show; the browser tests set it.
 
 import { NONE } from "@/lib/filter-params";
-import { loadPage } from "@/lib/pages/page-view";
+import { pageLoader } from "@/lib/pages/page-view";
 
 export interface ExampleTask {
   id: string;
@@ -30,14 +30,12 @@ const task = (i: number): ExampleTask => ({
   priority: i % 5 ? null : "P1",
 });
 
-export function loadExamplePage(state: string) {
-  return loadPage("example-tasks", { rows: [] as ExampleTask[] }, async () => {
-    if (state === "slow") await new Promise((done) => setTimeout(done, 1500));
-    if (state === "failed") throw new Error("The folder can't be opened");
-    const rows = Array.from({ length: state === "many" ? 120 : state === "empty" ? 0 : 14 }, (_, i) => task(i));
-    // The first two tasks are gone, as after a change in another window.
-    if (state === "fewer") rows.splice(0, 2);
-    const partial = ["T-0031.md", "T-0032.md"].map((name) => ({ name, reason: "The header is not valid YAML", item: true }));
-    return { rows, partial: state === "partial" ? partial : [] };
-  });
-}
+export const loadExamplePage = pageLoader("example-tasks", { rows: [] as ExampleTask[] }, async (state: string) => {
+  if (state === "slow") await new Promise((done) => setTimeout(done, 1500));
+  if (state === "failed") throw new Error("The folder can't be opened");
+  const rows = Array.from({ length: state === "many" ? 120 : state === "empty" ? 0 : 14 }, (_, i) => task(i));
+  // The first two tasks are gone, as after a change in another window.
+  if (state === "fewer") rows.splice(0, 2);
+  const partial = ["T-0031.md", "T-0032.md"].map((name) => ({ name, reason: "The header is not valid YAML", item: true }));
+  return { rows, partial: state === "partial" ? partial : [] };
+});

@@ -1,5 +1,5 @@
-import { ListLoading } from "@/components/page/ListLoading";
+import { ExampleList } from "./ExampleList";
 
 export default function Loading() {
-  return <ListLoading label="Loading tasks" layout="task" rows={12} />;
+  return <ExampleList />;
 }

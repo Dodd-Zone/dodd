@@ -1,5 +1,6 @@
 // Self-test: the parts of the page kit that need no browser (lib/pages, frames of components/page).
-//   - loadPage never throws: a failed read has the page's own fields blank, and says what failed and why;
+//   - a page's loader never throws: a failed read has the page's own fields blank, and says what failed and why;
+//   - it lets the page go out before it reads;
 //   - the fields of a list say which rows match, and a link with several projects or an unknown value still works;
 //   - a list is drawn as empty, filtered away, failed or read in part, and never one for the other;
 //   - the example page is no route of a normal build.
@@ -10,7 +11,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NONE, readFilters } from "../lib/filter-params";
 import { ALL, choose, everything, isSet, matching, order, pick, search, specOf } from "../lib/pages/list-spec";
-import { loadPage, sinceYesterday, type PageView } from "../lib/pages/page-view";
+import { pageLoader, sinceYesterday, type PageView } from "../lib/pages/page-view";
 
 interface Item { title: string; project: string; state: string }
 const ITEMS: Item[] = [
@@ -37,14 +38,25 @@ test("the address says which rows a list has, and in which order", () => {
   assert.deepEqual([isSet(FIELDS.status, "open"), isSet(FIELDS.status, ALL), isSet(FIELDS.project, []), isSet(FIELDS.project, ["ATLAS"]), isSet(FIELDS.q, "a")], [false, true, false, true, true]);
 });
 
-test("loadPage never throws, and a failed read is not an empty one", async () => {
-  const good = await loadPage("items", { rows: [] as Item[] }, () => ({ rows: ITEMS, counts: { waiting: null } }));
+test("a loader never throws, and a failed read is not an empty one", async () => {
+  const good = await pageLoader("items", { rows: [] as Item[] }, () => ({ rows: ITEMS, counts: { waiting: null } }))();
   assert.deepEqual([good.rows.length, good.partial, good.counts, good.error], [3, [], { waiting: null }, undefined]);
-  const bad = await loadPage("items", { rows: [] as Item[] }, () => { throw new Error("no such folder"); });
+  const bad = await pageLoader("items", { rows: [] as Item[] }, () => { throw new Error("no such folder"); })();
   assert.deepEqual([bad.rows, bad.error], [[], { name: "items", reason: "no such folder" }]);
   assert.ok(Date.parse(bad.asOf) > 0);
   const gone = Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
-  await assert.rejects(loadPage("items", {}, () => { throw gone; }), "notFound() is Next's own");
+  await assert.rejects(pageLoader("items", {}, () => { throw gone; })(), "notFound() is Next's own");
+});
+
+test("a loader that reads without giving way starts once the page had its turns", async () => {
+  let turns = 0;
+  let at = -1;
+  const count = () => { turns += 1; if (at < 0) setImmediate(count); };
+  setImmediate(count);
+  const view = pageLoader("items", {}, () => { at = turns; return {}; })();
+  assert.equal(at, -1);
+  await view;
+  assert.ok(at >= 30, `it began after ${at} turns`);
 });
 
 test("a number without an earlier one says so", () => {
@@ -69,6 +81,10 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   assert.deepEqual([full.rows, full.count], [2, "2 of 3"]);
   const inside = draw({}, "?project=BOREAL&status=all", { fixed: { project: "ATLAS" } });
   assert.deepEqual([inside.rows, inside.count, inside.html.includes("Project: ")], [1, "1 of 1", false], "a fixed project is not the address's");
+  const first = draw(undefined as never, "?project=GONE", { view: undefined });
+  assert.match(first.html, /dodd-skeleton.*Loading items/s);
+  assert.match(first.html, /aria-label="Project: GONE"/, "the toolbar is there before the rows, with the project of the link");
+  assert.deepEqual([first.count, /No items/.test(first.html)], [undefined, false]);
   assert.match(draw({ rows: [] }).html, /No items yet/);
   assert.match(draw({}, "?q=zzz").html, /No items match these filters.*Clear filters/s);
   assert.match(draw({ rows: [ITEMS[2]!] }).html, /No items match these filters.*Show all items/s, "nothing to clear: the first values hide it");

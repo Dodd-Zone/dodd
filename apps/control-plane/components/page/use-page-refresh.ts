@@ -10,11 +10,11 @@ const TOGETHER_MS = 150;
  * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost. What
  * the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows.
  */
-export function usePageRefresh(asOf: string, events?: string) {
+export function usePageRefresh(asOf: string | undefined, events?: string) {
   const router = useRouter();
   const query = useSearchParams().toString();
   const [refreshing, start] = useTransition();
-  const [now, setNow] = useState(() => Date.parse(asOf));
+  const [tick, setTick] = useState(0);
   const [changes, setChanges] = useState(0);
   const asked = useRef(0);
   const read = useRef(0);
@@ -37,9 +37,8 @@ export function usePageRefresh(asOf: string, events?: string) {
 
   useEffect(() => {
     read.current = asked.current;
-    setNow(Date.parse(asOf));
-    const tick = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(tick);
+    const clock = setInterval(() => setTick(Date.now()), 60_000);
+    return () => clearInterval(clock);
   }, [asOf]);
 
   // Next drops a refresh on its way when the address changes (a letter typed in the search), so it is asked for again.
@@ -52,5 +51,5 @@ export function usePageRefresh(asOf: string, events?: string) {
     return () => clearTimeout(soon);
   }, [changes, query]);
 
-  return { now, refreshing, refresh };
+  return { now: Math.max(tick, asOf ? Date.parse(asOf) : 0), refreshing, refresh };
 }
