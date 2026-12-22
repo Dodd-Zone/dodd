@@ -12,7 +12,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ActionError } from "@dodd/core-lib/actions";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { readPresence } from "@dodd/core-lib/presence";
-import { resumeCommandFor } from "@dodd/tasks/session-agents";
+import { harnessFits, resumeCommandFor } from "@dodd/tasks/session-agents";
 import { TaskGetInput, taskActionContext, taskGetAction } from "@dodd/tasks/actions";
 import { defaultScan, type ScanResult } from "./leak-scan.ts";
 import { registerProjectContextTools } from "./project-context.ts";
@@ -119,10 +119,14 @@ const createShape = {
 const patchShape = described(TaskPatchSchema.shape);
 
 /** How to reopen each session of a task. Its harness comes from the task's worker, then its presence record,
- *  then the session's log (the slow one, so only for what is left); a session with no known command goes to `resume_unknown`, never to a wrong command. */
+ *  then the session's log (the slow one, so only for what is left). A record that cannot be right for the id is passed over.
+ *  A session with no known command goes to `resume_unknown`, never to a wrong command. */
 function resumeOf(ws: Workspace, t: Task): { resume: string[]; resume_unknown?: string[] } {
   const sessions = t.sessions ?? [];
-  const known = new Map(sessions.map((id) => [id, (t.worker?.session === id ? t.worker.harness : undefined) ?? readPresence(ws.stateDir, id)?.harness]));
+  const known = new Map(sessions.map((id) => {
+    const said = [t.worker?.session === id ? t.worker.harness : undefined, readPresence(ws.stateDir, id)?.harness];
+    return [id, said.find((h) => h && harnessFits(id, h))];
+  }));
   const logged = sessionLogHarnesses(ws.contentDir, sessions.filter((id) => !known.get(id)));
   const rows = sessions.map((id) => ({ id, command: resumeCommandFor(id, known.get(id) ?? logged.get(id)) }));
   const unknown = rows.filter((r) => !r.command).map((r) => r.id);
