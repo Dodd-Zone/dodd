@@ -36,7 +36,8 @@ test('Document: it takes only HTML the host calls clean, and turns nothing into 
   assert.equal(inside('# Not a heading\n\n**not bold** &lt;b&gt;'), '# Not a heading\n\n**not bold** &lt;b&gt;', 'Markdown stays text, escaped text stays escaped');
   const plain = '<h2 id="a">A &amp; B</h2>\n<p title="$& $1 <b>">x</p>';
   assert.equal(inside(plain), plain, 'nothing is changed without a reason');
-  for (const odd of [...ODD, '', ' \n']) assert.match(doc(odd as never), /<p data-part="empty">This document is empty\.<\/p>/);
+  for (const blank of ['', ' \n']) assert.match(doc(blank), /<p data-part="empty">This document is empty\.<\/p>/);
+  for (const odd of ODD) assert.match(doc(odd), /<p data-part="empty">This document could not be read\.<\/p>/);
   const html = doc('<p>x</p>', { fields: [{ name: '<b>', value: '<i>' }], source: { path: '<u>', href: 'javascript:x' } });
   assert.doesNotMatch(html, /<[biu]>|javascript/);
 });
@@ -44,7 +45,14 @@ test('Document: it takes only HTML the host calls clean, and turns nothing into 
 test('Document: details count their fields, and a missing value says so', () => {
   assert.doesNotMatch(doc('<p>x</p>', { fields: [] }), /<details/);
   assert.match(doc('<p>x</p>', { fields: [{ name: 'a', value: 0 }] }), /1 field<.*<dd dir="auto">0</);
-  for (const odd of ODD.slice(0, 5)) assert.match(doc('<p>x</p>', { fields: [{ name: odd, value: odd }, odd] }), /2 fields<.*Unnamed field<.*<dd dir="auto">–</);
+  for (const odd of ODD.slice(0, 3)) assert.match(doc('<p>x</p>', { fields: [{ name: odd, value: odd }, odd] }), /2 fields<.*Unnamed field<.*<dd dir="auto">–</);
+  const shows = (value: unknown) => /<dd dir="auto">([^<]*)</.exec(doc('<p>x</p>', { fields: [{ name: 'a', value }] }))![1];
+  const round: unknown[] = [];
+  round.push(round);
+  for (const [value, words] of [
+    [true, 'Yes'], [false, 'No'], [['a', 2, true], 'a, 2, Yes'], [['a', null], 'a, –'], [[], 'None'], [{}, 'None'], [{ team: 'Payments', on: ['Mon', 'Tue'] }, 'team: Payments, on: (Mon, Tue)'],
+    [new Date('2026-12-24'), '2026-12-24'], [new Date('2026-12-24T09:05:00Z'), '2026-12-24 09:05 UTC'], [new Date(NaN), '–'], [' ', '–'], ['<b>', '&lt;b&gt;'], [round, '((…))'],
+  ] as const) assert.equal(shows(value), words);
   assert.match(doc('<p>x</p>', { source: { path: 'a/b.md', href: '/b' } }), /Source<\/span><span data-part="path"><a [^>]*href="\/b"/);
   assert.match(doc('<p>x</p>', { source: { path: 'a/b.md' } }), /<span data-part="path">a\/b\.md<\/span>/);
 });
@@ -173,7 +181,7 @@ test('Code block: shown and copied to the letter; numbers are not part of the te
   assert.doesNotMatch(code('a'), /data-numbers/);
   assert.match(code('a', { numbers: true }), /data-numbers/);
   for (const [count, digits] of [[9, 1], [99, 2], [100, 3], [1000, 4]]) assert.match(code('a\n'.repeat(count)), new RegExp(`style="--_digits:${digits}"`));
-  assert.match(code('a', { name: 'x/a.ts' }), /data-part="label">Copy x\/a\.ts<.*<pre [^>]*role="group" aria-label="x\/a\.ts"/s);
+  assert.match(code('a', { name: 'x/a.ts' }), /class="dodd-copy-hidden" data-part="label">Copy x\/a\.ts<\/span><span data-part="words" aria-hidden="true">Copy<.*<pre [^>]*role="group" aria-label="x\/a\.ts"/s);
   assert.match(code('a', { name: ' ' }), /dir="ltr">Code<.*Copy code</s);
 });
 

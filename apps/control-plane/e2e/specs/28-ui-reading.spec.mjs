@@ -218,7 +218,9 @@ describe("Reading", { concurrency: true }, () => {
   check("code block: Copy takes the whole code to the letter, and a selection has no line numbers", async ({ page, ex, events }) => {
     const CODE = "export function nextDelayMs(attempt: number): number {\n  const raw = 30_000 * Math.pow(4, attempt - 1);\n  return Math.min(raw, 900_000);\n}\n";
     const live = ex("code-block", "live");
-    await live.getByRole("button", { name: "Copy retry.ts" }).click();
+    const copy = live.getByRole("button", { name: "Copy retry.ts", exact: true });
+    assert.ok(await copy.getByText("Copy", { exact: true }).isVisible(), "in words, also where there is no tooltip");
+    await copy.click();
     await live.getByRole("status").getByText("Copied").waitFor();
     assert.deepEqual(await events(), [`copied ${JSON.stringify(CODE)}`]);
     const selected = await live.locator("code").evaluate((e) => { const s = getSelection(); s.selectAllChildren(e); return s.toString(); });

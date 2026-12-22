@@ -96,7 +96,8 @@ const documents: Example[] = [
   text('pictures from other websites', PICTURES),
   text('text after placeholders', PLACEHOLDERS + AFTER),
   text('empty', ' \n'),
-  doc('long and missing details', { html: asCleanHtml('<p>A short text.</p>'), fields: [{ name: LONG, value: LONG }, { name: ' ', value: null }, { name: 'attempts', value: 0 }], source: { path: LONG } }),
+  doc('could not be read', { html: null, source: { path: 'content/missions/2026-12-17-atlas/README.md' } }),
+  doc('long and missing details', { html: asCleanHtml('<p>A short text.</p>'), fields: [{ name: LONG, value: LONG }, { name: ' ', value: null }, { name: 'attempts', value: 0 }, { name: 'tags', value: ['payments', 'retries'] }, { name: 'watchers', value: [] }, { name: 'reviewed', value: false }, { name: 'due', value: new Date('2026-12-24') }], source: { path: LONG } }),
   text('right to left', `<h2>${ARABIC}</h2><p>${ARABIC}</p><ul><li>${ARABIC}</li></ul>`),
   { component: 'Document', name: 'live', frame: 'ex-full', node: <Live /> },
 ];
