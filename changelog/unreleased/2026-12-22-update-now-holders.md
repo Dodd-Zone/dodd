@@ -13,6 +13,8 @@ summary: "Update now no longer asks you to close the dashboard's own launcher pr
   started separately by an agent or terminal above it still blocks.
 - When only Stop-hook verify jobs (`wt hook-stop`, `wt hook-verify`) block, the updater looks again
   for up to about 20 seconds; the output says that it waited.
+- A workspace, core or pack folder with a typographic quote in its name, or with letters outside the
+  PC's code page, no longer breaks this check.
 - The updater that runs is the installed version's, so the fix helps from the update after the one
   that installs it.
 

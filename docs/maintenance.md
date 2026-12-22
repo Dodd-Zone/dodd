@@ -292,9 +292,9 @@ that run from the core or pack folders, and refuses while one does (`blockers` i
 a pack's own service included, do not count. The launcher is found by going up from the program
 on the dashboard's port to the highest `node`, `pnpm` or `cmd` parent whose command line names
 the core, a pack, the workspace or `start.bat`; what an agent or a terminal above it started
-separately still blocks. When all that blocks is an agent's Stop-hook verify (`wt hook-stop`,
-`wt hook-verify`), the updater looks again for up to about 20 seconds and says that it waited.
-On macOS and Linux the updater does not check this.
+separately still blocks, unless its own command line names one of them. When all that blocks is
+an agent's Stop-hook verify (`wt hook-stop`, `wt hook-verify`), the updater looks again for up to
+about 20 seconds and says that it waited. On macOS and Linux the updater does not check this.
 
 **Packs** update the git way in this release, with either kind of core: each pack
 moves to its newest release tag whose range fits the core. **That needs git.**

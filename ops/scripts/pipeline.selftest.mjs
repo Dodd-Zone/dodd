@@ -1050,8 +1050,9 @@ try {
 
   // ---------- what holds the checkouts: the dashboard's launcher, and short agent-hook jobs ----------
   if (process.platform === 'win32') {
-    const hCore = path.join(TMP, 'holder-core');
-    const hWs = path.join(TMP, 'holder-ws');
+    // PowerShell takes typographic quotes for an apostrophe: names with them must reach it as text.
+    const hCore = path.join(TMP, 'holder core\u2019s');
+    const hWs = path.join(TMP, 'holder ws \u201a\u0442\u2018');
     fs.mkdirSync(path.join(hWs, 'content'), { recursive: true });
     const stand = (file, lines) => {
       const at = path.join(hCore, file);
@@ -1099,7 +1100,13 @@ try {
       check('…the same service outside the launcher blocks, also when one node process started both', names(seen.check, outside.pid) && seen.check.blockers.length === 1 && !seen.check.waited, JSON.stringify(seen).slice(0, 300));
 
       // Hook jobs: the Stop-hook script waiting on `wt hook-stop`, ended after some seconds.
-      const job = stand('ops/scripts/wt.mjs', ['setTimeout(() => {}, Number(process.argv[3]));']);
+      // The job runs a helper from the core, as tsx does with esbuild; the helper ends with it.
+      const helper = stand('node_modules/helper.mjs', ["process.stdin.resume(); process.stdin.on('end', () => process.exit()); process.stdin.on('error', () => process.exit());"]);
+      const job = stand('ops/scripts/wt.mjs', [
+        "import { spawn } from 'node:child_process';",
+        `spawn(process.execPath, [${JSON.stringify(helper)}], { stdio: ['pipe', 'ignore', 'ignore'] });`,
+        'setTimeout(() => process.exit(), Number(process.argv[3]));',
+      ]);
       const hook = stand('plugins/dodd/hooks/codex-hook.mjs', [
         "import { spawnSync } from 'node:child_process';",
         `spawnSync(process.execPath, [${JSON.stringify(job)}, 'hook-stop', process.argv[3]]);`,
