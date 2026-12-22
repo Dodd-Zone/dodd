@@ -39,7 +39,7 @@ flow("roadmaps.list", { server: "empty" }, async ({ page, phone, go }) => {
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   const first = await rows(page).first().innerText();
-  for (const words of ["Payments 2027", "23 of 56", "5 streams", "Drifting: 3 steps late", "1h ago", "Active"]) assert.ok(first.includes(words), `"${words}" in "${first}"`);
+  for (const words of ["Payments 2027", "23 of 56", "5 streams", "Drifting: 3 steps", "1h ago", "Active"]) assert.ok(first.includes(words), `"${words}" in "${first}"`);
   assert.equal(await rows(page).locator("a, button").count(), 11, "one row is one link");
   await expectAccessible(page);
   if (!phone) await expectKeyboard(page);

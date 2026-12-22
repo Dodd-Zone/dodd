@@ -44,8 +44,8 @@ test("the Roadmaps list", async () => {
 
   const plain = draw(ROWS);
   assert.deepEqual([plain.titles, plain.count], [["payments", "search"], "2 of 5"]);
-  for (const words of ["9 of 14", "2 streams", "Drifting: 3 steps late", "2h ago", "Active"]) assert.ok(plain.rows[0]!.includes(words), words);
-  for (const words of ["1 stream<", "Drifting: 1 step late"]) assert.ok(plain.rows[1]!.includes(words), words);
+  for (const words of ["9 of 14", "2 streams", "Drifting: 3 steps<", "2h ago", "Active"]) assert.ok(plain.rows[0]!.includes(words), words);
+  for (const words of ["1 stream<", "Drifting: 1 step<"]) assert.ok(plain.rows[1]!.includes(words), words);
   assert.ok(plain.rows.every((row) => row.match(/<a /g)?.length === 1), "one row is one link");
 
   assert.equal(draw(ROWS, "status=all").count, "5 of 5", "one with another status is under All");

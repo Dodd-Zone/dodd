@@ -42,7 +42,8 @@ export function RoadmapsList({ view, project }: { view?: Loading<View>; project?
           key={r.slug} as={Link} {...clock} href={`/roadmaps/${encodeURIComponent(r.slug)}`} recordKey={r.project} title={r.title}
           progress={{ total: counts.total, done: counts.done, running: counts.doing, waiting: counts.waiting, blocked: counts.blocked }}
           streams={r.streamCount} lastActivity={r.mtime} status={STATUS[r.status] ?? r.status}
-          warning={r.driftCount ? `Drifting: ${r.driftCount} ${r.driftCount === 1 ? "step" : "steps"} late` : null}
+          // Steps whose status disagrees with their task. Not "late", as in the frame: no date is compared.
+          warning={r.driftCount ? `Drifting: ${r.driftCount} ${r.driftCount === 1 ? "step" : "steps"}` : null}
         />
       )}
     />
