@@ -12,6 +12,7 @@ section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(--dodd-
 .ex-end { display: flex; justify-content: flex-end; }
 .ex:has(.ex-end), .ex:has(.ex-end) > .ex-node { width: 100%; }
 .ex-plain { min-width: 44px; min-height: 44px; border: 1px solid var(--dodd-color-outline); border-radius: 6px; background: none; color: inherit; font: inherit; }
+.ex-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); }
 .ex-wide, .ex-wide > .ex-node { width: min(1000px, 100%); }
 .ex-narrow > .ex-node { max-width: min(280px, 100%); }
 .ex-tall { min-height: 200px; }

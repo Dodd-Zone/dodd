@@ -4,8 +4,8 @@ The Dodd component library: one package that the dashboard (React) and the View 
 elements for sandboxed project reports and apps) both build from, so they share tokens, CSS and
 `data-part` names. Its home is this package so neither host owns the components (decisions D31 and
 D32 in the redesign plan). It holds the
-design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, and the
-action components. More land here as they are approved. Examples and tests
+design tokens, a vendored Tabler icon subset, the eight status glyphs with a `Status` component, the status and label
+components, and the action components. More land here as they are approved. Examples and tests
 use made-up data only: the repository is public.
 
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
@@ -21,6 +21,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/icons/react` | `<Icon name="search" size={16} />`: size 16 or 20 (anything else throws), 1.5 px stroke at both, `currentColor`, hidden from assistive technology unless `label` has text. Names are Tabler names; semantic aliases (such as `review`) may be added later. |
 | `@dodd/ui/icons` | `iconSvg(name, { size, label })`: the same icon as an inline SVG string, with no React import, for the View Kit. |
 | `@dodd/ui/status`, `@dodd/ui/status/html` | `<Status kind="done" />` and `statusHtml("done")`: glyph and word, coloured text, no fill. Parts: `glyph`, `label`. Style with `@dodd/ui/status.css` (knobs `--status-gap`, `--status-glyph-size`). The React and plain outputs are byte-identical; the self-test checks it. |
+| `@dodd/ui/count-badge`, `/key`, `/tag`, `/owner-mark`, `/working-now`, `/risk-mark`, `/time` | The status and label components, each with its `.css`; `/key/html`, `/tag/html` and `/time/html` are the plain forms. See "Status and labels". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
@@ -35,11 +36,55 @@ An emerald-filled control (a primary button) is the exception, because an inset 
 ring stays outside, or set `--dodd-focus-color: var(--dodd-color-on-emerald)` on the control.
 
 `kind` is the glyph set, one glyph per status on every page (decision D33): `todo`, `running`,
-`waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. A later `tone` mapping (healthy,
-attention, off, protected, unknown) will map custom labels onto these glyphs; it is not part of
-this package yet. The glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons.
+`waiting`, `late`, `done`, `failed`, `blocked`, `skipped`. `kind` also takes a tone: `healthy` (the check),
+`attention` (the circle with an exclamation, never a triangle), `off` (the dashed circle), `protected` (Tabler's lock) and
+`unknown` (a question mark). The eight glyphs are Dodd's own drawings (`src/status/glyphs.ts`), not pack icons, and stay the only ones.
 The glyph is hidden from assistive technology because the visible word names the status; a blank
 `label` keeps the default word, so a status never has an empty name.
+
+A label that comes from data goes through `statusOf(label, map?)`: `<Status {...statusOf(item.state)} />`. It knows the
+design's words (Applied, Approved, Answered, Kept, Sent as an issue, Rejected, Withdrawn, On, Active, Open, Returned), `map` adds
+or replaces words for one place, any other word is neutral (the hollow circle) with its own text, and a missing value is "Unknown".
+It never throws; `Status` itself refuses a `kind` that does not exist.
+
+## Status and labels
+
+The same contract as the action components below. A prop with a fixed set of values refuses any other one. Text, numbers and times
+from data never throw: one that is missing or unreadable is "–" or says that it is unknown.
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Count badge** (React only) | `count`, `label` (what is counted, for assistive technology), `partial` ("12+"), `tone` (`amber`, `coral`) | `--count-badge-padding` | `value`, `name` |
+| **Key** | `value` (missing: "–") | `--key-width` | none |
+| **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
+| **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
+| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as` | `--working-now-gap` | `glyph`, `label` |
+| **Risk mark** (React only) | `risk` (`public`, `outside`) | `--risk-mark-gap` | `label` |
+| **Time** | `value`, `now`, `timeZone`, `format`, `exact` | `--time-height` | `control`, `text`, `exact`, `tip` |
+
+- A count badge is only for things that need the owner. Zero draws nothing; a count that could not be read is "–", never 0.
+- The coral of a badge does not say "failed" to everybody. Put that word, or "waiting", in the text near the badge.
+- **Working now** takes the whole record of a session. Without a `finishedAt` it is active; when the start is missing, unreadable, ahead of now or
+  after the end, it says "Session state unknown".
+- `--key-width` and `--tag-width`, set on a list, give its leading keys or tags one width so the titles line up. A longer one still grows.
+- **Time** takes a plain date (`2026-12-24`, the same day in every zone) or a moment (a `Date`, epoch milliseconds, or an ISO string with
+  its offset, `+04:00` or `+0400`). A string with a clock time and no offset is unreadable, because it would mean another moment on another machine. The
+  host passes `now` and `timeZone`, so the server and the browser say the same. A value, `now` or zone that can't be read shows "–", named "Time unknown".
+
+| `format` | Says |
+| --- | --- |
+| `relative` | "just now", "12 min ago", "3h ago", "yesterday", "5 days ago", "3 weeks ago", "in 18 min", "tomorrow", "in 3 days" |
+| `ago` | Like `relative`, for what has happened. Up to five minutes ahead is "just now", because two clocks never quite agree; further ahead is unknown |
+| `due` | "Today", "Tomorrow", "in 3 days", and in amber "3 days overdue", or "2h overdue" when a clock time has passed |
+| `agenda` | "Today", "Tomorrow" in amber, "Thu 24 Dec", "3 days overdue" in amber |
+| `date` | "24 Dec", with the year outside the current one |
+| `clock` | "today 03:00", "tomorrow 03:00", "28 Dec 08:00", and "in 18 min" for less than an hour ahead |
+| `waited` | "waited 2 days", "waited 5h"; more than five minutes ahead is unknown |
+
+- Under 24 hours a time is counted in hours, after that in calendar days of `timeZone`.
+- The text is a control: hover, keyboard focus, a press and a tap show the exact time, which is also in its accessible name. Inside a link or
+  a button set `exact={false}`; there is no control either where the text already is the exact time.
+- `timeWords` and `elapsed` give the same words as text, for a sentence.
 
 ## Action components
 
@@ -84,9 +129,9 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
 
-`src/examples/actions.tsx` has one example per variant and state. The self-test, the browser tests
-(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`) and the examples page use the same list; `src/examples/cases.tsx` holds the small
-hosts of the browser tests, at `#cases` on that page:
+`src/examples/actions.tsx` and `status.tsx` have one example per variant and state. The self-tests, the browser tests
+(`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`) and the examples page use the same list; `src/examples/cases.tsx`
+holds the small hosts of the browser tests, at `#cases` on that page:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 
 ## Tokens

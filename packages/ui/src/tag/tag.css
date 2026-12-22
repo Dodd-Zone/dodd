@@ -1,0 +1,32 @@
+/* Tag: a small grey label. Needs tokens.css. Knobs: --tag-width (one width for the tags that lead a list, so titles
+   line up; a longer word still grows). Parts: label, note. */
+.dodd-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dodd-space-sm);
+  max-width: 100%;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+
+.dodd-tag > [data-part='label'] {
+  box-sizing: border-box;
+  min-width: var(--tag-width, 0);
+  padding: var(--dodd-space-xs) var(--dodd-space-sm);
+  border-radius: var(--dodd-radius-sm);
+  background: var(--dodd-color-raised);
+  overflow-wrap: break-word;
+  text-align: center;
+}
+
+.dodd-tag:is([data-kind='runner'], [data-kind='priority']) > [data-part='label'] {
+  font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
+  font-variant-numeric: tabular-nums;
+}
+
+.dodd-tag > [data-part='note'] { color: var(--dodd-color-text-muted); }
+
+/* The fill goes under forced colours, so an edge takes its place. */
+@media (forced-colors: active) {
+  .dodd-tag > [data-part='label'] { outline: var(--dodd-border-width) solid CanvasText; outline-offset: calc(-1 * var(--dodd-border-width)); }
+}

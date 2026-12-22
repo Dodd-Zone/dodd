@@ -2,6 +2,12 @@
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
 import { cases } from './cases.tsx';
+import { statusExamples } from './status.tsx';
+
+const examples = [
+  ...actionExamples,
+  ...statusExamples,
+];
 
 const id = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -10,15 +16,15 @@ function Cases() {
 }
 
 function Page() {
-  const components = [...new Set(actionExamples.map((e) => e.component))];
+  const components = [...new Set(examples.map((e) => e.component))];
   return (
     <main>
-      <h1>Action components</h1>
+      <h1>@dodd/ui components</h1>
       {components.map((component) => (
         <section key={component} data-component={id(component)}>
           <h2>{component}</h2>
           <div className="ex-list">
-            {actionExamples.filter((e) => e.component === component).map((e) => (
+            {examples.filter((e) => e.component === component).map((e) => (
               <div key={e.name} className={`ex ${e.frame ?? ''}`} data-example={id(e.name)}>
                 <span className="ex-name">{e.name}</span>
                 <div className="ex-node">{e.node}</div>
@@ -30,7 +36,7 @@ function Page() {
       <section data-component="plain">
         <h2>Plain HTML, without a script</h2>
         <div className="ex-list">
-          {actionExamples.filter((e) => e.html).map((e) => (
+          {examples.filter((e) => e.html).map((e) => (
             <div key={`${e.component} ${e.name}`} className={`ex ${e.frame ?? ''}`} data-example={id(`${e.component} ${e.name}`)}>
               <span className="ex-name">{`${e.component} · ${e.name}`}</span>
               <div className="ex-node" dangerouslySetInnerHTML={{ __html: e.html! }} />

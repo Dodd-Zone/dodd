@@ -10,9 +10,10 @@ const markLive = (node: HTMLElement | null) => node?.setAttribute('data-js', '')
 /**
  * Shows the tip inside an element while the pointer is over it or its control has keyboard focus. Escape hides
  * it without moving focus; a press hides it too. Spread `root` on the wrapper and put `tip` on the tip, which
- * comes right after its control.
+ * comes right after its control. With `press: 'toggle'` a press or a tap shows and hides it, for a control that does nothing
+ * else; a press anywhere outside hides it as well.
  */
-export function useTooltip(placement?: Placement) {
+export function useTooltip(placement?: Placement, { press = 'hide' }: { press?: 'hide' | 'toggle' } = {}) {
   const tip = useRef<HTMLSpanElement>(null);
   const stop = useRef<(() => void) | null>(null);
   const hide = useCallback(() => {
@@ -34,7 +35,11 @@ export function useTooltip(placement?: Placement) {
       e.stopPropagation();
       hide();
     };
+    const onPress = (e: Event) => {
+      if (!popup.parentElement?.contains(e.target as Node)) hide();
+    };
     document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPress, true);
     // While the tip shows, the host may replace the control or take the tip away, or the control may open something.
     const wrapper = popup.parentElement!;
     const watcher = new MutationObserver(() => {
@@ -45,6 +50,7 @@ export function useTooltip(placement?: Placement) {
     watcher.observe(wrapper, { childList: true, subtree: true, attributeFilter: ['aria-expanded'] });
     stop.current = () => {
       document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPress, true);
       watcher.disconnect();
       unplace();
     };
@@ -55,7 +61,8 @@ export function useTooltip(placement?: Placement) {
       if (e.pointerType !== 'touch') show();
     },
     onPointerLeave: (e: PointerEvent<HTMLElement>) => {
-      if (!e.currentTarget.querySelector(':focus-visible')) hide();
+      // A finger leaves at the end of every tap, just before its click.
+      if (e.pointerType !== 'touch' && !e.currentTarget.querySelector(':focus-visible')) hide();
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
       if (e.target.matches(':focus-visible')) show();
@@ -63,7 +70,7 @@ export function useTooltip(placement?: Placement) {
     onBlur: (e: FocusEvent<HTMLElement>) => {
       if (!e.currentTarget.matches(':hover')) hide();
     },
-    onClickCapture: hide,
+    onClickCapture: () => (press === 'toggle' && !stop.current ? show() : hide()),
   };
   return { root, tip };
 }

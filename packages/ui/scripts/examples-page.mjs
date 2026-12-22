@@ -11,6 +11,7 @@ import { isMainModule } from '@dodd/core-lib/is-main';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CSS = [
   'tokens/tokens', 'focus/focus', 'status/status', 'tooltip/tooltip', 'button/button', 'text-link/text-link',
+  'count-badge/count-badge', 'key/key', 'tag/tag', 'owner-mark/owner-mark', 'working-now/working-now', 'risk-mark/risk-mark', 'time/time',
   'copy/copy', 'path/path', 'menu/menu', 'confirm/confirm', 'examples/examples',
 ];
 

@@ -1,4 +1,6 @@
+import { iconTree } from '../icons/svg.ts';
 import { el, toHtml, type El } from '../markup.ts';
+import { textOf } from '../text.ts';
 
 /** The eight statuses (D33): one glyph per status, the same on every page. */
 export const STATUS_KINDS = ['todo', 'running', 'waiting', 'late', 'done', 'failed', 'blocked', 'skipped'] as const;
@@ -14,6 +16,20 @@ export const STATUS_LABEL: Record<StatusKind, string> = {
   blocked: 'Blocked',
   skipped: 'Skipped',
 };
+
+/** States that say what they mean in another status's glyph and colour (D33); a lock and a question mark stand for the two that have none. */
+export const STATUS_TONES = ['healthy', 'attention', 'off', 'protected', 'unknown'] as const;
+export type StatusTone = (typeof STATUS_TONES)[number];
+export type StatusName = StatusKind | StatusTone;
+
+export const TONE_LABEL: Record<StatusTone, string> = {
+  healthy: 'Healthy',
+  attention: 'Needs attention',
+  off: 'Off',
+  protected: 'Protected',
+  unknown: 'Unknown',
+};
+const TONE_GLYPH: Partial<Record<StatusTone, StatusKind>> = { healthy: 'done', attention: 'late', off: 'skipped' };
 
 /** Dodd's own drawings on a 16 grid (not pack icons), stroked 1.5 px, round caps, `currentColor`. */
 type Shape = readonly [tag: string, attrs: ReadonlyArray<readonly [string, string]>];
@@ -45,6 +61,10 @@ export function isStatusKind(kind: unknown): kind is StatusKind {
   return (STATUS_KINDS as readonly unknown[]).includes(kind);
 }
 
+export function isStatusName(name: unknown): name is StatusName {
+  return isStatusKind(name) || (STATUS_TONES as readonly unknown[]).includes(name);
+}
+
 /** The drawing alone, for a component that shows its own word beside it. */
 export function glyphTree(kind: StatusKind): El {
   return el(
@@ -67,16 +87,17 @@ export interface StatusOptions {
  * Glyph and word, coloured text, no fill. The glyph is hidden from assistive
  * technology: the visible word is the accessible name. Parts: glyph, label.
  */
-export function statusTree(kind: StatusKind, { label, className }: StatusOptions = {}): El {
-  if (!isStatusKind(kind)) throw new Error(`unknown status: ${String(kind)}`);
-  const word = label?.trim() || STATUS_LABEL[kind];
+export function statusTree(kind: StatusName, { label, className }: StatusOptions = {}): El {
+  if (!isStatusName(kind)) throw new Error(`unknown status: ${String(kind)}`);
+  const own = isStatusKind(kind) ? kind : TONE_GLYPH[kind];
+  const word = textOf(label) || (isStatusKind(kind) ? STATUS_LABEL[kind] : TONE_LABEL[kind]);
   return el('span', [['class', className ? `dodd-status ${className}` : 'dodd-status'], ['data-kind', kind]], [
-    el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], [glyphTree(kind)]),
+    el('span', [['data-part', 'glyph'], ['aria-hidden', 'true']], own ? [glyphTree(own)] : kind === 'protected' ? [iconTree('lock')] : '?'),
     el('span', [['data-part', 'label']], word),
   ]);
 }
 
 /** The status as plain HTML for the View Kit; pair it with status.css. */
-export function statusHtml(kind: StatusKind, options?: StatusOptions): string {
+export function statusHtml(kind: StatusName, options?: StatusOptions): string {
   return toHtml(statusTree(kind, options));
 }
