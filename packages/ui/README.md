@@ -35,6 +35,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/menu`, `@dodd/ui/menu.css` | `<Menu items={…} onSelect={…} />` (React only). |
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
+| `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 
 In a container that clips its children (`overflow: hidden` or a scroller), draw the focus ring inset: set `--dodd-focus-offset: -2px` on that container.
@@ -217,7 +218,8 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Two groups with the same `name` in one form are one group to the browser: choosing in one clears the other.
 - After a form reset, a controlled Switch, Checkbox or Radio group shows its first state until the host renders again: reset the host's state too.
 - An uncontrolled group keeps its choice while other options come and go. When the chosen option itself goes, nothing is chosen; when the option
-  of `defaultValue` comes back, it is chosen again. A choice that has to outlive its option belongs to the host (`value`).
+  of `defaultValue` comes back, it is chosen again. An option of `defaultValue` that comes after somebody has picked another one does not
+  replace that pick; it is what a form reset goes back to. A choice that has to outlive its option belongs to the host (`value`).
 - An input without a Field needs an `aria-label` (Search field and Switch have `label` for it). One that nothing names throws;
   a name that is passed but blank gives "Unnamed field".
 - `group` on a Field is for a RadioGroup, ChoiceChips or CheckboxGroup. A Checkbox has its own label.
@@ -231,6 +233,36 @@ The same contract. A **Field** gives one input its label, help and error; the in
 - Load `text-field.css` with `search-field.css`, and `button.css` with `switch.css` (its spinner).
 
 `src/examples/inputs.tsx` has the examples, `src/inputs.selftest.ts` the self-test and `apps/control-plane/e2e/specs/23-ui-inputs.spec.mjs` the browser tests.
+
+### Inputs that open a list
+
+```tsx
+<Select label="Status" options={statuses} value={status} onValueChange={setStatus} />
+<Field label="Project"><Combobox name="project" options={projects} defaultValue={task.project} /></Field>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `scrim`, `box`, `head`, `title`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note` |
+| **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
+| **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
+
+- All three need `text-field.css`, `button.css` and `focus.css` too.
+- **Which one:** Select for up to about ten options, Combobox for more or for records. Combobox only chooses: a text that is no option is not
+  taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`.
+- `label` stands in the button before the value ("Status: Open", "Type · 3") and names it: use it in a toolbar. In a Field leave it out.
+- `value` may be what a link brought: a Select takes a list too and names all of it, and a value that no option has is shown as it is, kept
+  and posted. The next choice takes its place. An empty list is the option whose value is `''`, where there is one.
+- The list is in the top layer, 4px from its control, above it when there is no room below. At 760px and less it is a sheet at the lower edge
+  of the screen; the Combobox then has its text field in the sheet.
+- The focus stays on the control, which names the active option (`aria-activedescendant`). Arrows, Home, End, Page Up and Page Down move,
+  Enter chooses, Space too except in a Combobox, letters find an option by its key or label, Tab goes on without choosing.
+- Escape closes the list and is then handled (`defaultPrevented`): a panel or dialog that listens for it must look at that. The next one is theirs.
+- It opens on a click, not on the press before it, so a second click that something else refused does not open it.
+- With a `name` a hidden native `<select>` posts the choice, and a form's own `onChange` hears of it. `required` is only said, not checked.
+- `src/use-popover.ts` and `src/tooltip/place.ts` are what the list shares with Menu: the top layer, the place, the press outside.
+
+`src/examples/selects.tsx` has the examples, `src/selects.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-selects.spec.mjs` the browser tests.
 
 ## Rows and lists
 

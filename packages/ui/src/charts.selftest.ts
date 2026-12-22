@@ -5,6 +5,7 @@ import { renderToStaticMarkup as render } from 'react-dom/server';
 import { chartExamples } from './examples/charts.tsx';
 import { NOW, ZONE } from './examples/status.tsx';
 import { FlowChart, flowChartHtml, HealthStrip, HEALTH_STATES, RunDots, RUN_STATES, type FlowChartOptions, type HealthLine, type RunDotsProps } from './index.ts';
+import { textInMarkup as words } from './markup-text.ts';
 
 let passed = 0;
 const test = (name: string, fn: () => void) => {
@@ -46,7 +47,6 @@ test('Run dots: a run that never started or is not known is not ok, and no answe
 });
 
 const line = (options: Partial<HealthLine>) => render(createElement(HealthStrip, { lines: [{ name: 'Jobs', state: 'healthy', ...options }] }));
-const words = (html: string) => html.replace(/<svg.*?<\/svg>|<[^>]*>/g, '');
 
 test('Health strip: every line says its state, and what is not known is never healthy', () => {
   assert.deepEqual(HEALTH_STATES.map((state) => words(line({ state }))), ['healthy: Jobs', 'failed: Jobs · failed', 'stale: Jobs · stale', 'unavailable: Jobs · status unavailable', 'Jobs · Loading…']);

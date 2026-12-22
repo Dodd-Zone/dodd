@@ -59,6 +59,7 @@ lines written before fragments, which the release keeps.
 - **Fixed:** An update or a restart from the dashboard keeps a background start in the background.
 - **Fixed:** Update now no longer asks you to close the dashboard's own launcher programs — on Windows, a program the launcher started beside the dashboard (a pack's service) no longer counts as blocking the update, and the updater waits up to about 20 seconds for an agent's Stop-hook verify to end before it refuses. It takes effect from the update after the one that installs it.
 - **Fixed:** Clearer upgrade steps and plugin update advice — A release lists a repeated upgrade step once, and doctor says what a plugin update really brings.
+- **Fixed:** A repository is read only from an address on GitHub's own host — Dodd compares the host as a whole.
 - **Security:** Doctor checks the dashboard's route cache — an entry passes only as a copy of a file the release ships
 - **Security:** Secret masks and the leak scan know GitHub's current app token format — one shared, linear-time scan for GitHub tokens and JWTs replaces the separate patterns.
 
