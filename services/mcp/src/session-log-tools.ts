@@ -12,6 +12,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "no
 import { dirname, join, relative } from "node:path";
 import { z } from "zod";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { localDate } from "@dodd/core-lib/local-date";
 import { checkpointFile, findSecrets, GENERAL_MISSION, GENERAL_MISSION_README, isWritableSessionFolder, newSessionFolderName, parseFrontmatter, parseHome, parseLog, resolveSessionHome, SESSION_ID_KEYS, sessionIdsInHead, validateLog } from "@dodd/lessons";
 import { findSessionLogs, isSessionId, NativeHarness, ProviderInstance, sessionContinuityError, type SessionLogMatch } from "@dodd/tasks";
 
@@ -205,7 +206,7 @@ export function writeSessionLog(workspaceRoot: string, a: SessionLogArgs, now = 
   const general = home.home === `missions/${GENERAL_MISSION}`;
   const generalReadme = join(contentDir, "missions", GENERAL_MISSION, "README.md");
   if (!general && !existsSync(join(contentDir, ...home.home.split("/")))) return fail(`the home ${home.home} does not exist`);
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(a.date ?? "") ? (a.date as string) : now.toISOString().slice(0, 10);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(a.date ?? "") ? (a.date as string) : localDate(now);
   const folderRel = home.folder ? home.folder.rel : `${home.sessions}/${newSessionFolderName(contentDir, home.sessions, { date, slug: a.slug ?? null, sessionId: a.session_id })}`;
   if (!isWritableSessionFolder(folderRel)) return fail(`not a session folder: ${folderRel}`);
   const folderAbs = join(contentDir, ...folderRel.split("/"));

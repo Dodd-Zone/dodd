@@ -37,7 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { loadRules, scanText, textRulesFor } from './lib/leak-rules.mjs';
+import { BINARY, allowEntry, loadRules, parseAllowlist, scanText, textRulesFor } from './lib/leak-rules.mjs';
 
 const argv = process.argv.slice(2);
 const arg = (name) => {
@@ -92,24 +92,17 @@ if (arg('--text')) {
 
 // ---------- allowlist ----------
 const ALLOW_FILE = path.join(ROOT, '.leak-scan-allow.json');
-let allow = [];
+let allowRes = [];
 if (fs.existsSync(ALLOW_FILE)) {
   try {
-    allow = JSON.parse(fs.readFileSync(ALLOW_FILE, 'utf8'));
+    allowRes = parseAllowlist(fs.readFileSync(ALLOW_FILE, 'utf8'));
   } catch (e) {
-    console.error(`[leak-scan] ${ALLOW_FILE} is not valid JSON: ${e.message}`);
+    console.error(`[leak-scan] ${ALLOW_FILE}: ${e.message}`);
     process.exit(1);
   }
 }
-const badAllow = allow.filter((a) => !a || typeof a.path !== 'string' || typeof a.rule !== 'string' || !String(a.reason ?? '').trim());
-if (badAllow.length) {
-  console.error(`[leak-scan] every allowlist entry needs path, rule and reason: ${JSON.stringify(badAllow)}`);
-  process.exit(1);
-}
-const globRe = (g) => new RegExp('^' + g.split('**').map((p) => p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*') + '$');
-const allowRes = allow.map((a) => ({ ...a, re: globRe(a.path), used: 0 }));
 const allowed = (file, rule) => {
-  const hit = allowRes.find((a) => a.re.test(file) && (a.rule === '*' || a.rule === rule));
+  const hit = allowEntry(allowRes, file, rule);
   if (hit) hit.used++;
   return Boolean(hit);
 };
@@ -153,12 +146,9 @@ try {
   console.error(`[leak-scan] not a git checkout: ${ROOT}`);
   process.exit(2);
 }
-// The scanner's own allowlist names rules, not terms; skip binaries.
-const BINARY = /\.(png|jpe?g|gif|ico|webp|woff2?|ttf|otf|pdf|zip|gz|db|sqlite|wasm)$/i;
-
 const findings = [];
 for (const { name, path: file, read } of entries) {
-  if (BINARY.test(file)) continue;
+  if (BINARY.test(file)) continue; // the scanner's own allowlist names rules, not terms
   let text;
   try {
     text = read();

@@ -91,6 +91,7 @@ import {
   writeFileAtomic,
   yamlLib,
 } from "../../packages/lessons/src/index.mjs";
+import { localDate } from "../../packages/core-lib/src/local-date.mjs";
 import { publishOutcome } from "../../packages/core-lib/src/outcomes.mjs";
 import { pendingApprovals, readActivationState } from "../../packages/lessons/src/activation.mjs";
 import { spawnSync } from "node:child_process";
@@ -205,7 +206,7 @@ const commands = {
     for (const l of picked) {
       const parts = splitFrontmatter(fs.readFileSync(path.join(ws, LESSONS_DIR, l.id, "README.md"), "utf8"));
       const fm = yaml.parse(parts.yaml);
-      fm.sources = [`exported ${new Date().toISOString().slice(0, 10)} from another Dodd workspace; its sources stay there`];
+      fm.sources = [`exported ${localDate()} from another Dodd workspace; its sources stay there`];
       fm.recurrences = [];
       writeFileAtomic(path.join(path.resolve(out), l.id, "README.md"), `---\n${yaml.stringify(fm, { lineWidth: 0 })}---\n${parts.body.startsWith("\n") ? "" : "\n"}${parts.body}`);
     }

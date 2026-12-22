@@ -60,7 +60,7 @@ import { stateDirOf } from "../../../packages/lessons/src/names.mjs";
 import { activeHold } from "../../../packages/core-lib/src/notices.mjs";
 import { gitInfo } from "../../../packages/core-lib/src/presence.mjs";
 import { scanOutward } from "../../../ops/scripts/lib/leak-rules.mjs";
-import { decide as decideGitGuard, holdDecision, outwardDecision } from "./git-guard-lib.mjs";
+import { decide as decideGitGuard, holdDecision, outwardDecision, repoOfOrigin } from "./git-guard-lib.mjs";
 import { decide as decideVerify } from "./verify-hook.mjs";
 import { adviseForHook } from "./model-advisor.mjs";
 
@@ -179,11 +179,11 @@ function gitGuardVerdict(input, env, ws) {
     let v = decideGitGuard(input, { home: ws });
     if (!v && ws) {
       const stateDir = stateDirOf(ws);
-      v = holdDecision(input, { holdFor: (repo) => activeHold(stateDir, repo), cwdRepo: () => gitInfo(input.cwd).repo?.toLowerCase() ?? null });
+      v = holdDecision(input, { holdFor: (repo) => activeHold(stateDir, repo), cwdRepo: () => gitInfo(input.cwd, repoOfOrigin).repo });
     }
     if (!v && env.DODD_OUTWARD_GUARD !== "0") {
       try {
-        v = outwardDecision(input, { scan: (t) => scanOutward(t, CORE), repoOf: (dir) => gitInfo(dir).repo ?? null, env });
+        v = outwardDecision(input, { scan: (t) => scanOutward(t, CORE), repoOf: (dir) => gitInfo(dir, repoOfOrigin).repo, env });
       } catch {
         /* its own fail-open */
       }
