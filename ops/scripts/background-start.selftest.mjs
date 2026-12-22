@@ -466,6 +466,31 @@ async function adapter() {
     check(`an end ${when} leaves nothing running`, code === 1 && mine.length > 0 && !left.length && !later && !await listening(port), { code, had, mine, left, later });
   }
 
+  // The start brings up its launcher after it was asked to end, and ends itself. macOS and Linux then give the
+  // launcher another parent, so its parent no longer says whose it is. (Windows has no such request.)
+  if (process.platform !== 'win32') {
+    const late = path.join(tmp, 'late-start.mjs'), ready = path.join(tmp, 'late-ready'), started = path.join(tmp, 'late-pid');
+    write(late, `import fs from 'node:fs'; import { spawn } from 'node:child_process';
+      process.on('SIGTERM', () => { fs.writeFileSync(${JSON.stringify(started)}, String(spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }).pid)); process.exit(1); });
+      setInterval(() => {}, 1000); fs.writeFileSync(${JSON.stringify(ready)}, '');`);
+    const start = [ws, String(port), 'adapter/fixture-launch', late];
+    for (const [who, end] of [
+      ['the start command', () => startBackground({ ws, port, strategy: start[2], env, timeoutS: 0, command: [late], stop: () => until(() => fs.existsSync(ready)) })],
+      ['the background process, asked directly', async () => {
+        const runner = spawn(process.execPath, [path.join(CORE, 'ops/scripts/lib/background-runner.mjs')], { cwd: ws, env: { ...env, DODD_RUNNER_START: JSON.stringify(start) }, detached: true, stdio: 'ignore' });
+        await until(() => fs.existsSync(ready));
+        runner.kill('SIGTERM');
+        await new Promise((resolve) => runner.once('exit', resolve));
+      }],
+    ]) {
+      for (const file of [ready, started]) fs.rmSync(file, { force: true });
+      await end();
+      const pid = Number(fs.readFileSync(started, 'utf8')), row = processSnapshot().get(pid);
+      if (row) process.kill(pid, 'SIGKILL');
+      check(`${who} also ends what was started after the request to end`, pid > 1 && !row && !fs.existsSync(backgroundFile(ws)), row);
+    }
+  }
+
   // What cannot be written is said, and never with the log of an earlier start.
   const broken = make('unwritable workspace');
   write(path.join(broken, '.dodd/logs/dodd-2026-01-01.log'), '2026-01-01T10:00:00.000Z [runner] background start: port 1, strategy standard, runner pid 1, node 1\n2026-01-01T10:00:01.000Z an earlier start\n');
