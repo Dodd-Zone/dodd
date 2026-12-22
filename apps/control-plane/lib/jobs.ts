@@ -82,8 +82,8 @@ export function setJobNoteByName(name: string, note: string | null): { job: stri
 }
 
 /** Set (cron) or clear (null) a job's schedule override; validated, written to dodd.config.yaml. */
-export function setJobScheduleByName(name: string, cron: string | null): ScheduleResult {
-  return setJobSchedule(getJobsService(), name, cron);
+export function setJobScheduleByName(name: string, cron: string | null, timezone?: string): ScheduleResult {
+  return setJobSchedule(getJobsService(), name, cron, timezone);
 }
 
 /** scheduler.paused: every scheduled fire is skipped while true. */

@@ -47,7 +47,8 @@ jobs:
     enabled: true          # the only on/off switch for a job
   daily-briefing:
     enabled: false
-    cron: "30 9 * * 1-5"   # schedule override, five fields, in the job's timezone
+    cron: "30 9 * * 1-5"   # schedule override, five fields
+    timezone: Europe/London # the zone that schedule is read in
     category: Briefings    # the kind of work, a tag and filter on System > Jobs (display.category)
     group: Morning         # the section System > Jobs files it under here (display.group, else its module)
     note: costs ~$3 a run  # why it is set this way here, shown on System > Jobs
@@ -113,10 +114,22 @@ request.
 **`jobs.<name>.cron`**: a schedule override, replacing the definition's
 `frequency`/`time`/`cron`.
 - Five fields, validated by both cron libraries the scheduler uses.
-- The "Change" schedule editor on System > Jobs writes it.
+- **Always write `timezone` with it** (below): the time you mean plus the name of its zone. Never convert
+  the time yourself. A `cron` without `timezone` is read in the definition's zone, which is UTC for
+  every job the core ships.
+- The "Change" schedule editor on System > Jobs writes both, and "Use the default" removes both.
 - The running scheduler picks it up within 30 seconds.
-- A change never starts a run: if the new schedule makes a past fire look
-  missed, that fire is recorded as skipped.
+- A change on the dashboard never starts a run: if the new schedule makes a past fire look
+  missed, that fire is recorded as skipped. An edit in the file, of `cron` or `timezone`, does not do
+  this: if the new time has already passed that day, the job can still run for it.
+
+**`jobs.<name>.timezone`**: the zone the job's schedule is read in, as an IANA name
+(`Europe/London`, `Asia/Tokyo`), instead of the definition's.
+- It works without `cron` too: the definition's schedule then runs at that hour in this zone.
+- The job's own date (`{{date}}`, the date in its report's path) follows it.
+- Clock changes are handled by the zone: 09:00 stays 09:00 in summer and in winter. A job set inside the hour that
+  is skipped in spring does not run that day; one inside the hour that comes twice in autumn can run twice.
+- A name that doesn't exist takes the job off the schedule, and its row says why.
 
 **`scheduler.paused`**: `true` stops every scheduled fire.
 - Each skipped fire is recorded with the reason.
@@ -203,7 +216,7 @@ key, for example `job:` for `jobs:`):
 
 - every Claude job is treated as off;
 - node jobs keep their definition defaults;
-- cron overrides and `scheduler.paused` are ignored;
+- cron and time zone overrides and `scheduler.paused` are ignored;
 - System > Jobs shows the error.
 
 A dashboard *started* while the file is broken also cannot read `moduleRoots`, so
