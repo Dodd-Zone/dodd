@@ -303,6 +303,8 @@ try {
   silent("a glob on file names", "Bash", bash("rm -f dist/*.map"));
   silent("git grep -O with a plain pager", "Bash", bash("git grep -Oless foo"));
   silent("relief still holds for a literal temp path", "Bash", bash(`rm -rf ${T}/.dodd/lessons`));
+  silent("a temp copy of the pack trust record", "Bash", bash(`cp ${T}/a.json ${T}/dodd.packs.trust.json`));
+  asks("the live pack trust record", "Bash", bash(`cp ${T}/a.json ${L}/dodd.packs.trust.json`));
 } finally {
   try {
     fs.unlinkSync(link); // remove the link itself, never its target

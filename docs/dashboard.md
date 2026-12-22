@@ -1449,13 +1449,27 @@ shared with the acceptance runner.
 | Flag | Meaning |
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
-| `--only <s>` | Only the spec files whose name contains `<s>` (`--only system`). |
+| `--only <s>` | Only the spec files whose name contains `<s>`, or one of several with commas between them (`--only system,ui-rows`). A name that matches no file stops the run. |
 | `--serve-only` | Build, generate and serve, print the three addresses and wait for Ctrl-C: for exploring a page the way a spec sees it. |
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
 
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
+
+**On GitHub instead of your machine.** `browser-specs.yml` runs only the specs you name, on any branch that has this
+file, and keeps the pictures they take for 7 days:
+
+```bash
+gh workflow run browser-specs.yml --ref <branch> -f specs=outside-pictures,08-settings
+gh run download <run> -n browser-specs -D <folder>
+```
+
+Most specs save a picture only when they fail. A spec saves one with `await shot("name")` in a `flow`, or with `page.screenshot` into the folder
+`process.env.E2E_OUT`. A spec only for pictures goes on a throwaway branch, not into the pull request. The run is no
+test of a pull request: only `ci` tests everything. But it does count on its commit. While it runs, and for good when it
+failed, `evidence.mjs check` refuses that commit, and so does the council's PASS. So try things out on a branch with a
+commit of its own, and look at the names twice before you start it on a pull request's last commit.
 
 For screenshots run `node apps/control-plane/e2e/run.mjs --serve-only --examples`
 from the checkout. Use the printed `ro` address for populated pages and `empty`
@@ -1466,7 +1480,8 @@ and the sample app before serving. If generation fails, stop and start a fresh
 run. Never infer the newest run from a PID or wildcard, reuse another run's
 root, or clear state after a directory change. Ctrl-C lets the runner clean
 up its own copy. To test the generator alone, run
-`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`.
+`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`; CI runs it with the other
+self-tests of the dashboard.
 
 **The workspaces.** `full` has 3 projects and 16 tasks, owner questions (two with long answer
 options, one copied from a real phone screenshot), 15 inbox notes, missions and roadmaps, lessons

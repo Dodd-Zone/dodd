@@ -1,5 +1,5 @@
 /* Copy button: its icon becomes a check or a cross, with "Copied" or "Copy failed" in a box under it, so nothing beside it moves.
-   Needs tokens.css, focus.css and tooltip.css. Knobs: --copy-size. Parts: control, label, glyph, result, tip, live. */
+   Needs tokens.css, focus.css and tooltip.css. Knobs: --copy-size. Parts: control, label, words, glyph, result, tip, live. */
 .dodd-copy {
   --_size: var(--copy-size, var(--dodd-size-control));
   position: relative;
@@ -33,6 +33,17 @@
 @media (hover: hover) {
   .dodd-copy > [data-part='control']:hover { background: var(--dodd-color-hover); color: var(--dodd-color-text); }
 }
+
+/* With words beside the icon. */
+.dodd-copy[data-words] > [data-part='control'] {
+  gap: var(--dodd-space-sm);
+  width: auto;
+  padding: 0 var(--dodd-space-md);
+  border-color: var(--dodd-color-separator);
+  background: var(--dodd-color-surface);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-copy[data-words] > [data-part='control'] > :is([data-part='label'], [data-part='words']) { order: 1; }
 
 /* The words take the place of the tooltip. They cover what is under them for a moment and let every press through. */
 .dodd-copy > [data-part='control'] > [data-part='glyph'] { display: inline-flex; }

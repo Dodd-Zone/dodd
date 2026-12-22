@@ -14,7 +14,7 @@ export function CodeBlock({ write, onResult, ...options }: CodeBlockProps): Reac
   useLayoutEffect(() => (box.current ? watchScrollers([box.current]) : undefined), [options.code]);
   let button: ReactElement | undefined;
   const tree = codeBlockTree(options, (value, label) => {
-    button = <CopyButton value={value} label={label} write={write} onResult={onResult} />;
+    button = <CopyButton value={value} label={label} words="Copy" write={write} onResult={onResult} />;
     return slot('copy');
   });
   return toReact(tree, { parts: { code: { ref: box } }, slots: { copy: button } });

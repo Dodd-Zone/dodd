@@ -1,7 +1,7 @@
 // The feedback and form components of @dodd/ui in a real browser: announcements, timing, focus, narrow places, large text.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
+import { LARGE } from "../lib/device.mjs";
 import { check, rgb, style } from "../lib/examples.mjs";
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
@@ -20,8 +20,6 @@ const again = async (page) => { await page.clock.runFor(150); await page.mouse.d
 const countClicks = (page) => page.evaluate(() => { globalThis.reached = 0; document.addEventListener("click", () => { globalThis.reached += 1; }); });
 const reached = (page) => page.evaluate(() => globalThis.reached);
 const answer = (page, name, value) => page.evaluate(([n, v]) => globalThis[n](v), [name, value]);
-/** The type of the page at twice its size, as with a browser's text-only zoom. */
-const LARGE = `:root { ${Object.entries(cssVariables).filter(([name]) => /^--dodd-type-.*-(size|line)$/.test(name)).map(([name, value]) => `${name}: ${parseFloat(value) * 2}px;`).join(" ")} }`;
 const COMPONENTS = ["toast", "inline-alert", "freshness-line", "form-section", "save-bar"];
 
 describe("Feedback and forms", { concurrency: true }, () => {
@@ -374,9 +372,23 @@ describe("Feedback and forms", { concurrency: true }, () => {
     await name.press("Enter");
     await state("conflict");
     await settled(page);
-    await form.getByRole("button", { name: "Review" }).click();
-    assert.deepEqual(await events(), ["save Atlas", "save Atlas 2", "save Atlas 2", "compare"]);
-    assert.equal(await name.inputValue(), "Atlas 3");
+    const review = async (end) => { await settled(page); await form.getByRole("button", { name: "Review" }).click(); await answer(page, "doddCompare", end); };
+    await review(null);
+    await state("conflict");
+    assert.deepEqual([await name.inputValue(), await events()], ["Atlas 3", ["save Atlas", "save Atlas 2", "save Atlas 2", "compare Atlas 3"]], "a comparison that is only closed changes nothing");
+    // Settled: the form can be saved again, and Discard goes back to what is stored now.
+    await review({ stored: "Theirs", chosen: "Atlas 3" });
+    await state("dirty");
+    await form.getByRole("button", { name: "Save" }).waitFor();
+    await save("conflict");
+    await state("conflict");
+    await review({ stored: "Theirs", chosen: "Both" });
+    await state("dirty");
+    assert.equal(await name.inputValue(), "Both");
+    await settled(page);
+    await form.getByRole("button", { name: "Discard" }).click();
+    assert.equal(await name.inputValue(), "Theirs");
+    await state("clean");
   });
 
   check("save bar: in the form of the README, Discard goes back to what was saved last", async ({ page, ex }) => {

@@ -148,6 +148,21 @@ request.
 - The shared action entry point passes the workspace, core and port explicitly to
   the adapter for `start`, `stop`, `open` and `check`. An adapter refuses a verb it does
   not know with a non-zero exit.
+- **`dodd start`** prints `Starting Dodd` before it reads the config (not with `--plan` or
+  `--json`). It runs the adapter's `check` first and runs `start` only after `ready`. A
+  refusal prints the state word (`busy`, `receipt-missing`, `receipt-stale`,
+  `config-error`) on stdout, and the reason and the adapter's own error text on stderr, with
+  secrets masked. A `check` that leaves a process holding stderr makes `start` wait 15 seconds.
+- **Optional file `launch-adapter.json`**, beside the adapter's entry:
+  `{"schema":"dodd.launch-adapter/1","checksOnStart":true}`. `dodd start` then runs the
+  adapter once, without the separate `check`. Core reads it only when the pack is a
+  contract pack, `dodd.packs.lock.json` pins it, and the pinned identity covers both this
+  file and the entry: list them, and every file the launcher loads, in a contribution's
+  `files`. Without that, with a link in its place, or with anything else in it, the
+  separate check stays. Declare it only when `start` makes every check `check` makes
+  before it starts anything: on a refusal it prints the same state word alone on a stdout
+  line and the reason on stderr, exits with the code `check` would, and leaves no process
+  or port behind. `check` and `prepare` are unchanged. Older cores ignore the file.
 - **Optional verb `status`**, for `dodd status`: print one JSON object on stdout within ten
   seconds and exit 0, without changing anything:
   `{"schema":"dodd.adapter-status/1","components":[{"name":"tunnel","state":"running","pid":1234,"port":null,"uptimeMs":60000,"detail":null}]}`.
@@ -359,8 +374,8 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | `DODD_CSP` | dashboard | `report-only` | The page Content-Security-Policy: `enforce` (the browser blocks what the policy refuses), `report-only` (violations are only logged in the browser console) or `off`. Read per request. |
 | `DODD_CSP_EXTRA` | dashboard | empty | Extra script sources for the CSP, space or comma separated origins (for example a mod that loads a remote script). `'unsafe-inline'` and `'unsafe-eval'` are ignored. |
 | `DODD_NO_BROWSER` | `dodd.mjs open`, `lessons.mjs approve` | off | `1` prints the dashboard URL instead of opening it: no browser, no port probe, and no dashboard start, a pack's launch adapter included. `ci-local.mjs`, `ci-parallel-selftests.mjs` and the self-tests that reach the opener set it, so a test run never opens a tab or starts a dashboard. Agent shells do not set it; the lessons tool guard asks before an agent runs `lessons.mjs approve` without `--print` or `dodd.mjs open` without `--plan`. |
-| `DODD_SELFTEST_TIMEOUT_MS` | the `ops/scripts/ci-parallel-*.mjs` runners | `900000` (15 min) | Time limit for each suite a parallel runner starts. A suite still running at the limit has its process tree killed and fails, named in the output, even if it printed "passed". The slowest suite takes about 260 s on a loaded PC. |
-| `DODD_SELFTEST_CONCURRENCY` | the `ops/scripts/ci-parallel-*.mjs` runners | the CPU count, at least 4, at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners) | How many suites a parallel runner runs at once. Lower it on a busy PC when a local `release.mjs --prepare` or `ci-local.mjs` replay is starved. |
+| `DODD_SELFTEST_TIMEOUT_MS` | the `ops/scripts/ci-parallel-*.mjs` runners, the dashboard's `run-by-name.mjs` | `900000` (15 min) | Time limit for each suite a parallel runner starts. A suite still running at the limit has its process tree killed and fails, named in the output, even if it printed "passed". The slowest suite takes about 260 s on a loaded PC. |
+| `DODD_SELFTEST_CONCURRENCY` | the `ops/scripts/ci-parallel-*.mjs` runners, the dashboard's `run-by-name.mjs` | the CPU count, at least 4, at most 6 (8 for the packages, dashboard and `ci-parallel-selftests.mjs` runners) | How many suites a parallel runner runs at once. Lower it on a busy PC when a local `release.mjs --prepare` or `ci-local.mjs` replay is starved. |
 | other `DODD_*` and `JARVIS_*` variables | the `ops/scripts/ci-parallel-*.mjs` runners, `run-scripts.mjs` | dropped | A suite never sees the switches of the session that starts it (`DODD_LESSONS_TOOL=0`, say), so they cannot change its result. Only the variables that steer self-tests are passed on (`selftestEnv`, `packages/core-lib/src/test-env.mjs`). |
 | `DODD_PACK_ROUTES_DEV` | `apps/control-plane/scripts/pack-routes.selftest.mjs` | off | `1` always serves the pack routes with `next dev`. Otherwise the test reuses the production build in `.next` only when it is newer than every tracked file (CI builds first), and falls back to `next dev` when it is not. |
 | `DODD_ALLOW_REMOTE_WRITES` | dashboard | off | `1` turns off both API write checks (Host and Origin). Reads still need a trusted Host. Only for a deliberate LAN setup. |

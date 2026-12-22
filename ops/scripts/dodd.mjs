@@ -88,6 +88,9 @@ export async function main(input) {
     options = parse(action, argv);
     if (!report.action) throw new Error('unsupported-action');
     if (options.help) { console.log(help); return 0; }
+    // Something to read at once: the config, the pack gate and the adapter's check all take a moment.
+    // `--plan` and `--json` output is read by programs.
+    if (action === 'start' && !options.plan && !options.json) console.log('Starting Dodd');
     const tools = hostTools(process.platform, process.arch);
     // setup sets up the core it runs from (or an explicit --core), never a DODD_CORE left in the shell.
     const core = installPath(options.core || (action === 'setup' ? null : process.env.DODD_CORE) || self);
