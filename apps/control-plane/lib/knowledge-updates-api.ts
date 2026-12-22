@@ -42,7 +42,9 @@ function refusal(args: z.infer<typeof Input>, workspaceRoot: string): Refusal | 
   try {
     const u = createProjectContextService({ workspaceRoot }).getUpdate(args);
     if (!("files" in u)) return u.status === "applied" ? decidedAt(u.appliedAt) : CHANGED;
-    return u.receipt && u.receipt.status !== "intent" ? decidedAt(u.receipt.appliedAt) : CHANGED;
+    // Interrupted: some of its files may be written, and the message says what to do.
+    if (u.receipt?.status === "intent") return {};
+    return u.receipt ? decidedAt(u.receipt.appliedAt) : CHANGED;
   } catch {
     return CHANGED; // it can't be read any more
   }

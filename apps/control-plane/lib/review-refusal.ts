@@ -1,6 +1,6 @@
 // Why a route of the Review page's actions refuses a click with 409 (docs/dashboard.md, "Review"): the stored item
 // isn't what was shown any more ("changed"), or it was decided meanwhile ("decided", with the time when the store
-// keeps one). Decided wins over changed. A 409 without a `reason` is another refusal and says itself what to do.
+// keeps one). Decided wins over changed. A refusal without a `reason` is another one and says itself what to do.
 
 import { NextResponse } from "next/server";
 import { ShownStateError, entryProblem, readActivationState, type ApprovalEntry } from "@dodd/lessons";

@@ -1244,10 +1244,12 @@ owner actions aren't counted; so are the projects' settings (`source: "project"`
 which items show no project. A skill or app folder that is a link can't be approved; it is
 neither listed nor named here.
 
-Reading the list decides nothing. Two of the readers it shares with other pages write as they
-do there: the lessons' parse cache (`.dodd/lessons/index.json`) is written again when a lesson
-file changed, and reading the roadmaps deletes the presence records of sessions that were last
-seen more than 24 hours ago.
+Reading the list decides nothing. The readers it shares with other pages write as they do
+there: the lessons' parse cache (`.dodd/lessons/index.json`) is written again when a lesson
+file changed, reading the roadmaps deletes the presence records of sessions that were last
+seen more than 24 hours ago, and the Inbound sources refresh their caches. For the GitHub pack
+that is a `gh` search, at most one a minute, whose result goes into
+`.dodd/cache/github-inbound.json`.
 
 **A decision in Review applies to the item as it was shown.** Every call that depends on the
 item's state carries the digests it was shown with. When the stored item is another one, the
@@ -1257,8 +1259,14 @@ route writes nothing and answers 409 with a sentence in `error` and a `reason`:
 - `{ error, reason: "decided", at }`: it was decided meanwhile; `at` is the time, or null when
   the store keeps none. This one wins when it changed too.
 
-A 409 without `reason` is another refusal, for example the leak scan's or a busy store. The same
-approval sent twice is one approval, and is answered as done.
+A question that was removed (404) and a candidate whose lesson id was taken since (400) carry
+`reason: "changed"` too. A refusal without `reason` is another one, for example the leak scan's, a
+busy store, or an update of several files that was interrupted: its `error` says what to do.
+
+These calls sent twice are answered as done the second time: approving a lesson, a skill, a check
+or an app, applying a knowledge update, admitting or rejecting a lesson candidate, and the same
+answer or dismissal of a question with the same `request_id`. A merge, a restore and a decision on
+an idea from a session get `decided` the second time.
 
 What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
 (`lib/review-queue.ts`) builds the body and stops while something is missing:
@@ -1275,7 +1283,7 @@ What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
 matching tool calls (`guard`); its Accept then needs `reviewed`. Text that agents wrote is quoted
 and cleaned of invisible characters, and an option that reads like one of Dodd's own buttons is
 shown as `Option 1: "…"`. "Asked by" never shows a path, and names a job only when there is one of
-that name now.
+that name now; when not every job definition can be read, the effect of an answer says so.
 
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the

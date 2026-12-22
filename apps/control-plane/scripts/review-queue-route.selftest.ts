@@ -159,7 +159,7 @@ async function main() {
     const READS: Record<string, string[]> = {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
-      "@dodd/jobs": ["discoverJobDefinitions"],
+      "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "currentSetPreview", "heldOrder", "lessonFromCandidate", "parseFrontmatter", "readQueue", "shownDigest", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
       "@dodd/activation": ["PendingGroup", "currentSetPreview"], "@dodd/project-context": ["ProjectUpdateSummary"],
@@ -349,13 +349,34 @@ async function main() {
     assert.deepEqual(changed(before, snapshot()), []);
     restore(clean);
   });
-  await check("a held candidate's Accept admits it first; without that call the route refuses it, and a second admit too", async () => {
+  await check("a refusal says what happened: an interrupted update gives no reason, a question or a lesson id that is gone does, a broken lesson file no path", async () => {
+    const clean = snapshot();
+    const apply = await send({ path: "/api/knowledge-updates", body: { action: "apply", project: "BB", proposalId: set.id, reviewedDigest: set.revisionSetDigest, confirmed: true } });
+    assert.deepEqual([apply.status, apply.body.reason], [409, undefined], "some of its files may be written, so it isn't just changed");
+    assert.match(String(apply.body.error), /interrupted/);
+    const act = async (id: string, name: string) => { const i = byId(id), a = i.actions.find((x) => x.id === name)!; return reviewRequest(a, await inputs(i, a)); };
+    const answer = await act(`question:${byJob.id}`, "answer-1"), accept = await act("candidate:c-new", "accept");
+    fs.rmSync(at(`.dodd/decisions/${byJob.id}.json`));
+    lessonFile("check-the-port-first");
+    for (const [call, status] of [[answer, 404], [accept, 400]] as const) assert.deepEqual((({ status: s, body }) => [s, body.reason])(await send(call)), [status, "changed"]);
+    for (const text of ["No frontmatter here.\n", "---\ntitle: [\n---\n\nBody.\n"]) {
+      put("content/vault/lessons/alpha/README.md", text);
+      const merge = await send(await act("candidate:c-known", "merge"));
+      assert.match(String(merge.body.error), /alpha.*frontmatter/);
+      assert.ok(!String(merge.body.error).includes(path.basename(workspace)), String(merge.body.error));
+    }
+    restore(clean);
+  });
+  await check("a held candidate's Accept admits it first; without that call the route refuses it, and admitting it again is no error", async () => {
     const clean = snapshot(), accept = byId("candidate:c-held").actions.find((a) => a.id === "accept")!;
     const call = reviewRequest(accept);
     assert.equal((await send(call)).status, 400, "not offered yet");
     assert.equal((await send(accept.first!)).status, 200);
     assert.ok((await loadReviewQueue()).items.some((i) => i.id === "candidate:c-held" && i.actions.some((a) => a.id === "reject")), "admitted only: it waits like the others");
-    assert.equal((await send(accept.first!)).status, 400);
+    const admitted = read(".dodd/lessons/queue.json");
+    assert.equal((await send(accept.first!)).status, 200, "admitted meanwhile, by the intake or an earlier click: Accept can follow");
+    assert.equal(read(".dodd/lessons/queue.json"), admitted, "and nothing is written");
+    assert.equal((await send({ ...accept.first!, body: { cid: "c-held", action: "admit" } })).status, 400, "without expected as before");
     assert.deepEqual((({ status, body }) => [status, body.approved])(await send(call)), [200, true]);
     restore(clean);
   });
@@ -368,6 +389,8 @@ async function main() {
     assert.deepEqual([preview.status, preview.body.findings], [200, 1]);
     const given = { confirm: true, preview: String(preview.body.expectedText) };
     assert.deepEqual((({ status, body }) => [status, body.needsConfirm, body.reason])(await send(reviewRequest(issue, given))), [409, true, undefined], "another refusal: the item is as it was shown");
+    const { expectedText: _text, ...unread } = reviewRequest(anyway, given).body;
+    assert.equal((await send({ path: "/api/proposals", body: unread })).status, 400, "an issue of a shown idea names the text that was read");
     const old = await send(reviewRequest(anyway, { ...given, preview: "0".repeat(64) }));
     assert.deepEqual([old.status, old.body.reason], [409, "changed"]);
     assert.equal((await send(reviewRequest(anyway, given))).status, 200);
@@ -483,6 +506,16 @@ async function main() {
     assert.deepEqual(["candidate:c-new", "proposal:p-1", "proposal:p-2"].map((id) => of(id).askedBy?.label), ["port.md", "lessons-intake", "The ports session"]);
     assert.doesNotMatch(JSON.stringify(q.items.map((i) => i.askedBy)), /\\\\|D:/);
     restore(clean);
+  });
+  await check("a job that isn't found is said to be missing only when every job definition could be read", async () => {
+    const clean = snapshot(), effect = async (id: string) => (await loadReviewQueue()).items.find((i) => i.id === `question:${id}`)!.effect;
+    assert.match(await effect(byJob.id), /no job of that name was found/);
+    for (const [file, text] of [["mods/feed/dodd.module.yaml", "name: ["], ["dodd.config.yaml", "modules: ["]]) {
+      put(file, text);
+      assert.match(await effect(byJob.id), /not every job definition can be read/, file);
+      assert.match(await effect(byRealJob.id), /goes to the job's next run/, file);
+      restore(clean);
+    }
   });
   await check("damaged settings of the projects are named, and so are the knowledge updates, which need them; every other item is still there", async () => {
     const clean = snapshot();

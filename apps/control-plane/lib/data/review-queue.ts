@@ -2,9 +2,10 @@ import "server-only";
 
 // The reads behind the Review page's one list (lib/review-queue.ts has what an item says and offers). This file
 // only reads: no answer, approval, rejection or write of a store is made or imported here, and the review queue's
-// self-test pins that (scripts/review-queue-route.selftest.ts). Two readers it shares with other pages tidy up on
-// every read: the lessons' parse cache (.dodd/lessons/index.json) is written again when a lesson file changed, and
-// reading the roadmaps deletes the presence records of sessions that were last seen over 24 hours ago.
+// self-test pins that (scripts/review-queue-route.selftest.ts). Readers it shares with other pages write as they do
+// there: the lessons' parse cache (.dodd/lessons/index.json) when a lesson file changed, the roadmaps, which delete
+// the presence records of sessions last seen over 24 hours ago, and the Inbound sources, which refresh their caches
+// (the GitHub pack asks `gh` and writes .dodd/cache/github-inbound.json).
 // Each store is read once per call, and one that can't be read is named in `unread` by a fixed sentence (a
 // store's own error may hold a path), so an empty list is never read as "nothing waiting".
 
@@ -12,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { answerPreconditionOf, findSessionLogs, projectResolver, readDecisions, shownQuestionDigest, taskResolver, type Decision, type Task } from "@dodd/tasks";
-import { discoverJobDefinitions } from "@dodd/jobs";
+import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
 import { currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem } from "@dodd/lessons";
 import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import { currentSetPreview as activationSet } from "@dodd/activation";
@@ -57,10 +58,12 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     // A question then has no project and shows its plain ref.
     unread.push({ source: "project", reason: "The tasks and their projects can't be read, so an item may show no project." });
   }
-  let jobs = new Set<string>();
+  let jobs = new Set<string>(), jobsUnread = true; // a job that isn't known is a plain ref
   try {
-    jobs = new Set(discoverJobDefinitions(ROOT, WORKSPACE_ROOT).jobs.map((j) => j.name));
-  } catch { /* none is known then: a job is a plain ref */ }
+    const found = discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
+    jobs = new Set(found.jobs.map((j) => j.name));
+    jobsUnread = found.errors.length > 0 || loadWorkspaceConfig(WORKSPACE_ROOT).error !== undefined; // the config names further module folders
+  } catch { /* none is known then */ }
 
   read("question", "The questions can't be read.", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT, { open: true });
@@ -68,7 +71,7 @@ export async function loadReviewQueue(): Promise<ReviewQueue> {
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
       read("question", `The question ${q.id} can't be read.`, () => {
         const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs), project: projectKey(task?.project) } });
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs), jobsUnread, project: projectKey(task?.project) } });
         if (!q.options.every(isAnswer)) unread.push({ source: "question", reason: `The question ${q.id} has an answer that isn't valid text; that answer isn't offered.` });
       });
     }

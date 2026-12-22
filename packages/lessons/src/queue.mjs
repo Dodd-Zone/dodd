@@ -92,15 +92,20 @@ function admitItem(item, now, expiryDays) {
  * Admit one held-back candidate now, over the weekly budget (the owner's override). It
  * counts in the window like any admitted item. `expected` (here and in the decisions below):
  * the candidate's shownDigest; when the stored one differs, nothing is written (shown-state.mjs).
+ * One that was shown and is offered already (the intake or an earlier click admitted it) is
+ * returned as it is, and nothing is written.
  */
 export function admitCandidate(ws, cid, { now = Date.now(), expected } = {}) {
-  return mutateQueue(ws, (q) => {
+  return withQueueLock(queueFile(ws), () => {
+    const q = readQueue(ws);
     const item = q.items.find((i) => i.cid === cid);
     assertShown("candidate", item, expected);
+    if (expected !== undefined && item.status === "pending") return item;
     if (!item) throw new Error(`no candidate ${cid}`);
     if (item.status !== "deferred") throw new Error(`candidate ${cid} is already ${item.status}`);
     if (item.supersededBy) throw new Error(`candidate ${cid} was superseded by ${item.supersededBy}; admit that one`);
     admitItem(item, now, settingsOf(q).expiryDays);
+    saveQueue(ws, q);
     return item;
   });
 }

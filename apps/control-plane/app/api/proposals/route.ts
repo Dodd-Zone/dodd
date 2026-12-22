@@ -75,6 +75,7 @@ export async function POST(req: Request) {
       }
       case "issue": {
         if (isStaging()) return NextResponse.json({ error: STAGING_REFUSED }, { status: 403 });
+        if (expected && !expectedText) return NextResponse.json({ error: "expectedText (from the preview that was read) is required with expected" }, { status: 400 });
         const inst = instanceOf();
         try {
           const r = proposalToIssue(WORKSPACE_ROOT, cid, { repo: proposalsRepo(), runGh, scan: scanText, instanceKind: inst?.kind ?? null, force: body.force === true, title, summary, instance: inst?.name, expected, expectedText });

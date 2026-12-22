@@ -5,7 +5,7 @@ import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { invalidateLinkCache } from "@/lib/links";
-import { digestField, shownStateResponse } from "@/lib/review-refusal";
+import { CHANGED, digestField, shownStateResponse } from "@/lib/review-refusal";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const list = (v: unknown) =>
@@ -93,6 +93,7 @@ export async function POST(req: Request) {
     if (shown) return shown;
     const msg = (err as Error).message;
     const status = /^no candidate|already|no lesson|must|required|limit|exists/.test(msg) ? 400 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    // A shown candidate whose lesson id was taken since.
+    return NextResponse.json({ error: msg, ...(body.expected !== undefined && /^a lesson "[^"]+" already exists/.test(msg) ? CHANGED : {}) }, { status });
   }
 }

@@ -149,7 +149,12 @@ try {
   check("a held candidate: the digest holds from Admit to Accept, and Admit is refused for a changed one", () => {
     const w = workspace(), expected = shownDigest("candidate", w.c("h"));
     admitCandidate(w.ws, "h", { expected });
+    const before = w.files();
+    assert.equal(admitCandidate(w.ws, "h", { expected }).status, "pending", "offered meanwhile: what the click asks for is done");
+    assert.deepEqual(w.files(), before, "and nothing is written");
+    assert.throws(() => admitCandidate(w.ws, "h"), /already pending/, "without expected as before");
     assert.equal(acceptCandidate(w.ws, "h", {}, { expected }).lesson, "held");
+    refused(w, "decided", () => admitCandidate(w.ws, "h", { expected }));
     const other = workspace();
     other.edit("lessons", "h", (i) => { i.draft.summary = "Another."; });
     refused(other, "changed", () => admitCandidate(other.ws, "h", { expected }));

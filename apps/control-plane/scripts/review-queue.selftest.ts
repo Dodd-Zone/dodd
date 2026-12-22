@@ -18,7 +18,7 @@ const as = <T>(v: unknown) => v as T;
 
 const question = (more: object = {}): ReviewRecord => ({ kind: "question", record: {
   question: { id: "Q-abc123", question: "Ship it?", options: ["Yes", "No"], allow_other: true, asked_by: { kind: "task", ref: "T-0001" }, created: DAY(3), ...more },
-  expected: "unanswered", shown: D("1"), requestId: "r-1", askedBy: { kind: "task", ref: "T-0001", label: "AA-1", href: "/tasks?task=T-0001" }, project: "AA",
+  expected: "unanswered", shown: D("1"), requestId: "r-1", askedBy: { kind: "task", ref: "T-0001", label: "AA-1", href: "/tasks?task=T-0001" }, jobsUnread: false, project: "AA",
 } });
 const candidate = (item: object = {}, more: Partial<CandidateRecord> = {}): ReviewRecord => ({ kind: "candidate", record: {
   item: as({ cid: "c1", status: "pending", source: { kind: "log", path: "x" }, draft: { title: "Check first", summary: "s" }, why: "", created: DAY(1), ...item }),

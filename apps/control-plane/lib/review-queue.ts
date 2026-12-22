@@ -112,6 +112,8 @@ export interface QuestionRecord {
   /** One per shown question, so a click that is sent twice is one answer. */
   requestId: string;
   askedBy: ReviewAskedBy;
+  /** Not every job definition could be read, so a job that isn't found may still be there. */
+  jobsUnread: boolean;
   project: string | null;
 }
 export interface CandidateRecord {
@@ -189,9 +191,10 @@ const question: Adapter<QuestionRecord> = {
     title: line(q.question, 500), askedBy, project, waitingSince: iso(q.created),
     state: q.damaged ? { word: "Answer record damaged", role: "warn" } : WAITING,
   }),
-  actions: ({ question: q, expected, shown, requestId, askedBy }) => {
+  actions: ({ question: q, expected, shown, requestId, askedBy, jobsUnread }) => {
     const to = q.asked_by.kind === "task" ? "is written into the task" : q.asked_by.kind === "session" ? "waits for the session that asked"
-      : askedBy.kind === "job" ? "goes to the job's next run" : "is kept, but no job of that name was found";
+      : askedBy.kind === "job" ? "goes to the job's next run"
+      : jobsUnread ? "is kept, but not every job definition can be read, so the job that asked wasn't found" : "is kept, but no job of that name was found";
     const answer = `/api/decisions/${q.id}/answer`, bound = { expected, shown, request_id: requestId };
     const taken = new Set([DISMISS, OTHER].map(fold));
     const options = q.options.flatMap((o, i) => {

@@ -48,7 +48,7 @@ export function decisionErrorResponse(e: unknown): NextResponse | null {
   if (e instanceof DecisionPartialWriteError) return NextResponse.json({ error: "The answer was saved but not fully written; send the same request again.", current: e.decision, retry: true }, { status: 503 });
   if (e instanceof StoreBusyError || e instanceof TaskConflictError) return NextResponse.json({ error: e.message }, { status: 409 });
   if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
-  if (e instanceof DecisionNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
+  if (e instanceof DecisionNotFoundError) return NextResponse.json({ error: e.message, ...CHANGED }, { status: 404 });
   // A raw filesystem error (EACCES, ENOSPC, …) while publishing a claim, too.
   const fsError = typeof (e as NodeJS.ErrnoException | null)?.code === "string" && typeof (e as NodeJS.ErrnoException).syscall === "string";
   if (e instanceof DecisionFilesystemError || e instanceof DecisionStateError || fsError) {

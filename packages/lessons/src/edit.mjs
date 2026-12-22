@@ -3,6 +3,7 @@
 // write is atomic. Used for lessons, vault items and memory files.
 
 import fs from "node:fs";
+import path from "node:path";
 import { writeFileAtomic, yamlLib } from "./store.mjs";
 
 import { joinFrontmatter, splitFrontmatter as split, readData, patchFrontmatter } from "../../core-lib/src/frontmatter.mjs";
@@ -18,14 +19,15 @@ export function splitFrontmatter(text) {
  * Apply `mutate(doc)` to the YAML Document of a file's frontmatter and write it back.
  * `doc` is a `yaml` Document: use doc.set / doc.setIn / doc.get / doc.getIn / doc.toJS.
  * `mutate` also gets the text the edit is made on, so it can refuse one it doesn't expect.
- * Throws when the file has no frontmatter or it does not parse: never guesses.
+ * Throws when the file has no frontmatter or it does not parse: never guesses. The message
+ * names the file by its folder and name (a page shows it), never by its full path.
  */
 export function editFrontmatter(file, mutate) {
   const yaml = yamlLib();
   if (!yaml) throw new Error("the yaml parser is not available");
   const text = fs.readFileSync(file, "utf8");
-  const parts = split(text);
-  if (!parts) throw new Error(`${file} has no frontmatter`);
+  const parts = split(text), name = `${path.basename(path.dirname(file))}/${path.basename(file)}`;
+  if (!parts) throw new Error(`${name} has no frontmatter`);
   if (parts.language === "json") {
     const before = readData(parts);
     const doc = new yaml.Document(before);
@@ -39,7 +41,7 @@ export function editFrontmatter(file, mutate) {
     return after;
   }
   const doc = yaml.parseDocument(parts.yaml);
-  if (doc.errors.length) throw new Error(`${file}: frontmatter does not parse (${doc.errors[0].message})`);
+  if (doc.errors.length) throw new Error(`${name}: frontmatter does not parse (${doc.errors[0].message})`);
   mutate(doc, text);
   const eol = parts.open.endsWith("\r\n") ? "\r\n" : "\n";
   const out = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
