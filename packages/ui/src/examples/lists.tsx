@@ -8,6 +8,7 @@ import { emptyStateHtml, type EmptyStateOptions } from '../empty-state/tree.ts';
 import { Menu } from '../menu/Menu.tsx';
 import { Row, RowList } from '../row/Row.tsx';
 import { SearchField } from '../search-field/SearchField.tsx';
+import { Select } from '../select/Select.tsx';
 import { ShowMore } from '../show-more/ShowMore.tsx';
 import { showMoreHtml, type ShowMoreOptions } from '../show-more/tree.ts';
 import { Skeleton } from '../skeleton/Skeleton.tsx';
@@ -21,13 +22,8 @@ const options = (...labels: string[]) => labels.map((label) => ({ value: label.t
 const OWNERS = options('All', 'Me', 'Agent');
 const STATES = options('Open', 'Overdue', 'Today');
 
-/** Stands for the Select of the inputs family: its value is in its text. */
 function Pick({ name, value, onChange, from }: { name: string; value: string; onChange: (value: string) => void; from: { value: string; label: string }[] }): ReactElement {
-  return (
-    <select className="ex-select" aria-label={name} value={value} onChange={(e) => onChange(e.target.value)}>
-      {from.map((o) => <option key={o.value} value={o.value}>{`${name}: ${o.label}`}</option>)}
-    </select>
-  );
+  return <Select label={name} value={value} onValueChange={onChange} options={from} />;
 }
 
 const TASKS = [
