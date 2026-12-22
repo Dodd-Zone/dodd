@@ -29,11 +29,6 @@
       "count": 8
     }
   },
-  "apps/control-plane/app/library/lessons/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 28
-    }
-  },
   "apps/control-plane/app/library/next/page.tsx": {
     "dodd/legacy-class": {
       "count": 1
@@ -256,9 +251,6 @@
     }
   },
   "apps/control-plane/components/inbox/NotePanel.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
     "dodd/legacy-class": {
       "count": 10
     }
@@ -274,6 +266,16 @@
   "apps/control-plane/components/inbox/SkippedNotes.tsx": {
     "dodd/legacy-class": {
       "count": 2
+    }
+  },
+  "apps/control-plane/components/lessons/LessonPanel.tsx": {
+    "dodd/legacy-class": {
+      "count": 11
+    }
+  },
+  "apps/control-plane/components/lessons/LessonQueue.tsx": {
+    "dodd/legacy-class": {
+      "count": 16
     }
   },
   "apps/control-plane/components/library/DeleteNoteButton.tsx": {
@@ -477,6 +479,11 @@
       "count": 3
     },
     "dodd/raw-input": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/components/page/OldPanel.tsx": {
+    "no-restricted-imports": {
       "count": 1
     }
   },

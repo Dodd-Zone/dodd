@@ -98,8 +98,8 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
   }
   // While lessons are paused every one waits; otherwise the new ones do.
   const names = activation.status === "ok" ? pending.filter((p) => p.kind !== "change" && p.kind !== "removal").map((p) => p.id) : lessonNames(ws).filter((id) => ID_RE.test(id));
-  const held = names.map((id) => ({ id, ...currentLesson(ws, id) }));
-  const known = [...lessons, ...held.flatMap(({ record }) => (record ? [record] : []))];
+  const held = names.map((id) => currentLesson(ws, id));
+  const known = [...lessons, ...held.flatMap(({ id, record }) => (record ? [{ ...record, id }] : []))];
   const back = new Map((queue ? escalationReport(ws, { lessons: known as typeof lessons, queue }) : []).map((e) => [e.lesson, e]));
 
   const wrong = new Map(problems.map((p) => [p.id, p.errors[0] ?? p.warnings[0]]));
