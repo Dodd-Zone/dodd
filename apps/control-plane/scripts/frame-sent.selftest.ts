@@ -1,5 +1,6 @@
 // Self-test: the hook that sends a page's frame before the counters (lib/frame-sent.ts) touches only
-// the responses whose page asks, lets go of each one when it closes, and says so when its guard fires.
+// the responses whose page asks, never gives one request anything of another, lets go of each response when
+// it closes, and says so when its guard fires.
 // Real HTTP on a free loopback port, compressed by the module Next compresses with.
 // Run: node --import tsx scripts/frame-sent.selftest.ts
 
@@ -11,6 +12,7 @@ import { Readable } from "node:stream";
 import { mock } from "node:test";
 import v8 from "node:v8";
 import vm from "node:vm";
+import { gunzipSync } from "node:zlib";
 import { frameSent, watchResponses } from "../lib/frame-sent";
 
 type Handler = (res: http.ServerResponse, url: string) => unknown;
@@ -38,22 +40,23 @@ function text(bytes: number, seed: number): Buffer {
 
 const pieces = (body: Buffer, size: number) => Array.from({ length: Math.ceil(body.length / size) }, (_, i) => body.subarray(i * size, (i + 1) * size));
 
-async function serve(handler: Handler): Promise<{ get: (url: string) => Promise<{ encoding: string; body: Buffer }>; stop: () => Promise<void> }> {
+type Answer = { encoding: string; body: Buffer; reused: boolean };
+
+async function serve(handler: Handler): Promise<{ get: (url: string, agent?: http.Agent) => Promise<Answer>; stop: () => Promise<void> }> {
   const compress = compression();
   const server = http.createServer((req, res) => compress(req, res, () => void handler(res, req.url ?? "/")));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return {
-    get: (url) =>
+    get: (url, agent) =>
       new Promise((resolve, reject) => {
-        http
-          .get({ host: "127.0.0.1", port, path: url, agent: false, headers: { "accept-encoding": "gzip" } }, (res) => {
-            const chunks: Buffer[] = [];
-            res.on("data", (chunk: Buffer) => chunks.push(chunk));
-            res.on("end", () => resolve({ encoding: String(res.headers["content-encoding"] ?? ""), body: Buffer.concat(chunks) }));
-            res.on("error", reject);
-          })
-          .on("error", reject);
+        const request = http.get({ host: "127.0.0.1", port, path: url, agent: agent ?? false, headers: { "accept-encoding": "gzip" } }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => resolve({ encoding: String(res.headers["content-encoding"] ?? ""), body: Buffer.concat(chunks), reused: request.reusedSocket }));
+          res.on("error", reject);
+        });
+        request.on("error", reject);
       }),
     stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
@@ -86,11 +89,62 @@ async function readAll() {
   return got;
 }
 
+// A page that asks for the counters beside one that does not.
+const signal = () => {
+  let go!: () => void;
+  const done = new Promise<void>((resolve) => (go = resolve));
+  return { go, done };
+};
+const frameOf = (n: number) => text(6000, 100 + n);
+const restOf = (n: number) => text(3000, 200 + n);
+const plainBody = (n: number) => Buffer.concat([frameOf(n), restOf(n), Buffer.from(`end of page ${n}`)]);
+const askedBody = (n: number) => Buffer.concat([frameOf(n), Buffer.from(`counters of page ${n}`)]);
+/** Set while the two are in flight together: they then take their steps in turns. */
+let together: Record<"asked" | "written" | "answered", ReturnType<typeof signal>> | undefined;
+/** For each asking page: had its counters been let go before anything of its own was written? */
+const early: boolean[] = [];
+
+const pair: Handler = async (res, url) => {
+  const [, kind, id] = url.split("/");
+  const n = Number(id);
+  res.setHeader("content-type", "text/html");
+  if (kind === "plain") {
+    await together?.asked.done;
+    send(res, frameOf(n));
+    await turn();
+    send(res, restOf(n));
+    together?.written.go();
+    await together?.answered.done;
+    res.end(`end of page ${n}`);
+  } else {
+    let resolved = false;
+    const sent = frameSent().then(() => void (resolved = true));
+    together?.asked.go();
+    await together?.written.done;
+    for (let i = 0; i < 5; i++) await turn();
+    early.push(resolved);
+    send(res, frameOf(n));
+    await sent;
+    res.end(`counters of page ${n}`);
+    together?.answered.go();
+  }
+};
+
+/** The pages that never ask, each read on its own. */
+async function readPlain() {
+  const server = await serve(pair);
+  const got = new Map<number, Buffer>();
+  for (const n of [2, 4, 6]) got.set(n, (await server.get(`/plain/${n}`)).body);
+  await server.stop();
+  return got;
+}
+
 /** A timer that a request leaves running. Declared here, so it closes over nothing of the request. */
 const later = () => {};
 
 async function main() {
   const without = await readAll();
+  const alone = await readPlain();
   assert.deepEqual(without.map((r) => r.encoding), ["gzip", "", "gzip", "gzip"], "the server compresses as Next does");
 
   watchResponses();
@@ -98,6 +152,39 @@ async function main() {
   for (const [i, url] of URLS.entries()) {
     assert.equal(watched[i].encoding, without[i].encoding, url);
     assert.ok(watched[i].body.equals(without[i].body), `${url} leaves the server byte for byte as without the hook (${without[i].body.length} bytes, now ${watched[i].body.length})`);
+  }
+
+  // A page that asks and one that does not, at the same time and then in turn on one reused connection:
+  // each gets its own bytes and its own counters, and nothing another response writes counts for it.
+  {
+    const warned: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => void warned.push(args);
+    try {
+      const server = await serve(pair);
+      const own = (answer: Answer, n: number, asks: boolean) => {
+        assert.ok(gunzipSync(answer.body).equals(asks ? askedBody(n) : plainBody(n)), `page ${n} has its own content and nothing else`);
+        if (!asks) assert.ok(answer.body.equals(alone.get(n)!), `page ${n} leaves byte for byte as when read alone without the hook`);
+      };
+
+      together = { asked: signal(), written: signal(), answered: signal() };
+      const [asking, beside] = await Promise.all([server.get("/asks/1"), server.get("/plain/2")]);
+      together = undefined;
+      own(asking, 1, true);
+      own(beside, 2, false);
+
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      const inTurn: Answer[] = [];
+      for (const url of ["/asks/3", "/plain/4", "/asks/5", "/plain/6"]) inTurn.push(await server.get(url, agent));
+      agent.destroy();
+      await server.stop();
+      assert.deepEqual(inTurn.map((a) => a.reused), [false, true, true, true], "one connection carried all four");
+      inTurn.forEach((answer, i) => own(answer, i + 3, i % 2 === 0));
+      assert.deepEqual(early, [false, false, false], "each asking page waited for its own frame");
+      assert.deepEqual(warned, [], "and none of them for the guard");
+    } finally {
+      console.warn = warn;
+    }
   }
 
   // Background work that a request starts, whether its page asked or not, keeps no closed response.
