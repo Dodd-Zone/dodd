@@ -97,11 +97,16 @@ export function startKeptDocuments(): void {
   const failed = report("the list of documents could not be kept, not tried again until the next start");
   let saved = lastContentChange();
   let checked = Date.now();
+  let busy = false;
   const save = async (recheck: boolean) => {
+    // One at a time. What is skipped here counts as not looked for, so the next round does it.
+    if (busy) return;
+    busy = true;
     while (answering()) await pause(20);
     saved = lastContentChange();
     if (recheck) checked = Date.now();
     await saveKept({ recheck }).catch(failed);
+    busy = false;
   };
   setTimeout(() => {
     void (async () => {

@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test (T-0437): what the lists need of each document stays across starts, and a list is never
 // different from a fresh read (lib/data/kept.ts, lib/data/doc-cache.ts, lib/data/read-ahead.ts).
 // Run: node --conditions=react-server --import tsx scripts/kept-documents.selftest.ts
@@ -59,9 +60,11 @@ void (async () => {
   put(note("unclosed"), "---\ntitle: never closed\n\n# Unclosed\n");
   put(note("zeros"), "\0\0\0\0");
   put(note("empty"), "");
-  // Headers over the size that is written out: many short values, and one long text.
-  put(note("many-values"), doc("many values", `metrics: [${Array(10_001).fill(1).join(",")}]\n`));
+  // Within the limits, and over them: many short values, one long text, one long heading.
+  put(note("some-values"), doc("some values", `metrics: [${Array(900).fill(1).join(",")}]\n`));
+  put(note("many-values"), doc("many values", `metrics: [${Array(1_000).fill(1).join(",")}]\n`));
   put(note("long-text"), doc("long text", `summary: ${"a".repeat(70_000)}\n`));
+  put(note("long-heading"), `---\ntitle: long heading\n---\n\n# ${"h".repeat(70_000)}\n\nText.\n`);
   put("content/ops-runs/digest/2026-12/2026-12-01-digest.md", "---\njob: digest\ndate: 2026-12-01\nreviewed: false\n---\n\n# Digest\n\nThree notes.\n");
   put("content/ops-runs/digest/loose.md", "# Beside the months\n\nA report the Library does not list.\n");
   // A whole-second date, so that it can be put back exactly.
@@ -104,13 +107,14 @@ void (async () => {
   same(first.got, "the first start");
   const kept = () => JSON.parse(fs.readFileSync(file, "utf8")) as { writtenAt: number; docs: [string, string, Record<string, unknown>, string | null, string | null][] };
   const keptNames = () => kept().docs.map((row) => path.relative(root, row[0]).split(path.sep).join("/")).sort();
-  for (const name of ["broken-yaml", "unclosed", "zeros", "empty", "numbers", "look-alike", "many-values", "long-text"]) {
+  for (const name of ["broken-yaml", "unclosed", "zeros", "empty", "numbers", "look-alike", "many-values", "long-text", "long-heading"]) {
     assert.ok(!keptNames().includes(note(name)), `${name} is read at each start, never kept`);
   }
-  for (const [name, title] of [["many-values", "many values"], ["long-text", "long text"]]) {
+  for (const [name, title] of [["many-values", "many values"], ["long-text", "long text"], ["long-heading", "long heading"]]) {
     assert.equal(readListing(at(note(name)))?.data.title, title, `${name} is listed all the same`);
   }
   assert.ok(keptNames().includes(note("dates")), "a header with dates is kept");
+  assert.ok(keptNames().includes(note("some-values")), "a header within the limits is kept");
 
   // The next one opens only what is not kept, and says the same.
   const second = start();
@@ -222,11 +226,13 @@ void (async () => {
   put(".dodd/cache/kept/documents-2.json.999.1.tmp", "half");
   put(".dodd/cache/kept/documents-8.json", "{}");
   put(".dodd/cache/kept/documents-9.json", "{}");
+  put(".dodd/cache/kept/documents-7.json.999.1.tmp", "half");
   const weekAgo = new Date(Date.now() - 8 * 24 * 3_600_000);
-  fs.utimesSync(at(".dodd/cache/kept/documents-9.json"), weekAgo, weekAgo);
+  for (const name of ["documents-9.json", "documents-7.json.999.1.tmp"]) fs.utimesSync(at(`.dodd/cache/kept/${name}`), weekAgo, weekAgo);
   start();
   assert.ok(!fs.existsSync(`${file}.999.1.tmp`) && fs.existsSync(at(".dodd/cache/kept/documents-2.json.999.1.tmp")));
   assert.ok(!fs.existsSync(at(".dodd/cache/kept/documents-9.json")) && fs.existsSync(at(".dodd/cache/kept/documents-8.json")));
+  assert.ok(!fs.existsSync(at(".dodd/cache/kept/documents-7.json.999.1.tmp")), "another port's old temporary file");
 
   // Two dashboards on one workspace each keep their own file.
   const mine = fs.readFileSync(file, "utf8");
@@ -247,6 +253,24 @@ void (async () => {
   await saveKept();
   assert.ok(!fs.existsSync(at(".dodd/cache/kept")), "and nothing more is saved until the next start");
   same(blocked.got, "a folder that cannot be written");
+
+  // Saving gives up while a kept file is there: the file goes, since nothing would take deletions out of it.
+  await good();
+  put(note("after-the-last-save"), doc("after the last save"));
+  await pause(2100);
+  start();
+  const rename = fs.renameSync;
+  (fs as { renameSync: typeof fs.renameSync }).renameSync = () => {
+    throw Object.assign(new Error("no rename"), { code: "EIO" });
+  };
+  syncBuiltinESMExports();
+  await saveKept();
+  await saveKept();
+  assert.ok(fs.existsSync(file), "kept while saving is still tried");
+  await assert.rejects(saveKept());
+  assert.ok(!fs.existsSync(file), "removed when saving gives up");
+  (fs as { renameSync: typeof fs.renameSync }).renameSync = rename;
+  syncBuiltinESMExports();
 
   // Two files with equal dates and size, and file numbers one apart where a number cannot tell them apart,
   // change places. And a file on a file system with no change date is never kept.
@@ -295,6 +319,7 @@ void (async () => {
   // What instrumentation.ts starts: reads ahead and writes the file by itself.
   stopKeeping();
   forget();
+  fs.rmSync(file, { force: true });
   startKeptDocuments();
   for (let i = 0; i < 100 && !fs.existsSync(file); i++) await pause(100);
   assert.ok(fs.existsSync(file), "the dashboard's own start writes the kept file");

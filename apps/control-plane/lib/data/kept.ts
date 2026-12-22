@@ -26,9 +26,9 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 /** Raise it when the shape of a row changes, or what is taken from a document does. */
 export const KEPT_SCHEMA = 1;
 const SETTLED_MS = 2000;
-const MAX_BYTES = 32 * 1024 * 1024;
-// A header is written out only up to this size.
-const MAX_VALUES = 10_000;
+const MAX_BYTES = 16 * 1024 * 1024;
+// Limits for the header and heading that are written out.
+const MAX_VALUES = 1_000;
 const MAX_TEXT = 64 * 1024;
 // A file system with no change date (FAT, exFAT) says 0 to Windows, which is the year 1601; Node cuts
 // that to 32 bits and it reads as this. Elsewhere "none" is 0 or less.
@@ -98,9 +98,9 @@ export function stampOf(file: string): FileStamp | null {
   }
 }
 
-/** A header is written out only up to this size. */
-function fits(header: unknown): boolean {
-  const todo: unknown[] = [header];
+/** Whether this is within the limits. */
+function fits(taken: unknown): boolean {
+  const todo: unknown[] = [taken];
   let values = 0;
   let text = 0;
   while (todo.length) {
@@ -137,8 +137,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date);
 const isText = (v: unknown) => v === null || typeof v === "string";
 
-/** A stop in the middle of writing leaves a temporary file beside the kept one, and a port no dashboard uses
- *  any more leaves its whole file, with what may since have been deleted. */
+/** A stop in the middle of writing leaves a temporary file beside the kept one. Another port's file or
+ *  temporary file that has had no write for 7 days goes too, with what may since have been deleted. */
 function sweep(file: string): void {
   const dir = path.dirname(file);
   const own = path.basename(file);
@@ -152,7 +152,7 @@ function sweep(file: string): void {
     try {
       const other = path.join(dir, name);
       const left = name.startsWith(`${own}.`) && name.endsWith(".tmp");
-      const unused = name !== own && /^documents-\d+\.json$/.test(name) && Date.now() - lstatSync(other).mtimeMs > UNUSED_MS;
+      const unused = name !== own && /^documents-\d+\.json(\..*\.tmp)?$/.test(name) && Date.now() - lstatSync(other).mtimeMs > UNUSED_MS;
       if (left || unused) rmSync(other, { force: true });
     } catch {
       // Left for the next start.
@@ -225,10 +225,13 @@ export function keepDocument(file: string, stamp: FileStamp, readAt: number, doc
   if (!(readAt - stamp.changed >= SETTLED_MS)) return;
   try {
     const { data, card } = doc;
-    if (!fits(data)) return;
+    if (!fits([data, card.h1])) return;
     const row = encode([file, stamp.stamp, data, card.h1, card.lead]);
-    if (!isDeepStrictEqual((JSON.parse(row, decode) as unknown[])[2], data)) return;
-    entries.set(file, { stamp: stamp.stamp, data, card, row });
+    // What is held is the copy read back: a heading taken from a document is a slice of its whole text,
+    // and would keep all of it in memory.
+    const [, , copy, h1, lead] = JSON.parse(row, decode) as [string, string, Record<string, unknown>, string | null, string | null];
+    if (!isDeepStrictEqual(copy, data)) return;
+    entries.set(file, { stamp: stamp.stamp, data: copy, card: { h1, lead }, row });
     state.dirty = true;
   } catch {
     // A header that does not copy (one that holds itself) is read every time.
@@ -242,7 +245,8 @@ export function forgetDocument(file: string): void {
 
 /** Write the kept file, in one step, if it no longer says what is known. With `recheck`, what was deleted,
  *  renamed or changed since it was read is dropped first, so that nothing of it stays behind. After three
- *  failures in a row it throws, once, and nothing more is saved until the next start. */
+ *  failures in a row the file is removed if it can be, it throws, once, and nothing more is saved until
+ *  the next start. */
 export async function saveKept({ recheck = false } = {}): Promise<void> {
   const state = host[KEY];
   if (!state || state.saving || state.failures >= MAX_FAILURES || (!recheck && !state.dirty)) return;
@@ -272,7 +276,15 @@ export async function saveKept({ recheck = false } = {}): Promise<void> {
     state.failures = 0;
   } catch (error) {
     state.dirty = true;
-    if (++state.failures === MAX_FAILURES) throw error;
+    if (++state.failures === MAX_FAILURES) {
+      // A file that is no longer written could keep what is deleted from now on.
+      try {
+        rmSync(state.file, { force: true });
+      } catch {
+        // Nothing more to try.
+      }
+      throw error;
+    }
   } finally {
     state.saving = false;
   }
