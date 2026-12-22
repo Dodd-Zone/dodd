@@ -6,6 +6,7 @@ import { Icon } from '../icons/Icon.tsx';
 import type { IconName } from '../icons/svg.ts';
 import { showAt } from '../tooltip/place.ts';
 import { useOpen, type OpenProps } from '../use-open.ts';
+import { usePopover } from '../use-popover.ts';
 
 export interface MenuItem {
   id: string;
@@ -48,23 +49,18 @@ export function Menu({ items, onSelect, label = 'More actions', className, ref, 
     if (list.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
     setOpen(false);
   };
-  const outside = useRef(closeFromOutside);
-  useLayoutEffect(() => { outside.current = closeFromOutside; });
 
-  useLayoutEffect(() => {
-    if (!open || !list.current || !trigger.current) return;
-    const hide = showAt(list.current, trigger.current, { align: 'start' });
-    if (entry.current) entries().at(entry.current === 'first' ? 0 : -1)?.focus();
-    entry.current = 'first';
-    const onPress = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) outside.current();
-    };
-    document.addEventListener('pointerdown', onPress, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPress, true);
-      hide();
-    };
-  }, [open]);
+  usePopover(open, {
+    show: () => {
+      if (!list.current || !trigger.current) return;
+      const hide = showAt(list.current, trigger.current, { align: 'start' });
+      if (entry.current) entries().at(entry.current === 'first' ? 0 : -1)?.focus();
+      entry.current = 'first';
+      return hide;
+    },
+    owns: (node) => Boolean(root.current?.contains(node)),
+    onPressOutside: closeFromOutside,
+  });
 
   // The host closed the list or removed the item that had focus: focus goes to a remaining item, else to the button.
   useLayoutEffect(() => {

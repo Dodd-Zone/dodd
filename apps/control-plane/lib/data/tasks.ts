@@ -1,8 +1,9 @@
 import "server-only";
 
-// Server side of the Tasks page and API. The store holds no state of its own:
-// every call reads content/tasks/ and every write lands on disk (atomically)
-// before it returns, so a dashboard crash cannot lose a task.
+// Server side of the Tasks page and API. The files in content/tasks/ are the
+// truth: list() checks each one on every call and reads it again when it changed,
+// and every write lands on disk (atomically) before it returns, so a dashboard
+// crash cannot lose a task.
 
 import {
   openTaskStore,
