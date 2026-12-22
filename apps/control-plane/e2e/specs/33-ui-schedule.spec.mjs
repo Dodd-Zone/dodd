@@ -18,9 +18,10 @@ const violations = async (page) => {
   return found.violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.html).join(" | ")}`);
 };
 
+const words = (example) => example.locator("[data-part=words]").textContent();
+
 describe("Schedule editor", { concurrency: true }, () => {
   const line = (example) => example.locator("[data-part=line]").first().textContent();
-  const words = (example) => example.locator("[data-part=words]").textContent();
   const often = async (example, page, name) => {
     await example.getByRole("combobox", { name: "How often" }).focus();
     await keys(page, "ArrowDown");
@@ -116,6 +117,89 @@ describe("Schedule editor", { concurrency: true }, () => {
     await example.getByRole("button", { name: /^Edit/ }).waitFor();
     assert.deepEqual(await events(), ["zone:Europe/Berlin", "save:30 9 * * 1-5:Europe/Berlin"]);
     assert.equal(await words(ex("schedule-editor", "by-the-clock-of-another-place")), "Runs every hour at minute 5, New York time (UTC-5)");
+  });
+});
+
+describe("Schedule editor and its host", { concurrency: true }, () => {
+  const time = (example) => example.getByRole("combobox", { name: "Time", exact: true });
+  const often = (example) => example.getByRole("combobox", { name: "How often" });
+  const mode = async (page, example, name) => {
+    await often(example).focus();
+    await keys(page, "ArrowDown");
+    await example.getByRole("option", { name }).click();
+  };
+
+  check("closed it names the clock of another place", async ({ ex }) => {
+    assert.equal(await ex("schedule-editor", "view-by-the-clock-of-another-place").locator("[data-part=line]").textContent(), "Daily at 09:00 · New York time (UTC-5) · next run in 6h");
+  });
+
+  check("a zone that the host hands back at once is saved", async ({ page, ex, events }) => {
+    const example = ex("schedule-editor", "one-editor-for-every-job");
+    await example.getByRole("combobox", { name: "Time zone" }).fill("berlin");
+    await keys(page, "Enter");
+    await example.getByRole("button", { name: "Save" }).click();
+    await example.getByRole("button", { name: /^Edit/ }).waitFor();
+    assert.deepEqual(await events(), ["save:night-reconcile:0 14 * * 1:Europe/Berlin"]);
+  });
+
+  check("another job while it is open: the changes to the first one are not saved to it", async ({ page, ex, events }) => {
+    const example = ex("schedule-editor", "one-editor-for-every-job");
+    await time(example).fill("15:00");
+    await keys(page, "Enter");
+    await example.getByRole("button", { name: "The other job" }).click();
+    const group = example.getByRole("group", { name: "Schedule of weekly-digest" });
+    assert.deepEqual([await time(group).inputValue(), await often(group).locator("[data-part=value]").textContent()], ["08:00", "Daily"]);
+    await group.getByRole("button", { name: "Save" }).click();
+    await example.getByRole("button", { name: "Edit the schedule of weekly-digest" }).waitFor();
+    assert.deepEqual(await events(), []);
+  });
+
+  check("a double click on Save hits nothing that comes under it", async ({ page, ex, events }) => {
+    await standStill(page);
+    const example = ex("schedule-editor", "edit");
+    await time(example).fill("15:00");
+    await keys(page, "Enter");
+    await page.evaluate(() => { globalThis.clicks = 0; document.addEventListener("click", () => { globalThis.clicks += 1; }); });
+    await example.getByRole("button", { name: "Save" }).dblclick();
+    await example.getByRole("button", { name: /^Edit/ }).waitFor();
+    assert.deepEqual([await page.evaluate(() => globalThis.clicks), await events()], [1, ["save:0 15 * * 1:Asia/Yerevan"]]);
+  });
+
+  check("an expression is still there after a look at the choices", async ({ page, ex }) => {
+    const example = ex("schedule-editor", "an-expression-without-words");
+    await example.getByRole("button", { name: /^Edit/ }).click();
+    const field = example.getByRole("textbox", { name: "Cron expression" });
+    await mode(page, example, "Daily");
+    assert.equal(await field.count(), 0);
+    await mode(page, example, "Cron expression");
+    assert.equal(await field.inputValue(), "0 9 1-7 * 1");
+    await mode(page, example, "Daily");
+    await time(example).fill("10:00");
+    await keys(page, "Enter");
+    await mode(page, example, "Cron expression");
+    assert.equal(await field.inputValue(), "0 10 * * *", "who used the choices goes on from them");
+  });
+
+  check("what is changed while it saves stays, open and not saved yet", async ({ page, ex, events }) => {
+    const example = ex("schedule-editor", "an-answer-that-takes-time");
+    const save = example.getByRole("button", { name: /^Sav/ });
+    const answer = () => example.getByRole("button", { name: "Answer" }).click();
+    const write = async (text) => {
+      await time(example).fill(text);
+      await keys(page, "Enter");
+    };
+    await standStill(page);
+    await write("15:00");
+    await save.click();
+    await write("16:00");
+    await answer();
+    await example.getByRole("button", { name: "Save", exact: true }).waitFor();
+    assert.deepEqual([await time(example).inputValue(), await words(example)], ["16:00", "Runs every day at 16:00 local time (UTC+4)"]);
+    await later(page);
+    await save.click();
+    await answer();
+    await example.getByRole("button", { name: /^Edit/ }).waitFor();
+    assert.deepEqual([await events(), await example.locator("[data-part=line]").textContent()], [["save:0 15 * * *", "save:0 16 * * *"], "Daily at 16:00"]);
   });
 });
 

@@ -430,10 +430,13 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 - **ScheduleEditor** makes an hourly, daily, weekday or weekly schedule by choices. Any other expression stays as it is: `describe` gives its words, and
   without them the expression itself is shown. `validate` says what is wrong with one that was typed.
-- The clock is named beside the schedule: "local time (UTC+4)", or the place of `timezone` when it is not `localTimezone`. With `timezones` another
-  one can be chosen: `onTimezoneChange` tells it at once, `onSave(cron, timezone)` saves both.
-- `onSave` and `onReset` may return a promise: the editor closes when it is fulfilled, and stays open with the message of its error when it is not.
-  Leave `onReset` out while the default is in use.
+- The clock is named beside the schedule: "local time (UTC+4)", or the place of `timezone` when it is not `localTimezone`, which the closed line says
+  too. With `timezones` another one can be chosen: `onTimezoneChange` tells it at once, `onSave(cron, timezone)` saves both. Until then
+  `timezone` stays the saved one, or Cancel would leave the chosen one on the page.
+- With another `label`, `cron` or `timezone` from the host the changes that are not saved are dropped, so one editor can serve every job. Two jobs
+  with the same label and schedule need a `key`.
+- `onSave` and `onReset` may return a promise: the editor closes when it is fulfilled, and stays open with the message of its error when it is not,
+  or with what somebody changed in the meantime. Leave `onReset` out while the default is in use.
 
 `src/examples/schedules.tsx` has the examples, `src/schedule.selftest.ts` the self-test and `apps/control-plane/e2e/specs/33-ui-schedule.spec.mjs` the browser tests.
 

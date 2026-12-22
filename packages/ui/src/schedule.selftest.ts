@@ -59,6 +59,14 @@ test('the clock: local, of another place, with the offset of the season, and one
   assert.deepEqual([zoneWords('UTC', 'Asia/Yerevan', winter), zoneWords('Mars/Base', undefined, winter), zoneWords('', undefined, winter)], ['UTC', 'Base time', 'in an unknown time zone']);
 });
 
+test('the closed line names a clock that is not the local one', () => {
+  const line = (props: object) => /data-part="line">(.*?)<\/span>/.exec(render(h(ScheduleEditor, { label: 'x', cron: '0 9 * * *', timezone: 'America/New_York', localTimezone: 'Asia/Yerevan', now: '2026-12-22T08:00:00Z', onSave: () => undefined, ...props })))?.[1];
+  assert.equal(line({}), 'Daily at 09:00 · New York time (UTC-5)');
+  assert.equal(line({ next: 'next run in 6h', localTimezone: undefined }), 'Daily at 09:00 · New York time (UTC-5) · next run in 6h');
+  assert.equal(line({ cron: '0 9 1-7 * 1' }), '<code data-part="code">0 9 1-7 * 1</code> · New York time (UTC-5)');
+  assert.deepEqual([line({ timezone: 'Asia/Yerevan' }), line({ cron: '' })], ['Daily at 09:00', 'No schedule']);
+});
+
 test('a value that is missing or odd never throws', () => {
   for (const value of [null, undefined, 7, {}]) {
     const odd = value as never;

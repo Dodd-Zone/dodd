@@ -1,8 +1,9 @@
 'use client';
-import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Combobox } from '../combobox/Combobox.tsx';
 import { DAY_NAMES } from '../date-picker/calendar.ts';
+import { refuseSecondPress } from '../second-press.ts';
 import type { ListOption } from '../select/options.ts';
 import { Select } from '../select/Select.tsx';
 import { textOf, textOr } from '../text.ts';
@@ -12,11 +13,11 @@ import { useOpen, type OpenProps } from '../use-open.ts';
 import { cronOf, draftOf, problemOf, wordsOf, zoneWords, type Draft, type Mode } from './schedule.ts';
 
 export interface ScheduleEditorProps extends OpenProps, Omit<ComponentPropsWithRef<'div'>, 'children'> {
-  /** What runs by it, for the names of its buttons: "night-reconcile". */
+  /** What runs by it, for the names of its buttons: "night-reconcile". With another one the changes to the one before are dropped. */
   label: string;
   /** The schedule that is saved, as a cron expression of five parts. */
   cron: string;
-  /** The zone whose clock it goes by: "Asia/Yerevan". */
+  /** The zone that is saved, whose clock it goes by: "Asia/Yerevan". */
   timezone: string;
   /** The owner's own zone, which is called "local time". */
   localTimezone?: string;
@@ -24,7 +25,7 @@ export interface ScheduleEditorProps extends OpenProps, Omit<ComponentPropsWithR
   now: Date | string | number;
   /** The zones to choose from. Without them the zone is only shown. */
   timezones?: readonly ListOption[];
-  /** Another zone was chosen. It is saved with the rest. */
+  /** Another zone was chosen. It is only saved with the rest, so `timezone` stays the one that is saved. */
   onTimezoneChange?: (timezone: string) => void;
   /** Beside the schedule: "next run in 3h". */
   next?: string;
@@ -36,6 +37,16 @@ export interface ScheduleEditorProps extends OpenProps, Omit<ComponentPropsWithR
   onSave: (cron: string, timezone: string) => unknown;
   /** Back to the schedule that it came with, as `onSave`. Leave it out while that one is in use. */
   onReset?: () => unknown;
+}
+
+/** What is changed here, on top of what is saved. */
+interface Changes {
+  draft?: Draft;
+  zone?: string;
+  /** The zone that was saved when another one was chosen. A host may hand the choice back as `timezone` before it is saved. */
+  zoneBefore?: string;
+  /** The choices were used since the expression was left, so going back to it starts with theirs. */
+  chose?: boolean;
 }
 
 const MODES: { value: Mode; label: string }[] = [
@@ -58,18 +69,37 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
   const what = textOr(label, 'this job');
   const box = useRef<HTMLDivElement>(null);
   const edit = useRef<HTMLButtonElement>(null);
-  /** What is changed here, on top of what is saved. */
-  const [changed, setChanged] = useState<{ draft?: Draft; zone?: string }>({});
+  const [changed, setChanged] = useState<Changes>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'save' | 'reset' | null>(null);
 
   const first = draftOf(saved);
   const draft = changed.draft ?? first;
   const inZone = changed.zone ?? zone;
-  const change = (part: Partial<Draft>) => {
-    setChanged({ ...changed, draft: { ...draft, ...part } });
+  const change = (part: Partial<Draft>, chose = true) => {
+    setChanged({ ...changed, draft: { ...draft, ...part }, chose });
     setError('');
   };
+
+  /** What was sent last: when it comes back as the saved one, that is no news. */
+  const [sent, setSent] = useState<string | null>(null);
+  // Another job, or a schedule that somebody else saved: the changes were made to what is no longer there.
+  const [seen, setSeen] = useState({ what, saved, zone });
+  if (seen.what !== what || seen.saved !== saved || seen.zone !== zone) {
+    setSeen({ what, saved, zone });
+    const other = seen.what !== what;
+    if (other || (!busy && ((seen.saved !== saved && saved !== sent) || (seen.zone !== zone && zone !== changed.zone)))) {
+      setChanged({});
+      setError('');
+    }
+    if (other) setBusy(null);
+  }
+  // Closed by the host: what was not saved does not come back with the next opening.
+  if (!open && (changed.draft || changed.zone !== undefined)) setChanged({});
+
+  /** What is there now, for an answer that comes later. */
+  const latest = useRef({ what, changed });
+  useLayoutEffect(() => { latest.current = { what, changed }; });
 
   // The button that had the focus goes: to the first choice, and back to Edit.
   const moves = useRef(false);
@@ -89,16 +119,20 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
     if (busy) return;
     setBusy(kind);
     setError('');
+    /** Whether it still shows the job that this is the answer for. */
+    const here = () => latest.current.what === what;
     try {
       await action();
-      turn(false);
+      if (!here()) return;
+      // What was changed in the meantime is not saved yet, so it stays open.
+      if (latest.current.changed === changed) turn(false);
     } catch (e) {
-      setError(textOf(e instanceof Error ? e.message : e) || 'It could not be saved. Try again.');
+      if (here()) setError(textOf(e instanceof Error ? e.message : e) || 'It could not be saved. Try again.');
     } finally {
-      setBusy(null);
+      if (here()) setBusy(null);
     }
   };
-  const save = () => {
+  const save = (press: MouseEvent) => {
     // A time that can't be read says so itself, and the one from before is not what is meant.
     const unread = box.current?.querySelector<HTMLInputElement>('input:invalid');
     if (unread) return unread.focus();
@@ -106,7 +140,9 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
     if (problem) return setError(problem);
     // The same schedule keeps its own spelling.
     const written = !problemOf(first) && cronOf(draft) === cronOf(first) ? saved : cronOf(draft);
-    if (written === saved && inZone === zone) return turn(false);
+    refuseSecondPress(press.nativeEvent); // it closes, and the second one would hit what is under it
+    if (written === saved && inZone === (changed.zoneBefore ?? zone)) return turn(false);
+    setSent(written);
     void send('save', () => onSave(written, inZone));
   };
 
@@ -118,9 +154,10 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
       <div {...rest} className={base} data-form="view">
         <span data-part="line">
           {words || (saved ? <code data-part="code">{saved}</code> : 'No schedule')}
+          {(words || saved) && zone !== localTimezone ? ` · ${zoneWords(zone, localTimezone, now)}` : ''}
           {textOf(next) ? ` · ${textOf(next)}` : ''}
         </span>
-        <Button ref={edit} variant="quiet" aria-label={`Edit the schedule of ${what}`} onClick={() => turn(true)}>Edit</Button>
+        <Button ref={edit} variant="quiet" aria-label={`Edit the schedule of ${what}`} onClick={(e) => { refuseSecondPress(e.nativeEvent); turn(true); }}>Edit</Button>
       </div>
     );
   }
@@ -150,8 +187,8 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
               aria-label="How often"
               options={MODES}
               value={draft.mode}
-              // An expression starts with the one that the choices made.
-              onValueChange={(mode) => change({ mode: mode as Mode, ...(draft.mode !== 'custom' && !problemOf(draft) ? { custom: cronOf(draft) } : {}) })}
+              // An expression starts with the one that the choices made. Who only looked at one of them finds their own again.
+              onValueChange={(mode) => change({ mode: mode as Mode, ...(draft.mode !== 'custom' && changed.chose && !problemOf(draft) ? { custom: cronOf(draft) } : {}) }, draft.mode !== 'custom')}
             />
           </span>
           {draft.mode === 'custom' ? (
@@ -195,7 +232,7 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
                 value={inZone || null}
                 onValueChange={(to) => {
                   if (!to) return; // a schedule always has a zone
-                  setChanged({ ...changed, zone: to });
+                  setChanged({ ...changed, zone: to, zoneBefore: changed.zoneBefore ?? zone });
                   setError('');
                   onTimezoneChange?.(to);
                 }}
@@ -209,8 +246,8 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
         {error ? <span id={`${id}-error`} data-part="error" role="alert">{error}</span> : null}
         <div data-part="actions">
           <Button variant="primary" busy={busy === 'save'} busyLabel="Saving…" onClick={save}>Save</Button>
-          {onReset ? <Button variant="quiet" busy={busy === 'reset'} onClick={() => void send('reset', onReset)}>Back to default</Button> : null}
-          <Button variant="quiet" onClick={() => { if (!busy) turn(false); }}>Cancel</Button>
+          {onReset ? <Button variant="quiet" busy={busy === 'reset'} onClick={(e) => { refuseSecondPress(e.nativeEvent); void send('reset', onReset); }}>Back to default</Button> : null}
+          <Button variant="quiet" onClick={(e) => { if (busy) return; refuseSecondPress(e.nativeEvent); turn(false); }}>Cancel</Button>
         </div>
       </div>
     </div>

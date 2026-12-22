@@ -1,5 +1,6 @@
 // One example per state of the Schedule editor (sheet 03 Inputs, 15), with made-up data.
 import { useState, type ReactElement } from 'react';
+import { Button } from '../button/Button.tsx';
 import { ScheduleEditor, type ScheduleEditorProps } from '../schedule-editor/ScheduleEditor.tsx';
 import { emit, type Example } from './actions.tsx';
 
@@ -29,6 +30,35 @@ function Job({ cron: first, ...rest }: Partial<ScheduleEditorProps> & { cron: st
   );
 }
 
+/** One editor for all jobs. This host keeps the chosen zone at once. */
+function Jobs(): ReactElement {
+  const [at, setAt] = useState(0);
+  const [zone, setZone] = useState('Asia/Yerevan');
+  const [name, cron] = [['night-reconcile', '0 14 * * 1'], ['weekly-digest', '0 8 * * *']][at];
+  return (
+    <div className="ex-stack">
+      <ScheduleEditor label={name} cron={cron} timezone={zone} onTimezoneChange={setZone} timezones={ZONES} localTimezone="Asia/Yerevan" now={NOW} defaultOpen onSave={(next, to) => emit(`save:${name}:${next}:${to}`)} />
+      <Button onClick={() => setAt(1 - at)}>The other job</Button>
+    </div>
+  );
+}
+
+/** A host that answers when a button is pressed. */
+function SlowJob(): ReactElement {
+  const [cron, setCron] = useState('0 11 * * *');
+  const [answer, setAnswer] = useState<(() => void) | null>(null);
+  const save = (next: string) => {
+    emit(`save:${next}`);
+    return new Promise<void>((resolve) => setAnswer(() => () => { setCron(next); resolve(); }));
+  };
+  return (
+    <div className="ex-stack">
+      <ScheduleEditor label="night-reconcile" cron={cron} timezone="Asia/Yerevan" localTimezone="Asia/Yerevan" now={NOW} defaultOpen onSave={save} />
+      <Button onClick={() => answer?.()}>Answer</Button>
+    </div>
+  );
+}
+
 export const scheduleExamples: readonly Example[] = [
   { name: 'view', node: <Job cron="0 11 * * *" next="next run in 3h" /> },
   { name: 'edit', node: <Job cron="0 14 * * 1" defaultOpen onReset={() => emit('reset')} />, frame: 'ex-wide' },
@@ -36,5 +66,8 @@ export const scheduleExamples: readonly Example[] = [
   { name: 'an expression with words of its host', node: <Job cron="*/30 * * * *" next="next run in 14 min" /> },
   { name: 'an expression without words', node: <Job cron="0 9 1-7 * 1" /> },
   { name: 'never scheduled', node: <Job cron="" /> },
+  { name: 'view by the clock of another place', node: <ScheduleEditor label="report" cron="0 9 * * *" timezone="America/New_York" localTimezone="Asia/Yerevan" now={NOW} next="next run in 6h" onSave={() => undefined} /> },
+  { name: 'one editor for every job', node: <Jobs />, frame: 'ex-wide' },
+  { name: 'an answer that takes time', node: <SlowJob />, frame: 'ex-wide' },
   { name: 'by the clock of another place', node: <ScheduleEditor label="report" cron="5 * * * *" timezone="America/New_York" localTimezone="Asia/Yerevan" now={NOW} defaultOpen onSave={() => undefined} />, frame: 'ex-wide' },
 ].map((e) => ({ component: 'Schedule editor', ...e }));
