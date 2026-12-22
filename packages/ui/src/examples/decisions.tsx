@@ -90,6 +90,19 @@ function LiveStatus({ children }: { children: (status: ReactElement) => ReactEle
     />,
   );
 }
+/** The status and the properties do not say whose they are: the panel does. */
+function NextRecord(): ReactElement {
+  const [record, setRecord] = useState('ATLAS-145');
+  (globalThis as { doddNext?: (record: string) => void }).doddNext = setRecord;
+  return (
+    <div className="ex-still">
+      <SidePanel
+        record={record} form="panel" takeFocus={false} recordKey="ATLAS" title="Payouts reliability" facts={['Started 2 Dec']} onClose={() => emit('close')}
+        status={<PropertyChip label="Status" value="active" options={MISSION_STATUS} onChoose={(value) => emit(`panel ${record} ${value}`)} />} details={<Editable of={record} />}
+      />
+    </div>
+  );
+}
 const chips: Example[] = [
   chip('closed', {}),
   chip('saving', { state: 'saving', next: 'on-hold' }),
@@ -102,7 +115,7 @@ const chips: Example[] = [
   },
   {
     component: 'Property chip', name: 'in a panel', frame: 'ex-full',
-    node: <div className="ex-still"><SidePanel record="chip" form="panel" takeFocus={false} recordKey="ATLAS" title="Payouts reliability" status={<PropertyChip label="Status" value="active" options={MISSION_STATUS} onChoose={(value) => emit(`panel ${value}`)} />} facts={['Started 2 Dec']} details={<Editable of="ATLAS-145" />} onClose={() => emit('close')} /></div>,
+    node: <NextRecord />,
   },
 ];
 

@@ -381,14 +381,14 @@ The same contract. One record, in the same elements everywhere: a column beside 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `header`, `body`, `notice`, `footer`, `spoken` |
-| **Record header** | `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
+| **Record header** | `record` (React only), `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
 | **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
 | **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
 
-- **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`; the host changes its address and takes the panel away.
+- **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`, which only a panel with `form="page"` may leave out; the host changes its address and takes the panel away.
 - **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
-  them. While it loads, the sections are not drawn.
-- **Another `record`** starts at its top, with `children` and `footer` drawn anew: what somebody typed for one record does not stand under the next. Keep a draft in the host if it has to come back.
+  them. The sections and the footer are only drawn while the state is `ready`: nobody decides on a record that could not be read.
+- **Another `record`** starts at its top, with everything in it drawn anew: what somebody typed or was asked for one record does not stand under the next. Keep a draft in the host if it has to come back.
 - **A window that turns** or changes its size keeps the place in the record, also where the panel becomes a sheet or a part of the page.
 - **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
   to the open row in `list`, to the row that took its place, to what opened the panel, or to the list.
@@ -398,6 +398,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
   the keyboard. The panel has no ✕ there. Where the top bar already shows the title, pass `hideTitle`: the panel keeps its name for assistive technology.
 - No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets
   `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
+- A Record header without a panel takes a `record` too: its key is not enough, because the missions of one project share it.
 - A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, Escape drops what was typed. Set `renaming` while it is saved; a `renameError`
   keeps what was typed.
 - `status` is a word, a kind with its label, or a control of the host, such as a button that changes it. It stands in the same place and keeps its own look.
@@ -427,7 +428,7 @@ React only. What a record is, in small boxes. A chip is text until the host pass
   opens nothing until the host is done. After `failed` it shows `value` again, with the reason and Retry.
 - An option with `confirm` is asked about first. The question closes when `value` changes under it, and the chip says "Changed elsewhere"; it closes without a word when `record` changes.
 - In a line, the question or the error of a chip stands under all chips. Alone it stands beside it.
-- Pass `record` for a chip in a Side panel: nothing that was asked about one record is answered for the next.
+- Pass `record` for a chip that stands alone on a page: nothing that was asked about one record is answered for the next. In a Side panel or a Record header their own `record` does that.
 
 ## Decision bar and Applied confirmation
 

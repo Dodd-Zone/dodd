@@ -95,6 +95,8 @@ function LiveTitle(): ReactElement {
   const [title, setTitle] = useState('Verify webhook retry backoff limits');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [record, setRecord] = useState('one');
+  (globalThis as { doddMission?: (record: string) => void }).doddMission = setRecord;
   const rename = (next: string) => {
     emit(`rename ${next}`);
     setError(null);
@@ -105,7 +107,7 @@ function LiveTitle(): ReactElement {
       else setError(end);
     };
   };
-  return <RecordHeader recordKey="ATLAS-142" status="Doing" title={title} onRename={rename} renaming={saving} renameError={error} />;
+  return <RecordHeader record={record} recordKey="ATLAS-142" status="Doing" title={title} onRename={rename} renaming={saving} renameError={error} />;
 }
 const MISSION = { recordKey: 'ATLAS', title: 'Payouts reliability', status: 'Active', facts: ['Started 2 Dec', 'last activity 12 min ago'] };
 const headers: Example[] = [
@@ -270,7 +272,7 @@ const panels: Example[] = [
   still('loading, title not known', { state: 'loading', title: null, recordKey: undefined, status: undefined, facts: undefined }),
   still('missing', { state: 'missing', title: null, status: undefined, facts: undefined, fullPage: undefined }),
   still('failed', { state: 'error', title: null, status: undefined, facts: undefined, message: 'Could not read ATLAS-142; try again.', sources: [{ name: 'tasks/ATLAS-142.md', reason: 'timed out after 10 s' }], onRetry: nothing }),
-  still('failed, with what is known', { state: 'error', onRetry: nothing, children: <PanelSection title="Notes and brief"><p className="ex-sentence">Read yesterday at 14:02.</p></PanelSection> }),
+  still('failed, with what is known', { state: 'error', onRetry: nothing }),
   still('empty record', { title: ' ', recordKey: null, status: null, facts: [], children: <><PanelSection title="Notes and brief"><p className="ex-sentence">No notes</p></PanelSection><PanelSection title="Comments" count={0} /></> }),
   still('long text', { recordKey: 'INTERNATIONAL-PAYMENTS-104233', title: `${LONG}, see ${UNBROKEN}`, facts: [UNBROKEN], onRename: nothing, children: <PanelSection title={UNBROKEN} count={1204} action={more('All files')}><p className="ex-sentence">{UNBROKEN}</p></PanelSection>, footer: remove }),
   still('40 references and 200 comments', { children: <Many />, footer: remove }),

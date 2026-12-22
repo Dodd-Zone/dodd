@@ -129,6 +129,28 @@ describe("Property chip", { concurrency: true }, () => {
   });
 });
 
+describe("Property chip in a panel", { concurrency: true }, () => {
+  check("another record takes an open question about the status with it, and an open list", async ({ page, ex, events }) => {
+    await standStill(page);
+    const panel = ex("property-chip", "in-a-panel");
+    const next = (record) => page.evaluate((r) => globalThis.doddNext(r), record);
+    const control = panel.locator("[data-part=line]").getByRole("combobox", { name: "Status" });
+    await control.click();
+    await settled(page);
+    await panel.getByRole("option", { name: "On hold" }).click();
+    const yes = panel.getByRole("button", { name: "Put on hold" });
+    await yes.waitFor();
+    await next("ATLAS-146");
+    await yes.waitFor({ state: "detached" });
+    await settled(page);
+    await panel.locator("[data-part=details]").getByRole("combobox", { name: "Priority" }).click();
+    await panel.getByRole("option", { name: "P3" }).waitFor();
+    await next("ATLAS-147");
+    await panel.getByRole("option").first().waitFor({ state: "detached" });
+    assert.deepEqual(await events(), []);
+  });
+});
+
 describe("Properties line", { concurrency: true }, () => {
   check("each chip saves its own value; an error stands under all of them", async ({ page, ex, events }) => {
     await standStill(page);

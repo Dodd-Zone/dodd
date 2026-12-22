@@ -287,6 +287,9 @@ describe("Side panel", { concurrency: true }, () => {
       assert.deepEqual([await panel.getAttribute("data-seen"), await title.getAttribute("data-seen")], ["yes", "yes"], what);
       const now = await box(panel);
       assert.deepEqual([now.x, now.width, now.height], [frame.x, frame.width, frame.height], what);
+      // Nobody decides on, or writes into, a record that could not be read.
+      const drawn = what === "loaded" ? 1 : 0;
+      assert.deepEqual([await panel.locator("> [data-part=footer]").count(), Math.min(1, await panel.locator(".dodd-panel-section").count())], [drawn, drawn], what);
     };
     await set(page, { state: "loading" });
     await panel.getByRole("status").filter({ hasText: "Loading" }).waitFor();
@@ -491,6 +494,12 @@ describe("Side panel", { concurrency: true }, () => {
     await page.keyboard.press("Enter");
     await button("Retry once more").waitFor();
     assert.equal((await events()).length, 2, "a blank title is not sent");
+    // Another mission of the same project: the same key, but not the same record.
+    await page.keyboard.press("Enter");
+    await field.fill("For the first mission");
+    await page.evaluate(() => globalThis.doddMission("two"));
+    await hasFocus(button("Retry once more"), "the title of the other mission");
+    assert.equal((await events()).length, 2, "a draft does not reach it");
     await page.keyboard.press("Enter");
     await field.fill("From the next field");
     await ex("section-header", "with-a-link").getByRole("link").focus();
