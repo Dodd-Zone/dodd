@@ -36,6 +36,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
+| `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
@@ -65,7 +66,7 @@ A component lives in its own folder, `src/<name>/`, and needs no line in `packag
 | `src/<name>/<name>.css` | `@dodd/ui/<name>.css` |
 | `src/<name>/html.ts`: the plain form, if there is one | `@dodd/ui/<name>/html` |
 
-Every other file stays internal, unless you give it a line in `package.json`. The components that have a line there keep it,
+Every other file is internal: it is not meant to be imported from outside, unless you give it a line in `package.json`. The components that have a line there keep it,
 and that line wins over the pattern: don't add an `index.ts` to them, and give a new `html.ts` of theirs its own line. The
 self-test fails when a file becomes reachable by accident. A component is also named in `src/index.ts`, in `CSS` in
 `scripts/examples-page.mjs` and in `COMPONENT_CSS` in `src/ui.selftest.ts`.
@@ -200,7 +201,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
 - An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
-  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. A Side panel does that by itself, for its own record. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
   One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
 
@@ -261,27 +262,85 @@ The same contract. A **Field** gives one input its label, help and error; the in
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `scrim`, `box`, `head`, `title`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note` |
+| **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said`, and in a sheet `body` |
 | **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
 | **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
-- All three need `text-field.css`, `button.css` and `focus.css` too.
+- All three need `text-field.css`, `sheet.css`, `button.css` and `focus.css` too.
 - **Which one:** Select for up to about ten options, Combobox for more or for records. Combobox only chooses: a text that is no option is not
-  taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`.
+  taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`; in a sheet only its "Clear" does that, which it has
+  where nothing is `required`, and "Close" keeps the choice.
+- A `value` of `undefined` means uncontrolled, also when it comes later. For "nothing chosen" pass `null`, or `[]` with several.
 - `label` stands in the button before the value ("Status: Open", "Type · 3") and names it: use it in a toolbar. In a Field leave it out.
 - `value` may be what a link brought: a Select takes a list too and names all of it, and a value that no option has is shown as it is, kept
   and posted. The next choice takes its place. An empty list is the option whose value is `''`, where there is one.
-- The list is in the top layer, 4px from its control, above it when there is no room below. At 760px and less it is a sheet at the lower edge
-  of the screen; the Combobox then has its text field in the sheet.
-- The focus stays on the control, which names the active option (`aria-activedescendant`). Arrows, Home, End, Page Up and Page Down move,
+- The list is in the top layer, 4px from its control, above it when there is no room below. At 760px and less it is in a `Sheet`;
+  the Combobox then has its text field there.
+- The focus stays on the control, which names the active option (`aria-activedescendant`); in a sheet it is on the list or its text field. Arrows, Home, End, Page Up and Page Down move,
   Enter chooses, Space too except in a Combobox, letters find an option by its key or label, Tab goes on without choosing.
 - Escape closes the list and is then handled (`defaultPrevented`): a panel or dialog that listens for it must look at that. The next one is theirs.
 - It opens on a click, not on the press before it, so a second click that something else refused does not open it.
+- `loading` says "Loading…" in the list and in place of a chosen value that has no name yet, never its raw id. A chosen value keeps its last name
+  when a search takes its option away. A screen reader hears that options load, that there are none, and how many match.
 - With a `name` a hidden native `<select>` posts the choice, and a form's own `onChange` hears of it. `form` names one that is not around it.
   The `required` of a Field is only said; on a Combobox itself the browser checks it too, also with `multiple`.
-- `src/use-popover.ts` and `src/tooltip/place.ts` are what the list shares with Menu: the top layer, the place, the press outside.
+- `src/use-popover.ts` and `src/tooltip/place.ts` are what the list shares with Menu: the top layer, the place, the press outside, and Back.
 
 `src/examples/selects.tsx` has the examples, `src/selects.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-selects.spec.mjs` the browser tests.
+
+### Sheets, and Back on a phone
+
+Back closes what lies over the page, one thing at a time, and stays on the page. Nothing is added to the history, so a router hears nothing.
+
+```tsx
+import { useRef, useState } from 'react';
+import { Button, Field, Sheet, TextField } from '@dodd/ui';
+import '@dodd/ui/tokens.css';
+import '@dodd/ui/focus.css';
+import '@dodd/ui/button.css';
+import '@dodd/ui/field.css';
+import '@dodd/ui/text-field.css';
+import '@dodd/ui/sheet.css';
+
+export function AddNote({ onSave }: { onSave: (note: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const save = () => { onSave(field.current?.value ?? ''); setOpen(false); };
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Add a note</Button>
+      {open ? (
+        <Sheet title="Add a note" start={field} onClose={() => setOpen(false)} actions={<Button variant="primary" onClick={save}>Save</Button>}>
+          <Field label="Note"><TextField ref={field} /></Field>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}
+```
+
+A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => setOpen(false))`.
+
+| | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
+
+- **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
+  alone when the browser no longer lets it be refused, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
+- **You decide by the window's width:** a Sheet is one at every width, 1920px too. `usePhone()` is true at 760px and less; where it is false, show the same content in a `<dialog>` or a box of your own.
+  Select, MultiSelect and Combobox do that by themselves.
+- **Without `sheet.css`** a sheet is a bare box at the top of the page and a long list runs out of the window. A Select needs that file too and shows it only on a phone, so look there once.
+- Title and buttons stay in view, the content scrolls. Presses in it do not reach a clickable row around it. A keyboard that comes does not cover the field somebody types in.
+- A Sheet is open while it is rendered. `onClose` gets the press on its button or beside it; without one it was Escape or Back. The focus goes back to
+  where it was. To move it somewhere else in the same step, first call `close()` on the Sheet's ref: until then the page takes no focus.
+- `useCloseRequest` is about Back. Handle Escape as before and call `preventDefault`, then it does not count twice.
+- A host may keep something open, for example for unsaved text. It hears of the first Back after each press, and what is typed stays. Of several in
+  a row it hears until the browser no longer lets it refuse, which is the browser's decision (often at the second one); from then on Back leaves the page until the next press. So nobody is caught in it.
+- Do not open a panel and a list or menu in it in the same step, such as with `defaultOpen`: the browser may count both as one, and one Back closes both. Open the inner one at the next press.
+- It rests on `CloseWatcher`. A browser without it leaves the page on Back, as before, and everything else works.
+- To test it, use `escapeIsBack` in `apps/control-plane/e2e/lib/device.mjs`: `page.goBack` is not Back on a phone.
+
+`src/examples/sheets.tsx` has the examples and `apps/control-plane/e2e/specs/32-ui-sheet.spec.mjs` the browser tests.
 
 ## Rows and lists
 
@@ -449,27 +508,48 @@ The same contract. One record, in the same elements everywhere: a column beside 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `header`, `body`, `notice`, `footer`, `spoken` |
-| **Record header** | `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
+| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `reading`, `header`, `body`, `notice`, `footer`, `spoken` |
+| **Record header** | `record` (React only), `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
 | **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
 | **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
 
-- **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`; the host changes its address and takes the panel away.
+- **Address and history** are the host's. ✕, Escape and a press beside the sheet call `onClose`, which only a panel with `form="page"` may leave out; the host changes its address and takes the panel away.
+  So that Back on a phone and in the browser closes the record and stays on the page: add an entry to the history when a record opens from the list, replace it when another record follows (another row, Next in Review), and
+  in `onClose` go back to the list's entry, or replace the address where there is none, as after a link from elsewhere. The panel itself never touches the history, in any of its forms. In the dashboard `useDetailParam`
+  (`apps/control-plane/lib/use-detail-param.ts`) does all of it:
+
+  ```tsx
+  const { value, open, close } = useDetailParam('task'); // ?task=ATLAS-142
+  const press = (id: string) => (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab: the browser's
+    e.preventDefault();
+    refuseSecondPress(e.nativeEvent);
+    open(id);
+  };
+  <Row title={task.title} href={`?task=${task.id}`} selected={task.id === value} linkProps={{ onClick: press(task.id) }} />
+  {value ? <SidePanel record={value} list={list} onClose={close} title={…}>…</SidePanel> : null}
+  ```
 - **Data** too. The host says which `state` the record is in and keeps the panel mounted through all of them, so that focus and scroll stay. Pass `title` and `recordKey` as soon as the list knows
-  them. While it loads, the sections are not drawn.
-- **Another `record`** starts at its top, with `children` drawn anew: what somebody typed for one record does not stand under the next. Keep a draft in the host if it has to come back.
-  The `footer` stays: give a question in it the `record` as well, so that it closes and its answer cannot reach another record.
+  them. The sections and the footer are not drawn before the record has been read: nobody decides on a record that is not there yet.
+- **Reading it again** takes nothing away. Set `loading` for the same `record` and keep passing the same `children`: what somebody is typing stays, a thin line at the upper edge and `aria-busy` show the reading,
+  and with `error` the notice stands above what is there. Only `missing` takes the record away. Both stay in view, however far down somebody is.
+  Set it only for a reading that somebody asked for or should notice, not for every refresh in the background. Whether a decision may still be sent after an `error` is for the host to say.
+- **Another `record`** starts at its top, with everything in it drawn anew: what somebody typed or was asked for one record does not stand under the next. A draft that has to come back, also after Back, is for the host to keep, by the id of its record.
+  An open question closes with its record and tells the host, also one whose open state you hold, and it stays closed until you have heard it.
+  This holds for the questions that are drawn with the record. A section that draws its question later, once it has read something of its own, shows what you say then: close it when `onOpenChange` says so, and don't keep that for later. Safest is to hold the record that was asked about: `open={askedFor === task.id}`.
 - **A window that turns** or changes its size keeps the place in the record, also where the panel becomes a sheet or a part of the page.
 - **Focus** goes to the title when the panel opens and when `record` changes; give `takeFocus={false}` where nobody asked for the record, such as the first row on a page load. On close it goes back
-  to the open row in `list`, to the row that took its place, to what opened the panel, or to the list.
+  to the open row in `list`, to the row that took its place, to what opened the panel, or to the list; without a list to the page's `main`. For an item of a menu that names its button (`aria-controls`) that is the button. Where you open the panel later than the press, put the focus on the button first.
 - **Escape** closes the topmost thing. A question, a menu or a dialog inside handles its own; in a text field the first press only leaves the field, and a key that is held down counts once. A host's own overlay calls `preventDefault()`.
 - **A double click** opens once: in the press that opens a record, call `refuseSecondPress(event.nativeEvent)`, or its second press can land on what then stands there, or take focus from it.
 - **On a phone** the host hides its list (`usePanelForm()` says when), draws Back in its top bar and sets `--panel-bottom` to the height of its tab bar, and `--panel-top` to that of a top bar that stays in view. The footer stands above that bar and above
   the keyboard. The panel has no ✕ there. Where the top bar already shows the title, pass `hideTitle`: the panel keeps its name for assistive technology.
+- **Beside a sheet** the page is out of reach. What a control of the record adds to the end of `body` while the sheet is open stays within reach. A menu that is drawn into a container that was in the page before is the host's part: add the container when the menu opens, or draw the menu in the panel.
 - No box around the panel may have a `transform`, a `filter` or a `container-type`: it would hold the sheet inside it. While the footer stands at the lower edge of the window, the panel sets
   `--toast-bottom` on the page. Where header and footer would leave too little between them, they scroll with the rest.
-- A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, Escape drops what was typed. Set `renaming` while it is saved; a `renameError`
-  keeps what was typed.
+- A Record header without a panel takes a `record` too: its key is not enough, because the missions of one project share it.
+- A title is never cut. With `onRename` it is a button that turns into a field: Enter or leaving the field saves, also when another record comes or Back closes the panel; Escape drops what was typed. A field in which nobody typed sends nothing. Bind `onRename` to the record it is passed with: `(title) => save(task.id, title)`. Set `renaming` while it is saved; a `renameError`
+  keeps what was typed. Pass both only for the record they are about: a save that fails after another record has come belongs into a toast.
 - `status` is a word, a kind with its label, or a control of the host, such as a button that changes it. It stands in the same place and keeps its own look.
 - Local tabs are views of one record. Pages with an address of their own are links, in `tabs` of the header. Every Tab panel stays in the page, so nothing typed in one is lost.
 - A `count` of `null` could not be read: "–", never 0.
@@ -524,7 +604,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 - `fields` take the values as YAML gives them: a list, yes or no and a date are shown in words, and only a missing one is "–". `html` is `null` when the document could not be read; it says so, as blank
   HTML says that the document is empty.
 - A page that has a title of its own passes `headingLevel={2}`: the document's first heading then counts as the second level for a screen reader, the next ones follow, and all keep their look. Without it a
-  page would have two titles.
+  page would have two titles. After the first SVG, MathML or other content that isn't plain markup, headings keep the level of their tag, and code, tables and lists get no name and no direction.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.

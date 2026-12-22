@@ -178,6 +178,7 @@ describe("Reading", { concurrency: true }, () => {
     const [text, room] = await doc.locator("p").evaluate((p) => { const r = document.createRange(); r.selectNodeContents(p); return [r.getBoundingClientRect().right, p.getBoundingClientRect().right]; });
     assert.ok(near(text, room, 2), JSON.stringify([text, room]));
     assert.equal(await style(doc.locator("ul"), "direction"), "rtl", "its bullets stand at the right too");
+    assert.deepEqual([await style(doc.getByRole("checkbox"), "marginLeft"), await style(doc.getByRole("checkbox"), "marginRight")], ["4px", "0px"], "the gap of a box is on the side of its text");
     assert.equal(await style(ex("document", "with-details-and-its-source").locator("ul"), "direction"), "ltr");
   });
 
