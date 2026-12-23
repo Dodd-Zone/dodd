@@ -99,6 +99,13 @@
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
 }
 
+/* The size of a finger, on a tablet. */
+@media (pointer: coarse) {
+  .dodd-rail [data-part='entry'] { min-height: var(--dodd-size-control-phone); }
+  .dodd-rail[data-state='collapsed'] { padding-inline: var(--dodd-space-sm); }
+  .dodd-rail[data-state='collapsed'] [data-part='entry'] { width: var(--dodd-size-control-phone); }
+}
+
 /* The phone has its tab bar instead. */
 @media (max-width: 760px) {
   .dodd-rail { display: none; }

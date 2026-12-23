@@ -29,7 +29,7 @@ import { useState } from "react";
 import { TaskActions } from "@/components/tasks/panel/TaskActions";
 import { TaskEditForm } from "@/components/tasks/panel/TaskEditForm";
 import { TaskFacts } from "@/components/tasks/panel/TaskFacts";
-import { TaskFrame, TaskMissing } from "@/components/tasks/panel/TaskFrame";
+import { TaskFrame } from "@/components/tasks/panel/TaskFrame";
 import { TaskTitleField } from "@/components/tasks/panel/TaskTitleField";
 import { useEditMode } from "@/components/tasks/panel/use-edit-mode";
 import { useFinishEditing } from "@/components/tasks/panel/use-finish-editing";
@@ -84,15 +84,14 @@ export function TaskDetail({
   const fields = useFieldEdits(saves);
   const finishEditing = useFinishEditing({ notes, edit, saves, fields });
 
-  if (missing || !task) return <TaskMissing id={id} missing={missing} overlay={overlay} onClose={onClose} />;
+  const frame = { id, missing, statuses, overlay, onClose };
+  if (missing || !task) return <TaskFrame {...frame} task={null} />;
 
   const notesConflict = hasNotesConflict(body, base, task.body);
   return (
     <TaskFrame
+      {...frame}
       task={task}
-      statuses={statuses}
-      overlay={overlay}
-      onClose={onClose}
       actions={
         <TaskActions
           task={task}

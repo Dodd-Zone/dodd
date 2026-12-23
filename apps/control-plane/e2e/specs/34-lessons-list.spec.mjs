@@ -101,6 +101,7 @@ flow("lessons.list", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("No session gets it before you approve it.").waitFor();
   assert.equal(query(page), "?lesson=name-the-ledger");
   await eventually(async () => assert.match(await page.title(), /name-the-ledger/));
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the lesson"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the lesson takes the whole screen");
@@ -140,23 +141,23 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
   });
   await go(url());
   await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page.getByRole("button", { name: /^Status/ }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).click();
   await page.getByRole("option", { name: "Never used", exact: true }).click();
   await eventually(() => assert.equal(query(page), "?status=unused"));
   assert.deepEqual(await expectCount(page), [2, 11]);
 });
 
 flow("lessons.address", desktop, async ({ page, go }) => {
-  for (const [q, n] of [["?q=payout", 0], ["?q=bank", 3], ["?q=webhook+replay", 1], ["?status=recurring", 3], ["?status=waiting", 1], ["?status=inactive", 1], ["?category=topic", 1], ["?category=topic&status=recurring", 0], ["?status=nonsense", 11]]) {
+  for (const [q, n] of [["?q=payout", 0], ["?q=bank", 3], ["?q=webhook+replay", 1], ["?status=recurring", 3], ["?status=waiting", 1], ["?status=inactive", 1], ["?category=topic", 1], ["?category=topic&status=recurring", 0], ["?status=nonsense", 0]]) {
     await go(url(q));
     assert.equal((await expectCount(page))[0], n, q);
   }
   await page.goto("about:blank");
   await go(url());
-  await page.getByRole("button", { name: /^Status/ }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).click();
   await page.getByRole("option", { name: "Working", exact: true }).click();
   await eventually(() => assert.equal(query(page), "?status=working"));
-  await page.getByRole("button", { name: /^Category/ }).click();
+  await page.getByRole("combobox", { name: "Category", exact: true }).click();
   await page.getByRole("option", { name: "topic", exact: true }).click();
   await eventually(() => assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { status: "working", category: "topic" }));
   await page.reload();

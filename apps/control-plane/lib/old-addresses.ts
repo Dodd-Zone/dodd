@@ -68,7 +68,7 @@ export function startRedirect({ task, question }: Params): string | null {
   return q ? `/review?item=question:${encodeURIComponent(q)}` : null;
 }
 
-const HEALTH_TABS: Record<string, string> = { next: "/library/next", knowledge: "/library/health#health-knowledge", install: "/system?tab=versions" };
+const HEALTH_TABS: Record<string, string> = { next: "/tasks", knowledge: "/library/health", install: "/system?tab=versions" };
 
 /** Where an old Library Health tab lives now, or null when `tab` is not one of them (the page stays on Health). */
 export function healthTabRedirect(tab: string | string[] | undefined): string | null {
@@ -103,7 +103,8 @@ const RENAMES = {
     jcat: null,
     jgroup: null,
   },
-  "/projects/[key]": { tab: { to: "tab", values: { configuration: "settings", access: "settings" } } },
+  // project= and sourceId= come with the row of /library/project-context (lib/redirects.mjs).
+  "/projects/[key]": { tab: { to: "tab", values: { configuration: "settings", access: "settings" } }, project: null, sourceId: { to: "item" } },
 } satisfies Record<string, Record<string, Rename>>;
 
 export type RenamedPage = keyof typeof RENAMES;

@@ -12,6 +12,7 @@ import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { projectResolver, readActivity, readDecisions, type Decision, type Task } from "@dodd/tasks";
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
+import { readFeedback } from "@dodd/tasks/feedback";
 import { readProposals, readQueue } from "@dodd/lessons";
 import { effectiveJob, isJobEnabled, workspaceConfigError } from "@dodd/jobs";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
@@ -125,6 +126,9 @@ function waitingStamp() {
   const tasks = join(CONTENT_ROOT, "tasks");
   const folders = ["decisions", "lessons", "proposals"].map((d) => join(STATE_ROOT, d));
   const stored = folders.flatMap(entries).filter((f) => !HOOK_STATE.has(basename(f)));
+  // A feedback report is a folder of its own, and keeping it changes the file inside.
+  const feedback = join(STATE_ROOT, "feedback");
+  stored.push(feedback, ...entries(feedback).map((dir) => join(dir, "report.json")));
   const times = [tasks, ...entries(tasks), join(WORKSPACE_ROOT, "dodd.config.yaml"), ...folders, ...stored].map(mtime);
   let inbound = "";
   try {
@@ -205,7 +209,7 @@ async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
     const closed = closedWaiting(shared, now, unread);
     await turn();
     const shut = shutSessions();
-    // Lesson changes, activation and Inbound keep nothing of what is closed.
+    // Lesson changes, activation, Inbound and rejected feedback reports keep nothing of what is closed.
     return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, open: { items: queue.items, foundIn, unread: [...queue.unread, ...shut] }, failed: failed || shared.failed || closed.failed || shut.length > 0 };
   } catch {
     const reason = "What waits for you can't be read.";
@@ -264,6 +268,12 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
         closed = made && Date.parse(made) < Date.parse(p.decided) ? made : p.created;
       }
       out.push({ kind: "proposal", project: null, opened: p.created, closed, decided: true });
+    }
+  });
+  read("feedback", "Past feedback reports can't be read.", () => {
+    // A rejected one is deleted, so it is missing on the days it waited. What can't be read is named with what waits.
+    for (const r of readFeedback(STATE_ROOT).reports) {
+      if (r.by.who === "agent" && r.keptAt) out.push({ kind: "feedback", project: null, opened: r.at, closed: r.keptAt, decided: true });
     }
   });
   for (const u of shared.updates) {

@@ -35,8 +35,8 @@ const ROUTES = [
   ["/library", "/library", "Knowledge", "knowledge", "library"],
   ["/library/lessons", "/library/lessons", "Knowledge", "knowledge", "lessons"],
   ["/library/proposals", "/library/proposals", "Knowledge", "knowledge", "proposals"],
-  ["/library/next", "/library/next", "Knowledge", "knowledge", "next"],
-  ["/library/project-context", "/library/project-context", "Knowledge", "knowledge", "project-context"],
+  ["/library/next", "/tasks", "Work", "work", "tasks"],
+  ["/library/project-context", "/projects", "Projects", "projects", ""],
   ["/library/health", "/library/health", "Knowledge", "knowledge", "health"],
   ["/library/knowledge", "/library/health", "Knowledge", "knowledge", "health"],
   ["/sessions", "/sessions", "Activity", "activity", "sessions"],
@@ -77,18 +77,21 @@ async function open(page, url, reloads) {
   }
 }
 
+/** The heading: in the bar, or in the header of a record's own page. */
+const HEADING = ".topbar h1, main .dodd-record-header h1";
+
 /** The shell's state once the page's heading has moved into the bar (a streamed page briefly has its server copy too). */
 async function shellState(page) {
-  await page.locator(".topbar h1").waitFor({ timeout: 10_000 });
+  await page.locator(HEADING).first().waitFor({ timeout: 10_000 });
   // The page's own content may hold an h1 (a rendered README); the page heading's server copy must be gone.
   await page.waitForFunction(() => !document.querySelector("main .sr-only [data-part='heading']"), null, { timeout: 5000 }).catch(() => {});
-  return page.evaluate(() => ({
+  return page.evaluate((heading) => ({
     path: location.pathname + location.search,
-    h1: document.querySelector(".topbar h1")?.textContent.trim() ?? null,
-    h1s: document.querySelectorAll(".topbar h1, main .sr-only [data-part='heading'] h1").length,
+    h1: document.querySelector(heading)?.textContent.trim() ?? null,
+    h1s: document.querySelectorAll(`${heading}, main .sr-only [data-part='heading'] h1`).length,
     dest: document.querySelector(".dodd-rail a[aria-current]")?.getAttribute("data-page") ?? "",
     tab: document.querySelector('.canvas > .dodd-tabs a[aria-current="page"]')?.getAttribute("data-page") ?? "",
-  }));
+  }), HEADING);
 }
 
 flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t }) => {
@@ -120,6 +123,12 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     assert.equal(m.bar, 64, "the top bar over tabs is 64px");
     assert.equal(m.tabs, 103, "the line under the tabs is at 102, as in frame 0035");
     assert.equal(m.old, 0, "the old brain-dump field and Ask or jump are gone");
+
+    const titleAt = () => page.locator(".topbar h1").evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    const withTabs = await titleAt();
+    await go("/projects");
+    assert.equal(await titleAt(), withTabs, "the title of a page without tabs stands as high");
+    await go("/tasks");
 
     // Search opens the palette; Capture opens the capture dialog as the brain dump (Q83).
     await page.locator(".tb-search").click();
@@ -183,7 +192,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   // A page under a tab: Back in the header, no destination tabs.
   for (const url of ["/tasks/settings", "/projects/ATLAS"]) {
     await go(url);
-    await page.locator(".topbar h1").waitFor();
+    await page.locator(HEADING).first().waitFor();
     const d = await page.evaluate(() => ({ back: document.querySelector(".topbar .dodd-phone-back")?.checkVisibility() ?? false, mark: document.querySelector(".dodd-phone-brand").checkVisibility(), tabs: document.querySelector(".canvas > .dodd-tabs")?.checkVisibility() ?? false }));
     assert.ok(d.back, `${url}: Back is in the header`);
     assert.equal(d.mark, false, `${url}: Back takes the place of the mark`);

@@ -69,12 +69,13 @@ function onUnload(e: BeforeUnloadEvent) {
   if (holding().length) e.preventDefault();
 }
 
-/** While `what` names something that is not saved ("name, notes"), leaving asks. `param`: the record's name in the address, if it stands beside a list. */
-export function useLeaveGuard(what: string | null, param?: string) {
+/** While `what` names something that is not saved ("name, notes"), leaving asks. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */
+export function useLeaveGuard(what: string | null, param: string | readonly string[] = []) {
+  const names = [param].flat().join("&");
   useEffect(() => {
     if (!what) return;
     const from = new URL(window.location.href);
-    const guard: Guard = { what, freeUntil: 0, stays: (to) => to.pathname === from.pathname && (!param || to.searchParams.get(param) === from.searchParams.get(param)) };
+    const guard: Guard = { what, freeUntil: 0, stays: (to) => to.pathname === from.pathname && names.split("&").every((name) => to.searchParams.get(name) === from.searchParams.get(name)) };
     guards.add(guard);
     // On the window, so that it comes before the shell's own look at the same click. Adding the same function twice adds it once.
     window.addEventListener("click", onClick, true);
@@ -87,5 +88,5 @@ export function useLeaveGuard(what: string | null, param?: string) {
       window.removeEventListener("beforeunload", onUnload);
       navigation()?.removeEventListener("navigate", onNavigate);
     };
-  }, [what, param]);
+  }, [what, names]);
 }

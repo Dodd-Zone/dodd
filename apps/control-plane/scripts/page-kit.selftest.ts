@@ -2,18 +2,22 @@
 //   - a page's loader never throws: a failed read has the page's own fields blank, and says what failed and why;
 //   - it lets the page go out before it reads;
 //   - the fields of a list say which rows match, and a link with several projects or a value that no record has still works;
+//   - its numbers are of what is found, its times say the exact one, and no style is imported twice;
 //   - a list is drawn as empty, filtered away, failed or read in part, and never one for the other;
 //   - a record says whether it is there, missing, failed or read in part, and each looks different;
 //   - the example page is no route of a normal build.
 // The rest is in e2e/specs/27-page-kit.spec.mjs and 31-page-kit-record.spec.mjs. Run: node --import tsx scripts/page-kit.selftest.ts
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NONE, readFilters } from "../lib/filter-params";
-import { ALL, choose, everything, isSet, linked, matching, order, pick, search, specOf } from "../lib/pages/list-spec";
+import { ALL, choose, everything, isSet, linked, matching, order, pick, search, specOf, hides, notThere } from "../lib/pages/list-spec";
 import { pageLoader, sinceYesterday, type PageView } from "../lib/pages/page-view";
-import { idOf, recordLoader, recordRoute } from "../lib/pages/record-view";
+import { recordLoader, recordRoute } from "../lib/pages/record-view";
+import { idOf } from "../lib/pages/words";
 
 interface Item { title: string; project: string; state: string }
 const ITEMS: Item[] = [
@@ -34,7 +38,10 @@ test("the address says which rows a list has, and in which order", () => {
   assert.deepEqual(titles("?status=all&sort=last"), ["Write", "Retry", "Close"]);
   assert.deepEqual(titles("?status=all&project=ATLAS,none"), ["Close", "Retry"]);
   assert.deepEqual(titles("?status=all&q=FAILED+atlas"), ["Retry"], "every word, in any of the row's words");
-  assert.deepEqual(titles("?status=nonsense&sort=nonsense&q=++"), ["Retry", "Write"], "a fixed list drops what it doesn't have");
+  assert.deepEqual([titles("?status=nonsense"), titles("?sort=nonsense&q=++")], [[], ["Retry", "Write"]], "a filter doesn't ignore what it doesn't have; a sort does");
+  assert.deepEqual([notThere(FIELDS.status, "nonsense"), notThere(FIELDS.project, ["ATLAS", "GONE"]), notThere(FIELDS.status, ALL), notThere(FIELDS.project, [])], ['Status has no "nonsense"', 'Project has no "GONE"', undefined, undefined]);
+  assert.deepEqual([hides("open"), hides(ALL), hides([]), hides(["ATLAS"])], [true, false, false, true]);
+  assert.deepEqual(choose<Item>("Project", [NONE, "NOVA", "ATLAS"], () => [], "No project").options.map((o) => o.label), ["All", "ATLAS", "NOVA", "No project"], "one order on every page");
   assert.deepEqual([titles("?project=GONE"), titles("?project=GONE,ATLAS"), titles("?project=all"), titles("?project=")], [[], ["Retry"], ["Retry", "Write"], ["Retry", "Write"]], "a value of the data that no record has shows none, not all");
   assert.deepEqual(matching(FIELDS, everything(FIELDS), ITEMS).length, 3);
   assert.equal(FIELDS.project.options.at(-1)!.label, "No project");
@@ -87,17 +94,25 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   const full = draw({});
   assert.deepEqual([full.rows, full.count], [2, "2 of 3"]);
   const inside = draw({}, "?project=BOREAL&status=all", { fixed: { project: "ATLAS" } });
-  assert.deepEqual([inside.rows, inside.count, inside.html.includes("Project: ")], [1, "1 of 1", false], "a fixed project is not the address's");
+  assert.deepEqual([inside.rows, inside.count, /aria-label="Project/.test(inside.html)], [1, "1 of 1", false], "a fixed project is not the address's");
+  // The toolbar and the headers say how many are found, not how many are drawn, and what a page gives as the number of a group is not used.
+  const heads = (html: string) => [...html.matchAll(/<h2[^>]*data-part="label"(.*?)<\/h2>/gs)].map((m) => m[1]!.replace(/^[^>]*>|<[^>]*>/g, ""));
+  const byProject = { of: (r: Item) => r.project, order: ["ATLAS"], head: (id: string, all: unknown[]) => ({ label: id, level: 2, count: all.length }) };
+  const paged = draw({ rows: Array.from({ length: 7 }, (_, i) => ({ title: `Item ${i}`, project: "ATLAS", state: i ? "todo" : "done" })) }, "", { pageSize: 4, groups: byProject });
+  assert.deepEqual([paged.rows, paged.count, heads(paged.html), /Show 2 more/.test(paged.html)], [4, "6 of 7", ["ATLAS · 6"], true]);
   const first = draw(undefined as never, "?project=GONE", { view: undefined });
   assert.match(first.html, /dodd-skeleton.*Loading items/s);
-  assert.match(first.html, /aria-label="Project: GONE"/, "the toolbar is there before the rows, with the project of the link");
+  assert.match(first.html, /aria-label="Project" role="combobox"[^>]*>.{0,300}?data-part="value"[^>]*>GONE</s, "the toolbar is there before the rows, with the project of the link");
   assert.deepEqual([first.count, /No items/.test(first.html)], [undefined, false]);
   assert.match(draw({ rows: [] }).html, /No items yet/);
   assert.match(draw({}, "?q=zzz").html, /No items match these filters.*Clear filters/s);
-  assert.match(draw({}, "?project=GONE").html, /aria-label="Project: GONE".*No items match these filters.*Clear filters/s, "a project that is gone can be taken away");
+  assert.match(draw({}, "?project=GONE").html, /aria-label="Project" role="combobox"[^>]*>.{0,300}?data-part="value"[^>]*>GONE<.*No items match these filters.*Clear filters/s, "a project that is gone can be taken away");
   const looking = draw({}, "?q=zzz", { searching: "Searching the notes…" }).html;
   assert.deepEqual([/Searching the notes…/.test(looking), /No items/.test(looking)], [true, false], "more may still come");
   assert.match(draw({ rows: [ITEMS[2]!] }).html, /No items match these filters.*Show all items/s, "nothing to clear: the first values hide it");
+  assert.match(draw({}, "?status=nonsense").html, /No items match these filters\. Status has no &quot;nonsense&quot;\./);
+  assert.match(full.html, />Filters · 1</, "what hides rows from the start is said, too");
+  assert.doesNotMatch(full.html, />Clear</, "but there is nothing to clear");
   const failed = draw({ rows: [], error: { name: "items", reason: "no such folder" } });
   assert.match(failed.html, /Items can&#x27;t be read.*no such folder/s);
   assert.deepEqual([failed.count, /No items/.test(failed.html)], ["–", false]);
@@ -111,6 +126,16 @@ const loadItem = recordLoader<Item>("item", async (id) => {
   if (id === "locked") throw new Error("The file is locked");
   const found = ITEMS.find((r) => r.title === id);
   return found ? { ...found, partial: found.project === "BOREAL" ? [{ name: "steps.yaml", reason: "bad header" }] : [] } : null;
+});
+
+test("the rows of every list say the exact time, and no style is imported twice", () => {
+  const root = path.join(import.meta.dirname, "..");
+  const files = fs.globSync("components/**/*.tsx", { cwd: root }).map((name) => ({ name, text: fs.readFileSync(path.join(root, name), "utf8") }));
+  const lists = files.filter(({ text }) => /<(ListPage|Row)\b/.test(text));
+  assert.ok(lists.length > 6);
+  assert.deepEqual(lists.filter(({ text }) => text.includes("exact={false}")).map(({ name }) => name), []);
+  const styles = [...fs.readFileSync(path.join(root, "app/globals.css"), "utf8").matchAll(/^@import "([^"]+)"/gm)].map((m) => m[1]);
+  assert.deepEqual(styles.filter((s, i) => styles.indexOf(s) !== i), []);
 });
 
 test("a record is there, missing, failed or read in part", async () => {

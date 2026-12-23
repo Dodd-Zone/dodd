@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -295,6 +296,58 @@ async function main() {
     const mended = await counts();
     assert.equal(mended.unread.some((u) => u.source === "proposal"), false);
     assert.equal(mended.total.waiting.now, now);
+  });
+
+  await check("feedback reports: the list, its count and the shared counts agree with none, one and twenty; keeping, rejecting and the past days count too", async () => {
+    const feedback = await import("@dodd/tasks/feedback"), folder = at(".dodd/feedback"), agent = { who: "agent", label: null, session: null } as const;
+    const add = (days = 0, who: object = agent) => feedback.addFeedback(stateDir, feedback.parseNewFeedback({ kind: "idea", happened: "Made up" }), who as never, null, new Date(daysAgo(days)));
+    const decide = (r: { id: string }, action: "keep" | "reject", days = 0) => feedback.decideFeedback(stateDir, r.id, action, feedback.feedbackDigest(feedback.getFeedback(stateDir, r.id)!), new Date(daysAgo(days)));
+    const start = await kept(), base = start.total.waiting.now!;
+    /** How many wait, by the list, its count, the shared count and its kinds: always one number. */
+    const waiting = async (c?: Awaited<ReturnType<typeof counts>>) => {
+      const queue = await loadReviewQueue({ inbound: "cached" }), shared = c ?? (await counts()), n = queue.items.filter((i) => i.kind === "feedback").length;
+      assert.deepEqual([queue.count - base, shared.total.waiting.now! - base, shared.detail.waitingByKind.find((k) => k.kind === "feedback")?.count ?? 0], [n, n, n]);
+      return n;
+    };
+    assert.deepEqual([await waiting(start), fs.existsSync(folder)], [0, false], "no folder, and none is made");
+    const first = add(5);
+    assert.equal(await waiting(), 1);
+    add(5, { who: "me", label: null, session: null });
+    assert.equal(await waiting(), 1, "the owner's own doesn't wait");
+    const more = Array.from({ length: 19 }, () => add());
+    assert.equal(await waiting(), 20);
+    assert.equal(await waiting(await kept()), 20);
+    decide(first, "keep", 2); // written inside its own folder: the one above keeps its date
+    fs.utimesSync(folder, old, old);
+    assert.equal(await waiting(), 19);
+    const days = (await counts()).total.waiting.days, was = start.total.waiting.days;
+    assert.deepEqual(days.map((n, i) => n! - was[i]!), [...Array(8).fill(0), 1, 1, 1, 0, 0, 19], "it waited from its day until it was kept");
+    for (const r of more) decide(r, "reject");
+    assert.equal(await waiting(), 0);
+    assert.deepEqual((await counts()).total.waiting.days, days.map((n, i) => (i === 13 ? n! - 19 : n)), "a rejected one is deleted, and with it the days it waited");
+
+    // Damaged: named, and the result is kept. Not allowed: named, and read again though no date has changed.
+    const last = add(), file = `.dodd/feedback/${last.id}/report.json`, whole = fs.readFileSync(at(file), "utf8"), named = (c: Awaited<ReturnType<typeof counts>>) => c.unread.filter((u) => u.source === "feedback").map((u) => u.reason);
+    assert.deepEqual([await waiting(), named(await kept())], [1, []]);
+    fs.writeFileSync(at(file), "{");
+    const damaged = await counts();
+    assert.deepEqual([named(damaged).length > 0, damaged.total.waiting.now, damaged.total.waiting.partial], [true, base, true]);
+    fs.writeFileSync(at(file), whole);
+    assert.deepEqual([named(await kept()), await waiting()], [[], 1]);
+    const { readFileSync } = fs;
+    const refuse = (on: boolean) => {
+      fs.readFileSync = on ? ((f: fs.PathOrFileDescriptor, ...rest: []) => { if (path.resolve(String(f)) === path.resolve(at(file))) throw Object.assign(new Error("EACCES: made up"), { code: "EACCES" }); return readFileSync(f, ...rest); }) as typeof fs.readFileSync : readFileSync;
+      syncBuiltinESMExports();
+    };
+    refuse(true);
+    try {
+      const refused = await loadCounts(new Date(Date.now() + 31_000));
+      assert.deepEqual([named(refused).length > 0, refused.total.waiting.now], [true, base]);
+      assert.doesNotMatch(JSON.stringify(refused.unread), /EACCES|made up|[A-Za-z]:[\\/]/);
+    } finally { refuse(false); }
+    assert.deepEqual([named(await counts()), await waiting()], [[], 1], "allowed again: seen at once");
+    fs.rmSync(folder, { recursive: true });
+    assert.equal(await waiting(), 0);
   });
 
   runs.close();

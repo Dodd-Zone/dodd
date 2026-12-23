@@ -64,6 +64,7 @@
 @import "@dodd/ui/compare-files.css";
 @import "@dodd/ui/applied-confirmation.css";
 @import "@dodd/ui/decision-bar.css";
+@import "@dodd/ui/value-widget.css";
 @import "@dodd/ui/working-now.css";
 @import "./styles/tokens.css";
 @import "./styles/primitives.css";
@@ -82,6 +83,7 @@
 @import "./styles/dodd-record.css";
 @import "./styles/dodd-review.css";
 @import "./styles/dodd-missions.css";
+@import "./styles/dodd-project.css";
 @import "./styles/dodd-jobs.css";
 @import "./styles/register.css";
 @import "./styles/review.css";
@@ -94,7 +96,6 @@
 @import "./styles/library.css";
 @import "./styles/inbound.css";
 @import "./styles/controls.css";
-@import "./styles/library-health.css";
 @import "./styles/reader-extras.css";
 @import "./styles/outside-pictures.css";
 @import "./styles/tasks.css";
@@ -104,6 +105,7 @@
 @import "./styles/library-register.css";
 @import "./styles/packs.css";
 @import "./styles/providers.css";
+@import "./styles/health.css";
 @import "./styles/state-kit.css";
 @import "./styles/capture.css";
 
@@ -417,7 +419,6 @@ a { color: inherit; text-decoration: none; }
   font-size: 13px;
 }
 .session-row:hover { background: var(--hover); }
-.session-row.selected { background: var(--accent-soft); border-left: 2px solid var(--accent); padding-left: 14px; }
 
 .timeline {
   border-left: 1px solid var(--border);

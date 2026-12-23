@@ -1,10 +1,10 @@
 # Dashboard
 
-The Library's Project context tab (`/library/project-context`) inspects project
+A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-context` leads there) inspects its
 purpose and setup, the project's knowledge-update proposals, its sources
 grouped by mission or folder, a compact overview and relationships.
 It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the project picker, overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
+Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
 update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
 glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
 reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
@@ -87,8 +87,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
 - **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
   (Missions when Tasks is hidden).
 - **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
-  Next steps, Project context and Health (`/library/<section>`). The old Knowledge
-  tab (`/library/knowledge`) is the second half of Health now and redirects there.
+  and Health (`/library/<section>`).
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
 - **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
   every installed pack) and Providers (`/system?tab=providers`). A pack's own pages
@@ -248,7 +247,7 @@ The look is Carbon, the v0.50 design system.
 - **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
   parameters once and reads and writes them through the module: several values are comma
   separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
-  dropped, and a change replaces the address (no history entry) and keeps the open record.
+  dropped (a list and the Feed keep it: nothing answers to it, and they say so), and a change replaces the address (no history entry) and keeps the open record.
   The rebuilt pages use it. `lib/old-addresses.ts` holds the old queries with their new
   names; Tasks calls it, and each other page does once it is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
@@ -364,27 +363,49 @@ named above the list and is in none of the numbers. Above the rows are the label
 open tasks that are no project, each with a link to its tasks, and the project files that do not validate, with the
 file and the open tasks that wait on it.
 
-`/projects/<KEY>` is the native overview (frames `0118`, `0133`): the project's missions (a
-mission's `project:` names it), the open questions about its tasks, its tasks and "Recent work": the tasks,
-missions and recorded sessions of the project touched most recently, newest first, under the project's
-widgets. It is built only from the workspace, with no
-project markup, and `?tab=overview` always shows it. After Overview come the project's report tabs
-(`ui.nav[]`, then other `*.html` in the folder or its `views/`), then **App** when `app/view.yaml`
-exists; a report shows its path, SHA-256, size and modified time above its frame. `ui.defaultTab` is
-used only when that tab is available now. A tab that cannot be shown names its reason: an unavailable
-report is its own error state, an app that is not approved, damaged or did not start within 5 seconds
-falls back to the overview with one notice. An unknown tab shows the overview with a notice; an
-unknown key is a 404. Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows
-its cached value and how long ago it was fetched, and only the **Refresh** button under the widgets
-fetches it again. How reports and apps are isolated, their routes and the bridge:
-[project-hub.md](project-hub.md).
+`/projects/<KEY>` is the project's page (frame `0051`): the trail "Projects › KEY", a header, and one open tab.
+The header holds the key, the name, how the project stands (by the rule above), its last change, its repositories, each
+with **Copy path** for its folder on this PC (`.dodd/machine.yaml`), and four numbers from the shared counter: **Open**,
+**Overdue**, **Waiting on me** and **Done this week** (finished tasks of the last seven days, today among them, against the
+seven before; a dropped task isn't done). Each number leads to what it counts. One that can't be read is "–", one that
+misses a part has a plus ("9+"), and an alert under the header names the source. The header stays while the tabs change.
 
-The heading row of a project page holds the project switcher, its status tag, "Native project
-workspace" and **Project config** (the Configuration tab); the heading's line gives the repositories
-and the open, completed and needs-decision counts. Above an app, a violet strip names the custom
-workspace, its project scope and what is granted.
+The tabs are Overview, Tasks, Missions, Roadmaps, Context and Settings, then the project's own: its reports
+(`ui.nav[]`, then other `*.html` in the folder or its `views/`) and **App** when `app/view.yaml` exists. Each tab
+is a page of its own in the browser's history: Back returns to the tab before it, and from the first one to where the
+project was opened. Left and Right go along the tabs, Enter opens one. `ui.defaultTab` is used only when that tab is
+available now, and never for Settings. An unavailable report says why in its own place; an app that is not approved or
+damaged falls back to the Overview with one notice, as does a tab that doesn't exist. An entry of `ui.nav[]` whose id is
+taken, or not valid, is named. An unknown key is a 404 with a link to all projects; a project whose file can't be read says so, and is
+not called gone; when that happens while its page is open, the page stays under that message
+(`ProjectKeeper`). Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows its cached value and how long ago it was fetched, and only its **Refresh** button fetches it again. How reports and apps are isolated, their
+routes and the bridge: [project-hub.md](project-hub.md).
 
-**Configuration (`?tab=settings`, frame `0119`).** The metadata editor for a project with a `project.yaml`:
+**Overview** (`tabs/overview/`) has, on the left, the project's facts (its `ui.widgets`, only when it has any), its active missions with
+their checkpoints, the progress of its active roadmaps and the tasks that changed last; on the right the agents that work on it
+now, its worktrees (only with a pack that gives [worktree facts](modules-and-packs.md#worktree-facts); each row copies
+its path) and the last eight events. On a phone it is one column: facts, missions, roadmaps, agents, worktrees, tasks,
+activity. Each part is read by itself, and a source that can't be read is named in its own part only.
+
+**A tab is a folder**, `app/projects/[key]/tabs/<tab>/`, and one line in the table `tabs/table.ts`. Its `index.ts` says its id, its
+name, what it reads and what draws it (`lib/pages/project-tab.ts`):
+
+```tsx
+// tabs/missions/index.ts
+export const missions = projectTab<MissionsPage>({ id: "missions", name: "Missions", load: (key, query) => loadMissions(key, query), Content: MissionsTab, none: (view) => (view.rows.length ? null : "No missions yet") });
+// tabs/missions/MissionsTab.tsx
+export function MissionsTab({ project, view }: { project: TabProject; view: PageView<MissionsPage> }) { … }
+```
+
+`load` is a `pageLoader` and runs only while the tab is open. The page does the rest: loading, a failed read (what was
+shown before stays under the alert), the names of what is missing in `partial`, the sentence of `none`, and an error while the
+tab is drawn, which ends there. A list page gives `List` in place of `Content`: it gets the promise and draws those
+states, its filters and its side panel itself. The address is in `useSearchParams`, and `writeFilters` changes it.
+`useProjectPage()` gives the time of the page, who works on the project and what waits in it, and `refresh`. What is typed in a
+tab is guarded with `useLeaveGuard(what, "tab")`; `["tab", "item"]` when it belongs to one record of the tab.
+
+**Settings (`?tab=settings`, frame `0119`; `?tab=configuration` leads there).** The metadata editor for a project with a `project.yaml`, and under it
+**App access** (`#access`, [project-hub.md](project-hub.md#app-access)), where `?tab=access` leads. The editor holds
 identity (display name, kind, purpose), lifecycle (status), branding and the landing tab. Each section
 saves on its own with `PUT /api/projects/<KEY>` and sends only what changed; a clear sends `null`. A save
 that finds the file changed since the page loaded says so beside the section and writes nothing, as does a
@@ -463,10 +484,15 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+- **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
+  `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
+  of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
+  A filter named `project` shows the names of the projects beside their keys.
+  A link with a value that a filter doesn't have finds nothing, and the list says which.
 - **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
 - **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
-- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page.
+- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page. The tabs of a project don't: each is a page of its own.
 - **A toast** is `toast("Archived")` from `components/shell/ToastHost.tsx`, on any page.
 
 `app/page-kit-record` is the example, with made-up records, and `e2e/lib/record.mjs` has the checks that the
@@ -518,7 +544,7 @@ whole screen with Back on a phone. The line beside the title says how many tasks
 week (on a phone and a small tablet only the first two), and each number opens exactly those tasks.
 
 A row shows the key, the title, the owner, when it is due, its priority and its status. A task that is not started and
-past its day says **Late**; one that waits keeps saying Waiting. A finished task has no date. A task file that can't be
+past its day says **Overdue**; one that waits keeps saying Waiting. A finished task has no date. A task file that can't be
 read is a row of its own before all others ("File can't be read", with its path). Nobody knows its project, owner or
 status, so no filter counts it: where one is set, a line above the rows names the file instead.
 
@@ -576,7 +602,7 @@ URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left o
 | `project` | one or more keys, comma separated, aliases included; `none` for tasks without a project |
 | `owner` | `me`, `agent` |
 | `status` | `open` (first), `closed` (every closed status), `all`, or one or more status ids |
-| `sort` | `due` (first), `priority`, `updated`, `created`, `title` |
+| `sort` | `due` (first; the projects then stand by their earliest date), `priority`, `updated`, `created`, `title` |
 | `q` | words in the id, key, title, project, labels or notes |
 | `task` | the open task |
 | `due` | `overdue`, `today`, `week` (today to 7 days ahead), `none` |
@@ -714,7 +740,7 @@ its type, title, project and how long ago its file changed. A session without a 
 mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
 where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
 when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
-destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is System > Versions and updates.
+destination's tabs (Library, Lessons, Proposals, Health); Dodd's own install is System > Versions and updates.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
@@ -783,38 +809,36 @@ content and links.
 
 `/library?view=inbox` redirects to [Inbox](#inbox-inbox), keeping `?item=` when it is an inbox note.
 
-**Health** (`/library/health`) is one page (Q97, frame 0170): a summary line, a
-Content band, a Knowledge band, and a preview of the open next steps with "All in
-Next steps". The Content band lists:
-- broken wiki-links, with a Repair button when there is a likely target;
-- missions without a valid status;
-- session folders without a `summary.md` (the lean log is `summary.md` alone;
-  `learnings.md` and `interaction-log.md` are the optional full log), in every
-  mission's session folders;
-- reports unread for more than 14 days;
-- inbox notes older than 14 days.
+**Health** (`/library/health`) shows what is structurally wrong and who fixes it. It writes nothing. Its rows stand in
+three groups that open and close: **Needs you**, **Agents can fix** and **For information**. A row is one check that
+found something, with how many things it found and how serious it is; a check that finds nothing has no row, and with
+nothing at all the page says "Nothing is wrong". A row opens its check in the panel (`?problem=<check>`): what it means,
+who fixes it and how, and the affected items (at most 200, the oldest first), each a link to where it is read or
+repaired.
 
-**Next steps** (`/library/next`) lists unchecked `- [ ]` lines from mission READMEs
-and session summaries, grouped by their mission. Each line
-has "Make a task" (the task's project is that mission); the
-file is not changed.
+| Group | Checks (`?problem=`) |
+| --- | --- |
+| Needs you | Reports unread for more than 7 days (`reports-unread`), lessons not verified for 90 days (`lessons-unverified`) |
+| Agents can fix | Broken wiki-links (`wiki-links`) and links between files (`file-links`), missions without a valid status (`mission-status`), session logs missing or incomplete (`session-logs`), vault sources that don't resolve (`vault-sources`), lesson problems (`lessons`), inbox notes older than 14 days (`inbox-old`), roadmap problems (`roadmaps`), project files that can't be read (`project-files`) |
+| For information | Known issues open but unseen for 90 days (`known-issues`), what loads into every session (`loaded-size`: a missing import, outside imports that aren't approved, `MEMORY.md` over its load limit), activation not delivered (`activation`) |
 
-The Knowledge band (it was the Knowledge tab, `/library/knowledge`, which redirects here) lists:
-- lesson errors, dead sources and duplicates;
-- lessons not verified for 90 days;
-- known issues open but unseen for 90 days;
-- v2 session logs that fail the schema;
-- vault sources that do not resolve;
-- what loads into every session (`CLAUDE.md` and its imports, whether external
-  imports are approved, and `MEMORY.md` against its load limit).
+A check that could not run stays in its group with "–" and "Could not run". The group's number counts it as a row, and the
+header says how many could not run. One that read only a part says "May be incomplete" and "at least 3". The alert above the rows names what could not be read, with the checks it
+concerns. While the page is open it follows what changes in `content/` (`GET /api/health/events`), the open check too. A
+change elsewhere, such as in `CLAUDE.md`, shows on Retry, when a check is opened or closed, or when the page is opened.
 
-The monthly `maintenance-review` report includes these checks
-([lessons.md](lessons.md), "Knowledge health").
+`/library/next` and `?tab=next` lead to [Tasks](#tasks-tasks), `/library/knowledge` and `?tab=knowledge` to Health and
+`?tab=install` to System > Versions and updates. The list of open next steps and the Repair button of a broken link are gone: a step that
+is to be done is a task, and an agent repairs a link when you ask.
 
-`GET /api/health/content` lists the same checks as Needs you, Agents can fix, For information or Passing, with each
-one's items and their addresses (no page uses it yet). It adds two: reports more than 7 days old that are not marked
-read, and relative links between Markdown files that lead to a missing file, to one spelled with other upper and lower
-case, or to a missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
+The monthly `maintenance-review` report covers the checks of sessions and lessons too: session logs, vault sources,
+lesson problems, lessons not verified, known issues and what loads into every session ([lessons.md](lessons.md),
+"Knowledge health"). The other checks are only here.
+
+`GET /api/health/problem?id=` answers with one check for the panel. `GET /api/health/content` lists all of them as Needs
+you, Agents can fix, For information or Passing, with each one's items and their addresses. Relative links between
+Markdown files count as broken when they lead to a missing file, to one spelled with other upper and lower case, or to a
+missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
 (copies of outside material), report files the content rules leave out and links that lead out of the workspace are not
 checked (no file call follows those); snapshot copies such as `*.before.md` are. The dashboard does this check in short
 pieces, so other pages are answered meanwhile. `doctor.mjs` warns with the same number of broken links.
@@ -1190,7 +1214,7 @@ Everything that waits for the owner's decision is in one list, and each item is 
 Two tabs: **Waiting**, with its count, and **History** (`?tab=history`).
 
 **Waiting** (frame 0037, phone 0039) lists questions, lesson candidates, lesson changes, knowledge updates,
-activation, ideas and Inbound requests, the one that waits longest on top. A row has the kind, what is asked, what the
+activation, ideas, Inbound requests and the feedback reports of agents, the one that waits longest on top. A row has the kind, what is asked, what the
 main choice does, the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
 (`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). Three groups under the queue are for
 information and are not counted: **Can't be decided yet** (the row says why), **Held back** (lesson candidates over the
@@ -1214,11 +1238,14 @@ phone the item is a page of its own, with Back.
   from the file, so a change of the text alone doesn't wait in Review ([lessons.md](lessons.md), "What needs approval").
 - An issue on GitHub is posted in two steps: **Open an issue** shows the exact title and text with the result of the leak
   scan, and only then asks. After a finding the button is **Post anyway**.
+- A feedback report of an agent is shown whole and as it was written, never as Markdown, with its kind, page, address and
+  technical details. **Keep** leaves it in the workspace and in the history; nothing is sent. **Reject** asks once more and
+  deletes it for good: the Feed says when a report was rejected, and nothing anywhere says which or what it said.
 - After a decision the next item of the same filter opens by itself, but not while you type elsewhere. When nothing is left,
   the panel says "Queue clear". The confirmation says what happened: when a part of it didn't come true (the memory file
   stayed as it was, the copy for agents couldn't be updated), it says so and the next item waits for **Next**.
 - An item that goes away while it is open is "decided" only when it was decided on this page or a store says so after the
-  item was read. The lessons store keeps nothing of an approved removal, so a link to one says that nothing records it.
+  item was read. The lessons store keeps nothing of an approved removal, and a rejected feedback report is deleted, so a link to one says that nothing records it.
 - After an error nothing that was typed is lost, and leaving asks first, also while the answer is on its way. When no answer comes, nothing is sent twice: **Check again** reads what
   became of it.
 - Opening and reading an item writes nothing.
@@ -1237,14 +1264,14 @@ Review waits at most 8 seconds for the feed. A source that fails, or a feed that
 the list, and the page shows the decision requests the caches already hold.
 
 `GET /api/review/queue` gives the list of the page: questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
-from sessions and Inbound requests in one list, oldest first, an item without a date last.
+from sessions, Inbound requests and the feedback reports of agents that wait, in one list, oldest first, an item without a date last.
 Each item says what is asked, who asked, its project and what the main choice does, and
 carries the calls that decide it: routes that exist, bound to the digest, revision or answer
 state it shows. `count` is the items that can be
 decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
 (`ownerActions`) and the paused notices are given beside the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
-least": a store or an Inbound source that can't be read, a module that doesn't load as it should, a damaged question, candidate, idea
+least": a store or an Inbound source that can't be read, a module that doesn't load as it should, a damaged question, candidate, idea, feedback report
 or knowledge update, an undecided knowledge update whose project was renamed or removed, an interrupted one of several files when one of them can't be read, damaged requests for checks and restores, and knowledge updates beyond
 what one read takes. A roadmap that can't be read in full is named without `partial`, because
 owner actions aren't counted; so are the projects' settings (`source: "project"`), without
@@ -1254,7 +1281,8 @@ neither listed nor named here.
 Reading the list decides nothing. The readers it shares with other pages write as they do
 there: the lessons' parse cache (`.dodd/lessons/index.json`) is written again when a lesson
 file changed, reading the roadmaps deletes the presence records of sessions that were last
-seen more than 24 hours ago, and the Inbound sources refresh their caches. For the GitHub pack
+seen more than 24 hours ago, reading the feedback reports deletes what a write that was stopped more than an
+hour ago left behind, and the Inbound sources refresh their caches. For the GitHub pack
 that is a `gh` search, at most one a minute, whose result goes into
 `.dodd/cache/github-inbound.json`.
 
@@ -1303,8 +1331,8 @@ version `changesAsked` is null again. It is offered only where an agent reads th
   `show` print it, and `dodd:improve` and `dodd:maintain` act on it, once;
 - a knowledge update that isn't interrupted and whose files are there: `knowledge_update_get` and
   `knowledge_update_list` give it, and the agent answers with a new proposal;
-- not a question (**Another answer** reaches the asker), a lesson change, activation or an Inbound
-  request: no agent reads those again before the decision.
+- not a question (**Another answer** reaches the asker), a lesson change, activation, an Inbound
+  request or a feedback report: no agent reads those again before the decision.
 
 The reason of a Reject or a Decline and a note are kept with the item, at most 800 characters; a
 longer one is refused, never cut. `decidedBy: "me"` is stored only for a click on the dashboard's
@@ -1349,7 +1377,10 @@ reads only the store of its kind. It also only reads. `status` says what became 
   - `summary`: the whole text as Markdown, never cut. A character that can't be seen is written
     out, for example `[U+202E]`, except a joiner inside a word that needs it or inside an emoji.
     For a lesson candidate it is the lesson that Accept writes. It is null for activation and
-    Inbound, whose own pages show the content;
+    Inbound, whose own pages show the content, and for a feedback report, whose words are in `texts`;
+  - `facts`: what its source says in a word or an address, each with a `label`, a `value` and, for a page of this
+    dashboard, an `href`; `texts`: texts to show as they are and not as Markdown, `code` for technical ones. Only a
+    feedback report has them;
   - `changes`: for a lesson change, the fields that differ from the approved lesson, with `before` and `after`; `remark` says what approval covers;
   - `files`: each file that approving writes or delivers. Of a knowledge update: `path`, and from `line` on the text it
     was proposed on (`before`) and the `proposed` one. Of a lesson, skill, check or app: the approved text and the one that waits, `null` where there is no such file, and
@@ -1372,7 +1403,8 @@ reads only the store of its kind. It also only reads. `status` says what became 
 `GET /api/review/history?kind=&project=&q=&before=&limit=` gives what was decided, of every
 kind, in one list, newest first (no page uses it yet): answered and withdrawn questions,
 decided lesson candidates and ideas, the approvals of lessons and of skills, checks and apps,
-applied and declined knowledge updates and archived Inbound requests. A row has the id its
+applied and declined knowledge updates, archived Inbound requests and the feedback reports of agents
+that were kept. A row has the id its
 item had while it waited. One item can be decided more than once, so a page needs `id` and `decidedAt`
 together as a row's key. The first approval of a whole set on a computer is one row.
 `kind` and `project` take comma lists (`project=none`: no project), `q` looks in title,
@@ -1384,7 +1416,7 @@ The list says only what the stores keep:
 - `decidedBy` is `me` for lesson and activation approvals, for a candidate whose lesson was
   approved with the same click, for a question decided with the state its page showed, and for
   a rejected candidate or idea and a declined update whose store says that the owner's click
-  decided it. Otherwise it is `null`: applied updates, merged candidates and archived requests
+  decided it, and for a kept feedback report. Otherwise it is `null`: applied updates, merged candidates and archived requests
   don't record who.
 - A declined update and a rejected candidate or idea have their reason as `detail`, if one was given.
 - A lesson's approval state keeps the latest approval of each lesson only, and an approved
@@ -1397,7 +1429,7 @@ The list says only what the stores keep:
 - Skills, checks and apps keep a limited number of earlier revisions.
 - Where a private record is gone, its shared outcome under `content/outcomes/` stands in,
   with less in it.
-- The outcome `kept` is reserved: nothing records it yet.
+- A rejected feedback report is deleted, so it has no row.
 
 `loadReviewHistoryItem(id, decidedAt?)` reads one decided item by its address, however far
 back: the row, the summary and, for an applied update or an approval of a skill, check or
@@ -1557,7 +1589,8 @@ sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ign
   damaged or made by a newer Dodd is in `unread` with its `id` and a `digest`, and can only be rejected.
 - Writing is accepted from the dashboard's own page only. The user's report is kept at once. An agent's
   (the MCP tool `feedback_report`) waits until `POST /api/feedback/<id> { action: "keep" | "reject",
-  expected: <digest> }`; reject deletes it for good. At most 20 wait at a time.
+  expected: <digest> }`; reject deletes it for good. At most 20 wait at a time. The one that waits is an item of
+  [Review](#review-review), where it is read and kept or rejected.
 
 **Feed** (`/activity`, Activity's second tab, on the page kit): what changed, newest first, and who did it. It only reads.
 The rows stand under their day (Today, Yesterday, "19 Dec", in the workspace's time zone). A row is the clock time, the
@@ -1613,6 +1646,7 @@ load. A store that can't be read is named in `unread`.
   installed update and every line written before this can't show it are `null`. That goes for older answers, too: their
   line says "dashboard" for the page and for a script that called the same address, and the question doesn't say who.
 - **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
+  feedback report that was kept or rejected (`feedback.*`, without a word of it, and of a rejected one without its id), a
   question that was withdrawn (`decision.withdrawn`), a job switched off (`job.disabled`; an older Dodd shows both
   as plain lines) and a roadmap step that changed its status (`roadmap.step`). Job runs,
   agents' sessions and installed releases are read from the stores that keep them.
@@ -1653,6 +1687,34 @@ was made and the counts after the change (brain dump, open tasks). Processing th
 note again, from a stale list or a second tab, creates nothing: the task it already
 became is shown and the counts do not change.
 
+## Every state of a page
+
+`node apps/control-plane/e2e/lab.mjs` opens a page of the dashboard in one of its states (loading, empty, a source that can't
+be read, a very long title) with made-up data, and takes its picture or its texts. A state has a name and a row of the
+redesign's acceptance list: `P16 source-unreadable` is the Projects list whose decisions can't be read.
+
+```bash
+node apps/control-plane/e2e/lab.mjs list                                   # every row: which states are ready, what the others wait for
+node apps/control-plane/e2e/lab.mjs check P16                              # is every state reached?
+node apps/control-plane/e2e/lab.mjs pictures P16 loading empty --widths 1920,390
+node apps/control-plane/e2e/lab.mjs texts P05,P16                          # every text, tooltip and name for screen readers, in texts.md
+node apps/control-plane/e2e/lab.mjs open P16 empty                         # serve it, print the address
+```
+
+Files go to `apps/control-plane/screenshots/lab/<row>/` (`--out` for another folder; git ignores this one). The other options
+are at the top of the file.
+
+- **Each state has a workspace and a dashboard of its own,** on the build `.next-e2e`, whose clock and the browser's stand at
+  one moment. So the same state is the same picture, byte for byte, on one computer with one browser.
+- **No picture of a wrong state.** A state says which words the page has to show. If they are missing, before or after the
+  picture, there is no file, the command names what the page says instead, and its exit code is 1.
+- **Add a state** in `e2e/lab/states/<page>.mjs`: `url`, `change` (what to change in the files), `act` (what to do on the
+  page), `expect` and `never` (what it has to show, and what not). A state that can't be shown yet is a text that says what it
+  waits for. `hold: "<words>"` keeps the page loading from there on, `cut` ends the answer there.
+- **Add a page:** copy `states/projects.mjs`, say something about every state of its row, and enter it in `PAGES` in `e2e/lab/rows.mjs`.
+- **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
+  `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.
+
 ## Acceptance runner
 
 `pnpm --filter @dodd/control-plane acceptance` (or `node ops/scripts/acceptance-runner.mjs`)
@@ -1690,8 +1752,8 @@ dependencies of `apps/control-plane` only.
 `pnpm --filter @dodd/control-plane e2e` (or `node apps/control-plane/e2e/run.mjs`) drives the
 dashboard like a person, in a headless Chrome or Edge, and fails when a flow breaks or a page
 breaks a layout rule. Every UI change runs it; CI runs it as the
-`dashboard-e2e` job (GitHub-hosted `ubuntu-latest`; about 4 minutes with
-the install and a cold build; it runs when the `dashboard` group is selected). It is built on `playwright-core` and Node's test runner, both already in the repo.
+`dashboard-e2e-1` to `-4` jobs side by side (GitHub-hosted `ubuntu-latest`; about 4 minutes a part with
+the install and the build; they run when the `dashboard` group is selected), and `dashboard-e2e` is green when all four are. It is built on `playwright-core` and Node's test runner, both already in the repo.
 
 It builds the control plane into `apps/control-plane/.next-e2e` (kept for `--skip-build`),
 generates three disposable workspaces with `e2e/fixtures/e2e-workspace.ts`, serves each on a free
@@ -1704,6 +1766,8 @@ shared with the acceptance runner.
 | --- | --- |
 | `--skip-build` | Reuse `.next-e2e` from an earlier run. |
 | `--only <s>` | Only the spec files whose name contains `<s>`, or one of several with commas between them (`--only system,ui-rows`). A name that matches no file stops the run. |
+| `--shard <part>/<parts>` | One of several parts of the spec files (of those `--only` leaves), for example `--shard 2/4`. Each file is in exactly one part; the parts are filled by the seconds each file took (`e2e/lib/shard.mjs`, the run prints them), so they take about as long as each other, and a new file needs no entry. A wrong text, or a part with no file, stops the run. |
+| `--list` | Print the spec files this call would run, and stop. |
 | `--serve-only` | Build, generate and serve, print the three addresses and wait for Ctrl-C: for exploring a page the way a spec sees it. |
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
@@ -1823,8 +1887,8 @@ fidelity to the design.
 ## Tab titles and icon
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
-then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
-("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
+("T-0008 · Work · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
@@ -1908,10 +1972,12 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
-| `POST /links/repair` | Rewrite a broken `[[target]]` in a document. |
 | `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
 | `GET /tags` | Tags in use. |
+| `GET /health/content` | The checks of Knowledge > Health, with their items. |
+| `GET /health/problem?id=` | One of them, for its panel. |
+| `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
 | `GET /views` | The views of `views.yaml`. |
 | `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
 | `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
@@ -1956,7 +2022,6 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /fs` | The path picker: `{op: "list", path?}` (a folder's sub-folders and files, and the places to start from; 403 outside the browsable places) or `{op: "stat", paths}` (folder, file, missing or outside). Names only. |
 | `GET /tasks/:id/comments` | Comments. |
 | `POST /tasks/:id/comments` | Add a comment. The author is "me" from the dashboard, else the `x-dodd-actor` header, else "api". |
-| `POST /next-steps/task` | Make a task from an open next step. |
 
 **Sessions**
 

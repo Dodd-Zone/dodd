@@ -9,10 +9,10 @@ import type { Receipt } from "@dodd/activation";
 import type { Outcome } from "@dodd/core-lib/outcomes";
 import type { ProposalItem, QueueItem } from "@dodd/lessons";
 import type { Decision } from "@dodd/tasks";
+import type { FeedbackReport } from "@dodd/tasks/feedback";
 import { groupName, KIND_WORD } from "@/lib/activation-view";
 import { REVIEW_KINDS, type ReviewKind } from "@/lib/review-queue";
 
-/** "kept" is a name only: no store records it yet. */
 export type ReviewOutcome = "answered" | "approved" | "applied" | "rejected" | "kept" | "withdrawn" | "merged" | "declined" | "task" | "lesson" | "issue" | "done" | "archived";
 
 export interface ReviewHistory {
@@ -175,6 +175,12 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
   };
   if (!Object.hasOwn(by, status)) return null;
   return row("proposal", item.cid, { title: item.draft.title, outcome: status, ...by[status], decidedAt: item.decided, decidedBy: item.decidedBy === "me" ? "me" : null });
+}
+
+/** An agent's report that the owner kept; null for the owner's own, which nobody decided, and while it waits. A rejected one is deleted. */
+export function feedbackRow(r: FeedbackReport, title: string): ReviewHistoryRow | null {
+  if (r.by.who !== "agent" || r.state !== "kept") return null;
+  return row("feedback", r.id, { title, outcome: "kept", decidedAt: r.keptAt, decidedBy: "me" }); // only the page's own click keeps one
 }
 
 export interface ArchivedRequest { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; archivedAt: string }

@@ -69,7 +69,7 @@ flow("Search announces settled results outside the listbox", { kinds: ["desktop"
 });
 
 flow("Whole words filters project context and keeps the query", {}, async ({ page, go }) => {
-  await go("/library/project-context?project=ATLAS&q=Atla");
+  await go("/projects/ATLAS?tab=context&q=Atla");
   const inspector = page.getByRole("region", { name: "Project context inspector", exact: true });
   const toggle = inspector.getByRole("checkbox", { name: "Whole words", exact: true });
   const excerpts = inspector.getByText("An excerpt around the match.").filter({ visible: true });

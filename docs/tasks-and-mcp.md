@@ -315,7 +315,7 @@ opened (`created`) and closed (`done_at`, else `updated`) per day.
 
 **`GET /api/counts`** reads the sources and answers with these numbers, with `Cache-Control: no-store`. Waiting is what
 the Review list can decide, plus what was closed where the store keeps both times (an expired lesson candidate waited
-until it expired and is not a decision); lesson changes, activation and Inbound keep nothing closed, so waiting always
+until it expired and is not a decision); lesson changes, activation, Inbound and rejected feedback reports keep nothing closed, so waiting always
 has `pastPartial: true`. The waiting items are read again when a file they come from changes, and at least every 30
 seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. A new read
 is done in short pieces, so other requests are answered meanwhile, and requests that arrive during it share it. Like the

@@ -78,11 +78,13 @@ const ADDRESSES: [string, string, string][] = [
   ["/review/activation?approved=skills", "", "/review?approved=skills&tab=history&item=activation%3Askills"],
   ["/library/proposals", "", "/review?kind=proposal"],
   ["/library/proposals?idea=p1", "", "/review?idea=p1&kind=proposal&item=proposal%3Ap1"],
-  ["/library/next", "", "/tasks"],
-  ["/library/knowledge", "", "/library/health"],
-  ["/library/project-context", "", "/projects"],
-  ["/library/project-context?project=ATLAS", "", "/projects/ATLAS?project=ATLAS&tab=context"],
-  ["/library/project-context?project=ATLAS&sourceId=s1", "", "/projects/ATLAS?project=ATLAS&sourceId=s1&tab=context&item=s1"],
+  ["/library/next", "/tasks", "/tasks"],
+  ["/library/knowledge", "/library/health", "/library/health"],
+  ["/library/project-context", "/projects", "/projects"],
+  ["/library/project-context?project=ATLAS", "/projects/ATLAS?project=ATLAS&tab=context", "/projects/ATLAS?project=ATLAS&tab=context"],
+  ["/library/project-context?project=ATLAS&sourceId=s1", "/projects/ATLAS?project=ATLAS&sourceId=s1&tab=context&item=s1", "/projects/ATLAS?project=ATLAS&sourceId=s1&tab=context&item=s1"],
+  ["/library/project-context?project=atlas", "/projects?project=atlas", "/projects?project=atlas"],
+  ["/library/project-context?project=An%20old%20label", "/projects?project=An+old+label", "/projects?project=An+old+label"],
   ["/sessions", "", ""],
   ["/sessions/codex", "", "/sessions?where=codex"],
   ["/sessions/codex?id=s-1", "", "/sessions?id=s-1&where=codex&session=codex%3As-1"],
@@ -127,8 +129,10 @@ void (async () => {
   };
   check("today: a new address opens today's page for the record, and today's pages stay", () => follow(now, routes, 1));
   check("after the redesign: an old address opens what replaced it", () => follow(activeRedirects((f) => later.includes(f)), later, 2));
-  check("the page files the rows name are today's, or the new record pages", () => {
-    for (const f of new Set(ROWS.flatMap((r) => [r.with, r.without]).filter((x): x is string => !!x))) assert.ok(routes.includes(f) || added.includes(f), f);
+  check("the page files the rows name are today's, the new record pages, or replaced already", () => {
+    const replaced = ["library/next/page.tsx", "library/knowledge/page.tsx"];
+    for (const f of replaced) assert.ok(!routes.includes(f), `${f} is back`);
+    for (const f of new Set(ROWS.flatMap((r) => [r.with, r.without]).filter((x): x is string => !!x))) assert.ok(routes.includes(f) || added.includes(f) || replaced.includes(f), f);
   });
   check("every redirect is temporary, and a browser's habitual favicon request reaches the icon", () => {
     for (const r of now) assert.equal(r.permanent, false, r.source);

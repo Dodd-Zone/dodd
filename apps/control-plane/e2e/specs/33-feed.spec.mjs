@@ -46,9 +46,7 @@ after(() => {
 
 const url = (query = "") => `${main.base}/activity${query}`;
 const query = (page) => decodeURIComponent(new URL(page.url()).search);
-/** The kit's time says its day too, which feed.css doesn't show. */
-const CLOCK = /\b(?:today|yesterday|\d{1,2} [A-Z][a-z]{2}(?: \d{4})?) (?=\d\d:\d\d\b)/g;
-const text = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").replace(CLOCK, "").trim();
+const text = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").trim();
 const search = (page) => page.getByRole("searchbox", { name: "Search the feed" });
 const total = (page, n) => eventually(async () => assert.equal(await rows(page).count(), n));
 const row = (page, words) => rows(page).filter({ hasText: words }).first();
@@ -98,7 +96,7 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
   ];
   for (const [i, [time, type, words, who, href]] of EVENTS.entries()) {
     const said = await rows(page).nth(i).evaluate((e) => ["time", ".dodd-tag", "[data-part='name']", "[data-part='cell']"].map((s) => e.querySelector(s).textContent.replace(/\s+/g, " ").trim()));
-    assert.deepEqual([said[0].replace(CLOCK, ""), ...said.slice(1)], [time, type, words, who]);
+    assert.deepEqual(said, [time, type, words, who]);
     assert.ok((await links(page).nth(i).getAttribute("href")).startsWith(href), words);
   }
   const colours = await rows(page).locator(".dodd-owner-mark").evaluateAll((all) => all.map((e) => getComputedStyle(e).color));
@@ -389,6 +387,10 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   await total(page, 50);
   assert.deepEqual([query(page), await focused(page)], ["", "Search the feed"]);
 
+  // A value that a filter doesn't have is named, and not left out without a word.
+  await go(url("?type=nonsense&project=GONE"));
+  await page.getByText('No events match these filters. Type has no "nonsense". Project has no "GONE".').waitFor();
+
   // "Me" is known only since the log says how a line came in.
   await go(url("?who=me&type=mission"));
   const since = new Date(Date.now() - 5 * 86_400_000 + (NOON < -12 ? NOON + 12 : NOON) * 3600_000);
@@ -634,7 +636,7 @@ flow("feed.zone", desktop, async ({ page, go }) => {
     await go(`${other.base}/activity?q=midnight`);
     await total(page, 2);
     const groups = await page.locator(".feed details").allInnerTexts();
-    assert.deepEqual(groups.map((g) => g.replace(/\s+/g, " ").replace(CLOCK, "").trim()), ['Today 00:01 Inbox Note captured "Just after midnight"', 'Yesterday 23:59 Inbox Note captured "Just before midnight"']);
+    assert.deepEqual(groups.map((g) => g.replace(/\s+/g, " ").trim()), ['Today 00:01 Inbox Note captured "Just after midnight"', 'Yesterday 23:59 Inbox Note captured "Just before midnight"']);
   } finally {
     other.stop();
   }

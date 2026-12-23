@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type InputHTMLAttributes, type Ref } from 
  * write an old value over a newer one. An edit is saved on blur; once that save succeeds the field shows
  * the saved value. A failed or refused edit stays in the field until it saves or Escape puts back the
  * saved value; leaving the field again retries it. `onCommit` returns the save, or nothing to refuse.
+ * Back takes the field away while it has the focus: that saves it, too.
  */
 export function BlurInput({ value, normalize = (v: string) => v, onCommit, onRevert, onGone, onDraft, inputRef, onKeyDown, ...rest }: {
   value: string;
@@ -31,9 +32,13 @@ export function BlurInput({ value, normalize = (v: string) => v, onCommit, onRev
   // The saved value when focus came in (null: not focused), and whether the text is an edit that did not save.
   const focusValue = useRef<string | null>(null);
   const failed = useRef(false);
-  const gone = useRef(onGone);
-  gone.current = onGone;
-  useEffect(() => () => gone.current?.(), []);
+  const gone = useRef(() => {});
+  gone.current = () => {
+    const at = focusValue.current;
+    if (at !== null && normalize(draftRef.current) !== at) void onCommit(draftRef.current);
+    onGone?.();
+  };
+  useEffect(() => () => gone.current(), []);
   useEffect(() => {
     const at = focusValue.current;
     const typed = normalize(draftRef.current);
