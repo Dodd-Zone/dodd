@@ -57,6 +57,7 @@ export type SidePanelProps = PanelProps & ({
   onClose: () => void;
 } | { form: 'page'; onClose?: () => void });
 
+const GONE = 'This record is not there any more. It may have been moved or deleted.';
 const BLANK: Record<PanelState, string> = { ready: 'Untitled', loading: 'Loading…', missing: 'Not found', error: 'Could not be read' };
 const ROLE = { panel: 'complementary', sheet: 'dialog', page: 'region' } as const;
 const isNothing = (node: ReactNode) => node === undefined || node === null || typeof node === 'boolean' || node === '';
@@ -87,6 +88,11 @@ export function SidePanel(props: SidePanelProps): ReactElement {
   if (read.state !== state || read.record !== record) {
     setRead({ record, state, drawn, said: state === 'ready' && read.state !== 'ready' ? 'Loaded' : state === 'loading' && drawn ? 'Reading this record again' : '' });
   }
+
+  // A record that is not there: its words go into the status line once that is there, also in a panel that is drawn so from the start.
+  const missing = state === 'missing' ? textOr(message, GONE) : '';
+  const [told, setTold] = useState('');
+  useEffect(() => setTold(missing), [missing]);
 
   const [asked] = useState(() => new Map<object, string>());
   const questions = useMemo(() => ({ record, asked }), [record, asked]);
@@ -142,12 +148,12 @@ export function SidePanel(props: SidePanelProps): ReactElement {
         </div>
         <div data-part="body" aria-busy={state === 'loading' || undefined}>
           {state === 'loading' && !drawn ? <div data-part="notice"><Skeleton label={textOf(title) ? `Loading ${name}` : 'Loading the record'} layout={{}} note /></div> : null}
-          {state === 'missing' ? <div data-part="notice"><EmptyState text={textOr(message, 'This record is not there any more. It may have been moved or deleted.')} action={action} /></div> : null}
+          {state === 'missing' ? <div data-part="notice"><EmptyState text={missing} action={action} /></div> : null}
           {state === 'error' ? <div ref={over} data-part="notice"><InlineAlert tone="error" text={textOr(message, 'Could not read this record; try again.')} sources={sources} action={action} onRetry={onRetry} retrying={retrying} focusAfter={drawn ? undefined : target} /></div> : null}
           {drawn ? <Fragment key={record}>{children}</Fragment> : null}
         </div>
         {hasFooter ? <div ref={bottom} data-part="footer"><Fragment key={record}>{footer}</Fragment></div> : null}
-        <span data-part="spoken" role="status">{read.said}</span>
+        <span data-part="spoken" role="status">{missing ? told : read.said}</span>
       </div>
     </OpenQuestions>
   );
