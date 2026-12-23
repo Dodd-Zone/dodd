@@ -3,7 +3,7 @@
 // ones the tools' own apps write: Claude Code's desktop scheduled tasks, Codex's automations, T3 Code's scheduled tasks.
 // Pinned by scripts/outside-schedules.selftest.ts.
 
-import { nextFireIso, type JobDefinition } from "@dodd/jobs";
+import { cronError, nextFireIso, type JobDefinition } from "@dodd/jobs";
 
 /** One schedule as a tool stores it; `prompt` still whole. */
 export interface Found {
@@ -39,6 +39,12 @@ export function everyWords(ms: number): string {
 export function onceWords(at: number): string {
   const d = new Date(at);
   return `Once on ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} at ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** A moment still to come, from a number or a date's text; null for anything else. A stored text never passes. */
+function ahead(value: unknown, now: Date): string | null {
+  const at = new Date(typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : NaN);
+  return at.getTime() > now.getTime() ? at.toISOString() : null;
 }
 
 const DAY_NAMES = DAYS.map((d) => d.slice(0, 3).toLowerCase());
@@ -91,54 +97,109 @@ export function nextCron(cron: string, zone: string | null, now: Date): string |
   }
 }
 
-const RRULE_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+/** DTSTART's line: its clock time, zone and moment; null when it holds anything that isn't understood. */
+function startOf(line: string): { hour: number; minute: number; zone: string | null; at: number } | null {
+  const m = /^DTSTART((?:;[^;:]*)*):(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)\d\d(Z?)$/i.exec(line);
+  if (!m) return null;
+  let zone: string | null = m[7] ? "UTC" : null;
+  for (const param of m[1]!.split(";").slice(1)) {
+    const named = /^TZID=(.+)$/i.exec(param)?.[1];
+    if (named && !zone) zone = named;
+    else if (!/^VALUE=DATE-TIME$/i.test(param)) return null;
+  }
+  const [year, month, day, hour, minute] = m.slice(2, 7).map(Number) as [number, number, number, number, number];
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
+  try {
+    const clock = new Intl.DateTimeFormat("en-US", { timeZone: zone ?? localZone(), hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+    const wall = Date.UTC(year, month - 1, day, hour, minute);
+    const shown = Object.fromEntries(clock.formatToParts(wall).map((p) => [p.type, Number(p.value)])) as Record<string, number>;
+    const offset = Date.UTC(shown.year!, shown.month! - 1, shown.day, shown.hour, shown.minute) - wall;
+    return { hour, minute, zone, at: wall - offset };
+  } catch {
+    return null; // a zone this runtime doesn't know
+  }
+}
 
-/** A recurrence rule in words. `cron` is set where the rule is a time of day, to plan the next run with. */
-export function rruleWords(rrule: string): { words: string; cron: string | null; zone: string | null } {
-  const zone = /DTSTART;TZID=([^:;\r\n]+)/i.exec(rrule)?.[1] ?? (/DTSTART:\d{8}T\d{6}Z/i.test(rrule) ? "UTC" : null);
-  const rule = rrule.split(/\r?\n/).map((l) => l.trim().replace(/^RRULE:/i, "")).find((l) => /^FREQ=|;FREQ=/i.test(l)) ?? "";
-  const part = new Map(rule.toUpperCase().split(";").map((p) => p.split("=") as [string, string]));
+const RRULE_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+const RRULE_KEYS = ["FREQ", "INTERVAL", "BYDAY", "BYHOUR", "BYMINUTE", "BYSECOND", "WKST"];
+
+/** A recurrence rule in words, only when the whole text is understood: one rule, at most one start, which has been
+ *  reached. `cron` is set where the rule is a time of day, to plan the next run with. */
+export function rruleWords(rrule: string, now: Date): { words: string; cron: string | null; zone: string | null } {
+  const lines = rrule.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
+  const starts = lines.filter((l) => /^DTSTART/i.test(l));
+  const rules = lines.filter((l) => !/^DTSTART/i.test(l));
+  const start = starts.length === 1 ? startOf(starts[0]!) : null;
+  const zone = start?.zone ?? null;
   const custom = { words: "Custom schedule", cron: null, zone };
-  if ([...part.keys()].some((k) => k && !["FREQ", "INTERVAL", "BYDAY", "BYHOUR", "BYMINUTE", "BYSECOND", "WKST"].includes(k))) return custom;
-  const interval = Number(part.get("INTERVAL") ?? 1);
+  if (rules.length !== 1 || (starts.length > 0 && (!start || start.at > now.getTime()))) return custom;
+  const part = new Map<string, string>();
+  for (const one of rules[0]!.replace(/^RRULE:/i, "").toUpperCase().split(";").filter(Boolean)) {
+    const [key = "", value, ...rest] = one.split("=");
+    if (value === undefined || rest.length || part.has(key) || !RRULE_KEYS.includes(key)) return custom;
+    part.set(key, value);
+  }
+  /** undefined: left out; null: not a number that is understood. */
+  const number = (key: string, max: number) => {
+    const value = part.get(key);
+    return value === undefined ? undefined : /^\d{1,4}$/.test(value) && Number(value) <= max ? Number(value) : null;
+  };
+  const hour = number("BYHOUR", 23);
+  const minute = number("BYMINUTE", 59);
+  const interval = number("INTERVAL", 9999);
   const days = part.get("BYDAY")?.split(",").map((d) => RRULE_DAYS.indexOf(d)) ?? null;
-  const one = (key: string) => (/^\d{1,2}$/.test(part.get(key) ?? "") ? Number(part.get(key)) : null);
-  const hour = one("BYHOUR");
-  const minute = part.has("BYMINUTE") ? one("BYMINUTE") : 0;
-  if (!(interval >= 1) || days?.some((d) => d < 0) || minute === null || (part.has("BYHOUR") && hour === null)) return custom;
+  if (hour === null || minute === null || interval === null || interval === 0 || number("BYSECOND", 0) === null
+    || days?.some((d) => d < 0) || (part.has("WKST") && !RRULE_DAYS.includes(part.get("WKST")!))) return custom;
+  const every = interval ?? 1;
   const onDays = days && new Set(days).size < 7 ? ` on ${days.map((d) => DAYS[d]!.slice(0, 3)).join(", ")}` : "";
   const freq = part.get("FREQ");
-  if (freq === "MINUTELY" && hour === null) return { words: `${everyWords(interval * 60_000)}${onDays}`, cron: null, zone };
-  if (freq === "HOURLY" && hour === null) return { words: `${everyWords(interval * 3_600_000)}${minute ? ` at :${two(minute)}` : ""}${onDays}`, cron: null, zone };
-  if ((freq !== "DAILY" && freq !== "WEEKLY") || interval !== 1 || hour === null || (freq === "WEEKLY" && !days)) return custom;
-  return { words: atWords(hour, minute, days), cron: `${minute} ${hour} * * ${days ? days.join(",") : "*"}`, zone };
+  if (freq === "MINUTELY" && hour === undefined && minute === undefined) return { words: `${everyWords(every * 60_000)}${onDays}`, cron: null, zone };
+  if (freq === "HOURLY" && hour === undefined) {
+    const past = minute ?? start?.minute;
+    return { words: `${everyWords(every * 3_600_000)}${past ? ` at :${two(past)}` : ""}${onDays}`, cron: null, zone };
+  }
+  // What BYHOUR and BYMINUTE leave out comes from the start.
+  const atHour = hour ?? start?.hour;
+  const atMinute = minute ?? start?.minute;
+  if ((freq !== "DAILY" && freq !== "WEEKLY") || every !== 1 || atHour === undefined || atMinute === undefined || (freq === "WEEKLY" && !days)) return custom;
+  return { words: atWords(atHour, atMinute, days), cron: `${atMinute} ${atHour} * * ${days ? days.join(",") : "*"}`, zone };
 }
 
 type Fields = Record<string, unknown>;
 const isFields = (v: unknown): v is Fields => !!v && typeof v === "object" && !Array.isArray(v);
-const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
-/** An id that is one folder name: it is joined into a path. */
-export const safeId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}$/.test(v);
+
+/** All that leaves of a text, a prompt included: its first line that says something, cut at 200 characters. */
+export function firstLine(value: unknown): string | null {
+  const line = typeof value === "string" ? value.split(/[\n\v\f\r\u0085\u2028\u2029]/).map((l) => l.trim()).find(Boolean) : undefined;
+  return line ? Array.from(line).slice(0, 200).join("") : null;
+}
+
+/** An id that names one folder and nothing else: it is joined into a path. */
+export const safeId = (v: unknown): v is string =>
+  typeof v === "string" && v.length <= 255 && !/^[. ]*$/.test(v) && !/[\\/\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v);
 
 /** An entry of Claude Code's scheduled-tasks.json. The prompt is in its SKILL.md, and a task without its own
  *  name takes that file's; times are this computer's. */
 export function claudeSchedule(entry: unknown, now: Date): (Found & { named: boolean }) | null {
   if (!isFields(entry) || !safeId(entry.id) || typeof entry.enabled !== "boolean") return null;
-  const { cronExpression: cron, fireAt } = entry;
-  const at = typeof fireAt === "string" ? Date.parse(fireAt) : fireAt;
-  if ((cron !== undefined && typeof cron !== "string") || (fireAt !== undefined && !Number.isFinite(at))) return null;
-  const once = fireAt === undefined ? null : (at as number);
+  const { cronExpression, fireAt } = entry;
+  if (cronExpression !== undefined && typeof cronExpression !== "string") return null;
+  const cron = cronExpression?.trim().split(/\s+/).join(" ") || null;
+  if (cron && cronError(cron, localZone())) return null;
+  const once = fireAt === undefined ? null : new Date(typeof fireAt === "string" ? Date.parse(fireAt) : typeof fireAt === "number" ? fireAt : NaN).getTime();
+  if (once !== null && Number.isNaN(once)) return null;
   const on = entry.enabled;
+  const name = firstLine(entry.displayName);
   return {
     id: entry.id,
-    title: text(entry.displayName) ?? entry.id,
-    named: !!text(entry.displayName),
+    title: name ?? entry.id,
+    named: !!name,
     prompt: null,
     words: cron ? cronWords(cron) : once !== null ? onceWords(once) : "Only when run by hand",
-    cron: cron || null,
+    cron,
     zone: null,
     on,
-    nextRun: !on ? null : cron ? nextCron(cron, null, now) : once !== null && once > now.getTime() ? new Date(once).toISOString() : null,
+    nextRun: !on ? null : cron ? nextCron(cron, null, now) : ahead(once, now),
   };
 }
 
@@ -149,15 +210,16 @@ export function codexSchedule(entry: Fields, stored: unknown, now: Date): Found 
   if (status === "DELETED") return "deleted";
   if (!safeId(id) || typeof rrule !== "string" || (version !== undefined && version !== null && version !== 1)) return null;
   if (status !== "ACTIVE" && status !== "PAUSED" && status !== "DISABLED") return null;
-  const { words, cron, zone } = rruleWords(rrule);
+  const { words, cron, zone } = rruleWords(rrule, now);
   const on = status === "ACTIVE";
-  const next = typeof stored === "number" && stored > 0 ? new Date(stored).toISOString() : cron ? nextCron(cron, zone, now) : null;
-  return { id, title: text(name) ?? id, prompt: text(entry.prompt), words, cron: null, zone, on, nextRun: on ? next : null };
+  // The database's own next run, when it has one; else the rule's, when the rule is understood.
+  const next = stored === null || stored === undefined ? (cron ? nextCron(cron, zone, now) : null) : ahead(stored, now);
+  return { id, title: firstLine(name) ?? id, prompt: typeof entry.prompt === "string" ? entry.prompt : null, words, cron: null, zone, on, nextRun: on ? next : null };
 }
 
 /** A row of T3 Code's scheduled_tasks. */
-export function t3Schedule(row: Fields): Found | null {
-  const id = text(row.task_id);
+export function t3Schedule(row: Fields, now: Date): Found | null {
+  const id = typeof row.task_id === "string" && row.task_id === firstLine(row.task_id) ? row.task_id : null;
   let schedule: unknown;
   try {
     schedule = JSON.parse(String(row.schedule_json));
@@ -166,19 +228,13 @@ export function t3Schedule(row: Fields): Found | null {
   }
   if (!id || !isFields(schedule) || (row.enabled !== 0 && row.enabled !== 1)) return null;
   const { type, everyMs, timeOfDay, weekdays, runAt } = schedule;
-  const time = typeof timeOfDay === "string" ? /^(\d{1,2}):(\d{2})$/.exec(timeOfDay) : null;
+  const time = typeof timeOfDay === "string" ? /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(timeOfDay) : null;
   const days = Array.isArray(weekdays) && weekdays.every((d) => Number.isInteger(d) && d >= 0 && d <= 6) ? (weekdays as number[]) : null;
-  const words = type === "interval" && typeof everyMs === "number" && everyMs > 0 ? everyWords(everyMs)
+  const words = type === "interval" && typeof everyMs === "number" && Number.isFinite(everyMs) && everyMs > 0 ? everyWords(everyMs)
     : type === "fixed_time" && time && (weekdays === undefined || days) ? atWords(Number(time[1]), Number(time[2]), days)
     : type === "once" && typeof runAt === "string" && Number.isFinite(Date.parse(runAt)) ? onceWords(Date.parse(runAt))
     : type === "webhook" ? "When a webhook arrives" : null;
   if (!words) return null;
   const on = row.enabled === 1;
-  return { id, title: text(row.title) ?? id, prompt: text(row.prompt), words, cron: null, zone: null, on, nextRun: on ? text(row.next_run_at) : null };
-}
-
-/** All that leaves of a prompt: its first line, cut at 200 characters. */
-export function firstLine(prompt: string | null): string | null {
-  const line = prompt?.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
-  return line ? Array.from(line).slice(0, 200).join("") : null;
+  return { id, title: firstLine(row.title) ?? id, prompt: typeof row.prompt === "string" ? row.prompt : null, words, cron: null, zone: null, on, nextRun: on ? ahead(row.next_run_at, now) : null };
 }

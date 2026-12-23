@@ -322,10 +322,13 @@ so the passed fire can still run within 15 minutes.
 The switch also keeps **on since**: the time a job last went from off to on,
 in the table `job_switches` of `run-state.db`. A job that was on before this
 record, or was switched by editing the file, has no date (or keeps an older
-one); none is guessed from the run history.
+one); none is guessed from the run history. The date can also be older than the
+last switch in two cases: the job was switched in an older Dodd after going
+back to it, or the run database was locked during a switch.
 
 Three routes only read, with the same access as the other job reads. Each names
-what it can't read instead of showing it as empty.
+what it can't read instead of showing it as empty; `facts` counts the folders of
+job definitions it isn't allowed to look into.
 
 | Route | What |
 | --- | --- |
@@ -339,7 +342,12 @@ these: the Claude desktop app's `claude-code-sessions/*/*/scheduled-tasks.json`
 `automations/<id>/automation.toml` and `sqlite/codex.db`, and T3 Code's
 `userdata/statev2.sqlite`. A shared or staging workspace reads none of them.
 The files' formats belong to the tools and can change; a form Dodd doesn't know
-shows as `unreadable`.
+shows as `unreadable`. A schedule whose rule Dodd doesn't understand as a whole
+reads "Custom schedule" and gets no next run worked out here.
+
+Reading makes no file in a tool's folder. A database that is closed is opened as
+unchangeable; one that was left with unwritten changes and no `-shm` file (after
+a crash) is not opened until the tool has been started once.
 
 ## State and logs
 

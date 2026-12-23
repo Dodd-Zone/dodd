@@ -138,7 +138,7 @@ if (child) {
     assert.ok(refused("statSync", "dodd.config.yaml").includes("settings"));
     assert.ok(refused("readFileSync", "dodd.config.yaml").includes("settings"));
     assert.deepEqual(refused("readFileSync", "idle-job/config.yaml"), ["job definitions"]);
-    assert.deepEqual(refused("readdirSync", "demo/jobs"), ["job definitions"]);
+    assert.deepEqual([...new Set(refused("readdirSync", "demo/jobs"))], ["job definitions"]);
     assert.deepEqual(fresh().unread, []);
     assert.ok(!JSON.stringify(fresh([{ op: "readdirSync", match: "demo/jobs" }])).includes(path.basename(root)), "no path");
 
@@ -146,9 +146,50 @@ if (child) {
     const folder = path.dirname(path.dirname(file));
     fs.renameSync(folder, `${folder}.aside`);
     fs.writeFileSync(folder, "");
-    assert.deepEqual(sources(fresh()), ["job definitions"]);
+    assert.deepEqual([...new Set(sources(fresh()))], ["job definitions"]);
     fs.rmSync(folder);
     fs.renameSync(`${folder}.aside`, folder);
+    assert.deepEqual(fresh().unread, []);
+  });
+
+  test("a folder of definitions that may not be looked into is counted, not passed over", () => {
+    const hidden = (n: string) => `${n} of job definitions can't be read, so jobs may be missing.`;
+    const reasons = (facts: Awaited<ReturnType<typeof load>>) => facts.unread.map((u) => u.reason);
+    // A pack's jobs folder, a module folder, a root and one job's folder; each fine again afterwards. (Discovery asks
+    // with existsSync, which the fault preload can't turn into a "no": the last test does that with real rights.)
+    for (const match of ["demo/jobs", "extra/demo", "/extra", "jobs/idle-job"]) {
+      assert.ok(reasons(fresh([{ op: "statSync", match }])).includes(hidden("1 folder")), match);
+      assert.deepEqual(fresh().unread, [], match);
+    }
+    assert.ok(reasons(fresh([{ op: "readdirSync", match: "demo/jobs" }])).includes(hidden("1 folder")));
+
+    // A root that the settings name and that isn't there, and a file where a root is named.
+    const good = fs.readFileSync(config, "utf8");
+    fs.writeFileSync(config, good.replace("  - extra\n", "  - extra\n  - gone\n  - a-file\n"));
+    write(at("a-file"), "");
+    assert.ok(reasons(fresh()).includes(hidden("2 folders")), "discovery says its own about a file in place of a root");
+    fs.writeFileSync(config, good);
+    fs.rmSync(at("a-file"));
+    // A stray file among modules or jobs is neither.
+    write(at("extra", "README.md"), "");
+    write(at("extra", "demo", "jobs", "README.md"), "");
+    assert.deepEqual(fresh().unread, []);
+    fs.rmSync(at("extra", "README.md"));
+    fs.rmSync(at("extra", "demo", "jobs", "README.md"));
+  });
+
+  const rights = process.platform === "win32" || process.getuid?.() === 0 ? "needs Linux or macOS and a user whom file rights stop" : false;
+  test("real rights: a jobs folder without them is named (not on Windows)", { skip: rights }, () => {
+    const folder = at("extra", "demo", "jobs");
+    for (const [mode, count] of [[0o000, "1 folder"], [0o444, "3 folders"]] as const) {
+      fs.chmodSync(folder, mode);
+      try {
+        const facts = fresh();
+        assert.deepEqual([facts.jobs, facts.unread.map((u) => u.reason).includes(`${count} of job definitions can't be read, so jobs may be missing.`)], [{}, true], mode.toString(8));
+      } finally {
+        fs.chmodSync(folder, 0o755);
+      }
+    }
     assert.deepEqual(fresh().unread, []);
   });
 

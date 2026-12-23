@@ -1,8 +1,8 @@
 import "server-only";
 
 // GET /api/jobs/outside: what Claude Code, Codex and T3 Code run on their own schedule, read from the files their
-// apps write (lib/outside-schedules.ts turns an entry into a row). Only read: nothing is written or started and no
-// tool is asked. Only a title and a prompt's first line leave here, and no reason holds a path.
+// apps write (lib/outside-schedules.ts turns an entry into a row). Only read: nothing is written, made or started and
+// no tool is asked. Only a title and a prompt's first line leave here, and no reason holds a path.
 //   Claude Code  the desktop app's claude-code-sessions/<account>/<org>/scheduled-tasks.json, and the prompt's
 //                file <Claude home>/scheduled-tasks/<id>/SKILL.md
 //   Codex        <Codex home>/automations/<id>/automation.toml, and the automations table of sqlite/codex.db
@@ -12,61 +12,108 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { openDb } from "@dodd/core-lib";
+import { pathToFileURL } from "node:url";
+import { configFileOf, openDb } from "@dodd/core-lib";
 import { isMachinePath, readMachineRegistry } from "@dodd/core-lib/project-identity";
-import { loadWorkspaceConfig } from "@dodd/jobs";
+import { loadWorkspaceConfig, standsAt } from "@dodd/jobs";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
-import { isStaging } from "@/lib/staging";
 import type { OutsideSchedules, OutsideTool } from "@/lib/jobs-data-types";
 import { claudeSchedule, codexSchedule, firstLine, safeId, t3Schedule, type Found } from "@/lib/outside-schedules";
-import { readKeyValues } from "../../../../ops/scripts/lib/codex-toml.mjs";
+import { readKeyValues, tomlHeaders } from "../../../../ops/scripts/lib/codex-toml.mjs";
 
-/** What one tool's reader gathers: the rows, and what it couldn't read. */
-interface Read { found: Found[]; problems: Set<string> }
+/** What one tool's reader gathers: the rows, what it couldn't read, and how many entries gave no row. */
+interface Read { found: Found[]; problems: Set<string>; odd: number }
+
+/** A schedule's own file is a few KB: one far larger is something else. */
+const MAX_FILE = 1024 * 1024;
 
 const env = process.env;
 const home = () => os.homedir();
-/** Only this means "not there"; anything else is something that can't be read. */
-const missing = (e: unknown) => {
+
+const cannot = (read: Read, what: string, e: unknown) => {
+  const { code, errstr } = e as { code?: unknown; errstr?: unknown };
+  const why = errstr ?? code;
+  read.problems.add(`${what} can't be read${typeof why === "string" ? ` (${why})` : ""}.`);
+};
+
+/** Is a file standing where a folder above this path should be? */
+function belowFile(target: string): boolean {
+  for (let dir = path.dirname(target); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    const at = standsAt(dir);
+    if (at === "file" || at === "folder") return at === "file";
+  }
+  return false;
+}
+
+/** A read that failed. Nothing there is no problem, unless a file is in the way; `listed`: the target is a folder
+ *  to list, where a file in its own place is damage too. */
+function failed(read: Read, what: string, e: unknown, target: string, listed = false): void {
   const { code } = e as NodeJS.ErrnoException;
-  return code === "ENOENT" || (code === "ENOTDIR" && process.platform !== "win32");
-};
-const cannot = (read: Read, what: string, e?: unknown) => {
-  const code = (e as NodeJS.ErrnoException | undefined)?.code;
-  read.problems.add(`${what} can't be read${typeof code === "string" ? ` (${code})` : ""}.`);
-};
+  if (code !== "ENOENT" && (listed || code !== "ENOTDIR")) cannot(read, what, e);
+  else if (belowFile(target)) read.problems.add(`${what} can't be read: a file stands where a folder should be.`);
+}
+
+/** One entry in its own try: an odd value costs its own row, never the tool's other rows. */
+async function each(read: Read, entry: () => void | Promise<void>): Promise<void> {
+  try {
+    await entry();
+  } catch {
+    read.odd++;
+  }
+}
 
 async function folders(dir: string, read: Read, what: string): Promise<string[]> {
   try {
     return (await fsp.readdir(dir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort();
   } catch (e) {
-    // For a folder that is listed, only "nothing there" is missing: a file in its place is damage.
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") cannot(read, what, e);
+    failed(read, what, e, dir, true);
     return [];
   }
 }
 
 async function fileText(file: string, read: Read, what: string): Promise<string | null> {
   try {
-    return await fsp.readFile(file, "utf8");
+    if ((await fsp.stat(file)).size <= MAX_FILE) return await fsp.readFile(file, "utf8");
+    read.problems.add(`${what} is too large to read.`);
   } catch (e) {
-    if (!missing(e)) cannot(read, what, e);
-    return null;
+    failed(read, what, e, file);
   }
+  return null;
 }
 
-/** The rows of a query on another program's database, opened for reading only. */
-function rows(file: string, sql: string, read: Read, what: string): Record<string, unknown>[] {
-  let db: ReturnType<typeof openDb> | undefined;
+/** The rows of a query on another program's database, read so that no file appears beside it: what stands there
+ *  decides how it is opened. */
+function rows(file: string, sql: string, read: Read, tool: string, what: string): Record<string, unknown>[] {
+  let db: { close(): unknown } | undefined;
   try {
     fs.statSync(file);
-    db = openDb({ dbPath: file, readonly: true });
-    // The tool may be writing: wait no longer than a request may be held up.
-    db.pragma("busy_timeout = 40");
-    return db.prepare(sql).all() as Record<string, unknown>[];
+    const wal = fs.statSync(`${file}-wal`, { throwIfNoEntry: false });
+    if (wal && fs.statSync(`${file}-shm`, { throwIfNoEntry: false })) {
+      // The app has it open, or had: a reading connection makes nothing new.
+      const open = openDb({ dbPath: file, readonly: true });
+      db = open;
+      // The tool may be writing: wait no longer than a request may be held up.
+      open.pragma("busy_timeout = 40");
+      return open.prepare(sql).all() as Record<string, unknown>[];
+    }
+    if (wal?.size) {
+      // What it holds can only be read by making the -shm file: left to the tool.
+      read.problems.add(`${tool} wasn't closed properly; start it once.`);
+      return [];
+    }
+    // Closed. A reading connection would leave a -shm and a -wal; opened as unchangeable, it leaves nothing.
+    const address = pathToFileURL(file);
+    address.searchParams.set("immutable", "1");
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const closedDb = new DatabaseSync(address, { readOnly: true });
+    db = closedDb;
+    const query = closedDb.prepare(sql);
+    // A whole number too large for JavaScript would otherwise fail the whole read.
+    query.setReadBigInts(true);
+    return query.all().map((row) => Object.fromEntries(Object.entries(row as object).map(([key, v]) => [key, typeof v === "bigint" ? Number(v) : v])));
   } catch (e) {
-    if (!missing(e)) cannot(read, what, e);
+    failed(read, what, e, file);
     return [];
   } finally {
     db?.close();
@@ -93,11 +140,12 @@ function desktopData(read: Read): string {
     ? [path.join(env.LOCALAPPDATA || path.join(home(), "AppData", "Local"), "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude"), path.join(env.APPDATA || path.join(home(), "AppData", "Roaming"), "Claude")]
     : [process.platform === "darwin" ? path.join(home(), "Library", "Application Support", "Claude") : path.join(env.XDG_CONFIG_HOME || path.join(home(), ".config"), "Claude")];
   for (const dir of dirs) {
+    const sessions = path.join(dir, "claude-code-sessions");
     try {
-      fs.statSync(path.join(dir, "claude-code-sessions"));
-      return path.join(dir, "claude-code-sessions");
+      fs.statSync(sessions);
+      return sessions;
     } catch (e) {
-      if (!missing(e)) cannot(read, "The schedules of Claude Code", e);
+      failed(read, "The schedules of Claude Code", e, sessions);
     }
   }
   return path.join(dirs.at(-1)!, "claude-code-sessions");
@@ -119,11 +167,11 @@ async function claudeCode(now: Date, read: Read): Promise<void> {
         continue;
       }
       if (!Array.isArray(entries)) read.problems.add(`${what} isn't in a form Dodd knows.`);
-      else for (const entry of entries) {
+      else for (const entry of entries) await each(read, async () => {
         const one = claudeSchedule(entry, now);
         if (!one) {
-          read.problems.add("A schedule of Claude Code isn't in a form Dodd knows.");
-          continue;
+          read.odd++;
+          return;
         }
         const { named, ...found } = one;
         for (const dir of homes) {
@@ -132,67 +180,106 @@ async function claudeCode(now: Date, read: Read): Promise<void> {
           try {
             const { data, content } = parseFrontmatter(skill);
             found.prompt = content;
-            if (!named && typeof data.name === "string" && data.name.trim()) found.title = data.name.trim();
+            if (!named) found.title = firstLine(data.name) ?? found.title;
           } catch {
             read.problems.add("A prompt of Claude Code is damaged.");
           }
           break;
         }
         read.found.push(found);
-      }
+      });
     }
   }
 }
 
-/** Codex's flat automation.toml; a file without the keys a schedule needs is refused by codexSchedule. A string
- *  over several lines, which a hand edit can leave, is first made one line. */
-function automationFile(raw: string): Record<string, unknown> {
-  const flat = raw.replace(/^([\w-]+)[ \t]*=[ \t]*("""|''')\r?\n?([\s\S]*?)\2/gm, (_all, key: string, _quote, body: string) => `${key} = ${JSON.stringify(body)}`);
+/** A TOML string over several lines made a one-line one; its escapes stay, so they are decoded with the rest. */
+const oneLine = (body: string) => `"${body.replace(/\\[ \t]*\r?\n\s*|\\.|"|\r?\n|\r/g, (m) =>
+  m.startsWith("\\") ? (m.includes("\n") ? "" : m) : m === '"' ? '\\"' : "\\n")}"`;
+
+/** codex-toml's reader builds a dotted key as deep as it says, "__proto__" included, and so could be made to reach
+ *  Object.prototype: a line with such a key is not parsed. A key is a bare word, or a string before "=" or ".". */
+function riskyKey(line: string): boolean {
+  const risky = /__proto__|constructor|prototype/;
+  for (const m of line.matchAll(/"(?:\\.|[^"\\])*"|'[^']*'|#.*|[^"'#]+/g)) {
+    const [token] = m;
+    if (token.startsWith("#")) continue;
+    if (!/^["']/.test(token)) {
+      if (risky.test(token)) return true;
+    } else if (/^\s*[=.]/.test(line.slice(m.index + token.length))) {
+      const key = token.slice(1, -1).replace(/\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})/g, (_all, short, long) => String.fromCodePoint(parseInt(short ?? long, 16)));
+      if (risky.test(key)) return true;
+    }
+  }
+  return false;
+}
+
+/** Codex's flat automation.toml; a file without the keys a schedule needs is refused by codexSchedule. */
+function automationFile(raw: string, read: Read): Record<string, unknown> {
+  // A string over several lines, which a hand edit can leave, is first made one line.
+  const flat = raw.replace(/^([\w-]+)[ \t]*=[ \t]*("""|''')\r?\n?([\s\S]*?)\2/gm,
+    (_all, key: string, quote: string, body: string) => `${key} = ${quote === "'''" ? JSON.stringify(body) : oneLine(body)}`);
   const lines = flat.split("\n");
-  return readKeyValues(lines, 0, lines.length).values;
+  if (lines.some(riskyKey)) throw new Error("a key that could reach Object.prototype");
+  // Only the keys before the first table are the automation's own.
+  const { values, unreadable } = readKeyValues(lines, 0, tomlHeaders(lines)[0]?.index ?? lines.length);
+  if (unreadable.includes("prompt") || (values.prompt !== undefined && typeof values.prompt !== "string")) read.problems.add("A prompt of Codex can't be read.");
+  return values;
 }
 
 async function codex(now: Date, read: Read): Promise<void> {
-  const unknown = "An automation of Codex isn't in a form Dodd knows.";
   for (const dir of agentHomes("codex", read)) {
     const stored = rows(
       path.join(dir, "sqlite", "codex.db"),
-      "SELECT id, name, prompt, status, rrule, next_run_at, account_id, legacy_automation_id FROM automations WHERE status != 'DELETED' ORDER BY rowid",
-      read, "The automations database of Codex",
+      "SELECT id, name, prompt, status, rrule, next_run_at, account_id, legacy_automation_id FROM automations WHERE status IS NOT 'DELETED' ORDER BY rowid",
+      read, "Codex", "The automations database of Codex",
     );
     const files = new Map<string, Record<string, unknown>>();
     const automations = path.join(dir, "automations");
     for (const id of await folders(automations, read, "The automations folder of Codex")) {
-      if (!safeId(id)) continue;
+      if (!safeId(id)) {
+        read.odd++;
+        continue;
+      }
       const raw = await fileText(path.join(automations, id, "automation.toml"), read, "An automation file of Codex");
       if (raw === null) continue;
-      const values = automationFile(raw);
-      if (values.id === id && typeof values.rrule === "string" && typeof values.status === "string") files.set(id, values);
-      else read.problems.add(unknown);
+      await each(read, () => {
+        const values = automationFile(raw, read);
+        if (values.id === id && typeof values.rrule === "string" && typeof values.status === "string") files.set(id, values);
+        else read.odd++;
+      });
     }
     // As Codex lists them: the file is the definition of one that runs here, the database that of an account's.
     const all = new Map<string, { entry: Record<string, unknown>; next: unknown }>();
     for (const [id, entry] of files) all.set(id, { entry, next: null });
-    for (const row of stored) {
+    for (const row of stored) await each(read, () => {
       const id = String(row.id);
       if (row.account_id && row.legacy_automation_id) all.delete(String(row.legacy_automation_id));
-      all.set(id, { entry: row.account_id ? row : (files.get(id) ?? row), next: row.next_run_at });
-    }
-    for (const { entry, next } of all.values()) {
+      if (!row.account_id && files.has(id)) all.set(id, { entry: files.get(id)!, next: row.next_run_at });
+      else {
+        if (row.prompt !== null && typeof row.prompt !== "string") read.problems.add("A prompt of Codex can't be read.");
+        all.set(id, { entry: row, next: row.next_run_at });
+      }
+    });
+    for (const { entry, next } of all.values()) await each(read, () => {
       const found = codexSchedule(entry, next, now);
-      if (!found) read.problems.add(unknown);
+      if (!found) read.odd++;
       else if (found !== "deleted") read.found.push(found);
-    }
+    });
   }
 }
 
-async function t3(_now: Date, read: Read): Promise<void> {
+async function t3(now: Date, read: Read): Promise<void> {
   const file = path.join(env.T3CODE_HOME || path.join(home(), ".t3"), "userdata", "statev2.sqlite");
-  for (const row of rows(file, "SELECT task_id, title, prompt, enabled, schedule_json, next_run_at FROM scheduled_tasks", read, "The scheduled tasks of T3 Code")) {
-    const found = t3Schedule(row);
-    if (found) read.found.push(found);
-    else read.problems.add("A scheduled task of T3 Code isn't in a form Dodd knows.");
-  }
+  const sql = "SELECT task_id, title, prompt, enabled, schedule_json, next_run_at FROM scheduled_tasks";
+  for (const row of rows(file, sql, read, "T3 Code", "The scheduled tasks of T3 Code")) await each(read, () => {
+    const found = t3Schedule(row, now);
+    if (!found) {
+      read.odd++;
+      return;
+    }
+    if (row.prompt !== null && typeof row.prompt !== "string") read.problems.add("A prompt of T3 Code can't be read.");
+    read.found.push(found);
+  });
 }
 
 const TOOLS: [tool: OutsideTool, name: string, reader: (now: Date, read: Read) => Promise<void>][] = [
@@ -201,30 +288,48 @@ const TOOLS: [tool: OutsideTool, name: string, reader: (now: Date, read: Read) =
   ["t3", "T3 Code", t3],
 ];
 
-export async function loadOutsideSchedules(now = new Date()): Promise<OutsideSchedules> {
-  // A staging or shared workspace shows nothing of this computer's own agent folders, as Sessions does.
+/** Why none of this computer's agent folders may be read here, or null. A staging or shared workspace shows nothing
+ *  of them, as Sessions does; when that can't be told, nothing is read either. */
+function closed(): { state: "none" | "unreadable"; reason: string } | null {
+  const no = { state: "none" as const, reason: "This workspace doesn't read the agent tools of this computer." };
+  if (env.DODD_SESSION_SOURCE === "workspace") return no;
+  const unknown = { state: "unreadable" as const, reason: "It can't be told whether this workspace may read the agent tools." };
+  // Looked at here: only "nothing there", with nothing in the way, means "no mark".
+  const mark = (file: string) => {
+    const at = standsAt(file);
+    return at === "nothing" && belowFile(file) ? "hidden" : at;
+  };
+  const staging = mark(path.join(WORKSPACE_ROOT, ".dodd", "staging.json"));
+  if (staging === "hidden") return unknown;
+  if (staging !== "nothing") return no;
+  const config = mark(configFileOf(WORKSPACE_ROOT));
+  if (config === "nothing") return null;
+  if (config === "hidden") return unknown;
   const settings = loadWorkspaceConfig(WORKSPACE_ROOT);
-  const closed = settings.error ? "The settings of this workspace can't be read, so the agent tools aren't read."
-    : isStaging() || env.DODD_SESSION_SOURCE === "workspace" || settings.config.instance?.kind === "shared" ? "This workspace doesn't read the agent tools of this computer." : null;
+  if (settings.error || !settings.exists) return unknown;
+  const instance = settings.config.instance as { kind?: string; staging?: boolean } | undefined;
+  return instance?.kind === "shared" || instance?.staging === true ? no : null;
+}
+
+export async function loadOutsideSchedules(now = new Date()): Promise<OutsideSchedules> {
+  const shut = closed();
+  if (shut) return { tools: TOOLS.map(([tool]) => ({ tool, ...shut, schedules: [] })) };
   const tools: OutsideSchedules["tools"] = [];
   for (const [tool, name, reader] of TOOLS) {
-    if (closed) {
-      tools.push({ tool, state: settings.error ? "unreadable" : "none", reason: closed, schedules: [] });
-      continue;
-    }
-    const read: Read = { found: [], problems: new Set() };
+    const read: Read = { found: [], problems: new Set(), odd: 0 };
     try {
       await reader(now, read);
     } catch (e) {
       cannot(read, `The schedules of ${name}`, e);
     }
+    if (read.odd) read.problems.add(read.odd === 1 ? `A schedule of ${name} isn't in a form Dodd knows.` : `${read.odd} schedules of ${name} aren't in a form Dodd knows.`);
     const taken = new Set<string>();
-    const schedules = read.found.sort((a, b) => a.title.localeCompare(b.title)).map(({ id, prompt, ...found }) => {
+    const schedules = read.found.sort((a, b) => a.title.localeCompare(b.title)).map(({ id, prompt, title, ...found }) => {
       // Two accounts or homes can hold the same id; an address names one row.
       let address = `${tool}:${id}`;
       for (let n = 2; taken.has(address); n++) address = `${tool}:${id}~${n}`;
       taken.add(address);
-      return { id: address, ...found, title: Array.from(found.title).slice(0, 200).join(""), firstLine: firstLine(prompt), editIn: `Edit in ${name}` };
+      return { id: address, title: firstLine(title) ?? "", ...found, firstLine: firstLine(prompt), editIn: `Edit in ${name}` };
     });
     tools.push({ tool, state: read.problems.size ? "unreadable" : schedules.length ? "ok" : "none", reason: [...read.problems].join(" ") || null, schedules });
   }

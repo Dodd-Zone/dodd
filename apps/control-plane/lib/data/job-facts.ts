@@ -3,9 +3,9 @@ import "server-only";
 // GET /api/jobs/facts: what System > Jobs says about a job beyond its state. A source that can't be read is named,
 // so that a job without an entry, or a count of 0, is never taken for "all is well".
 
-import fs from "node:fs";
 import {
-  discoverJobDefinitions, effectiveJob, isJobEnabled, loadWorkspaceConfig, lockBusy, runOutcome, type JobDefinition, type JobsService,
+  discoverJobDefinitions, effectiveJob, isJobEnabled, loadWorkspaceConfig, lockBusy, runOutcome, standsAt, unreadableDefinitions,
+  type JobDefinition, type JobsService,
 } from "@dodd/jobs";
 import { runFailed } from "@dodd/tasks/counts";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
@@ -34,6 +34,10 @@ export async function loadJobFacts(): Promise<JobFacts> {
   const facts: JobFacts = { jobs: {}, failing: 0, unread: [] };
   const unread = (source: string, reason: string) => void facts.unread.push({ source, reason });
 
+  // Discovery passes over a folder it isn't allowed to look into, and its jobs are then just not there.
+  const hidden = unreadableDefinitions(ROOT, WORKSPACE_ROOT);
+  if (hidden) unread("job definitions", `${hidden === 1 ? "1 folder" : `${hidden} folders`} of job definitions can't be read, so jobs may be missing.`);
+
   let found: ReturnType<typeof discoverJobDefinitions>;
   try {
     // Found anew each time: a definition that was repaired counts again without a restart.
@@ -52,13 +56,7 @@ export async function loadJobFacts(): Promise<JobFacts> {
     return facts;
   }
   const settings = loadWorkspaceConfig(WORKSPACE_ROOT, svc.workspaceConfigPath);
-  let refused = false;
-  try {
-    fs.statSync(svc.workspaceConfigPath);
-  } catch (e) {
-    refused = (e as NodeJS.ErrnoException).code !== "ENOENT";
-  }
-  if (settings.error || refused) unread("settings", "The settings can't be read, so which jobs are on may be wrong.");
+  if (settings.error || standsAt(svc.workspaceConfigPath) === "hidden") unread("settings", "The settings can't be read, so which jobs are on may be wrong.");
 
   for (const defined of found.jobs) {
     try {

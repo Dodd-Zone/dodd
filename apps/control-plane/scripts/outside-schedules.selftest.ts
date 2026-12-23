@@ -139,7 +139,7 @@ if (child) {
     let tools = await read();
     assert.deepEqual(Object.values(tools).map((t) => [t.tool, t.state, t.schedules.length]), [["claude-code", "unreadable", 2], ["codex", "unreadable", 2], ["t3", "unreadable", 0]]);
     assert.match(tools["claude-code"]!.reason!, /damaged/);
-    assert.match(tools.codex!.reason!, /database of Codex can't be read \(SQLITE_NOTADB\).*isn't in a form/);
+    assert.match(tools.codex!.reason!, /database of Codex can't be read \(file is not a database\).*of Codex aren't in a form/);
     for (const t of Object.values(tools)) assert.ok(!t.reason!.includes(path.basename(root)), "no path");
 
     // Newer forms of each store.
@@ -171,15 +171,144 @@ if (child) {
     }
   });
 
+  test("reading makes no file in a tool's folder, however the database was left", async () => {
+    fill();
+    // Everything in the database's folder; a -shm's own date moves when a reader of an open database marks its place.
+    const listing = (db: string) => fs.readdirSync(path.dirname(db)).sort().map((name) => {
+      const stat = fs.statSync(path.join(path.dirname(db), name));
+      return [name, stat.size, name.endsWith("-shm") ? 0 : stat.mtimeMs];
+    });
+    const unchanged = async (db: string, tool: "codex" | "t3") => {
+      const before = listing(db);
+      const answered = (await read())[tool]!;
+      assert.deepEqual(listing(db), before, `${tool}: ${before.map(([name]) => name).join(" ")}`);
+      return answered;
+    };
+    for (const [tool, db, name, insert] of [
+      ["codex", codexDb, "Codex", "INSERT INTO automations VALUES ('late', 'Late', 'x', 'ACTIVE', 'FREQ=DAILY', NULL, NULL, NULL)"],
+      ["t3", t3Db, "T3 Code", `INSERT INTO scheduled_tasks VALUES ('late', 'Late', 'x', 1, '{"type":"webhook"}', NULL, '')`],
+    ] as const) {
+      // Closed: only the database. A plain reading connection would leave two files behind, which is why it isn't used.
+      const aside = fs.mkdtempSync(at("aside-"));
+      fs.copyFileSync(db, path.join(aside, "copy.db"));
+      const plain = openDb({ dbPath: path.join(aside, "copy.db"), readonly: true });
+      plain.prepare("SELECT 1 FROM sqlite_schema").all();
+      plain.close();
+      assert.ok(fs.readdirSync(aside).length > 1, "the fixture is a database in WAL mode");
+      assert.equal((await unchanged(db, tool)).state, "ok", `${tool} closed`);
+
+      // Open in the app: -wal and -shm are there, and what only the -wal holds is read.
+      const app = openDb({ dbPath: db });
+      app.exec(insert);
+      const open = await unchanged(db, tool);
+      assert.ok(open.schedules.some((s) => s.title === "Late"), `${tool} open`);
+      const [main, wal, shm] = ["", "-wal", "-shm"].map((end) => fs.readFileSync(db + end));
+      app.close();
+      const leave = (files: Record<string, Buffer>) => {
+        for (const end of ["", "-wal", "-shm"]) fs.rmSync(db + end, { force: true });
+        for (const [end, bytes] of Object.entries(files)) fs.writeFileSync(db + end, bytes);
+      };
+      // After a crash, both still there: read as an open one.
+      leave({ "": main!, "-wal": wal!, "-shm": shm! });
+      assert.equal((await unchanged(db, tool)).state, "ok", `${tool} left with both`);
+      // After a crash without the -shm: not opened.
+      leave({ "": main!, "-wal": wal! });
+      const crashed = await unchanged(db, tool);
+      assert.deepEqual([crashed.state, crashed.reason], ["unreadable", `${name} wasn't closed properly; start it once.`]);
+      // An empty -wal alone holds nothing.
+      leave({ "": main!, "-wal": Buffer.alloc(0) });
+      assert.equal((await unchanged(db, tool)).state, "ok", `${tool} empty -wal`);
+      fill();
+    }
+  });
+
+  test("a file in place of a folder above a store is damage; a folder name that can't be taken is named", async () => {
+    for (const [tool, folder] of [
+      ["t3", path.dirname(t3Db)], ["t3", at("t3")], ["codex", path.dirname(codexDb)], ["claude-code", desktop], ["claude-code", at("claude", "scheduled-tasks")],
+    ] as const) {
+      fs.rmSync(folder, { recursive: true });
+      fs.writeFileSync(folder, "");
+      const t = (await read())[tool]!;
+      assert.equal(t.state, "unreadable", path.basename(folder));
+      assert.ok(!t.reason!.includes(path.basename(root)), "no path");
+      fs.rmSync(folder);
+      fill();
+    }
+    // A line separator is allowed in a folder's name by the file system, and not in an id.
+    const odd = path.dirname(toml("two\u2028lines"));
+    write(path.join(odd, "automation.toml"), automation("x"));
+    const { codex } = await read();
+    assert.deepEqual([codex!.state, codex!.reason, codex!.schedules.length], ["unreadable", "A schedule of Codex isn't in a form Dodd knows.", 2]);
+    fs.rmSync(odd, { recursive: true });
+    write(toml("daily (copy)"), automation("daily (copy)"));
+    assert.ok((await read()).codex!.schedules.some((s) => s.id === "codex:daily (copy)"));
+    fs.rmSync(path.dirname(toml("daily (copy)")), { recursive: true });
+  });
+
+  test("one odd value costs its own row and is counted", async () => {
+    claudeStore([{ id: "far", enabled: true, fireAt: 1e20 }, { id: "range", enabled: true, cronExpression: "99 25 * * *" }, { id: "good", enabled: true }], "org-2");
+    t3Store([
+      ["a", "Good", "p", 1, '{"type":"webhook"}', null],
+      ["b", "Endless", "p", 1, '{"type":"interval","everyMs":1e400}', null],
+      ["c", "No such hour", "p", 1, '{"type":"fixed_time","timeOfDay":"99:99"}', null],
+      ["d", "Whole number too large", "p", 1, '{"type":"webhook"}', 9223372036854775807n],
+      ["e", "Prompt", Buffer.from("x"), 1, '{"type":"webhook"}', null],
+    ]);
+    codexStore([["null-status", "n", "p", null, "FREQ=DAILY", null, "acc", null]]);
+    write(toml("table-only"), `${automation("table-only").replace('status = "ACTIVE"\n', "")}\n[other]\nstatus = "ACTIVE"`);
+    write(toml("half-prompt"), automation("half-prompt", { prompt: '"never closed' }));
+    let tools = await read();
+    assert.deepEqual([tools["claude-code"]!.schedules.length, tools["claude-code"]!.reason], [3, "2 schedules of Claude Code aren't in a form Dodd knows."]);
+    assert.deepEqual([tools.t3!.schedules.map((s) => [s.id, s.firstLine, s.nextRun]), tools.t3!.reason],
+      [[["t3:a", "p", null], ["t3:e", null, null], ["t3:d", "p", null]], "A prompt of T3 Code can't be read. 2 schedules of T3 Code aren't in a form Dodd knows."]);
+    assert.deepEqual(tools.codex!.schedules.map((s) => [s.id, s.firstLine]), [["codex:half-prompt", null], ["codex:nightly", "Check the queue."], ["codex:paused", "Look around."]]);
+    assert.equal(tools.codex!.reason, "A prompt of Codex can't be read. 2 schedules of Codex aren't in a form Dodd knows.");
+
+    // A key that would reach Object.prototype through codex-toml's reader: the file isn't parsed.
+    for (const id of ["table-only", "half-prompt"]) fs.rmSync(path.dirname(toml(id)), { recursive: true });
+    const keys = ['x = { __proto__.polluted = 1 }', 'x = { "\\u005f_proto__" . polluted = 1 }', "a.constructor.prototype.polluted = 1", "'prototype' = 1"];
+    keys.forEach((key, n) => write(toml(`key-${n}`), `${automation(`key-${n}`)}\n${key}`));
+    write(toml("words"), automation("words", { prompt: '"Fix the constructor and the __proto__ of it."' }));
+    codexStore();
+    tools = await read();
+    assert.equal((Object.prototype as { polluted?: unknown }).polluted, undefined);
+    assert.equal(tools.codex!.reason, "4 schedules of Codex aren't in a form Dodd knows.");
+    assert.equal(tools.codex!.schedules.find((s) => s.id === "codex:words")!.firstLine, "Fix the constructor and the __proto__ of it.");
+    for (const id of ["key-0", "key-1", "key-2", "key-3", "words"]) fs.rmSync(path.dirname(toml(id)), { recursive: true });
+
+    claudeStore([{ id: "big", enabled: true, displayName: "x".repeat(1024 * 1024) }], "org-2");
+    tools = await read();
+    assert.deepEqual([tools["claude-code"]!.schedules.length, tools["claude-code"]!.reason], [2, "A file of Claude Code's schedules is too large to read."]);
+    fs.rmSync(path.join(sessions, "account-1", "org-2"), { recursive: true });
+    fill();
+  });
+
+  test("only the first line leaves, whatever ends it", async () => {
+    claudeStore([{ id: "breaks", enabled: true, displayName: "Title\rKEPT-BACK" }], "org-2");
+    write(skill("breaks"), "---\ndescription: d\n---\nFirst\u2029KEPT-BACK");
+    write(toml("over-lines"), automation("over-lines", { prompt: '"""\nFirst\\nKEPT-BACK\\u2028KEPT-BACK \\\n   still first"""', name: '"Name\\u0085KEPT-BACK"' }));
+    write(toml("literal"), automation("literal", { prompt: "'''\nFirst\rKEPT-BACK'''" }));
+    t3Store([["a", "T\u2028KEPT-BACK", "First\u0085KEPT-BACK", 1, '{"type":"webhook"}', null]]);
+    const tools = await read();
+    assert.ok(!JSON.stringify(tools).includes("KEPT-BACK"), JSON.stringify(tools));
+    assert.deepEqual(["claude-code:breaks", "codex:over-lines", "codex:literal", "t3:a"].map((id) => {
+      const s = Object.values(tools).flatMap((t) => t.schedules).find((row) => row.id === id)!;
+      return [s.title, s.firstLine];
+    }), [["Title", "First"], ["Name", "First"], ["Codex literal", "First"], ["T", "First"]]);
+    for (const dir of [path.join(sessions, "account-1", "org-2"), path.dirname(skill("breaks")), path.dirname(toml("over-lines")), path.dirname(toml("literal"))]) fs.rmSync(dir, { recursive: true });
+    fill();
+  });
+
   test("a file or folder that may not be read is named", async () => {
     const preload = pathToFileURL(fileURLToPath(new URL("../../../ops/scripts/lib/fault-preload.mjs", import.meta.url))).href;
-    const refused = (faults: { op: string; match: string }[]) => {
+    const answers = (faults: { op: string; match: string }[]) => {
       const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, fileURLToPath(import.meta.url)], {
         encoding: "utf8", env: { ...process.env, OUTSIDE_CHILD: root, DODD_FAULTS: JSON.stringify(faults.map((f) => ({ ...f, code: "EACCES", times: 9 }))) },
       });
       assert.equal(run.status, 0, run.stderr);
-      return Object.values(JSON.parse(run.stdout) as Awaited<ReturnType<typeof read>>).map((t) => [t.state, t.schedules.length, /EACCES/.test(t.reason ?? "")]);
+      return Object.values(JSON.parse(run.stdout) as Awaited<ReturnType<typeof read>>);
     };
+    const refused = (faults: { op: string; match: string }[]) => answers(faults).map((t) => [t.state, t.schedules.length, /EACCES/.test(t.reason ?? "")]);
     // A folder of each.
     assert.deepEqual(refused([{ op: "readdir", match: "claude-code-sessions" }, { op: "readdir", match: "codex/automations" }, { op: "statSync", match: "t3/userdata" }]),
       [["unreadable", 0, true], ["unreadable", 1, true], ["unreadable", 0, true]]);
@@ -192,6 +321,14 @@ if (child) {
     write(at("ws", ".dodd", "machine.yaml"), "version: 1\n");
     assert.deepEqual(refused([{ op: "readFileSync", match: "machine.yaml" }]).map((t) => t[0]), ["unreadable", "unreadable", "ok"]);
     fs.rmSync(at("ws", ".dodd", "machine.yaml"));
+    // A mark of a staging or shared workspace that can't be looked at: nothing is read, and each tool says why.
+    write(at("ws", "dodd.config.yaml"), "jobs: {}\n");
+    for (const [op, match] of [["statSync", "staging.json"], ["statSync", "ws/dodd.config.yaml"], ["readFileSync", "ws/dodd.config.yaml"]] as const) {
+      for (const t of answers([{ op, match }])) {
+        assert.deepEqual([t.state, t.reason, t.schedules.length], ["unreadable", "It can't be told whether this workspace may read the agent tools.", 0], `${op} ${match}`);
+      }
+    }
+    fs.rmSync(at("ws", "dodd.config.yaml"));
   });
 
   test("further agent folders are read; a list of them or settings that are damaged are named", async () => {
@@ -212,9 +349,11 @@ if (child) {
   });
 
   test("a shared workspace reads none of this computer's agent folders", async () => {
-    write(at("ws", "dodd.config.yaml"), "instance:\n  kind: shared\n");
-    for (const t of Object.values(await read())) assert.deepEqual([t.state, t.schedules.length, typeof t.reason], ["none", 0, "string"]);
-    fs.rmSync(at("ws", "dodd.config.yaml"));
+    for (const [file, content] of [["dodd.config.yaml", "instance:\n  kind: shared\n"], ["dodd.config.yaml", "instance:\n  staging: true\n"], [".dodd/staging.json", "{}"]] as const) {
+      write(at("ws", file), content);
+      for (const t of Object.values(await read())) assert.deepEqual([t.state, t.schedules.length, typeof t.reason], ["none", 0, "string"], content);
+      fs.rmSync(at("ws", file));
+    }
   });
 
   test("words and next run, across a clock change", async () => {
@@ -232,15 +371,36 @@ if (child) {
     assert.deepEqual([everyWords(30_000), everyWords(5_400_000), everyWords(86_400_000), atWords(0, 0, [0, 1, 2, 3, 4, 5, 6])], ["Every 30 seconds", "Every 90 minutes", "Every day", "Daily at 00:00"]);
 
     const zoned = "DTSTART;TZID=America/New_York:20270101T090000\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0";
-    assert.deepEqual(rruleWords(zoned), { words: "Daily at 09:00", cron: "0 9 * * *", zone: "America/New_York" });
+    assert.deepEqual(rruleWords(zoned, NOW), { words: "Daily at 09:00", cron: "0 9 * * *", zone: "America/New_York" });
     // New York changed on 2027-03-14.
     const codex = (now: string) => codexSchedule({ id: "z", rrule: zoned, status: "ACTIVE" }, null, new Date(now));
     assert.deepEqual([codex("2027-03-13T00:00:00Z"), codex("2027-03-14T12:00:00Z")].map((s) => s && s !== "deleted" && [s.zone, s.nextRun]),
       [["America/New_York", "2027-03-13T14:00:00.000Z"], ["America/New_York", "2027-03-14T13:00:00.000Z"]]);
-    assert.deepEqual(["FREQ=HOURLY;INTERVAL=1;BYMINUTE=0", "FREQ=WEEKLY;BYDAY=MO,FR;BYHOUR=18", "FREQ=MONTHLY;BYMONTHDAY=1", "FREQ=DAILY"].map((r) => rruleWords(r).words),
-      ["Every hour", "Mon, Fri at 18:00", "Custom schedule", "Custom schedule"]);
+    assert.deepEqual(["FREQ=HOURLY;INTERVAL=1;BYMINUTE=0", "FREQ=WEEKLY;BYDAY=MO,FR;BYHOUR=18", "FREQ=MONTHLY;BYMONTHDAY=1", "FREQ=DAILY"].map((r) => rruleWords(r, NOW).words),
+      ["Every hour", "Custom schedule", "Custom schedule", "Custom schedule"]);
 
-    const t3 = (schedule: object) => t3Schedule({ task_id: "t", enabled: 1, schedule_json: JSON.stringify(schedule), next_run_at: null })?.words ?? null;
+    // Only a rule that is understood as a whole gives words and a next run; the start fills what BYHOUR leaves out.
+    const from = (rule: string, start = "DTSTART:20270101T093000") => `${start}\nRRULE:${rule}`;
+    for (const rule of [
+      from("FREQ=DAILY\nEXDATE:20270401T090000"), from("FREQ=DAILY\nRDATE:20270401T100000"), from("FREQ=DAILY\nEXRULE:FREQ=WEEKLY"), from("FREQ=DAILY\nRRULE:FREQ=WEEKLY;BYDAY=MO"),
+      from("FREQ=MINUTELY;INTERVAL=5;BYMINUTE=0"), from("FREQ=HOURLY;BYHOUR=9"), from("FREQ=HOURLY;BYMINUTE=0,30"), from("FREQ=DAILY;COUNT=3"), from("FREQ=DAILY;BYHOUR=9,17"),
+      from("FREQ=DAILY", "DTSTART:20270401T090000"), from("FREQ=DAILY", "DTSTART;RANGE=ALL:20270101T090000"), from("FREQ=DAILY", "DTSTART;VALUE=DATE:20270101"), from("FREQ=DAILY", "DTSTART;TZID=No/Where:20270101T090000"),
+    ]) assert.deepEqual([rruleWords(rule, NOW).words, rruleWords(rule, NOW).cron], ["Custom schedule", null], rule);
+    assert.deepEqual(rruleWords(from("FREQ=DAILY", "DTSTART;VALUE=DATE-TIME;TZID=Asia/Tokyo:20270101T074500"), NOW), { words: "Daily at 07:45", cron: "45 7 * * *", zone: "Asia/Tokyo" });
+    assert.deepEqual(rruleWords(from("FREQ=WEEKLY;BYDAY=MO;BYHOUR=18"), NOW), { words: "Mondays at 18:30", cron: "30 18 * * 1", zone: null });
+    assert.deepEqual(rruleWords(from("FREQ=DAILY;BYMINUTE=5", "DTSTART:20270101T093000Z"), NOW), { words: "Daily at 09:05", cron: "5 9 * * *", zone: "UTC" });
+    assert.equal(rruleWords(from("FREQ=HOURLY;BYMINUTE=15"), NOW).words, "Every hour at :15");
+
+    // A stored next run counts only as a moment still to come; a stored text is never passed on.
+    const next = (stored: unknown) => {
+      const s = codexSchedule({ id: "s", rrule: "FREQ=DAILY;BYHOUR=9;BYMINUTE=0", status: "ACTIVE" }, stored, NOW);
+      return s && s !== "deleted" ? s.nextRun : "no row";
+    };
+    assert.deepEqual([null, Date.parse("2027-04-01T00:00:00Z"), 1, -5, 9e15, "soon"].map(next), ["2027-03-28T08:00:00.000Z", "2027-04-01T00:00:00.000Z", null, null, null, null]);
+    assert.deepEqual(["2027-04-01T02:00:00+02:00", "2027-03-01T00:00:00Z", "<b>", 12].map((stored) => t3Schedule({ task_id: "t", enabled: 1, schedule_json: '{"type":"webhook"}', next_run_at: stored }, NOW)!.nextRun),
+      ["2027-04-01T00:00:00.000Z", null, null, null]);
+
+    const t3 = (schedule: object) => t3Schedule({ task_id: "t", enabled: 1, schedule_json: JSON.stringify(schedule), next_run_at: null }, NOW)?.words ?? null;
     assert.deepEqual([t3({ type: "once", runAt: "2027-04-02T10:30:00+00:00" }), t3({ type: "fixed_time", timeOfDay: "9:30" }), t3({ type: "webhook" }), t3({ type: "interval", everyMs: 0 })],
       ["Once on 2027-04-02 at 11:30", "Daily at 09:30", "When a webhook arrives", null]);
     assert.equal(firstLine(`\n  ${"x".repeat(300)}\ny`)!.length, 200);

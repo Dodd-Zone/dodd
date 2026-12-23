@@ -478,7 +478,8 @@ export function setJobEnabled(svc: JobsService, name: string, enabled: boolean |
   const wasEnabled = isJobEnabled(svc, cfg);
   writeJobEnabled(svc.workspaceRoot, name, enabled, svc.workspaceConfigPath);
   const effective = isJobEnabled(svc, cfg);
-  // "On since": the last switch from off to on; a second "on" changes nothing. The switch stands if this can't be written.
+  // "On since": the last switch from off to on; a second "on" changes nothing. The switch stands if this can't be
+  // written (a locked run database): the date is then missing, or an older one.
   if (effective !== wasEnabled) {
     try {
       svc.store.setOnSince(name, effective ? new Date().toISOString() : null);
