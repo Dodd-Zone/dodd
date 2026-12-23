@@ -97,7 +97,7 @@ void (async () => {
     for (const g of pending.groups) assert.ok(markup.includes(view.STATE_WORD[g.state].word), `word for ${g.state}`);
     assert.ok(markup.includes("○") && markup.includes("▲"), "glyphs");
     assert.ok(markup.includes('aria-current="true"') && markup.includes("group=skill%3Aclaude%2Fskill-1%7Cchange"), "the selected row and its address");
-    assert.ok(markup.includes("a file is not UTF-8 text"), "the reason a group cannot be approved");
+    assert.ok(markup.includes("a file isn't text") || markup.includes("a file isn&#x27;t text"), "the reason a group cannot be approved");
   });
 
   await check("the inspector shows every file: new and removed in full, changed as a diff, unchanged as a row", () => {
@@ -230,9 +230,9 @@ void (async () => {
   await check("a group that cannot be shown in full cannot be approved, and says why", () => {
     const g = byKey("skill:agents/binary-thing", "invalid");
     const a = view.approvalOf(g);
-    assert.ok(a.blocked?.includes("not UTF-8 text"));
+    assert.ok(a.blocked?.includes("a file isn't text"));
     const panel = html(h(ApprovalPanel, { g, rendered: true, confirmed: true, busy: false, done: false, message: "", onConfirm: () => {}, onApprove: () => {} }));
-    assert.ok(panel.includes("disabled") && panel.includes("c-btn-reason") && panel.includes("not UTF-8 text"));
+    assert.ok(panel.includes("disabled") && panel.includes("c-btn-reason") && /a file isn(?:'|&#x27;)t text/.test(panel));
   });
 
   await check("the button is disabled, with its reason in text, until every file is on the page and the box is ticked", () => {

@@ -1,8 +1,9 @@
 /* The Review page (components/review/): only what an item has of its own beside @dodd/ui and the page kit. Built on the @dodd/ui tokens. */
 .rq-by { color: var(--dodd-color-text-secondary); }
 .rq-line { margin: 0; }
-/* A text as somebody wrote it, line by line. */
+/* A text as somebody wrote it, line by line, and in a box of its own where the words are an agent's and not Dodd's. */
 .rq-written { overflow-wrap: anywhere; white-space: pre-wrap; }
+.rq-theirs { padding: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 .rq-list { display: grid; gap: var(--dodd-space-sm); margin: 0; padding: 0; list-style: none; }
 .rq-list > li { min-width: 0; overflow-wrap: anywhere; }
 .rq-list > li > .dodd-button { max-width: 100%; margin-inline-start: calc(-1 * var(--dodd-space-md)); overflow-wrap: anywhere; text-align: start; }
@@ -32,6 +33,7 @@
 /* The box keeps its 44px for a finger, and stands on the line that the text below begins on. */
 @media (max-width: 760px), (pointer: coarse) {
   .rq-pick > .dodd-choice { justify-content: start; }
+  .rq-way { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
 }
 
 /* The set that ends a pause, right under its notice. */

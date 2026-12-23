@@ -705,7 +705,10 @@ async function main() {
     assert.match(read(file), /title: Check the port first\n/);
     restore(clean);
     advise(draft);
-    assert.equal((await send({ ...call, body: { ...call.body, edits: Object.assign({}, ...edits.map((e) => e.send)) } })).status, 200);
+    const suggested = v.item.actions.find((a) => a.id === "accept-suggested")!;
+    assert.match(suggested.effect, / It takes the suggested wording: Title, Summary, Lesson, Severity, Guard, Detail, Triggers\.$/);
+    assert.throws(() => reviewRequest(suggested), /missing: reviewed/, "the guard that it adds is read first");
+    assert.equal((await send(reviewRequest(suggested, { reviewed: true }))).status, 200);
     const queued = lessons.readQueue(workspace).items.find((i) => i.cid === "c-new")!, advised = lessons.lessonFromCandidate(queued, draft as object);
     const written = read("content/vault/lessons/check-port/README.md");
     assert.deepEqual([lessons.parseFrontmatter(written), lessons.splitFrontmatter(written)!.body.trim()], [advised.fm, advised.body.trim()]);
@@ -715,6 +718,7 @@ async function main() {
     advise({ title: "Check the port first" });
     const none = (await full("candidate:c-new")).item;
     assert.deepEqual([none.suggested!.edits, none.actions.some((a) => /original wording/.test(a.effect))], [null, false], "it changes nothing");
+    assert.ok(!none.actions.some((a) => a.id === "accept-suggested"), "and there is nothing to choose");
     restore(clean);
   });
   // The advice for c-new, a draft with `more`; `take` accepts with what the named edits send and gives the lesson file.
@@ -838,13 +842,19 @@ async function main() {
     const session = { ref: SESSION, label: "The ports session", href: `/sessions?session=claude-code%3A${SESSION}` };
     const v = await full(`question:${q.id}`);
     assert.equal(v.summary, "Two **logs**.");
-    assert.deepEqual(v.evidence, { references: [{ path: "docs/ports.md" }, { path: other }], sessions: [session, { ref: "nobody", label: "nobody", href: null }] });
-    assert.deepEqual((await full("candidate:c-new")).evidence, { references: [], sessions: [session] });
+    assert.deepEqual(v.evidence, { references: [{ path: "docs/ports.md", href: null }, { path: other, href: null }], sessions: [session, { ref: "nobody", label: "nobody", href: null }], said: [] });
+    assert.deepEqual((await full("candidate:c-new")).evidence, { references: [], sessions: [session], said: [] });
     editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { mentions: [{ cid: "m", path: LOG, date: null }, { cid: "n", path: LOG, date: null }], draft: { ...x.draft, detail: "The longer case.", evidence: ["It took 4 s."] } }));
     const p = await full("proposal:p-1");
-    assert.deepEqual(p.evidence, { references: [{ path: "ops-runs/dodd-improve/2026-12/2026-12-01-dodd-improve.md" }], sessions: [session] });
-    assert.equal(p.summary, "Cache the brief.\n\nThe longer case.\n\n## Evidence\n\n- It took 4 s.");
+    assert.deepEqual(p.evidence, { references: [{ path: "ops-runs/dodd-improve/2026-12/2026-12-01-dodd-improve.md", href: null }], sessions: [session], said: ["It took 4 s."] });
+    assert.equal(p.summary, "Cache the brief.\n\nThe longer case.", "its evidence stands once, in the part of that name");
     assert.equal(fact(p, "Raised"), "3 times");
+    // A file of the content folder that is there gets a link, also as a line of an idea's evidence; one outside of it, or gone, stays a text.
+    put("content/vault/notes/ports.md", "# Ports\n");
+    editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { draft: { ...x.draft, evidence: ["content/vault/notes/ports.md#why", "vault/notes/gone.md", "../outside.md", "content/../../outside.md", "See vault/notes/ports.md for more"] } }));
+    const linked = (await full("proposal:p-1")).evidence;
+    assert.deepEqual(linked.references.slice(1).map((r) => [r.path, r.href]), [["content/vault/notes/ports.md#why", "/library?item=vault%2Fnotes%2Fports.md"], ["vault/notes/gone.md", null], ["../outside.md", null], ["content/../../outside.md", null]]);
+    assert.deepEqual(linked.said, ["See vault/notes/ports.md for more"]);
     restore(clean);
   });
   await check("revision details: what a lesson change changes, the files of a skill, the command of a check, the files of an update", async () => {

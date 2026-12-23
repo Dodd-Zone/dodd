@@ -740,7 +740,7 @@ React only. The choices for one record, for the `footer` of a Side panel or the 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `typed`, `onTyped`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
-| **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
+| **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `nextLabel` (in place of "Next · 3 waiting"), `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
 
 - `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
   Return the promise of the work (an `async` function does): until it settles, or `state` is `failed` or `open` again, the bar sends nothing more, also when

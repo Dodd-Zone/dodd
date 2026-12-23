@@ -46,7 +46,7 @@ export function barOf(item: Pick<ReviewQueueItem, "actions">, files: readonly Re
     const effect = (a.needs.includes("target") && target?.effect) || a.effect;
     return {
       id: a.id, label: a.label, effect: a.preview && !posting ? `${effect} You read the exact text first.` : effect,
-      tone: a.primary || posting ? "primary" : ASIDE.includes(a.id) ? "quiet" : "secondary",
+      tone: a.forGood ? "destructive" : a.primary || posting ? "primary" : ASIDE.includes(a.id) ? "quiet" : "secondary",
       needs: a.needs.includes("reviewed") ? [REVIEWED.id] : [],
       needsNote: a.needs.some((need) => TEXT_NEEDS.includes(need)),
       field: a.needs.includes("text") ? { label: "Your answer", placeholder: "Your answer" } : undefined,

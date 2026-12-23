@@ -62,6 +62,7 @@ async function main() {
           const action = item.actions.find((a) => a.id === choice.id)!, at = `${item.id} ${choice.id}`;
           seen.add(action.id);
           assert.equal(choice.label, action.label, at);
+          assert.equal(choice.tone === "destructive", Boolean(action.forGood), `${at}: what ends it for good looks like it`);
           assert.ok(choice.effect.startsWith(action.needs.includes("target") ? TARGET.effect : action.effect), at);
           assert.ok(choice.needs!.every((n) => ticks.has(n)), at);
           assert.deepEqual([choice.needs!.length > 0, choice.needsNote, Boolean(choice.field)], [action.needs.includes("reviewed"), action.needs.some((n) => n === "reason" || n === "note"), action.needs.includes("text")], at);

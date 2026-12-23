@@ -15,12 +15,12 @@ export const STATE_WORD: Record<PendingState, { word: string; glyph: string; rol
 };
 
 export const PROBLEM_WORD: Record<string, string> = {
-  "linked-member": "a file is a link or junction",
-  "binary-member": "a file is not UTF-8 text",
+  "linked-member": "a file is only a link to another place",
+  "binary-member": "a file isn't text",
   "member-too-large": "a file is over 64 KiB",
   "too-many": "more than 50 files",
   "too-large": "over 512 KiB in total",
-  "case-collision": "two paths differ only by case",
+  "case-collision": "two file names differ only in upper and lower case",
   "bad-path": "a path is not allowed",
   "bad-command": "a command is not valid",
   changing: "it was changing while it was read",
@@ -89,8 +89,8 @@ export function approvalOf(g: PendingGroup): Approval {
     action: "approve", label,
     effect: g.state === "removal" || (g.state === "damaged" && gone)
       ? "Stops delivering the group. The files it held are not touched."
-      : g.state === "damaged" ? (g.kind === "check" ? "Replaces the damaged approval: from now on the Stop hook runs this command list." : "Replaces the damaged approval with exactly the files shown here, from now on, on this machine.")
-      : g.kind === "check" ? "From now on the Stop hook runs this command list." : "Delivers exactly the files shown here, from now on, on this machine.",
+      : g.state === "damaged" ? (g.kind === "check" ? "Replaces the damaged approval: from now on these commands run each time an agent finishes its work." : "Replaces the damaged approval with exactly the files shown here, from now on, on this machine.")
+      : g.kind === "check" ? "From now on these commands run each time an agent finishes its work." : "Delivers exactly the files shown here, from now on, on this machine.",
     body: { action: "approve", group: g.group, expectedCurrentDigest: g.current?.digest ?? null, expectedApprovedDigest: approvedDigest, confirmed: true },
     blocked,
   };

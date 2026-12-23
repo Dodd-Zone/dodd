@@ -1304,8 +1304,8 @@ Everything that waits for the owner's decision is in one list, and each item is 
 Two tabs: **Waiting**, with its count, and **History** (`?tab=history`).
 
 **Waiting** (frame 0037, phone 0039) lists questions, lesson candidates, lesson changes, knowledge updates,
-activation, ideas, Inbound requests and the feedback reports of agents, the one that waits longest on top. A row has the kind, what is asked, what the
-main choice does, the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
+activation, ideas, Inbound requests and the feedback reports of agents, the one that waits longest on top. A row has the kind, what is asked, a line under it
+(the answers of a question, or what the main choice does and to what), the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
 (`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). An Inbound request says where it is
 ("acme/orbit#17"). Under the queue stand the **Owner actions of roadmaps** (Kind: Owner action). They are counted and found like the rest, at the project
 of their task or else of their roadmap, and lead there, as they are done there. Three groups are for
@@ -1344,6 +1344,11 @@ kind that doesn't exist is a 404.
   decided elsewhere, the panel says when, and that nothing was written again.
 - An activation group is approved with the digests of the texts that were shown. A file that can't be shown (it isn't
   text, or it is too large) blocks the approval, and the panel says so.
+- **Evidence** is one part for every kind: sessions, files and what an agent wrote. A path is a link where a page shows that file.
+- A lesson candidate that the monthly review would word differently shows both texts. **Accept** takes the original wording, **Accept as
+  suggested** the other one, and says which suggested fields can't be taken.
+- **Ask for changes** sends a lesson candidate, a knowledge update or an idea back with a note. Lesson changes and activation have no such
+  route: the panel says how to get them changed.
 - A lesson change shows the fields that change and both versions of the file. Approval covers the fields; agents read the text
   from the file, so a change of the text alone doesn't wait in Review ([lessons.md](lessons.md), "What needs approval").
 - An issue on GitHub is posted in two steps: **Open an issue** shows the exact title and text with the result of the leak
@@ -1356,7 +1361,7 @@ kind that doesn't exist is a 404.
   stayed as it was, the copy for agents couldn't be updated), it says so and the next item waits for **Next**.
 - An item that goes away while it is open is "decided" only when it was decided on this page or a store says so after the
   item was read. The lessons store keeps nothing of an approved removal, and a rejected feedback report is deleted, so a link to one says that nothing records it.
-- What was typed is kept in this browser with its item, through an error, another item, another page and a reload, until the item is decided. Leaving asks nothing. When no answer comes, nothing is sent twice: **Check again** reads what
+- What was typed is kept in this browser with its item, through an error, another item, another page and a reload, until the item is decided or gone. Leaving asks nothing. When no answer comes, nothing is sent twice: **Check again** reads what
   became of it.
 - Opening and reading an item writes nothing.
 

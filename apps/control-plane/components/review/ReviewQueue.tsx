@@ -7,6 +7,7 @@
 // Pinned by scripts/review-page.selftest.ts and e2e/specs/38-review-list.spec.mjs.
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { EmptyState, Key, RiskMark, Row, RowFact, Tag, Time, type GroupHeaderProps } from "@dodd/ui";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
@@ -16,6 +17,7 @@ import { NONE } from "@/lib/filter-params";
 import { choose, search, several, type ListFields } from "@/lib/pages/list-spec";
 import type { ReviewPage, ReviewRow } from "@/lib/pages/review";
 import { COUNTED, KIND_NAMES, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
+import { forgetTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext, useDecisions, useFollow, type Decisions } from "./decisions";
 import { PausedNotice } from "./PausedNotice";
 import { REVIEW_ITEM, statusOf } from "./ReviewPanel";
@@ -34,7 +36,7 @@ const counted = (r: ReviewRow) => COUNTED.includes(r.group);
 
 const projectOf = (r: ReviewRow) => (r.item ? r.item.project : r.action.project) ?? NONE;
 const FIELDS = (view: ReviewPage | undefined): ListFields<ReviewRow> => ({
-  q: search("Search what waits", (r) => (r.item ? [r.item.title, r.item.effect, r.item.askedBy?.label, r.item.where, r.item.project] : [r.action.title, r.action.why, r.action.roadmap.title, r.action.task?.key, r.action.task?.title, r.action.project])),
+  q: search("Search what waits", (r) => (r.item ? [r.item.title, r.item.note, r.item.effect, r.item.askedBy?.label, r.item.where, r.item.project] : [r.action.title, r.action.why, r.action.roadmap.title, r.action.task?.key, r.action.task?.title, r.action.project])),
   kind: several("Kind", KINDS, (r) => r.item?.kind ?? "owner"),
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
@@ -42,7 +44,7 @@ const FIELDS = (view: ReviewPage | undefined): ListFields<ReviewRow> => ({
 function ItemRow({ item, clock, link, pick }: { item: ReviewQueueItem; clock: RowClock; link: Pick<Parameters<typeof Row>[0], "href" | "selected" | "linkProps">; pick: ReactNode }) {
   return (
     <Row
-      {...link} title={item.title} note={item.where ? `${item.where} · ${item.effect}` : item.effect} lead={<>{pick}<Tag kind="kind" label={KIND_NAMES[item.kind][0]} /></>}
+      {...link} title={item.title} note={item.where ? `${item.where} · ${item.note}` : item.note} lead={<>{pick}<Tag kind="kind" label={KIND_NAMES[item.kind][0]} /></>}
       meta={[
         item.risk ? <RiskMark key="risk" risk={item.risk} /> : null,
         item.askedBy ? <RowFact key="by" as={Link} text={item.askedBy.label} href={item.askedBy.href} /> : null,
@@ -62,6 +64,18 @@ function OwnerRow({ action }: { action: Extract<ReviewRow, { group: "owner" }>["
       meta={[null, <RowFact key="roadmap" as={Link} text={roadmap.title} href={roadmap.href} />, task ? <Key key="task" value={task.key} /> : null, project ? <Key key="project" value={project} /> : null]}
     />
   );
+}
+
+/** What was typed for an item that doesn't wait any more goes, once the whole queue was read: nobody would find it again. Not for the item
+ *  that is open, and not for a kind whose items a pause hides. */
+function ForgetTyped({ rows, paused, atLeast }: { rows: readonly ReviewRow[]; paused: readonly string[]; atLeast: boolean }) {
+  const open = useSearchParams().get("item");
+  useEffect(() => {
+    if (atLeast) return;
+    const waits = new Set([open, ...rows.map((r) => r.id)]);
+    forgetTyped("review:", (id) => waits.has(id) || paused.includes(id.slice(0, id.indexOf(":"))));
+  }, [rows, paused, atLeast, open]);
+  return null;
 }
 
 export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
@@ -89,6 +103,7 @@ export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
           <>
             {notices.map((n) => <PausedNotice key={n.id} notice={n} focusAfter={focusAfter} />)}
             {several.notes}
+            <ForgetTyped rows={rows} paused={notices.map((n) => n.kind)} atLeast={atLeast} />
             {rows.length && !atLeast && !rows.some(counted) ? <EmptyState text="Nothing waits for you" /> : null}
           </>
         )}
