@@ -354,18 +354,12 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
 ### Projects `/projects`, `/projects/<KEY>`
 
 Projects is a destination of its own. `/projects` lists the projects on the page kit: one row per project with its key,
-name and purpose, its open, overdue and due-today tasks, what is **waiting** for you, its last change (the latest of
-its tasks and of what happened in its missions) and how it stands. A row opens the project's page. The task numbers are those of Tasks for
-that project; "waiting" is the shared counter's number, the one the project's page shows as **Waiting on me**: everything
-that waits in Review for that project, not only questions. "3+" means that something could only be read in part, so at
-least 3 wait. A number that can't be read is a dash, never 0: the counter or the tasks can't be read, or none was found
-while something that could hold one can't be read (a knowledge update, an approval, a roadmap, or a question that this
-project could have asked). A question that can't be read is named above the list with its file; it concerns the project of
-the task that asked it, or every project when the file can't say. **Needs attention**: something waits for you or a task is overdue.
-**On track**: a task is due today, or something changed today or yesterday. **Quiet**: everything else. **Unknown**: something that can't be read could change the answer
-(also a mission or a session log that can't be read, which is named above the list). A paused or
-archived project shows that word. The rule is `projectState` in `lib/pages/projects.ts`. Under **Sort: Attention** each
-waiting item counts 3, an overdue task 2 and one due today 1; equal projects stand by their last change. `q`, `status`
+name and purpose, its open, overdue and due-today tasks, the decisions waiting on you, its last change (the latest of
+its tasks and of what happened in its missions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
+that project; one that can't be read is a dash. **Needs attention**: a decision waits for you or a task is overdue.
+**On track**: a task is due today, or something changed today or yesterday. **Quiet**: everything else. **Unknown**: something that can't be read could change the answer. A paused or
+archived project shows that word. The rule is `projectState` in `lib/pages/projects.ts`. Under **Sort: Attention** a
+decision counts 3, an overdue task 2 and one due today 1; equal projects stand by their last change. `q`, `status`
 (Active first) and `sort` are in the address.
 
 A project is listed when it has a `content/projects/<slug>/project.yaml`, or when only the task settings carry it.
@@ -1096,9 +1090,8 @@ pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those
   the id): the installed version, the newest release, one state, and its pages and jobs. The newest
   release is what the last release check found for that repository. It says "Not checked yet" until one has, and "Check failed" when it
   could not be reached; the installed version never stands in for it. The state is Up to date, Update ready, Update failed, Not a release,
-  Changed here, Not known, Not checked yet, Check failed, Check is old, Not checked, Off, Held, Not compatible or Unavailable, and the line under the
-  row says why. Not known means that `git status` failed or took more than 5 seconds, so nobody counted the local changes; the
-  page names that checkout. Up to date means: a check under about two days old, no newer release, and a checkout on its release tag without local
+  Changed here, Not checked yet, Check failed, Check is old, Not checked, Off, Held, Not compatible or Unavailable, and the line under the
+  row says why. Up to date means: a check under about two days old, no newer release, and a checkout on its release tag without local
   changes. A development checkout of the core says only that; its branch, commits and changes are in its panel. A failed update marks the
   rows that it named, and a failed restart none. The rule for a checkout is `versionHealth` (`lib/version-tone.ts`), the row `versionRows` (`lib/version-rows.ts`). Staging is
   not held to the tag, branch or local changes.
@@ -2114,7 +2107,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
-| `GET /decisions?all=1` | List questions. `not_read` (`id`, `reason`) names questions whose files can't be read; it is absent when there are none. |
+| `GET /decisions?all=1` | List questions. |
 | `POST /decisions` | Ask a question. |
 | `POST /decisions/:id/answer` | Answer one. |
 | `POST /decisions/:id/withdraw` | Withdraw one. |
