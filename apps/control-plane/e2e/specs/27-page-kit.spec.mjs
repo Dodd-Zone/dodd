@@ -169,7 +169,8 @@ flow("page-kit.first-load", {}, async ({ page, ctx, base }) => {
   await search(page).waitFor();
   await page.waitForFunction(() => Object.keys(document.querySelector(".dodd-page input[type='search']") ?? {}).some((k) => k.startsWith("__reactFiber")));
   await search(page).pressSequentially("retry");
-  assert.equal(await page.locator(".dodd-skeleton").count(), 1, "the rows are still on their way");
+  assert.equal(await rows(page).locator("a").count(), 0, "the rows are still on their way");
+  await eventually(async () => assert.equal(await page.locator(".dodd-skeleton").filter({ visible: true }).count(), 1, "one placeholder is seen")); // a hidden second one is there while the page takes the place of its frame
   await says(page, "1 of 14");
   assert.deepEqual([await search(page).inputValue(), await focused(page), new URL(page.url()).search], ["retry", "Search tasks", "?project=ATLAS&q=retry"]);
 });
