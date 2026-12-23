@@ -16,13 +16,13 @@ import type { OpenedSource, WaitingUpdate } from "./load";
 export const tagOf = ({ shared }: ContextSource) => <Tag key="whose" kind="kind" label={shared ? "Shared" : "Own"} />;
 export const mainTag = ({ main }: ContextSource) => (main ? <Tag key="main" kind="kind" label="Main" /> : null);
 
-/** An update that waits, on its way to Review, where it is decided. */
+/** An update that waits, on its way to Review, where it is decided. That it waits is said by the heading; a state is said when something is wrong. */
 export function WaitingRow({ update: { id, title, effect, waitingSince, state } }: { update: WaitingUpdate }) {
   const { clock } = useProjectPage();
   return (
     <Row
       as={Link} href={`/review?item=${encodeURIComponent(id)}`} title={title} note={effect}
-      meta={[waitingSince ? <Time key="since" value={waitingSince} {...clock} format="ago" exact="row" /> : null]} status={state.word === "Waiting" ? undefined : { kind: "attention", label: state.word }}
+      meta={[waitingSince ? <Time key="since" value={waitingSince} {...clock} format="ago" exact="row" /> : null]} status={state.role === "info" ? undefined : { kind: "attention", label: state.word }}
     />
   );
 }

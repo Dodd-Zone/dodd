@@ -1,19 +1,21 @@
 // The Context tab of a project (frame 0052): its sources and the search in them, one source beside them, the updates and the related projects,
 // over a workspace of its own. What is read, for each source damaged, shut and gone, is scripts/project-context-tab.selftest.ts.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { fileOf, RETRY, writeContext } from "../fixtures/project-context.mjs";
+import { fileOf, RETRY } from "../fixtures/project-context.mjs";
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
+const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-context-")));
 const ws = path.join(root, "ws");
 const file = path.join(ws, "content", fileOf("retry-policy"));
@@ -22,10 +24,11 @@ const desktop = { server: "empty", kinds: ["desktop"] };
 let dashboard;
 before(async () => {
   writeProjects(ws);
-  await writeContext(ws);
+  const made = spawnSync(process.execPath, ["--import", "tsx", path.join(APP, "e2e", "fixtures", "project-context.mjs"), ws], { cwd: APP, encoding: "utf8", windowsHide: true });
+  assert.equal(made.status, 0, made.stderr);
   const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
   for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
-  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+  dashboard = await startDashboard({ app: APP, env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
 });
 after(() => {
   dashboard?.stop();
@@ -93,7 +96,7 @@ flow("context.source", { server: "empty" }, async ({ page, phone, go }) => {
   await page.reload();
   await says(panel(page), /status: agreed/);
   await panel(page).getByRole("tab", { name: "Formatted" }).click();
-  await panel(page).getByText("Source revision").press("Enter");
+  await panel(page).locator("summary").filter({ hasText: "Source revision" }).press("Enter");
   await says(panel(page), /Why it is here Listed in project-context\.yaml/);
   assert.equal(await panel(page).getByRole("link", { name: "Open in the Library" }).getAttribute("href"), `/library?item=${encodeURIComponent(fileOf("retry-policy"))}`);
   await page.keyboard.press("Escape");
@@ -122,6 +125,8 @@ flow("context.trouble", desktop, async ({ page, go }) => {
   fs.writeFileSync(registry, "version: [");
   try {
     await go(url());
+    await page.locator("main").getByText("Context can't be read").waitFor();
+    await page.locator("main .dodd-alert").filter({ hasText: "Context can't be read" }).getByText("Details").click();
     await page.getByText(/project-context\.yaml can't be opened, is damaged/).waitFor();
     assert.equal(await page.getByText(/has no sources yet/).count(), 0);
   } finally {

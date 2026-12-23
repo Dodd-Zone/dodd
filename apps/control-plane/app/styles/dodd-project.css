@@ -124,6 +124,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-context :is([data-part='rows'], [data-part='about']) { display: grid; align-content: start; gap: var(--dodd-space-xl); min-width: 0; }
 .dodd-project-context [data-part='rows'] { margin-top: var(--dodd-space-lg); }
 .dodd-project-context section { min-width: 0; }
+.dodd-project-context section > .dodd-section-header { margin-bottom: var(--dodd-space-md); }
 .dodd-project-context p { margin: 0; overflow-wrap: anywhere; }
 .dodd-project-context .dodd-empty { --empty-padding: var(--dodd-space-lg); }
 .dodd-project-context [data-part='purpose'] > [data-part='box'] { display: grid; gap: var(--dodd-space-sm); padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
@@ -132,7 +133,12 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-context [data-part='more'] { margin-top: var(--dodd-space-sm); }
 /* It belongs to the part above it. */
 .dodd-project-context [data-part='decided'] { margin-top: calc(-1 * var(--dodd-space-md)); }
-@container (width > 1000px) { .dodd-project-context [data-part='columns'] { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); align-items: start; } }
+@container (width > 1000px) {
+  .dodd-project-context [data-part='columns'] { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); align-items: start; }
+  /* A source has little beside its title: one line holds it, also in half of the page. */
+  .dodd-project-context [data-part='sources'] .dodd-rows { container-type: normal; }
+}
+@container (width > 1500px) { .dodd-project-context .dodd-rows { container-type: normal; } }
 
 /* The open source. */
 .dodd-project-context [data-part='facts'] { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
