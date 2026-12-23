@@ -158,7 +158,7 @@ flow("record.after-change", { kinds: ["desktop"] }, async ({ page, go }) => {
 flow("record.two-changes", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go(URL_);
   // The list is read again after each change. The first answer comes once the second change has been made, which it does not know, and
-  // the second one comes after the address has changed, so Next drops it.
+  // the second one comes after the address has changed, so Next drops it. It asks for the second one once it has the first.
   let second = false;
   let asked = 0;
   await page.route((url) => url.pathname === URL_ && url.searchParams.has("_rsc"), async (route) => {
@@ -177,7 +177,7 @@ flow("record.two-changes", { kinds: ["desktop"] }, async ({ page, go }) => {
   await panel(page).getByRole("button", { name: "Open again" }).press("Enter");
   await panel(page).getByRole("button", { name: "Mark as done" }).waitFor();
   second = true;
-  await row(page, id).filter({ hasText: "Done" }).waitFor();
+  await eventually(() => assert.ok(asked > 1));
   await opened.focus();
   await page.keyboard.press("ArrowDown");
   await row(page, id).filter({ hasText: "To do" }).waitFor();
@@ -208,6 +208,7 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   await elsewhere({ gone: false });
   await panel(page).getByRole("button", { name: "Retry" }).first().press("Enter");
   await panel(page).getByRole("alert").filter({ hasText: "not there any more" }).waitFor({ state: "detached" });
+  await bar(page).getByText("Could not save: The task is gone").waitFor(); // it is no longer busy with the save before
   await save.press("Enter");
   await bar(page).getByText("Saved", { exact: true }).waitFor();
 });

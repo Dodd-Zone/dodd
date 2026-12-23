@@ -4,9 +4,9 @@
 .dodd-page > [data-part='list'] { container-type: inline-size; min-width: 0; }
 /* The toolbar's line is the first row's, too. */
 .dodd-page .dodd-toolbar + :is(.dodd-skeleton, [data-part='rows'], [data-part='head']) { margin-top: calc(-1 * var(--dodd-border-width)); }
-/* The header of the first group while the rows are read: as high as disclosure.css draws it, so the rows below it stay where they are. */
-.dodd-page [data-part='head'] { box-sizing: border-box; height: var(--dodd-size-control-phone); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-inline-width: 0; background: var(--dodd-color-sidebar); }
-.dodd-page [data-part='head'] + .dodd-skeleton { margin-top: calc(-1 * var(--dodd-border-width)); }
+/* The header of the first group while the rows are read (a record's own header has a part of that name, too): as high as disclosure.css draws it, so the rows below it stay where they are. */
+.dodd-page > [data-part='list'] > [data-part='head'] { box-sizing: border-box; height: var(--dodd-size-control-phone); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-inline-width: 0; background: var(--dodd-color-sidebar); }
+.dodd-page > [data-part='list'] > [data-part='head'] + .dodd-skeleton { margin-top: calc(-1 * var(--dodd-border-width)); }
 .dodd-page .dodd-alert { margin-block: var(--dodd-space-md); }
 /* Links in an alert: underlined, as they stand beside words, and apart from each other. */
 .dodd-page :is(.dodd-alert, .dodd-alert + .dodd-disclosure) .dodd-link { text-decoration: underline; }
@@ -105,8 +105,8 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
-  .dodd-page [data-part='head'] { border-inline-width: var(--dodd-border-width); border-radius: var(--dodd-radius-md); }
-  .dodd-page [data-part='head'] + .dodd-skeleton { margin-top: var(--dodd-space-sm); }
+  .dodd-page > [data-part='list'] > [data-part='head'] { border-inline-width: var(--dodd-border-width); border-radius: var(--dodd-radius-md); }
+  .dodd-page > [data-part='list'] > [data-part='head'] + .dodd-skeleton { margin-top: var(--dodd-space-sm); }
   /* The rows are cards there, each in a frame of its own. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom-color: transparent; }
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */
