@@ -1,7 +1,8 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useRefresh } from "./use-refresh";
 
 /** Changes that come together are one refresh. */
 const TOGETHER_MS = 150;
@@ -11,14 +12,12 @@ const TOGETHER_MS = 150;
  * the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows.
  */
 export function usePageRefresh(asOf: string | undefined, events?: string) {
-  const router = useRouter();
   const query = useSearchParams().toString();
-  const [refreshing, start] = useTransition();
+  const [refreshing, refresh] = useRefresh();
   const [tick, setTick] = useState(0);
   const [changes, setChanges] = useState(0);
   const asked = useRef(0);
   const read = useRef(0);
-  const refresh = () => start(() => router.refresh());
   const latest = useRef(refresh);
   useEffect(() => { latest.current = refresh; });
 
