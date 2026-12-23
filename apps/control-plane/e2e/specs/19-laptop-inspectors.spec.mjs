@@ -14,6 +14,7 @@ const inView = async (locator, what) => {
 
 flow("laptop.inspectors", { kinds: ["low"] }, async ({ page, go }) => {
   await go("/inbox");
+  await page.locator(".dodd-page .dodd-row a").first().click();
   const note = page.locator(".c-inspector").last();
   await inView(note.getByRole("button", { name: /^Archive note/ }), "Archive note");
   await inView(note.getByRole("button", { name: /^Process note/ }), "Process note");

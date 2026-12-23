@@ -13,6 +13,7 @@ import {
 } from "@dodd/ui";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { asChips, everything, isSet, matching, wordsOf, type ListFields, type ListValues } from "@/lib/pages/list-spec";
+import type { PageView } from "@/lib/pages/page-view";
 import { firstNames } from "@/lib/pages/words";
 import { FilterSelect } from "./FilterSelect";
 import { refuseSecondPress } from "./second-press";
@@ -64,7 +65,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   events?: string;
   /** What else the page has to say above its rows: an InlineAlert, or several. */
   notes?: (view: V) => ReactNode;
-  /** What stands in place of the rows when there is no record at all. Default: "No roadmaps yet". */
+  /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". */
   none?: string;
   /** The button under it that makes the first record. */
   start?: ReactNode;
@@ -76,7 +77,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
   draw?: (rows: R[], view: V) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
-  panel?: ReactNode | ((view: V) => ReactNode);
+  panel?: ReactNode | ((view: PageView<V>) => ReactNode);
   /** Which row is the open one, where a row opens beside the list: it is always drawn, and the keys move from row to row. */
   record?: OpenRecord<R>;
 }
@@ -197,7 +198,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length ? (
             <EmptyState
-              text={`No ${many} match these filters`}
+              text={none && !changed.length && !partial.length ? none : `No ${many} match these filters`}
               action={
                 <Button onClick={(e) => {
                   refuseSecondPress(e.nativeEvent);

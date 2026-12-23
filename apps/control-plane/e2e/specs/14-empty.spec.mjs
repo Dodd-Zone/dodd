@@ -33,5 +33,5 @@ flow("empty", { server: "empty", parallel: true }, async ({ page, phone, go, wri
     await write(() => input.press("Enter"));
   }
   await go("/inbox");
-  await page.locator(".ib-row", { hasText: title }).first().waitFor();
+  await page.locator(".dodd-page .dodd-row", { hasText: title }).first().waitFor();
 });
