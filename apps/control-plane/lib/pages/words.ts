@@ -29,6 +29,3 @@ export function waitingWords(waiting: readonly { kind: WaitingKind }[], count: n
   for (const { kind } of waiting) kinds.set(NOUN[kind], (kinds.get(NOUN[kind]) ?? 0) + 1);
   return [...kinds].map(([noun, n]) => (noun === "feedback" ? `${n} ${noun}` : counted(n, noun))).join(" · ");
 }
-
-/** The words of @dodd/lessons say "1 time(s)"; a page says "1 time". */
-export const inTimes = (text: string): string => text.replace(/(\d+) time\(s\)/g, (_, n: string) => counted(Number(n), "time"));

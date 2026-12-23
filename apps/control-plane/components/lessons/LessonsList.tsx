@@ -6,16 +6,15 @@
 import Link from "next/link";
 import { InlineAlert, Row, Tag, TextLink, Time } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
-import { useOpenRecord } from "@/components/page/use-open-record";
+import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import type { LessonState, LessonsPage, ListedLesson } from "@/lib/pages/lessons";
 import { choose, pick, search, type ListFields } from "@/lib/pages/list-spec";
 import { reviewHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
-import { LessonPanel } from "./LessonPanel";
-import { RUNG, STATE } from "./words";
+import { LESSON } from "./LessonPanel";
+import { RUNG, STATE, statusOf } from "./words";
 
-const word = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 const number = (n: number | null, one: string, many?: string) => (n === null ? `– ${many ?? `${one}s`}` : counted(n, one, many));
 
 const fields = (view?: LessonsPage): ListFields<ListedLesson> => ({
@@ -49,7 +48,7 @@ function Decisions({ waiting: { candidates, approvals }, intake, activation, row
 }
 
 export function LessonsList({ view }: { view?: Loading<LessonsPage> }) {
-  const { id, open, close, link } = useOpenRecord("lesson");
+  const lesson = useRecordPanel(LESSON);
   return (
     <ListPage<LessonsPage>
       view={view}
@@ -60,10 +59,11 @@ export function LessonsList({ view }: { view?: Loading<LessonsPage> }) {
       groups={{ of: (l) => l.state, head: (state, _, found) => ({ label: STATE[state as LessonState].label, count: found.length, defaultOpen: true }) }}
       skeleton={{ rows: 11, group: true }}
       notes={(read) => <Decisions {...read} />}
-      record={{ id, of: (l) => l.id, open }}
+      record={lesson.record}
+      panel={lesson.panel}
       row={(l, clock) => (
         <Row
-          key={l.id} {...link(l.id)} recordKey={l.id} title={l.title}
+          key={l.id} {...lesson.link(l.id)} recordKey={l.id} title={l.title}
           note={l.problem ? l.problem.split(":")[0] : l.waits === "change" ? "A change waits for approval" : l.waits ? "Its removal waits for approval" : undefined}
           meta={[
             <Tag key="rung" label={RUNG[l.rung]} />,
@@ -71,10 +71,9 @@ export function LessonsList({ view }: { view?: Loading<LessonsPage> }) {
             number(l.recurrences, "recurrence"),
             l.last ? <Time key="last" value={l.last} {...clock} format="ago" exact="row" /> : l.deliveries === null ? "–" : "Never",
           ]}
-          status={l.state === "inactive" ? { kind: "skipped", label: word(l.status) } : l.state === "waiting" ? { kind: "waiting", label: "Waiting" } : STATE[l.state]}
+          status={statusOf(l)}
         />
       )}
-      panel={id ? ({ rows, partial, activation }) => <LessonPanel key={id} id={id} lesson={rows.find((l) => l.id === id)} paused={activation !== "ok"} unreadable={partial.some((p) => p.item && p.name === id)} onClose={close} /> : undefined}
     />
   );
 }

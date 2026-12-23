@@ -1,66 +1,111 @@
 "use client";
 
-// The open lesson beside the Lessons list (a sheet at 1240px and below, a full page with Back on a phone): what it says, how sessions
-// get it, how often its problem came back, where it comes from, and what the owner can do with it. Opening it writes nothing.
+// The open lesson beside the Lessons list (frame 0059): what it says, how sessions get it, whether it works, where it comes from, and what
+// the owner can do with it. What waits for a decision is decided in Review. Opening a lesson writes nothing.
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { InlineAlert } from "@dodd/ui";
-import { SourcePath } from "@/components/library/SourcePath";
-import { OldPanel } from "@/components/page/OldPanel";
-import { LessonActions } from "./LessonActions";
-import { RUNG, STATE } from "./words";
-import type { ListedLesson } from "@/lib/pages/lessons";
+import { useContext, useEffect, useRef } from "react";
+import { CopyButton, Document, InlineAlert, PanelSection, Tag, TextLink, Time } from "@dodd/ui";
+import { RecordFooter } from "@/components/page/DraftBar";
+import { ListContext } from "@/components/page/record-context";
+import type { RecordKind } from "@/components/page/RecordPanel";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { watchPictures } from "@/lib/outside-pictures";
+import type { LessonRecord, ListedLesson } from "@/lib/pages/lessons";
 import { reviewHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
+import { canChange, LessonActions } from "./LessonActions";
+import { RUNG, statusOf } from "./words";
 
-const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
+type At = { level: 2 | 3 };
 
-const Lines = ({ name, children }: { name: string; children: ReactNode }) => <div><p className="ib-label">{name}</p><ul className="ll-evidence">{children}</ul></div>;
-
-/** `lesson`: what the list has under this id now; nothing where there is no such lesson, or where it can't be read. `paused`: the whole set is approved at once. */
-export function LessonPanel({ id, lesson: l, paused, unreadable, onClose }: { id: string; lesson?: ListedLesson; paused: boolean; unreadable: boolean; onClose: () => void }) {
-  if (!l) {
-    return (
-      <OldPanel title="Lesson" meta={id} open onClose={onClose} closeLabel="Back">
-        <p role="status" className="ib-missing">{unreadable ? "This lesson can't be read. See the message above the list." : "There is no lesson with this name."}</p>
-      </OldPanel>
-    );
-  }
-  const review = l.state === "waiting" || l.waits;
-  // Both presses write into the file, so they are there only where that works. A change that waits stays waiting when it is verified.
-  const canChange = l.writable && l.state !== "waiting" && l.state !== "inactive";
+/** What keeps sessions from getting it as it stands in its file, with the way to the decision. */
+function Held({ lesson: { id, state, waits, problem, paused } }: { lesson: LessonRecord }) {
+  const waiting = state === "waiting" ? "No session gets it before you approve it."
+    : waits === "change" ? "A change of this lesson waits for your approval. Sessions get the approved version until then."
+    : waits ? "This lesson was removed. Sessions get it until you approve that." : null;
+  if (!problem && !waiting) return null;
+  // While lessons are paused the whole set is approved at once.
+  const review = <TextLink as={Link} href={paused ? "/review/lessons" : reviewHref("lesson", [id])} kind="more" label="Review" />;
   return (
-    <OldPanel
-      title={l.title} meta={`${l.id} · ${STATE[l.state].label}`} open onClose={onClose} closeLabel="Back"
-      actions={review || canChange ? (
-        <div className="ib-actions">
-          <div className="ib-buttons">
-            {review ? <Link className="c-btn c-btn--open c-btn--lg" href={paused ? "/review/lessons" : reviewHref("lesson", [l.id])}>Review</Link> : null}
-            {canChange ? <LessonActions id={l.id} {...(l.proposal?.auto && !l.waits ? { escalateTo: l.proposal.next, escalateLabel: RUNG[l.proposal.next] } : {})} /> : null}
-          </div>
-        </div>
-      ) : undefined}
-    >
-      <div className="ib-process">
-        {l.problem ? <InlineAlert tone="warning" text={l.problem} /> : null}
-        {l.waits ? <InlineAlert tone="warning" text={l.waits === "change" ? "A change of this lesson waits for your approval. Sessions get the approved version until then." : "This lesson was removed. Sessions get it until you approve that."} /> : null}
-        <p className="ib-text">{l.summary}</p>
-        <dl className="ib-facts">
-          <Fact name="Delivery">{RUNG[l.rung]}</Fact>
-          <Fact name="In 14 days">{l.deliveries === null ? "Not known" : counted(l.deliveries, "delivery", "deliveries")}</Fact>
-          <Fact name="Category">{l.category}</Fact>
-          {l.verified ? <Fact name="Last verified">{l.verified}</Fact> : null}
-        </dl>
-        <p className="ib-effect">{l.state === "waiting" ? "No session gets it before you approve it." : l.delivery}</p>
-        {l.cases.length ? (
-          <Lines name={`${counted(l.cases.length, "recurrence")}${l.recurrences !== null && l.recurrences < l.cases.length ? `, ${l.recurrences} since it was made stronger` : ""}`}>
-            {l.cases.map((c, i) => <li key={i}><Link className="s-link" href={c.href}>{c.what || "Session log"}</Link>{c.date ? ` · ${c.date}` : ""}</li>)}
-          </Lines>
-        ) : null}
-        {l.proposal ? <p className="ib-effect">Proposed: {RUNG[l.proposal.next]}, because it {l.proposal.reason}.</p> : null}
-        <Lines name="Sources">{[l.file, ...l.sources].map((s, i) => <li key={i}><SourcePath {...s} /></li>)}</Lines>
-      </div>
-    </OldPanel>
+    <div className="dodd-panel-section">
+      {problem ? <InlineAlert tone="warning" text={problem} /> : null}
+      {waiting ? <InlineAlert tone="warning" text={waiting} action={review} /> : null}
+    </div>
   );
 }
+
+function Text({ lesson: { summary, text }, level }: { lesson: LessonRecord } & At) {
+  const pictures = useRef<HTMLElement>(null);
+  useEffect(() => (pictures.current ? watchPictures(pictures.current) : undefined), [text]);
+  return (
+    <PanelSection title="The lesson" level={level}>
+      <p className="lesson-text">{summary}</p>
+      {text === null ? null : <Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} />}
+    </PanelSection>
+  );
+}
+
+function Numbers({ lesson: { deliveries, last, recurrences, cases, verified, category }, level }: { lesson: LessonRecord } & At) {
+  const { asOf } = useContext(ListContext);
+  const clock = { now: asOf ?? new Date().toISOString(), timeZone: useWorkspaceZone() ?? "UTC" };
+  const since = recurrences !== null && recurrences < cases.length ? `, ${recurrences} since it was made stronger` : "";
+  return (
+    <PanelSection title="Numbers" level={level}>
+      <dl className="dodd-linked">
+        <div><dt>Deliveries in 14 days</dt><dd>{deliveries ?? "Not known"}</dd></div>
+        <div><dt>Last delivered</dt><dd>{last ? <Time value={last} {...clock} format="ago" /> : deliveries === null ? "Not known" : "Never"}</dd></div>
+        <div><dt>Last verified</dt><dd>{verified ? <Time value={verified} {...clock} format="ago" /> : "Never"}</dd></div>
+        <div><dt>Category</dt><dd>{category}</dd></div>
+        <div><dt>Recurrences</dt><dd>{recurrences === null ? "Not known" : cases.length ? `${cases.length}${since}` : "None"}</dd></div>
+      </dl>
+      {cases.length ? (
+        <ul className="lesson-list" aria-label={counted(cases.length, "recurrence")}>
+          {cases.map((c, i) => <li key={i}><TextLink as={Link} href={c.href} label={c.what || "Session log"} />{c.date ? <Time value={c.date} {...clock} format="date" /> : null}</li>)}
+        </ul>
+      ) : null}
+    </PanelSection>
+  );
+}
+
+function Sources({ lesson: { sources }, level }: { lesson: LessonRecord } & At) {
+  return (
+    <PanelSection title="Sources" count={sources.length} level={level}>
+      <ul className="lesson-list">
+        {sources.map(({ label, href, meta, copy }, i) => (
+          <li key={i}>
+            <span>{href ? <TextLink as={Link} href={href} label={label} {...(/^https?:/.test(href) ? { kind: "external" } : {})} /> : label}{meta ? ` · ${meta}` : ""}</span>
+            {copy ? <CopyButton value={copy} label={`Copy ${copy}`} /> : null}
+          </li>
+        ))}
+      </ul>
+    </PanelSection>
+  );
+}
+
+const headerOf = (lesson: ListedLesson) => ({ title: lesson.title, recordKey: lesson.id, status: statusOf(lesson) });
+
+export const LESSON: RecordKind<LessonRecord, ListedLesson> = {
+  noun: "lesson",
+  param: "lesson",
+  from: "/api/lesson",
+  all: { href: "/library/lessons", label: "All lessons" },
+  of: (row) => row.id,
+  known: headerOf,
+  header: headerOf,
+  sections: (lesson, at) => (
+    <>
+      <Held lesson={lesson} />
+      <Text lesson={lesson} {...at} />
+      <PanelSection title={lesson.state === "waiting" ? "Delivery once approved" : "Delivery"} {...at}>
+        <p className="lesson-text"><Tag label={RUNG[lesson.rung]} /> {lesson.delivery}</p>
+      </PanelSection>
+      <Numbers lesson={lesson} {...at} />
+      {lesson.proposal ? (
+        <PanelSection title={`Proposed: ${RUNG[lesson.proposal.next]}`} {...at}><p className="lesson-text">{lesson.proposal.why}</p></PanelSection>
+      ) : null}
+      {lesson.sources.length ? <Sources lesson={lesson} {...at} /> : null}
+      {canChange(lesson) ? <RecordFooter><LessonActions lesson={lesson} /></RecordFooter> : null}
+    </>
+  ),
+};

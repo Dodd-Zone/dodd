@@ -707,7 +707,7 @@ approved version. Approval is recorded per machine in
 `category`, `status`, `superseded_by`, `severity`, `always`, `guard` and
 `triggers`. The approval is bound to the SHA-256 of those fields' canonical JSON,
 not to the file's bytes. So the body, `sources`, `last_verified`, `tags`,
-`created` and line endings change without approval, and **Verified**, merge, the
+`created` and line endings change without approval, and **Mark verified**, merge, the
 related-link and move rewrites never need one and never approve anything. The
 agent reads the body itself, so a body edit is live at once (an accepted
 limitation for now).
@@ -1025,7 +1025,7 @@ The Lessons page (**Recurring**), `lessons.mjs escalations` and the monthly
 - **It recurred twice without being injected:** its triggers miss. Add prompt
   keywords or a tool regex.
 
-Rungs 4 and 5 apply in one click (**Escalate**). Rungs 2 and 3 need new triggers,
+Rungs 4 and 5 apply in one click (**Give it to every session**, **Ask before matching tool calls**). Rungs 2 and 3 need new triggers,
 so you edit the file. Only recurrences recorded after the last escalation count.
 
 ## Knowledge health
@@ -1210,7 +1210,7 @@ the fire log.
   keep `always: true` for a handful.
 - **A summary that works on its own,** in one sentence: the symptom and the fix.
 - **Sources** that point at the sessions it came from, so it can be checked later.
-- **Keep it current:** press **Verified** (or `lessons.mjs verify`) when you
+- **Keep it current:** press **Mark verified** (or `lessons.mjs verify`) when you
   confirm a lesson still holds, and set `status: superseded` with `superseded_by`
   rather than deleting.
 - **Mark it `portable: true`** only when it holds no org or personal detail, so it
