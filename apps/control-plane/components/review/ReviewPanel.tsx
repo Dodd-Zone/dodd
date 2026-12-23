@@ -51,14 +51,12 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   param: "item",
   parts: ["pane", "file"],
   words: {
-    missing: "Nothing waits under this address. It never did, or it was removed without a decision. Close it to see what waits.",
-    gone: "This item isn't there any more: it was removed or replaced without a decision. What you see is from before.",
+    missing: "Nothing waits under this address. It never did, or nothing records what became of it. Close it to see what waits.",
+    gone: "This item doesn't wait any more, and nothing records a decision about it. What you see is from before.",
   },
   from: "/api/review/record",
   all: { href: "/review", label: "What waits" },
   of: (row) => row.id,
-  // A decision takes nothing away from what is on the page: it is still what was decided on.
-  follow: (was, now) => (now.decided && was.item ? { ...was, asOf: now.asOf, partial: now.partial, decided: now.decided } : now),
   known: (row) => (row.item ? headerOf(row.item) : { title: row.action.title }),
   header: ({ item, files }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : { title: "Already decided" }),
   sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? null} />),
@@ -213,7 +211,8 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   // Decided elsewhere while it was open, or before the answer to what was sent here could come.
   const shown = opened.decided && !(sent && (sent.state === "applied" || sent.state === "already" || sent.state === "busy")) ? { state: "already" as const, message: `${when(opened.decided.at)}. Nothing was written again` } : sent;
 
-  useLeaveGuard(typed && !(shown && ["busy", "applied", "already"].includes(shown.state)) ? "what you typed for this decision" : null, "item");
+  // Also while it is sent: the decision can still fail, and then the text is needed again.
+  useLeaveGuard(typed && !(shown && ["applied", "already"].includes(shown.state)) ? "what you typed for this decision" : null, "item");
 
   // The order at the moment of the decision: the row is gone from the list by the time the next one opens.
   const order = useRef<string[]>([]);
@@ -234,6 +233,9 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const waitsOn = Boolean(sent?.read) && current && !opened.decided;
   useEffect(() => {
     if (!announced) return;
+    const at = document.activeElement;
+    // Nobody loses the field they are typing in: "Next" is there for them.
+    if (at?.matches("input, textarea") && !at.closest(".dodd-panel")) return;
     if (left.length) next();
     else if (waitsOn) {
       setAnnounced(false);
@@ -249,7 +251,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
       decisions.decided(id, asOf);
       if (outcome.link) toast(`“${title}” is posted`, { action: { label: "Open", onSelect: () => window.open(outcome.link, "_blank", "noopener") } });
     }
-    if (here.current) decisions.set(id, { state: outcome.state, message, heed: outcome.state === "applied" && outcome.heed });
+    if (here.current) decisions.set(id, { state: outcome.state, message, heed: outcome.state === "already" || (outcome.state === "applied" && outcome.heed), still: outcome.state === "failed" && outcome.still });
     else {
       // Somebody has moved on: it is said, and changes nothing in the item that is open now.
       decisions.set(id, null);
@@ -292,7 +294,12 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
     <div className="rq-bar" onInput={(e) => setTyped(Array.from(e.currentTarget.querySelectorAll("textarea")).some((t) => t.value.trim()))}>
       <DecisionBar
         {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} onDecide={onDecide}
-        onReview={() => document.querySelector(".dodd-panel")?.scrollTo({ top: 0 })}
+        revisionNote={sent?.still ? sent.message?.replace(/\.$/, "") : undefined}
+        onReview={() => {
+          if (sent?.still) decisions.set(id, null);
+          // On a phone the panel is the page, and what scrolls is around it.
+          for (let box = document.querySelector(".dodd-panel"); box; box = box.parentElement) if (box.scrollTop > 0) return box.scrollTo({ top: 0 });
+        }}
         onCheck={() => void (async () => { decisions.set(id, { state: "busy", message: "Looking up what became of it…" }); await end(await lookUp(id)); })()}
         after={{ waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
       >

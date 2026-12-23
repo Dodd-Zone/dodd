@@ -11,6 +11,8 @@ export interface Sent {
   message?: string;
   /** Something about it wants to be read, so the next item doesn't open by itself. */
   heed?: boolean;
+  /** It was done, and the item waits all the same: why is said together with the new revision. */
+  still?: boolean;
   /** The item was read again after it, so the page shows what became of it. */
   read?: boolean;
 }

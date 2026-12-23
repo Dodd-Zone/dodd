@@ -1337,8 +1337,12 @@ phone the item is a page of its own, with Back.
   from the file, so a change of the text alone doesn't wait in Review ([lessons.md](lessons.md), "What needs approval").
 - An issue on GitHub is posted in two steps: **Open an issue** shows the exact title and text with the result of the leak
   scan, and only then asks. After a finding the button is **Post anyway**.
-- After a decision the next item of the same filter opens by itself. When nothing is left, the panel says "Queue clear".
-- After an error nothing that was typed is lost. When no answer comes, nothing is sent twice: **Check again** reads what
+- After a decision the next item of the same filter opens by itself, but not while you type elsewhere. When nothing is left,
+  the panel says "Queue clear". The confirmation says what happened: when a part of it didn't come true (the memory file
+  stayed as it was, the copy for agents couldn't be updated), it says so and the next item waits for **Next**.
+- An item that goes away while it is open is "decided" only when it was decided on this page or a store says so after the
+  item was read. The lessons store keeps nothing of an approved removal, so a link to one says that nothing records it.
+- After an error nothing that was typed is lost, and leaving asks first, also while the answer is on its way. When no answer comes, nothing is sent twice: **Check again** reads what
   became of it.
 - Opening and reading an item writes nothing.
 
