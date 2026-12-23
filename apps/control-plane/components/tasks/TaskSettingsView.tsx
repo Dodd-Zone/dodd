@@ -16,6 +16,7 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/shell/ToastHost";
 import {
   ApiError,
   restoreFromTrash,
@@ -150,13 +151,16 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
     setNotice(null);
     const r: SettingsRemap = {};
     for (const k of ["statuses", "priorities", "projects"] as Kind[]) {
-      const entries = Object.entries(remap[k]).filter(([, to]) => to);
+      // A removed project without a target is sent too: a second save of a cut-short one then clears its tasks.
+      const entries = Object.entries(remap[k]).filter(([, to]) => to || k === "projects");
       if (entries.length) r[k] = Object.fromEntries(entries);
     }
     try {
       const res = await saveTaskSettings({ projects, defaultProject: defaultProject || undefined, statuses, priorities }, saved.mtime, r, saved.identityRevision);
       setRemap({ statuses: {}, priorities: {}, projects: {} });
       setNotice(`Saved.${res.moved ? ` ${res.moved} task${res.moved === 1 ? "" : "s"} moved.` : ""}`);
+      // A toast: the page starts anew after a save, and a task left behind must not go unsaid.
+      if (res.notMoved.length) toast(`Saved, but not every task was moved: ${res.notMoved.map((t) => t.id).join(", ")}. Change ${res.notMoved.length === 1 ? "it" : "them"} on the Tasks page.`, { tone: "error" });
       void refreshWhenBack(router);
     } catch (e) {
       if (e instanceof ApiError && e.issues.length) setError(e.issues.map((i) => `${i.field}: ${i.message}`).join("; "));
@@ -218,7 +222,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       {saved.error && saved.error !== saved.identityError ? (
         <div className="tk-error" role="alert">
           <Icon name="warning" size={14} />
-          content/tasks/settings.yaml could not be used, so the built-in settings are shown: {saved.error}. Saving here replaces the file.
+          content/tasks/settings.yaml could not be used, so the built-in settings are shown: {saved.error}. Nothing can be saved until the file is repaired.
         </div>
       ) : null}
 

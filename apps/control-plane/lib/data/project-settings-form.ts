@@ -8,10 +8,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import yaml from "js-yaml";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { PROJECT_KEY, ProjectRegistryError, readMachineRegistry, readProjectDocuments, updateProjectMetadata, type ManifestRecord } from "@dodd/core-lib/project-identity";
-import { loadTaskSettings, projectManifestError, recordActivity, saveTaskProject, settingsPath, TaskSettingsConflictError, TaskSettingsInvalidError, type LoadedSettings, type TaskProject } from "@dodd/tasks";
+import { loadTaskSettings, projectManifestError, recordActivity, saveTaskProject, TaskSettingsConflictError, TaskSettingsInvalidError, type LoadedSettings, type TaskProject } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { isNetworkOrDevicePath } from "@/lib/data/fs-browse";
 import { readProjectLogo } from "@/lib/project-branding";
@@ -36,33 +35,9 @@ const hash = (data: string | Uint8Array) => createHash("sha256").update(data).di
 /** Only a file that isn't there is empty. A path below a file is ENOTDIR on Linux. */
 const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
 
-/** Whether the task settings file is one the loader can be trusted with: not there, or a file that reads as settings.
- *  It says what is good, not what is damaged, because the loader takes much that is neither for "no projects". */
-function soundSettings(): boolean {
-  const file = settingsPath(CONTENT_ROOT);
-  const there = (entry: string) => fs.lstatSync(entry, { throwIfNoEntry: false });
-  if (!there(file)) {
-    // Windows says "not there" also below a file, so the nearest thing above must be a folder.
-    const above = [path.dirname(file), CONTENT_ROOT].find(there);
-    return !above || fs.statSync(above).isDirectory();
-  }
-  if (!fs.statSync(file).isFile()) return false;
-  const bytes = fs.readFileSync(file);
-  if (!bytes.length || bytes.includes(0)) return false;
-  // A BOM is dropped; bytes that aren't UTF-8 throw.
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  // The loader doesn't end a line at a lone CR: after a comment it would see nothing of the rest.
-  if (/\r(?!\n)/.test(text)) return false;
-  if (text.split("\n").every((line) => /^\s*(#|$)/.test(line))) return true;
-  // Throws on a YAML error.
-  const value = yaml.load(text, { schema: yaml.CORE_SCHEMA });
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** The task settings, or undefined when their file can't be read. */
 function taskSettings(canonical?: ManifestRecord[]): LoadedSettings | undefined {
   try {
-    if (!soundSettings()) return undefined;
     const settings = loadTaskSettings(CONTENT_ROOT, canonical);
     return settings.error ? undefined : settings;
   } catch {

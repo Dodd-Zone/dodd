@@ -29,11 +29,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/projects/[key]/tabs/custom/CustomTab.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/review/ReceiptInspector.tsx": {
     "dodd/legacy-class": {
       "count": 4
@@ -363,10 +358,7 @@
   },
   "apps/control-plane/components/projects/ProjectDocument.tsx": {
     "dodd/legacy-class": {
-      "count": 12
-    },
-    "dodd/raw-button": {
-      "count": 4
+      "count": 1
     }
   },
   "apps/control-plane/components/pulse/HealthSources.tsx": {

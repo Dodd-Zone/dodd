@@ -265,6 +265,7 @@ describe("Decision bar", { concurrency: true }, () => {
     await settled(page);
     await button("Approve").click();
     await decided(page, { state: "applied" });
+    await button("Next · 1 waiting").waitFor(); // the page draws it a moment later: only from then on does its time count
     await settled(page);
     await button("Next · 1 waiting").dblclick();
     await page.clock.runFor(5000);

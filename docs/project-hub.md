@@ -161,6 +161,11 @@ The page shows it in `<iframe sandbox="allow-scripts" referrerpolicy="no-referre
   out by navigating its own frame to a URL that carries it, because the policy's `connect-src`
   does not cover navigation. The frame is closed afterwards, but the request has left.
 - Whether a document is a report or the app is decided by the server, never by the markup.
+- One frame shows one document. The page knows a document by the hash of all it is made of (the file, the kit's styles,
+  the approved app), so when any of that changes the page takes a new frame, and as long as nothing changes it keeps the
+  one that is there. **Reload** and **Retry** take a new one, too. A new frame has to earn the owner's focus again, and the
+  page never gives focus to a frame by itself, because that would count as the owner's input.
+- A report with a script of its own is shown with a notice that what the script draws is missing.
 - `content/_kit/dodd-kit.css` (at most 64 KiB) is appended to the kit's styles. One that is larger,
   uses `@import` or names a `url()` other than `data:` is ignored with a notice.
 
@@ -178,11 +183,15 @@ over a channel that belongs to one document:
 A page the frame is sent to (a link, an app's own script, before or after its load) has neither,
 so it can post nothing the page acts on and receives no reply.
 
+**Questions** (an `https:` link, a `project.trigger`) are asked one after the other, at most five at a time; the rest is
+declined. Each starts with the focus on Cancel and takes no press in its first half second, because the frame chooses the
+moment. Escape and the cross decline, and an app always gets its answer.
+
 | Type | What the page does |
 | --- | --- |
-| `ready`, `resize` | Marks the frame started, sets its height. An app that does not post `ready` within 5 s is replaced by a notice. |
+| `ready`, `resize` | Marks the frame started, sets its height. Until `ready` the page shows that it loads. After 5 s without it the page says so, with Retry: an app is closed then, a report that comes later is still shown. |
 | `navigate` | Follows `/projects/<KEY>?tab=`, `/tasks?task=`, `/missions`, `/roadmaps/<slug>`, `/library…` (not a lessons or knowledge-update page) or `/review` (the list only); asks before opening an `https:` link in a new tab; drops anything else. |
-| `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "This view is no longer allowed to …" with a link to the App access; the app keeps running. |
+| `action` | Apps only. Forwards `{ action, input }` with the artifact it serves to `POST /api/projects/<KEY>/app/actions`, and nothing else the frame sent. A write or proposal goes only after the frame took focus through the owner's input in this page view; `project.trigger` first shows the page's own dialog with the effect and destination, and only its **Send** sends the confirm digest. A refusal for scope shows "The app has no access to …" with a link to App access until the grants change; the app keeps running. |
 
 `POST /api/projects/<KEY>/app/actions` answers only a request with the dashboard page's own headers
 (403 `browser-only`). A local process can forge those headers, so the lessons-hook guard blocks
