@@ -14,6 +14,7 @@ import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { HOSTILE_ITEMS } from "./inbound-hostile";
 
 const child = process.argv[2] === "child";
 const workspace = child ? process.env.DODD_HOME! : fs.mkdtempSync(path.join(os.tmpdir(), "dodd-inbound-promote-"));
@@ -194,6 +195,19 @@ async function main() {
     assert.ok(rest.slice(1, -1).join("\n").replace(/^> ?/gm, "").length <= 2000);
     assert.deepEqual([tasks.checklistOf(task.body), tasks.briefOf(task.body)], [{ done: 0, total: 0 }, ""]);
   });
+  await check("an item's text stays in its quote in the Library too", async () => {
+    const { renderMarkdown } = await import("../lib/markdown");
+    const { taskFromItem } = await import("../lib/inbound-task");
+    for (const item of HOSTILE_ITEMS) {
+      const { body } = taskFromItem({ source: "feed", key: "k", label: "The feed", ...item });
+      const library = String(renderMarkdown(`${body}\nOwner line below.\n`));
+      assert.doesNotMatch(library, /<(h[1-6]|ul|ol|hr|input|img|script|details|table)\b/, library);
+      assert.ok(library.endsWith("</blockquote>\n<p>Owner line below.</p>\n") || /<\/blockquote>\n<p>(Address|The item)[\s\S]*<p>Owner line below\.<\/p>\n$/.test(library), library);
+      // Every link shows its own address.
+      for (const [, href, words] of library.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) assert.equal(words, href, library);
+    }
+  });
+
   await check("only an http address without a sign-in is linked", async () => {
     const script = await made("script");
     assert.ok(script.links === undefined && !script.body.includes("javascript:"));
