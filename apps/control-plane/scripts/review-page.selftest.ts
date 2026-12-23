@@ -43,8 +43,8 @@ async function main() {
   const POSTING = { title: "T", body: "B", repo: "acme/orbit", findings: 0, lines: [], expectedText: "e".repeat(64) };
   const TARGET = { id: "other", title: "Other", expected: "f".repeat(64), effect: "Adds it to the other one." };
 
-  await check("every kind that has a store is in the workspace", () => {
-    assert.deepEqual([...new Set(all.map((i) => i.kind))].sort(), REVIEW_KINDS.filter((k) => k !== "feedback").sort());
+  await check("every kind is in the workspace", () => {
+    assert.deepEqual([...new Set(all.map((i) => i.kind))].sort(), [...REVIEW_KINDS].sort());
   });
 
   await check("each action of each item is offered, in its own words, with its needs, and sends exactly its own request", () => {
@@ -219,6 +219,13 @@ async function main() {
       assert.ok(again.shown, item.id);
       assert.equal(again.shown, opened.get(item.id)!.shown, `${item.id}: a new reading alone is no new revision`);
     }
+    const report = find("feedback:"), file = `.dodd/feedback/${report.id.split(":")[1]}/report.json`, whole = JSON.parse(fs.readFileSync(fileOf(workspace, file), "utf8"));
+    for (const change of [{ happened: "Else" }, { expected: "Else" }, { details: "Else" }, { page: "Else" }, { record: "/" }, { kind: "idea" }]) {
+      put(workspace, file, { ...whole, ...change });
+      assert.notEqual((await loadOpenedItem(report.id)).shown, opened.get(report.id)!.shown, `a report's ${Object.keys(change)[0]}`);
+    }
+    put(workspace, file, whole);
+    assert.equal((await loadOpenedItem(report.id)).shown, opened.get(report.id)!.shown);
     const lesson = find("lesson:read-first"), was = opened.get(lesson.id)!.shown;
     writeLesson(workspace, "read-first", { extra: "always: true\n", body: "Read everything first.", hours: 36 });
     assert.notEqual((await loadOpenedItem(lesson.id)).shown, was, "its text");
@@ -238,6 +245,25 @@ async function main() {
     put(workspace, file, decided);
     const gone = await loadOpenedItem("candidate:c-port");
     assert.deepEqual([gone.item, gone.decided, gone.missing, gone.error], [null, { at: null }, undefined, undefined]);
+  });
+
+  await check("an open feedback report: kept elsewhere, rejected elsewhere, rejected here, and a refusal that comes late are told apart", async () => {
+    const { decideFeedback, feedbackDigest, getFeedback } = await import("@dodd/tasks/feedback");
+    const id = find("feedback:").id, ref = id.split(":")[1]!, state = path.join(workspace, ".dodd"), file = `.dodd/feedback/${ref}/report.json`, whole = fs.readFileSync(fileOf(workspace, file), "utf8");
+    const decide = (action: "keep" | "reject") => decideFeedback(state, ref, action, feedbackDigest(getFeedback(state, ref)!));
+    const was = await loadOpenedItem(id), now = async (here?: string) => { const next = followed(was, await loadOpenedItem(id), here); return [Boolean(next.item), next.missing ? "gone" : next.decided ? next.decided.at : "waits"]; };
+    assert.deepEqual([await now(), await now("failed")], [[true, "waits"], [true, "waits"]], "a refusal leaves it as it was");
+    decide("keep");
+    assert.deepEqual(await now(), [true, getFeedback(state, ref)!.keptAt]);
+    put(workspace, file, whole);
+    decide("reject");
+    assert.deepEqual(await now(), [false, "gone"], "nothing says that it was decided");
+    assert.deepEqual(await now("busy"), [true, "waits"], "nothing is said before the answer is there");
+    assert.deepEqual(await now("applied"), [true, null], "rejected on this page: it was decided, though its store keeps nothing");
+    put(workspace, file, whole);
+    // Each answer is all or nothing, so what was promised is what is said.
+    const words = Object.fromEntries(find("feedback:").actions.map((a) => [a.id, outcomeOf(a, 200, a.id === "keep" ? { state: "kept" } : { id: ref, deleted: true })]));
+    assert.deepEqual(words, { keep: { state: "applied", message: "Keep: Keeps the report in this workspace. Nothing is sent." }, reject: { state: "applied", message: "Reject: Deletes the report for good. Only the time is kept, and that a report was rejected." } });
   });
 
   console.log(`review-page selftest: ${passed} passed`);
