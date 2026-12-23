@@ -354,10 +354,14 @@ dashboard and an agent racing on one note (two processes) make one task, and a c
 second fails busy with nothing written. **Archive** moves the note the same way without
 creating tasks. Every task is validated before any is written. The note moves
 after the tasks exist, so a failure in between leaves tasks and an unmoved note,
-never the reverse.
+never the reverse. Where only the move failed, the answer has the tasks and a `warning`. The next call for that note finds
+the tasks by their `source` and makes only the missing ones.
+
+A note filed as another kind in the dashboard moves the same way, with `filed_as` (the id of the document) and `filed_kind`
+instead of `became`.
 
 An archived note can go **back**: in the dashboard's Inbox, *Undo* or *Move back to the Inbox* returns it to
-`content/inbox/` without the fields the archive added. A note that became a task stays where it is.
+`content/inbox/` without the fields the archive added. A note that became a task or another document stays where it is.
 
 **Delete** (in the Inbox, or the trash button on a note in the Library) moves a waiting or an
 archived note to `content/.trash/inbox/`, after a confirmation. *Undo*, or Tasks, Settings, Trash,

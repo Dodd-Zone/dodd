@@ -1,10 +1,13 @@
 // The loaders of the Inbox: the notes that wait and the ones that have left it, with the tasks they became, and one of them for its panel.
 // Pinned by scripts/inbox-read.selftest.ts.
 
+import fs from "node:fs";
 import path from "node:path";
 import type { CleanHtml } from "@dodd/ui/document/html";
 import { readInbox, trashedTitle, type StoredNote } from "@/lib/data/inbox";
+import { codeOf } from "@/lib/data/read-error";
 import { projectChoices, taskStore } from "@/lib/data/tasks";
+import { safeResolveItem } from "@/lib/fs-utils";
 import { renderMarkdown } from "@/lib/markdown";
 import type { ProjectChoice, Task } from "@/lib/tasks-client";
 import { pageLoader, type PageError } from "./page-view";
@@ -27,6 +30,8 @@ export interface NoteRecord extends ListedNote {
   /** What stands under the title, as it is edited and as it is read. Empty where the title is the whole note. */
   body: string;
   html: CleanHtml;
+  /** What it was filed as is not at that place any more. */
+  filedGone?: boolean;
   /** The projects a task can be filed under. */
   projects: ProjectChoice[];
 }
@@ -57,6 +62,18 @@ export const loadInboxPage = pageLoader("Notes", { rows: [] } as InboxPage, () =
 /** A note is written as it comes: a line that ends there ends here, too. Markdown would join it with the next one. */
 const keepLines = (text: string) => text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 
+/** Only what is not there is gone; what can't be read is there. */
+function isGone(id: string): boolean {
+  const file = safeResolveItem(id);
+  if (!file) return true;
+  try {
+    fs.statSync(file);
+    return false;
+  } catch (err) {
+    return ["ENOENT", "ENOTDIR"].includes(codeOf(err) ?? "");
+  }
+}
+
 /** One note, by its address in the list or by its file. */
 export const loadNote = recordLoader<NoteRecord>("Note", async (id) => {
   const { notes, unreadable } = readInbox();
@@ -69,10 +86,11 @@ export const loadNote = recordLoader<NoteRecord>("Note", async (id) => {
     return title === undefined ? null : { trashed: title };
   }
   const partial: PageError[] = [];
-  const tasks = note.status === "archived" ? [] : readTasks(partial);
+  const tasks = note.status === "waiting" || note.became.length ? readTasks(partial) : [];
   return {
     ...note,
     became: note.became.map(madeOf(tasks)),
+    ...(note.filed && isGone(note.filed.id) ? { filedGone: true } : {}),
     html: renderMarkdown(keepLines(note.body), { itemHref: (item) => `/library?item=${encodeURIComponent(item)}` }),
     projects: note.status === "waiting" ? projectChoices(tasks ?? []) : [],
     partial,

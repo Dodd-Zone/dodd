@@ -235,12 +235,13 @@ export interface ProcessPayload {
   toDomain?: string;
 }
 
-export function moveInbox(payload: ProcessPayload): Promise<CreateResult> {
-  return postJSON<CreateResult>("/api/items/move-inbox", payload);
+/** One note into an item of another kind. `warning`: the item is there, but the note is still in the Inbox, and why. */
+export function moveInbox(payload: ProcessPayload): Promise<{ id: string; warning?: string }> {
+  return postJSON("/api/items/move-inbox", payload);
 }
 
-/** One brain-dump note into one task. The same note again returns the task it became (`repeated`), creating nothing. */
-export function triageInboxNote(noteId: string, task: { title: string; project?: string }): Promise<{ archivedAs: string; tasks: { id: string; key?: string; title: string }[]; repeated?: boolean }> {
+/** One brain-dump note into one task. The same note again returns the task it became (`repeated`), creating nothing. `warning` as in moveInbox. */
+export function triageInboxNote(noteId: string, task: { title: string; project?: string }): Promise<{ archivedAs: string; tasks: { id: string; key?: string; title: string }[]; repeated?: boolean; warning?: string }> {
   return postJSON("/api/inbox/triage", { noteId, tasks: [task] });
 }
 
@@ -298,11 +299,12 @@ export async function getInboxNote(id: string): Promise<InboxNoteDoc> {
   return data as InboxNoteDoc;
 }
 
-export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc> {
+/** `notRelinked`: the note is saved, but in these documents a link to it could not be changed. */
+export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc & { notRelinked?: string[] }> {
   const r = await fetch("/api/inbox/note", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(save) });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
-  return data as InboxNoteDoc;
+  return data as InboxNoteDoc & { notRelinked?: string[] };
 }
 
 /** Add "- [[to|title]]" under "## Related" in the document `from`. */

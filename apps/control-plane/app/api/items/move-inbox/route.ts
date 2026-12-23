@@ -1,13 +1,17 @@
-// POST /api/items/move-inbox — process an inbox item into a typed home.
-// Mirrors src/routes/items.js (router.post('/api/items/move-inbox', ...)) byte-for-byte.
+// POST /api/items/move-inbox — file an inbox note as an item of another kind: { id, toKind, toSlug?, toDomain? }.
+// Its title, its text and its properties go along. The note itself goes to inbox/triaged/ and names what it became, so nothing
+// of it is lost. One that can't be read is refused with 409, and nothing is written. Answers { id, archivedAs, counts }; with a
+// `warning` instead of `archivedAs` where the item is there and the note could not be taken out of the inbox.
 
 import fs from "node:fs";
 import path from "node:path";
-import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { NextResponse } from "next/server";
+import { archiveNote, noteTitleIn, splitFrontmatter } from "@dodd/tasks";
 
-import { deriveCard } from "@/lib/fs-utils";
 import { CONTENT_ROOT } from "@/lib/config";
+import { contentModel } from "@/lib/content-model";
+import { cantRead } from "@/lib/data/read-error";
+import { shownTitle } from "@/lib/inbox-notes";
 import { inboxItemPath } from "@/lib/safe-slug";
 import { isCaptureKind, scaffoldItem, type ScaffoldResult } from "@/lib/capture";
 import { invalidateLinkCache } from "@/lib/links";
@@ -24,6 +28,13 @@ function isInsideInbox(inboxDir: string, file: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The note as the text of a document, with its title for a heading. A text that begins with the title, as a captured one does, has it once. */
+function documentOf(title: string, body: string): string {
+  const [first = "", ...rest] = body.trim().split(/\r?\n/);
+  const text = first.replace(/^#+\s*/, "").trim() === title ? rest.join("\n") : body;
+  return `\n${`# ${title}\n\n${text.trim()}`.trim()}\n`;
 }
 
 export async function POST(req: Request) {
@@ -44,7 +55,7 @@ export async function POST(req: Request) {
   if (toKind === "inbox-item") return NextResponse.json({ error: "use rename for inbox-only moves" }, { status: 400 });
   if (!isCaptureKind(toKind)) return NextResponse.json({ error: `unsupported toKind: ${toKind}` }, { status: 400 });
   // The id names one Markdown file directly in content/inbox, on every platform: it is read,
-  // copied and then deleted, so it may not reach any other folder.
+  // copied and then moved away, so it may not reach any other folder.
   const inboxDir = path.join(CONTENT_ROOT, "inbox");
   const srcAbs = inboxItemPath(inboxDir, id);
   if (!srcAbs) {
@@ -55,23 +66,22 @@ export async function POST(req: Request) {
   let slug = toSlug;
   if (!slug) slug = path.basename(id, ".md");
 
-  let existingBody = "\n";
-  let oldFrontmatter: Record<string, unknown> = {};
+  let title: string;
+  let note: ReturnType<typeof splitFrontmatter>;
   try {
     const raw = fs.readFileSync(srcAbs, "utf8");
-    const parsed = parseFrontmatter(raw);
-    existingBody = "\n" + (parsed.content || "");
-    oldFrontmatter = (parsed.data as Record<string, unknown>) || {};
-  } catch {
-    // best-effort body extraction; fall through with defaults
+    note = splitFrontmatter(raw);
+    title = shownTitle(noteTitleIn(raw, path.basename(id)), note.body).replace(/\s+/g, " ");
+  } catch (err) {
+    const why = cantRead(id, err);
+    log.warn(`move-inbox refused`, { id, toKind, error: why });
+    return NextResponse.json({ error: `${why} Nothing was changed.` }, { status: 409 });
   }
-
-  const card = deriveCard(existingBody);
-  const title = (oldFrontmatter.title as string) || card.h1 || slug;
+  const { type: _type, ...carried } = note.data;
 
   let result: ScaffoldResult;
   try {
-    result = scaffoldItem(toKind, { slug, title, domain: toDomain }, existingBody);
+    result = scaffoldItem(toKind, { slug, title, domain: toDomain }, documentOf(title, note.body), { ...carried, title });
   } catch (err) {
     const message = (err as Error).message;
     log.warn(`move-inbox failed`, { id, toKind, error: message });
@@ -79,19 +89,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: message }, { status });
   }
 
+  let archivedAs: string;
   try {
-    fs.unlinkSync(srcAbs);
+    const label = contentModel().kinds.find((k) => k.id === toKind)?.label ?? toKind;
+    archivedAs = archiveNote(CONTENT_ROOT, id, { filed: { as: result.id, kind: toKind }, reason: `Filed as ${label}` });
   } catch (err) {
-    const message = (err as Error).message;
-    log.warn(`move-inbox source-delete failed`, { id, error: message });
+    log.warn(`move-inbox: the note stays in the inbox`, { id, to: result.id, error: (err as Error).message });
+    const code = (err as NodeJS.ErrnoException).code ?? "unknown error";
     return NextResponse.json({
       ok: true,
       ...result,
-      warning: `created destination but failed to delete source: ${message}`,
+      warning: `The note is still in the Inbox, because it could not be moved (${code}). Archive or delete it there.`,
       counts: processingCounts(),
     });
   }
   invalidateLinkCache();
   log.info(`moved inbox item`, { from: id, to: result.id });
-  return NextResponse.json({ ok: true, ...result, counts: processingCounts() });
+  return NextResponse.json({ ok: true, ...result, archivedAs, counts: processingCounts() });
 }

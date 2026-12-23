@@ -573,6 +573,40 @@ try {
   const tasked = captureNote(contentDir, "becomes a task");
   const record = triageNote(store, contentDir, tasked.id, [{ fields: { title: "From a note" } }]).archivedAs;
   check("a note that became a task is neither brought back nor deleted", refused(() => unarchiveNote(contentDir, record), InboxNoteInvalidError) && refused(() => trashNote(contentDir, record), InboxNoteInvalidError) && textOf(record).includes("became"));
+  const learned = captureNote(contentDir, "becomes a learning");
+  const filedNote = archiveNote(contentDir, learned.id, { filed: { as: "vault/learnings/x/README.md", kind: "learning" }, reason: "Filed as Learning" });
+  check("nor is one that was filed as another kind", refused(() => unarchiveNote(contentDir, filedNote), InboxNoteInvalidError) && refused(() => trashNote(contentDir, filedNote), InboxNoteInvalidError) && textOf(filedNote).includes("filed_as: vault/learnings/x/README.md"));
+
+  // A note that can't be taken out of its folder (open in another program, write-protected).
+  const unlink = fs.unlinkSync;
+  const heldFast = <T>(id: string, go: () => T): T => {
+    fs.unlinkSync = (file) => {
+      if (String(file) === join(contentDir, ...id.split("/"))) throw Object.assign(new Error("EPERM: not permitted"), { code: "EPERM" });
+      unlink(file);
+    };
+    syncBuiltinESMExports();
+    try { return go(); } finally { fs.unlinkSync = unlink; syncBuiltinESMExports(); }
+  };
+  const notesNow = () => readdirSync(join(contentDir, "inbox"), { recursive: true }).map(String).sort().join();
+  const stuck = captureNote(contentDir, "a note that is held");
+  const there = notesNow();
+  check("archiving a note that can't be removed fails and leaves one note", heldFast(stuck.id, () => refused(() => archiveNote(contentDir, stuck.id), Error)) && notesNow() === there);
+  check("so does renaming it", heldFast(stuck.id, () => refused(() => updateNote(contentDir, stuck.id, { name: "another-name" }), Error)) && notesNow() === there);
+  const putAway = archiveNote(contentDir, captureNote(contentDir, "held in the archive").id);
+  const thereToo = notesNow();
+  check("and bringing it back", heldFast(putAway, () => refused(() => unarchiveNote(contentDir, putAway), Error)) && notesNow() === thereToo);
+
+  const two = [{ fields: { title: "First of the held note" } }, { fields: { title: "Second of the held note" } }];
+  const tasksBefore = store.list().length;
+  const firstTry = heldFast(stuck.id, () => triageNote(store, contentDir, stuck.id, two));
+  check("a note that can't be removed: its tasks are made, and the answer says that it is still there", firstTry.tasks.length === 2 && /still in the Inbox.*EPERM/.test(firstTry.warning ?? "") && listNotes(contentDir).some((n) => n.id === stuck.id), JSON.stringify(firstTry.warning));
+  const secondTry = heldFast(stuck.id, () => triageNote(store, contentDir, stuck.id, two));
+  check("a second try makes no second tasks", store.list().length === tasksBefore + 2 && secondTry.repeated === true && Boolean(secondTry.warning), String(store.list().length - tasksBefore));
+  unlink(join(contentDir, "tasks", readdirSync(join(contentDir, "tasks")).find((f) => f.startsWith(`${firstTry.tasks[1].id}-`) || f === `${firstTry.tasks[1].id}.md`)!));
+  const lastTry = triageNote(store, contentDir, stuck.id, two);
+  check("a later try makes only the task that is missing, and the note leaves naming both", !lastTry.warning && !lastTry.repeated && lastTry.tasks.length === 2 && store.list().length === tasksBefore + 2 && lastTry.tasks.every((t) => textOf(lastTry.archivedAs).includes(`- ${t.id}`)), JSON.stringify(lastTry.tasks.map((t) => t.title)));
+  writeFileSync(join(contentDir, ...stuck.id.split("/")), `---\ntitle: a note that is held\ncaptured: ${new Date(Date.now() + 1000).toISOString()}\n---\n`);
+  check("a later note with the same name gets a task of its own", triageNote(store, contentDir, stuck.id, [two[0]!]).tasks[0]!.id !== lastTry.tasks[0]!.id && store.list().length === tasksBefore + 3);
   check("only a file of the archive can be brought back", ["inbox/x.md", "inbox/triaged/2026-12/../../../tasks/x.md", "inbox/triaged/../x.md", "tasks/x.md", ""].every((id) => refused(() => unarchiveNote(contentDir, id), InboxNoteNotFoundError)));
 
   // --- session tracking ---

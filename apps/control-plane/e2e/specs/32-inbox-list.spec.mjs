@@ -307,7 +307,7 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     await page.keyboard.press("Escape");
     await eventually(() => assert.equal(page.url(), url()));
 
-    // Another kind: the panel says what it became, although the note has no file any more.
+    // Another kind: the panel says what it became, now and on every later day.
     await openNote("to-file");
     await panel(page).getByRole("combobox", { name: "Kind" }).click();
     await page.getByRole("option", { name: "Learning", exact: true }).click();
@@ -316,7 +316,8 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await focused(page), "Open it"));
     assert.equal(fileIn("inbox", "to-file"), false);
     await page.reload();
-    await panel(page).getByText("This note is no longer in the Inbox. It was filed as something else, or deleted for good.").waitFor();
+    await panel(page).getByText("Filed as Learning").waitFor();
+    assert.match(await panel(page).getByRole("link", { name: "Open it" }).getAttribute("href"), /^\/library\?item=vault%2F/);
 
     // Archive and Delete, each with Undo.
     await go(url());

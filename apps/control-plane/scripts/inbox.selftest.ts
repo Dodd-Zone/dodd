@@ -89,6 +89,9 @@ test("the open note", async () => {
   assert.match(done, /It became the task T-0008, which has been deleted since\./);
   assert.doesNotMatch(done, /<input|<textarea|>(?:Edit|Create|Archive|Delete)</, "a processed note is only read");
   assert.match(draw(note("f", "Tasks can't be read", 9, { status: "processed", became: [{ id: "T-0009" }] })), /Task created · <a[^>]*>(?:<[^>]*>)*Open T-0009/, "its number is known all the same");
+  const filed = note("h", "Filed", 9, { status: "processed", filed: { id: "vault/learnings/x/README.md", kind: "learning" } });
+  assert.match(draw(filed), /Filed as Learning · <a[^>]*href="\/library\?item=vault%2Flearnings%2Fx%2FREADME\.md"[^>]*>(?:<[^>]*>)*Open it/);
+  assert.match(draw(filed, { filedGone: true }), /Filed as Learning, which has been moved or deleted since\./);
   const archived = draw(ROWS[4]!);
   assert.deepEqual([parts(archived), /duplicate/.test(archived), /<input/.test(archived)], [["Archived", "Note"], true, false]);
   assert.match(draw(note("g", "No reason", 9, { status: "archived" })), /No reason was given\./);

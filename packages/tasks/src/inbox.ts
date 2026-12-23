@@ -275,7 +275,7 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
   const target = join(contentDir, "inbox", newName);
   writeFileAtomic(target, joinFrontmatter(fields, body));
   if (newName !== oldName) {
-    unlinkSync(file);
+    leaveOne(file, target);
     note("name", `renamed from ${oldName.replace(/\.md$/, "")}`);
   }
   if (changed.length) {
@@ -290,6 +290,16 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
     });
   }
   return readNote(contentDir, `inbox/${newName}`);
+}
+
+/** The last step of a move: the copy is written, the old file goes. Where it can't, the copy goes instead, so there is one note and not two. */
+function leaveOne(old: string, copy: string): void {
+  try {
+    unlinkSync(old);
+  } catch (err) {
+    unlinkSync(copy);
+    throw err;
+  }
 }
 
 const capturedOf = (data: Record<string, unknown>) => (typeof data.captured === "string" && data.captured ? data.captured : undefined);
@@ -315,6 +325,8 @@ export function archivedIdFor(contentDir: string, noteId: string, now: Date = ne
 export interface ArchiveOptions {
   /** Task ids the note became; empty when it became nothing. */
   became?: string[];
+  /** The document of another kind it became: its id ("vault/learnings/x/README.md") and its kind. */
+  filed?: { as: string; kind: string };
   /** Why it was archived without a task ("duplicate", "done already"). */
   reason?: string;
   /** From archivedIdFor, when the caller already named it. */
@@ -323,16 +335,18 @@ export interface ArchiveOptions {
 
 /** Move a note out of the inbox. The archived copy is written (atomically)
  *  before the original is removed, so a crash in between leaves a duplicate,
- *  never a lost note. Returns the archived id. */
+ *  never a lost note. A note that can't be removed stays, and it throws. Returns the archived id. */
 export function archiveNote(contentDir: string, noteId: string, opts: ArchiveOptions = {}): string {
   const { file } = notePath(contentDir, noteId);
   const to = opts.to ?? archivedIdFor(contentDir, noteId);
   const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
   const fields: Record<string, unknown> = { ...data, triaged: new Date().toISOString(), triaged_from: noteId };
   if (opts.became?.length) fields.became = opts.became;
+  if (opts.filed) Object.assign(fields, { filed_as: opts.filed.as, filed_kind: opts.filed.kind });
   if (opts.reason) fields.triage_reason = opts.reason;
-  writeFileAtomic(join(contentDir, ...to.split("/")), joinFrontmatter(fields, body));
-  unlinkSync(file);
+  const copy = join(contentDir, ...to.split("/"));
+  writeFileAtomic(copy, joinFrontmatter(fields, body));
+  leaveOne(file, copy);
   recordActivity(stateDirOf(contentDir), {
     kind: opts.became?.length ? "inbox.triaged" : "inbox.archived",
     ref: to,
@@ -375,13 +389,14 @@ export function findTriaged(contentDir: string, noteId: string): TriagedNote | n
 
 const ARCHIVED_ID = /^inbox\/triaged\/\d{4}-\d{2}\/([^/\\]+\.md)$/;
 
-/** A note that was archived without a task: its file, its name and what stands in it. One that became tasks is their record, so it is refused. */
+/** A note that was archived and became nothing: its file, its name and what stands in it. One that became tasks or a document is their record, so it is refused. */
 function archivedNote(contentDir: string, archivedId: string): { name: string; file: string; data: Record<string, unknown>; body: string } {
   const name = ARCHIVED_ID.exec(archivedId)?.[1];
   const file = join(contentDir, ...archivedId.split("/"));
   if (!name || !existsSync(file)) throw new InboxNoteNotFoundError(archivedId);
   const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
   if (Array.isArray(data.became) && data.became.length) throw new InboxNoteInvalidError("this note became a task, so it stays with the processed ones");
+  if (data.filed_as) throw new InboxNoteInvalidError("this note was filed as something else, so it stays with the processed ones");
   return { name, file, data, body };
 }
 
@@ -400,7 +415,7 @@ export function unarchiveNote(contentDir: string, archivedId: string): string {
   const dir = join(contentDir, "inbox");
   const target = freeName(dir, (typeof from === "string" && NOTE_ID.exec(from)?.[1]) || name);
   writeFileAtomic(join(dir, target), joinFrontmatter(fields, body));
-  unlinkSync(file);
+  leaveOne(file, join(dir, target));
   recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `inbox/${target}`, title: titleOf({ data, body }, target), detail: "back from the archive", captured: capturedOf(data) });
   return `inbox/${target}`;
 }

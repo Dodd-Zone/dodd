@@ -13,13 +13,10 @@ import { kindLabel } from "@/lib/kind-meta";
 import type { NoteRecord } from "@/lib/pages/inbox";
 import { deleteInboxNote, restoreFromTrash } from "@/lib/tasks-client";
 import { useDetailParam } from "@/lib/use-detail-param";
-import { nameOf, TASK, type ProcessForm } from "./note-forms";
+import { TASK, type ProcessForm } from "./note-forms";
 
 export type NoteAction = "create" | "archive" | "delete" | "back";
 const NO_REASON = "Archived from the Inbox without creating a task";
-
-/** Notes that became something else than a task. Their file is gone, and only this page still knows what they became. */
-export const filed = new Map<string, { what: string; href: string }>();
 
 /** Where a kind can be filed, and what is chosen of that. */
 export function domainOf({ kind, domain }: ProcessForm): { domains?: string[]; domain?: string } {
@@ -51,16 +48,23 @@ export function useNoteActions(note: NoteRecord) {
 
     async create(form: ProcessForm, title: string, project: string) {
       let made = { what: "a task", href: "/tasks" };
+      let warning: string | undefined;
       const done = await run("create", "was not processed", async () => {
         if (form.kind === TASK) {
-          const { tasks } = await triageInboxNote(note.file, { title, ...(project ? { project } : {}) });
+          const { tasks, warning: stays } = await triageInboxNote(note.file, { title, ...(project ? { project } : {}) });
+          warning = stays;
           if (tasks[0]) made = { ...made, href: `/tasks?task=${encodeURIComponent(tasks[0].id)}` };
           return;
         }
-        const { id } = await moveInbox({ id: note.file, toKind: form.kind, toSlug: form.slug.trim() || undefined, toDomain: domainOf(form).domain });
+        const { id, warning: stays } = await moveInbox({ id: note.file, toKind: form.kind, toSlug: form.slug.trim() || undefined, toDomain: domainOf(form).domain });
+        warning = stays;
         made = { what: kindLabel(form.kind), href: `/library?item=${encodeURIComponent(id)}` };
-        filed.set(nameOf(note), made);
       });
+      // It is made, and the note still waits: what is typed stays for the next try.
+      if (done && warning) {
+        toast(`${name} became ${made.what}. ${warning}`, { tone: "error", action: { label: "Open", onSelect: () => router.push(made.href) } });
+        return false;
+      }
       if (done && !here.current) toast(`${name} became ${made.what}`, { action: { label: "Open", onSelect: () => router.push(made.href) } });
       return done;
     },

@@ -302,6 +302,13 @@ test("what is typed about a note stays with it, and so does the answer", async (
   await waiting("/api/inbox/triage").answer({ error: "The file is locked" }, 500);
   assert.match(text(), /Could not create it: The file is locked/);
 
+  // It was made, but the note could not be taken out: both are said, and what is typed stays for the next try.
+  await type("Title", "Title for b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0101", title: "Title for b" }], warning: "The note is still in the Inbox, because it could not be moved (EPERM)." });
+  assert.match(document.body.textContent!, /“Note b” became a task\. The note is still in the Inbox, because it could not be moved \(EPERM\)/);
+  assert.equal(value("Title"), "Title for b");
+
   // The note goes away while something is typed about it: the words can be copied, and nothing is offered.
   await type("Title", "Half a senten");
   await show("b", {}, true);
@@ -329,7 +336,8 @@ test("what is typed about a note stays with it, and so does the answer", async (
   await waiting("/api/inbox/note").answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Written by an agent meanwhile", mtime: 7 });
   const saved = waiting("/api/inbox/note");
   assert.deepEqual(saved.body, { id: "inbox/c.md", ifMtime: 7, body: "Text c, longer" });
-  await saved.answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Text c, longer", mtime: 9 });
+  await saved.answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Text c, longer", mtime: 9, notRelinked: ["missions/x/README.md"] });
+  assert.match(document.body.textContent!, /“Note c” is saved, but a link to it could not be changed in missions\/x\/README\.md/);
   await show("c", { body: "Text c, longer", text: "Text c, longer" });
   assert.ok(!field("Text of the note"), "saved, and read again");
 

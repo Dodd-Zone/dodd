@@ -32,6 +32,8 @@ export interface StoredNote {
   left?: string;
   reason?: string;
   became: string[];
+  /** The document of another kind it was filed as. */
+  filed?: { id: string; kind: string };
 }
 
 const TRIAGED = "inbox/triaged";
@@ -45,11 +47,12 @@ function noteOf(file: string, raw: string, mtime: number): StoredNote {
   const text = !rest ? title : rest.startsWith(title.replace(/…$/, "")) ? rest : `${title}: ${rest}`;
   const became = Array.isArray(data.became) ? data.became.filter((id): id is string => typeof id === "string") : [];
   const waits = !file.startsWith(`${TRIAGED}/`);
+  const filedAs = words(data.filed_as);
   return {
     // Notes from before `triaged_from` was written down kept their name.
     id: waits ? file : words(data.triaged_from) ?? `inbox/${path.basename(file)}`,
-    file, title: shownTitle(title, body), text, body: body.replace(/^\n+/, "").trimEnd(), became, when: capturedAt(String(data.captured ?? ""), mtime), captured: String(data.captured ?? ""), source: words(data.source), project: words(data.project),
-    status: waits ? "waiting" : became.length ? "processed" : "archived",
+    file, title: shownTitle(title, body), text, body: body.replace(/^\n+/, "").trimEnd(), became, ...(filedAs ? { filed: { id: filedAs, kind: words(data.filed_kind) ?? "" } } : {}), when: capturedAt(String(data.captured ?? ""), mtime), captured: String(data.captured ?? ""), source: words(data.source), project: words(data.project),
+    status: waits ? "waiting" : became.length || filedAs ? "processed" : "archived",
     left: words(data.triaged), reason: words(data.triage_reason),
   };
 }
