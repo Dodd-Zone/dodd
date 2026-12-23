@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Switched } from "@/lib/pack-row";
 import type { VersionRow } from "@/lib/version-rows";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 
 interface Answer {
   error?: string;
@@ -56,7 +57,7 @@ export function usePackSwitch() {
       // By the clock of the server, as the time of a read is.
       const at = Date.parse(r.headers.get("date") ?? "") || Date.now();
       say({ switched: { to: on ? "active" : "disabled", at }, message: inWords(on, answer!) });
-      router.refresh();
+      void refreshWhenBack(router);
     } catch {
       await lost("The answer of the dashboard got lost.");
     }

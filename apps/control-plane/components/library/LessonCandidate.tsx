@@ -9,7 +9,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useRefresh } from "@/components/page/use-refresh";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Select } from "@/components/primitives/Select";
 import { SourcePath, type SourcePathProps } from "@/components/library/SourcePath";
 import { askConfirm } from "@/components/shell/AppDialog";
@@ -102,7 +102,7 @@ export function LessonCandidate({ cid, source, sourceKind, reviewNotice, why, dr
           ? "Rejected."
           : `${action === "accept" ? "Lesson written" : "Merged into"}: vault/lessons/${data.lesson}/${data.memoryError ? ` (the memory file was not moved: ${data.memoryError})` : ""}`,
       );
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (e) {
       setState("error");
       setMessage((e as Error).message);
@@ -221,7 +221,7 @@ export function LessonCandidate({ cid, source, sourceKind, reviewNotice, why, dr
 
 /** Verify (last_verified = today) and, when proposed, apply an escalation. */
 export function LessonActions({ id, escalateTo, escalateLabel }: { id: string; escalateTo?: number; escalateLabel?: string }) {
-  const [, refresh] = useRefresh();
+  const router = useRouter();
   const [state, setState] = useState<"idle" | "busy" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const verified = useRef<HTMLButtonElement>(null);
@@ -240,7 +240,7 @@ export function LessonActions({ id, escalateTo, escalateLabel }: { id: string; e
       // The page shows neither: the date can be today's already, and a change that waits looks like one that was refused.
       if (!confirmText) toast("Verified today");
       else if (data.approved === false) toast(`The change to ${escalateLabel} is saved. It now waits for your approval.`);
-      refresh();
+      void refreshWhenBack(router);
     } catch (e) {
       setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message);
       setState("error");

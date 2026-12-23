@@ -21,6 +21,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { useAttentionRunner } from "@/components/shell/AttentionActions";
 import type { AttentionAction } from "@/lib/attention-actions";
 import { Button } from "@dodd/ui/button";
@@ -256,7 +257,7 @@ function useTaskMoves(meta: TodayMeta) {
     setError(null);
     try {
       await patchTask(t.id, { status }, t.updated);
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (e) {
       setError({ id: t.id, text: e instanceof ApiError && e.status === 409 ? "It changed meanwhile; refresh and try again." : (e as Error).message });
     } finally {

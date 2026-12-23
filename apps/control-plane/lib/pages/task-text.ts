@@ -26,6 +26,10 @@ function itemsIn(lines: readonly string[]): Item[] {
 /** The items that can be ticked, in the order of the notes. A line in a code block is none. */
 export const checklistOf = (notes: string): ChecklistItem[] => itemsIn(notes.split("\n")).map(({ text, done }) => ({ text, done }));
 
+const MARKED = /`|\*\*|\]\(|\[\[|https?:\/\//;
+/** The words of an item without its Markdown, for the name of its box. */
+export const plainOf = (text: string): string => text.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/`([^`]*)`/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1") || text;
+
 /** The notes with the item at `index` ticked, or not. Null where another item, or none, stands there by now. */
 export function tick(notes: string, index: number, { text, done }: ChecklistItem): string | null {
   const lines = notes.split("\n");
@@ -37,12 +41,12 @@ export function tick(notes: string, index: number, { text, done }: ChecklistItem
 
 /**
  * The notes without their checklist, which has a section of its own. They keep it where the list alone would say less: items under more
- * than one heading, or with text of their own between or below them.
+ * than one heading, with text of their own between or below them, or with a link or code in them.
  */
 export function withoutChecklist(notes: string): string {
   const lines = notes.split("\n");
-  const at = itemsIn(lines).map((item) => item.line);
-  if (!at.length) return notes;
+  const items = itemsIn(lines), at = items.map((item) => item.line);
+  if (!at.length || items.some((item) => MARKED.test(item.text))) return notes;
   const first = at[0]!, last = at.at(-1)!;
   const whole = lines.slice(first, last + 1).every((text, i) => !text.trim() || at.includes(first + i)) && !/^\s+\S/.test(lines[last + 1] ?? "");
   if (!whole) return notes;

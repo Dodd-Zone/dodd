@@ -11,6 +11,7 @@
 
 .dodd-task-form { display: grid; gap: var(--dodd-space-md); min-width: 0; }
 .dodd-task-saved { max-height: 320px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-task-unsaved > p { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); margin: 0; }
 
 /* Create task, over @dodd/ui's Dialog. */
 .dodd-create-task { --dialog-width: 680px; --form-section-padding: var(--dodd-space-md); }

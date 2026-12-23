@@ -14,7 +14,7 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { checklistOf, formOf, notesOf, patchOf, tick, withoutChecklist } from "../lib/pages/task-text";
+import { checklistOf, formOf, notesOf, patchOf, plainOf, tick, withoutChecklist } from "../lib/pages/task-text";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-record-")));
 process.env.DODD_HOME = root;
@@ -36,7 +36,7 @@ function workspace() {
   put("content/roadmaps/year/README.md", "---\ntype: roadmap\ntitle: The year\n---\n");
   put("content/roadmaps/year/streams/main.yaml", "stream: main\ntitle: Main\nphases:\n  - id: \"1\"\n    title: Work\n    items:\n      - { id: a, title: The step, task: T-0001 }\n");
   put("content/vault/there.md", "# There\n");
-  task(1, 'key: ATLAS-1\ntitle: Mine\nstatus: todo\nowner: me\nproject: ATLAS\nlabels: [a, b]\nlinks: ["https://github.com/example/app/pull/7"]\nrefs: ["content/vault/there.md", "content/vault/gone.md", "../../../../elsewhere/x.md"]', NOTES);
+  task(1, 'key: ATLAS-1\ntitle: Mine\nstatus: todo\nowner: me\nproject: ATLAS\nlabels: [a, b]\nlinks: ["https://github.com/example/app/pull/7", "/elsewhere/notes.md"]\nrefs: ["content/vault/there.md", "content/vault/gone.md", "../../../../elsewhere/x.md"]', NOTES);
   task(2, 'title: Of an agent\nstatus: doing\nowner: ai\nlinks: ["[[webhooks]]"]', "Its notes.\n");
   put("content/tasks/comments/T-0001.jsonl", `${JSON.stringify({ id: "C-1", at: "2026-12-02T09:00:00.000Z", author: { kind: "agent", name: "codex" }, text: "**Done** <img src=x onerror=1>" })}\n`);
   const now = new Date().toISOString();
@@ -50,7 +50,7 @@ test("a task knows its mission, its step, its files, its links, its comments and
   const mine = await load("T-0001");
   assert.deepEqual([mine.error, mine.partial], [undefined, []]);
   assert.deepEqual([mine.project, mine.missions, mine.steps.map((s) => [s.title, s.roadmapTitle]), mine.working], ["ATLAS", [{ slug: "payouts", title: "Payouts" }], [["The step", "The year"]], []]);
-  assert.deepEqual(mine.paths.map((p) => p.kind), ["file", "missing", "outside"], "a path that leads out of the workspace is not looked at");
+  assert.deepEqual(mine.paths.map((p) => p.kind), ["file", "missing", "outside", "outside"], "a path that leads out of the workspace is not looked at, and one among the links is a path");
   assert.deepEqual(mine.links, [{ label: "app#7", href: "https://github.com/example/app/pull/7" }]);
   assert.match(mine.comments![0]!.html, /<strong>Done<\/strong>/);
   assert.doesNotMatch(mine.comments![0]!.html, /<img/);
@@ -93,6 +93,12 @@ test("each source that can't be read is named, and only a missing one is empty",
     }
   }
   workspace();
+  fs.appendFileSync(at("content/tasks/comments/T-0001.jsonl"), '{"id":"C-2",\n');
+  const half = await load("T-0001");
+  assert.deepEqual([half.comments!.length, half.partial], [1, [{ name: "Comments", reason: "One line of content/tasks/comments/T-0001.jsonl can't be read. The others are shown." }]], "a damaged line is not passed over in silence");
+  put("content/.trash/tasks", "");
+  assert.equal((await load("T-0001")).task.title, "Mine", "a trash that can't be read is no fault of a task that is there");
+  workspace();
   put("content/tasks/T-0001-task.md", "---\nid: T-0001\ntitle: [\n---\n");
   assert.deepEqual(names(await load("T-0001")), ["content/tasks/T-0001-task.md"]);
   for (const folder of ["content/tasks", "content/.trash/tasks"]) {
@@ -115,7 +121,8 @@ test("the checklist in the notes", () => {
   assert.equal(withoutChecklist("Before\n\n- [ ] a\n- [x] b\n\nAfter"), "Before\n\nAfter");
   assert.equal(withoutChecklist("- [ ] a"), "");
   assert.equal(withoutChecklist("## List\n- [ ] a\n\nAnd more"), "## List\n\nAnd more", "a heading with text left under it stays");
-  for (const whole of ["## A\n- [ ] a\n## B\n- [ ] b", "- [ ] a\n  more about a\n- [ ] b", "- [ ] a\n  more about a"]) assert.equal(withoutChecklist(whole), whole, "nothing is lost");
+  for (const whole of ["## A\n- [ ] a\n## B\n- [ ] b", "- [ ] a\n  more about a\n- [ ] b", "- [ ] a\n  more about a", "- [ ] See [the log](https://example.com)", "- [ ] Run `x`\n- [ ] b"]) assert.equal(withoutChecklist(whole), whole, "nothing is lost");
+  assert.deepEqual(["See [the log](https://example.com) of [[plans/may|May]]", "Run `x` **now**", "a_b * c"].map(plainOf), ["See the log of May", "Run x now", "a_b * c"]);
 });
 
 test("the form of a task, there and back", () => {
@@ -148,6 +155,9 @@ test("changes go out one after another, and none replaces what nobody here has s
     taskStore().update("T-0001", { title: "Theirs" });
     await setProperty(shown, "due", "2026-12-24", undefined);
     assert.deepEqual([now().title, now().due], ["Theirs", "2026-12-24"]);
+    // Two dates, one right after the other: the second is over the one on its way. An older one of somebody else's is neither.
+    await Promise.all([setProperty(shown, "due", "2026-12-27", "2026-12-24"), setProperty(shown, "due", "2026-12-28", "2026-12-24", "2026-12-27")]);
+    assert.equal(now().due, "2026-12-28");
     // Somebody else changes the date too: ours is refused, and the next change still goes out.
     taskStore().update("T-0001", { due: "2026-12-31" });
     const refused = setProperty(shown, "due", "2026-12-25", "2026-12-24");

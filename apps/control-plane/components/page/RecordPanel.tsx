@@ -10,6 +10,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button, InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
 import { leave } from "@/components/shell/leave-guard";
+import { useRecordName } from "@/components/shell/RecordTitle";
 import { usePhoneBack } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
 import type { RecordView } from "@/lib/pages/record-view";
@@ -131,6 +132,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const missing = kind.words?.missing;
   const header = record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
+  useRecordName(param && id, header.title);
   const current = state === "ready";
   const close = panel?.onClose;
   const away = useRef(() => {});
@@ -168,7 +170,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: said && (other === null ? `Could not save the title: ${said}` : `The title is now “${other}”. Press Enter again to replace it.`) } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
-        message={inTrash ? `${gone ? `This ${noun}` : `“${trashed}”`} is in the trash.${gone ? " What you see is from before." : restoring.error ? ` It could not be restored: ${restoring.error}` : ""}` : state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? kind.words?.gone ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
+        message={inTrash ? `${gone ? `This ${noun}` : `“${trashed}”`} is in the trash.${gone ? " What you see is from before." : ""}${restoring.error ? ` It could not be restored: ${restoring.error}` : ""}` : state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? kind.words?.gone ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
         action={inTrash && kind.restore ? <Button icon="restore" busy={restoring.busy} onClick={() => void restoring.change(() => kind.restore!(id), `“${trashed}” was not restored`)}>Restore from trash</Button> : undefined}
         sources={error && [error]}
         footer={<div ref={setFooter} data-part="slot" />}

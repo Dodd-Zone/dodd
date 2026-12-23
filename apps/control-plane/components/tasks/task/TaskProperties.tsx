@@ -13,18 +13,19 @@ import type { TaskRecord } from "@/lib/pages/task";
 import { MARK, priorityWords } from "@/lib/pages/task-fields";
 import type { Task } from "@/lib/tasks-client";
 import { setProperty } from "./change-task";
+import { useTaskDraft } from "./use-task-draft";
 
 type Name = "status" | "owner" | "priority" | "due" | "project";
 type Record = RecordView<TaskRecord>;
 
-/** One property on its way: what was chosen, and what became of it. */
+/** One property on its way: what was chosen, and what became of it. `from`: what may stand there when its turn comes. */
 function useProperty(task: Task, name: Name) {
   const { change, busy, error } = useChange();
   const [chosen, setChosen] = useState({ to: "", from: "" });
   const now = task[name] ?? "";
-  const choose = (to: string, from: string) => {
-    setChosen({ to, from });
-    void change(() => setProperty(task, name, (to || null) as Task[Name], (from || undefined) as Task[Name]), `The ${name} of “${task.title}” was not changed`);
+  const choose = (to: string, ...from: string[]) => {
+    setChosen({ to, from: now });
+    void change(() => setProperty(task, name, (to || null) as Task[Name], ...from.map((one) => (one || undefined) as Task[Name])), `The ${name} of “${task.title}” was not changed`);
   };
   // Once the value is there after all, what went wrong is over.
   const failed = !busy && error !== null && now !== chosen.to;
@@ -53,7 +54,7 @@ function Due({ task, today }: { task: Task; today: string }) {
   useEffect(() => setUnread(false), [now]);
   return (
     <span className="dodd-task-due" onInput={() => setUnread(true)} onBlur={() => setTimeout(() => setUnread(field.current?.validity.valid === false))}>
-      <DatePicker ref={field} label="Due" value={next ?? now} today={today} overdue={!busy && isOpen(task) && now !== "" && now < today} aria-busy={busy || undefined} onValueChange={(to) => { setUnread(false); choose(to, now); }} />
+      <DatePicker ref={field} label="Due" value={next ?? now} today={today} overdue={!busy && isOpen(task) && now !== "" && now < today} aria-busy={busy || undefined} onValueChange={(to) => { setUnread(false); choose(to, now, ...(next === undefined ? [] : [next])); }} />
       {problem ? <InlineAlert tone={problem.moved ? "warning" : "error"} text={problem.moved ? "Changed elsewhere: this is the date now" : problem.text} onRetry={problem.moved ? undefined : problem.retry} focusAfter={field} /> : null}
     </span>
   );
@@ -61,6 +62,7 @@ function Due({ task, today }: { task: Task; today: string }) {
 
 export function TaskProperties({ record: { task, statuses, priorities, projects, project, today, asOf }, fixed }: { record: Record; fixed: boolean }) {
   const timeZone = useWorkspaceZone() ?? "UTC";
+  const { dirty } = useTaskDraft(task);
   const priority = task.priority?.toUpperCase();
   if (fixed) {
     const status = { value: statuses.find((s) => s.id === task.status)?.label ?? task.status, kind: MARK[categoryOfTask(task)] };
@@ -79,7 +81,7 @@ export function TaskProperties({ record: { task, statuses, priorities, projects,
       <Property task={task} name="status" label="Status" options={statuses.map((s) => ({ value: s.id, label: s.label, status: s.id === "dropped" ? "skipped" : MARK[s.category] }))} />
       <Property
         task={task} name="owner" label="Owner"
-        options={[{ value: "me", label: "Me" }, { value: "ai", label: "Agent", confirm: { question: "Give this task to an agent? Only agents can change it then.", confirmLabel: "Give it to an agent" } }]}
+        options={[{ value: "me", label: "Me" }, { value: "ai", label: "Agent", ...(dirty ? { disabled: true, hint: "Save your changes first" } : {}), confirm: { question: "Give this task to an agent? Only agents can change it then.", confirmLabel: "Give it to an agent" } }]}
       />
       <Property task={task} name="priority" label="Priority" text={priority} options={[...priorities.map((p) => ({ value: p.id, label: priorityWords(p) })), { value: "", label: "No priority" }]} />
       <Due task={task} today={today} />
