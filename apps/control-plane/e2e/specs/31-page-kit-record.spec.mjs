@@ -155,29 +155,22 @@ flow("record.after-change", { kinds: ["desktop"] }, async ({ page, go }) => {
   }
 });
 
-flow("record.two-changes", { kinds: ["desktop"] }, async ({ page, go }) => {
+flow("record.two-changes", { kinds: ["desktop"] }, async ({ page, ctx, base, go }) => {
+  const [id, name] = ["T-0024", "Check the backup of the ledger, part 4"];
   await go(URL_);
-  // The list is read again after each change. The first answer comes once the second change has been made, which it does not know, and
-  // the second one comes after the address has changed, so Next drops it. It asks for the second one once it has the first.
-  let second = false;
+  const opened = await openRow(page, name);
+  // The rows of the first reading come after the second change, which they don't know. The second reading waits, and Next drops it
+  // when the address changes.
+  await show(ctx, base, "slow-list");
   let asked = 0;
   await page.route((url) => url.pathname === URL_ && url.searchParams.has("_rsc"), async (route) => {
-    const n = ++asked;
-    if (n === 1) {
-      const response = await route.fetch();
-      await eventually(() => assert.ok(second));
-      return route.fulfill({ response });
-    }
-    if (n === 2) await new Promise((done) => setTimeout(done, 3000));
+    if (++asked === 2) await new Promise((done) => setTimeout(done, 5000));
     await route.continue().catch(() => {}); // dropped
   });
-  const [id, name] = ["T-0024", "Check the backup of the ledger, part 4"];
-  const opened = await openRow(page, name);
   await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
   await panel(page).getByRole("button", { name: "Open again" }).press("Enter");
   await panel(page).getByRole("button", { name: "Mark as done" }).waitFor();
-  second = true;
-  await eventually(() => assert.ok(asked > 1));
+  await row(page, id).filter({ hasText: "Done" }).waitFor();
   await opened.focus();
   await page.keyboard.press("ArrowDown");
   await row(page, id).filter({ hasText: "To do" }).waitFor();
