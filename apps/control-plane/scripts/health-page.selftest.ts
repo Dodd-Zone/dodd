@@ -47,7 +47,7 @@ async function main() {
   registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   writeHealth(ws, path.join(root, "outside"));
   const { loadHealthPage, loadHealthProblem } = await import("../lib/pages/health");
-  const { bumpContentGeneration } = await import("../lib/content-watch");
+  const { bumpContentGeneration, closeContentWatchers } = await import("../lib/content-watch");
   const { getContentHealth } = await import("../lib/data/content-health");
   let passed = 0;
   const check = async (name: string, fn: () => unknown) => { await fn(); passed += 1; console.log(`OK   ${name}`); };
@@ -217,6 +217,8 @@ async function main() {
   await check("the event stream says that something changed, also a file that is no document, and not that one was only read", async () => {
     const { GET } = await import("../app/api/health/events/route");
     const { folderEvents } = await import("../lib/folder-events");
+    // On Linux and macOS also when the watcher of the scans has stopped.
+    if (process.platform !== "win32") closeContentWatchers();
     const stop = new AbortController();
     const request = new Request("http://localhost/api/health/events", { signal: stop.signal });
     const reader = (stream: Response) => stream.body!.getReader();
