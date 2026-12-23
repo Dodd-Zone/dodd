@@ -45,6 +45,9 @@ export function useDecisions(go: Decisions["go"]): Decisions {
   }), [sent, go]);
 }
 
+/** Decided here, by item id and with the time, where the store keeps nothing of the item: a new reading finds it missing. For as long as the page is open. */
+export const deletedHere = new Map<string, string>();
+
 export const DecisionsContext = createContext<Decisions | null>(null);
 /** More may wait than the rows say, because a kind can't be read: then nobody may say that the queue is clear. */
 export const AtLeast = createContext(false);

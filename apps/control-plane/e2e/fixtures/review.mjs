@@ -37,6 +37,13 @@ export function addIdea(ws, cid, title, { hours = 1, summary = `${title}.`, ...m
   editQueue(ws, "idea", (items) => items.push({ cid, status: "pending", source: { kind: "report", path: REPORT, date: "2026-12-01" }, draft: { title, summary, layer: "core", evidence: [] }, mentions: [], created: ago(hours), ...more }));
   return `proposal:${cid}`;
 }
+let made = 0;
+/** As an agent sends it. `fields`: of the stored report. */
+export function addFeedback(ws, happened, { hours = 1, ...fields } = {}) {
+  const id = `F-${(++made).toString(16).padStart(12, "0")}`;
+  put(ws, `.dodd/feedback/${id}/report.json`, { schema: 1, id, at: ago(hours), kind: "looks-wrong", happened, expected: null, by: { who: "agent", label: "codex", session: null }, state: "waiting", keptAt: null, delivery: { state: "kept" }, page: null, record: null, details: null, image: null, task: null, ...fields });
+  return `feedback:${id}`;
+}
 export function writeLesson(ws, id, { extra = "", body = "Quote every path.", summary = `Summary of ${id}.`, hours = 1 } = {}) {
   const rel = `content/vault/lessons/${id}/README.md`;
   put(ws, rel, `---\ntype: lesson\nid: ${id}\ntitle: Title of ${id}\nsummary: ${summary}\ncategory: action\nstatus: active\nseverity: medium\ntriggers:\n  tools: ["^Bash$"]\n  input: ["deploy"]\ncreated: 2026-10-01\nlast_verified: 2026-10-23\n${extra}---\n\n${body}\n`);
@@ -87,6 +94,10 @@ export async function seedReview(ws, { kinds = true } = {}) {
   addIdea(ws, "p-cache", "Cache the brief", { hours: 30, suggestion: { action: "merge", target: "p-ports", note: "Both are about the start." } });
   addIdea(ws, "p-ports", "Name the ports", { hours: 29 });
   addIdea(ws, "p-mail", "Ask before a deploy", { hours: 28, summary: `Ask ${["someone", "corp-mail.net"].join("@")} first.` });
+
+  addFeedback(ws, "The Save button is cut off\nIt happens on **every** wide screen.", {
+    hours: 25, expected: "All of it can be seen.", page: "Tasks", record: "/tasks?task=T-0001", details: "TypeError: made up\n    at save (tasks.js:7)", by: { who: "agent", label: "claude", session: "claude:11111111-2222-4333-8444-555555555555" },
+  });
 
   const context = (await import("@dodd/project-context")).createProjectContextService({ workspaceRoot: ws });
   const update = (sourceId, text, reason) => context.proposeUpdate({ project: "ORBIT", sourceId, expectedDigest: sha(GUIDE), text, reason });

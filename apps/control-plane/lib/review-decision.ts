@@ -74,8 +74,9 @@ export function requestOf(action: ReviewAction, decision: Pick<Decision, "checks
 }
 
 export type Outcome =
-  /** `heed`: something about it didn't go as asked, so the page doesn't go on by itself. `link`: what came of it. */
-  | { state: "applied"; message: string; heed?: boolean; link?: string }
+  /** `heed`: something about it didn't go as asked, so the page doesn't go on by itself. `link`: what came of it. `deleted`: its store keeps
+   *  nothing of the item, so no later reading can say that it was decided. */
+  | { state: "applied"; message: string; heed?: boolean; link?: string; deleted?: boolean }
   | { state: "already"; at: string | null }
   /** `changed`: the item isn't what was shown any more, so it has to be read again. */
   | { state: "failed"; message: string; changed?: boolean }
@@ -88,7 +89,7 @@ export function outcomeOf(action: Pick<ReviewAction, "label" | "effect">, status
     const declined = body.declined as { warning?: unknown } | undefined, came = body.outcome as { ref?: unknown } | undefined;
     const warning = [declined?.warning, body.approvalError && `It isn't approved yet: ${sentence(String(body.approvalError))}`].filter((w): w is string => typeof w === "string" && w !== "");
     const link = typeof came?.ref === "string" && /^https?:\/\//i.test(came.ref) ? came.ref : undefined;
-    return { state: "applied", message: [`${action.label}: ${action.effect}`, ...warning].join(" "), ...(warning.length ? { heed: true } : {}), ...(link ? { link } : {}) };
+    return { state: "applied", message: [`${action.label}: ${action.effect}`, ...warning].join(" "), ...(warning.length ? { heed: true } : {}), ...(link ? { link } : {}), ...(body.deleted === true ? { deleted: true } : {}) };
   }
   // Without words of the dashboard itself nobody knows how far it came.
   if (!body) return status >= 500 || status < 300 ? { state: "uncertain" } : { state: "failed", message: `The dashboard answered with an error (${status}).` };

@@ -125,6 +125,17 @@ test("what the Feed page says", async (t) => {
       assert.ok(asked.includes(row), `${row}\nis not in\n${asked.join("\n")}`);
     }
 
+    // A kept report's row opens it for as long as it is there. A rejected one's says that and no more, and two are two.
+    const feedback = await import("@dodd/tasks/feedback");
+    const kept = feedback.addFeedback(at.stateDir, feedback.parseNewFeedback({ kind: "idea", happened: "Made up" }), { who: "agent", label: null, session: null });
+    tasks.recordActivity(at.stateDir, { kind: "feedback.kept", ref: kept.id, title: "Feedback report kept" });
+    for (let i = 0; i < 2; i += 1) { await next(); tasks.recordActivity(at.stateDir, { kind: "feedback.rejected", title: "Feedback report rejected" }); }
+    const reports = async () => (await says("type=review")).filter((s) => s.includes("feedback"));
+    const rejected = Array(2).fill("Rejected a feedback report | -");
+    assert.deepEqual(await reports(), [`Kept a feedback report | /review?tab=history&item=feedback%3A${kept.id}`, ...rejected]);
+    fs.rmSync(path.join(at.stateDir, "feedback"), { recursive: true });
+    assert.deepEqual(await reports(), ["Kept a feedback report | -", ...rejected]);
+
     // What became of a question since does not change what its older rows say.
     tasks.withdrawDecision(at.stateDir, answered!.id, "not any more");
     assert.ok((await says("type=review")).includes(`Answered "Freeze when?": Friday | ${history(answered!.id)}`));
@@ -182,6 +193,8 @@ test("what the Feed page says", async (t) => {
       ["review.lesson", "Weekly digest", { ref: "candidate:c-1" }, 'Made a lesson from suggested lesson "Weekly digest"'],
       ["review.issue", "Weekly digest", { ref: "proposal:p-1" }, 'Sent proposal "Weekly digest" as an issue'],
       ["review.approved", "Confirm signatures", {}, 'Approved "Confirm signatures"'],
+      ["feedback.kept", "Feedback report kept", { ref: "F-0123456789ab" }, "Kept a feedback report"],
+      ["feedback.rejected", "Feedback report rejected", {}, "Rejected a feedback report"],
       ["outcome.unpublished", "A shareable outcome was not written", { detail: "failed" }, "A shareable outcome was not written: failed"],
       ["inbox.captured", "Todo", { detail: "capture" }, 'Note captured "Todo"'],
       ["inbox.edited", "Todo", { detail: "colour", change: { fields: ["name", "title", "text", "property:colour"] } }, 'Note changed "Todo": file name, title, text, colour'],

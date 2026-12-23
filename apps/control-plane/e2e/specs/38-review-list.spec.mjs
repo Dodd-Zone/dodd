@@ -8,7 +8,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { addCandidate, addIdea, addQuestion, editQueue, fileOf, put, writeLesson, writeSkill } from "../fixtures/review.mjs";
+import { addCandidate, addFeedback, addIdea, addQuestion, editQueue, fileOf, put, writeLesson, writeSkill } from "../fixtures/review.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -78,8 +78,8 @@ flow("review.list", both, async ({ page, phone, go }) => {
   });
   await openList(page, go, url());
   const q = await queue();
-  assert.equal(q.count, 14);
-  assert.equal(await count(page), "14 of 14", "only what can be decided is counted");
+  assert.equal(q.count, 15);
+  assert.equal(await count(page), "15 of 15", "only what can be decided is counted");
   assert.equal(await rows(page).count(), q.items.length + q.held.length + q.ownerActions.length, "and the rest is listed");
   assert.deepEqual((await links(page).allTextContents()).slice(0, 3), q.items.slice(0, 3).map((i) => i.title), "what waits longest is first");
   const first = (await row(page, "Which port").innerText()).replace(/\s+/g, " ");
@@ -90,7 +90,7 @@ flow("review.list", both, async ({ page, phone, go }) => {
   await eventually(async () => assert.equal(parseInt(await menu(page, phone), 10), q.count, "the menu says the same number"));
   const tabs = page.getByRole("navigation", { name: "Review pages" });
   assert.equal(await tabs.getByRole("link", { name: /Waiting/ }).getAttribute("aria-current"), "page");
-  assert.match(await tabs.getByRole("link", { name: /Waiting/ }).innerText(), /Waiting\s*14/);
+  assert.match(await tabs.getByRole("link", { name: /Waiting/ }).innerText(), /Waiting\s*15/);
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   await expectAccessible(page);
@@ -104,19 +104,19 @@ flow("review.address", desktop, async ({ page, go }) => {
   const q = await queue(), of = (fits) => q.items.filter((i) => i.decidable && fits(i)).length;
   for (const [address, n] of [["?kind=lesson", of((i) => i.kind === "lesson")], ["?kind=lesson,question", of((i) => ["lesson", "question"].includes(i.kind))], ["?project=ORBIT", of((i) => i.project === "ORBIT")], ["?q=port", of((i) => /port/i.test(`${i.title} ${i.effect} ${i.askedBy?.label} ${i.project}`))], ["?kind=nonsense", 0]]) {
     await go(url(address));
-    await eventually(async () => assert.equal(await count(page), `${n} of 14`, address));
+    await eventually(async () => assert.equal(await count(page), `${n} of 15`, address));
   }
   await go(url("?q=zzz"));
   await page.getByText("No items match these filters").waitFor();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await eventually(async () => assert.equal(await count(page), "14 of 14"));
+  await eventually(async () => assert.equal(await count(page), "15 of 15"));
 });
 
 flow("review.read", both, async ({ page, phone, go, shot }) => {
   const q = await queue(), writes = watchWrites(page);
   await go(url());
   const was = files();
-  for (const kind of ["question", "candidate", "lesson", "update", "activation", "proposal", "inbound"]) {
+  for (const kind of ["question", "candidate", "lesson", "update", "activation", "proposal", "inbound", "feedback"]) {
     const item = q.items.find((i) => i.kind === kind && i.decidable);
     await openRow(page, item.title);
     await eventually(() => assert.equal(query(page).get("item"), item.id));
@@ -350,6 +350,7 @@ flow("review.broken", both, async ({ page, phone, go }) => {
   const cases = [
     ["Lesson candidates", ".dodd/lessons/queue.json"], ["Ideas", ".dodd/proposals/queue.json"], ["Knowledge updates", "project-context.yaml"],
     ["Questions", `.dodd/decisions/${q.items.find((i) => i.kind === "question").id.split(":")[1]}.json`], ["Inbound", ".dodd/cache/feed.json"],
+    ["Feedback", `.dodd/feedback/${q.items.find((i) => i.kind === "feedback").id.split(":")[1]}/report.json`],
   ];
   for (const [name, file] of phone ? cases.slice(0, 1) : cases) {
     const whole = fs.readFileSync(fileOf(ws, file));
@@ -386,8 +387,47 @@ flow("review.gone", desktop, async ({ page, go }) => {
   await button(page, "Accept").waitFor();
   editQueue(ws, "candidate", (all) => all.splice(all.findIndex((i) => i.cid === "c-prune"), 1));
   await press(page, "Accept");
-  await panel(page).getByText("This item isn't there any more: it was removed or replaced without a decision.").waitFor();
+  await panel(page).getByText("This item isn't there any more: it was removed or replaced, or rejected and deleted.").waitFor();
   assert.equal(await button(page, "Accept").getAttribute("aria-disabled"), "true");
+});
+
+flow("review.feedback", both, async ({ page, phone, go }) => {
+  const n = phone ? "a" : "b", long = `made-up-${"x".repeat(180)}`, more = { expected: "Fig.", details: `Error: ${long}`, record: "/tasks?task=T-0001" };
+  const keep = addFeedback(ws, `Peach ${n}, to keep\n<b>As it is</b>`, { hours: 4, ...more }), reject = addFeedback(ws, `Peach ${n}, to reject`, { hours: 3, ...more }), other = addFeedback(ws, `Peach ${n}, elsewhere`, { hours: 2 });
+  const folder = (id) => fileOf(ws, `.dodd/feedback/${id.split(":")[1]}`), writes = watchWrites(page);
+  // It is text, whole, and nothing in it is run or made bigger.
+  await go(at(keep));
+  await panel(page).getByText("<b>As it is</b>").waitFor();
+  await panel(page).getByText(long).first().waitFor();
+  await expectNotClipped(page);
+  assert.equal(await panel(page).getByRole("link", { name: "/tasks?task=T-0001" }).getAttribute("href"), "/tasks?task=T-0001");
+  await press(page, "Keep");
+  await said(page).filter({ hasText: "Nothing is sent." }).waitFor();
+  await eventually(async () => assert.equal((await stored(keep)).status, "decided"));
+  await go(url(`?tab=history&item=${encodeURIComponent(keep)}`));
+  await heading(page).filter({ hasText: `Peach ${n}, to keep` }).waitFor();
+
+  // Reject asks once more. The report is gone then, and the panel says what was done, not that it was removed.
+  await go(at(reject));
+  await press(page, "Reject");
+  assert.equal(writes().length, 1, "the first press only asks");
+  await press(page, "Reject");
+  await said(page).filter({ hasText: "Deletes the report for good." }).waitFor();
+  await eventually(() => assert.equal(fs.existsSync(folder(reject)), false));
+  assert.equal(await page.getByText("This item isn't there any more").count(), 0);
+  await go(at(reject));
+  await panel(page).getByText("Nothing waits under this address.").waitFor();
+
+  // Changed while it is open: nothing is done, and it is read again.
+  await go(at(other));
+  await button(page, "Keep").waitFor();
+  await settled(page);
+  const file = path.join(folder(other), "report.json");
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), happened: `Peach ${n}, another text` }));
+  await button(page, "Keep").click();
+  await bar(page).getByText("review the new revision").waitFor();
+  assert.equal((await stored(other)).status, "waiting");
+  fs.rmSync(folder(other), { recursive: true });
 });
 
 flow("review.unshown", both, async ({ page, go }) => {
@@ -452,6 +492,7 @@ flow("review.decide", desktop, async ({ page, go }) => {
     [skill, /^Approve/, /./, () => reviewed(page)],
     [update, "Apply", /Writes the file as shown/, () => reviewed(page)],
     ["inbound:feed/deploy-1", "Archive", /Takes it off this list/, () => {}],
+    [(await queue()).items.find((i) => i.kind === "feedback").id, "Keep", /Nothing is sent/, () => {}],
   ];
   for (const [id, name, words, give] of cases) {
     const waited = (await queue()).count;

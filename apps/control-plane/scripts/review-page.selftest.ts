@@ -43,8 +43,8 @@ async function main() {
   const POSTING = { title: "T", body: "B", repo: "acme/orbit", findings: 0, lines: [], expectedText: "e".repeat(64) };
   const TARGET = { id: "other", title: "Other", expected: "f".repeat(64), effect: "Adds it to the other one." };
 
-  await check("every kind that has a store is in the workspace", () => {
-    assert.deepEqual([...new Set(all.map((i) => i.kind))].sort(), REVIEW_KINDS.filter((k) => k !== "feedback").sort());
+  await check("every kind is in the workspace", () => {
+    assert.deepEqual([...new Set(all.map((i) => i.kind))].sort(), [...REVIEW_KINDS].sort());
   });
 
   await check("each action of each item is offered, in its own words, with its needs, and sends exactly its own request", () => {
@@ -128,6 +128,8 @@ async function main() {
     assert.deepEqual(outcomeOf(ACTION, 200, { approvalError: "the state is locked" }), { state: "applied", message: "Approve: Agents get it. It isn't approved yet: the state is locked.", heed: true });
     assert.deepEqual(outcomeOf(ACTION, 200, { outcome: { ref: "https://github.com/acme/orbit/issues/7" } }), { state: "applied", message: "Approve: Agents get it.", link: "https://github.com/acme/orbit/issues/7" });
     assert.equal("link" in outcomeOf(ACTION, 200, { outcome: { ref: "javascript:alert(1)" } }), false);
+    assert.deepEqual(outcomeOf(ACTION, 200, { id: "x", deleted: true }), { state: "applied", message: "Approve: Agents get it.", deleted: true }, "nothing is left that could say it was decided");
+    assert.equal("deleted" in outcomeOf(ACTION, 200, { deleted: "yes" }), false);
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "decided", at: "2026-12-01T00:00:00.000Z" }), { state: "already", at: "2026-12-01T00:00:00.000Z" });
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "decided" }), { state: "already", at: null });
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "changed", error: "It changed" }), { state: "failed", message: "It changed.", changed: true });
@@ -191,6 +193,13 @@ async function main() {
       assert.ok(again.shown, item.id);
       assert.equal(again.shown, opened.get(item.id)!.shown, `${item.id}: a new reading alone is no new revision`);
     }
+    const report = find("feedback:"), file = `.dodd/feedback/${report.id.split(":")[1]}/report.json`, whole = JSON.parse(fs.readFileSync(fileOf(workspace, file), "utf8"));
+    for (const change of [{ happened: "Else" }, { expected: "Else" }, { details: "Else" }, { page: "Else" }, { record: "/" }, { kind: "idea" }]) {
+      put(workspace, file, { ...whole, ...change });
+      assert.notEqual((await loadOpenedItem(report.id)).shown, opened.get(report.id)!.shown, `a report's ${Object.keys(change)[0]}`);
+    }
+    put(workspace, file, whole);
+    assert.equal((await loadOpenedItem(report.id)).shown, opened.get(report.id)!.shown);
     const lesson = find("lesson:read-first"), was = opened.get(lesson.id)!.shown;
     writeLesson(workspace, "read-first", { extra: "always: true\n", body: "Read everything first.", hours: 36 });
     assert.notEqual((await loadOpenedItem(lesson.id)).shown, was, "its text");
