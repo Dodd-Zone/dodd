@@ -68,6 +68,7 @@ export const ROUTES: readonly string[] = [
   "library/picture",
   "library/record",
   "missions/events",
+  "missions/full",
   "missions/move",
   "missions/record",
   "names",

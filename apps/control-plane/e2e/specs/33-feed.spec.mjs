@@ -131,7 +131,7 @@ flow("feed.records", desktop, async ({ page, go }) => {
     ["ledger-check", "/system?job=ledger-check&run=", "Run of"],
     ["Step", "/roadmaps/payments-2027#stream-core", "Core"],
     ["Talking points", "/inbox?note=inbox/nova-review.md", "Talking points for the NOVA checkout review"],
-    ["Refund flow", "/missions?mission=2026-12-01-refund-flow", "Refund flow cleanup"],
+    ["Refund flow", "/missions/2026-12-01-refund-flow", "Refund flow cleanup"],
   ]) {
     await go(url());
     await row(page, words).locator("a").click();

@@ -48,7 +48,7 @@ const ADDRESSES: [string, string, string][] = [
   ["/tasks", "", ""],
   ["/tasks/settings", "", ""],
   ["/tasks/T-0008", "", ""],
-  ["/missions/2026-12-03-orbit", "/missions?mission=2026-12-03-orbit", ""],
+  ["/missions/2026-12-03-orbit", "", ""],
   ["/library/item/missions/2026-12-03-orbit/README.md", "", ""],
   ["/review", "", ""],
   ["/review?tab=history&item=question:Q1", "", ""],
