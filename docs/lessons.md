@@ -862,7 +862,9 @@ updates"). It blocks the same kinds of call against `.dodd/knowledge-updates/`
 `applyRelatedUpdate`, `ownerClick`), `/api/knowledge-updates` together with
 `apply`, the old MCP tool `knowledge_apply_update` under any server prefix, and
 a browser tool on `/review/updates`, its old address `/library/project-context/updates`, or `/api/knowledge-updates`.
-A browser tool on `/review/lessons` is blocked as on the Lessons pages.
+A browser tool on `/review/lessons` is blocked as on the Lessons pages, and so is one on the
+Review page itself: `/review` with any query, and the addresses under it. Other pages and
+files with "review" in their name (`/reviews`, `components/review/`) are not.
 
 It also covers protected activation ([activation.md](activation.md)): a path under
 `.dodd/activation/` (short name `ACTIVA~1`), the approve code by name (`approveGroup`,
