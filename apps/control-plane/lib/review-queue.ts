@@ -97,7 +97,13 @@ export type ReviewNeed = "reviewed" | "reason" | "note" | "target" | "text" | "c
 export type ReviewRisk = "public" | "outside" | null;
 export interface ReviewCall { method: "POST"; path: string; body: Record<string, unknown> }
 /** What an item can be merged into. `expected` is its digest as shown, so the merge applies to that state of it. */
-export interface ReviewTarget { id: string; title: string; expected: string }
+export interface ReviewTarget {
+  id: string;
+  title: string;
+  expected: string;
+  /** In `mergeTargets`: what the merge does when it goes into this one. */
+  effect?: string;
+}
 export interface ReviewAction {
   /** `answer-1`, `answer-2`, …: an option of the question, so the label is the asker's text and not Dodd's. */
   id: string;
@@ -125,16 +131,21 @@ export interface ReviewAction {
 
 /** What an item rests on, as its source named it. A path is text only: nothing opens it, and it may be gone. */
 export interface ReviewEvidence { references: { path: string }[]; sessions: { ref: string; label: string; href: string | null }[] }
-/** The part of a file that an update changes, from `line` on: the text it was proposed on, and the proposed one. */
+/** One file that approving writes or delivers, from `line` on. Of an update: the part it changes, as the text it was proposed on, and
+ *  the proposed one. Of an activation: the whole file, as it was approved, and as it would be; a check's command list is such a file, too. */
 export interface ReviewFile {
   path: string;
   line: number;
-  before: string;
-  proposed: string;
-  /** What the file has now: either of the two, another text, because it changed since, or unknown, because a file of the update isn't available. */
-  holds: "before" | "proposed" | "other" | "unknown";
-  /** The change is longer than Review shows, so the update can't be approved here. */
+  /** null: there is no such file, or `fault` says that it can't be shown. An empty file is "". */
+  before: string | null;
+  proposed: string | null;
+  /** What the file of an update has now: either of the two, another text, because it changed since, or unknown, because a file of the
+   *  update isn't available. null for an activation, whose texts are the ones there now. */
+  holds: "before" | "proposed" | "other" | "unknown" | null;
+  /** The change is longer than Review shows, so it can't be approved here. */
   cut: boolean;
+  /** Why a text of it can't be shown. It is then no empty and no unchanged file, and what it belongs to can't be approved here. */
+  fault: string | null;
   /** Says what changes when the two texts can't show it, such as blank lines. */
   note: string | null;
 }
@@ -148,7 +159,7 @@ export type ReviewItemView =
     evidence: ReviewEvidence;
     /** "Revision details", in the order to show them. */
     revision: { label: string; value: string }[];
-    /** The files a knowledge update writes; empty for every other kind. */
+    /** The files that a knowledge update writes or an activation delivers; empty for every other kind. */
     files: ReviewFile[];
     /** What Merge can go into, by title; empty when the item offers no Merge. */
     mergeTargets: ReviewTarget[];
