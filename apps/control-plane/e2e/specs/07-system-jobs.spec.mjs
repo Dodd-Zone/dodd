@@ -56,7 +56,9 @@ flow("system.jobs", { server: "rw" }, async ({ page, phone, base, go, bug }) => 
   await eventually(async () => assert.equal(await enabled("proposals-intake"), false, "the switch did not reach the config"));
   await expectPersisted(page, async () => {}, async () => {
     assert.equal(await enabled("proposals-intake"), false);
-    await page.locator(".dodd-row", { hasText: "Proposals Intake" }).getByText("Off", { exact: true }).waitFor();
+    // The job is still open. On a phone it lies over the list.
+    assert.equal(await toggle().isChecked(), false);
+    await page.locator(".dodd-row", { hasText: "Proposals Intake" }).getByText("Off", { exact: true }).waitFor({ state: phone ? "attached" : "visible" });
   });
   await go("/system");
   await job("Proposals Intake").click();
