@@ -1,0 +1,30 @@
+/* The Feedback dialog (components/shell/FeedbackDialog.tsx, frame 0067), over @dodd/ui's Dialog. */
+.dodd-feedback form { display: flex; flex-direction: column; gap: var(--dodd-space-lg); padding-top: var(--dodd-space-sm); }
+.dodd-feedback textarea { resize: vertical; }
+
+.dodd-feedback :is([data-part='attached'], [data-part='image']) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-feedback :is([data-part='heading'], [data-part='what'], [data-part='note']) { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-feedback [data-part='item'] {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--dodd-space-sm);
+  min-width: 0;
+  padding: var(--dodd-space-xs) var(--dodd-space-xs) var(--dodd-space-xs) var(--dodd-space-md);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+}
+.dodd-feedback [data-part='item'] > [data-part='name'] { flex: 1; min-width: 0; color: var(--dodd-color-text); overflow-wrap: anywhere; }
+.dodd-feedback [data-part='item'] > img { flex: none; width: 48px; height: 36px; object-fit: cover; border-radius: var(--dodd-radius-sm); }
+.dodd-feedback [data-part='refused'] { color: var(--dodd-color-coral); }
+.dodd-feedback [data-part='note'] { margin: 0; }
+.dodd-feedback [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
+
+@media (pointer: coarse), (max-width: 760px) {
+  .dodd-feedback [data-part='image'] > .dodd-button > button, .dodd-feedback [data-part='buttons'] button, .dodd-feedback [data-part='item'] button { min-height: var(--dodd-size-control-phone); }
+  .dodd-feedback [data-part='item'] button { min-width: var(--dodd-size-control-phone); }
+}
+
+/* The row "Feedback" in the phone's More, shaped as the rows above it. */
+.dodd-more-feedback { display: flex; }
+.dodd-more-feedback > button { flex: 1; justify-content: flex-start; min-height: 48px; padding-inline: var(--dodd-space-lg); border-radius: 0; }

@@ -63,6 +63,7 @@ export function RailNav({
   owner,
   collapsed = false,
   onCollapse,
+  onFeedback,
 }: {
   nav: NavDestination[];
   /** The destination the page belongs to ("" for none, e.g. a pack page). */
@@ -71,6 +72,7 @@ export function RailNav({
   owner: RailOwner;
   collapsed?: boolean;
   onCollapse: (collapsed: boolean) => void;
+  onFeedback: () => void;
 }) {
   const instance = owner.instance ? `Instance: ${owner.instance}` : null;
   return (
@@ -121,6 +123,9 @@ export function RailNav({
           aria-controls="page-nav"
           onClick={() => onCollapse(!collapsed)}
         />
+        {collapsed
+          ? <Button className="dodd-rail-feedback" variant="quiet" icon="message" label="Feedback" aria-haspopup="dialog" onClick={onFeedback} />
+          : <Button className="dodd-rail-feedback" icon="message" aria-haspopup="dialog" onClick={onFeedback}>Feedback</Button>}
         <div data-part="owner">
           {collapsed ? (
             named(true, [owner.name, instance].filter(Boolean).join(" · "), <span data-part="initials" role="img" aria-label={[owner.name, instance].filter(Boolean).join(", ")}>{owner.initials.toUpperCase()}</span>)
