@@ -38,6 +38,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/confirm`, `@dodd/ui/confirm.css` | `<InlineConfirm question="…" confirmLabel="Run" trigger={<Button>Run now</Button>} onConfirm={…} />` (React only). |
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
+| `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
@@ -110,6 +111,7 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 - Under 24 hours a time is counted in hours, after that in calendar days of `timeZone`.
 - The text is a control: hover, keyboard focus, a press and a tap show the exact time, which is also in its accessible name. Inside a link or
   a button set `exact={false}`; there is no control either where the text already is the exact time.
+- `exact="row"` is for a time in a **Row**: the text as with `false`, and a tip with the exact time that the row shows. See "Rows and lists".
 - `timeWords` and `elapsed` give the same words as text, for a sentence.
 
 ## Numbers
@@ -174,7 +176,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 | **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
 | **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
-| **Copy button** | `value`, `label` (its name and tooltip), `words`, `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
+| **Copy button** | `value`, `label` (its name and tooltip), `words`, `align="end"` (plain form), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
 | **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
 | **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
 | **Inline confirm** | `question`, `confirmLabel`, `cancelLabel`, `tone` (`plain`, `cost`, `destructive`), `layout="stacked"`, `record`, `trigger`, `className`, `busy` with `busyLabel`, `onConfirm`, `open`, `defaultOpen`, `onOpenChange` | `--confirm-gap` | `question`, `actions`, `confirm`, `cancel`, `busy` |
@@ -194,8 +196,14 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   A blank `label` gives way to the address.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
 - Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
-  "Copied" and "Copy failed" are shown and announced; the copy button shows them in a box under it and keeps its size, so nothing beside it moves. A clipboard that does not answer within 4 seconds has failed. In the plain form the value is in `data-copy` on the button, and the host's own
+  "Copied" and "Copy failed" are shown and announced. A clipboard that does not answer within 4 seconds has failed. In the plain form the value is in `data-copy` on the button, and the host's own
   script handles the press; the tooltip works without one.
+- A copy button and a Path keep their size while they say it, so nothing beside them moves. The copy button shows the words in a box under it, in the place of its
+  tooltip, so Escape goes to what is around the button. Path shows them over the end of its own line.
+- In the plain form, without a script, the copy button's box starts at the button's left edge. It ends at the right edge with `align="end"`
+  (`data-align="end"`), which a host sets for a button at the right end of its place; among a row's actions and in a code block's header it
+  does so by itself. The box of one row stands above the next row and the next list; where two rows say it at once, the lower row can cover
+  the upper one's words. A box around them that cuts off what leaves it (`overflow: hidden` or `auto`) cuts the words too.
 - Path shows an ellipsis, the two folders above and the name, in the path's own separators. A path of three parts or fewer is shown
   whole (a drive, a server and `~` each count as a part). In a narrow place a name of more than 14 characters is cut in its middle and
   its last 10 stay; a right-to-left name is cut at its edge instead. The full path is the accessible name, the tooltip and what is copied.
@@ -345,7 +353,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 | | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
+| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content; when it opens without a press while somebody types, only a text field given here, else the sheet itself, so that the next space presses nothing), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
 
 - **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
   alone when the browser no longer lets it be refused, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
@@ -364,6 +372,33 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 `src/examples/sheets.tsx` has the examples and `apps/control-plane/e2e/specs/32-ui-sheet.spec.mjs` the browser tests.
 
+### Dates and times
+
+```tsx
+<Field label="Due"><DatePicker value={task.due} onValueChange={saveDue} today={today} overdue={task.overdue} /></Field>
+<Field label="Start"><TimePicker name="start" defaultValue="11:00" /></Field>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **DatePicker** (`date-picker.css`) | `value` or `defaultValue` ("2026-12-24", `''` for none), `onValueChange`, `today`, `overdue`, `label`, `name`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<input>` | `--date-picker-day`, `--input-height` | `frame`, `name`, `control`, `error`, `search`; of the calendar `calendar`, `month`, `month-name`, `days`, `week`, `weekday`, `day`, `foot` |
+| **TimePicker** (`time-picker.css`) | the same without `today` and `overdue`, with `step` (minutes in the list: 5, 10, 15 or 30); a value is "14:30" | `--time-picker-height`, `--input-height` | the same without the calendar, with `clock`, `column`, `choice` |
+
+- Both need what a Combobox needs (`combobox.css`, `select.css`, `sheet.css`, `text-field.css`, `button.css`, `focus.css`).
+- A value has no zone: the day or the time that is shown is the one that is saved. Pass `today` from the server; without it, it is the day of the
+  browser, which can be another one than the owner's.
+- Typed, a date may be "24 Dec", "24.12.", "24/12/2026" (the day comes first), "2026-12-24", "tomorrow" or "fri". Without a year it is the first
+  such day from two months ago on; the field shows the year wherever the short text would mean another day. A time may be "14:30", "1430", "9" or "2:30 pm".
+- `onValueChange` comes once for each value: on Enter, on going on, or with the pick. Escape brings the last value back.
+- A text that can't be read stays, with the reason under the field, and a native form is not sent with it. **The host hears nothing of it and still
+  has the date from before:** a page that saves without a native form first asks `checkValidity()` of the input (its `ref`), and does not save on `false`.
+  A value from data that is no date is shown as it is, with the same reason, and posted unchanged.
+- There is no `min` or `max`: check the value and say it in the `error` of the Field. "Clear" is there unless the field is `required`.
+- The focus stays in the field until an arrow key takes it into the calendar or the clock. There the arrows move, Home and End go to the ends of a
+  week, Page Up and Page Down to another month, with Shift to another year. On a phone they are a sheet with a text field of its own.
+
+`src/examples/dates.tsx` has the examples, `src/dates.selftest.ts` the self-test and `apps/control-plane/e2e/specs/29-ui-dates.spec.mjs` the browser tests.
+
 ## Rows and lists
 
 The same contract. Every list of records is a **RowList** of **Row**s: one row for every kind, and a preset only fills its slots.
@@ -378,7 +413,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions` |
+| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
 | **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
@@ -402,7 +437,13 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 - `status` is a word from data (as for `statusOf`) or `{ kind, label }`. Left out, there is none; `null` is "Unknown". The same goes for `recordKey`: `null` is "–".
 - A `fault` ("File can't be read") takes the place of progress, metadata and status, which can't be known then, and wraps past 320px. The `actions` stay.
 - Whether a record is `readOnly` is the host's decision; the row says it in words. A row without an `href` is no link and does not answer to the pointer.
-- Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. The panel has the exact time.
+- Times in a row are text, not the control that shows the exact time: that would be one more tab stop a row. They take `exact="row"`, as the presets do,
+  and a progress bar in a row has a tip with its counts: "70 done · 12 running · 3 waiting · 247 to do", or "Progress unavailable". The pointer over the
+  text shows its tip, though the link lies over it: a press there still opens the row. The mouse may move onto a tip: it stays while the mouse is
+  in its box, and a press there reaches the row under it. A row that Tab or an arrow key brought the focus to shows one tip, the time's, or without
+  a time the bar's; focus that a script gives, as a closed panel does, shows none. A tip goes when the focus moves out of its row. Escape hides it
+  and goes on, so that a panel around the list closes with the same press. The exact time is also the description of the row's link, not part of its name. A finger and a pen see no
+  tip: the panel has the exact time. Load `tooltip.css` with `row.css`. The plain form has no script, so no such tips: its times and bars are as they were.
 - Leave out `due` for a finished task: a date that has passed is shown as overdue.
 - With `progressUnder` (roadmap) the bar stands under the title and its number under the bar. On a card every progress stands there.
 - A roadmap shows one `warning`: the host picks the worst. It has the warning triangle, which is never a status: a late record says "Late" with the circle.
@@ -602,7 +643,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Document** | `html` (`CleanHtml`), `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
+| **Document** | `html` (`CleanHtml`), `headingLevel`, `fields` (`name`, `value`), `source` (`path`, `href`); in React also `ref`, the element of the text | `--document-width` | `fields`, `field`, `text`, `table`, `empty`, `source`, `path` |
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
 | **Log** (React only) | `label`, `text`, `whole`, `note`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
@@ -620,9 +661,11 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 - A picture says that it loads, for at most 30 seconds. One that fails says so and can be tried again. The website does not learn the address of the page (`no-referrer`).
 - The plain form needs `watchDocument(element)` once it is in the page. Without a script the pictures stay unloaded, and the fold with the details still works.
 - Code and tables scroll inside themselves; they are a stop for the Tab key only while there is something to scroll.
-- Each paragraph, heading and cell starts on the side of its own language. The bullets of a list follow the page, unless the renderer gives the list a `dir`.
+- Each paragraph, heading and cell starts on the side of its own language. The bullets of a list stand on the side of its first text, unless the renderer gives the list a `dir`.
 - `fields` take the values as YAML gives them: a list, yes or no and a date are shown in words, and only a missing one is "–". `html` is `null` when the document could not be read; it says so, as blank
   HTML says that the document is empty.
+- A page that has a title of its own passes `headingLevel={2}`: the document's first heading then counts as the second level for a screen reader, the next ones follow, and all keep their look. Without it a
+  page would have two titles. After the first SVG, MathML or other content that isn't plain markup, headings keep the level of their tag, and code, tables and lists get no name and no direction.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.

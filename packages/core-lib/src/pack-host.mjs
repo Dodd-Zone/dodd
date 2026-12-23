@@ -128,7 +128,8 @@ function parseDocument(input, kind, { yaml }) {
     const text = typeof input === "string" ? input : Buffer.from(input).toString("utf8");
     if (Buffer.byteLength(text) > MAX_DOCUMENT_BYTES) return { data: undefined, errors: [{ path: "$", code: "too-large", message: `${kind} is larger than ${MAX_DOCUMENT_BYTES} bytes` }] };
     try {
-      return { data: yaml ? YAML.parse(text, { schema: "core", uniqueKeys: true }) : JSON.parse(text), errors };
+      // logLevel "error": a warning would print the text's own line, control characters included. Errors still throw ("silent" drops them).
+      return { data: yaml ? YAML.parse(text, { schema: "core", uniqueKeys: true, logLevel: "error" }) : JSON.parse(text), errors };
     } catch (e) {
       add("$", "unparseable", `${kind} is not valid ${yaml ? "YAML" : "JSON"}: ${String(e.message).split("\n")[0]}`);
       return { data: undefined, errors };

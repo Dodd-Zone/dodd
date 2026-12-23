@@ -2,11 +2,11 @@
 // Real Next setup/dev and route validators; no workspace services or scheduler.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { freePort } from './lib/free-port.mjs';
 import { closeNextProject, nextProject } from './lib/next-project.mjs';
 import { dashboardEnvironment } from './lib/launch-port.mjs';
 
@@ -18,13 +18,6 @@ const ports = [];
 const write = (name, text) => { const f = path.join(fixture, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const snapshot = () => ['tsconfig.json', 'next-env.d.ts'].map(f => fs.readFileSync(path.join(fixture, f), 'utf8'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function freePort() {
-  const server = net.createServer();
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address();
-  await new Promise(r => server.close(r));
-  return [38472, 38473, 38474, 38475, ...ports].includes(port) ? freePort() : port;
-}
 const invoke = (bin, args, cwd, env) => {
   const r = spawnSync(process.execPath, [require.resolve(bin), ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stdout + r.stderr);

@@ -4,23 +4,11 @@
 // and ephemeral port, checks /health, and verifies clean shutdown stops the child.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { freePort } from "../../../ops/scripts/lib/free-port.mjs";
 import { DEFAULT_MCP_PORT, PROD_PORT, mcpPlan, startMcpServer } from "../lib/mcp-launch.ts";
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.once("error", reject);
-    s.listen(0, "127.0.0.1", () => {
-      const addr = s.address();
-      const port = typeof addr === "object" && addr ? addr.port : 0;
-      s.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
-}
 
 async function main() {
   const coreRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
