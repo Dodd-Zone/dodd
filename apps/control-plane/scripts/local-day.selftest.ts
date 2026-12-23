@@ -95,11 +95,13 @@ void (async () => {
 
   await check("an inbox note's age is counted in the workspace's days, east and west of UTC", AHEAD, async () => {
     const { contentHealth } = await import("../lib/data/content-health");
+    const { bumpContentGeneration } = await import("../lib/content-watch");
     const note = (day: string) => fs.writeFileSync(path.join(root, "content", "inbox", `${day}-note.md`), `---\ncaptured: "${day}"\n---\n\nBody.\n`);
     const realNow = Date.now;
     /** The age of the note written on `day`, with the clock at `at`; absent: not old yet (14 days or less). */
     const age = async (zone: string, at: string, day: string) => {
       process.env.TZ = zone;
+      bumpContentGeneration(); // no list kept from before: the clock here is another one
       Date.now = () => Date.parse(at);
       try {
         return (await contentHealth(() => [])).staleInbox.find((r) => r.id.endsWith(`${day}-note.md`))?.ageDays;
