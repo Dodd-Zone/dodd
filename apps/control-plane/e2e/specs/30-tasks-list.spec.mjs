@@ -312,9 +312,17 @@ flow("tasks.into", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await inTitle(), true, "also where the task is open already"));
   await settle(page);
   assert.equal(await inTitle(), true, "and it stays there when the text of the task is read");
+  // The step and Enter one right after the other, before the next task is drawn.
+  await page.evaluate(() => {
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    document.activeElement.click();
+  });
+  await panel(page).getByText(names[3], { exact: true }).first().waitFor();
+  await settle(page);
+  assert.equal(await inTitle(), true, "a quick Enter after a step leads there, too");
   await page.keyboard.press("Escape");
   await panel(page).waitFor({ state: "detached" });
-  await eventually(async () => assert.equal(await focused(page), names[2], "Escape goes back to the row of this task"));
+  await eventually(async () => assert.equal(await focused(page), names[3], "Escape goes back to the row of this task"));
   await links(page).nth(3).click();
   await panel(page).getByText(names[3], { exact: true }).first().waitFor();
   assert.equal(await inTitle(), false);
