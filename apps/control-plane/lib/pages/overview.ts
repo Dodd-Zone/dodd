@@ -59,14 +59,15 @@ export interface OverviewPage {
   coming: ComingItem[] | null;
   flow: OverviewDay[] | null;
   health: OverviewHealth;
-  done: DoneItem[];
+  /** Null: nothing could be read. */
+  done: DoneItem[] | null;
   missing: Partial<Record<OverviewPart, Unread>>;
 }
 
 const none = (): OverviewNumber => ({ value: null, partial: false, note: "", days: [] });
 const blank: OverviewPage = {
   timeZone: "UTC", waiting: none(), overdue: none(), dueToday: none(), failing: { ...none(), latest: null }, projects: null, coming: null, flow: null,
-  health: { jobs: null, packs: null, backup: null }, done: [], missing: {},
+  health: { jobs: null, packs: null, backup: null }, done: null, missing: {},
 };
 
 function numberOf({ now, yesterday, days, partial, pastPartial }: CountSeries, note: string, line = days): OverviewNumber {

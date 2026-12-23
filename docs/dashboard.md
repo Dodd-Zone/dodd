@@ -79,7 +79,7 @@ Q89 and Q90 (`components/shell/`, `lib/nav.ts`, `app/styles/shell.css`).
 destinations, always in this order, then the owner (`identity.name`) and "Instance: <name>"
 (`instance.name`, left out when it is not set) at the foot. It is built from `@dodd/ui` parts
 (`RailNav.tsx`, `app/styles/dodd-rail.css`), has no page rows and draws no key boxes.
-- **Today** (`/`).
+- **Today** (`/`): the page Overview.
 - **Review** (`/review`): what waits for your decision, with a count beside it as an
   amber tag ("–" when it could not be read; a screen reader hears "3 waiting for a decision"). See
   [Review](#review-review).
@@ -178,7 +178,7 @@ The look is Carbon, the v0.50 design system.
   (32px, 44px on a phone: primary is emerald for the one action that commits a
   decision or a write, open is platinum for the primary open action (at most one per
   page, panel or dialog: the button that opens what it is for, such as Inbox's Process
-  note, a processed note's Open <key>, a Today question's Answer…, a mission's Open in
+  note, a processed note's Open <key>, a mission's Open in
   workbench, an error page's Try again or the not-found page's Go to Today; any other
   open action there is secondary), then
   secondary, danger on a coral tint, quiet; a disabled button can show why in mono),
@@ -229,7 +229,7 @@ The look is Carbon, the v0.50 design system.
   shared Inspector too.
 - **One history contract for details** (`lib/use-detail-param.ts`). Every detail is in the
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
-  `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
+  `/sessions?id=`, `/system?job=`, and `?task=` on a roadmap. Opening one from
   the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
   first choice is made with the arrow keys; switching to another
   record replaces it, so one Back still returns to the list. The ✕ and Escape go
@@ -238,10 +238,9 @@ The look is Carbon, the v0.50 design system.
   same page with anything else in its address (a filter or search changed while the record
   was open is kept), after a deep link, in a new tab, after another site, and in a browser
   without the Navigation API, so closing never leaves the dashboard. The page you land on
-  is read again, so a delete or a status change made just before closing shows (Today is
-  the exception: it shows such a change after a reload). Today, a
+  is read again, so a delete or a status change made just before closing shows. A
   roadmap, System and Sessions write the address with the browser's own history (their
-  server render does not read it). A page with no register column (Today, a roadmap)
+  server render does not read it). A page with no register column (a roadmap)
   shows the Inspector as the sheet at every width (`overlay`).
 - **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
   parameters once and reads and writes them through the module: several values are comma
@@ -267,126 +266,43 @@ The look is Carbon, the v0.50 design system.
 
 ## Pages
 
-### Today `/`
+### Overview `/`
 
-The landing page: what you are working on now, what you should work on, and what
-you can work on, with what needs you beside it.
+How the work and the workspace are doing, and where to look first. The page changes nothing: every number, row and
+failure leads to its own page. The menu, the tab bar and the browser tab still call it "Today" (`lib/nav.ts`,
+`lib/page-titles.ts`). It is `components/overview/Overview.tsx`; its loader is `lib/pages/overview.ts`.
 
-**The order** (`compareFocus` in `@dodd/tasks/derive`): the deadline first, the
-plan second. A deadline is *close* when it is past or within 7 days
-(`CLOSE_DAYS`).
-1. A close deadline: earliest due first.
-2. Planned ("Do it on") for today or earlier, deadline not close: earliest planned
-   day first.
-3. The rest: planned day, then due date.
+**Four numbers** from the [shared counts](tasks-and-mcp.md#shared-counts), each with its last 14 days as a line and a link to what is
+counted: decisions waiting (by kind), overdue tasks (with the oldest), tasks due today (how many are the agent's,
+how many are due tomorrow) and failing jobs (with the latest failure). The change since yesterday is shown only when
+yesterday is known. A number that can't be read is "–", one read in part says "at least".
 
-Ties go to priority. So a task planned for today but due on the 20th comes after
-one planned for the 18th but due on the 16th, and a task planned for today comes
-before one due in three weeks.
+**Projects needing attention.** Up to six projects in the order of the counts (3 × decisions + 2 × overdue + 1 × due
+today), with the state word of the Projects list. The line under them says how many more have work waiting and how
+many are quieter. A project label on tasks that is no project has no page, so it is only in the numbers.
 
-**Header.** The title bar's context line: the date and time, the open task count and
-how many items need you. When a source cannot be read it is named under the title, and
-when the tasks themselves cannot be read the page says so instead of showing an empty
-agenda. On a phone a row of jump chips (Needs you, Now, Agenda, Sessions) scrolls to
-each part; the address does not change.
+**Coming up · 7 days.** Tasks due from tomorrow to seven days ahead, and roadmap steps that have a date.
 
-**Needs you** (`lib/data/today-side.ts`, the `need` tab; frame `0111`). One list, the
-same items as before: Broken (job problems; first when there are any, else a calm line
-at the end), questions, review requests and rules from modules.
-Each row has a kind tag, its title and reason, and its buttons. The first four show on most screens, or two on short desktops
-(at most 820px tall). CSS makes the cut, so the server's first paint already has the final count.
-"Also waiting (N)" names the rest and unfolds them ("Show all N"). Below the list, and
-outside it, **Review changes and requests (N)** links to Review with Review's own count (the
-rail's number): it is a different list from Needs you.
+**Flow · 14 days.** Tasks opened and closed per day. "Closed" counts dropped tasks too. The total of closed tasks leads to that list.
 
-**Answering a question** (owner decision Q91, `lib/today-answer.ts`). A short question
-(one to three options of at most four words each) keeps its answers as buttons. A tap
-does not send the answer: the row shows "Answered X" with **Undo** and the seconds left,
-and the answer is sent after 5 seconds. Undo inside that window drops it, so nothing
-was written. An answer held when another one is tapped, when the tab is hidden, when you
-leave Today, or when the page is reloaded or closed is sent at once (with `keepalive`).
-After leaving Today, a failed send is shown in a dialog. After a reload, or a return
-through the back-forward cache, the page shows the answer as being saved and rereads;
-if the question is still listed, a dialog says the answer was not saved. A longer question shows
-one "Answer…" button that opens it in a sheet (`/?question=<id>`; Escape and Back close
-it). The sheet lists every option as a full-width button, with Other... and Dismiss.
-An answer picked there gets the same 5-second Undo on the row. Review has no
-question inspector yet, so the sheet stands in for it (Q87).
+**Health.** The job runs of the last 24 hours as dots; a failed job leads to its page. A run that ended but needs a
+look says "Check result", and a job that ended well after a failure says "failed, ok since". Below: the packs (and which have a newer release)
+and the last backup of the workspace's state, which is marked when it is older than 7 days. When nothing is wrong this is one line, "All healthy".
 
-**Agents and Dodd** fold under Needs you. Agents lists AI tasks running and ready to hand
-off: the first tasks of the `ready` work scope, overdue ones included, and "and N more
-ready" linking to `?scope=ready`. Dodd lists Release (a release branch with unreleased
-changes, or a newer release to install), Clean up (untracked sessions), Learning loop
-(lessons that came back after injection; candidates and errors) and FYI (job health,
-today's reports, the notices sessions sent this week). A group shows its first three
-rows and "Show N more".
+**Since yesterday.** What was finished in the last 24 hours, from the activity feed: releases, tasks an agent closed, roadmap steps
+and missions. An entry that came after you last saw the page has a green mark for 10 minutes. When you last saw it is
+kept in this browser (`dodd.overview.seen`), never in the workspace.
 
-**Open agenda** (`lib/data/today-agenda.ts`). The user's open tasks with a switch:
-**All open** (the `open` scope: the same count as Tasks), **Planned today** (the
-`planned` scope, as in the brief and `/tasks?scope=planned`: every open task, in any
-open status, with a planned day on or before today, never cut to the top picks),
-**Overdue** and **Waiting or blocked** (one filter for both; its group shows the split,
-"2 waiting · 0 blocked", from the same `waiting` and `blocked` scopes as the Board's
-columns), each with its count, and "Open Tasks" for the full list. Under the switch,
-the week in one line (`horizon` in `lib/data/today-plan.ts`: overdue, today, later
-this week, dated after the window) links to Tasks, to what is due this week. Under All open:
-- **Now**: the task to start with (the first overdue, else the first started, else the
-  first pick), with Mark as Doing, Reschedule and Skip, and the tasks a Claude session is working
-  on (presence, active in the last 10 minutes).
-- The rest in groups, each task once: **Overdue**, **In progress** (started, not late, or
-  with a live session), **Can work on** (open, by the order above; the top five picks,
-  marked "top 5 of N" when there are more), and **Waiting or blocked**, folded and never in
-  the plan, even when overdue.
-- When All open lists fewer tasks than its count, a line says how many it shows and what
-  it leaves out (picks beyond the top five, tasks ready for an agent or planned for a
-  later day), with a link to all open tasks.
+**When it reads.** A change to a task, a roadmap, a question or the activity log shows at once (`/api/overview/events`).
+Job runs, packs and backups show at the next read, every 2 minutes while the page is visible. After 5 minutes without a
+good read the top bar says "Not updated for 6 min", with Retry.
 
-A row shows the key, priority, title, project, owner, planned day and deadline, one
-signal (a live session, a question waiting, owned by an agent), its checklist progress and
-its due or state badge. Mark as Doing uses the first active status label and changes only the status.
-Hovering or selecting a row shows Mark as Doing, Reschedule and
-Done (with `ifUpdated`, so an edit made meanwhile is reported). Where there is no hover (a
-phone, or any pointer that cannot hover) the buttons are always shown as 44px targets. A
-task with a question waiting shows the question's answers instead, with the same Undo.
-Clicking a row opens the task in the Tasks page's inspector, as a sheet over Today
-(`/?task=`; Back closes it). j and k move between rows.
+**A source that can't be read** is named at its own part with Retry, and the other parts stay. Only a source that
+does not exist counts as empty.
 
-**Session continuity** (`lib/data/today-continuity.ts`, right column). The agent
-sessions of the last 7 days from the same readers as Activity (Claude Code, Codex, Antigravity),
-newest first, five rows; scheduled Dodd runs are left out and "All sessions" opens the rest. Each row says how
-the session ended **as far as the workspace knows**: *Completed* (a session log with a summary,
-or the full log, records it), *Interrupted* (only a handoff records it) or *Not logged yet* (nothing
-does). A log file counts for a session only when its frontmatter names that session, so a handoff
-stays Interrupted when another session's summary sits in the same folder. It never says "running": there is no heartbeat behind it. Each row has the session's own
-**copy-only** resume command for its harness (`claude --resume`, `codex resume`,
-`agy --resume`, run from its folder); the button copies and says "Copied" only after the clipboard
-write succeeded, and is off when the session's folder is gone. Nothing here starts an agent. A
-harness whose sessions cannot be read, or whose home exists but cannot be listed, is named
-("Could not read: Codex."), never shown as an empty week. Reported-against-verified
-claims (contract-activity rule 3) are not drawn: no session records one yet.
-
-**Workspace** (right column, under continuity). Three counts: projects, active missions,
-and inbox notes / inbound items; Missions opens `/missions`. Under them, each project with its open tasks and open
-questions (or its status when none waits), linking to its project page. A count that
-cannot be read shows "–" and is named, never shown as zero. The block is streamed
-(`<Suspense>`), so the rest of Today never waits on the project manifests.
-
-**Layout.** The page is in reading order in the DOM: Needs you, the agenda, then
-continuity and Workspace, so Tab and a screen reader follow what is seen. A wide screen
-places continuity and Workspace in a right column (8/4); at 1240px and under, and on a
-phone, it is one column in that order (contract-responsive L4).
-
-**Sources.** Folded at the bottom: the module tiles from `contributes.overview`
-(`tickets`, `upcoming`), plus Today's reports and Activity. A source
-that cannot be read says so on its card; nothing is hidden.
-
-**Badges** (`components/ui/Badges.tsx`) are shared with Tasks (list and board), the
-task view and Missions: a due badge (late: red; today: amber; this week:
-outlined; planned only: dashed; none: quiet) and a priority badge (signal bars and
-the id; tinted only when the task settings give the priority a tone).
-
-Keys: `j` / `k` move between task rows, Enter opens the selected one, Escape
-closes a dialog, `1`-`9` go to a page.
+**Layout.** At 1920×1080 the page fills the window: two thirds and one third, and "Coming up" and "Since yesterday"
+scroll by themselves. On a lower window the page scrolls. At 1240px and under it is one column. A phone shows the numbers two by
+two, then the projects, health, four entries of "Since yesterday", what comes up and the flow.
 
 ### Missions `/missions`
 
@@ -421,7 +337,7 @@ says so; a roadmap that cannot be read is named, not hidden.
 - A mission whose README has `project: <KEY>` shows that key, and the project
   filter matches it.
 - A flag is a Needs-you item that names one of the mission's tasks, numbered with
-  its rank on Today.
+  its rank in that list.
 - "Open ground" holds the Needs-you items that name no mission task and the open
   tasks that belong to no mission; it sits above the register on the Active view.
 
@@ -542,7 +458,7 @@ bar by status), the streams, a warning when steps disagree with their tasks, whe
 and the status. The project's column and filter appear once a roadmap has a project. The list
 reads again by itself when a roadmap file changes, and names a roadmap whose file can't be read.
 
-What waits on you is not on the list: a question is answered on Today, and a roadmap's own page
+What waits on you is not on the list: a roadmap's own page
 shows all of its own. It is owner actions plus open questions asked by the roadmap's
 tasks, counted once (`tallyWaiting` in `@dodd/roadmaps/waiting`) for each stream card ("1
 decision for you") and the brief; a question belongs to the first stream whose step uses its
@@ -601,7 +517,7 @@ fade and a line of text under the board say it scrolls sideways.
 each displayed count stands for. A scope is a rule over one task and today's date, never over what another list
 took, so the number, the Tasks list its link opens, the brief's group and the MCP `task_list` `scope` are the
 same records. A task in two scopes counts in both. "Today" is the workspace's date, on the machine that holds
-the workspace: Today computes with it and Tasks receives it from the server, so a browser in another time
+the workspace: Overview computes with it and Tasks receives it from the server, so a browser in another time
 zone sees the same overdue and due-today records on both pages. The root layout also hands the browser that
 machine's time zone (`components/shell/WorkspaceClock.tsx`, `lib/zone-time.ts`): the task inspector, Quick
 add's `today` and weekdays, Inbox capture times and the Sessions day groups all use it.
@@ -610,9 +526,9 @@ add's `today` and weekdays, Inbox capture times and the Sessions day groups all 
 | --- | --- |
 | `open` | Every task not in the closed category. |
 | `overdue` | Open, due before today, including waiting and blocked. |
-| `overdue-workable` | The same without waiting and blocked (Today's overdue). |
+| `overdue-workable` | The same without waiting and blocked. |
 | `due-today` | Open, due today. |
-| `due-week` | Open, due from today to 7 days ahead, without waiting and blocked (Today's due this week). |
+| `due-week` | Open, due from today to 7 days ahead, without waiting and blocked. |
 | `in-progress` | Every task in the active category, late or due today included. |
 | `waiting`, `blocked` | Open tasks in that category. |
 | `planned` | Any open task (started, waiting or blocked included) planned for today or earlier. |
@@ -658,9 +574,9 @@ copy-only resume command (`claude --resume <id>`, `codex resume <id>` or
 the Sessions page copies (`--resume` finds a session by its folder); when that folder is gone the button
 says "Folder gone" and copies nothing. The button copies text and says
 "Copied"; it never starts anything. A session whose transcript is not found shows no
-command (`GET /api/tasks/:id/sessions` answers each session's agent and folder). Today and a
-roadmap open the same task inspector as a sheet over their page (`TaskDetail` with
-`overlay`), with `?task=` in their address. A task id that does not exist, or is not a
+command (`GET /api/tasks/:id/sessions` answers each session's agent and folder). A
+roadmap opens the same task inspector as a sheet over its page (`TaskDetail` with
+`overlay`), with `?task=` in its address. A task id that does not exist, or is not a
 valid id, shows "Task not found" instead of loading forever.
 
 **The task panel**: status and priority menus come from the task settings. The
@@ -947,7 +863,7 @@ One tab per source declared by modules (`contributes.inbound` with
 
 | Tab | Grouping | Notes |
 | --- | --- | --- |
-| GitHub | by repository | Searches with `gh`. "Awaiting my review" is only reviews requested from you personally (`user-review-requested:@me`); one asked of a team you belong to is not listed or counted on Today. "My PRs" is your open pull requests. Every pull request row shows its CI (passing, failing, running or no checks), draft and review decision, open review threads and comment count (one GraphQL search per list; threads count the first 100 on a PR). Filters: awaiting my review, my PRs, needs work (failing CI, open threads or changes requested), issues. |
+| GitHub | by repository | Searches with `gh`. "Awaiting my review" is only reviews requested from you personally (`user-review-requested:@me`); one asked of a team you belong to is not listed or counted. "My PRs" is your open pull requests. Every pull request row shows its CI (passing, failing, running or no checks), draft and review decision, open review threads and comment count (one GraphQL search per list; threads count the first 100 on a PR). Filters: awaiting my review, my PRs, needs work (failing CI, open threads or changes requested), issues. |
 | Jira | by project | Read from `.dodd/cache/inbound/`. |
 | Slack | by day | Read from `.dodd/cache/inbound/`. |
 | Calendar | by day | Shows your RSVP. |
@@ -1369,7 +1285,7 @@ Activity > Feed now, and the old address redirects there keeping `?days=` and `?
   is always visible (never folded behind "Show"): "Scheduler off · N enabled jobs will not run
   on schedule", the reason and how to restore scheduling, and that Run now still works. While it
   is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
-  list and in the job's inspector, and no job is called Late (on Jobs, Today's Needs you and the
+  list and in the job's inspector, and no job is called Late (on Jobs and in the
   brief), since nothing was due to start it. A switched-on job with no next due time reads "none";
   "unavailable" means the job has no run state to read.
   The job switch is labelled "Enabled".
@@ -1603,7 +1519,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 1 | `shell.nav` | Every rail or More link, Back and Forward, deep links, unknown ids, 404s |
 | 2 | `capture.triage` | Capture, Inbox order, Process a note into a task |
 | 3 | `tasks.crud` | Quick add with tokens, edit, status, comment, the four views, the inspector |
-| 4 | `tasks.from-today-roadmap` | A task from Today or a roadmap chip is the same inspector |
+| 4 | `tasks.from-roadmap` | A task from a roadmap chip is the same inspector |
 | 5 | `today.decide` | Long answer options, answering, undo |
 | 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, the counts |
 | 7 | `system.jobs` | The job inspector, run history, switch off and on, Run now |
@@ -1620,7 +1536,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
 | 25 | `pictures.click`, `pictures.look`, `pictures.enforce` | A picture from another website: no request before the click, one after it, on every page that renders Markdown, also with `DODD_CSP=enforce`; the look, a failure, the owner's own pictures. Its own servers and workspace |
 | 27 | `page-kit.*` | What every list page does, on the kit's example page: address, count, states, focus, widths |
-| 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Today. Its own server and workspace |
+| 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and what waits on a roadmap's own page. Its own server and workspace |
 | 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
 | 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
 | 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
@@ -1658,7 +1574,7 @@ Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts
 then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
 ("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
-`/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
+`/favicon.ico` redirects to it. A page that opens records without a server round trip (the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
 it names a record only while that record is open. A record's name or an id taken from the address is cut at
 40 characters, and the error pages are titled "This page could not be shown · Dodd" and "Something went wrong · Dodd".
@@ -1677,9 +1593,7 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
 | `n` | global | Capture (the brain dump) |
 | `1`-`7` | global | Go to the nth rail destination (Today 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
-| `j` / `k` | Today | Next / previous stop, while focus is inside the open agenda (Tab to a row first) |
-| Enter | Today | Run the selected stop's primary action |
-| `j` / `k` | Library, Inbound | Next / previous item (Today has its own, above) |
+| `j` / `k` | Library, Inbound | Next / previous item |
 | `/` | Library | Focus search |
 | `r` | Library | Refresh |
 | `m` | Library | Mark the selected report read or unread |
@@ -1698,19 +1612,19 @@ the global keys are off.
 
 ## Needs you rules
 
-From `lib/data/attention.ts`. Severity order is critical, then attention, then
+The brief (`GET /api/brief`) and the flags of Missions use them; no page lists them. From `lib/data/attention.ts`. Severity order is critical, then attention, then
 notice; newest first within a severity.
 
 | Id | Severity | When |
 | --- | --- | --- |
 | `job:X:stuck` | critical | The last run has been `running` for more than 30 minutes. |
-| `job:X:failing` | critical | 3 or more failures in a row. Buttons: switch off, run, view log. |
+| `job:X:failing` | critical | 3 or more failures in a row. |
 | `job:X:failed` | critical | The last run failed. |
 | `job:X:degraded` | attention | The last run succeeded but had blocked tool calls. |
 | `job:X:late` | attention | A scheduled fire is overdue. |
 | `job:X:never` | notice | Switched on, scheduled, never run. |
 | `jobs:scheduler-off` | notice | The scheduler is off but jobs are switched on. |
-| `question:<id>` | attention | An open question in the decisions queue. One button per option. |
+| `question:<id>` | attention | An open question in the decisions queue. |
 | `task:<id>:overdue` | attention | Past its due date. |
 | `tasks:due-today` | notice | Tasks due today. |
 | `tasks:ready-for-agent` | notice | Owner `ai`, a status in the `open` category, with a `## Brief`. |

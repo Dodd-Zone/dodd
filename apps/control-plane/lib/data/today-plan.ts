@@ -1,6 +1,6 @@
-// The work plan on Today: which of the user's own tasks to work on, in order,
-// and the week strip above it. Pure: tasks in, a plain serialisable plan out (it
-// crosses to the client component). The side panel is lib/data/today-side.ts.
+// The work plan: which of the user's own tasks to work on, in order, and the week
+// strip above it. Pure: tasks in, a plain serialisable plan out (it crosses to the
+// client component). liveByTask is also what the ties go by (lib/ties.ts).
 //
 // Order (compareFocus in @dodd/tasks/derive): the deadline first, the plan
 // second. A deadline within CLOSE_DAYS (or past) is close and sorts by due date;

@@ -498,8 +498,7 @@ It never writes a lesson. Decisions happen on the dashboard's **Lessons** page
 Both intake jobs retain valid entries from partially invalid sources and list
 source-specific errors in their logs and the review pages. `lessons-intake`
 treats invalid sources as a warning: it exits 0, prints a `warning: partial
-intake` line, and Today shows a notice naming how many session logs or reports could not be
-read, so one bad log does not mark the job broken. It exits nonzero only when the
+intake` line, so one bad log does not mark the job broken. It exits nonzero only when the
 run itself fails (no workspace, or the queue cannot be written).
 `proposals-intake` still exits nonzero for a partial run, since its errors also
 cover the GitHub issue lookup. Affected source portions remain retryable; missing summaries and

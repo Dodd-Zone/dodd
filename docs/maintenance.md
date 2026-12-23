@@ -5,7 +5,7 @@
 | Check | How |
 | --- | --- |
 | The whole install | `node ops/scripts/doctor.mjs --ws <workspace>` ("Checking an install", below) |
-| Jobs | System > Jobs: a banner names the worst late, failed, degraded or invalid job. Today shows failing and stuck jobs. |
+| Jobs | System > Jobs: a banner names the worst late, failed, degraded or invalid job. Overview shows failing jobs. |
 | Content | `/library/health`: broken links, missions without a status, incomplete session logs, old unread reports, old inbox notes. |
 | Config | System > Jobs shows a banner when `dodd.config.yaml` is broken. The Library shows one when `content.yaml` is invalid. The nav warns about unknown `display.pages` ids. |
 | Job definitions | `pnpm --filter @dodd/job-config validate` |

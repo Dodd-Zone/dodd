@@ -12,7 +12,7 @@ import { jobIsLate } from "@/lib/job-health";
 import type { Decision, Task } from "@dodd/tasks";
 import { answerPreconditionOf } from "@dodd/tasks/decisions";
 import { isDueToday, isOpen, isOverdue, isReadyForAgent, localDate } from "@dodd/tasks/derive";
-import type { AttentionAction } from "@/components/shell/AttentionActions";
+import type { AttentionAction } from "@/lib/attention-actions";
 
 export type { AttentionAction };
 

@@ -9,7 +9,6 @@
 // through, so a project or label filter narrows the week too. A task sits on its
 // deadline when that is close, else on its planned day (marked). Every task is
 // a button that opens it in the inspector; nothing is capped, the page scrolls.
-// Today keeps a one-line summary of this (components/today/TodayView.tsx).
 
 import { useMemo } from "react";
 import Link from "next/link";

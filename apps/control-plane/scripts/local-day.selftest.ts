@@ -19,7 +19,6 @@ void (async () => {
   const { scaffoldItem } = await import("../lib/capture");
   const { daySpark } = await import("../lib/day-spark");
   const { buildProjects } = await import("../lib/projects-model");
-  const { buildSide } = await import("../lib/data/today-side");
   const { getContentHealth } = await import("../lib/data/content-health");
 
   let passed = 0;
@@ -73,16 +72,6 @@ void (async () => {
     assert.equal(meta["T-0001"], "To do · 2026-11-20");
     assert.equal(meta["T-0002"], "To do · 2026-11-19", "a day written without a time stays as written");
     assert.equal(meta.m, "Mission · active · 2026-11-20");
-  });
-
-  await check("the side panel counts a question's age from its local day", AHEAD, () => {
-    const at = (when: string) => buildSide({
-      attention: [{ id: "question:Q-1", source: "question", severity: "attention", title: "Ship?", reason: "", href: "/", when }],
-      agentRunning: [], agentReady: [], agentReadyTotal: 0, unreleased: [], releases: [], releaseCheckedAt: null, jobs: null, reportsToday: [], notices: [], today: "2026-11-20",
-    }).flatMap((t) => t.groups).flatMap((g) => g.rows).find((r) => r.id === "question:Q-1")?.age;
-    assert.equal(at("2026-11-19T12:00:00.000Z"), "today", "20 November, 02:00, on Kiritimati");
-    assert.equal(at("2026-11-19T09:00:00.000Z"), "1d");
-    assert.equal(at("2026-11-19"), "1d", "a day written without a time stays as written");
   });
 
   await check("an old note with no date of its own shows the local day of its file", AHEAD, async () => {

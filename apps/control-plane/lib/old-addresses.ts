@@ -1,6 +1,6 @@
 // Old queries on addresses that stay: /tasks?scope=overdue, /system?tab=activity. The page calls these itself,
 // because only it knows which query it reads today; an address that moves as a whole is a row in lib/redirects.mjs.
-// Pure. Tasks uses tasksRedirect, today's Health and System pages healthTabRedirect and systemTabRedirect.
+// Pure. Tasks uses tasksRedirect, the start page startRedirect, today's Health and System pages healthTabRedirect and systemTabRedirect.
 // renamedQuery holds the redesign's names (page-specs, "Address"): a page calls it from the slice that rebuilds it.
 // Pinned by scripts/old-urls.selftest.ts and scripts/detail-param.selftest.ts.
 
@@ -60,6 +60,13 @@ export function tasksRedirect(query: string | URLSearchParams, statuses: readonl
 }
 
 type Params = Record<string, string | string[] | undefined>;
+
+/** Where a record that the former start page opened has its page now: /?task=, /?question=. Null: no such address. */
+export function startRedirect({ task, question }: Params): string | null {
+  const [t, q] = [task, question].map((given) => (Array.isArray(given) ? given[0] : given));
+  if (t) return `/tasks?task=${encodeURIComponent(t)}`;
+  return q ? `/review?item=question:${encodeURIComponent(q)}` : null;
+}
 
 const HEALTH_TABS: Record<string, string> = { next: "/library/next", knowledge: "/library/health#health-knowledge", install: "/status" };
 

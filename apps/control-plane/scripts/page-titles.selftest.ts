@@ -163,7 +163,7 @@ check("every PAGE_TITLES entry is a page that exists and the titles are distinct
 });
 
 check("the pages that open records by shallow routing keep their tab title in step", () => {
-  for (const file of ["components/today/TodayView.tsx", "app/tasks/page.tsx", "components/missions/MissionsView.tsx", "components/sessions/SessionsView.tsx"]) {
+  for (const file of ["app/tasks/page.tsx", "components/missions/MissionsView.tsx", "components/sessions/SessionsView.tsx"]) {
     assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle \/>/, file);
   }
   assert.match(fs.readFileSync(path.join(APP, "missions", "page.tsx"), "utf8"), /pageMeta\("\/missions", await searchParams\)/, "a direct load of /missions?mission=");
