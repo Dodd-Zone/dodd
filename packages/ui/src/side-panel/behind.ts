@@ -47,10 +47,11 @@ export function openerOf(el: Element | null): Element | null {
 
 export interface Place { row: HTMLElement; index: number }
 
-/** The row whose record is open, and the how manieth it is. */
+/** The row whose record is open, and the how manieth it is. Where two rows show it, the one that was pressed. */
 export function placeOf(list: Element | null | undefined, opener: Element | null): Place | undefined {
   const rows = rowsOf(list);
-  const row = rows.find((r) => r.closest('.dodd-row[data-selected]')) ?? rows.find((r) => r === opener);
+  const open = rows.filter((r) => r.closest('.dodd-row[data-selected]'));
+  const row = open.find((r) => r === opener) ?? open[0] ?? rows.find((r) => r === opener);
   return row && { row, index: rows.indexOf(row) };
 }
 
