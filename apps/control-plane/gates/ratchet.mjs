@@ -16,7 +16,9 @@ export const POLICY_GROWS = [
 ];
 export const POLICY_SHRINKS = [
   'css.ignores', 'css.tokenFiles', 'css.referenceFiles', 'code.ignores', 'code.uiDirs',
-  'edges.neutral', 'edges.allowedWidth', 'edges.allowedColours', 'edges.selectedSelectors',
+  'edges.neutral',
+  // Gone since D66. The base may still have them.
+  'edges.allowedWidth', 'edges.allowedColours', 'edges.selectedSelectors',
 ];
 /** Suppression file -> the gate file whose absence at the base makes it a new one. */
 const SUPPRESSIONS = { stylelint: 'stylelint.gates.mjs', eslint: 'eslint.gates.mjs', edges: 'edges.mjs' };

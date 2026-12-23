@@ -5,7 +5,7 @@ import { expectNotClipped } from "../lib/assertions.mjs";
 import { flow } from "../lib/spec.mjs";
 
 flow("projects.hub", { parallel: true }, async ({ page, go }) => {
-  await go("/projects");
+  await go("/projects?status=all");
   const hubs = await page.locator("main a[href^='/projects/']").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
   assert.deepEqual(hubs.sort(), ["/projects/ATLAS", "/projects/LEDGER", "/projects/ORBIT"], "the register lists the three fixture projects");
   await expectNotClipped(page, { scope: "main" });
@@ -14,7 +14,7 @@ flow("projects.hub", { parallel: true }, async ({ page, go }) => {
     await go(hub);
     await expectNotClipped(page, { scope: "main" });
     if (hub !== "/projects/ATLAS") continue; // the fixture gives ATLAS every tab (a report page, settings, tasks)
-    const tabs = await page.locator("nav.pf-tabs a[href^='/projects/']").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
+    const tabs = await page.locator(".dodd-project .dodd-tabs a").evaluateAll((a) => [...new Set(a.map((x) => x.getAttribute("href")))]);
     assert.ok(tabs.length >= 2, `${hub} has tabs (found ${tabs.length})`);
     for (const tab of tabs) {
       const res = await go(tab);

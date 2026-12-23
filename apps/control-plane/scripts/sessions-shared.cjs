@@ -5,11 +5,11 @@
 const fs = require('fs');
 const path = require('path');
 const { StringDecoder } = require('string_decoder');
-const { replaceTokens } = require('../../../packages/core-lib/src/token-shapes.mjs');
+const { maskSecrets } = require('../lib/mask-secrets.mjs');
 
 /** The readers' common flags (see claude-sessions.cjs for what each does). */
 function parseArgs(argv) {
-  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, concurrency: 16 };
+  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, tree: false, concurrency: 16 };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--limit' && argv[i + 1]) {
       o.limit = parseInt(argv[++i], 10) || 50;
@@ -25,6 +25,8 @@ function parseArgs(argv) {
       o.by = argv[++i];
     } else if (argv[i] === '--all') {
       o.includeJunk = true;
+    } else if (argv[i] === '--tree') {
+      o.tree = true;
     } else if (argv[i] === '--concurrency' && argv[i + 1]) {
       o.concurrency = parseInt(argv[++i], 10) || 16;
     }
@@ -108,28 +110,8 @@ function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Search snippets and tool calls come from tool output too (cat .env, curl
-// headers, env dumps), so values that look secret are masked before they
-// reach the page: the value after a token / secret / password / cookie / key
-// name, a Bearer or Basic credential, a GitHub token, a JWT (one part of it is
-// enough here), and long base64 or hex runs.
-// Hyphenated slugs and UUIDs are left alone (the hyphens break the run).
-// A name is looked at once, from its first character: a start at every word inside it would take the square of a
-// text's length, minutes for a megabyte in one piece.
-const SECRET_KV = /(?<![\w.-])(?=[\w.-]*(?:token|secret|passw(?:or)?d|pwd|cookie|api[_-]?key|private[_-]?key|auth|bearer|credential))([\w.-]+)(\s*[=:]\s*)(["']?)([^\s"',;&]{6,})/gi;
-const SECRET_SCHEME = /\b(Bearer|Basic)\s+[\w.~+\/=-]{8,}/gi;
-const SECRET_JWT = [{ id: 'token-jwt', re: /\beyJ[\w-]{8,}(?:\.[\w-]+){0,2}/g }];
-const SECRET_RUN = /[A-Za-z0-9+\/=_]{32,}/g;
-
-function maskSecrets(text) {
-  // Scheme first: "Authorization: Bearer x" would otherwise mask only "Bearer".
-  const named = String(text)
-    .replace(SECRET_SCHEME, '$1 •••')
-    .replace(SECRET_KV, '$1$2$3•••');
-  return replaceTokens(named, () => '•••', { also: SECRET_JWT })
-    .replace(SECRET_RUN, (run) => (/[0-9]/.test(run) && /[A-Za-z]/.test(run) ? '•••' : run));
-}
-
+// Search snippets and tool calls come from tool output too, so they are masked
+// (lib/mask-secrets.mjs) before they reach the page.
 function buildSnippet(content, terms, contextChars = 80) {
   content = maskSecrets(content);
   const lower = content.toLowerCase();
@@ -274,7 +256,7 @@ function readHead(filePath, bytes) {
     const buf = Buffer.alloc(bytes);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const lines = buf.slice(0, n).toString('utf8').split('\n');
-    if (lines.length > 1) lines.pop();
+    if (lines.length > 1 || n === bytes) lines.pop();
     return lines;
   } catch {
     return null;
@@ -300,6 +282,54 @@ function* linesAfter(filePath, skip) {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+/** The records in the last 64 KB of a file, newest first. A torn or cut line is left out. */
+function readTail(filePath, size) {
+  const bytes = Math.min(size, 65536);
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(bytes);
+    fs.readSync(fd, buf, 0, bytes, size - bytes);
+    const out = [];
+    for (const line of buf.toString('utf8').split('\n').reverse()) {
+      try {
+        const obj = JSON.parse(line);
+        if (obj && typeof obj === 'object') out.push(obj);
+      } catch { /* cut */ }
+    }
+    return out;
+  } catch {
+    return [];
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+  }
+}
+
+/** The copy of a session that was written last, as the list over all agents shows it; the first of equals. */
+function newestOf(files) {
+  const time = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
+  return files.reduce((best, file) => (best && time(best) >= time(file) ? best : file), null);
+}
+
+/** The file is there and this process may not read it. */
+function unreadable(filePath) {
+  try {
+    fs.closeSync(fs.openSync(filePath, 'r'));
+    return false;
+  } catch (e) {
+    return e.code !== 'ENOENT';
+  }
+}
+
+/** One session of --tree: what the list over all agents needs of it, with its subagents, oldest first. */
+function treeRow(row, id, file, children) {
+  const { size: bytes, mtimeMs } = fs.statSync(file);
+  return {
+    sessionId: id, label: row.label, job: row.job, startedBy: row.startedBy, ranIn: row.ranIn, startTime: row.startTime, mtime: row.mtime,
+    file, bytes, mtimeMs, children: children.sort((a, b) => (a.startedAt || '').localeCompare(b.startedAt || '')),
+  };
 }
 
 /**
@@ -355,5 +385,9 @@ module.exports = {
   linesOf,
   readHead,
   linesAfter,
+  readTail,
+  newestOf,
+  unreadable,
+  treeRow,
   finishList,
 };

@@ -28,7 +28,7 @@
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { passPreconditions } from './lib/council-pass.mjs';
 import { REVIEW_WORD } from './lib/review-gate.mjs';
-import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, WORD, appEnv, bindingSuffix, councilConfig, councilStatusOf, ghApi, normalizeState, postCouncilStatus, prNow, requireCouncilApp, verifyBot } from './lib/council.mjs';
+import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, WORD, appEnv, bindingSuffix, councilConfig, ghApi, normalizeState, postCouncilStatus, postedStatusOf, prNow, requireCouncilApp, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-status.mjs --repo <owner/name> --pr <n> --sha <40-hex> --state PASS|FIX|HOLD [--tier T1|T2|T3] [--scores <text>] [--round <n>] [--url <link>]';
 
@@ -85,7 +85,7 @@ export function recordCouncil(o, env = process.env) {
   postCouncilStatus(o.repo, o.sha, state, description, { env: postEnv, url: o.url });
   let combined;
   try {
-    const mine = councilStatusOf(o.repo, o.sha, env);
+    const mine = postedStatusOf(o.repo, o.sha, env);
     if (!mine || mine.creatorId !== cfg.botId) throw new Error(`the newest dodd/council status is not the council app's (creator ${mine?.creator ?? 'none'})`);
     combined = ghApi(`repos/${o.repo}/commits/${o.sha}/status`, { env });
   } catch (e) {

@@ -5,9 +5,10 @@ import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { LARGE } from "../lib/device.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
 
 const FAMILY = ["select", "multi-select", "combobox"];
+const check = checkOn(...FAMILY, "text-field-and-textarea");
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 const expanded = (control) => control.getAttribute("aria-expanded");
@@ -500,7 +501,7 @@ describe("on a phone", { concurrency: true }, () => {
     await several.getByRole("combobox").click();
     await several.getByRole("option", { name: "Job" }).click();
     await several.getByRole("button", { name: "Done" }).click();
-    assert.deepEqual([await several.getByRole("listbox").count(), await line(several.getByRole("combobox"))], [0, "Type · 1"]);
+    assert.deepEqual([await several.getByRole("listbox").count(), await line(several.getByRole("combobox"))], [0, "Type: Job"]);
   }, { view: "phone" });
 
   check("combobox: the sheet has the text field, with 16px text, and gives the focus back", async ({ page, ex, events }) => {

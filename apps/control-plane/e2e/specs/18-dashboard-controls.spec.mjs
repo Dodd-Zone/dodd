@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 
@@ -41,12 +42,12 @@ flow("Add project validation and color selection", {}, async ({ page, go }) => {
 });
 
 flow("Owner options use their visible names", {}, async ({ page, go }) => {
-  await go("/tasks?view=list&task=T-0008");
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  const group = page.getByRole("radiogroup", { name: "Who does it" });
-  for (const name of ["Me", "AI"]) {
-    assert.equal(await group.getByRole("radio", { name, exact: true }).count(), 1);
-  }
+  await go("/tasks?task=T-0008");
+  const owner = page.locator(".dodd-panel").getByRole("combobox", { name: "Owner", exact: true });
+  await owner.waitFor();
+  await settled(page);
+  await owner.click();
+  assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Me", "Agent"]);
 });
 
 flow("Search announces settled results outside the listbox", { kinds: ["desktop"] }, async ({ page, go }) => {
@@ -62,21 +63,26 @@ flow("Search announces settled results outside the listbox", { kinds: ["desktop"
   assert.equal(await input.getAttribute("aria-activedescendant"), null);
   assert.ok(await status.evaluate((el) => !el.closest("[role=listbox]")));
   await input.fill(">");
-  await eventually(async () => assert.match(await status.textContent(), /3 matches/));
+  await eventually(async () => assert.match(await status.textContent(), /4 matches/));
   await page.keyboard.press("ArrowDown");
   assert.equal(await input.getAttribute("aria-activedescendant"), "palette-option-1");
   assert.ok(await input.evaluate((el) => el === document.activeElement));
 });
 
-flow("The agenda names its status change and keeps the waiting queue reachable", { kinds: ["desktop"] }, async ({ page, go }) => {
+flow("The agenda changes only the owner's tasks and keeps the waiting queue reachable", { kinds: ["desktop"] }, async ({ page, go }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await go("/");
   const now = page.locator(".td-now");
-  const action = now.getByRole("button", { name: "Mark as Doing" });
-  assert.equal(await action.count(), 1);
-  assert.match(await now.innerText(), /Changes task status only/);
-  const box = await action.boundingBox();
-  assert.ok(box.y + box.height <= 720);
+  // The first one is an agent's: it can be opened here, not changed.
+  assert.match(await now.innerText(), /cold start/);
+  assert.equal(await now.getByRole("button", { name: /^(Mark as|Done|Reschedule)/ }).count(), 0);
+  const mine = page.getByRole("group", { name: /Write the runbook section/ });
+  // They show under the mouse.
+  await mine.hover();
+  assert.equal(await mine.getByRole("button", { name: /^(Mark as Doing|Done)$/ }).count(), 2);
+  const agents = page.getByRole("group", { name: /Draft the migration notes/ });
+  await agents.hover();
+  assert.deepEqual(await agents.getByRole("button").allInnerTexts(), ["Open"]);
   const needs = page.locator(".td-needs");
   const total = await needs.locator(".td-need").count();
   assert.equal(await needs.locator(".td-need:visible").count(), 2);
@@ -97,7 +103,7 @@ flow("The agenda names its status change and keeps the waiting queue reachable",
 });
 
 flow("Whole words filters project context and keeps the query", {}, async ({ page, go }) => {
-  await go("/library/project-context?project=ATLAS&q=Atla");
+  await go("/projects/ATLAS?tab=context&q=Atla");
   const inspector = page.getByRole("region", { name: "Project context inspector", exact: true });
   const toggle = inspector.getByRole("checkbox", { name: "Whole words", exact: true });
   const excerpts = inspector.getByText("An excerpt around the match.").filter({ visible: true });

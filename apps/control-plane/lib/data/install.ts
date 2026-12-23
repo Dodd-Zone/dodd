@@ -1,6 +1,6 @@
 import "server-only";
 
-// Install status for Dodd status (/status): this core's version and how it
+// Install status for System > Versions and updates: this core's version and how it
 // stands against the remote, the workspace migrations it still needs, and the
 // packs whose requires.core it does not meet. The same facts ops/scripts/doctor.mjs
 // reports, which checks much more and is the full check.
@@ -18,6 +18,7 @@ import { compareVersions, coreVersion } from "@dodd/core-lib";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { jobSources, listModules, loadWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { readableRoots } from "@/lib/readable-roots";
 import { isStaging } from "@/lib/staging";
 import { installedRevision, updateOutcome, type CliUpgradeReceipt } from "../../../../ops/scripts/lib/update-receipts.mjs";
 import { repoName, versionInfo } from "../../../../ops/scripts/lib/versions.mjs";
@@ -53,7 +54,7 @@ export interface InstallStatus {
   /** Modules skipped for their requires.core, or with a malformed range. */
   packProblems: { module: string; message: string }[];
   /** Lock entries for packs that are not installed on this machine. Informational, not a problem. */
-  packNotes: { pack: string; message: string }[];
+  packNotes: { pack: string; message: string; /** The pack is gone and its "off" is still remembered. */ stale?: boolean }[];
   /** Modules that declare requires.core and fit. */
   packsChecked: number;
   /** Each pack repo behind moduleRoots: its version and the newest release git knows. */
@@ -134,6 +135,8 @@ export interface UpdateStatus {
   startedAt?: string;
   /** When the restart failed after the upgrade: what the upgrade itself ended as. */
   upgradeState?: string;
+  /** "prepare": it failed while the dashboard still ran, before anything was stopped or changed. */
+  phase?: string;
   port?: number;
 }
 
@@ -217,13 +220,15 @@ async function migrations(): Promise<{ rows: MigrationRow[]; error: string | nul
     const parsed = JSON.parse(stdout) as { migrations: MigrationRow[] };
     return { rows: parsed.migrations, error: null };
   } catch (e) {
-    return { rows: [], error: (e as Error).message.split("\n")[0] };
+    // What migrate.mjs says itself; the message of the call is only its command line.
+    const { stderr, message } = e as Error & { stderr?: string };
+    return { rows: [], error: (stderr?.trim() || message).split("\n")[0] };
   }
 }
 
 /** Lock entries whose pack is not installed here (the lock is shared between machines). Not problems. */
-export function installPackNotes(notes: { id: string; message: string }[]): { pack: string; message: string }[] {
-  return notes.map((n) => ({ pack: n.id, message: n.message }));
+export function installPackNotes(notes: { id: string; message: string; kind?: string }[]): InstallStatus["packNotes"] {
+  return notes.map((n) => ({ pack: n.id, message: n.message, ...(n.kind === "stale-override" ? { stale: true } : {}) }));
 }
 
 /** Modules a core update skipped, and packs the pack host holds (damaged, incompatible, duplicate, uncertain identity), as install problems. */
@@ -278,7 +283,7 @@ export async function getInstallStatus(): Promise<InstallStatus> {
   const latest = artifact ? artifactLatest() : releases[releases.length - 1];
   const newerRelease = version && latest && compareVersions(latest, version) > 0 ? latest : null;
 
-  const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
+  const moduleRoots = readableRoots(jobSources(ROOT, WORKSPACE_ROOT).moduleRoots);
   const { modules, errors, packErrors, notes } = listModules(moduleRoots, { coreVersion: version, workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
   const packProblems = installPackProblems(errors, packErrors);
   const packNotes = installPackNotes(notes);
@@ -335,18 +340,6 @@ export async function getInstallStatus(): Promise<InstallStatus> {
     packNotes,
     packsChecked,
   };
-}
-
-/** What needs a person: migrations waiting, packs that do not fit, a newer release. */
-export function installAttentionCount(s: InstallStatus): number {
-  return (
-    s.migrations.filter((m) => m.state === "pending" || m.state === "consent" || m.state === "manual" || m.state === "error").length +
-    s.packProblems.length +
-    (s.newerRelease ? 1 : 0) +
-    s.packs.filter((p) => p.newerRelease).length +
-    (s.migrationsError ? 1 : 0) +
-    ((s.lastUpdate && !s.lastUpdateSuperseded && ["failed", "rolled-back", "rollback-incomplete", "blocked"].includes(s.lastUpdate.state)) || (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) ? 1 : 0)
-  );
 }
 
 /** Releases waiting for this install, from local tags only (release-check fetches

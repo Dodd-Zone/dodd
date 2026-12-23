@@ -1,5 +1,4 @@
-// The area of an activity event kind, as a short label (Today's rows use it;
-// the Feed, components/system/ActivityFeed.tsx, draws its own table).
+// The area of an activity event kind, as a short label, for Today's rows.
 
 /** Area of an event kind, as a chip label. */
 export function areaOf(kind: string): string {

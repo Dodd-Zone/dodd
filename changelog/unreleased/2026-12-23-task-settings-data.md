@@ -7,7 +7,8 @@ summary: "A damaged task settings file is never saved over, and saving Task sett
 
 - Removing a status, priority or project moves every task that can be moved. The
   others are named in the answer with where they were to go; a save with the same
-  `remap` moves them.
+  `remap` moves them. Task settings and "Remove project" say when a task was left
+  behind.
 - A change someone else makes to a task during the save is no longer overwritten.
 - A project that only gets a new name keeps its tasks.
 - A `settings.yaml` that is damaged or can't be read is named. No save and no

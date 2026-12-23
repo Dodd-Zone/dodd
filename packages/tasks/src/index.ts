@@ -35,7 +35,7 @@ export type { MoveKind, TaskMove, TaskNotMoved } from "./settings-moves.ts";
 export { taskUsage, unknownProjectLabels, plainReason } from "./task-usage.ts";
 export type { TaskUsage, UnknownProject, UnreadSource } from "./task-usage.ts";
 export { briefOf, checklistOf, localDate, slugify, splitFrontmatter, joinFrontmatter } from "./format.ts";
-export { captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";
+export { capturedIn, noteTitleIn, captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";
 export type { InboxNote } from "./inbox.ts";
 export { archiveNote, archivedIdFor, InboxNoteNotFoundError, readNote, updateNote, InboxNoteConflictError, InboxNoteInvalidError } from "./inbox.ts";
 export type { InboxNoteDoc, InboxNotePatch } from "./inbox.ts";
@@ -62,6 +62,9 @@ export {
   TaskSettingsInvalidError,
   TaskSettingsConflictError,
 } from "./settings.ts";
+export { projectManifestError } from "./settings.ts";
+export { saveTaskProject } from "./project-entry.ts";
+export type { TaskProjectPatch } from "./project-entry.ts";
 export type { TaskSettings, LoadedSettings, TaskStatusDef, TaskPriorityDef, TaskProject, TaskCategory } from "./settings.ts";
 export {
   dismissSession,
@@ -93,6 +96,7 @@ export {
   claimAnswer,
   claimWithdrawal,
   answerPreconditionOf,
+  shownQuestionDigest,
   taskResolver,
   DecisionConflictError,
   DecisionPartialWriteError,

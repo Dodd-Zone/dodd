@@ -161,6 +161,7 @@ export function loadTaskSettings(contentDir: string, manifests?: readonly Manife
   catch (error) {
     const legacy = loadTaskSettings(contentDir, []);
     const identityError = (error as Error).message;
+    // The file's own fault stays visible beside the project files': `error` then differs from `identityError`.
     return { ...legacy, error: legacy.error ?? identityError, identityError, identityRevision: "unavailable" };
   }
   const settings = readLegacySettings(contentDir, manifests, invalid);
@@ -310,6 +311,7 @@ function readLegacySettings(contentDir: string, manifests: readonly ManifestReco
     const code = (e as NodeJS.ErrnoException).code;
     return unusable(code ? `settings.yaml can't be read (${code})` : `settings.yaml can't be used: ${(e as Error).message}`);
   }
+  // Only a file that isn't there is the defaults without a word: every other one that can't be read is named.
   if (text === null) return { ...DEFAULT_SETTINGS, mtime: 0, identityRevision: identityToken };
   let raw: unknown;
   try {

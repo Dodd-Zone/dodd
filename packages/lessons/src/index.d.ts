@@ -35,7 +35,7 @@ export interface Lesson {
   pending?: "change" | "removal";
 }
 
-/** A lesson change waiting for approval on the Lessons page (Pending). */
+/** A lesson change waiting for approval in Review. */
 export interface PendingApproval {
   id: string;
   /** new: not injected until approved; change: the approved fields are served; removal: still served; damaged: withheld */
@@ -85,6 +85,8 @@ export function writeFileAtomic(file: string, text: string): void;
 export function cwdMatches(lesson: Lesson, cwd: string): boolean;
 export function alwaysSet(lessons: Lesson[], cwd: string): Lesson[];
 export function matchPrompt(lessons: Lesson[], prompt: string, cwd: string): Lesson[];
+/** The keywords of a prompt trigger that nearly every message has. */
+export function broadPrompts(keywords: string[]): string[];
 export function matchTool(lessons: Lesson[], toolName: string, toolInput: unknown, cwd: string): Lesson[];
 export function commandSkeleton(command: string): string;
 export function emptyMessages(command: string): string;
@@ -145,7 +147,7 @@ export function firedForSession(ws: string, sessionId: string): Set<string>;
 
 // ---- edit
 export function splitFrontmatter(text: string): { open: string; yaml: string; close: string; body: string } | null;
-export function editFrontmatter(file: string, mutate: (doc: any) => void): Record<string, unknown>;
+export function editFrontmatter(file: string, mutate: (doc: any, text: string) => void): Record<string, unknown>;
 export function renderDoc(frontmatter: Record<string, unknown>, body?: string): string;
 
 // ---- logs
@@ -208,6 +210,12 @@ export interface QueueItem {
   why: string;
   created: string;
   decidedAt?: string;
+  /** "me": the owner's click in Review. Absent on older decisions and on those of the command line. */
+  decidedBy?: "me";
+  /** The owner's reason for a rejection. Private: it isn't in the tracked outcome. */
+  decisionNote?: string;
+  /** What the owner asked to change in one version of it; read it with changesAskedOf. */
+  changesAsked?: ChangesAsked;
   /** Private opaque identity of a new rejection; absent on historical decisions. */
   rejectionOutcome?: { id: string };
   lesson?: string;
@@ -229,9 +237,12 @@ export interface QueueItem {
   evidence?: QueueEvidence[];
   reopenedAt?: string;
   reopens?: number;
-  /** Earlier expiries of a reopened item. */
-  history?: { event: "expired"; at: string; from: "pending" | "deferred" }[];
+  /** Earlier expiries of a reopened item, and every note of the owner. */
+  history?: ({ event: "expired"; at: string; from: "pending" | "deferred" } | ChangesAskedEvent)[];
 }
+/** `shown`: shownDigest of the version the note is about. */
+export interface ChangesAsked { note: string; at: string; shown: string }
+export interface ChangesAskedEvent { event: "changes-asked"; at: string; note: string }
 export interface QueueEvidence {
   source: { kind: string; path: string; session: string | null; date: string | null };
   draftDigest: string;
@@ -281,7 +292,7 @@ export function readQueue(ws: string): Queue;
 export function slugify(title: string): string;
 export function addCandidate(ws: string, c: { source: QueueItem["source"]; draft: CandidateDraft; why?: string }, opts?: { now?: number; maxNewPerWeek?: number; expiryDays?: number }): QueueItem;
 /** Offer one held-back candidate now, over the weekly budget; it counts in the window. */
-export function admitCandidate(ws: string, cid: string, opts?: { now?: number }): QueueItem;
+export function admitCandidate(ws: string, cid: string, opts?: { now?: number } & ExpectedItem): QueueItem;
 export const INTAKE_MAX_NEW_PER_WEEK: number;
 export const INTAKE_WINDOW_DAYS: number;
 /** The held-back items the budget allows now, in admission order (pure). */
@@ -296,9 +307,10 @@ export const FACTS_MAX_NEW: number;
 export const CANDIDATE_EXPIRY_DAYS: number;
 export function expireCandidates(ws: string, opts?: { now?: number }): number;
 export function lessonFromCandidate(item: QueueItem, edits?: Partial<CandidateDraft>): { id: string; fm: Record<string, unknown>; body: string };
-export function acceptCandidate(ws: string, cid: string, edits?: Partial<CandidateDraft>): { lesson: string; file: string; memoryError?: string; digest: string };
-export function mergeCandidate(ws: string, cid: string, into: string): { lesson: string; file: string; memoryError?: string };
-export function rejectCandidate(ws: string, cid: string): { cid: string };
+export function acceptCandidate(ws: string, cid: string, edits?: Partial<CandidateDraft>, opts?: ExpectedItem): { lesson: string; file: string; memoryError?: string; digest: string };
+export function mergeCandidate(ws: string, cid: string, into: string, opts?: ExpectedMerge): { lesson: string; file: string; memoryError?: string };
+export function rejectCandidate(ws: string, cid: string, opts?: { note?: string } & ExpectedItem & DecidedBy & QueueWait): { cid: string };
+export function askCandidateChanges(ws: string, cid: string, note: string, opts?: ExpectedItem): QueueItem;
 /** The shareable outcome input of a rejection with a private receipt (publish it with @dodd/core-lib/outcomes), or null. */
 export function rejectionOutcomeOf(ws: string, cid: string): { store: "lesson"; id: string; seq: number; effect: "rejected"; at: string; subject: string; summary: string } | null;
 export function suggestCandidate(ws: string, cid: string, suggestion: Omit<CandidateSuggestion, "at"> | null): QueueItem;
@@ -478,6 +490,12 @@ export interface ProposalItem {
   mentions: ProposalMention[];
   created: string;
   decided?: string;
+  /** "me": the owner's click in Review (a rejection). Absent on older decisions and on those of the command line. */
+  decidedBy?: "me";
+  /** What the owner asked to change in one version of it; read it with changesAskedOf. */
+  changesAsked?: ChangesAsked;
+  /** Every note of the owner. */
+  history?: ChangesAskedEvent[];
   /** done: `was` is the status before (issue, task), `prev` the earlier ref it replaced. */
   outcome?: { ref?: string; note?: string; was?: ProposalStatus; prev?: string };
   /** An open issue in the core repo with the same idea, found by the intake. */
@@ -509,12 +527,14 @@ export function readProposals(ws: string): ProposalQueue;
 export function ideaKey(title: string): string;
 export function summaryImprovements(text: string): { title: string; summary: string }[];
 export function runProposalsIntake(ws: string, opts?: { backfill?: boolean; openIssues?: ({ title: string; url?: string; number?: number }[] & { lookup?: IssueLookup }) | null }): { read: number; added: number; mentions: number; fromSummaries: number; errors: IntakeError[] };
-export function rejectProposal(ws: string, cid: string, note?: string): ProposalItem;
-export function mergeProposal(ws: string, cid: string, into: string): ProposalItem;
-export function proposalToLesson(ws: string, cid: string, edits?: { title?: string; summary?: string }): ProposalItem;
-export function proposalToTask(ws: string, cid: string, taskId: string): ProposalItem;
+export function rejectProposal(ws: string, cid: string, note?: string, opts?: ExpectedItem & DecidedBy & QueueWait): ProposalItem;
+export function askProposalChanges(ws: string, cid: string, note: string, opts?: ExpectedItem): ProposalItem;
+export function mergeProposal(ws: string, cid: string, into: string, opts?: ExpectedMerge): ProposalItem;
+export function proposalToLesson(ws: string, cid: string, edits?: { title?: string; summary?: string }, opts?: ExpectedItem): ProposalItem;
+/** `task`: a task's id, or a function that makes the task from the stored idea, in the queue's lock. */
+export function proposalToTask(ws: string, cid: string, task: string | ((item: ProposalItem) => string), opts?: ExpectedItem): ProposalItem;
 /** Record that an idea is built (from pending, issue or task). */
-export function markProposalDone(ws: string, cid: string, opts?: { note?: string; ref?: string }): ProposalItem;
+export function markProposalDone(ws: string, cid: string, opts?: { note?: string; ref?: string } & ExpectedItem): ProposalItem;
 export function suggestProposal(ws: string, cid: string, suggestion: Omit<ProposalSuggestion, "at"> | null): ProposalItem;
 export function suggestProposals(
   ws: string,
@@ -534,10 +554,44 @@ export function proposalToIssue(
     title?: string;
     summary?: string;
     instance?: string;
-  },
+    /** issueDigest of the previewed text: another text isn't posted. */
+    expectedText?: string;
+  } & ExpectedItem,
 ): ProposalItem;
+export function issueDigest(issue: { repo: string | null; title: string; body: string }): string;
 export function openProposalIssues(repo: string | null, runGh: (args: string[]) => GhResult): OpenProposalIssues;
 export function repoFromRemote(url: string | null | undefined): string | null;
+
+// ---- a decision applies to the item as it was shown (shown-state.mjs)
+/** `expected`: shownDigest of the item as it was shown. Left out: nothing is compared. */
+export interface ExpectedItem { expected?: string }
+/** `expectedInto`: the same for what it is merged into ("lesson-target", "proposal-target"). */
+export interface ExpectedMerge extends ExpectedItem { expectedInto?: string }
+export function shownDigest(kind: "candidate", stored: QueueItem): string;
+export function shownDigest(kind: "proposal" | "proposal-target", stored: ProposalItem): string;
+/** `stored`: the text of the lesson's README.md. */
+export function shownDigest(kind: "lesson-target", stored: string): string;
+export class ShownStateError extends Error {
+  reason: "changed" | "decided";
+  /** When it was decided; null when the store keeps no time. */
+  at: string | null;
+  constructor(reason: "changed" | "decided", message: string, at?: string | null);
+}
+export function assertShown(kind: "candidate", item: QueueItem | undefined, expected: string | undefined): void;
+export function assertShown(kind: "proposal", item: ProposalItem | undefined, expected: string | undefined): void;
+export function assertTarget(kind: "lesson-target", stored: string | null | undefined, expected: string | undefined): void;
+export function assertTarget(kind: "proposal-target", stored: ProposalItem | undefined, expected: string | undefined): void;
+
+// ---- the owner's notes (owner-notes.mjs)
+/** The longest note or reason, in characters; a longer one is refused, never cut. */
+export const NOTE_MAX: number;
+/** Only the dashboard's own route gives it, after its check that the request is the owner's click. */
+export interface DecidedBy { decidedBy?: "me" }
+/** How long to wait for the queue's lock (10 seconds when left out). Still locked then: an error with the code "QUEUE_LOCKED". */
+export interface QueueWait { waitMs?: number }
+/** What the owner asked to change in the item as it is now; null once it is another version. */
+export function changesAskedOf(kind: "candidate", item: QueueItem | undefined): { note: string; at: string } | null;
+export function changesAskedOf(kind: "proposal", item: ProposalItem | undefined): { note: string; at: string } | null;
 
 // ---- secrets (secrets.mjs): credential shapes for text written into the workspace or machine state
 export const SECRET_RULES: { id: string; re: RegExp; find?: (text: string) => { id: string; start: number; end: number }[] }[];

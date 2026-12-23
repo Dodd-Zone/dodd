@@ -34,6 +34,7 @@
 // into the layout (dodd packs add or install). An unfinished transaction blocks every command but status
 // until upgrade.mjs --recover.
 
+import './lib/no-background-compile.mjs'; // first: it starts this command again
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';

@@ -11,7 +11,7 @@
 //     view: one(["list", "board"], "list"),              // a page's own parameter
 //   };
 //
-//   readFilters(SPEC, useSearchParams())   every value: defaults filled in, unknown values dropped
+//   readFilters(SPEC, useSearchParams())   every value: defaults filled in, unknown values dropped (not where `any` is set)
 //   filterHref(SPEC, here, patch)          the address with the patch applied, for a link
 //   writeFilters(SPEC, patch)              the same, written with replaceState: no history entry
 //
@@ -24,8 +24,9 @@
 export const NONE = "none";
 
 export type TextParam = { kind: "text" };
-export type OneParam = { kind: "one"; values: readonly string[]; fallback: string };
-export type ManyParam = { kind: "many"; values: readonly string[]; fallback: readonly string[] };
+/** `any`: the values come from the data, so one that is not among them stays: it answers to nothing, which is not the same as no filter. */
+export type OneParam = { kind: "one"; values: readonly string[]; fallback: string; any?: true };
+export type ManyParam = { kind: "many"; values: readonly string[]; fallback: readonly string[]; any?: true };
 export type FilterSpec = Record<string, TextParam | OneParam | ManyParam>;
 
 /** A parameter's value is a list when it takes several, else a string ("" for none). */
@@ -50,12 +51,12 @@ function raw(source: FilterSource, name: string): string {
   return (Array.isArray(v) ? v[0] : v) ?? "";
 }
 
-/** A value as the page may use it: unknown ones dropped, the default when nothing is left. */
+/** A value as the page may use it: unknown ones dropped, except where `any` may stand, and the default when nothing is left. "all" is no value of the data. */
 function clean(param: FilterSpec[string], value: string | readonly string[]): string | string[] {
-  const parts = typeof value === "string" ? (param.kind === "text" ? [value] : value.split(",")) : value;
+  const parts = typeof value === "string" ? (param.kind === "text" || (param.kind === "one" && param.any) ? [value] : value.split(",")) : value;
   if (param.kind === "text") return (parts[0] ?? "").trim() ? parts[0]! : "";
   const trimmed = parts.map((v) => v.trim());
-  const known = [...new Set(trimmed.filter((v) => param.values.includes(v)))];
+  const known = [...new Set(trimmed.filter((v) => param.values.includes(v) || (param.any && v && v !== "all")))];
   if (param.kind === "one") return known[0] ?? param.fallback;
   return known.length ? known : [...param.fallback];
 }

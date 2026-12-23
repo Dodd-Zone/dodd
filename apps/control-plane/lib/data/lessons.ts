@@ -53,7 +53,7 @@ export interface LessonsState {
   firedTotal14: number;
   queueUpdated: string | null;
   intake?: IntakeStatus;
-  /** Lesson changes waiting for approval (the Pending tab), and whether there is a baseline. */
+  /** Lesson changes waiting for approval in Review, and whether there is a baseline. */
   approvals: PendingReview[];
   /** The `sources:` of each pending change: from the current lesson file (what the digest covers), or for a removal the last approved lesson. */
   pendingSources: Record<string, unknown[]>;

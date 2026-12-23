@@ -1,0 +1,60 @@
+// The Settings form as text fields, and what a save of them sends (PUT /api/projects/<KEY>/settings, lib/project-settings-form.ts).
+// Pinned by scripts/project-settings-tab.selftest.ts.
+
+import type { Issue, ProjectSettingsForm } from "@/lib/project-settings-form";
+
+export type Draft = {
+  name: string;
+  /** One more name; those that are there can't be taken away. */
+  alias: string;
+  description: string;
+  status: string;
+  /** The path in the project's folder, or a picked picture as a data: address. */
+  logo: string;
+  color: string;
+  defaultTab: string;
+};
+/** What each field is called in the Save bar. */
+export const NAMES: Record<keyof Draft, string> = { name: "name", alias: "other name", description: "description", status: "status", logo: "logo", color: "colour", defaultTab: "default tab" };
+
+/** A picture may be as large as the server reads it (lib/project-branding.ts). */
+export const LOGO_MAX_KIB = 256;
+export const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"];
+
+export const draftOf = ({ values, logo }: ProjectSettingsForm): Draft => ({
+  name: values.name,
+  alias: "",
+  description: values.description ?? "",
+  status: values.status ?? "active",
+  logo: logo?.path ?? "",
+  color: (values.color ?? "").toUpperCase(),
+  defaultTab: values.defaultTab ?? "overview",
+});
+
+/** The body of a save: only what changed. */
+export function saveOf(form: ProjectSettingsForm, { alias, logo, defaultTab, ...changed }: Partial<Draft>) {
+  const picture = logo && /^data:([^;,]*)[^,]*,(.*)$/.exec(logo);
+  return {
+    ifRevision: form.revision,
+    patch: { ...changed, ...(alias?.trim() ? { aliases: [...form.values.aliases, alias] } : {}), ...(defaultTab === undefined ? {} : { defaultTab: defaultTab === "overview" ? null : defaultTab }) },
+    ...(logo === undefined ? {} : { logo: picture ? { type: picture[1], data: picture[2] } : null }),
+  };
+}
+
+const sentence = (text: string) => `${text[0]!.toUpperCase()}${text.slice(1)}`;
+
+/** Why a save was refused: at the fields it names, and in words for the Save bar. */
+export function refusalOf(issues: readonly Issue[], error: string): { fields: Partial<Draft>; words: string } {
+  const fields: Partial<Draft> = {};
+  const rest: string[] = [];
+  for (const { field, message } of issues) {
+    const name = field === "aliases" ? "alias" : field;
+    if (Object.hasOwn(NAMES, name)) fields[name as keyof Draft] ??= sentence(message);
+    else rest.push(message);
+  }
+  const named = (Object.keys(fields) as (keyof Draft)[]).map((name) => NAMES[name]);
+  return { fields, words: rest[0] ?? (named.length ? `see the ${named.join(", ")}` : error) };
+}
+
+/** Whether the file still says what stood in the changed fields when somebody began to change them. */
+export const untouched = (now: ProjectSettingsForm, from: Partial<Draft>) => Object.entries(from).every(([name, was]) => draftOf(now)[name as keyof Draft] === was);

@@ -16,6 +16,7 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/shell/ToastHost";
 import {
   ApiError,
   restoreFromTrash,
@@ -30,6 +31,7 @@ import {
 } from "@/lib/tasks-client";
 import { CATEGORIES } from "@dodd/tasks/derive";
 import { scopeHref } from "@dodd/tasks/selectors";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Select } from "@/components/primitives/Select";
 import { Combobox } from "@/components/primitives/Combobox";
 import { Icon } from "@/components/ui/Icon";
@@ -156,7 +158,9 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       const res = await saveTaskSettings({ projects, defaultProject: defaultProject || undefined, statuses, priorities }, saved.mtime, r, saved.identityRevision);
       setRemap({ statuses: {}, priorities: {}, projects: {} });
       setNotice(`Saved.${res.moved ? ` ${res.moved} task${res.moved === 1 ? "" : "s"} moved.` : ""}`);
-      router.refresh();
+      // A toast: the page starts anew after a save, and a task left behind must not go unsaid.
+      if (res.notMoved.length) toast(`Saved, but not every task was moved: ${res.notMoved.map((t) => t.id).join(", ")}. Change ${res.notMoved.length === 1 ? "it" : "them"} on the Tasks page.`, { tone: "error" });
+      void refreshWhenBack(router);
     } catch (e) {
       if (e instanceof ApiError && e.issues.length) setError(e.issues.map((i) => `${i.field}: ${i.message}`).join("; "));
       else setError((e as Error).message);
@@ -203,7 +207,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       <PageHeading
         title="Task settings"
         sub={`${count(projects.length, "project")} · ${count(statuses.length, "status", "statuses")} · ${count(priorities.length, "priority", "priorities")}`}
-        back={{ href: "/tasks", label: "Tasks" }}
+        trail={[{ href: "/tasks", label: "Tasks" }]}
       />
       <HowThisWorks>
         The projects tasks are filed under, their statuses and priorities, and the trash. Changes are a draft until you save.
@@ -217,14 +221,13 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       {saved.error && saved.error !== saved.identityError ? (
         <div className="tk-error" role="alert">
           <Icon name="warning" size={14} />
-          content/tasks/settings.yaml could not be used, so the built-in settings are shown: {saved.error}. Saving here replaces the file.
+          content/tasks/settings.yaml could not be used, so the built-in settings are shown: {saved.error}. Nothing can be saved until the file is repaired.
         </div>
       ) : null}
 
       <div className="ts-layout">
       {/* Frame 0155: the sections in a side list (a chip row on a phone, 0156), each with its count. */}
       <nav className="ts-nav" aria-label="Task settings sections">
-        <Link href="/tasks" className="ts-back"><Icon name="chevron" size={14} /> Back to tasks</Link>
         {[
           { id: "ts-projects", label: "Projects", n: projects.length },
           { id: "ts-default", label: "Default project" },
@@ -459,7 +462,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
               <li key={t.id}>
                 <Icon name="task" size={15} />
                 <span><b>{t.key ?? t.id}</b> {t.title}</span>
-                <TrashRestore kind="task" id={t.id} label={`${t.key ?? t.id} ${t.title}`} onDone={() => router.refresh()} />
+                <TrashRestore kind="task" id={t.id} label={`${t.key ?? t.id} ${t.title}`} onDone={() => void refreshWhenBack(router)} />
               </li>
             ))}
             {data.trash.notes.map((n) => (
@@ -467,7 +470,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
                 <Icon name="inbox" size={15} />
                 <span>{n.title}</span>
                 <span className="tk-dim">{shortDateTime(new Date(n.deleted))}</span>
-                <TrashRestore kind="note" id={n.id} label={n.title} onDone={() => router.refresh()} />
+                <TrashRestore kind="note" id={n.id} label={n.title} onDone={() => void refreshWhenBack(router)} />
               </li>
             ))}
           </ul>
@@ -498,7 +501,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
           onClose={() => setAdding(false)}
           onCreated={() => {
             setAdding(false);
-            router.refresh();
+            void refreshWhenBack(router);
           }}
         />
       ) : null}

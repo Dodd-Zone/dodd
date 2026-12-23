@@ -29,7 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { rewriteJson } from './path-rewrite.mjs';
 import { stateDirOf } from './legacy-names.mjs';
 import { isManagedDir } from './managed.mjs';
-import { relativeMarkdownTarget, rewriteMarkdownTargets } from '../../../packages/core-lib/src/content-links.mjs';
+import { markdownTargets, relativeMarkdownTarget, rewriteMarkdownTargets } from '../../../packages/core-lib/src/content-links.mjs';
 
 const KEEP_TEXT = new Set(['brain', 'ops-runs']);
 const TEXT_FILE = /\.(md|markdown|ya?ml|txt)$/i;
@@ -90,16 +90,60 @@ function walk(dir, base, out) {
 
 // ------------------------------------------------------------------ text rewriting
 
-function rewriteTarget(target, oldRel, newRel, moves) {
+/** Whether a link spelled so, inline and as a definition, is read as it stands and names `path`. */
+function readsBack(spelled, path, angle) {
+  const written = angle ? `<${spelled}>` : spelled;
+  const read = [...markdownTargets(`[x](${written})\n[x]: ${written}`)];
+  if (read.length !== 2 || read.some((t) => t !== spelled)) return false;
+  const link = relativeMarkdownTarget(spelled, 'x.md');
+  if (!link || link.tail) return false;
+  let named = link.file;
+  try { named = decodeURIComponent(named); } catch { /* read as written */ }
+  return named === path;
+}
+
+// What ends or cuts a link, encoded when a name can't be written as it is.
+const BREAKS = { plain: /[%#?:\s()<>[\]`]/g, angle: /[%#?:<>\]\r\n]/g };
+const encoded = (c) => (c === '(' ? '%28' : c === ')' ? '%29' : encodeURIComponent(c));
+
+/** `path`, which a move computed, written as `file` was: a name that was there keeps its spelling, a new one
+ *  is encoded so that it reads back as itself. Null when no spelling does. */
+function spellAs(path, file, angle) {
+  let decodes = true;
+  try { decodeURIComponent(file); } catch { decodes = false; }
+  const plain = (s) => (decodes ? decodeURIComponent(s) : s);
+  const spelled = new Map(file.split('/').map((s) => [plain(s), s]));
+  const kept = path.split('/').map((name) => {
+    if (spelled.has(name)) return spelled.get(name);
+    let out = decodes ? name.replace(/%/g, '%25').replace(/#/g, '%23').replace(/\?/g, '%3F') : name;
+    if (!angle || /%20/.test(file)) out = out.replace(/ /g, '%20');
+    if (/%2[89]/i.test(file)) out = out.replace(/\(/g, '%28').replace(/\)/g, '%29');
+    return out;
+  }).join('/');
+  if (readsBack(kept, path, angle)) return kept;
+  // All of it encoded, also the names that were there: one "%" that decodes to nothing keeps the whole from decoding.
+  const all = path.split('/').map((name) => name.replace(angle ? BREAKS.angle : BREAKS.plain, encoded)).join('/');
+  return readsBack(all, path, angle) ? all : null;
+}
+
+// A link that isn't updated shows up in Knowledge > Health; a damaged text shows up nowhere. When in doubt, a
+// move leaves the text as it is.
+function rewriteTarget(target, oldRel, newRel, moves, { angle }, exists) {
+  // In <…>, quotes or "://" are a tag or a citation far more often than a file.
+  if (angle && /"|:\/\//.test(target)) return target;
   const link = relativeMarkdownTarget(target, oldRel);
   if (!link) return target;
   const { file, tail, resolved } = link;
+  // Words in <…> are a link only when they name something that is there.
+  if (angle && /[\s'=]/.test(target) && !exists?.(resolved)) return target;
   const moved = mapPath(resolved, moves);
   if (oldRel === newRel && moved === null) return target;
   let rel = posix.relative(posix.dirname(newRel), moved ?? resolved) || '.';
+  if (rel === (posix.relative(posix.dirname(oldRel), resolved) || '.')) return target;
+  rel = spellAs(rel, file, angle);
+  if (rel === null) return target;
   if (file.endsWith('/') && !rel.endsWith('/')) rel += '/';
   if (file.startsWith('./') && !rel.startsWith('.')) rel = `./${rel}`;
-  if (/%20/.test(file)) rel = rel.replace(/ /g, '%20');
   return rel + tail;
 }
 
@@ -117,12 +161,13 @@ function pathRegex(moves) {
 
 /**
  * Rewrite one file's text for the moves. `oldRel` is where the file was, `newRel` where
- * it is after the moves (the same when it did not move). Returns { text, n }.
+ * it is after the moves (the same when it did not move). `exists(rel)` says whether a
+ * content-relative path is there before the moves. Returns { text, n }.
  */
-export function rewriteText(text, oldRel, newRel, moves, re = pathRegex(moves)) {
+export function rewriteText(text, oldRel, newRel, moves, re = pathRegex(moves), exists = null) {
   let n = 0;
-  const target = (t) => {
-    const next = rewriteTarget(t, oldRel, newRel, moves);
+  const target = (t, form) => {
+    const next = rewriteTarget(t, oldRel, newRel, moves, form, exists);
     if (next !== t) n++;
     return next;
   };
@@ -172,7 +217,7 @@ export function stateRewriter(moves) {
   return out;
 }
 
-// The dashboard's next-step key (apps/control-plane/lib/data/content-health.ts stepKey):
+// The dashboard's next-step key of a task made on the old Next steps page:
 // sha1 of "<content path>\n<step text>", 12 hex characters.
 const STEP_RE = /^\s*[-*+]\s+\[ \]\s+(.+?)\s*$/gm;
 const stepKey = (id, text) => crypto.createHash('sha1').update(`${id}\n${text.trim()}`).digest('hex').slice(0, 12);
@@ -207,12 +252,18 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
     for (const o of moves) if (o !== m && (m.from.startsWith(`${o.from}/`) || m.to === o.to)) errors.push(`${m.from} and ${o.from} overlap: move them separately`);
   }
   const re = pathRegex(refs);
+  // Only what stays in content/ is asked for.
+  const exists = (rel) => {
+    const at = path.resolve(content, rel);
+    const inside = path.relative(content, at);
+    return inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside) && fs.existsSync(at);
+  };
   const files = [];
   const steps = new Map();
   for (const oldRel of walk(content, '', [])) {
     const newRel = mapPath(oldRel, moves) ?? oldRel;
     const text = fs.readFileSync(path.join(content, ...oldRel.split('/')), 'utf8');
-    let { text: next, n } = rewriteText(text, oldRel, newRel, refs, re);
+    let { text: next, n } = rewriteText(text, oldRel, newRel, refs, re, exists);
     if (oldRel.startsWith('tasks/') && Object.keys(projectRenames).length) {
       next = next.replace(/^(project:\s*)(['"]?)([^'"\r\n]+)\2(\s*)$/m, (line, a, q, v, sp) => (projectRenames[v.trim()] ? (n++, `${a}${projectRenames[v.trim()]}${sp}`) : line));
     }

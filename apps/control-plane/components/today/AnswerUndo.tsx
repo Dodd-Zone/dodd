@@ -15,6 +15,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { showNotice } from "@/components/shell/AppDialog";
 import type { AttentionAction } from "@/lib/attention-actions";
 import { answerOutcome } from "@/lib/decision-answer";
@@ -94,8 +95,8 @@ export function AnswerProvider({ children, listed }: { children: ReactNode; /** 
   // still listed after its answer was sent while unloading was not saved.
   const listedRef = useRef(listed);
   listedRef.current = listed;
-  const refreshRef = useRef(() => router.refresh());
-  refreshRef.current = () => router.refresh();
+  const refreshRef = useRef(() => void refreshWhenBack(router));
+  refreshRef.current = () => void refreshWhenBack(router);
 
   /** Report a sent answer the server refused or never got: on the row while it is shown, and in a dialog that outlives it. */
   const fail = useCallback(

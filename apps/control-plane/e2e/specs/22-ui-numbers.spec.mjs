@@ -1,7 +1,9 @@
 // The number components of @dodd/ui in a real browser: names, tab stops, the size of the drawings, phone and forced colours.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("metric", "sparkline", "value-widget", "progress-bar", "steps", "numbers");
 
 const size = async (locator) => { const { width, height } = await locator.boundingBox(); return [width, height]; };
 
@@ -92,7 +94,7 @@ describe("Numbers", { concurrency: true }, () => {
     const variants = await numbers.evaluateAll((els) => els.map((e) => getComputedStyle(e).fontVariantNumeric));
     assert.ok(variants.length > 30, String(variants.length));
     assert.deepEqual(new Set(variants), new Set(["tabular-nums"]));
-  });
+  }, { whole: true }); // other components draw these numbers too
 
   check("steps: a list with the current one marked", async ({ ex }) => {
     const list = ex("steps", "the-third-of-five").getByRole("list", { name: "Release" });

@@ -1,7 +1,7 @@
 // Client side of Tasks: API calls, the quick-add parser and date helpers.
 // No server imports; @dodd/tasks is used for types and its client-safe date helpers (derive).
 
-import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef } from "@dodd/tasks";
+import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef, TaskNotMoved } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
 import { addDays, dateProblem, isCalendarDate } from "@dodd/tasks/derive";
 
@@ -33,9 +33,11 @@ export function getTask(id: string): Promise<Task> {
   return send<Task>(`/api/tasks/${encodeURIComponent(id)}`, { method: "GET" });
 }
 
-/** What a session needs for its resume command: its agent and the folder to `cd` to (as on the Sessions page). */
+/** A session of a task: its title and where it ran, and for its resume command the agent and the folder to `cd` to (as on the Sessions page). */
 export interface TaskSessionInfo {
   agent: SessionAgentId;
+  title?: string;
+  where?: string;
   cwd?: string;
   cwdExists?: boolean;
 }
@@ -59,7 +61,7 @@ export function getTaskSettings(): Promise<{ settings: LoadedSettings; links: Li
   return send("/api/tasks/settings", { method: "GET" });
 }
 
-export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number }> {
+export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; notMoved: TaskNotMoved[] }> {
   return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap }) });
 }
 

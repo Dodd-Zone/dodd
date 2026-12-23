@@ -136,9 +136,9 @@ const shot = async (page, name) => {
 
 /** The counter in each place that shows one ("" where none is drawn). */
 const counters = (page) => page.evaluate(() => ({
-  rail: document.querySelector('.rail a[data-page="review"] .nav-badge')?.textContent ?? "",
-  phoneTab: document.querySelector('.phone-tabs a[href="/review"] .nav-badge')?.textContent ?? "",
-  inbound: document.querySelector('.dest-tabs a[data-page="inbound"] .dest-tab-count')?.textContent.trim() ?? "",
+  rail: document.querySelector('.dodd-rail a[data-page="review"] .dodd-count-badge [data-part="value"]')?.textContent ?? "",
+  phoneTab: document.querySelector('.dodd-phone-tabs a[href="/review"] .dodd-count-badge [data-part="value"]')?.textContent ?? "",
+  inbound: document.querySelector('.canvas > .dodd-tabs a[data-page="inbound"] [data-part="count"]')?.textContent.trim() ?? "",
 }));
 
 const arrived = (page) => eventually(async () => {
@@ -147,11 +147,11 @@ const arrived = (page) => eventually(async () => {
   return c;
 }, { timeout: 60_000 });
 
-/** The shell has taken over the server's HTML (the rail's date comes from the browser's clock). */
-const hydrated = (page, timeout) => page.waitForFunction(() => !!document.querySelector(".rail-date")?.textContent, null, { timeout });
+/** The shell has taken over the server's HTML: React has put its props on the menu. */
+const hydrated = (page, timeout) => page.waitForFunction(() => Object.keys(document.querySelector(".dodd-rail") ?? {}).some((key) => key.startsWith("__reactProps")), null, { timeout });
 
 const boxes = (page) => page.evaluate(() => Object.fromEntries(
-  [["rail", ".rail > a"], ["phone", ".phone-tabs > *"], ["tabs", ".dest-tabs a"], ["main", "main"]].map(([name, selector]) => [
+  [["rail", ".dodd-rail [data-part='entry']"], ["phone", ".dodd-phone-tabs > *"], ["words", ".dodd-phone-tabs [data-part='label']"], ["tabs", ".canvas > .dodd-tabs a"], ["main", "main"]].map(([name, selector]) => [
     name,
     [...document.querySelectorAll(selector)].map((el) => {
       const r = el.getBoundingClientRect();
@@ -161,7 +161,7 @@ const boxes = (page) => page.evaluate(() => Object.fromEntries(
 ));
 
 const footOf = async (page) => {
-  await page.locator('.phone-tabs [data-action="more"]').click();
+  await page.locator('.dodd-phone-tabs [data-action="more"]').click();
   const foot = page.locator(".phone-more-foot > span").first();
   await foot.waitFor();
   return foot;
@@ -227,7 +227,7 @@ for (const kind of ["desktop", "phone"]) {
       assert.deepEqual(values, first, "the same numbers as at the first load");
       const late = await boxes(page);
       // With a one-digit Inbound count nothing moves at all: its tab held the width.
-      for (const name of ["rail", "phone", "tabs", "main"]) assert.deepEqual(late[name], early[name], `${name} did not move`);
+      for (const name of ["rail", "phone", "words", "tabs", "main"]) assert.deepEqual(late[name], early[name], `${name} did not move`);
       assert.deepEqual(problems, [], "no console error and no hydration warning");
     } finally {
       await close();
@@ -249,7 +249,7 @@ test("phone: a refresh keeps the old numbers until the new ones arrive", async (
     await page.evaluate(() => {
       window.__seen = [];
       const note = () => {
-        const text = `${document.querySelector('.phone-tabs a[href="/review"] .nav-badge')?.textContent ?? ""}/${document.querySelector('.dest-tabs a[data-page="inbound"] .dest-tab-count')?.textContent ?? ""}`;
+        const text = `${document.querySelector('.dodd-phone-tabs a[href="/review"] .dodd-count-badge [data-part="value"]')?.textContent ?? ""}/${document.querySelector('.canvas > .dodd-tabs a[data-page="inbound"] [data-part="count"]')?.textContent ?? ""}`;
         if (window.__seen.at(-1) !== text) window.__seen.push(text);
       };
       note();
@@ -281,12 +281,12 @@ test("a failed source leaves the frame and the page whole", async () => {
   await sleep(500);
   const { page, problems, url, close } = await open(main, "phone");
   try {
-    await page.goto(url("/packs"));
+    await page.goto(url("/system?tab=versions"));
     const foot = await footOf(page);
     await eventually(async () => assert.match(await foot.textContent(), /^\? unread reports · \d+ active mission/), { timeout: 60_000 });
     await eventually(async () => assert.match((await counters(page)).phoneTab, /^\d/), { timeout: 30_000 });
-    assert.equal(await page.locator("main").getByText("fx-notes").first().isVisible(), true, "the page is there");
-    assert.equal(await page.locator(".phone-tabs").isVisible(), true);
+    await page.locator("main").getByRole("link", { name: "Notes fixture pack" }).waitFor({ timeout: 60_000 }); // the page is there
+    assert.equal(await page.locator(".dodd-phone-tabs").isVisible(), true);
     assert.deepEqual(problems, []);
   } finally {
     await close();
@@ -301,7 +301,7 @@ test("a slow counter holds back neither a click in the menu nor the content of t
     await page.goto(url("/inbox"), { waitUntil: "commit" });
     await hydrated(page, 30_000);
     assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" });
-    await page.locator('.rail a[data-page="knowledge"]').click();
+    await page.locator('.dodd-rail a[data-page="knowledge"]').click();
     await page.locator(".topbar h1", { hasText: "Knowledge" }).waitFor({ timeout: 30_000 });
     await page.locator('main a[href*="/library"]').first().waitFor({ timeout: 30_000 });
     assert.equal((await counters(page)).rail, "", "the next page is there while the counters are still on their way");

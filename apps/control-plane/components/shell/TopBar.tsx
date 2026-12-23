@@ -1,10 +1,9 @@
 "use client";
 
-// The top bar and the destination tabs (v0.53 shell, frames 0149/0150; owner
-// decisions Q83 and Q90). One 56px bar on every page: the page title, its
-// context line in mono, "Search workspace… Ctrl K" (the palette) and the
-// platinum Quick capture (the capture dialog). Under it, on Work, Knowledge,
-// Activity and System, the row of that destination's pages as tabs.
+// The top bar and the destination tabs (component sheet 0009, parts 2 to 4; app/styles/dodd-topbar.css). One bar on
+// every page: the page's title with one line beside it, the trail above it on a nested page (Trail.tsx), "Search
+// everything" with Ctrl K (the palette) and Capture (the capture dialog). Under it, on Review, Work, Knowledge, Activity
+// and System, that destination's pages as text tabs.
 //
 // The title and context line belong to the page: its PageHeading renders
 // PageTitle, which moves into the bar's slot with a portal once it has
@@ -18,30 +17,45 @@
 // says which page it is. Any other page (/projects/ATLAS, /tasks/settings)
 // keeps its own title.
 //
-// On a phone (760px and below) the bar is the page header: title, context,
-// and Back on a detail page. Search and capture are not drawn there (the tab
-// bar's Capture and More's search replace them; 0150 erratum). The tab row is
-// one horizontally scrolling chip row.
+// On a phone (760px and below; component sheet 0009, frames 0039 and 0040, app/styles/dodd-phone.css)
+// the bar is the page header: the mark, or Back on a detail page, and the title with its context
+// line at the right. Back is the page before when that was one of ours (lib/page-back.ts), else the last page of
+// the trail. Search and Capture are not drawn there (the tab bar's Capture and More's search replace them). The
+// tabs are one row that scrolls sideways.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Icon } from "@/components/ui/Icon";
+import { Button } from "@dodd/ui/button";
+import { Icon } from "@dodd/ui/icons/react";
+import { navigating } from "@/components/shell/navigating";
+import { DoddMark } from "@/components/shell/RailNav";
+import { Trail, type Crumb } from "@/components/shell/Trail";
+import { useTruncatedTitle } from "@/components/shell/use-truncated-title";
 import { TabStrip } from "@/components/ui/TabStrip";
+import { goBack } from "@/lib/page-back";
 import { activeDestinationId, activePageId, isTabPath, type NavDestination } from "@/lib/nav";
 
 interface TopBarState {
   nav: NavDestination[];
   slot: HTMLElement | null;
   setSlot: (el: HTMLElement | null) => void;
+  /** On a phone, the record that lies over its list: Back closes it. */
+  over: Over | null;
+  setOver: (over: Over | null) => void;
+}
+interface Over {
+  href: string;
+  close: () => void;
 }
 
 const TopBarCtx = createContext<TopBarState | null>(null);
 
 export function TopBarProvider({ nav, children }: { nav: NavDestination[]; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  return <TopBarCtx.Provider value={{ nav, slot, setSlot }}>{children}</TopBarCtx.Provider>;
+  const [over, setOver] = useState<Over | null>(null);
+  return <TopBarCtx.Provider value={{ nav, slot, setSlot, over, setOver }}>{children}</TopBarCtx.Provider>;
 }
 
 /** The title a pathname shows before its page's heading arrives: the destination, or nothing. */
@@ -53,19 +67,20 @@ export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch
   const ctx = useContext(TopBarCtx);
   return (
     <header className="topbar">
+      <Link href="/" className="dodd-phone-brand dodd-focus" aria-label="Dōdd, Today">
+        <DoddMark size={28} />
+        <span>Dōdd</span>
+      </Link>
       {/* The page's PageTitle lands here; empty, it shows the destination (CSS ::before). */}
-      <div className="tb-slot" ref={ctx?.setSlot} data-fallback={title} />
-      <div className="tb-tools">
-        <button type="button" className="tb-search" onClick={onSearch} title="Search, jump to a page, or run a command">
+      <div data-part="slot" ref={ctx?.setSlot} data-fallback={title} />
+      <div data-part="tools">
+        {/* `tb-search` is only a name: ops/scripts/acceptance-runner.mjs opens the palette by it. */}
+        <button type="button" className="tb-search dodd-focus" data-part="search" onClick={onSearch} aria-label="Search everything" aria-keyshortcuts="Control+K">
           <Icon name="search" />
-          <span>Search workspace…</span>
+          <span>Search everything</span>
           <kbd>Ctrl K</kbd>
         </button>
-        {/* At 1024px and below only the icon shows; the name stays for screen readers. */}
-        <button type="button" className="c-btn c-btn--open tb-capture" onClick={() => onCapture()} aria-label="Quick capture" title="Capture a thought to the Inbox (n)">
-          <Icon name="plus" />
-          <span aria-hidden="true">Quick capture</span>
-        </button>
+        <Button icon="plus" onClick={() => onCapture()} aria-keyshortcuts="n">Capture</Button>
       </div>
     </header>
   );
@@ -74,27 +89,37 @@ export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch
 /** useLayoutEffect in the browser; the server runs no effects. */
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-/** A title or context line cut short by the bar's width carries its whole text as a tooltip. */
-function useTruncatedTitle<T extends HTMLElement>(text: string) {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const check = () => {
-      if (el.scrollWidth > el.clientWidth + 1) el.setAttribute("title", text || el.textContent || "");
-      else el.removeAttribute("title");
-    };
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  });
-  return ref;
+/** A plain click on Back returns to the page before; a click that opens a tab, or one with nothing before it, follows the link. */
+function onBack(e: MouseEvent<HTMLAnchorElement>, href: string) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const to = goBack();
+  if (to) e.preventDefault();
+  navigating(to ?? href);
 }
 
-/** The page's title and context line, in the top bar. Rendered by PageHeading. */
+function closeOver(e: MouseEvent, over: Over) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  over.close();
+}
 
-export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactNode; back?: { href: string; label: string } }) {
+/** While a record lies over its list on a phone, `href` is the list's address and the top bar has Back, which calls `close`. Null: nothing lies over it. */
+export function usePhoneBack(href: string | null, close: () => void) {
+  const setOver = useContext(TopBarCtx)?.setOver;
+  const latest = useRef(close);
+  useEffect(() => { latest.current = close; });
+  useBeforePaint(() => {
+    if (!setOver || href === null) return;
+    setOver({ href, close: () => latest.current() });
+    return () => setOver(null);
+  }, [setOver, href]);
+}
+
+/**
+ * The page's title and context line, in the top bar. Rendered by PageHeading. `inPage`: a record's page draws its title itself, however long
+ * it is. The bar then ends its trail with it, and on a phone names the destination beside Back (frames 0054 and 0040).
+ */
+export function PageTitle({ title, sub, trail = [], inPage = false }: { title: ReactNode; sub?: ReactNode; trail?: Crumb[]; inPage?: boolean }) {
   const ctx = useContext(TopBarCtx);
   // false for the server render and the hydration render, so both draw the same in-page heading.
   const [mounted, setMounted] = useState(false);
@@ -103,19 +128,22 @@ export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactN
   const nav = ctx?.nav ?? [];
   const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
   const shown = isTabPath(dest, pathname) ? dest!.label : title;
+  const over = ctx?.over ?? null;
+  const back = over ?? trail.at(-1);
   const titleRef = useTruncatedTitle<HTMLHeadingElement>(typeof shown === "string" ? shown : "");
   const subRef = useTruncatedTitle<HTMLParagraphElement>("");
   const heading = (
-    <div className="pf-head">
+    <div data-part="heading">
+      {trail.length ? <Trail crumbs={trail} current={inPage && typeof title === "string" ? title : undefined} /> : null}
       {back ? (
-        <Link className="pf-back" href={back.href} aria-label={`Back to ${back.label}`}>
-          <Icon name="chevron" />
-          <span>{back.label}</span>
+        <Link className="dodd-phone-back dodd-focus" data-part="back" href={back.href} onClick={(e) => (over ? closeOver(e, over) : onBack(e, back.href))}>
+          <Icon name="chevron-left" />
+          <span>Back</span>
         </Link>
       ) : null}
-      <h1 className="pf-title" ref={titleRef}>{shown}</h1>
-      {sub ? (
-        <p className="pf-sub" ref={subRef}>
+      {inPage ? <span data-part="place">{dest?.label}</span> : <h1 ref={titleRef}>{shown}</h1>}
+      {sub && !over ? (
+        <p ref={subRef}>
           <span>{sub}</span>
         </p>
       ) : null}
@@ -126,28 +154,30 @@ export function PageTitle({ title, sub, back }: { title: ReactNode; sub?: ReactN
   return <div className="sr-only">{heading}</div>;
 }
 
-/** The destination's pages as tabs, under the top bar (Work, Knowledge, Activity, System). */
-export function DestinationTabs({ nav, pathname, badges, awaiting }: {
+/** The destination's pages as tabs, under the top bar (Review, Work, Knowledge, Activity, System). `address` is the pathname, with its query for a `?tab=` page. */
+export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }: {
   nav: NavDestination[];
-  pathname: string;
+  address: string;
   badges: Record<string, number | null>;
-  /** The tab whose count has not arrived yet: it keeps one digit's width, so the row does not move when it does. */
-  awaiting?: string;
+  /** The tab whose count may be more, because a part of it can't be read: "4+". */
+  atLeast?: string;
+  /** The tabs whose count has not arrived yet: they keep one digit's width, so the row does not move when it does. */
+  awaiting?: readonly string[];
 }) {
-  const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
+  const dest = nav.find((d) => d.id === activeDestinationId(nav, address));
   if (!dest || dest.children.length < 2) return null;
-  const current = activePageId(dest.children, pathname);
-  // A page under a tab (/projects/ATLAS, /tasks/settings) is a detail: on a phone its Back is the way out, so the chip row hides (shell.css).
+  const current = activePageId(dest.children, address);
+  // A page with a trail (/tasks/settings, /packs/<pack>) hides them: the trail, or Back on a phone, is its way out (dodd-topbar.css).
   return (
-    <TabStrip className="dest-tabs" label={`${dest.label} pages`} current={current} detail={!isTabPath(dest, pathname)}>
+    <TabStrip className="dodd-tabs" label={`${dest.label} pages`} current={current}>
       {dest.children.map((p) => {
         const n = badges[p.id];
         // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
-        const count = n != null && n > 0 ? (n > 99 ? "99+" : n) : p.id === awaiting ? "\u2007" : null;
+        const count = n != null && n > 0 ? (n > 99 ? "99+" : `${n}${p.id === atLeast ? "+" : ""}`) : awaiting.includes(p.id) ? "\u2007" : null;
         return (
-          <Link key={p.id} href={p.href} className="dest-tab" data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
+          <Link key={p.id} href={p.href} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>
-            {count != null ? <span className="dest-tab-count">{count}</span> : null}
+            {count != null ? <span data-part="count">{count}</span> : null}
           </Link>
         );
       })}

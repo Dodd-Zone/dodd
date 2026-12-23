@@ -42,7 +42,7 @@ export async function lintText(code, file) {
   const filePath = path.join(ROOT, file);
   if (file.endsWith('.css')) {
     const style = fromStylelint(await stylelint.lint({ ...styleOptions(), code, codeFilename: filePath }));
-    return [...style, ...colouredEdges(code, file, policy.edges).problems];
+    return [...style, ...colouredEdges(code, file, policy.edges)];
   }
   return fromEslint(await eslint().lintText(code, { filePath }));
 }
@@ -88,11 +88,9 @@ export async function runStylelint(css = policy.css) {
 export function edgesIn(styles, code, rules = policy.edges) {
   requireFiles('edges', styles, policy.css.roots);
   const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
-  const found = styles.map((file) => colouredEdges(read(file), file, rules));
   return {
     files: styles,
-    problems: [...found.flatMap((entry) => entry.problems), ...code.flatMap((file) => inlineEdges(read(file), file))],
-    allowed: found.reduce((sum, entry) => sum + entry.allowed, 0),
+    problems: [...styles.flatMap((file) => colouredEdges(read(file), file, rules)), ...code.flatMap((file) => inlineEdges(read(file), file))],
   };
 }
 
@@ -257,7 +255,7 @@ export const total = (counts) => Object.values(counts).flatMap(Object.values).re
 export async function check({ results, baselineOf = readBaseline, renames = renamedFiles(), untracked = untrackedFiles() } = {}) {
   const failures = [];
   const summary = [];
-  for (const [tool, { files, problems, allowed }] of results ?? (await runAll())) {
+  for (const [tool, { files, problems }] of results ?? (await runAll())) {
     const actual = countProblems(problems);
     const baseline = baselineOf(tool);
     const moved = renames.filter(([from, to]) => baseline[from] && !baseline[to]);
@@ -282,7 +280,7 @@ export async function check({ results, baselineOf = readBaseline, renames = rena
         failures.push(`${tool}: ${file}: line ${line}: ${message}`);
       }
     }
-    const edges = tool === 'edges' ? ` (${problems.filter((problem) => problem.onRow).length} of ${problems.length} found mark a selected or active row), ${allowed} allowed selected-row bars` : '';
+    const edges = tool === 'edges' ? ` (${problems.filter((problem) => problem.onRow).length} of ${problems.length} found mark a selected or active row)` : '';
     summary.push(`${tool}: ${files.length} files, ${total(baseline)} suppressed violations${edges}`);
   }
   return { failures, summary };

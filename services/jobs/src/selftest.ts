@@ -43,6 +43,7 @@ import {
   liveRunJob,
   reconcileStaleManualRuns,
   cleanupNotVerified,
+  restartReason,
   type JobsService,
 } from "./service.ts";
 import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS } from "./scheduler.ts";
@@ -281,6 +282,22 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     syncSchedules?.();
     check("a running scheduler registers a job again, once, when only its zone changed", JSON.stringify(zones) === '["Asia/Yerevan","Europe/London"]', JSON.stringify(zones));
     check("...and starts no run for it", handle.svc.store.recentRuns(cfg.name, 100).filter((r) => r.status !== "skipped").length === 1);
+
+    // A page opens its own service later than the scheduler, after an edit: it has read the new definition, the scheduler hasn't.
+    const define = (extra: object) => writeFileSync(join(defDir, "config.yaml"), JSON.stringify({ ...cfg, type: "cache-writer", outputs: [".dodd/cache/handled-only.json"], ...extra }));
+    const page = () => ({ workspaceRoot: ws, jobs: discoverJobDefinitions(code, ws).jobs });
+    const why = (svc: ReturnType<typeof page>) => restartReason(svc, page().jobs[0]);
+    check("a definition that is as it was at the start needs no restart, also after a new zone in the settings", why(page()) === null, String(why(page())));
+    define({ timeoutMin: 7 });
+    check("a definition edited since the scheduler started needs one, also when the page read it afterwards", why(page()) === "changed", String(why(page())));
+    check("...the scheduler of another workspace doesn't count", restartReason({ ...page(), workspaceRoot: `${ws}-other` }, page().jobs[0]) === null);
+    check("a definition that wasn't there at the start is an added one", restartReason({ workspaceRoot: `${ws}-other`, jobs: [] }, page().jobs[0]) === "added");
+    const early = page();
+    define({});
+    check("an edit that was taken back needs none, also when the page read it in between", why(early) === null, String(why(early)));
+    define({ timeoutMin: 7 });
+    await handle.stop();
+    check("a scheduler that stopped isn't asked any more", why(page()) === null, String(why(page())));
   } finally {
     globalThis.setInterval = realInterval;
     reuser.kill("SIGKILL");
@@ -989,6 +1006,7 @@ rmSync(svcDir, { recursive: true, force: true });
   const nonSkipped = () => on.store.recentRuns(name, 1000).filter((r) => r.status !== "skipped").length;
 
   check("switching off settles nothing", setJobEnabled(on, name, false).skippedCatchup === false);
+  check("a job that is off has no on-since", on.store.onSince(name) === null);
   // It last ran long ago, then sat switched off through its recent fires.
   on.store.recordSkip({ jobName: name, trigger: "manual", at: "2000-01-01T00:00:00.000Z", reason: "selftest baseline" });
   const [pending] = planRuns([findJob(on, name)!], on.store, new Date(), () => true);
@@ -1003,7 +1021,15 @@ rmSync(svcDir, { recursive: true, force: true });
   const [settled] = planRuns([findJob(on, name)!], on.store, new Date(), () => true);
   check("after switching on, boot catch-up sees nothing to run", settled.reason === "handled", settled.reason);
   check("after switching on, the sweep does not fire", !sweepShouldFire(on.store, name, pending.prevFire!));
+  const since = on.store.onSince(name);
+  check("switching on records on-since", !!since && Date.now() - Date.parse(since) < 60_000, String(since));
+  on.store.setOnSince(name, "2001-01-01T00:00:00.000Z");
   check("re-saving a job that is already on settles nothing", setJobEnabled(on, name, true).skippedCatchup === false);
+  check("a second 'on' keeps the date", on.store.onSince(name) === "2001-01-01T00:00:00.000Z");
+  setJobEnabled(on, name, false);
+  check("switching off forgets on-since", on.store.onSince(name) === null);
+  setJobEnabled(on, name, true);
+  check("off and on again: on-since is the last switch", (on.store.onSince(name) ?? "") > "2001-01-01T00:00:00.000Z");
 
   // A job never seen before: switching it on creates its state row, so it
   // must be settled too, or the planner seeds now and catches up later.

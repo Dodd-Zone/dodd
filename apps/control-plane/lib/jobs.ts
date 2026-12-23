@@ -19,8 +19,10 @@ import {
   schedulerPaused,
   setSchedulerPaused,
   workspaceConfigError,
+  restartReason,
+  runningJobs,
 } from "@dodd/jobs";
-import type { JobsService, JobWithState, JobDetail, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
+import type { JobsService, JobDefinition, JobWithState, JobDetail, RestartReason, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
 
 let cached: JobsService | undefined;
 
@@ -36,9 +38,18 @@ export function getJobsService(): JobsService {
   return cached;
 }
 
-/** All jobs with their current run-state, via the cached service. */
+/** All jobs that run, with their current run-state, via the cached service. */
 export function jobsWithState(): JobWithState[] {
-  return listJobsWithState(getJobsService());
+  const svc = getJobsService();
+  return listJobsWithState({ ...svc, jobs: runningJobs(svc) });
+}
+
+/** Why each of these definitions, read from the disk now, needs a restart to take effect; by job name, without the ones that don't. */
+export function restartReasons(now: JobDefinition[]): Map<string, RestartReason> {
+  return new Map(now.flatMap((cfg) => {
+    const why = restartReason(getJobsService(), cfg);
+    return why ? [[cfg.name, why] as const] : [];
+  }));
 }
 
 /** Recent runs for one job, newest first.
@@ -61,6 +72,12 @@ export function runsBySessionId() {
 /** Detail for one job by name (config + state + recent runs), or null if unknown. */
 export function oneJobDetail(name: string): JobDetail | null {
   return jobDetail(getJobsService(), name);
+}
+
+/** One run of a job, also an old one that `recent` no longer holds; null when this job has none with that number. */
+export function oneRun(name: string, id: string) {
+  const run = /^\d{1,15}$/.test(id) ? getJobsService().store.getRun(Number(id)) : null;
+  return run?.jobName === name ? run : null;
 }
 
 // --- control passthroughs (the write side; back the /api/jobs/[name]/* routes) ---
