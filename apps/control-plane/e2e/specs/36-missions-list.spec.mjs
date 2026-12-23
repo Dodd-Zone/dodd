@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { ask, readme, removeMission, RETRIES, slugOf, taskFile, withdraw, works, writeMission, writeMissions } from "../fixtures/missions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { escapeIsBack } from "../lib/device.mjs";
 import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { expectRecord, heading, openRow, panel, query, settled, watchWrites, whileFailing } from "../lib/record.mjs";
@@ -205,6 +206,26 @@ flow("missions.status", { server: "empty" }, async ({ page, phone, go }) => {
   } finally {
     done();
   }
+});
+
+// Back on a phone closes what lies over the mission, one thing for each press, and the mission stays.
+flow("missions.back", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
+  await go(url(`?mission=${slugOf(PAYOUTS)}`));
+  await button(page).waitFor();
+  const at = page.url();
+  const writes = watchWrites(page);
+  await escapeIsBack(page);
+  await settled(page);
+  await button(page).press("Enter");
+  await page.getByRole("listbox", { name: "Status" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("listbox", { name: "Status" }).waitFor({ state: "detached" });
+  const question = await choose(page, "On hold");
+  await question.waitFor();
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
+  await heading(page).filter({ hasText: PAYOUTS }).waitFor();
+  assert.deepEqual([page.url(), writes(), await button(page).innerText()], [at, [], "Active"]);
 });
 
 flow("missions.live", desktop, async ({ page, go }) => {
