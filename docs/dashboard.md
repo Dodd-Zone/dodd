@@ -916,15 +916,18 @@ Opening a record never writes anything. There is no read or unread state and no
 content digest: Inbound shows what the source reports now.
 
 **Promote to task** (a call for the redesigned page; today's page has no button) makes one task
-from one item: `POST /api/inbound/promote`. Each row of `GET /api/inbound` then names it in `task`
+from one item of those `GET /api/inbound` lists (a source of Pulse or of a pack's own page answers 404):
+`POST /api/inbound/promote`. Each row of the read then names it in `task`
 (`{id, key, title, status, href}`, else `null`). The task's `source` (`inbound:<source>:<key>`, or
-`inbound:<source>#<sha256 of the key>` when the key doesn't fit) is the only record, so a task moved
-to another project or finished stays the item's, and one in the trash doesn't count. The title is the
-item's in one line, at most 200 characters; the notes quote the item's text as text of others, at most
-2000 characters; its address goes into `links` when it is http or https without a sign-in (a longer one
-than a link holds goes into the notes). Nothing is sent to, or changed at, the source. When the tasks
-or a task file can't be read, the read says so in `tasksUnread` (a `null` may then be wrong), and
-nothing is made until the file is repaired if it may be this item's task.
+`inbound:<source>#<sha256 of the key's UTF-16 bytes>` when the key doesn't fit) is the only record, so a
+task moved to another project or finished stays the item's, and one in the trash doesn't count. The title
+is the item's in one line, at most 200 characters; the notes quote the item's text as text of others, at
+most 2000 characters; characters nobody can see are taken out of both. Its address goes into `links` when
+it is http or https without a sign-in; a longer one than a link holds goes into the notes, and one over
+2000 characters is left out, which the notes say. Nothing is sent to, or changed at, the source. When the
+tasks or a task file can't be read, the read says so in `tasksUnread` (a `null` may then be wrong), and
+nothing is made until the file is repaired if it may be this item's task. Nothing is made either when the
+item's project isn't found while a project file can't be read.
 
 Each tab shows how fresh its data is, or why it is missing; a failed or missing
 source uses the state kit's error and partial blocks.

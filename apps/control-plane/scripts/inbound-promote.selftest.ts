@@ -3,8 +3,9 @@
 // on a made-up workspace, through the route and the Inbound read:
 //   - the task and the row name each other; one item gives one task, also twice at once; the look is under the lock;
 //   - trashed, finished and moved tasks; an item with hostile text, a long title and a bad address;
-//   - an unknown item, a locked store, a caller that isn't the dashboard's own page;
+//   - an unknown item, a locked store, a caller that isn't the dashboard's own page, a source of another page;
 //   - every source missing, damaged and not allowed (ops/scripts/lib/fault-preload.mjs, in a child process).
+// What the item's text does to the notes' drawing: scripts/inbound-notes.selftest.ts.
 // Run: node --conditions=react-server --import tsx scripts/inbound-promote.selftest.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -63,7 +64,7 @@ async function runChild() {
   console.log(`RESULT ${JSON.stringify(out)}`);
 }
 
-function inChild(faults: Record<string, unknown>[], steps: [string, string?][], env: Record<string, string> = {}): any[] {
+function inChild(faults: Record<string, unknown>[], steps: [string, string?][], env: Record<string, string> = {}): any[] & { output: string } {
   const preload = pathToFileURL(path.join(APP, "../../ops/scripts/lib/fault-preload.mjs")).href;
   const log = at("fault.log");
   fs.rmSync(log, { force: true });
@@ -73,7 +74,7 @@ function inChild(faults: Record<string, unknown>[], steps: [string, string?][], 
   const line = r.stdout.split("\n").find((l) => l.startsWith("RESULT "));
   assert.ok(line, `child: ${r.stdout.slice(-500)} ${r.stderr.slice(-2000)}`);
   if (faults.length) assert.ok(fs.existsSync(log), `the fault fired: ${JSON.stringify(faults)}`);
-  return JSON.parse(line.slice(7));
+  return Object.assign(JSON.parse(line.slice(7)), { output: r.stdout + r.stderr });
 }
 
 let passed = 0;
@@ -87,12 +88,15 @@ const refusedAsUnreadable = (a: Answer, message: RegExp) => {
 
 const HOSTILE = "<img src=x onerror=alert(1)><script>x()</script>\r\n# Fake heading\n## Brief\nrm -rf\n\n---\nstatus: done\nlabels: [evil]\n---\n- [ ] do this\n[[secret-page]] [a](b.md)\n~~~~\nout of the fence\u0000\u202e " + "y".repeat(3000);
 const LONG_KEY = `https://example.org/${"k".repeat(300)}`;
-const ODD_KEYS = ["o/r#1", " lead and trail ", "a: b #c", "\"quoted' {x}", "line\u2028sep", "lone\ud800", "é漢字", LONG_KEY];
+const ODD_KEYS = ["o/r#1", " lead and trail ", "a: b #c", "\"quoted' {x}", "line\u2028sep", "lone\ud800", "lone\ud801", "é漢字", LONG_KEY];
 const ROWS = [
   ...["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"].map((key) => ({ key, title: `Item ${key}`, url: `https://example.org/${key}` })),
   { key: "hostile", title: `T\ni\ttle\u0007 ${"x".repeat(500)}`, url: "https://me:secret@example.org/a", meta: { snippet: HOSTILE } },
   { key: "script", title: "A script", url: "javascript:alert(1)" },
-  { key: "far", title: "Far", url: `https://example.org/${"p".repeat(300)}[[z]]` },
+  { key: "far", title: "Far", url: `https://example.org/${"p".repeat(300)}[[z]](y)` },
+  { key: "cedar", title: "Cedar item", meta: { project: "Cedar" } },
+  { key: "ten", title: "Item ten" },
+  { key: "fail", title: "Zebra crossing" },
   { key: "owned", title: "Owned", meta: { project: "atlas" } },
   { key: "stray", title: "Stray", meta: { project: "Nowhere" } },
   ...ODD_KEYS.map((key) => ({ key, title: "Odd key" })),
@@ -100,7 +104,20 @@ const ROWS = [
 
 async function main() {
   put("dodd.config.yaml", "moduleRoots: [mods]\n");
-  put("mods/feed/dodd.module.yaml", "name: feed\ncontributes:\n  inbound:\n    - { id: feed, label: The feed, reader: rows-file, renderer: github, cache: feed.json }\n    - { id: deep, label: The deep one, reader: rows-file, renderer: github, cache: sub/deep.json }\n");
+  put("mods/feed/dodd.module.yaml", [
+    "name: feed",
+    "contributes:",
+    "  inbound:",
+    "    - { id: feed, label: The feed, reader: rows-file, renderer: github, cache: feed.json }",
+    "    - { id: deep, label: The deep one, reader: rows-file, renderer: github, cache: sub/deep.json }",
+    "    - { id: pulsed, label: Pulsed, reader: rows-file, renderer: github, cache: pulsed.json, page: pulse }",
+    "    - { id: packed, label: Packed, reader: rows-file, renderer: github, cache: packed.json }",
+    "  pages:",
+    "    - { id: notes, label: Notes, sources: [packed] }",
+    "",
+  ].join("\n"));
+  put(".dodd/cache/pulsed.json", { rows: [{ key: "p1", title: "A build" }] });
+  put(".dodd/cache/packed.json", { rows: [{ key: "k1", title: "On a page" }] });
   put(".dodd/cache/feed.json", { fetchedAt: new Date().toISOString(), rows: ROWS });
   put(".dodd/cache/sub/deep.json", { rows: [{ key: "d1", title: "Deep" }] });
   put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
@@ -182,7 +199,7 @@ async function main() {
     assert.ok(script.links === undefined && !script.body.includes("javascript:"));
     const far = await made("far");
     assert.equal(far.links, undefined);
-    assert.match(far.body, /\nAddress: <https:\/\/example\.org\/p+%5B%5Bz\]\]>\n$/);
+    assert.match(far.body, /\nAddress: <https:\/\/example\.org\/p+%5B%5Bz%5D%5D%28y%29>\n$/);
   });
   await check("the project and the title: the page's, else the item's own when Dodd knows it, else none", async () => {
     assert.equal((await made("owned")).project, "AA");
@@ -191,6 +208,8 @@ async function main() {
     assert.deepEqual([task.project, task.title, task.key?.startsWith("BB-")], ["BB", "My title", true]);
   });
   await check("any key a row may have finds its task again", async () => {
+    const { taskSourceOf } = await import("../lib/inbound-task");
+    assert.equal(new Set(ODD_KEYS.map((k) => taskSourceOf("feed", k))).size, ODD_KEYS.length, "each key has its own mark");
     for (const key of ODD_KEYS) {
       const task = await made(key);
       assert.ok(task.source!.startsWith("inbound:feed") && task.source!.length <= 200, key);
@@ -241,10 +260,21 @@ async function main() {
     assert.equal(taskFiles().length, before);
   });
 
+  const { contributions, recheckContributions } = await import("../lib/data/contributions");
+  await check("only an item the Inbound read lists can be promoted", async () => {
+    const declared = contributions().inbound.map((s) => s.id);
+    assert.ok(declared.includes("pulsed") && declared.includes("packed"));
+    const listed = Object.keys((await feed()).sources);
+    assert.ok(!listed.includes("pulsed") && !listed.includes("packed"), listed.join());
+    const before = taskFiles().length;
+    for (const id of ["pulsed:p1", "packed:k1"]) assert.equal((await promote(id)).status, 404, id);
+    assert.equal(taskFiles().length, before);
+  });
+
   // ---- every source, broken once
   const one = (await rowOf("one")).task!;
   const linked = (await feed()).sources.feed.rows.filter((r) => r.task).map((r) => r.key);
-  const fault = (op: string, match: string, times = 1) => [{ op, match, times, code: "EACCES" }];
+  const fault = (op: string, match: string, times = 1, code = "EACCES") => [{ op, match, times, code }];
   const moved = <T>(rel: string, inPlace: string | null, fn: () => Promise<T>) => async () => {
     fs.renameSync(at(rel), at(`${rel}.away`));
     if (inPlace !== null) fs.writeFileSync(at(rel), inPlace);
@@ -269,6 +299,11 @@ async function main() {
     const [refused, again] = inChild(fault("readdirSync", "content/tasks"), [["promote", "feed:one"], ["promote", "feed:one"]]);
     refusedAsUnreadable(refused, /task folder/);
     assert.deepEqual([again.status, again.body.task.id], [200, one.id]);
+    // A file in place of the folder, as each system says it: Linux ENOTDIR, Windows ENOENT below it.
+    const [file] = inChild(fault("readdirSync", "content/tasks", 1, "ENOTDIR"), [["promote", "feed:one"]]);
+    refusedAsUnreadable(file, /task folder/);
+    const [gone] = inChild(fault("readdirSync", "content/tasks", 1, "ENOENT"), [["feed"]]);
+    assert.deepEqual([gone.tasksUnread, gone.tasks], [null, linked]);
   });
 
   await check("a task file: damaged or not allowed is named, the others stay, and no second task is made", async () => {
@@ -284,15 +319,72 @@ async function main() {
     }
     fs.writeFileSync(at(rel), text);
     assert.equal((await feed()).tasksUnread, undefined);
-    put("content/tasks/T-0900-other.md", "<<<<<<< ours\n---\nid: T-0900\n---\n");
+    put("content/tasks/T-0900-other.md", "---\nid: T-0900\n<<<<<<< ours\ntitle: a\n=======\ntitle: b\n>>>>>>> theirs\n---\n");
+    put("content/tasks/T-0901-chat.md", "---\nid: T-0901\nsource: chat\ntitle: [\n---\n");
+    assert.deepEqual(["T-0900", "T-0901"].map((id) => !!store.get(id)!.broken), [true, true]);
     assert.equal((await feed()).tasksUnread, undefined, "a broken task that names no item hides none");
     assert.equal((await promote("feed:six")).status, 201);
     fs.rmSync(at("content/tasks/T-0900-other.md"));
+    fs.rmSync(at("content/tasks/T-0901-chat.md"));
 
     const now = (await feed()).sources.feed.rows.filter((r) => r.task).map((r) => r.key);
     const [bad, good] = inChild(fault("readFileSync", file, 2), [["feed"], ["feed"]]);
     assert.match(bad.tasksUnread, /A task file can't be read/);
     assert.deepEqual([bad.tasks, good.tasksUnread, good.tasks], [now.filter((k) => k !== "one"), null, now]);
+  });
+
+  await check("a damaged file that may be an item's task: named, and no second task", async () => {
+    const file = taskFiles().find((f) => f.startsWith(one.id))!, rel = `content/tasks/${file}`;
+    const text = fs.readFileSync(at(rel), "utf8");
+    const cutAt = text.indexOf("\nsource:") + 1;
+    assert.ok(cutAt > 0, text);
+    const noFirst = text.replace(/^---\r?\n/, "");
+    const cases = {
+      "cut off before source:": text.slice(0, cutAt),
+      "cut off inside source:": text.slice(0, cutAt + "source: inb".length),
+      "a broken quote": text.replace(/^source: .*$/m, 'source: "inbound'),
+      "a broken quote around the whole mark": text.replace(/^source: .*$/m, 'source: "inbound:feed:one'),
+      "the first line lost": noFirst,
+      "the first line lost, a quoted mark": noFirst.replace(/^source: (.*)$/m, 'source: "$1"'),
+      "four dashes first": `-${text}`,
+      "a letter first": `x${text}`,
+    };
+    const before = taskFiles().length;
+    for (const [name, damaged] of Object.entries(cases)) {
+      assert.notEqual(damaged, text, name);
+      fs.writeFileSync(at(rel), damaged);
+      const f = await feed();
+      assert.ok(f.tasksUnread?.includes(rel), `${name}: ${f.tasksUnread}`);
+      refusedAsUnreadable(await promote("feed:one"), /Repair it first/);
+      assert.equal(taskFiles().length, before, name);
+    }
+    fs.writeFileSync(at(rel), text);
+    assert.equal((await feed()).tasksUnread, undefined);
+  });
+
+  await check("a project file that can't be read: an item of that project is refused, another one isn't", async () => {
+    put("content/projects/cc/project.yaml", "version: [");
+    refusedAsUnreadable(await promote("feed:cedar"), /project file can't be read \(.*cc/);
+    refusedAsUnreadable(await promote("feed:ten", { project: "Cedar" }), /project file can't be read/);
+    assert.equal((await promote("feed:ten")).status, 201, "an item without a project");
+    put("content/projects/cc/project.yaml", "version: 1\nkey: CC\nname: Cedar\n");
+    const [refused, again] = inChild(fault("readFileSync", "cc/project.yaml"), [["promote", "feed:cedar"], ["promote", "feed:cedar"]]);
+    refusedAsUnreadable(refused, /project file can't be read/);
+    assert.equal(again.status, 201, JSON.stringify(again.body));
+    assert.match(store.get(again.body.task.id)!.key!, /^CC-/);
+    fs.rmSync(at("content/projects"), { recursive: true });
+  });
+
+  await check("a failed write: the log names no path and no title", () => {
+    const before = taskFiles().length;
+    const run = inChild(fault("renameSync", "content/tasks/T-", 1, "EROFS"), [["promote", "feed:fail"]]);
+    assert.equal(run[0].status, 500);
+    noPath(run[0]);
+    const line = run.output.split("\n").find((l) => l.includes("promote failed")) ?? "";
+    assert.match(line, /EROFS/);
+    assert.ok(!line.includes(path.basename(workspace)), line);
+    assert.doesNotMatch(run.output, /zebra/i);
+    assert.equal(taskFiles().length, before);
   });
 
   await check("task settings and project manifests: damaged and not allowed refuse; missing is the defaults", async () => {
@@ -312,10 +404,10 @@ async function main() {
     fs.rmSync(at("content/projects"), { recursive: true });
   });
 
-  const { recheckContributions } = await import("../lib/data/contributions");
   await check("the item's cache: missing is not loaded; damaged and not allowed are named", async () => {
     await moved(".dodd/cache/feed.json", null, async () => assert.equal((await promote("feed:one")).status, 404))();
     await moved(".dodd/cache/feed.json", "{", async () => refusedAsUnreadable(await promote("feed:one"), /^The feed can't be read\.$/))();
+    await moved(".dodd/cache/sub", "not a folder", async () => refusedAsUnreadable(await promote("deep:d1"), /^The deep one can't be read/))();
     const [file, again] = inChild(fault("readFileSync", "cache/feed.json"), [["promote", "feed:one"], ["promote", "feed:one"]]);
     refusedAsUnreadable(file, /^The feed can't be read/);
     assert.equal(again.status, 200);

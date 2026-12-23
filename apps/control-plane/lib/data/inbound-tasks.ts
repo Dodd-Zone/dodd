@@ -10,7 +10,7 @@ import { findProject, settingsPath, type Task, type TaskStore } from "@dodd/task
 
 import { CONTENT_ROOT } from "@/lib/config";
 import { taskStore } from "@/lib/data/tasks";
-import { oneLine, taskFromItem, tasksByItem, taskSourceOf, type InboundTask } from "@/lib/inbound-task";
+import { damagedMayBeAnItems, notesNameAnItem, oneLine, taskFromItem, tasksByItem, taskSourceOf, type InboundTask } from "@/lib/inbound-task";
 import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("inbound");
@@ -18,11 +18,9 @@ const log = makeLogger("inbound");
 /** A source of this step can't be read. The message holds no path of this PC. */
 export class InboundUnreadableError extends Error {}
 
-/** Only "not there" is empty. Every other failure means the file or folder is there and can't be read. */
-export function isMissing(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException).code;
-  return code === "ENOENT" || (process.platform === "linux" && code === "ENOTDIR");
-}
+/** Only "not there" is empty. Every other failure means something is there and can't be read; ENOTDIR says that a
+ *  file stands where a folder belongs. */
+export const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
 
 function requireReadable(look: () => unknown, message: string): void {
   try {
@@ -36,14 +34,13 @@ const tasksDir = () => path.join(CONTENT_ROOT, "tasks");
 /** The store takes a folder it may not look at for an empty one, so look first. */
 const requireTaskFolder = () => requireReadable(() => fs.readdirSync(tasksDir()), "The task folder can't be read.");
 
-/** Why the task list may be missing an item's task, or undefined. A broken file counts when it could be one: it
- *  can't be opened, has lost its text, or names an Inbound item. */
+/** Why the task list may be missing an item's task, or undefined: a file that can't be read, or that lost its first
+ *  "---", may be it. */
 function hiddenIn(tasks: Task[]): string | undefined {
   const hiding = tasks.filter((t) => {
-    if (!t.broken) return false;
+    if (!t.broken) return !t.source && !t.created && notesNameAnItem(t.body);
     try {
-      const text = fs.readFileSync(path.join(CONTENT_ROOT, t.path), "utf8");
-      return !text.trim() || text.includes("\0") || text.includes("inbound:");
+      return damagedMayBeAnItems(fs.readFileSync(path.join(CONTENT_ROOT, t.path), "utf8"));
     } catch {
       return true;
     }
@@ -93,14 +90,20 @@ function requireSettings(store: TaskStore) {
 /** The item's task, made now when there is none. Throws InboundUnreadableError, the store's StoreBusyError or
  *  TaskValidationError; then nothing was written. */
 export function promoteItem(item: { source: string; key: string; label: string; row: unknown; title?: string; project?: string }) {
+  requireTaskFolder(); // first: the settings and the store both lie in it, and would not name a file in its place
   const store = taskStore();
   const settings = requireSettings(store);
   const { input, body } = taskFromItem(item);
   // The page's project as sent; else the item's own, when Dodd knows it.
   const row = (item.row ?? {}) as { project?: unknown; meta?: { project?: unknown } };
   const own = oneLine(row.project ?? row.meta?.project);
-  const project = item.project ?? (own ? findProject(settings, own)?.key : undefined);
-  requireTaskFolder(); // before the store lists it: a file in its place would fail there, unnamed
+  const named = item.project ?? own;
+  const known = named ? findProject(settings, named) : undefined;
+  const closed = settings.manifestIssues?.invalid.map((i) => i.file) ?? [];
+  if (named && !known && closed.length) {
+    throw new InboundUnreadableError(`A project file can't be read (${closed.slice(0, 3).join(", ")}), so the item's project can't be looked up.`);
+  }
+  const project = item.project ?? known?.key;
   const { task, created } = store.createUnless((tasks) => {
     const found = tasksByItem(tasks).get(input.source);
     const hidden = found ? undefined : hiddenIn(tasks);

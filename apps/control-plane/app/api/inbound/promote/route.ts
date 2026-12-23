@@ -17,7 +17,7 @@ import { StoreBusyError, TaskValidationError } from "@dodd/tasks";
 import { CACHE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { contributions } from "@/lib/data/contributions";
-import { buildPackSources, collapseDuplicateRows, type InboundRow } from "@/lib/data/inbound";
+import { buildPackSources, collapseDuplicateRows, listedOnPage, type InboundRow } from "@/lib/data/inbound";
 import { InboundUnreadableError, isMissing, promoteItem } from "@/lib/data/inbound-tasks";
 import { withDeadline } from "@/lib/deadline";
 import { invalidateLinkCache } from "@/lib/links";
@@ -29,14 +29,24 @@ const SOURCE_WAIT_MS = 10_000;
 const answer = (body: Record<string, unknown>, status: number) => NextResponse.json(body, { status });
 const notLoaded = () => answer({ error: "That item isn't loaded." }, 404);
 
-/** Is the file or folder there and closed to us? */
+/** Is the file there and closed to us, or does a file stand where one of its folders belongs? */
 function closed(file: string): boolean {
   try {
     fs.statSync(file);
     return false;
   } catch (error) {
-    return !isMissing(error);
+    // Windows says "not there" for a path below a file, so the folders are asked, up to the first that is there.
+    if (!isMissing(error) && (error as NodeJS.ErrnoException).code !== "ENOTDIR") return true;
   }
+  for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    try {
+      fs.readdirSync(dir);
+      return false;
+    } catch (error) {
+      if (!isMissing(error)) return true;
+    }
+  }
+  return false;
 }
 
 /** The row as its source gives it now. Throws InboundUnreadableError when the source can't say. */
@@ -49,6 +59,8 @@ async function itemOf(source: string, key: string): Promise<{ row: InboundRow; l
     throw new InboundUnreadableError("The list of Inbound sources can't be read.");
   }
   const declared = found.inbound.find((s) => s.id === source);
+  // Only what GET /api/inbound lists: not a source of the Pulse page or of a pack's own page.
+  if (declared && (declared.page !== "inbound" || listedOnPage(source))) return null;
   if (!declared) {
     // The config says where modules are. Its loader answers a damaged file with an error, a closed one with silence.
     const config = loadWorkspaceConfig(WORKSPACE_ROOT);
@@ -97,7 +109,8 @@ export async function POST(req: Request): Promise<NextResponse> {
     if (error instanceof StoreBusyError) return answer({ error: error.message, reason: "busy" }, 409);
     if (error instanceof InboundUnreadableError) return answer({ error: error.message, reason: "unreadable" }, 409);
     if (error instanceof TaskValidationError) return answer({ error: error.message, issues: error.issues }, 400);
-    log.error("promote failed", { source, error: (error as Error).message });
+    // Never the message: it names the task's file, and so the item's title.
+    log.error("promote failed", { source, code: (error as NodeJS.ErrnoException).code ?? (error as Error).name });
     return answer({ error: "The task couldn't be made. The dashboard's log says why." }, 500);
   }
 }
