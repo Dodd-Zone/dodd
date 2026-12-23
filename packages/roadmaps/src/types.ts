@@ -227,6 +227,8 @@ export interface ResolvedRoadmap {
   stalledSince?: string;
   mtime: number;
   error?: string;
+  /** No `project:` is written, and what would say it (the README, a mission) can't be read. */
+  projectUnread?: boolean;
 }
 
 /** A stream that can't be read. */

@@ -106,17 +106,20 @@ export function processingCounts(): { inbox: number; openTasks: number } {
 }
 
 /** Which sessions belong to a task, a mission log, or were dismissed. */
-export function sessionTracking(tasks: Task[] = taskStore().list()): SessionTracking {
-  return {
-    tasks: tasksBySession(tasks),
-    // Reading every session log is the slow part; it is reused until something
-    // under missions/ changes (lib/content-watch.ts). Only the folders that
-    // exist are watched: a missing one would turn the reuse off.
-    missions: reuseWhileUnchanged(
-      "missions-by-session",
-      SESSION_TOPS.map((d) => path.join(CONTENT_ROOT, d)).filter((d) => fs.existsSync(d)),
-      () => missionsBySession(CONTENT_ROOT),
-    ),
-    dismissed: dismissedSessions(STATE_ROOT),
-  };
+export function sessionTracking(tasks: Task[] = taskStore().list()): SessionTracking & { logsUnread: boolean } {
+  // Reading every session log is the slow part; it is reused until something
+  // under missions/ changes (lib/content-watch.ts). Only the folders that
+  // exist are watched: a missing one would turn the reuse off. A read that
+  // could not look everywhere is not reused.
+  const logs = reuseWhileUnchanged(
+    "missions-by-session",
+    SESSION_TOPS.map((d) => path.join(CONTENT_ROOT, d)).filter((d) => fs.existsSync(d)),
+    () => {
+      let unread = false;
+      const missions = missionsBySession(CONTENT_ROOT, () => (unread = true));
+      return { missions, unread };
+    },
+    (found) => !found.unread,
+  );
+  return { tasks: tasksBySession(tasks), missions: logs.missions, logsUnread: logs.unread, dismissed: dismissedSessions(STATE_ROOT) };
 }
