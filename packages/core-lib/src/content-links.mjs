@@ -9,10 +9,10 @@ import path from 'node:path';
 const REFERENCE = /^(\s{0,3}\[[^\]\n]+\]:[ \t]*(?:\r?\n[ \t]*)?)(?:(<)([^<>\n]*)(>)(?=\s|$)|(<?)(\S+?)(>?)(?=\s|$))/gm;
 
 /** Whether what a definition has after "]:" can be an address. "[^1]: [paper](a.md)" is a footnote that holds a
- *  link, and "[TODO]: `a.ts`" is code. `angle`: what stands in <…>; else `plain`. */
+ *  link, and "[TODO]: `a.ts`" or "**`a.ts`**" is code. `angle`: what stands in <…>; else `plain`. */
 const isAddress = (angle, plain) => {
   const address = angle ?? plain ?? '';
-  return address !== '' && !address.includes('](') && (angle !== undefined || !/^(?:!?\[|`)/.test(address));
+  return address !== '' && !address.includes('](') && (angle !== undefined || !/^!?\[|`/.test(address));
 };
 
 // Nothing, or one title, which may hold escaped quotes and go on over lines up to an empty one.
@@ -195,6 +195,8 @@ export function rewriteMarkdownTargets(text, rewrite) {
       if (!isAddress(angle, target) || !onlyTitleAt(whole, at + all.length)) return all;
       if (lt) return angle ? open + lt + rewrite(angle, { angle: true }) + gt : all;
       if (lt2 && !gt2) return all;
+      // "(../a.ts)" and "**../a.ts**" are words too: no address goes up again after a name.
+      if (/(?:^|\/)(?!\.\.?\/)[^/]+\/\.\.(?:\/|$)/.test(target)) return all;
       return open + lt2 + rewrite(target, { angle: false }) + gt2;
     });
 }

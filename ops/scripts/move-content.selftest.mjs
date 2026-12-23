@@ -163,7 +163,7 @@ try {
   // ---- a footnote or definition that holds a link or code keeps its label; the link inside follows
   {
     const moves = [{ from: 'missions/m', to: 'archive/x/m' }];
-    const notes = (at) => `[^1]: [paper](${at}v.md)\n[S]: [paper title](${at}v.md "t")\n[Source]: [paper](${at}v.md)\n[i]: ![a](${at}p.png)\n[TODO]: \`../../../tools/a.ts\`\n`;
+    const notes = (at) => `[^1]: [paper](${at}v.md)\n[S]: [paper title](${at}v.md "t")\n[Source]: [paper](${at}v.md)\n[i]: ![a](${at}p.png)\n[TODO]: \`../../../tools/a.ts\`\n[^2]: **\`../../../tools/a.ts\`**\n[^3]: (\`../../../tools/a.ts\`)\n[^4]: (../../../tools/a.ts)\n[^5]: **../../../tools/a.ts**\n`;
     const out = rewriteText(notes('../'), 'missions/m/README.md', 'archive/x/m/README.md', moves).text;
     check('labels and code stay, the links inside are rewritten', out === notes('../../../missions/'), JSON.stringify(out));
   }
