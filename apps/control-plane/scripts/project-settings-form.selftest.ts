@@ -582,7 +582,7 @@ void (async () => {
     assert.equal((await save("ATL", { logo: image(PNG) })).status, 200);
     for (const op of ["readFileSync", "lstatSync"]) {
       const [form, again] = denied([[op, "/projects/atlas/assets/"]], [["ATL"], ["ATL", { logo: image(PNG), patch: { color: "#000000" } }]]);
-      assert.deepEqual([form.status, sources(form), form.body.logo], [200, ["logo"], null], op);
+      assert.deepEqual([form.status, sources(form), form.body.logo.href], [200, ["logo"], null], op);
       assert.deepEqual([again.status, sources(again)], [422, ["logo"]], op);
     }
     const [there] = denied([["lstatSync", "/projects/atlas/assets"]], [["ATL", { logo: image(Buffer.concat([PNG, Buffer.from("2")])) }]]);

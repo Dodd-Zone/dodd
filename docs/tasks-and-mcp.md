@@ -302,7 +302,9 @@ run lock) before them. If earlier runs exist that aren't loaded, set `older: tru
 at all gives `null`, never 0, also for `decided` and `detail.dueToday`. Both are named in `unread`. A task file that
 can't be read counts as open, as on the Tasks page, and makes the numbers partial. A job of which only refused runs
 are loaded, with older ones missing, makes failing jobs partial. Past days that runs not loaded would decide are
-`null`.
+`null`. An entry of `unread` with `elsewhere: true` misses only what belongs to no project that is there (Inbound,
+lessons, ideas, feedback, an update of a project that was renamed or removed): it makes the total partial, but no
+project's own number.
 
 **Projects** come ranked by 3 × waiting + 2 × overdue + 1 × due today, then by latest activity; a number that isn't
 known adds nothing to the score, and `unread` names its source. `decided` counts the decisions the owner made that

@@ -5,7 +5,7 @@
 //
 //   pnpm --filter @dodd/job-config selftest
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JobConfig } from "./schema.ts";
@@ -120,6 +120,15 @@ try {
     check(`a broken file (${label}) keeps a default-on Claude job off`, effectiveEnabled(claudeJob, ws) === false);
     check(`a broken file (${label}) leaves a node job at its default`, effectiveEnabled(nodeJob, ws) === true);
   }
+  // A parse is kept (a broken file isn't parsed again on every job); a failed read is not.
+  for (const label of ["unparsable", "schema-invalid"]) {
+    const brokenFile = join(dir, `broken-${label}.yaml`);
+    check(`a broken file (${label}) is parsed once`, loadWorkspaceConfig(dir, brokenFile) === loadWorkspaceConfig(dir, brokenFile));
+  }
+  const unopenable = join(dir, "a-folder.yaml");
+  mkdirSync(unopenable);
+  const first = loadWorkspaceConfig(dir, unopenable);
+  check("a file that can't be opened is tried again", !!first.error && first !== loadWorkspaceConfig(dir, unopenable));
   const okFile = join(dir, "ok-enabled.yaml");
   writeFileSync(okFile, "jobs:\n  digest:\n    enabled: true\n");
   check("a valid file still enables a Claude job", effectiveEnabled({ ...claudeJob, enabled: false }, loadWorkspaceConfig(dir, okFile)) === true);

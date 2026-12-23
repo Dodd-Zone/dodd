@@ -1,13 +1,13 @@
 // A made-up workspace as big and uneven as a real one: the mode `lab` of e2e-workspace.ts. For looking at pages and for tests that ask for it;
 // the usual end-to-end run doesn't build it. SCENARIOS each change one thing in it. Every time in it counts from `now`, and nothing is left
 // to chance, so the same `now` gives the same files. Runs under tsx, because the readers it asks to write are TypeScript.
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { configFile, modulesOf, openRuns, writeJobs, writeRuns } from "./jobs.mjs";
 import { writeDocument } from "./library.mjs";
 import { writeNote } from "./notes.mjs";
+import { ownGit } from "./own-git.mjs";
 import { writeTask } from "./tasks.mjs";
 
 const HOUR = 3600_000;
@@ -171,7 +171,7 @@ const SCENARIOS = {
   "release-waits": (ws) => {
     const dir = path.join(ws, "packs", "studio-tools");
     const when = new Date().toISOString();
-    const git = (...args) => execFileSync("git", ["-c", "user.name=Avery Lane", "-c", "user.email=fixture", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: dir, windowsHide: true, stdio: "ignore", env: { ...process.env, GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when } });
+    const git = (...args) => ownGit(dir, ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "core.autocrlf=false", ...args], { GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when });
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "Release 1.0.0");
