@@ -6,7 +6,7 @@ const at = (tab) => `/projects/ATLAS?tab=${tab}`;
 const inside = (page) => page.frameLocator(".dodd-project-document iframe");
 /** What stands in the frame, once it is seen. */
 const shows = (text) => (page) => inside(page).getByText(text);
-const press = (page, name) => inside(page).getByRole("button", { name }).click();
+const press = (page, name) => inside(page).getByRole("button", { name }).click({ delay: 100 });
 const approved = ({ ws }) => approveApp(ws);
 const wide = `<table><tr>${Array.from({ length: 30 }, (_, i) => `<td>Column-${i + 1}</td>`).join("")}</tr></table><p>${"Everything-in-one-word-without-a-place-to-break-".repeat(8)}</p>`;
 

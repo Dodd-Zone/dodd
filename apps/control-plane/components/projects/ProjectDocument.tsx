@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, InlineAlert, LinkButton, Skeleton } from "@dodd/ui";
+import { toast } from "@/components/shell/ToastHost";
 import { BRIDGE_VERSION, MAX_MESSAGE, READ_ACTIONS, bridgeMessage, frameNonce, navigationTarget, readyWithNonce } from "@/lib/project-bridge";
 import { useProjectPage } from "./project-context";
 import { DocumentQuestion, type Question } from "./DocumentQuestion";
@@ -25,7 +26,7 @@ type Answer = { ok: boolean; result?: unknown; code?: string; digest?: string; p
 
 /** How long the document may take until the page says that something is wrong. */
 const START_MS = 5000;
-/** How long a request waits for the browser to report the press it came from. */
+/** So close together a refused request and the press that the browser reports after it belong together. */
 const PRESS_MS = 300;
 /** More questions than that at once come from no press: the rest are declined. */
 const MOST_QUESTIONS = 5;
@@ -65,6 +66,9 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
   const router = useRouter();
   const frame = useRef<HTMLIFrameElement>(null);
   const focused = useRef(false);
+  /** When a request was refused, because the owner had pressed nothing in the frame yet. */
+  const refusedAt = useRef(-Infinity);
+  const unseen = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [height, setHeight] = useState(480);
   const [ready, setReady] = useState(false);
   /** Why there is nothing to see, and whether the frame had the focus then. */
@@ -83,7 +87,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
   useEffect(() => {
     nonce.current = frameNonce();
     setMounted(true);
-    return () => { port.current?.close(); port.current = null; live.current = false; };
+    return () => { port.current?.close(); port.current = null; live.current = false; clearTimeout(unseen.current); };
   }, []);
   /** The action that was refused, as the grants stood then. */
   const [refused, setRefused] = useState<{ action: string; revision?: string | null } | null>(null);
@@ -148,6 +152,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
     // focus to the iframe element. A new page view starts unfocused.
     const onBlur = () => setTimeout(() => {
       if (!frame.current || document.activeElement !== frame.current) return;
+      // The request of a very quick press is here before the browser reports the press, and was refused. Nothing to say if the press sends another one.
+      if (!focused.current && performance.now() - refusedAt.current < PRESS_MS) unseen.current = setTimeout(() => toast("The app's request came before Dodd saw your press, so nothing was sent. Press again."), PRESS_MS);
       focused.current = true;
       // The browser reports a quick press in the frame only after the question it asked is open: the focus belongs to the question.
       cancel.current?.focus();
@@ -172,13 +178,10 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
         else if (target?.kind === "external" && waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => q.kind === "link" && q.href === target.href)) ask({ kind: "link", href: target.href });
       } else if (m.type === "action") {
         if (mode !== "app") return;
-        if (READ_ACTIONS.has(m.action!) || focused.current) { void call(m.id, m.action!, m.input); return; }
-        // After a quick press the request is here before the browser reports the press. It goes on only if that comes, to the same document.
-        setTimeout(() => {
-          if (!live.current) return;
-          if (focused.current) void call(m.id, m.action!, m.input);
-          else reply(m.id, { ok: false, code: "needs-input" });
-        }, PRESS_MS);
+        // Never kept until the press is reported: then a request sent on load would go on with the owner's next press.
+        if (!READ_ACTIONS.has(m.action!) && !focused.current) { refusedAt.current = performance.now(); reply(m.id, { ok: false, code: "needs-input" }); return; }
+        if (!READ_ACTIONS.has(m.action!)) clearTimeout(unseen.current);
+        void call(m.id, m.action!, m.input);
       }
     };
     // The newest of these answers, also for a port that was opened before.

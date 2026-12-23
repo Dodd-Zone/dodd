@@ -209,7 +209,11 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await inside(page).getByRole("button", { name: "Replay failed payouts" }).evaluate((e) => e.click());
   await inside(page).getByText("Answer: needs-input").waitFor();
   assert.equal(sent.length, 0);
-  // The first press counts, however quick it was.
+  // A press that is reported only after the request: the rule stays, and the page says what to do.
+  await heading(page).evaluate((e) => e.addEventListener("pointermove", () => document.getElementById("send").click(), { once: true }));
+  await heading(page).click();
+  await page.getByText("The app's request came before Dodd saw your press, so nothing was sent. Press again.").waitFor();
+  assert.equal(sent.length, 0);
   await inside(page).getByRole("button", { name: "Replay failed payouts" }).click();
   await dialog(page).getByText("Send this request?").waitFor();
   const said = (await dialog(page).innerText()).replace(/\s+/g, " ");
