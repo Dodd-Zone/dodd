@@ -106,7 +106,7 @@ void (async () => {
     return;
   }
   const { recheckContributions } = await import("../lib/data/contributions");
-  const { worktreeFact } = await import("../lib/project-worktrees");
+  const { buildProjectWorktrees, worktreeFact } = await import("../lib/project-worktrees");
   const { GET } = await import("../app/api/projects/[key]/worktrees/route");
   let passed = 0;
   const test = async (name: string, run: () => void | Promise<void>) => {
@@ -119,6 +119,37 @@ void (async () => {
   const noPath = (answer: ReturnType<typeof load>) => {
     const text = JSON.stringify(answer.unread);
     assert(!text.includes(path.basename(root)) && !/[\\/]/.test(text), `no path in ${text}`);
+  };
+  /** The answer of a fresh process in which one node:fs call is refused for matching paths. */
+  const refused = (op: string, match: string) => {
+    const faults = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../ops/scripts/lib/fault-preload.mjs");
+    const log = at("faults.log");
+    fs.rmSync(log, { force: true });
+    const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", pathToFileURL(faults).href, "--import", "tsx", fileURLToPath(import.meta.url)], {
+      env: { ...process.env, WORKTREES_TEST_CHILD: root, DODD_FAULT_LOG: log, DODD_FAULTS: JSON.stringify([{ op, match, code: "EACCES", times: 99 }]) },
+      encoding: "utf8", windowsHide: true,
+    });
+    const what = `${op} ${match}`;
+    assert.equal(run.status, 0, `${what}: ${run.stderr}`);
+    assert(fs.existsSync(log), `${what}: the fault fired`);
+    const answer = JSON.parse(run.stdout.trim().split("\n").at(-1)!) as ReturnType<typeof load>;
+    noPath(answer);
+    return answer;
+  };
+  /** Runs while something else stands at a made-up path; what was there is put back. */
+  const instead = (file: string, make: "nothing" | "file" | "folder" | { text: string }, run: () => void) => {
+    fs.renameSync(at(file), at(`${file}.aside`));
+    try {
+      if (make === "file") put(file, "a file");
+      else if (make === "folder") fs.mkdirSync(at(file));
+      else if (make !== "nothing") put(file, make.text);
+      recheckContributions();
+      run();
+    } finally {
+      fs.rmSync(at(file), { recursive: true, force: true });
+      fs.renameSync(at(`${file}.aside`), at(file));
+      recheckContributions();
+    }
   };
 
   try {
@@ -253,8 +284,6 @@ void (async () => {
       assert.deepEqual([load("AA").total, load("AA").unread], [7, []]);
     });
     await test("not allowed, a file and a folder, for every source: named, the rest stays, then fine again", () => {
-      const faults = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../ops/scripts/lib/fault-preload.mjs");
-      const log = at("faults.log");
       for (const [op, match, source] of [
         ["readFileSync", "scan.json", "Made-up scan"],
         ["readFileSync", "content/tasks/settings.yaml", "project"],
@@ -266,17 +295,8 @@ void (async () => {
         ["readdirSync", ".dodd/presence", "presence"],
         ["readFileSync", ".dodd/presence/session-user.json", "presence"],
       ]) {
-        fs.rmSync(log, { force: true });
-        const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", pathToFileURL(faults).href, "--import", "tsx", fileURLToPath(import.meta.url)], {
-          env: { ...process.env, WORKTREES_TEST_CHILD: root, DODD_FAULT_LOG: log, DODD_FAULTS: JSON.stringify([{ op, match, code: "EACCES", times: 99 }]) },
-          encoding: "utf8", windowsHide: true,
-        });
-        const what = `${op} ${match}`;
-        assert.equal(run.status, 0, `${what}: ${run.stderr}`);
-        assert(fs.existsSync(log), `${what}: the fault fired`);
-        const answer = JSON.parse(run.stdout.trim().split("\n").at(-1)!) as ReturnType<typeof load>;
+        const what = `${op} ${match}`, answer = refused(op!, match!);
         assert(answer.unread.some((u) => u.source === source), `${what}: ${JSON.stringify(answer.unread)}`);
-        noPath(answer);
         if (source !== "Made-up scan") assert(answer.total >= 5, `${what}: the other sources stay (${answer.total})`);
       }
       assert.deepEqual([load("AA").total, load("AA").unread], [7, []]);
@@ -292,6 +312,149 @@ void (async () => {
       for (const query of ["?limit=0", "?limit=101", "?limit=two"]) assert.equal((await get("AA", query))[0], 400, query);
       assert.equal((await get("no key"))[0], 400);
       assert.equal((await get("ZZ"))[0], 404);
+    });
+    const PACKS = "packs: Not every pack could be read, so a list of worktrees may be missing.";
+    const MANIFEST_OF_PACK = "pack/modules/trees/dodd.module.yaml";
+    await test("a setup that can't be read is not \"no pack\": the config, a manifest and a module folder are named; then fine again", () => {
+      const off = (label: string) => {
+        const answer = load("AA");
+        assert.deepEqual([answer.state, answer.rows, reasons(answer)], ["off", [], [PACKS]], label);
+        noPath(answer);
+      };
+      instead(CONFIG, { text: "moduleRoots: [" }, () => off("a damaged config"));
+      instead(CONFIG, "folder", () => off("a folder in the config's place"));
+      instead(MANIFEST_OF_PACK, { text: "name: [" }, () => off("a damaged manifest"));
+      instead(MANIFEST_OF_PACK, "folder", () => off("a folder in the manifest's place"));
+      instead("pack/modules", "file", () => off("a file in the module folder's place"));
+      // Missing is empty: no config names no pack, and a folder that is not there holds none.
+      instead(CONFIG, "nothing", () => assert.deepEqual([load("AA").state, load("AA").unread], ["off", []]));
+      instead("pack/modules", "nothing", () => assert.deepEqual([load("AA").state, load("AA").unread], ["off", []]));
+      const notAllowed = (op: string, match: string) => {
+        const answer = refused(op, match);
+        assert.deepEqual([answer.state, reasons(answer)], ["off", [PACKS]], `not allowed: ${op} ${match}`);
+      };
+      for (const [op, match] of [["readFileSync", "dodd.config.yaml"], ["readFileSync", "trees/dodd.module.yaml"], ["readdirSync", "pack/modules"]]) notAllowed(op!, match!);
+      // To the loader a file it may not even look at is no file, so nothing of it fails there: the list looks itself.
+      put("quiet/modules/calm/dodd.module.yaml", "name: calm\ndescription: A made-up module without a list.\n");
+      instead(CONFIG, { text: "moduleRoots:\n  - ./quiet/modules\n" }, () => {
+        assert.deepEqual([load("AA").state, load("AA").unread], ["off", []]);
+        notAllowed("statSync", "dodd.config.yaml");
+        notAllowed("statSync", "calm/dodd.module.yaml");
+      });
+      assert.deepEqual([load("AA").total, load("AA").unread], [7, []]);
+    });
+    await test("several sources: a failed one is named whatever its id; old, waiting and unfit rows beside facts are said", () => {
+      put("other/package.json", JSON.stringify({ name: "other-pack", version: "1.0.0" }));
+      put("other/provider.cjs", PROVIDER.replace('"scan.json"', '"other.json"'));
+      put("other/modules/more/dodd.module.yaml", [
+        "name: more", "description: A second made-up list.", "dashboardProvider: { version: 1, entry: ../../provider.cjs }",
+        "contributes:", "  inbound:", "    - { id: more-list, label: Other list, reader: provider, renderer: provider }", "",
+      ].join("\n"));
+      const both = "moduleRoots:\n  - ./pack/modules\n  - ./other/modules\n";
+      const gives = (json: string) => put("other.json", json);
+      const said = (given: string) => {
+        gives(given);
+        const answer = load("AA");
+        noPath(answer);
+        return [answer.state, answer.total, reasons(answer)];
+      };
+      const throws = JSON.stringify({ throws: true });
+      const silent = "Other list: Other list didn't answer; if it lists worktrees, they are missing here.";
+      instead(CONFIG, { text: both }, () => {
+        assert.deepEqual(said(throws), ["ok", 7, [silent]], "never gave facts");
+        assert.deepEqual(said(JSON.stringify({ rows: [{ key: "a", type: "worktree" }], cached: true, fetchedAt: now })),
+          ["ok", 7, ["Other list: Other list gives no facts yet; its worktrees are missing here."]], "old");
+        assert.deepEqual(said(scan([], { fetchedAt: undefined })), ["ok", 7, ["Other list: Other list has no scan yet; its worktrees are missing here."]], "waiting");
+        assert.deepEqual(said(JSON.stringify({ rows: [row(fact("second"), 0), { key: "b", type: "worktree" }, { key: "c", type: "note" }], cached: true, fetchedAt: now, worktreeFacts: { unread: [] } })),
+          ["ok", 8, ["Other list: 1 row does not fit and is left out."]], "a worktree row without facts");
+        assert.deepEqual(said(throws), ["ok", 7, ["Other list: The pack's dashboard provider could not answer."]], "gave facts before");
+      });
+      // With no source known to be about worktrees the answer is off, and the silent one is still named.
+      instead(CONFIG, { text: "moduleRoots:\n  - ./third/modules\n" }, () => {
+        put("third/package.json", JSON.stringify({ name: "third-pack", version: "1.0.0" }));
+        put("third/provider.cjs", PROVIDER.replace('"scan.json"', '"other.json"'));
+        put("third/modules/last/dodd.module.yaml", [
+          "name: last", "description: A third made-up list.", "dashboardProvider: { version: 1, entry: ../../provider.cjs }",
+          "contributes:", "  inbound:", "    - { id: last-list, label: Last list, reader: provider, renderer: provider }", "",
+        ].join("\n"));
+        recheckContributions();
+        gives(throws);
+        assert.deepEqual(load("AA"), { state: "off", rows: [], total: 0, scannedAt: null, stale: false, more: null, unread: [{ source: "Last list", reason: "Last list didn't answer; if it lists worktrees, they are missing here." }] });
+      });
+      assert.deepEqual([load("AA").total, load("AA").unread], [7, []]);
+    });
+    await test("a name two projects share is given to neither, and the rows are counted; an exact key wins", () => {
+      instead(SETTINGS, { text: "projects:\n  - { key: AA, name: Alpha, aliases: [old-alpha] }\n  - { key: CC, name: Gamma, aliases: [Alpha] }\ndefaultProject: AA\n" }, () => {
+        put(SCAN, scan([...FACTS, fact("also-shared", { project: "alpha" })]));
+        const answer = load("AA");
+        assert(!answer.rows.some((r) => r.branch === "by-name" || r.branch === "also-shared"));
+        assert.equal(answer.total, 6);
+        assert(reasons(answer).includes("project: 2 worktrees name a project that isn't the only one of that name."), reasons(answer).join(" | "));
+        assert(!load("CC").rows.some((r) => r.branch === "by-name"));
+        put(SCAN, scan(FACTS));
+      });
+      assert.deepEqual([load("AA").total, load("AA").unread], [7, []]);
+    });
+    await test("a folder in the place of a file that is read is damage too", () => {
+      for (const [file, source] of [[SETTINGS, "project"], [MANIFEST, "project"], [session("session-user"), "presence"], [TASK, "tasks"]] as const) {
+        instead(file, "folder", () => {
+          const answer = load("AA");
+          assert(answer.unread.some((u) => u.source === source), `${file}: ${JSON.stringify(answer.unread)}`);
+          noPath(answer);
+        });
+      }
+      assert.deepEqual([load("AA").total, load("AA").unread], [7, []]);
+    });
+    await test("a task asked for by its key while a task can't be read is said", () => {
+      instead("content/tasks/T-0002-second.md", { text: "---\nid: [\n---\n" }, () => {
+        put(SCAN, scan([FACTS[2]!]));
+        const answer = load("AA");
+        assert.deepEqual([answer.rows[0]!.task, reasons(answer)], [null, ["tasks: The task AA-2 wasn't found, and 1 task can't be read."]]);
+        put(SCAN, scan(FACTS));
+      });
+    });
+    await test("a presence record of the wrong form is skipped and counted; the other sessions are there", () => {
+      presence("bad-worktree", { worktree: 7 });
+      presence("bad-targets", { worktree: "/x", targets: "all" });
+      presence("bad-target", { worktree: "/x", targets: [null] });
+      presence("bad-harness", { worktree: "/x", harness: {} });
+      try {
+        const answer = load("AA");
+        assert.deepEqual([answer.total, answer.rows[0]!.usedBy?.session, reasons(answer)], [7, "session-user", ["presence: 4 records of working agents can't be read."]]);
+      } finally {
+        for (const name of ["bad-worktree", "bad-targets", "bad-target", "bad-harness"]) fs.rmSync(at(session(name)));
+      }
+    });
+    await test("a provider's values never break the list: a row that throws, reasons that are no list or too many, and times with more in them", () => {
+      const trap = { get repo(): string { throw new Error("no"); } };
+      assert.equal(worktreeFact(trap), null);
+      for (const changedAt of ["2026-12-20T10:00:00Z ", "2026-12-20", "Sun Dec 20 2026 (made up)"]) assert.equal(worktreeFact({ ...FACTS[0], changedAt }), null, changedAt);
+      assert(worktreeFact({ ...FACTS[0], changedAt: "2026-12-20T10:00:00+04:00" }));
+      const PART = "Part of the scan could not be read.";
+      const answer = (result: Record<string, unknown>) => buildProjectWorktrees({
+        key: "AA", limit: 10, sources: [{ id: "worktrees", label: "Scan", href: null, result: { rows: [], fetchedAt: now, ...result } }],
+        projectKey: (label) => label, sessions: () => ({ list: [], unread: [] }), tasks: () => ({ list: [], unread: [] }),
+      });
+      const said = (result: Record<string, unknown>) => answer(result).unread.map((u) => u.reason);
+      for (const worktreeFacts of [{ unread: "all of it" }, {}, null, "no", { get unread(): string[] { throw new Error("no"); } }]) assert.deepEqual(said({ worktreeFacts }), [PART]);
+      const many = Array.from({ length: 13 }, (_, i) => `Reason ${i}.`);
+      assert.deepEqual(said({ worktreeFacts: { unread: many } }), [...many.slice(0, 10), "and 3 more"]);
+      const bad = { key: "a", type: "worktree", get worktree(): unknown { throw new Error("no"); } };
+      assert.deepEqual(said({ rows: [row(FACTS[0]!, 0), bad], worktreeFacts: { unread: [] } }), ["1 row does not fit and is left out."]);
+      const timed = answer({ fetchedAt: "2026-12-20T10:00:00Z (in a made-up folder)", worktreeFacts: { unread: [] } });
+      assert.deepEqual([timed.state, timed.scannedAt, timed.unread.map((u) => u.reason)], ["ok", null, ["The time of the scan can't be read."]]);
+    });
+    await test("one checkout however it is written: the long-path prefix says nothing, drive and network paths ignore case", () => {
+      const used = (path: string, worktree: string) => buildProjectWorktrees({
+        key: "AA", limit: 10, projectKey: (label) => label, tasks: () => ({ list: [], unread: [] }),
+        sources: [{ id: "worktrees", label: "Scan", href: null, result: { rows: [row(fact("x", { path }), 0)], fetchedAt: now } }],
+        sessions: () => ({ list: [{ session: "s", state: "working", lastSeen: now, worktree }], unread: [] }),
+      }).rows[0]!.usedBy !== null;
+      for (const [a, b] of [
+        ["C:/Made/Up", "\\\\?\\C:\\made\\up"], ["//Server/share/wt", "\\\\server\\Share\\wt\\"],
+        ["\\\\server\\share\\wt", "\\\\?\\UNC\\Server\\share\\wt"],
+      ]) assert.equal(used(a!, b!), true, `${a} and ${b}`);
+      assert.equal(used("/made-up/Wt", "/made-up/wt"), false, "case counts elsewhere");
     });
     await test("with the pack off the answer is off", () => {
       put(CONFIG, "moduleRoots: []\n");
