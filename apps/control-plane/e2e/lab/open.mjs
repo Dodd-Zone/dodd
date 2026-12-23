@@ -157,11 +157,21 @@ const still = async (page) => {
   });
 };
 
-/** The window as high as all there is to scroll, so that a picture shows the whole page. Under an open dialog or menu it stays as it is. */
+/**
+ * The window as high as all there is to scroll, so that a picture shows the whole page. Under an open dialog or menu it stays as it is, and
+ * where a panel takes the whole screen of a phone, only what is in the panel counts.
+ */
 async function unroll(page) {
   for (let i = 0; i < 3; i++) {
-    const more = await page.evaluate(() => (document.querySelector("dialog[open], :popover-open") ? 0 : Math.max(0, ...[document.documentElement, ...document.querySelectorAll("body *:not(textarea, pre)")]
-      .filter((e) => e === document.documentElement || /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight))));
+    const more = await page.evaluate(() => {
+      if (document.querySelector("dialog[open], :popover-open")) return 0;
+      const covers = (e) => getComputedStyle(e).position === "fixed" && e.offsetWidth >= innerWidth && e.offsetHeight >= innerHeight && e.innerText.trim();
+      let top = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+      while (top && !covers(top)) top = top.parentElement;
+      top ??= document.documentElement;
+      return Math.max(0, ...[top, ...top.querySelectorAll("*:not(textarea, pre)")]
+        .filter((e) => e === document.documentElement || /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight));
+    });
     const { width, height } = page.viewportSize();
     if (more < 1 || height >= MOST) return;
     await page.setViewportSize({ width, height: Math.min(MOST, height + more) });
