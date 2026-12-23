@@ -70,7 +70,8 @@ describe("Board", { concurrency: true }, () => {
     await keys(page, "Escape");
     assert.equal(await board.locator("[data-part=ghost]").count(), 0);
     await page.mouse.up();
-    await drag(from, [2, to[1]]);
+    const box = await board.locator("[data-part=columns]").boundingBox();
+    await drag(from, [to[0], box.y + box.height + 60]);
     await page.mouse.up();
     await drag(locked, to);
     await page.mouse.up();
@@ -176,7 +177,7 @@ describe("Board", { concurrency: true }, () => {
     });
     await toStart();
     const grip = await middle(handle(board, "ATLAS-142"));
-    await drag(grip, [350, grip[1]]); // to the piece of the next column at the right edge
+    await drag(grip, [350, grip[1]]); // the edge of the phone, a little beside the board, where the next column begins
     await eventually(async () => assert.deepEqual(await events(), ["move:atlas-142:doing"]));
     // A slow finger too, back to the first column.
     await toStart();

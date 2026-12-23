@@ -179,8 +179,10 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
   };
   const columnAt = (x: number, y: number) => {
     const board = scroller.current!.getBoundingClientRect();
-    if (x < board.left || x > board.right || y < board.top - EDGE || y > board.bottom + EDGE) return null;
-    const over = Array.from(scroller.current!.children).findIndex((el) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right; });
+    if (x < board.left - EDGE || x > board.right + EDGE || y < board.top - EDGE || y > board.bottom + EDGE) return null;
+    // A finger at the edge of a phone is beside the board, and means the column that begins there.
+    const inside = Math.min(Math.max(x, board.left + 1), board.right - 1);
+    const over = Array.from(scroller.current!.children).findIndex((el) => { const r = el.getBoundingClientRect(); return inside >= r.left && inside <= r.right; });
     return columns[over]?.id ?? null;
   };
   /** The copy under the pointer moves without a new drawing of the board. */
