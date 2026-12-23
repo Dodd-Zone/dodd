@@ -15,11 +15,13 @@ export const StillStatus = ({ status }: { status: string }) => <span className="
 export function MissionStatus({ mission: { slug, title, statuses }, status }: { mission: MissionRecord; status: string }) {
   const { change, busy, error } = useChange();
   const [before, setBefore] = useState(status);
-  const said = useSavedWords(busy ? "saving" : error ? "failed" : "idle", `Status: ${statusWord(status)}`, slug);
+  const [next, setNext] = useState(status);
+  const said = useSavedWords(busy ? "saving" : error ? "failed" : "idle", `Status: ${statusWord(busy ? next : status)}`, slug);
   const move = async (to: string) => {
     const word = statusWord(to);
     if (!(await askConfirm(`“${title}” goes from ${statusWord(status)} to ${word}.\n\nThis changes the status in its README.`, { title: `Change the status to ${word}?`, confirmLabel: `Make it ${word}` }))) return;
     setBefore(status);
+    setNext(to);
     await change(() => moveMission(slug, status, to), `The status of “${title}” was not changed`);
   };
   return (

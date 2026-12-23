@@ -202,6 +202,7 @@ test("a saved status of a mission is said", async () => {
   await press(at.place.querySelector('[aria-label="Status"]'));
   await press([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent!.includes("Complete")));
   await press(button("Make it Complete"));
+  assert.ok(said().includes("Saving Status: Complete"), `on its way: ${said().join(" | ")}`);
   await waiting("/api/missions/move").answer({ ok: true });
   await draw("complete");
   assert.ok(said().includes("Status: Complete"), said().join(" | "));
