@@ -1,6 +1,6 @@
 // Self-test: every page names itself in the browser tab (lib/page-titles.ts; WCAG 2.4.2).
 // Checks:
-//   - the 36 addresses the v0.60 UI sweep opened (every page, with its views and open records, and a missing
+//   - the 35 addresses that are left of the v0.60 UI sweep (every page, with its views and open records, and a missing
 //     page) each get a title of their own, and the layout's template adds " · Dodd";
 //   - the titles read as designed: the page first ("Review · Activation"), an open record leading ("T-0008 · Tasks");
 //   - every page file under app/ exports its metadata from lib/page-titles.ts (or only redirects), every fixed
@@ -48,8 +48,8 @@ const SWEEP = [
   "/packs/fx-notes-pack/notes", "/no-such-page",
 ];
 
-check("the 36 swept addresses each have a title of their own", () => {
-  assert.equal(SWEEP.length, 36);
+check("the 35 swept addresses each have a title of their own", () => {
+  assert.equal(SWEEP.length, 35);
   const titles = SWEEP.map(tab);
   const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
   assert.deepEqual(dupes, [], "two addresses share a tab title");
