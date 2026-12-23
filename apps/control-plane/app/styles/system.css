@@ -4,7 +4,6 @@
 
 .i.rot { transform: rotate(90deg); }
 
-.jtag { color: var(--fg-3); }
 .grp { margin: 18px 0 6px; font: 500 12px var(--font-mono); color: var(--fg-3); }
 
 /* The tools row of Activity > Feed: its search and its selects. */

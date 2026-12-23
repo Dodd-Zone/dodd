@@ -252,7 +252,7 @@ The look is Carbon, the v0.50 design system.
   names; Tasks calls it, and each other page does once it is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
-  long path has a copy button beside it (`components/primitives/CopyValue.tsx`). The page
+  long path has a copy button beside it (`Path` of `@dodd/ui`). The page
   container scrolls sideways rather than hiding what is wider than it. A sideways scroller inside a page
   (the board, a register table) must be `position: relative`, so absolutely positioned text in it
   (`.sr-only`) is clipped by it instead of stretching the page.
