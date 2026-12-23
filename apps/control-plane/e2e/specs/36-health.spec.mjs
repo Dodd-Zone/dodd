@@ -1,0 +1,238 @@
+// Health (/library/health) on the page kit (what every list does is spec 27, what every record does spec 31), over a workspace of its
+// own in which every check finds something. What each broken source does to the numbers is scripts/health-page.selftest.ts.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { ATLAS, WRONG, writeHealth, writeSound } from "../fixtures/health.mjs";
+import { expectTargets } from "../lib/assertions.mjs";
+import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { expectRecord, heading, openRow, panel } from "../lib/record.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-health-")));
+const ws = path.join(root, "ws");
+const at = (rel) => path.join(ws, rel);
+const desktop = { server: "empty", kinds: ["desktop"] };
+let dashboard;
+before(async () => {
+  writeHealth(ws, path.join(root, "outside"));
+  const homes = Object.fromEntries(["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+const url = (problem) => `${dashboard.base}/library/health${problem ? `?problem=${problem}` : ""}`;
+const GROUPS = ["Needs you", "Agents can fix", "For information"];
+const headers = (page) => page.locator(".dodd-page [data-part='rows'] h2").allTextContents();
+const group = (page, name) => page.locator(".dodd-page [data-part='rows'] > .dodd-disclosure").filter({ has: page.getByRole("heading", { name: new RegExp(`^${name}`) }) });
+const isOpen = (page, name) => group(page, name).evaluate((e) => e.open);
+const row = (page, title) => rows(page).filter({ has: page.getByRole("link", { name: title, exact: true }) });
+const said = async (page, title) => (await row(page, title).locator("[data-part='cell'], [data-part='note'], .dodd-status > [data-part='label']").allTextContents()).join(" | ");
+const sections = (page) => panel(page).locator(".dodd-section-header").evaluateAll((all) => all.map((h) => h.innerText.replace(/\s+/g, " ").trim()));
+const affected = (page) => panel(page).locator(".dodd-row");
+const alert = (page) => page.locator(".dodd-page > [data-part='list'] .dodd-alert");
+
+flow("health.list", { server: "empty" }, async ({ page, phone, go }) => {
+  await page.addInitScript(() => {
+    globalThis.shift = 0;
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+  });
+  await openList(page, go, url());
+  assert.deepEqual(await expectCount(page), [WRONG.length, WRONG.length]);
+  const shift = await page.evaluate(() => globalThis.shift);
+  assert.ok(shift < 0.05, `layout shift ${shift}`);
+
+  assert.deepEqual(await headers(page), GROUPS.map((name) => `${name} · ${WRONG.filter(([of]) => of === name).length}`));
+  assert.deepEqual(await links(page).allTextContents(), WRONG.map(([, title]) => title));
+  for (const [of, title, n] of WRONG) {
+    assert.equal(await group(page, of).getByRole("link", { name: title, exact: true }).count(), 1, `${title} is under ${of}`);
+    const word = title.startsWith("Project files") ? "Error" : { "Needs you": "Attention", "Agents can fix": "Warning", "For information": "Info" }[of];
+    assert.equal((await said(page, title)).replace(" affected", ""), `${n} | ${word}`);
+  }
+  assert.equal(await rows(page).locator("a, button").count(), WRONG.length, "one row is one link");
+  assert.equal(await page.title(), "Knowledge · Health · Dodd");
+  assert.equal(await page.locator(".topbar [data-part='heading']").textContent(), "Knowledge");
+  assert.equal(await page.locator(".canvas > .dodd-tabs a[aria-current='page']").textContent(), "Health");
+  await expectAccessible(page);
+  // A row is one target as a whole.
+  if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+  const heights = await rows(page).evaluateAll((all) => all.map((r) => r.getBoundingClientRect().height));
+  assert.ok(Math.min(...heights) >= 44, `rows of ${heights}`);
+
+  await openRow(page, "Unread reports older than 7 days");
+  await affected(page).first().waitFor();
+  await expectAccessible(page);
+  if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+});
+
+flow("health.record", { server: "empty" }, async ({ page, phone, go }) => {
+  await expectRecord(page, go, { url: url(), param: "problem", name: "Known issues not seen recently", noun: "check", from: "/api/health/problem", phone });
+});
+
+flow("health.affected", { server: "empty" }, async ({ page, go }) => {
+  await go(url("reports-unread"));
+  await heading(page).filter({ hasText: "Unread reports older than 7 days" }).waitFor();
+  assert.equal(await page.title(), "Knowledge · Health · Dodd");
+  for (const words of ["Reports from more than a week ago that are not marked read.", "You read them or mark them read in the Library."]) await panel(page).getByText(words).waitFor();
+  assert.deepEqual(await sections(page), ["What it means", "Who fixes it", "Affected 3"]);
+  assert.deepEqual(await affected(page).evaluateAll((all) => all.map((r) => [r.querySelector("a").textContent, r.querySelector("time").textContent])), [["Backup report", "12 days ago"], ["Daily brief for NOVA", "9 days ago"], ["Weekly review of ATLAS", "8 days ago"]], "the oldest first");
+  assert.equal(await panel(page).getByRole("link", { name: "All unread reports" }).getAttribute("href"), "/library?view=reading");
+
+  // Every item leads to a page that has it.
+  for (const id of ["reports-unread", "wiki-links", "mission-status", "inbox-old", "roadmaps", "lessons", "known-issues", "project-files"]) {
+    await go(url(id));
+    const link = affected(page).first().locator("a[data-part='title']");
+    const [name, href] = [await link.textContent(), await link.getAttribute("href")];
+    const answer = await page.request.get(new URL(href, dashboard.base).href);
+    assert.equal(answer.status(), 200, `${id}: ${href}`);
+    assert.ok(name);
+  }
+  await go(url("reports-unread"));
+  await affected(page).first().locator("a").press("Enter");
+  await page.waitForURL("**/library?item=ops-runs*");
+  await page.getByRole("button", { name: "Mark read" }).filter({ visible: true }).first().waitFor(); // the reader, where it can be repaired
+  await page.goBack();
+  await heading(page).filter({ hasText: "Unread reports older than 7 days" }).waitFor();
+
+  // What Dodd can't lead to is no link.
+  await go(url("activation"));
+  await affected(page).getByText("It is a link that leads out of its folder").waitFor();
+  assert.equal(await affected(page).locator("a").count(), 0);
+});
+
+flow("health.fold", desktop, async ({ page, go }) => {
+  await go(url());
+  await expectCount(page);
+  await group(page, "Agents can fix").locator("summary").press("Enter");
+  await eventually(async () => assert.deepEqual(await Promise.all(GROUPS.map((name) => isOpen(page, name))), [true, false, true]));
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(page), "For information · 3", "the rows of a closed group are no stop");
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(page), "Known issues not seen recently", "each row is one stop");
+  assert.ok(await page.evaluate(() => document.activeElement.matches(":focus-visible")));
+
+  await go(url());
+  await expectCount(page);
+  await eventually(async () => assert.equal(await isOpen(page, "Agents can fix"), false, "it stays closed"));
+  await go(url("lessons"));
+  await heading(page).filter({ hasText: "Lesson problems" }).waitFor();
+  await eventually(async () => assert.equal(await isOpen(page, "Agents can fix"), true, "the group of the open check is open"));
+});
+
+flow("health.widths", desktop, async ({ page, go }) => {
+  await go(url());
+  await expectWidths(page);
+});
+
+flow("health.broken", desktop, async ({ page, go }) => {
+  const [missions, away] = [at("content/missions"), path.join(root, "missions")];
+  const rights = process.platform !== "win32" && process.getuid?.() !== 0;
+  // Not allowed, where that holds; elsewhere a file in its place.
+  const lock = () => { if (rights) fs.chmodSync(missions, 0); else { fs.renameSync(missions, away); fs.writeFileSync(missions, ""); } };
+  const open = () => { if (rights) fs.chmodSync(missions, 0o755); else { fs.rmSync(missions); fs.renameSync(away, missions); } };
+  const stopped = ["Broken wiki-links", "Broken links between files", "Missions without a valid status", "Session logs missing or incomplete"];
+  lock();
+  try {
+    await go(url());
+    await alert(page).getByText("Some of this page can't be read: missions").waitFor();
+    assert.deepEqual(await expectCount(page), [WRONG.length, WRONG.length]);
+    assert.deepEqual(await headers(page), ["Needs you · 2", "Agents can fix · 5", "For information · 3"], "in none of the counts");
+    await group(page, "Agents can fix").locator("summary").getByText("4 could not run").waitFor();
+    for (const title of stopped) assert.equal(await said(page, title), "– | Could not run");
+    assert.equal(await said(page, "Lesson problems"), "1 affected | Warning", "the others stay");
+    await expectAccessible(page);
+    await expectWidths(page, [360, 1024]);
+
+    await openRow(page, stopped[0]);
+    await panel(page).locator(".dodd-alert summary").press("Enter");
+    await panel(page).getByText("The folder content/missions can't be read.").waitFor();
+    await panel(page).getByText("This check could not run, so what is affected is not known.").waitFor();
+    assert.ok(!(await page.content()).includes(root), "no full path");
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+
+    open();
+    await alert(page).getByRole("button", { name: "Retry" }).press("Enter");
+    await alert(page).waitFor({ state: "detached" });
+    assert.equal(await said(page, stopped[0]), "2 affected | Warning");
+    await eventually(async () => assert.equal(await focused(page), "Checks", "focus goes on to the list"));
+  } finally {
+    if (rights || fs.existsSync(away)) open();
+  }
+
+  // Read in part: what was found stays, and there may be more.
+  const [readme, was] = [at(ATLAS), fs.readFileSync(at(ATLAS), "utf8")];
+  try {
+    fs.writeFileSync(readme, was.replace("title:", "title: [") + Array.from({ length: 205 }, (_, i) => `[[gone-${i}]]\n`).join(""));
+    await eventually(async () => {
+      await go(url("mission-status"));
+      assert.equal(await said(page, "Missions without a valid status"), "May be incomplete | at least 2 affected | Warning");
+    });
+    await affected(page).first().waitFor();
+    assert.deepEqual(await sections(page), ["What it means", "Who fixes it", "Affected at least 2"]);
+    await panel(page).locator(".dodd-alert summary").press("Enter");
+    await panel(page).getByText("The front matter of this file is damaged.").waitFor();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectAccessible(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await go(url("wiki-links"));
+    await panel(page).getByText("The first 200 are shown, 7 more are not.").waitFor();
+    assert.equal((await sections(page))[2], "Affected 207");
+    assert.equal(await affected(page).count(), 200);
+  } finally {
+    fs.writeFileSync(readme, was);
+  }
+});
+
+flow("health.nothing-wrong", { server: "empty" }, async ({ page, phone, go }) => {
+  const parts = ["content", ".claude", "CLAUDE.md", ".dodd/lessons"];
+  const away = path.join(root, "away");
+  fs.mkdirSync(path.join(away, ".dodd"), { recursive: true });
+  for (const part of parts) fs.renameSync(at(part), path.join(away, part));
+  try {
+    writeSound(ws);
+    await go(url());
+    await page.locator(".dodd-empty").getByText("Nothing is wrong", { exact: true }).waitFor();
+    assert.deepEqual([await rows(page).count(), await headers(page), await alert(page).count()], [0, [], 0]);
+    await expectAccessible(page);
+
+    // A link to a check that finds nothing any more stays good.
+    await go(url("wiki-links"));
+    await heading(page).filter({ hasText: "Broken wiki-links" }).waitFor();
+    await panel(page).getByText("Nothing is wrong here.").waitFor();
+    await panel(page).getByText("Clean").waitFor();
+    if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+  } finally {
+    for (const part of parts) {
+      fs.rmSync(at(part), { recursive: true, force: true });
+      fs.renameSync(path.join(away, part), at(part));
+    }
+  }
+});
+
+flow("health.first-load-fails", desktop, async ({ page, go }) => {
+  await go(`${dashboard.base}/inbox`);
+  const lost = async (route) => {
+    const response = await route.fetch();
+    const text = await response.text();
+    await route.fulfill({ response, body: text.split("\n").filter((line) => !line.includes('"needs-you"')).join("\n") });
+  };
+  const isRead = (u) => u.searchParams.has("_rsc") && u.pathname === "/library/health";
+  await page.route(isRead, lost);
+  await page.locator(".rail, nav").getByRole("link", { name: "Knowledge" }).first().click();
+  await page.locator(".dodd-tabs").getByRole("link", { name: "Health" }).click();
+  await page.locator(".dodd-page").getByRole("alert").filter({ hasText: "Checks can't be read" }).waitFor();
+  assert.deepEqual([await rows(page).count(), await page.locator(".dodd-empty").count()], [0, 0], "failed is not empty");
+  await page.unroute(isRead, lost);
+  await page.locator(".dodd-page").getByRole("button", { name: "Retry" }).press("Enter");
+  assert.deepEqual(await eventually(async () => { const c = await expectCount(page); assert.equal(c[1], WRONG.length); return c; }), [WRONG.length, WRONG.length]);
+});
