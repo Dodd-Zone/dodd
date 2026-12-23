@@ -44,6 +44,7 @@ import {
   loadTaskSettings,
   projectManifestError,
   saveTaskSettings,
+  unusableSettings,
   type LoadedSettings,
   type TaskProject,
   type TaskSettings,
@@ -715,9 +716,10 @@ export function openTaskStore(opts: TaskStoreOptions) {
     // The old settings say which projects were real ones (a free-text project
     // is left alone).
     const old = settings();
-    // A tasks folder that can't be listed stops the save before anything is written. Where the settings can't be
-    // used either, their refusal is the clearer one.
-    if (settingsReadable(old)) files();
+    // What moves is told by comparing with them: a read that failed here would leave a removed project's tasks behind.
+    if (!settingsReadable(old)) throw unusableSettings(old.error!);
+    // A tasks folder that can't be listed stops the save before anything is written.
+    files();
     const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
     // Built-in lists stand in for a file that can't be read back: moving by them would move tasks that need no move.
     if (!settingsReadable(saved)) throw new Error("The settings are saved in content/tasks/settings.yaml, but it can't be read back, so no task was moved. Save the same again to finish.");

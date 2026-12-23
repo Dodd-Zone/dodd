@@ -273,6 +273,47 @@ try {
     assert.deepEqual(fieldsOf(ws), MOVED);
   });
 
+  check("whichever single read of the settings file fails, a save and Add project write nothing or keep everything", () => {
+    // A registered project with directories of this machine in its row, and an old row that its aliases claim.
+    const registered = () => {
+      const ws = workspace([{ status: "todo", project: "BB" }]);
+      put(ws, "content/tasks/settings.yaml", "projects:\n  - { key: AA, name: Atlas, dir: /made/up, dirs: [/made/other] }\n  - { key: OLDA, name: Old Atlas }\n  - { key: BB, name: Beacon }\n");
+      put(ws, "content/projects/atlas/project.yaml", "version: 1\nkey: AA\nname: Atlas\naliases: [OLDA]\n");
+      return ws;
+    };
+    let named = 0;
+    const writes: [string, (ws: string) => () => unknown][] = [
+      ["save", (ws) => {
+        const form = open(ws).settings();
+        const input = { projects: form.projects.filter((p) => p.key !== "BB"), statuses: form.statuses, priorities: form.priorities };
+        return () => { named = open(ws).saveSettings(input, form.mtime, { projects: { BB: "" } }, form.identityRevision).notMoved.length; };
+      }],
+      ["add project", (ws) => () => open(ws).addProject({ key: "CC", name: "Cairn" })],
+    ];
+    for (const [what, prepare] of writes) {
+      let nth = 1;
+      for (; ; nth += 1) {
+        const ws = registered(), write = prepare(ws), before = fs.readFileSync(settingsFile(ws), "utf8");
+        const read = fs.readFileSync;
+        let reads = 0;
+        fs.readFileSync = ((...args: Parameters<typeof read>) => {
+          if (args[0] === settingsFile(ws) && ++reads === nth) throw Object.assign(new Error("EBUSY: injected"), { code: "EBUSY" });
+          return read(...args);
+        }) as typeof read;
+        syncBuiltinESMExports();
+        let result: string;
+        try { result = attempt(write); }
+        finally { fs.readFileSync = read; syncBuiltinESMExports(); }
+        if (reads < nth) break;
+        const after = fs.readFileSync(settingsFile(ws), "utf8");
+        if (after !== before) for (const kept of ["/made/up", "/made/other", "OLDA"]) assert.ok(after.includes(kept), `${what}, read ${nth}: ${kept} is kept`);
+        // A save that goes through has moved the task of the removed project, or names it.
+        if (what === "save" && result === "done") assert.ok(fieldsOf(ws)[0] === "todo - -" || named === 1, `${what}, read ${nth}: ${fieldsOf(ws)[0]}`);
+      }
+      assert.ok(nth > 3, `${what} reads the file several times`);
+    }
+  });
+
   const text = fs.readFileSync(settingsFile(workspace()), "utf8");
   const refused = (r: ReturnType<typeof tried>, what: string) => {
     assert.ok(r.error, `${what}: load names it`);

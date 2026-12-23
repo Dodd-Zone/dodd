@@ -21,7 +21,7 @@ export const ROUTES: readonly string[] = [
   "reports", "reports/read", "reports/render", "review/ask-for-changes", "review/history", "review/item", "review/queue", "review/record",
   "review/reject-several", "roadmaps", "roadmaps/events", "roadmaps/pr-status", "search", "sessions", "sessions/[id]/track",
   "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/projects", "tasks/record", "tasks/settings",
-  "tasks/trash", "ties", "views", "workspace-config",
+  "tasks/trash", "tasks/usage", "ties", "views", "workspace-config",
 ];
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const ERRORS = new Set(["Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "URIError", "EvalError", "AggregateError", "SecurityError", "QuotaExceededError", "NotFoundError", "NotAllowedError", "DataCloneError", "InvalidStateError", "NetworkError", "TimeoutError"]);

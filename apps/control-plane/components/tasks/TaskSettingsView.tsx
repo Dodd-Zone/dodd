@@ -151,7 +151,8 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
     setNotice(null);
     const r: SettingsRemap = {};
     for (const k of ["statuses", "priorities", "projects"] as Kind[]) {
-      const entries = Object.entries(remap[k]).filter(([, to]) => to);
+      // A removed project without a target is sent too: a second save of a cut-short one then clears its tasks.
+      const entries = Object.entries(remap[k]).filter(([, to]) => to || k === "projects");
       if (entries.length) r[k] = Object.fromEntries(entries);
     }
     try {

@@ -305,8 +305,11 @@ function readLegacySettings(contentDir: string, manifests: readonly ManifestReco
   const unusable = (error: string): LoadedSettings => ({ ...DEFAULT_SETTINGS, mtime, identityRevision: identityToken, error });
   let text: string | null;
   try {
+    // The date is taken before the text: a change between the two then makes the next save a conflict.
+    let before = 0;
+    try { before = statSync(file).mtimeMs; } catch { /* no file, or settingsText says why it can't be read */ }
     text = settingsText(contentDir);
-    if (text !== null) mtime = statSync(file).mtimeMs;
+    if (text !== null) mtime = before;
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     return unusable(code ? `settings.yaml can't be read (${code})` : `settings.yaml can't be used: ${(e as Error).message}`);
@@ -340,6 +343,11 @@ function readLegacySettings(contentDir: string, manifests: readonly ManifestReco
   return { ...parsed.data, ...(defaultProject ? { defaultProject } : {}), mtime, identityRevision: identityToken };
 }
 
+/** A save over a file that can't be used would replace it with less than it holds. */
+export function unusableSettings(error: string): TaskSettingsInvalidError {
+  return new TaskSettingsInvalidError([{ field: "content/tasks/settings.yaml", message: `${error.split("\n")[0]}. Nothing was saved; repair the file first.` }]);
+}
+
 /** Validate and write the settings. `ifMtime` and `ifIdentity` (both from
  *  loadTaskSettings) turn a concurrent edit, or a registered project added,
  *  retired or edited since the form was read, into TaskSettingsConflictError. */
@@ -349,8 +357,7 @@ export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: n
     throw new TaskSettingsConflictError("registered projects changed since the settings were read; reload before saving");
   }
   const current = loadTaskSettings(contentDir, manifests);
-  // A save over a file that can't be used would replace it with less than it holds.
-  if (current.error) throw new TaskSettingsInvalidError([{ field: "content/tasks/settings.yaml", message: `${current.error.split("\n")[0]}. Nothing was saved; repair the file first.` }]);
+  if (current.error) throw unusableSettings(current.error);
   const canonical = current.projects.filter((project) => manifests.some(({ manifest }) => manifest.key === project.key));
   // Loader metadata that rides along when loaded settings are sent back is not part of the file.
   if (input && typeof input === "object" && !Array.isArray(input)) {
@@ -369,7 +376,10 @@ export function saveTaskSettings(contentDir: string, input: unknown, ifMtime?: n
         .some((field) => JSON.stringify(candidate.data[field] || undefined) !== JSON.stringify(project[field] || undefined));
     });
     if (changed) throw new TaskSettingsInvalidError([{ field: "projects", message: "Edit canonical project metadata in its project manifest." }]);
-    const stored = readLegacySettings(contentDir, []).projects;
+    // Read again, without the project files: this read can fail where the one above did not.
+    const file = readLegacySettings(contentDir, []);
+    if (file.error) throw unusableSettings(file.error);
+    const stored = file.projects;
     const legacy = stored.filter((project) => canonical.some(({ key }) => key === project.key));
     // Rows that a manifest absorbed as aliases are not on the form; keep them stored.
     const absorbed = stored.filter((row) => !manifests.some(({ manifest }) => manifest.key === row.key) && claimedBy(manifests, row));
