@@ -42,7 +42,7 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       router.push("/projects");
     } catch (err) {
       if (await gone()) {
-        toast(`${name} was removed, but not all of its tasks were moved. They still name it.`, { tone: "error" });
+        toast(`${name} was removed. It is not known whether all of its tasks were moved: look for its key in Tasks.`, { tone: "error" });
         return router.push("/projects");
       }
       setError(err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err as Error).message);
