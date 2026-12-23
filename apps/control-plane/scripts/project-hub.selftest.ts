@@ -301,6 +301,7 @@ void (async () => {
 
     put(readme, "---\nstatus: [active\n---\n\n# Old\n");
     const damaged = await listed();
+    assert.match(said(damaged.view), /^A project may have changed later than its last activity says\./, "the other missions still count");
     assert.ok(said(damaged.view).includes(readme), said(damaged.view));
     assert.equal(damaged.of("DUO").state, "Unknown", "whose mission it is isn't known");
     await samePage("DUO", "SOLO");
@@ -468,7 +469,9 @@ void (async () => {
     assert.equal(activeDestinationId(destinations, "/projects/ATL"), "projects");
   });
 
-  fs.rmSync(root, { recursive: true, force: true });
+  // The counter opened the run history. Windows deletes no folder with an open file in it.
+  (await import("../lib/jobs")).getJobsService().close();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   fs.rmSync(stubs, { recursive: true, force: true });
   console.log(`\nproject hub selftest: ${passed} passed, ${failed.length} failed`);
   process.exit(failed.length ? 1 : 0);

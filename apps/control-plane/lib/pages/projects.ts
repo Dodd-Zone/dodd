@@ -87,7 +87,9 @@ export const loadProjectsPage = pageLoader("Projects", { rows: [], labels: [] } 
       ...questionFiles.map(({ id, reason }) => ({ name: `Question ${id}`, reason: `.dodd/decisions/${id}.json can't be read: ${reason}. It may be one more that waits. Correct the file, then retry.` })),
       // The folder of the questions has its own line above.
       ...(questions ? [] : waiting.map((reason) => ({ name: "What waits for you", reason }))),
-      ...(missions ? [{ name: "Missions and sessions", reason: `The last activity is that of the tasks only. Check the folder content/missions, then retry. The system says: ${missions}` }] : []),
+      ...(items
+        ? [{ name: "Missions and sessions", reason: `The last activity is that of the tasks only. Check the folder content/missions, then retry. The system says: ${items}` }]
+        : activity ? [{ name: "Missions and sessions", reason: `A project may have changed later than its last activity says. Correct what can't be read, then retry. ${activity}` }] : []),
       ...(settings ? [{ name: "Task settings", reason: `content/tasks/settings.yaml can't be used: ${settings.split("\n")[0]!.replace(/[.:]$/, "")}. Projects that only this file names are missing, and numbers can be too high: a status of your own for finished tasks counts as open.` }] : []),
     ],
   };
