@@ -91,6 +91,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-settings { min-width: 0; }
 .dodd-project-settings > [data-part='column'] { display: grid; gap: var(--dodd-space-xl); max-width: var(--dodd-size-reading-width); margin-inline: auto; min-width: 0; }
 .dodd-project-settings > [data-part='column'] > * { min-width: 0; }
+.dodd-project-settings [data-part='hint'] { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
 .dodd-project-settings > .dodd-draft-bar { margin: var(--dodd-space-xl) calc(-1 * var(--frame-px)) 0; }
 .dodd-project-settings #access { scroll-margin-top: var(--dodd-space-xxl); }
 .dodd-project-settings [data-part='changed'] { margin-inline-start: var(--dodd-space-sm); color: var(--dodd-color-amber); font-weight: var(--dodd-type-meta-weight); }

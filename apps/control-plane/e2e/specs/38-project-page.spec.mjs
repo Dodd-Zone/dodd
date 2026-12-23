@@ -229,18 +229,19 @@ flow("project.addresses", desktop, async ({ page, go }) => {
 });
 
 flow("project.failures", desktop, async ({ page, go }) => {
-  // One task that can't be read: the numbers say that they miss something, the rest of the page stands.
+  // One task that can't be read: the numbers say that they miss something, and why. No alert pushes the page down for it.
   await changed("content/tasks/T-9998-broken.md", "---\nid: [\n---\n", async () => {
     await go(url("ATLAS", "?tab=missions"));
-    await eventually(async () => assert.match(await text(alerts(page).first()), /Some of what stands above can't be read: Tasks/));
-    assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /9\+/);
+    await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /9\+.*1 task file can't be read/));
+    assert.equal(await alerts(page).count(), 0);
     assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Done this week" })), /\d\+(?!.*last week)/);
     assert.match(await text(body(page)), /Payout rounding/);
   });
   // A mission that can't be read is named by the page and by the tab, and the others stay.
   await changed("content/missions/2026-12-03-damaged/README.md", "---\nproject: [\n---\n", async () => {
     await go(url("ATLAS", "?tab=missions"));
-    await eventually(async () => assert.match(await text(alerts(page).last()), /Some of Missions can't be read: 2026-12-03-damaged/));
+    await eventually(async () => assert.match(await text(alerts(page).last()), /Some of this page can't be read: 2026-12-03-damaged/));
+    assert.equal(await alerts(page).count(), 1, "said once");
     assert.match(await text(body(page)), /Payout rounding/);
   });
   await changed(".dodd/machine.yaml", "projects: [\n", async () => {

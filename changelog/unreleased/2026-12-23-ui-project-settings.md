@@ -12,3 +12,10 @@ App access is part of the page: each thing the app asks for has its own Grant or
 Typed text also stays when the project's file is gone for a moment.
 
 Kind and fonts are no longer in the form; `project.yaml` keeps them.
+
+Above the tabs of every project:
+- An alert is there only when something of this project can't be read. A number that may miss something is "at least" that many ("9+") and says why below it.
+  What belongs to no project, like a source of Inbound that isn't loaded yet, no longer makes a project's number uncertain.
+- That a project has no `project.yaml`, or one in the form of before, is a hint on its Settings tab and no longer a warning on every tab.
+- A mission filed under a former key of its project is found with that project in the Missions list, as its tasks are.
+- "no change since yesterday" stays readable beside a number on a narrow window.

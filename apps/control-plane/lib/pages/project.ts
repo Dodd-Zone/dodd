@@ -31,6 +31,8 @@ export interface OpenProject {
   repos: { id: string; remote: string }[];
   /** null: only the task settings know this project. */
   record: ManifestRecord | null;
+  /** Then the file it has in the form of before, which names its key as `project`. */
+  oldFile?: string;
   branding: Branding;
 }
 /** `unread`: whether there is such a project can't be said, or its file can't be used. */
@@ -62,9 +64,9 @@ const lostMissions = cache((): PageError[] => {
 
 export const findProject = cache((key: string): FoundProject => {
   const invalid: InvalidProjectManifest[] = [];
-  let records: ManifestRecord[];
+  let records: ManifestRecord[], old: ReturnType<typeof readProjectDocuments>["legacy"];
   try {
-    records = readProjectDocuments(WORKSPACE_ROOT, (issue) => invalid.push(issue)).canonical;
+    ({ canonical: records, legacy: old } = readProjectDocuments(WORKSPACE_ROOT, (issue) => invalid.push(issue)));
   } catch (err) {
     return { unread: { name: "content/projects", reason: err instanceof ProjectRegistryError ? err.message : reasonOf(err) } };
   }
@@ -80,7 +82,10 @@ export const findProject = cache((key: string): FoundProject => {
   if (tasks) return { unread: { name: "content/tasks", reason: tasks } };
   const settings = loadTaskSettings(CONTENT_ROOT, records);
   const row = settings.projects.find((p) => p.key === key);
-  if (row) return { project: { key, name: row.name, purpose: row.description, repos: [], record: null, branding: resolveBranding("", row.color ? { accent: row.color } : undefined) } };
+  if (row) {
+    const file = old.find(({ data }) => (data as { project?: unknown } | null)?.project === key);
+    return { project: { key, name: row.name, purpose: row.description, repos: [], record: null, oldFile: file && `${file.directory}/project.yaml`, branding: resolveBranding("", row.color ? { accent: row.color } : undefined) } };
+  }
   if (settings.error) return { unread: { name: "content/tasks/settings.yaml", reason: settings.error.split("\n")[0]! } };
   return { none: true };
 });
@@ -91,8 +96,10 @@ export interface ProjectFacts {
   state: ProjectState;
   /** The last change of its tasks, missions and sessions, in ms. */
   lastActivity: number | null;
-  /** How many of its missions are active. */
+  /** How many of its missions are active; null: the missions can't be read. */
   missions: number | null;
+  /** Missions of nobody knows which project, because their file can't be read: the number of missions is then "at least". */
+  lostMissions: number;
   repos: LocalRepo[];
 }
 
@@ -116,7 +123,7 @@ async function localRepos(key: string, repos: OpenProject["repos"]): Promise<{ r
   };
 }
 
-const NO_FACTS: ProjectFacts = { state: "Unknown", lastActivity: null, missions: null, repos: [] };
+const NO_FACTS: ProjectFacts = { state: "Unknown", lastActivity: null, missions: null, lostMissions: 0, repos: [] };
 
 /** How the project stands, by the rule of the Projects list, and where its repositories are. */
 export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key: string) => {
@@ -136,12 +143,14 @@ export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key:
   return {
     state: projectState(work, workspaceToday(), workspaceTimeZone()),
     lastActivity: project.lastActivity,
-    missions: missions || lost.length ? null : project.missions.filter((m) => m.status === "active").length,
+    missions: missions ? null : project.missions.filter((m) => m.status === "active").length,
+    lostMissions: lost.length,
     repos,
     partial: [
       ...partial,
       ...(tasks ? [{ name: "Tasks", reason: tasks }] : []),
-      ...(missions ? [{ name: "Missions", reason: missions }] : lost),
+      // One damaged mission may be another project's: it is said at the number, and by name where the missions are listed.
+      ...(missions ? [{ name: "Missions", reason: missions }] : []),
       ...(read.unread.questions ? [{ name: "Questions", reason: `Which questions wait is not known. The system says: ${read.unread.questions}` }] : []),
     ],
   };
@@ -159,19 +168,31 @@ export function doneThisWeek(flow: CountFlow): ProjectFigures["done"] {
 
 /** What says that an agent works on a project: its record, the task it names, and the repositories of the project files. */
 const AGENTS: Record<string, string> = { presence: "Agents", tasks: "Tasks", project: "content/projects" };
-const SOURCE: Record<string, string> = { tasks: "Tasks", waiting: "What waits for you" };
 /** One line for each thing that can't be read, however many sources say it. */
 export const sourcesOf = (unread: readonly CountsUnread[], of: (source: string) => string): PageError[] =>
   [...new Map(unread.map((u) => [`${u.source}\n${u.reason}`, { name: of(u.source), reason: u.reason }])).values()];
 
+/** Why a number is "at least", in a few words: the first reason up to its first stop, and how many more there are. */
+function whyShort(unread: readonly CountsUnread[]): string {
+  const reasons = [...new Set(unread.map((u) => u.reason.split(/[:.](?:\s|$)/)[0]!))];
+  return reasons.length > 1 ? `${reasons[0]}, and ${reasons.length - 1} more` : reasons[0] ?? "";
+}
+
+/** `short`: why the tasks' numbers and the waiting one are "at least". The number says it itself: nothing else on the page is wrong. */
+export interface ProjectNumbers { figures: ProjectFigures | null; short: { tasks: string; waiting: string } }
+const NO_NUMBERS: ProjectNumbers = { figures: null, short: { tasks: "", waiting: "" } };
+
 /** The project's numbers from the shared counter. They are never counted here. */
-export const loadProjectFigures = pageLoader("The numbers", { figures: null } as { figures: ProjectFigures | null }, async (key: string) => {
+export const loadProjectFigures = pageLoader("The numbers", NO_NUMBERS, async (key: string) => {
   const { projects, unread } = await loadCounts();
   const row = projects.find((p) => p.key === key);
   const tasks = whyUnread("tasks");
+  const waiting = unread.filter((u) => u.source !== "jobs" && u.source !== "tasks" && !u.elsewhere);
+  const noWaiting = row?.waiting.now === null;
   return {
     figures: row && !tasks ? { open: row.open, overdue: row.overdue, waiting: row.waiting, done: doneThisWeek(row.flow) } : null,
-    partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...sourcesOf(unread.filter((u) => u.source !== "jobs"), (source) => SOURCE[source] ?? SOURCE.waiting!)],
+    short: { tasks: whyShort(unread.filter((u) => u.source === "tasks")), waiting: noWaiting ? "" : whyShort(waiting) },
+    partial: [...(tasks ? [{ name: "Tasks", reason: tasks }] : []), ...(noWaiting ? sourcesOf(waiting, () => "What waits for you") : [])],
   };
 });
 

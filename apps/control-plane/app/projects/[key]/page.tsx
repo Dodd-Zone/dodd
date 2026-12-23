@@ -48,14 +48,14 @@ export default async function Page({ params, searchParams }: Props) {
   const renamed = renamedQuery("/projects/[key]", query);
   if (renamed !== null) redirect(`/projects/${encodeURIComponent(key)}${renamed && `?${renamed}`}${query.get("tab") === "access" ? "#access" : ""}`);
 
-  const { name, record, branding } = found.project;
+  const { name, branding } = found.project;
   const { tabs, open, notices } = tabsFor(found.project, query.get("tab"));
   const project = { key, name };
   return (
     <ProjectKeeper key={key} projectKey={key} address={query.toString()}>
       <ProjectPage
         project={project} branding={branding} tabs={tabs.map((t) => ({ id: t.id, name: t.name }))} open={open.id} ownEvents={Boolean(open.List)}
-        notices={[...notices, ...(record ? [] : ["This project is only in the task settings. Its settings, branding and own tabs need a file: content/projects/<name>/project.yaml."])]}
+        notices={notices}
         facts={loadProjectFacts(key)} figures={loadProjectFigures(key)} ties={loadProjectTies(key)}
       >
         <TabBoundary key={open.id} name={open.name}><OpenTab tab={open} project={project} query={query.toString()} /></TabBoundary>

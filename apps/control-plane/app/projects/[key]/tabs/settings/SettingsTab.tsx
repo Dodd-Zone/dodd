@@ -34,7 +34,7 @@ function useNewest(read: ProjectSettingsForm): [ProjectSettingsForm, (form: Proj
 }
 
 export function SettingsTab({ project, view }: { project: TabProject; view: PageView<SettingsView> }) {
-  const { first, widgets, unused, access, removal } = view;
+  const { hint, first, widgets, unused, access, removal } = view;
   const [form, setForm] = useNewest(view.form);
   const [wrong, setWrong] = useState<Partial<Draft>>({});
   const url = `/api/projects/${encodeURIComponent(project.key)}/settings`;
@@ -83,6 +83,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
   return (
     <div className="dodd-project-settings">
       <div data-part="column">
+        {hint ? <p data-part="hint">{hint}</p> : null}
         <FormSection title="Identity">
           <FormRow>
             <Field label="Key" help="The key cannot change"><TextField value={project.key} readOnly mono /></Field>
