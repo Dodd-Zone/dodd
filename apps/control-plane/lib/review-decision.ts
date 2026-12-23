@@ -102,7 +102,7 @@ function cameOf(effect: string, body: Record<string, unknown>): { words: string[
     warning.push("The memory file it came from stays as it is: it was changed since, or it couldn't be written.");
   }
   // Other groups can have problems, too; "*" is all of them.
-  if (Array.isArray(body.problems) && body.problems.some((p: { group?: unknown } | null) => typeof p?.group === "string" && (p.group === "*" || p.group === body.group))) {
+  if (Array.isArray(body.problems) && body.problems.some((p: { group?: unknown } | null) => typeof p?.group === "string" && (p.group === "*" || p.group === body.group || (Array.isArray(body.approved) && body.approved.includes(p.group))))) {
     return { words: ["The approval is kept, but the copy that agents get couldn't be updated now. Dodd tries again the next time it delivers."], heed: true };
   }
   return { words: [effect, ...warning].filter(Boolean), heed: warning.length > 0 };
@@ -148,7 +148,7 @@ export function followed<T extends Reading>(was: T, now: T, here?: string): T {
 
 /** Longer than anything takes that a decision does, such as opening an issue. Without an end nobody could go on. */
 const GIVE_UP_MS = 60_000;
-async function send(call: ReviewCall): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
+export async function send(call: ReviewCall): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
   try {
     const res = await fetch(call.path, { method: call.method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(call.body), signal: AbortSignal.timeout(GIVE_UP_MS) });
     const body: unknown = await res.json().catch((err: unknown) => { if (err instanceof SyntaxError) return null; throw err; });
