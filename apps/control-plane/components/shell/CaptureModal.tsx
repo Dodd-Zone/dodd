@@ -296,8 +296,9 @@ export function CaptureModal() {
     }
   }
 
-  /** What is said of a note on its way, in both forms. */
+  /** What is said of a note on its way, in both forms, and the line under the form that says it. */
   const onWay = out.text ? (unsure && !busy ? `It isn't known whether this was saved: “${out.text}”` : `Saving: “${out.text}”`) : null;
+  const status = (words: string) => <p className="cm-sub" role="status">{words}</p>;
 
   if (mode === "dump") {
     return (
@@ -359,7 +360,7 @@ export function CaptureModal() {
                 />
               )
             ) : null}
-            <p className="cm-sub" role="status">{onWay ?? (saved ? `Saved to Inbox: ${saved}` : "Saves to Inbox as a note, not a task.")}</p>
+            {status(onWay ?? (saved ? `Saved to Inbox: ${saved}` : "Saves to Inbox as a note, not a task."))}
           </div>
           <div className="capture-footer">
             <button type="button" className="btn" id="capture-more" onClick={() => { setMode("item"); setFocusTitle(true); }}>
@@ -459,7 +460,7 @@ export function CaptureModal() {
               <span className="cm-fact-value">{dest}</span>
             </div>
           ) : null}
-          {onWay ? <p className="cm-sub" role="status">{onWay}</p> : null}
+          {onWay ? status(onWay) : null}
         </div>
         <div className="capture-footer">
           <span className="cm-foot-note">Esc closes and keeps the text</span>
