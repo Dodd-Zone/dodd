@@ -6,9 +6,9 @@
 // The toolbar is there, and works, before the rows are. The page's loading.tsx draws the same list without a `view`.
 // Styles: app/styles/dodd-page.css. Example: app/page-kit.
 
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
-  Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
+  Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
 } from "@dodd/ui";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
@@ -16,7 +16,7 @@ import { asChips, everything, isSet, matching, wordsOf, type ListFields, type Li
 import type { PageView } from "@/lib/pages/page-view";
 import { firstNames } from "@/lib/pages/words";
 import { FilterSelect } from "./FilterSelect";
-import { refuseSecondPress } from "./second-press";
+import { ListContext } from "./record-context";
 import { useGroupFolds } from "./use-group-folds";
 import { useListAddress } from "./use-list-address";
 import { useListFocus } from "./use-list-focus";
@@ -97,8 +97,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const groups = typeof grouping === "function" ? good && grouping(good) : grouping;
   const { values, set } = useListAddress(fields, fixed, Boolean(good));
-  const { now, refreshing, refresh } = usePageRefresh(view?.asOf, view ? events : undefined);
-  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good));
+  const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined);
+  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good), record?.id);
   const search = useRef<HTMLInputElement>(null);
 
   const free = Object.entries(fields).filter(([name]) => !(name in fixed));
@@ -126,6 +126,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
   useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
+  const host = useMemo(() => ({ list, rows: good?.rows ?? [], asOf: good?.asOf, changed: again }), [list, good, again]);
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
@@ -213,7 +214,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
         </div>
         {!draw && found.length > pageSize ? <ShowMore state={shown < found.length ? "idle" : "end"} count={Math.min(pageSize, found.length - shown)} onMore={() => setLimit(limit + pageSize)} /> : null}
       </div>
-      {beside ? <div data-part="panel">{beside.body}</div> : null}
+      {beside ? <div data-part="panel"><ListContext.Provider value={host}>{beside.body}</ListContext.Provider></div> : null}
     </div>
   );
 }
