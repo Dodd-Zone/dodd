@@ -28,6 +28,7 @@ const fails = (page, at, error) => page.route((url) => url.pathname === at, (rou
 // ---- the menu --------------------------------------------------------------------------------------------
 const named = (name, instance) => ({ put }) => put("dodd.config.yaml", `moduleRoots: []\nidentity:\n  name: ${name}\n  initials: AL\ninstance:\n  name: ${instance}\n`);
 const NAME = "Maximiliana-Konstantina Featherstonehaugh-Papadimitriou of the Northern Islands";
+const INSTANCE = "a-name-that-goes-on-for-as-long-as-anybody-could-type-it-without-a-space";
 /** In the menu, on a phone at Review's tab. */
 const badge = (state) => (page) => page.locator(`[data-page="review"] .dodd-count-badge[data-state="${state}"]`);
 const more = async (page) => {
@@ -46,7 +47,7 @@ export const S01 = {
     default: { expect: [badge("exact"), (page) => (wide(page) ? page.getByText("Instance: made-up") : page.locator(".dodd-phone-tabs"))] },
     folded: { only: "wide", act: ({ page }) => button(page.locator(".dodd-rail"), "Collapse sidebar").click(), expect: [(page) => page.locator('.dodd-rail[data-state="collapsed"]'), badge("exact")] },
     "count-partial": { change: ({ put }) => put(".dodd/feedback", ""), expect: badge("partial") },
-    "long-names": { change: named(NAME, "a-name-that-goes-on-for-as-long-as-anybody-could-type-it-without-a-space"), act: ({ page }) => (wide(page) ? undefined : more(page)), expect: new RegExp(`^${NAME}`) },
+    "long-names": { change: named(NAME, INSTANCE), act: ({ page }) => (wide(page) ? undefined : more(page)), expect: [new RegExp(`^${NAME}`), (page) => page.getByText(wide(page) ? `Instance: ${INSTANCE}` : "Refresh this page")] },
     "short-window": {
       only: "wide", height: 360,
       // The menu is higher than the window, and its foot can still be reached.
@@ -69,7 +70,7 @@ export const S02 = {
   states: {
     default: { expect: [(page) => page.locator('.dodd-tabs [data-page="tasks"][aria-current="page"]'), (page) => page.locator('.dodd-tabs [data-page="roadmaps"]')] },
     "many-tabs": "the same as default: Work has the most tabs, five",
-    "full-page": { url: `/tasks/${MINE}`, expect: (page) => (wide(page) ? page.locator(".dodd-trail [data-part=current]").filter({ hasText: TITLE }) : page.locator(".topbar [data-part=back]")) },
+    "full-page": { url: `/tasks/${MINE}`, expect: [(page) => (wide(page) ? page.locator(".dodd-trail [data-part=current]").filter({ hasText: TITLE }) : page.locator(".topbar [data-part=back]")), (page) => page.getByRole("heading", { level: 1, name: TITLE })] },
     "long-trail": {
       only: "wide", url: `/tasks/${MINE}`,
       change: ({ ws }) => {
@@ -190,7 +191,7 @@ export const S08 = {
         await dialog.waitFor({ state: "detached" });
         answer();
       },
-      expect: [(page) => toast(page, /Created T-\d+/), (page) => button(page.locator(".dodd-toasts"), "Open")],
+      expect: [(page) => toast(page, /Created T-\d+/), (page) => button(page.locator(".dodd-toasts"), "Open"), (page) => page.locator(".dodd-row").filter({ hasText: NOTE })],
     },
     failed: {
       once: true,

@@ -195,8 +195,9 @@ const madeUpPlace = (page, root) => page.evaluate((places) => {
  * height of its own, doesn't count either. True if there is more than fits in a picture.
  */
 async function unroll(page) {
-  let before = page.viewportSize();
-  for (let i = 0; i < 12; i++) {
+  const start = page.viewportSize();
+  let last = start.height;
+  for (let i = 0; i < 20; i++) {
     const { width, height } = page.viewportSize();
     const { more, inVain } = await page.evaluate((grown) => {
       if (document.querySelector("dialog[open], :popover-open")) return { more: 0 };
@@ -212,11 +213,11 @@ async function unroll(page) {
       lab.last = new Map([top, ...top.querySelectorAll("*:not(textarea, pre)")]
         .filter((e) => !lab.stays.has(e) && (e === document.documentElement || /auto|scroll/.test(getComputedStyle(e).overflowY))).map((e) => [e, rest(e)]));
       return { more: Math.max(0, ...lab.last.values()), inVain };
-    }, height > before.height);
-    if (inVain) { await page.setViewportSize(before); continue; } // measured again as it was, without what stays
+    }, height > last);
+    last = height;
+    if (inVain) { await page.setViewportSize(start); last = start.height; continue; } // from the beginning, without what stays
     if (more < 1) return false;
     if (height >= MOST) return true;
-    before = { width, height };
     await page.setViewportSize({ width, height: Math.min(MOST, height + more) });
   }
   return true;
