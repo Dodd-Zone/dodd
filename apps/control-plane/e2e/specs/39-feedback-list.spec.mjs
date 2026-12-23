@@ -13,9 +13,11 @@ import { flow } from "../lib/spec.mjs";
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const row = (page, words) => page.locator(".dodd-page > [data-part='list'] .dodd-row", { hasText: words });
 
-flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, go, shot }) => {
-  const ws = process.env.E2E_RW_WS;
-  assert.ok(ws, "E2E_RW_WS names the write workspace");
+flow("feedback.list", { server: "rw" }, async ({ page, phone, kind, base, go, shot }) => {
+  const first = process.env.E2E_RW_WS;
+  assert.ok(first, "E2E_RW_WS names the write workspace");
+  // A full run has a second write workspace beside the first, and this flow may be served from it.
+  const ws = base === process.env.E2E_RW_ALT ? path.join(path.dirname(path.dirname(first)), "rw2", path.basename(first)) : first;
   const own = `The list is narrow (${kind})`, agents = `The button does nothing (${kind})`;
   const damaged = `F-${kind === "phone" ? "d0d0" : "dada"}00000000`;
   const folder = (id) => path.join(ws, ".dodd", "feedback", id);
