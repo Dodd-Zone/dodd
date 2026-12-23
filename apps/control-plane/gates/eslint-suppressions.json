@@ -471,22 +471,6 @@
       "count": 5
     }
   },
-  "apps/control-plane/components/projects/ProjectAccess.tsx": {
-    "dodd/legacy-class": {
-      "count": 12
-    }
-  },
-  "apps/control-plane/components/projects/ProjectAccessForm.tsx": {
-    "dodd/legacy-class": {
-      "count": 19
-    },
-    "dodd/raw-button": {
-      "count": 1
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/projects/ProjectAppStrip.tsx": {
     "dodd/legacy-class": {
       "count": 5
@@ -498,28 +482,6 @@
     },
     "dodd/raw-button": {
       "count": 4
-    }
-  },
-  "apps/control-plane/components/projects/ProjectSettings.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    }
-  },
-  "apps/control-plane/components/projects/ProjectSettingsForm.tsx": {
-    "dodd/legacy-class": {
-      "count": 7
-    },
-    "dodd/raw-button": {
-      "count": 1
-    },
-    "dodd/raw-input": {
-      "count": 5
-    },
-    "dodd/raw-select": {
-      "count": 3
-    },
-    "dodd/raw-textarea": {
-      "count": 1
     }
   },
   "apps/control-plane/components/pulse/HealthSources.tsx": {

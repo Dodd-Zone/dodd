@@ -1,0 +1,275 @@
+// The Settings tab of a project (frame 0053): one form with one Save, what its app may do, and removing a project without a file, over a
+// workspace of its own. What is stored and refused, for every kind of project and each source damaged, is scripts/project-settings-form.selftest.ts.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { manifest, writeProjects, yaml } from "../fixtures/projects.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { expectAccessible } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-project-settings-")));
+const ws = path.join(root, "ws");
+const put = (rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+  fs.writeFileSync(path.join(ws, rel), text);
+};
+const read = (rel) => fs.readFileSync(path.join(ws, rel), "utf8");
+const desktop = { server: "empty", kinds: ["desktop"] };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const VIEW = "schema: dodd.view/1\nlabel: Atlas workspace\nentry: index.html\nactions: [task.get, project.feed.read]\nfeeds: [btc]\n";
+const app = (key) => { put(`content/projects/${key}/app/view.yaml`, VIEW); put(`content/projects/${key}/app/index.html`, "<main>Made up</main>\n"); };
+const NOVA = "content/projects/nova/project.yaml", ORBIT = "content/projects/orbit/project.yaml";
+
+let dashboard;
+before(async () => {
+  writeProjects(ws);
+  const here = path.join(root, "repos", "core");
+  fs.mkdirSync(here, { recursive: true });
+  put("content/projects/atlas/project.yaml", `${yaml("ATLAS")}aliases: [Payments]\nrepos:\n  - {id: core, remote: example/core}\n  - {id: tools, remote: example/tools}\n  - {id: docs, remote: example/docs}\nui:\n  widgets:\n    - {id: lag, label: Settlement lag, source: {file: lag.json}}\n`);
+  put(".dodd/machine.yaml", `version: 1\nprojects:\n  ATLAS:\n    repos:\n      core: {base: ${JSON.stringify(here)}}\n      tools: {base: ${JSON.stringify(path.join(root, "repos", "gone"))}}\n`);
+  put("content/tasks/settings.yaml", "projects:\n  - {key: SIDE, name: Side project, description: Only in the settings, color: \"#22d3ee\"}\n  - {key: OTHER, name: The other one}\n");
+  for (const n of [1, 2]) put(`content/tasks/T-800${n}-side.md`, `---\nid: T-800${n}\ntitle: Side task ${n}\nstatus: todo\nowner: me\nproject: ${n === 1 ? "SIDE" : "Side project"}\n---\n`);
+  app("atlas");
+  app("orbit");
+  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+const url = (key, hash = "") => `${dashboard.base}/projects/${key}?tab=settings${hash}`;
+const form = (page) => page.locator(".dodd-project-settings");
+const bar = (page) => form(page).getByRole("group", { name: "Save changes", exact: true });
+const button = (page, name) => bar(page).getByRole("button", { name, exact: true });
+/** With the key: the bar refuses a press that comes in the moment it appears, as nobody can have meant it. */
+const press = (page, name) => button(page, name).press("Enter");
+const section = (page, name) => form(page).getByRole("group", { name, exact: true });
+const text = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").trim();
+const says = (locator, words) => eventually(async () => assert.match(await text(locator), words));
+const choose = async (page, name, option) => {
+  await form(page).getByRole("combobox", { name }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+};
+/** The file changes while `run` runs; what was there is back afterwards. */
+const changed = async (rel, content, run) => {
+  const kept = read(rel);
+  if (content === null) fs.rmSync(path.join(ws, rel)); else put(rel, content);
+  try { await run(); } finally { put(rel, kept); }
+};
+
+flow("settings.save", { server: "empty" }, async ({ page, phone, go }) => {
+  const [key, file] = phone ? ["PULSE", "content/projects/pulse/project.yaml"] : ["NOVA", NOVA];
+  await go(url(key));
+  assert.equal(await form(page).getByLabel("Key", { exact: true }).getAttribute("readonly"), "");
+  assert.equal(await bar(page).getByRole("button").count(), 0, "nothing to save yet");
+  await form(page).getByLabel("Description").fill("What it is for, in new words");
+  await choose(page, /^Default tab/, "Missions");
+  await says(bar(page), /2 unsaved changes: description, default tab/);
+  assert.equal(await form(page).getByText("Changed", { exact: true }).count(), 2, "both fields say so");
+  if (phone) await expectTargets(page, { scope: ".dodd-project-settings" });
+  await press(page, "Save changes");
+  await says(bar(page), /Saved/);
+  assert.equal(await form(page).getByLabel("Description").inputValue(), "What it is for, in new words");
+  assert.match(read(file), /purpose: What it is for, in new words\n[\s\S]*defaultTab: missions/);
+  assert.equal(await form(page).getByText("Changed", { exact: true }).count(), 0);
+
+  // Back to the first tab is no value in the file, and Discard puts back what is stored.
+  await choose(page, /^Default tab/, "Overview");
+  await press(page, "Save changes");
+  await eventually(async () => assert.doesNotMatch(read(file), /defaultTab/));
+  await form(page).getByLabel("Name", { exact: true }).fill("Another name");
+  await press(page, "Discard");
+  await eventually(async () => assert.equal(await bar(page).getByRole("button").count(), 0));
+  assert.notEqual(await form(page).getByLabel("Name", { exact: true }).inputValue(), "Another name");
+});
+
+flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
+  await go(url("ATLAS"));
+  await says(section(page, "Folder and repositories"), /projects\/atlas.*core example\/core.*tools example\/tools folder missing.*docs example\/docs no folder set/);
+  assert.equal(await section(page, "Folder and repositories").getByRole("button", { name: /^Copy path of / }).count(), 3);
+  assert.ok(!(await text(form(page))).includes(root), "no path of this PC in full");
+  await says(section(page, "Presentation"), /Widgets shown Settlement lag Change these in the project file/);
+  await says(section(page, "Identity"), /So far: Payments/);
+  assert.equal(await form(page).getByRole("group", { name: "Remove project" }).count(), 0, "it has a file of its own");
+  await choose(page, /^Status/, "Archived");
+  await says(section(page, "Lifecycle"), /only under Archived.*nothing is deleted/);
+  await expectNotClipped(page, { scope: "main" });
+  if (phone) await expectTargets(page, { scope: ".dodd-project-settings" });
+  await expectAccessible(page);
+});
+
+flow("settings.refused", desktop, async ({ page, go }) => {
+  await go(url("NOVA"));
+  const name = form(page).getByLabel("Name");
+  await name.fill(" ");
+  await press(page, "Save changes");
+  await form(page).getByText("A project needs a name").waitFor();
+  await name.fill("Webhook delivery");
+  assert.equal(await form(page).getByText("A project needs a name").count(), 0, "typing takes the reason away");
+  await press(page, "Save changes");
+  await form(page).getByText("Webhook delivery already names the project ORBIT").waitFor();
+  assert.equal(await name.getAttribute("aria-invalid"), "true");
+  await says(bar(page), /Could not save: see the name/);
+
+  // The dashboard doesn't answer: what was typed stays, and Retry saves it.
+  await name.fill("Invoice tax rules");
+  await page.route("**/api/projects/NOVA/settings", (route) => route.abort());
+  await press(page, "Save changes");
+  await says(bar(page), /The dashboard did not answer/);
+  assert.equal(await name.inputValue(), "Invoice tax rules");
+  await page.unroute("**/api/projects/NOVA/settings");
+  await press(page, "Retry");
+  await says(page.locator(".dodd-project > .dodd-record-header"), /Invoice tax rules/);
+  await says(section(page, "Identity"), /So far: Invoice tax engine/);
+});
+
+flow("settings.elsewhere", desktop, async ({ page, go }) => {
+  await go(url("ORBIT"));
+  const about = form(page).getByLabel("Description");
+  await about.fill("My words");
+  // Another field changed meanwhile: both stay.
+  put(ORBIT, read(ORBIT).replace("status: active", "status: paused"));
+  await press(page, "Save changes");
+  await eventually(async () => assert.match(read(ORBIT), /purpose: My words\nstatus: paused/));
+  await eventually(async () => assert.match(await text(section(page, "Lifecycle")), /Paused/));
+
+  // The same field: nothing is replaced unseen.
+  await about.fill("My next words");
+  put(ORBIT, read(ORBIT).replace("My words", "Words of an agent"));
+  await press(page, "Save changes");
+  await says(bar(page), /The description is now “Words of an agent”/);
+  assert.match(read(ORBIT), /Words of an agent/);
+  await press(page, "Review");
+  await says(bar(page), /Saving replaces the description “Words of an agent”/);
+  assert.equal(await about.inputValue(), "My next words");
+  await press(page, "Save changes");
+  await eventually(async () => assert.match(read(ORBIT), /purpose: My next words/));
+});
+
+flow("settings.logo", desktop, async ({ page, go }) => {
+  await go(url("HELIX"));
+  const logo = form(page).getByLabel("Logo");
+  const browse = async (name, mimeType, buffer) => {
+    const chooser = page.waitForEvent("filechooser");
+    await form(page).getByRole("button", { name: "Browse for a logo" }).click();
+    await (await chooser).setFiles({ name, mimeType, buffer });
+  };
+  await browse("huge.png", "image/png", Buffer.concat([PNG, Buffer.alloc(300 * 1024)]));
+  await form(page).getByText("huge.png has 301 KiB, and a logo may have 256").waitFor();
+  await browse("notes.txt", "text/plain", Buffer.from("no picture"));
+  await form(page).getByText("notes.txt is not a PNG, JPEG, WebP, GIF or SVG picture").waitFor();
+  assert.equal(await bar(page).getByRole("button").count(), 0, "neither is a change");
+  // It says it is a picture and is none: the server looks into it.
+  await browse("lie.png", "image/png", Buffer.from("no picture"));
+  await press(page, "Save changes");
+  await form(page).getByText("It is not a PNG, JPEG, WebP, GIF or SVG image").waitFor();
+  await browse("mark.png", "image/png", PNG);
+  assert.equal(await logo.inputValue(), "mark.png");
+  await press(page, "Save changes");
+  await eventually(async () => assert.match(await logo.inputValue(), /^assets\/logo-[0-9a-f]{16}\.png$/));
+  assert.ok(await form(page).locator("[data-part='logo'] img").evaluate((img) => img.decode().then(() => img.naturalWidth > 0)));
+
+  // Its file goes: the field says so, and Remove takes the name away.
+  const stored = await logo.inputValue();
+  fs.rmSync(path.join(path.dirname(manifest(ws, "HELIX")), stored));
+  await go(url("HELIX"));
+  await says(section(page, "Branding"), /can't be shown/);
+  await form(page).getByRole("button", { name: "Remove the logo" }).click();
+  await press(page, "Save changes");
+  await eventually(async () => assert.doesNotMatch(fs.readFileSync(manifest(ws, "HELIX"), "utf8"), /logo/));
+});
+
+flow("settings.unread", desktop, async ({ page, go }) => {
+  // The file of another project is damaged: this one can still change, but not in what the other one may use.
+  await changed("content/projects/kite/project.yaml", "version: 1\nkey: KITE\nname: [\n", async () => {
+    await go(url("VERGE"));
+    await page.locator(".dodd-project .dodd-alert").filter({ hasText: "Some of Settings can't be read" }).waitFor();
+    assert.equal(await form(page).getByLabel("Name").getAttribute("readonly"), "");
+    assert.equal(await form(page).getByLabel("Add another name").count(), 0);
+    await form(page).getByLabel("Description").fill("Still possible");
+    await press(page, "Save changes");
+    await eventually(async () => assert.match(read("content/projects/verge/project.yaml"), /purpose: Still possible/));
+  });
+  // The project's own file is gone for a moment: the page and what was typed stay. A project that never was is still not found.
+  await go(url("VERGE"));
+  const about = form(page).getByLabel("Description");
+  await about.fill("Half a senten");
+  await changed("content/projects/verge/project.yaml", null, async () => {
+    const alert = page.locator(".dodd-project .dodd-alert").filter({ hasText: "can't be read now. This is from before." });
+    put("content/tasks/T-9997-meanwhile.md", "---\nid: T-9997\ntitle: Made meanwhile\nstatus: todo\nowner: me\n---\n");
+    await alert.waitFor();
+    assert.equal(await about.inputValue(), "Half a senten");
+  });
+  await page.locator(".dodd-project .dodd-alert").getByRole("button", { name: "Retry" }).press("Enter");
+  await eventually(async () => assert.equal(await page.locator(".dodd-project .dodd-alert").count(), 0));
+  assert.equal(await about.inputValue(), "Half a senten");
+  await press(page, "Discard");
+  assert.equal((await go(url("NOPE"))).status(), 404);
+});
+
+flow("settings.access", desktop, async ({ page, go }) => {
+  const access = section(page, "App access");
+  await go(url("ATLAS", "#access"));
+  await says(access, /Project apps are paused on this PC until you approve the current ones/);
+  assert.equal(await access.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?kind=activation");
+  // The owner approves what is there, and then the app of ATLAS, on the page of the dashboard.
+  const statuses = await page.evaluate(async () => {
+    const post = async (body) => (await fetch("/api/activation", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, confirmed: true }) })).status;
+    const state = async () => (await fetch("/api/activation")).json();
+    const all = [await post({ action: "approve-current", expected: Object.fromEntries((await state()).preview.approve.map((a) => [a.group, a.digest])) })];
+    const row = (await state()).pending.find((g) => g.group === "view:ATLAS/app");
+    return [...all, await post({ action: "approve", group: row.group, expectedCurrentDigest: row.current.digest, expectedApprovedDigest: null })];
+  });
+  assert.deepEqual(statuses, [200, 200]);
+  await go(url("ORBIT"));
+  await says(access, /Waiting for approval/);
+  assert.equal(await access.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?item=activation%3Aview%3AORBIT%2Fapp");
+
+  await go(url("ATLAS", "#access"));
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "access", "the address leads there");
+  const row = access.getByRole("listitem").filter({ hasText: "Read project tasks" });
+  await says(access, /Atlas workspace asks for these.*Read feeds.*Not granted.*Read project tasks.*Not granted.*Read the feed “btc”.*Not granted/);
+  await row.getByRole("button", { name: "Grant access: Read project tasks" }).click();
+  await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
+  assert.equal(fs.existsSync(path.join(ws, ".dodd/project-grants.json")), false, "a question grants nothing");
+  await row.getByRole("button", { name: "Grant access", exact: true }).click();
+  await says(row, /Granted Take back/);
+  assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views.map((v) => [v.project, v.actions, v.feeds]), [["ATLAS", ["task.get"], []]]);
+  await row.getByRole("button", { name: "Take back access: Read project tasks" }).click();
+  await row.getByRole("button", { name: "Take back access", exact: true }).click();
+  await says(row, /Not granted/);
+  assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views, []);
+
+  // What is granted can't be read: nothing can be granted from here.
+  await changed(".dodd/project-grants.json", "{", async () => {
+    await go(url("ATLAS"));
+    await says(access, /What the app may do can't be read/);
+    assert.equal(await access.getByRole("button", { name: /^(Grant|Take back)/ }).count(), 0);
+  });
+});
+
+flow("settings.remove", desktop, async ({ page, go }) => {
+  await go(url("SIDE"));
+  assert.equal(await form(page).getByRole("group", { name: "Lifecycle" }).count(), 0, "the task settings keep no status");
+  await form(page).getByLabel("Description").fill("New words");
+  await press(page, "Save changes");
+  await eventually(async () => assert.match(read("content/tasks/settings.yaml"), /New words/));
+  const remove = section(page, "Remove project");
+  await remove.getByRole("combobox", { name: "Its 2 tasks go to" }).click();
+  await page.getByRole("option", { name: "OTHER The other one" }).click();
+  await remove.getByRole("button", { name: "Remove project" }).click();
+  await says(remove, /Remove Side project\? Its 2 tasks go to The other one\./);
+  await remove.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.waitForURL((u) => u.pathname === "/projects");
+  await page.getByText("Side project was removed, 2 tasks moved to The other one").waitFor();
+  assert.doesNotMatch(read("content/tasks/settings.yaml"), /SIDE/);
+  for (const n of [1, 2]) assert.match(read(`content/tasks/T-800${n}-side.md`), /project: OTHER/);
+});

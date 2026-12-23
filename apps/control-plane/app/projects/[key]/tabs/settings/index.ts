@@ -1,39 +1,65 @@
+import { projectResolver } from "@dodd/tasks";
 import { viewCapabilities } from "@dodd/project-context/project-views";
 import { WORKSPACE_ROOT } from "@/lib/config";
-import { loadProjects } from "@/lib/data/projects";
+import { loadProjectSettings } from "@/lib/data/project-settings-form";
+import { taskStore } from "@/lib/data/tasks";
 import { pageLoader } from "@/lib/pages/page-view";
 import { findProject } from "@/lib/pages/project";
 import { projectTab } from "@/lib/pages/project-tab";
+import { whyUnread } from "@/lib/pages/unread";
 import type { ViewCapabilitiesResult } from "@/lib/project-app-api";
-import type { Branding } from "@/lib/project-branding";
-import { settingsValues, type SettingsValues } from "@/lib/project-settings";
-import type { ProjectDetail } from "@/lib/projects-model";
+import type { ProjectSettingsForm } from "@/lib/project-settings-form";
 import { customTabs, hasApp } from "../custom";
 import { SettingsTab } from "./SettingsTab";
 
+/** What goes with a project that is only in the task settings. */
+export interface Removal {
+  tasks: number;
+  /** The names its tasks are filed under. */
+  labels: string[];
+  others: { key: string; name: string }[];
+  /** Why its tasks can't be counted, so that it can't go now. */
+  unread: string | null;
+}
 export interface SettingsView {
-  detail: ProjectDetail;
-  values: SettingsValues | null;
-  branding: Branding;
+  form: ProjectSettingsForm;
   /** The tabs it can open with. */
-  first: string[];
+  first: { id: string; name: string }[];
+  /** The names of the widgets on its Overview. */
+  widgets: string[];
+  /** What of the branding can't be used, so that the dashboard's own stands there. The logo says so in its field. */
+  unused: string[];
   access: ViewCapabilitiesResult | null;
+  /** null: a project with a file of its own is not removed here. */
+  removal: Removal | null;
 }
 
-const load = pageLoader("Settings", {} as SettingsView, async (key: string) => {
-  const found = findProject(key);
-  const read = await loadProjects();
-  if (!read.ok) throw new Error(read.error);
-  const detail = read.model.detail(key);
-  if (!("project" in found) || !detail) throw new Error("The project is not there any more");
-  const { record, branding } = found.project;
+const OWN_TABS = [{ id: "overview", name: "Overview" }, { id: "tasks", name: "Tasks" }, { id: "missions", name: "Missions" }, { id: "roadmaps", name: "Roadmaps" }, { id: "context", name: "Context" }];
+
+function removalOf(key: string): Removal {
+  const store = taskStore(), settings = store.settings(), keyOf = projectResolver(settings);
+  const tasks = store.list(), own = tasks.filter((t) => keyOf(t.project) === key);
+  const broken = tasks.filter((t) => t.broken).length;
   return {
-    detail,
-    values: record && settingsValues(record.manifest),
-    branding,
-    first: ["overview", ...customTabs(found.project).tabs.map((t) => t.id)],
+    tasks: own.length,
+    labels: [...new Set(own.map((t) => t.project!))],
+    others: settings.projects.filter((p) => p.key !== key).map((p) => ({ key: p.key, name: p.name })),
+    unread: whyUnread("tasks") ?? (broken ? `${broken} task ${broken === 1 ? "file" : "files"} can't be read, and may belong to it.` : null),
+  };
+}
+
+const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
+  const found = findProject(key), form = loadProjectSettings(key);
+  if (!("project" in found) || !form) throw new Error("The project is not there any more");
+  const { project } = found, { record } = project;
+  return {
+    form,
+    first: [...OWN_TABS, ...customTabs(project).tabs.map(({ id, name }) => ({ id, name }))],
+    widgets: (record?.manifest.ui?.widgets ?? []).map((w) => w.label),
+    unused: project.branding.fallbacks.filter((f) => f.field !== "logo").map((f) => f.reason),
     access: record && hasApp(record) ? viewCapabilities(WORKSPACE_ROOT, key) : null,
-    partial: read.unread.items ? [{ name: "Missions", reason: read.unread.items }] : [],
+    removal: form.kind === "settings" && form.editable.length ? removalOf(key) : null,
+    partial: form.unread.map(({ source, reason }) => ({ name: source === "logo" ? "The logo" : source, reason })),
   };
 });
 

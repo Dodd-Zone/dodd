@@ -61,6 +61,12 @@ try {
   check("asks: a browser tool clicking Grant selected capabilities", asks("mcp__t3-code__preview_act", { action: "click", target: "button \"Grant selected capabilities\"" }));
   check("asks: a browser tool script that clicks the Access actions", asks("mcp__t3-code__preview_evaluate", { expression: "document.querySelector('.pj-access-actions button').click()" }));
   check("asks: a browser tool ticking a requested capability", asks("mcp__playwright__browser_click", { element: "checkbox task.update", ref: ".pj-cap-pick input" }));
+  check("asks: a browser tool clicking Grant access for one capability", asks("mcp__playwright__browser_click", { element: "button \"Grant access: Read project tasks\"", ref: "e41" }));
+  check("asks: a browser tool confirming Grant access", asks("mcp__t3-code__preview_act", { action: "click", target: "button \"Grant access\"" }));
+  check("asks: a browser tool clicking Take back access for one capability", asks("mcp__t3-code__preview_act", { action: "click", target: "button \"Take back access: Read project tasks\"" }));
+  check("asks: a browser tool confirming Take back access", asks("mcp__playwright__browser_click", { element: "Take back access", ref: "e42" }));
+  check("asks: a browser tool script that clicks in the App access section", asks("mcp__t3-code__preview_evaluate", { expression: "document.querySelector('#access li button').click()" }));
+  check("asks: a browser tool clicking in the list of capabilities by selector", asks("mcp__playwright__browser_click", { element: "first button", ref: "[data-part=\"capabilities\"] button" }));
   check("free: a browser tool clicking the Settings link", silent("mcp__t3-code__preview_act", { action: "click", target: "link \"Settings\"" }));
   check("free: reading the capability list", silent("Bash", { command: "curl -s http://127.0.0.1:3000/api/projects/ATLAS/app/capabilities" }));
   check("free: a browser on the project's Overview", silent("mcp__t3-code__preview_navigate", { url: "http://127.0.0.1:3000/projects/ATLAS?tab=overview" }));

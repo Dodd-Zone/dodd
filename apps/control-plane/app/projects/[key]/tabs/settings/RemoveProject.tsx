@@ -1,0 +1,51 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Button, Field, FormSection, InlineAlert, InlineConfirm, Select } from "@dodd/ui";
+import type { LoadedSettings } from "@dodd/tasks";
+import { toast } from "@/components/shell/ToastHost";
+import type { TabProject } from "@/lib/pages/project-tab";
+import { counted } from "@/lib/pages/words";
+import { saveTaskSettings } from "@/lib/tasks-client";
+import type { Removal } from ".";
+
+const NOWHERE = { value: "", label: "No project" };
+
+/** Takes a project without a file of its own out of the task settings. Its tasks go where the owner says. */
+export function RemoveProject({ project: { key, name }, removal: { tasks, labels, others, unread }, aliases }: { project: TabProject; removal: Removal; aliases: readonly string[] }) {
+  const router = useRouter();
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const goal = others.find((p) => p.key === to);
+  const them = tasks === 1 ? "Its task goes" : `Its ${tasks} tasks go`;
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/tasks/settings", { cache: "no-store" });
+      const { settings } = (await res.json()) as { settings: LoadedSettings };
+      if (!res.ok || settings.error) throw new Error("The task settings can't be read.");
+      const rest = { ...settings, projects: settings.projects.filter((p) => p.key !== key), defaultProject: settings.defaultProject === key ? undefined : settings.defaultProject };
+      const names = goal ? Object.fromEntries([key, name, ...aliases, ...labels].map((label) => [label, goal.key])) : {};
+      const { moved } = await saveTaskSettings(rest, settings.mtime, { projects: names }, settings.identityRevision);
+      toast(`${name} was removed${moved ? `, ${counted(moved, "task")} moved to ${goal?.name ?? "no project"}` : ""}`);
+      router.push("/projects");
+    } catch (err) {
+      setError(err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <FormSection title="Remove project" note="It goes out of the task settings. Its missions and roadmaps keep its key.">
+      {error ? <InlineAlert tone="error" text={`The project was not removed. ${error}`} /> : null}
+      {tasks ? <Field label={`${them} to`}><Select options={[NOWHERE, ...others.map((p) => ({ value: p.key, label: p.name, recordKey: p.key }))]} value={to} onValueChange={setTo} disabled={busy} /></Field> : null}
+      <InlineConfirm
+        question={`Remove ${name}?${tasks ? ` ${them} to ${goal?.name ?? "no project"}.` : ""}`} confirmLabel="Remove" tone="destructive" record={to}
+        busy={busy} busyLabel="Removing…" onConfirm={() => void remove()} trigger={<Button variant="secondary" disabledReason={unread ? `Not possible now. ${unread}` : undefined}>Remove project</Button>}
+      />
+    </FormSection>
+  );
+}

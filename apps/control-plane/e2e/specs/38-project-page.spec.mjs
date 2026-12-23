@@ -134,7 +134,7 @@ flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
   await page.getByRole("link", { name: /Payments platform/ }).first().click();
   await tabs(page).waitFor();
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
-  for (const [name, id, said] of [["Tasks", "tasks", /Open in Tasks/], ["Missions", "missions", /Payout rounding/], ["Roadmaps", "roadmaps", /Payments 2027/], ["Context", "context", /Sources/], ["Settings", "settings", /Display name/], ["Weekly report", "weekly", /reports\/weekly\.html/], ["Gone report (unavailable)", "gone", /can't be read/]]) {
+  for (const [name, id, said] of [["Tasks", "tasks", /Open in Tasks/], ["Missions", "missions", /Payout rounding/], ["Roadmaps", "roadmaps", /Payments 2027/], ["Context", "context", /Sources/], ["Settings", "settings", /Lifecycle/], ["Weekly report", "weekly", /reports\/weekly\.html/], ["Gone report (unavailable)", "gone", /can't be read/]]) {
     await tab(page, name).click();
     await opened(page, name, id);
     await eventually(async () => assert.match(await text(body(page)), said, name));
@@ -234,6 +234,7 @@ flow("project.failures", desktop, async ({ page, go }) => {
     await go(url("ATLAS", "?tab=missions"));
     await eventually(async () => assert.match(await text(alerts(page).first()), /Some of what stands above can't be read: Tasks/));
     assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /9\+/);
+    assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Done this week" })), /\d\+(?!.*last week)/);
     assert.match(await text(body(page)), /Payout rounding/);
   });
   // A mission that can't be read is named by the page and by the tab, and the others stay.
@@ -353,14 +354,14 @@ flow("project.typed", desktop, async ({ page, go }) => {
   await go(url("ATLAS", "?tab=missions"));
   await tab(page, "Settings").click();
   await opened(page, "Settings", "settings");
-  const purpose = page.getByLabel("Purpose");
-  await purpose.fill("Half a senten");
+  const about = page.getByLabel("Description");
+  await about.fill("Half a senten");
   // Another file changes and the page reads again: what was typed stays.
   const read = page.waitForResponse((r) => r.url().includes("/projects/ATLAS") && r.request().method() === "GET");
   await meanwhile(async () => {
     await read;
     await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /10/));
-    assert.equal(await purpose.inputValue(), "Half a senten");
+    assert.equal(await about.inputValue(), "Half a senten");
   });
   await tab(page, "Tasks").click();
   const dialog = page.getByRole("alertdialog");
@@ -368,7 +369,7 @@ flow("project.typed", desktop, async ({ page, go }) => {
   assert.equal(new URL(page.url()).searchParams.get("tab"), "settings");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  assert.equal(await purpose.inputValue(), "Half a senten");
+  assert.equal(await about.inputValue(), "Half a senten");
   // Back goes to the tab before, so it asks, too.
   await page.evaluate(() => history.back());
   await dialog.waitFor();
@@ -379,16 +380,16 @@ flow("project.typed", desktop, async ({ page, go }) => {
 
 flow("project.unread", desktop, async ({ page, go }) => {
   await go(url("ATLAS", "?tab=settings"));
-  const purpose = page.getByLabel("Purpose");
-  await purpose.fill("Half a senten");
+  const about = page.getByLabel("Description");
+  await about.fill("Half a senten");
   // Its file can't be read for a moment: the page stays, says so, and keeps what was typed.
   await changed("content/projects/atlas/project.yaml", "version: 1\nkey: ATLAS\nname: [\n", () => meanwhile(async () => {
     await alerts(page).filter({ hasText: "Payments platform can't be read now. This is from before." }).waitFor();
-    assert.equal(await purpose.inputValue(), "Half a senten");
+    assert.equal(await about.inputValue(), "Half a senten");
   }));
   await alerts(page).first().getByRole("button", { name: "Retry" }).press("Enter");
   await eventually(async () => assert.deepEqual(await alerts(page).filter({ hasText: "from before" }).allInnerTexts(), []));
-  assert.equal(await purpose.inputValue(), "Half a senten");
+  assert.equal(await about.inputValue(), "Half a senten");
 });
 
 flow("project.proposal", desktop, async ({ page, go }) => {

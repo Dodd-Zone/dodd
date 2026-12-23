@@ -96,7 +96,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
                   <MissionRow
                     key={m.slug} {...clock} as={Link} href={tab("missions", `&mission=${enc(m.slug)}`)} recordKey={key} title={m.title} progress={m.progress}
                     session={session} waiting={tie?.waiting.length ? { count: tie.waiting.length, href: `/review?project=${enc(key)}` } : undefined} lastActivity={m.lastActivity}
-                    status={session ? { kind: "running", label: "Running" } : clock.now - m.lastActivity < QUIET_MS ? { kind: "done", label: "On track" } : { kind: "todo", label: "Quiet" }}
+                    status={session || clock.now - m.lastActivity < QUIET_MS ? { kind: "done", label: "On track" } : { kind: "todo", label: "Quiet" }}
                   />
                 );
               })}

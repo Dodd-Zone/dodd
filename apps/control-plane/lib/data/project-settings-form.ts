@@ -159,8 +159,8 @@ function formOf(key: string, found: Found): ProjectSettingsForm {
   const named = manifest.branding?.logo;
   if (named) {
     const read = readProjectLogo(folder, named);
-    if (read.ok) logo = { href: `/api/projects/${key}/assets/logo?v=${hash(read.bytes).slice(0, 12)}`, path: named };
-    else unread.push({ source: "logo", reason: `${named} can't be shown: ${read.reason}.` });
+    logo = { href: read.ok ? `/api/projects/${key}/assets/logo?v=${hash(read.bytes).slice(0, 12)}` : null, path: named };
+    if (!read.ok) unread.push({ source: "logo", reason: `${named} can't be shown: ${read.reason}.` });
   }
   return { ...base, logo, folder, repositories, unread };
 }

@@ -19,10 +19,11 @@ const short = (text: string) => (text.length > 60 ? `${text.slice(0, 60)}…` : 
  * reading and every failure; a field nobody has touched shows the new state. Leaving with something unsaved asks first.
  * `bar` goes into <DraftBar>. `save` gets only the fields that changed, and in `from` what stood in them when that began: the page passes
  * it on, so that the server refuses to replace something newer that nobody here has seen.
+ * `at`: what in the address says where the form stands, on a page without a record: its "tab".
  */
-export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<unknown>) {
+export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<unknown>, at?: string) {
   const { change, busy, error, forget } = useChange();
-  const param = useContext(RecordContext)?.param;
+  const param = useContext(RecordContext)?.param ?? at;
   const [typed, setTyped] = useState<Record<string, Typed>>({});
   const [saved, setSaved] = useState(false);
   const changed = Object.keys(typed).filter((name) => typed[name]!.now !== stored[name]);

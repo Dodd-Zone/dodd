@@ -1,6 +1,7 @@
 // A project (/projects/<KEY>?tab=): its header and one open tab. The tabs are a table (tabs/table.ts), each in a folder of its own.
 // Reading changes nothing under content/ or .dodd/: a widget shows a feed's kept value, and only Refresh asks for a new one.
 
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ProjectKeeper } from "@/components/projects/ProjectKeeper";
@@ -37,8 +38,12 @@ export default async function Page({ params, searchParams }: Props) {
   const key = idOf(part);
   // Before anything is sent: only now can the answer still be "there is none", or another address.
   const found = findProject(key);
-  if ("none" in found) notFound();
   const query = new URLSearchParams(Object.entries(asked).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v])));
+  if ("none" in found) {
+    // A page that is open reads again: its file may be gone for a moment only, and what was typed in the page must stay.
+    if ((await headers()).get("sec-fetch-dest") !== "empty") notFound();
+    return <ProjectKeeper key={key} projectKey={key} address={query.toString()} gone unread={{ name: "content/projects", reason: `No project file and no task setting names ${key} now.` }} />;
+  }
   if ("unread" in found) return <ProjectKeeper key={key} projectKey={key} address={query.toString()} unread={found.unread} />;
   const renamed = renamedQuery("/projects/[key]", query);
   if (renamed !== null) redirect(`/projects/${encodeURIComponent(key)}${renamed && `?${renamed}`}${query.get("tab") === "access" ? "#access" : ""}`);
