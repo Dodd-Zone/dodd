@@ -2,7 +2,7 @@
 
 import { useContext, useEffect, useMemo, useState } from "react";
 import type { SaveBarProps } from "@dodd/ui";
-import { useLeaveGuard } from "@/components/shell/leave-guard";
+import { useKeptText, useLeaveGuard } from "@/components/shell/leave-guard";
 import { useTyped } from "@/lib/typed-text";
 import { RecordContext, useChange } from "./record-context";
 
@@ -52,6 +52,7 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
   const over = changed.filter((name) => typed[name]!.over !== undefined);
   const words = (fields: string[]) => fields.map((name) => names[name]).join(", ");
   useLeaveGuard(changed.length && keep === undefined ? words(changed) : null, param);
+  useKeptText(changed.length > 0 && keep !== undefined);
 
   useEffect(() => {
     if (!saved) return;

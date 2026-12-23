@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, Document, Field, InlineAlert, PanelSection, Textarea, TextLink, Time } from "@dodd/ui";
 import { useChange } from "@/components/page/record-context";
+import { useKeptText } from "@/components/shell/leave-guard";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
@@ -37,6 +38,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
   const { change, busy, error, forget } = useChange();
   const timeZone = useWorkspaceZone() ?? "UTC";
   const [text, setText] = useTyped(`comment:${task.id}`, "");
+  useKeptText(text !== "");
   const [out, setOut] = useTyped(`comment-out:${task.id}`, NONE);
   const same = (words: string) => (comments ?? []).filter((c) => c.author.kind === "me" && c.text === words).length;
   const now = Math.max(Date.parse(asOf), ...(comments ?? []).map((c) => Date.parse(c.at) || 0));
