@@ -7,11 +7,12 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
 import { leave } from "@/components/shell/leave-guard";
 import { usePhoneBack } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
+import type { RecordView } from "@/lib/pages/record-view";
 import { useDetailParam } from "@/lib/use-detail-param";
 import { ListContext, RecordContext, useChangeOf } from "./record-context";
 import { useRecord, type ReadRecord } from "./use-record";
@@ -32,11 +33,11 @@ export interface RecordKind<T extends object, R = never> {
   of: (row: R) => string;
   /** What the row knows already, shown while the rest is read. */
   known?: (row: R) => RecordHeaderProps;
-  header: (record: T) => RecordHeaderProps;
+  header: (record: RecordView<T>) => RecordHeaderProps;
   /** What saves a new title, or nothing for a record that keeps its own: `(task) => (task.owner === "me" ? (title, before) => renameTask(task, title, before) : undefined)`. `before`: the title that stood there when the editing began. Where another one stands there by now, refuse. */
   rename?: (record: T) => ((title: string, before: string) => Promise<unknown>) | undefined;
   /** PanelSections, each with `{...at}`, the level of its heading. A control in them changes the record with useChange(), and a form is a useDraft() with a <DraftBar>. */
-  sections: (record: T, at: { level: 2 | 3 }) => ReactNode;
+  sections: (record: RecordView<T>, at: { level: 2 | 3 }) => ReactNode;
 }
 
 /**
@@ -93,11 +94,6 @@ function RecordPanel<T extends object>({ kind, id, listHref, takeFocus, onClose 
   const read = useRecord<T>(kind.from, id, { listAsOf: asOf });
   const covers = usePanelForm() === "page";
   usePhoneBack(covers ? listHref : null, onClose);
-  // For dodd-record.css: the width of the page's scrollbar.
-  useLayoutEffect(() => {
-    const page = list?.current?.closest("main");
-    page?.style.setProperty("--page-scrollbar", `${page.offsetWidth - page.clientWidth}px`);
-  }, [list]);
   const row = (rows as never[]).find((r) => kind.of(r) === id);
   return <RecordFrame kind={kind} id={id} read={read} known={row && kind.known?.(row)} panel={{ list, takeFocus, onClose, as: Link, fullPage: read.state === "missing" || read.gone ? undefined : kind.page?.(id) }} />;
 }
@@ -133,16 +129,20 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
     at?.addEventListener("focusin", on);
     return () => at?.removeEventListener("focusin", on);
   }, [footer]);
+  const said = renamed === id ? renaming.error : null;
+  const other = said && title !== begun.current.before ? title : null;
   const onRename = (to: string) => {
     setRenamed(id);
-    void renaming.change(() => rename!(to, begun.current.before), `Could not save the title of “${title}”`);
+    if (other !== null) begun.current.before = other;
+    const { before } = begun.current;
+    void renaming.change(() => rename!(to, before), `Could not save the title of “${title}”`);
   };
   return (
     <RecordContext.Provider value={context}>
       <SidePanel
         {...header}
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
-        {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: renaming.error && `Could not save the title: ${renaming.error}` } : {}) } : {})}
+        {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: said && (other === null ? `Could not save the title: ${said}` : `The title is now “${other}”. Press Enter again to replace it.`) } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
         message={state === "missing" ? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
         sources={error && [error]}
