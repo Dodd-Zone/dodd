@@ -340,6 +340,7 @@ function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedA
           /* named below */
         }
         if (!whole) cannot(unread, "roadmaps", "A roadmap can't be read, so some rows have no project.");
+        resolver(); // getRoadmap leaves a project out that the settings don't know: settings that can't be read are named here
         return canonical(roadmap?.project);
       }
       case "session": {

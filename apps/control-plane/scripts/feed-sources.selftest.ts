@@ -98,8 +98,8 @@ async function main() {
   };
   const read = async (query: FeedQuery = {}) => said(await loadFeed({ ...query, limit: 500 }));
   const bases = new Map<string, Said>();
-  const SESSIONS: FeedQuery = { type: ["session"] };
-  for (const query of [{}, { project: ["BB"] }, SESSIONS, { ...SESSIONS, project: ["AA"] }, { ...SESSIONS, project: ["BB"] }] as FeedQuery[]) {
+  const SESSIONS: FeedQuery = { type: ["session"] }, ROADMAPS: FeedQuery = { type: ["roadmap"] };
+  for (const query of [{}, { project: ["BB"] }, SESSIONS, { ...SESSIONS, project: ["AA"] }, { ...SESSIONS, project: ["BB"] }, ROADMAPS] as FeedQuery[]) {
     const base = await read(query);
     assert.deepEqual(base.unread, []);
     assert.ok(base.rows.length, JSON.stringify(query));
@@ -137,6 +137,8 @@ async function main() {
   SOURCES.push({ ...tasked, query: SESSIONS }, { ...tasked, query: { ...SESSIONS, project: ["AA"] } });
   const logged: Source = { source: "sessions", file: SESSION_LOG, folders: ["content/missions/2026-12-01-launch/sessions", "content/missions/2026-12-01-launch/sessions/s1"] };
   SOURCES.push(logged, { ...logged, query: SESSIONS }, { ...logged, query: { ...SESSIONS, project: ["BB"] } });
+  // No other kind of row reads the settings here.
+  SOURCES.push({ ...SOURCES.find((s) => s.source === "settings")!, query: ROADMAPS });
   const of = (s: Source) => `${s.source}${s.query ? ` ${JSON.stringify(s.query)}` : ""}, ${path.posix.basename(s.file)}`;
 
   for (const s of SOURCES) {
