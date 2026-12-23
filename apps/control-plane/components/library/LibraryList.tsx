@@ -27,17 +27,24 @@ const goTo = (href: string) => window.history.replaceState(null, "", href);
 /** What could not be read is looked at again with the next read. */
 const reread = () => fetch("/api/library/events", { method: "POST" });
 
-/** The ready-made filters, each with as many documents as it shows; the numbers come with the rows. The open document stays. */
+/**
+ * The ready-made filters, each with as many documents as it shows; the numbers come with the rows. The open document stays. One that is set
+ * is marked, and takes its own filters away.
+ */
 function Ready({ view }: { view?: PageView<LibraryPage> }) {
-  const item = useSearchParams().get("item");
+  const query = useSearchParams();
+  const item = query.get("item");
   const link = (label: string, filters: Record<string, string>, count?: number | null) => {
-    const href = `/library?${new URLSearchParams({ ...filters, ...(item ? { item } : {}) })}`;
+    const current = Object.entries(filters).every(([name, value]) => query.get(name) === value);
+    const next = new URLSearchParams(current ? query : { ...filters, ...(item ? { item } : {}) });
+    if (current) for (const name of Object.keys(filters)) next.delete(name);
+    const href = next.size ? `/library?${next}` : "/library";
     const press = (e: MouseEvent) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window
       e.preventDefault();
       goTo(href);
     };
-    return <TextLink kind="filter" href={href} label={label} count={count ?? undefined} onClick={press} />;
+    return <TextLink kind="filter" href={href} label={label} count={count ?? undefined} current={current} onClick={press} />;
   };
   return (
     <p className="dodd-page-links">

@@ -519,6 +519,47 @@ flow("library.address", desktop, async ({ page, go }) => {
   await go(url("?q=zanzibar"));
   await eventually(async () => assert.deepEqual(await links(page).allTextContents(), ["Content health 14"]));
 
+  // What stands in the title comes first. The texts are searched a moment later: their rows come under it, and no row moves under the mouse.
+  const clean = own("mentions", "Written last", "It only mentions a payout.");
+  try {
+    let find;
+    const asked = new Promise((resolve) => { find = resolve; });
+    await page.route("**/api/search?*", async (route) => { await asked; await route.continue(); });
+    await go(url());
+    await row(page, "Written last").waitFor();
+    await search(page).fill("payout");
+    const first = "Check payout retries on weekends";
+    await eventually(async () => assert.equal((await links(page).allTextContents())[0], first));
+    const titled = await links(page).allTextContents();
+    assert.ok(!titled.includes("Written last"));
+    const place = async () => (await row(page, first).boundingBox()).y;
+    const before = await place();
+    find();
+    await row(page, "Written last").waitFor();
+    assert.deepEqual((await links(page).allTextContents()).slice(0, titled.length), titled, "the rows that were there stay where they were");
+    assert.equal(await place(), before);
+    await row(page, first).click();
+    await eventually(async () => assert.notEqual(await row(page, first).getAttribute("data-selected"), null, "the row that was pressed is marked"));
+    assert.equal(item(page), idOf.note("2026-12-21-payout-retries"));
+    await page.unroute("**/api/search?*");
+  } finally {
+    clean();
+  }
+
+  // A ready-made filter that is set is marked, and a second press takes it away, and nothing else.
+  await go(url("?updated=30d"));
+  const unread = page.getByRole("link", { name: /^Unread reports/ });
+  assert.equal(await unread.getAttribute("aria-current"), null);
+  await unread.click();
+  await eventually(async () => assert.equal(await unread.getAttribute("aria-current"), "true"));
+  await search(page).fill("health 1");
+  await eventually(() => assert.match(query(page), /q=health/));
+  await expectAccessible(page);
+  await unread.press("Enter");
+  await eventually(async () => assert.equal(await unread.getAttribute("aria-current"), null));
+  assert.deepEqual([...new URL(page.url()).searchParams], [["q", "health 1"]]);
+  assert.equal(await focused(page), await unread.evaluate((e) => e.textContent.trim()), "the focus stays on it");
+
   // The ready-made filters say how many there are, and what they show is that many. Filters are no steps of Back, and one read is enough.
   await go("about:blank");
   await go(url(at(idOf.report(14))));
