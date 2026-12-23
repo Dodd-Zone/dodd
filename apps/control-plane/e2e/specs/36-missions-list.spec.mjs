@@ -279,6 +279,43 @@ flow("missions.unread", desktop, async ({ page, go }) => {
   await eventually(async () => assert.deepEqual(await page.locator(".dodd-page .dodd-alert").allInnerTexts(), []));
 });
 
+// Closing a mission reads the page again, and Next answers a refresh that fails, or that another build answers, by loading the whole page anew.
+flow("missions.lost", { server: "empty" }, async ({ page, phone, go }) => {
+  await go(url());
+  const list = page.url();
+  await page.evaluate(() => { globalThis.same = true; });
+  let refreshed = 0;
+  page.on("request", (r) => { refreshed += r.url().includes("_rsc="); });
+  const ways = phone
+    ? [() => page.locator(".topbar [data-part='back']").click()]
+    : [() => panel(page).getByRole("button", { name: "Close panel" }).click(), async () => { await page.mouse.move(0, 0); await page.keyboard.press("Escape"); }];
+  const away = {
+    "a 502": (r) => r.fulfill({ status: 502, body: "Bad gateway" }),
+    "a new build": (r) => (r.request().url().includes("api/health") ? r.fulfill({ json: { buildId: "a-newer-one", roles: { web: { dev: false } } } }) : r.abort()),
+    "no connection": (r) => r.abort(),
+  };
+  for (const [why, answer] of Object.entries(away)) {
+    for (const leave of ways) {
+      await openRow(page, PAYOUTS);
+      await section(page, "Checkpoints by stream").waitFor();
+      await settled(page);
+      refreshed = 0;
+      await page.route(/api\/health|_rsc=/, answer);
+      const asked = page.waitForRequest(/api\/health/);
+      await leave();
+      await asked;
+      await panel(page).waitFor({ state: "detached" });
+      await page.waitForTimeout(500);
+      await eventually(async () => assert.deepEqual([page.url(), await page.evaluate(() => globalThis.same), refreshed], [list, true, 0], why));
+      await page.unroute(/api\/health|_rsc=/);
+    }
+  }
+  await openRow(page, PAYOUTS);
+  await settled(page);
+  await ways[0]();
+  await eventually(async () => assert.deepEqual([page.url(), await page.evaluate(() => globalThis.same), refreshed > 0], [list, true, true], "once it is back, the page is read again"));
+});
+
 // Text in the search stays while the window becomes narrower than the panel's column and wide again.
 flow("missions.resize", desktop, async ({ page, go }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

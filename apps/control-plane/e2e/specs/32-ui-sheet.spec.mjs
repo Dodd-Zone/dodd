@@ -5,7 +5,9 @@ import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack, LARGE } from "../lib/device.mjs";
-import { check, style } from "../lib/examples.mjs";
+import { checkOn, style } from "../lib/examples.mjs";
+
+const check = checkOn("select", "multi-select", "combobox", "sheet", "close-request", "menu");
 
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 const expanded = (control) => control.getAttribute("aria-expanded");

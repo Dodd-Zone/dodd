@@ -1,7 +1,9 @@
 // The status and label components of @dodd/ui in a real browser: colours, names, and the exact time by pointer, keyboard and touch.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("status", "count-badge", "tag", "key", "working-now", "time");
 
 const EXACT = "22 Dec 2026, 11:00";
 

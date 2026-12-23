@@ -33,7 +33,7 @@ export function MissionsList({ view }: { view?: Loading<MissionsView> }) {
         fields={missionFields}
         events="/api/missions/events"
         skeleton={{ rows: 12 }}
-        notes={({ asOf }) => <TiesNote ties={ties} asOf={asOf} named={NAMED} />}
+        notes={({ asOf }, { focusAfter }) => <TiesNote ties={ties} asOf={asOf} named={NAMED} focusAfter={focusAfter} />}
         row={(m, clock, read) => {
           const tie = ties.now?.missions[m.slug];
           const agent = tie?.working[0];

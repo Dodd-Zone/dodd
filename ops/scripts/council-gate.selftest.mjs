@@ -84,6 +84,11 @@ const lookups = (over = {}) => ({
 });
 let v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups() });
 check('judgeGroup: three PRs, each merged at its current head with a trusted PASS: success', v.ok && v.summary === 'council PASS on #3, #4, #5', v);
+const small4 = (description) => judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ council: (sha) => (sha === HEADS[4] ? { ...S('success'), description } : S('success', 'coordinator', '1001', PRN[sha])) }) });
+v = small4(`small change, no review needed${bind(4)}`);
+check('judgeGroup: a small change lands with its exact text, and the group says that nobody reviewed it', v.ok && v.summary === 'council PASS on #3, #4, #5 (no review needed: #4)' && v.prs.map((p) => p.small).join() === 'false,true,false', v);
+v = small4(`small change, no review needed.${bind(4)}`);
+check('judgeGroup: a text that only looks like it is no approval', !v.ok && /#4 .*neither a PASS nor the text for a small change/.test(v.summary), v);
 v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ prs: { 3: { state: 'open', head: 'f'.repeat(40) } } }) });
 check('judgeGroup: a PR whose head moved after the group merged it (an old head A lands though B has the PASS): failure', !v.ok && /#3 was merged at a5a806f but its head is now fffffff/.test(v.summary), v);
 v = judgeGroup({ repo: REPO, base: BASE, head: HEAD3, env: {}, commits: REAL, ...lookups({ council: (sha) => (sha === HEADS[4] ? S('success', 'mallory', '777', 4) : S('success', 'coordinator', '1001', PRN[sha])) }) });

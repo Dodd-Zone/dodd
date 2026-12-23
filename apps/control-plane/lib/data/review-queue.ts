@@ -2,18 +2,23 @@ import "server-only";
 
 // The reads behind the Review page's one list (lib/review-queue.ts has what an item says and offers). This file
 // only reads: no answer, approval, rejection or write of a store is made or imported here, and the review queue's
-// self-test pins that (scripts/review-queue-route.selftest.ts). Each store is read once per call, and one that can't be read is named in `unread` by a
-// fixed sentence (a store's own error may hold a path), so an empty list is never read as "nothing waiting".
+// self-test pins that (scripts/review-queue-route.selftest.ts). Readers it shares with other pages write as they do
+// there: the lessons' parse cache (.dodd/lessons/index.json) when a lesson file changed, the roadmaps, which delete
+// the presence records of sessions last seen over 24 hours ago, and the Inbound sources, which refresh their caches
+// (the GitHub pack asks `gh` and writes .dodd/cache/github-inbound.json).
+// Each store is read once per call, and one that can't be read is named in `unread` by a fixed sentence (a
+// store's own error may hold a path), so an empty list is never read as "nothing waiting".
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { answerPreconditionOf, findSessionLogs, projectResolver, readDecisions, taskResolver, type Decision, type Task } from "@dodd/tasks";
-import { currentSetPreview as lessonSet, heldOrder, lessonFromCandidate, lessonNames, LESSONS_DIR, parseFrontmatter, readQueue, validateLesson, type QueueItem } from "@dodd/lessons";
+import { answerPreconditionOf, findSessionLogs, projectResolver, readDecisions, shownQuestionDigest, taskResolver, type Decision, type Task } from "@dodd/tasks";
+import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
+import { currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem } from "@dodd/lessons";
 import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots";
 import { currentSetPreview as activationSet } from "@dodd/activation";
 import { parseInboundDecisionId } from "@dodd/core-lib/inbound-contract";
-import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed, inboundCachedDecisions } from "@/lib/data/inbound";
 import { getProposalsState } from "@/lib/data/proposals";
@@ -21,7 +26,7 @@ import { loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore } from "@/lib/data/tasks";
 import { readReviewInput } from "@/lib/review-reader";
 import { isStaging } from "@/lib/staging";
-import { buildReviewQueue, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewRecord, type ReviewUnread } from "@/lib/review-queue";
+import { buildReviewQueue, isAnswer, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewRecord, type ReviewTarget, type ReviewUnread } from "@/lib/review-queue";
 
 /** How long the list waits for the Inbound feed: a provider that hangs can't hold the page longer than this. */
 const INBOUND_WAIT_MS = 8_000;
@@ -48,11 +53,23 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
   let tasks: Task[] = [];
   let projectKey: (label: string | undefined) => string | null = () => null;
   try {
-    const settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
+    const settings = store.settings();
+    if (settings.error) unread.push({ source: "project", reason: "The projects' settings can't be read in full, so an item may show no project." });
+    const resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
     // projectResolver gives back a label it doesn't know; here that is no project.
     projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
     tasks = store.list();
-  } catch { options.storeFailed?.(); /* a question then has no project and shows its plain ref */ }
+  } catch {
+    options.storeFailed?.();
+    // A question then has no project and shows its plain ref.
+    unread.push({ source: "project", reason: "The tasks and their projects can't be read, so an item may show no project." });
+  }
+  let jobs = new Set<string>(), jobsUnread = true; // a job that isn't known is a plain ref
+  try {
+    const found = discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
+    jobs = new Set(found.jobs.map((j) => j.name));
+    jobsUnread = found.errors.length > 0 || loadWorkspaceConfig(WORKSPACE_ROOT).error !== undefined; // the config names further module folders
+  } catch { /* none is known then */ }
 
   read("question", "The questions can't be read.", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT, { open: true });
@@ -60,7 +77,8 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
       read("question", `The question ${q.id} can't be read.`, () => {
         const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), requestId: randomUUID(), askedBy: askerOf(q, task, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), project: projectKey(task?.project) } });
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), jobsUnread, project: projectKey(task?.project) } });
+        if (!q.options.every(isAnswer)) unread.push({ source: "question", reason: `The question ${q.id} has an answer that isn't valid text; that answer isn't offered.` });
       });
     }
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
@@ -69,13 +87,16 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
   const shared = options.shared ?? readReviewInput(WORKSPACE_ROOT);
   unread.push(...shared.unread);
   read("candidate", "The lesson candidates can't be read.", () => {
-    const lessonsOn = shared.lessons?.on ?? false; // unknown: promise no approval
+    const staging = isStaging(), lessonsOn = shared.lessons?.on ?? false; // unknown: promise no approval
     const { items } = readQueue(WORKSPACE_ROOT);
-    const existing = new Set(lessonNames(WORKSPACE_ROOT));
     const add = (item: QueueItem, held: boolean) => read("candidate", "A lesson candidate can't be read.", () => {
-      const draft = lessonFromCandidate(item);
+      const { id, fm } = lessonFromCandidate(item), same = lessonTarget(id);
       options.onSource?.(`candidate:${item.cid}`, item.source.path);
-      records.push({ kind: "candidate", record: { item, held, lesson: draft.id, exists: existing.has(draft.id), valid: !validateLesson(draft.fm, draft.id).errors.length, lessonsOn, askedBy: sourceOf(item.source) } });
+      records.push({ kind: "candidate", record: {
+        item, expected: shownDigest("candidate", item), held, exists: same !== null, target: same ?? (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null),
+        valid: !validateLesson(fm, id).errors.length, always: fm.always === true, guard: fm.guard === "ask" || fm.guard === "deny" ? fm.guard : null,
+        staging, lessonsOn, askedBy: sourceOf(item.source, jobs),
+      } });
     });
     for (const item of items) if (item.status === "pending") add(item, false);
     for (const item of heldOrder(items)) add(item, true);
@@ -105,11 +126,13 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
   }
 
   read("proposal", "The ideas from sessions can't be read.", () => {
-    const { pending, repo } = getProposalsState();
-    const target = isStaging() ? null : repo; // a staging copy posts nothing
+    const { pending, sent, repo: posts, instance } = getProposalsState();
+    const repo = isStaging() ? null : posts; // a staging copy posts nothing
     for (const item of pending) {
+      const s = item.suggestion, other = s?.action === "merge" ? [...pending, ...sent].find((i) => i.cid === s.target && i !== item) : undefined;
+      const target = other ? { id: other.cid, title: other.draft.title, expected: shownDigest("proposal-target", other) } : null;
       options.onSource?.(`proposal:${item.cid}`, item.source.path);
-      records.push({ kind: "proposal", record: { item, repo: target, askedBy: sourceOf(item.source) } });
+      records.push({ kind: "proposal", record: { item, expected: shownDigest("proposal", item), repo, work: instance?.kind === "work", target, askedBy: sourceOf(item.source, jobs) } });
     }
   }, options.storeFailed);
 
@@ -140,17 +163,35 @@ function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResol
   return id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
 }
 
-function askerOf(q: Decision, task: Task | undefined, onLog?: (file: string) => void): ReviewAskedBy {
-  const { kind, ref } = q.asked_by;
-  if (kind === "job") return jobRef(ref);
-  if (kind === "task") return { kind, ref, label: task?.key ?? task?.id ?? ref, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
+/** A lesson to merge into, bound to the text it has now; null when there is no such lesson. */
+function lessonTarget(id: unknown): ReviewTarget | null {
+  if (typeof id !== "string" || !ID_RE.test(id)) return null;
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(WORKSPACE_ROOT, LESSONS_DIR, id, "README.md"), "utf8");
+  } catch {
+    return null;
+  }
+  const title = parseFrontmatter(text)?.title;
+  return { id, title: typeof title === "string" && title ? title : id, expected: shownDigest("lesson-target", text) };
+}
+
+function askerOf(q: Decision, task: Task | undefined, jobs: Set<string>, onLog?: (file: string) => void): ReviewAskedBy {
+  const { kind, ref } = q.asked_by, name = lastPart(ref);
+  if (kind === "job") return jobRef(name, jobs);
+  if (kind === "task") return { kind, ref: name, label: task?.key ?? task?.id ?? name, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
   const logs = findSessionLogs(CONTENT_ROOT, { session_id: ref }), log = logs.next().value as { path: string } | undefined;
   // Only who wants every source pays for a look at every log.
   if (log && onLog) for (const { path } of [log, ...logs]) onLog(path);
-  return (log && sessionRef(log.path, ref)) || { kind, ref, label: ref, href: null };
+  return (log && sessionRef(log.path, ref)) || { kind, ref: name, label: name, href: null };
 }
 
-const jobRef = (name: string): ReviewAskedBy => ({ kind: "job", ref: name, label: name, href: `/system?${new URLSearchParams({ job: name })}` });
+/** What stands behind the last "/" or "\": "asked by" never shows a path. */
+const lastPart = (ref: string) => ref.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
+
+/** A job, with a link, only when there is one of that name now; else the plain name (a skill's report, a job that is gone). */
+const jobRef = (name: string, jobs: Set<string>): ReviewAskedBy => jobs.has(name)
+  ? { kind: "job", ref: name, label: name, href: `/system?${new URLSearchParams({ job: name })}` } : { kind: "source", ref: name, label: name, href: null };
 
 /** A session from its log folder: the log's title, and a link when the log names one session and where it ran. */
 function sessionRef(file: string, id?: string): ReviewAskedBy | null {
@@ -170,11 +211,11 @@ function sessionRef(file: string, id?: string): ReviewAskedBy | null {
 
 const SOURCE_LABEL: Record<string, string> = { facts: "Session records", memory: "A memory file", migration: "Known issues and notes" };
 /** Where a candidate or an idea was found: a session's log, a job's report, or another source. */
-function sourceOf(source: QueueItem["source"]): ReviewAskedBy {
-  const session = sessionRef(source.path);
+function sourceOf(source: QueueItem["source"], jobs: Set<string>): ReviewAskedBy {
+  const file = source.path.replaceAll("\\", "/"), session = sessionRef(file);
   if (session) return session;
-  const job = /^(?:content\/)?ops-runs\/([^/]+)\//.exec(source.path)?.[1];
-  return job ? jobRef(job) : { kind: "source", ref: source.kind ?? "source", label: SOURCE_LABEL[source.kind] ?? path.posix.basename(source.path), href: null };
+  const job = /^(?:content\/)?ops-runs\/([^/]+)\//.exec(file)?.[1];
+  return job ? jobRef(job, jobs) : { kind: "source", ref: lastPart(source.kind ?? "source"), label: SOURCE_LABEL[source.kind] ?? (lastPart(file) || "Another source"), href: null };
 }
 
 function changedAt(file: string): string | null {

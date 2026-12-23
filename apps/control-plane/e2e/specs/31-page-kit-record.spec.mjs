@@ -233,7 +233,9 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
 
   // Gone meanwhile: what was typed is still there, and the panel says what happened.
   await elsewhere({ gone: true });
+  const refused = page.waitForResponse((r) => r.request().method() !== "GET" && new URL(r.url()).pathname === FROM);
   await save.press("Enter");
+  assert.equal((await refused).ok(), false); // reading alone can also find out: the task comes back only after the save had its answer
   await panel(page).getByRole("alert").filter({ hasText: "This task is not there any more" }).waitFor();
   assert.equal(await note(page).inputValue(), "Mine");
   await elsewhere({ gone: false });

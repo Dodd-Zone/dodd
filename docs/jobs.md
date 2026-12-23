@@ -82,14 +82,13 @@ managedBy: jobs
     job does for the user, shown under its name on System > Jobs.
   - Without it, System shows the first sentence of `description`.
   - `category` is optional, at most 40 characters: the kind of work the job
-    does. System > Jobs shows it as a tag on the row and filters by it. The
+    does. System > Jobs groups the jobs of a source by it. The
     core's jobs use `Learning loop`, `Inbound`, `Reports & digests`,
     `Maintenance` and `CI & monitoring`; packs add their own (such as
     `Integrations & auth`). A workspace can set another with
     `jobs.<name>.category` in `dodd.config.yaml`.
   - `group` is optional, at most 40 characters: the context, the jobs that
-    belong together. System > Jobs files each job under its source (the core,
-    or the pack the definition was loaded from) and, inside it, under its group.
+    belong together. The open job on System > Jobs shows it, and the search finds it.
     The core's jobs set four: `Learning loop`, `Inbound`, `Reports` and
     `Repos & releases`. Without `group` the job's module is its group, written
     as words (`teamcity-ci` becomes "Teamcity CI"), so jobs of one module sit
@@ -330,8 +329,7 @@ so the passed fire can still run within 15 minutes.
 ### Run outcomes
 
 A run's outcome is derived from its status and recorded reason (`runOutcome` in
-`@dodd/jobs`; no stored column). System > Jobs shows it in the run strip's tooltips and
-the job detail's 30-day line, and `jobs list` prints the last run's:
+`@dodd/jobs`; no stored column). The open job on System > Jobs counts them in its 30-day line, and `jobs list` prints the last run's:
 
 | Outcome | Recorded as | Run again? |
 | --- | --- | --- |
@@ -348,7 +346,7 @@ A run that finds the run lock held by another process does not run. It leaves on
 the slot is refused again; a manual trigger leaves one per refusal. The record is neither
 handled nor attempted, so the next sweep or boot still retries the slot, and it is not a
 failure: failure streaks, the 30-day failed count and the job's last run leave it out
-(it counts under `refused` outcomes; the Pulse run strip draws it as a skipped tick, and `/api/pulse` leaves it out of `runs_30d` and `failures_30d`).
+(it counts under `refused` outcomes; System > Jobs draws it as a skipped run, and `/api/pulse` leaves it out of `runs_30d` and `failures_30d`).
 
 A run left `running` by a process that ended without recording an outcome is settled
 when its owner starts again. The dashboard settles manual runs (Run now runs in the
@@ -367,8 +365,7 @@ Edges of the derivation:
   not be verified ended is `interrupted` with the reason `interrupted: stopped by the
   scheduler; process cleanup not verified`. Like any interrupted slot it is handled and
   never re-run automatically (a re-run could overlap leftover processes), and it carries a
-  warning over the last 30 days: the run strip's tooltip and the job detail's 30-day
-  line in System > Jobs, a `warning:` line per job under `jobs list`, and
+  warning over the last 30 days: the open job's 30-day line on System > Jobs, a `warning:` line per job under `jobs list`, and
   `jobs.cleanupNotVerified` (a count) in `GET /api/health`.
 - A run that fails on its own, a spawn error, or a cleanup error outside a stop keeps
   its reason and shows as `failed`; a scheduled slot recorded that way is retried once
@@ -455,7 +452,7 @@ Any difference in a job's invocation, tools, prompt or schedule is listed.
 | `dodd-improve` | `lessons-intake` | node | on | daily 07:30 | Fills the lesson queue from session logs, improvement reports and new memories ([lessons.md](lessons.md)). Config `memoryDir` (optional), `maxNewPerWeek` (default 5: new candidates offered per rolling 7 days; the rest are held back) and `expiryDays` (default 30). |
 | `dodd-improve` | `maintenance-review` | node | on | monthly, the 1st at 09:30 | Read-only report for `dodd:maintain` covering lesson triggers, both queues, project knowledge, stale content and cleanup candidates. It also reports knowledge health findings for lessons, known issues, session logs, sources and instruction load ([lessons.md](lessons.md), "The monthly maintenance review"). Config `staleMarkers` and `reviewDays` (both optional). |
 | `updates` | `release-check` | node | on | daily 08:05 | Fetches the release tags of the core and each pack (refs only), so Dodd status (/status) and Needs you show a waiting release ([shipping.md](shipping.md), "Dev, staging and prod on one machine"). Also fetches each repo's release branch (`stage`, else the default branch) into the private ref `refs/dodd/release-check/<branch>` and records the merged PRs no release has yet, and a release prepared but not finished, for /status's "Waiting for a release". A failed branch fetch is recorded and never fails the job. Installs nothing. |
-| `updates` | `council-queue-reporter` | node | off | every minute | Posts the required `dodd/council` status on merge-queue commits of `stage`, as the council GitHub App, from outside any workflow: it judges each queue group with the council gate and posts success or failure on the group commit, and posts nothing on a failed lookup. It also carries a PASS over to the new head of an approved pull request that only got `stage` merged into it. It needs the module config `councilRepo`, `councilAppId`, `councilAppBotId`, `councilAppBot` and `councilAppTokenCommand` (machine configuration with no defaults, never a repository value; the app is a separate status-only app that no authoring agent holds); the ruleset pins `dodd/council` to that app ([shipping.md](shipping.md), "Landing: merge queue"). It shares the scheduler's serial job queue: a fire while another job of the same process runs waits in that queue and runs right after it (a second fire for the same job is not queued twice), so the status can come later by as long as the job ahead takes; only a lock held by another process (a manual run, a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long jobs away from it. A status posted by the wrong app stops it until the council configuration changes or `.dodd/cache/council-queue-reporter/last-run.json` is deleted (`--dry-run` ignores that stop). Switch it on only when the app exists and the ruleset is applied. |
+| `updates` | `council-queue-reporter` | node | off | every minute | Posts the required `dodd/council` status on merge-queue commits of `stage`, as the council GitHub App, from outside any workflow: it judges each queue group with the council gate and posts success or failure on the group commit, and posts nothing on a failed lookup. It also carries a PASS over to the new head of an approved pull request that only got `stage` merged into it, and with `councilSmallChanges: true` (off by default) approves small changes that need no review ([shipping.md](shipping.md), "Small changes without a review"). It needs the module config `councilRepo`, `councilAppId`, `councilAppBotId`, `councilAppBot` and `councilAppTokenCommand` (machine configuration with no defaults, never a repository value; the app is a separate status-only app that no authoring agent holds); the ruleset pins `dodd/council` to that app ([shipping.md](shipping.md), "Landing: merge queue"). It shares the scheduler's serial job queue: a fire while another job of the same process runs waits in that queue and runs right after it (a second fire for the same job is not queued twice), so the status can come later by as long as the job ahead takes; only a lock held by another process (a manual run, a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long jobs away from it. A status posted by the wrong app stops it until the council configuration changes or `.dodd/cache/council-queue-reporter/last-run.json` is deleted (`--dry-run` ignores that stop). Switch it on only when the app exists and the ruleset is applied. |
 | `updates` | `scratch-sweep` | node | **off** | daily 04:40 | Deletes folders under `<os temp>/dodd-scratch` whose owner process is gone and that are older than 24 hours or past their `keep_until`, then holds the root under 20 GiB, oldest first (only folders with a valid owner marker). A folder with no valid marker waits until nothing in it has changed for 7 days. Never touches a running owner, a `keep_until` in the future, links, or anything outside that root. `node ops/scripts/scratch-sweep.mjs` is a dry run ([maintenance.md](maintenance.md), "Scratch folders"). |
 
 The optional Jira, Slack and Calendar packs each supply a scheduled fetch job. Their documentation lists the workspace configuration and credentials.

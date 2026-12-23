@@ -15,7 +15,7 @@ type Mode = "hourly" | "daily" | "weekdays" | "weekly" | "custom";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-interface Draft {
+export interface ScheduleDraft {
   mode: Mode;
   hour: number;
   minute: number;
@@ -24,8 +24,8 @@ interface Draft {
 }
 
 /** Read an expression back into the preset that produces it; anything else is custom. */
-function draftOf(cron: string | null): Draft {
-  const base: Draft = { mode: "daily", hour: 9, minute: 0, dow: 1, custom: cron ?? "" };
+export function draftOf(cron: string | null): ScheduleDraft {
+  const base: ScheduleDraft = { mode: "daily", hour: 9, minute: 0, dow: 1, custom: cron ?? "" };
   if (!cron) return base;
   const f = cron.trim().split(/\s+/);
   if (f.length !== 5 || !/^\d+$/.test(f[0])) return { ...base, mode: "custom" };
@@ -39,7 +39,7 @@ function draftOf(cron: string | null): Draft {
   return { ...base, mode: "custom" };
 }
 
-function cronOf(d: Draft): string {
+function cronOf(d: ScheduleDraft): string {
   switch (d.mode) {
     case "hourly":
       return `${d.minute} * * * *`;
@@ -62,6 +62,11 @@ export function ScheduleEditor({
   override,
   definedCron,
   timezone,
+  draft: d,
+  onDraft: setD,
+  failed,
+  onFailed,
+  gone,
   onSaved,
   onCancel,
 }: {
@@ -70,18 +75,22 @@ export function ScheduleEditor({
   override: string | null;
   definedCron: string | null;
   timezone?: string;
+  /** What is chosen so far. The page keeps it (components/jobs/use-typed-jobs.ts). */
+  draft: ScheduleDraft;
+  onDraft: (draft: ScheduleDraft) => void;
+  failed?: string;
+  onFailed: (err: unknown) => void;
+  /** The job is not there any more: nothing can be saved. */
+  gone?: boolean;
   onSaved: (note: string) => void;
   onCancel: () => void;
 }) {
-  const [d, setD] = useState<Draft>(() => draftOf(cron));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const expr = cronOf(d);
   const words = useMemo(() => describeCron(expr), [expr]);
 
   async function save(value: string | null) {
     setBusy(true);
-    setError(null);
     try {
       const r = await setJobSchedule(job, value);
       onSaved(
@@ -92,7 +101,7 @@ export function ScheduleEditor({
             : "Saved. The scheduler picks it up within 30 seconds.",
       );
     } catch (e) {
-      setError((e as Error).message);
+      onFailed(e);
     } finally {
       setBusy(false);
     }
@@ -155,17 +164,17 @@ export function ScheduleEditor({
         {words ?? expr} <span className="mono">({expr || "empty"})</span>
         {timezone ? ` · ${timezone}` : ""}
       </div>
-      {error ? (
+      {failed ? (
         <p className="a-error" role="alert">
-          {error}
+          {failed}
         </p>
       ) : null}
       <div className="srow">
-        <button type="submit" className="abtn abtn--primary abtn--small" disabled={busy || !expr || expr === cron}>
+        <button type="submit" className="abtn abtn--primary abtn--small" disabled={busy || gone || !expr || expr === cron}>
           Save schedule
         </button>
         {override ? (
-          <button type="button" className="abtn abtn--small" disabled={busy} onClick={() => void save(null)} title={definedCron ? `Default: ${describeCron(definedCron) ?? definedCron}` : undefined}>
+          <button type="button" className="abtn abtn--small" disabled={busy || gone} onClick={() => void save(null)} title={definedCron ? `Default: ${describeCron(definedCron) ?? definedCron}` : undefined}>
             Use the default
           </button>
         ) : null}

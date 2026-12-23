@@ -4,7 +4,7 @@
 // second, so the page doesn't wait for it: `const ties = useTies()`, <TiesNote> into the notes of its ListPage, and `ties.now` into its rows.
 // A record in the panel takes them from TiesContext.
 
-import { createContext, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { InlineAlert } from "@dodd/ui";
 import type { Ties } from "@/lib/ties";
 
@@ -43,13 +43,13 @@ export function useTies(): TiesRead {
 }
 
 /** `asOf`: when the page was read; the ties are read with it. `named`: the sources that the page itself names when it can't read them. */
-export function TiesNote({ ties: { now, error, reading, read }, asOf, named = [] }: { ties: TiesRead; asOf: string; named?: readonly string[] }) {
+export function TiesNote({ ties: { now, error, reading, read }, asOf, named = [], focusAfter }: { ties: TiesRead; asOf: string; named?: readonly string[]; focusAfter?: RefObject<HTMLElement | null> }) {
   useEffect(() => {
     read();
     const clock = setInterval(() => { if (document.visibilityState === "visible") read(); }, AGAIN_MS);
     return () => clearInterval(clock);
   }, [read, asOf]);
-  const retry = { onRetry: read, retrying: reading };
+  const retry = { onRetry: read, retrying: reading, focusAfter };
   if (error) return <InlineAlert tone="error" text={`What waits for you and which agents work can't be read${now ? " now. What you see of it is from before." : ""}`} sources={[{ name: "Waiting and working", reason: error }]} {...retry} />;
   const lost = now?.unread.filter((u) => !named.includes(u.source)) ?? [];
   return lost.length ? <InlineAlert tone="partial" text="More may wait for you, or be worked on, than the rows say" sources={lost.map((u) => ({ name: `Source: ${u.source}`, reason: u.reason }))} {...retry} /> : null;

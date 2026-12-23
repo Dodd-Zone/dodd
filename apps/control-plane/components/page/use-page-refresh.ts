@@ -4,14 +4,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { dateInZone } from "@/lib/zone-time";
-import { useRefresh } from "./use-refresh";
+import { sameDashboard, useRefresh } from "./use-refresh";
 
 /** Changes that come together are one refresh. */
 const TOGETHER_MS = 150;
 
 /**
- * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost. What
- * the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows. `changed` says that this
+ * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost, if the same
+ * dashboard still answers. What the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows. `changed` says that this
  * page changed something itself: it is read again at once, and once more where Next dropped that, because the address or the page changed in the meantime.
  * After midnight it is read again, too: what was due today is overdue then. `source`: what the page handed over, a new one for each reading.
  */
@@ -75,12 +75,16 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
   // Next drops a refresh on its way when the address changes (a letter typed in the search), so it is asked for again.
   useEffect(() => {
     if (changes === read.current) return;
-    const soon = setTimeout(() => {
+    let dropped = false;
+    const soon = setTimeout(async () => {
       asked.current = changes;
       before.current = newest.current;
-      latest.current();
+      if (own.current || (await sameDashboard() && !dropped)) latest.current();
     }, own.current ? 0 : TOGETHER_MS);
-    return () => clearTimeout(soon);
+    return () => {
+      dropped = true;
+      clearTimeout(soon);
+    };
   }, [changes, query]);
 
   return { now: Math.max(tick, asOf ? Date.parse(asOf) : 0), refreshing, refresh, changed };
