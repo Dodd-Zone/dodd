@@ -60,7 +60,7 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
       read("question", `The question ${q.id} can't be read.`, () => {
         const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), requestId: randomUUID(), askedBy: askerOf(q, task, (file) => options.onSource?.(`question:${q.id}`, file)), project: projectKey(task?.project) } });
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), requestId: randomUUID(), askedBy: askerOf(q, task, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), project: projectKey(task?.project) } });
       });
     }
     for (const u of skipped) unread.push({ source: "question", reason: `The question ${u.id} can't be shown: ${u.reason}.` });
@@ -140,12 +140,13 @@ function taskOf(q: Decision, tasks: Task[], resolve: ReturnType<typeof taskResol
   return id ? tasks.find((t) => t.id === id && !t.broken) : undefined;
 }
 
-function askerOf(q: Decision, task: Task | undefined, onLog: (file: string) => void): ReviewAskedBy {
+function askerOf(q: Decision, task: Task | undefined, onLog?: (file: string) => void): ReviewAskedBy {
   const { kind, ref } = q.asked_by;
   if (kind === "job") return jobRef(ref);
   if (kind === "task") return { kind, ref, label: task?.key ?? task?.id ?? ref, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
-  const logs = [...findSessionLogs(CONTENT_ROOT, { session_id: ref })], [log] = logs;
-  for (const each of logs) onLog(each.path);
+  const logs = findSessionLogs(CONTENT_ROOT, { session_id: ref }), log = logs.next().value as { path: string } | undefined;
+  // Only who wants every source pays for a look at every log.
+  if (log && onLog) for (const { path } of [log, ...logs]) onLog(path);
   return (log && sessionRef(log.path, ref)) || { kind, ref, label: ref, href: null };
 }
 
