@@ -26,8 +26,9 @@ registerHooks({ resolve: (name, context, next) => next(name === "next/navigation
 
 async function read(key: string, address: string, source: string) {
   const { loadContext, loadSource } = await import("../app/projects/[key]/tabs/context/load");
+  const { loadProjectFigures } = await import("../lib/pages/project");
   const view = await loadContext(key, address);
-  return { view: { ...view, updates: null }, updates: view.error ? null : await view.updates, source: source ? await loadSource(key)(source) : null };
+  return { onMe: (await loadProjectFigures(key)).figures?.waiting.now ?? null, view: { ...view, updates: null }, updates: view.error ? null : await view.updates, source: source ? await loadSource(key)(source) : null };
 }
 type Answer = Awaited<ReturnType<typeof read>>;
 
@@ -91,6 +92,18 @@ function main() {
     assert.match(updates!.waiting[0]!.id, /^update:ATLAS\//);
     assert.equal(updates!.total, 2);
     assert.deepEqual(updates!.decided.map((u) => u.outcome), ["applied", "applied"]);
+  });
+
+  check("an update whose file is gone still waits, and the header counts it the same way", () => {
+    const waits = ({ updates, onMe }: Answer) => [updates!.waiting.filter((u) => u.decidable).length, onMe];
+    // The header counts the project's questions as well.
+    const before = waits(whole);
+    assert.deepEqual([before[0], before[1]! >= 1], [1, true]);
+    changed(`content/${fileOf("dead-letters")}`, null, () => {
+      const gone = ask();
+      assert.deepEqual(waits(gone), before);
+      assert.equal(gone.updates!.waiting[0]!.state.word, "A file isn't available");
+    });
   });
 
   check("one source in full: its text, what its header says, where it is from", () => {

@@ -14,7 +14,8 @@ import type { CleanHtml } from "@dodd/ui/document/html";
 /** How many decided updates stand under Recent. */
 const RECENT = 6;
 
-export type WaitingUpdate = Pick<ReviewQueueItem, "id" | "title" | "effect" | "waitingSince" | "state">;
+/** `decidable`: it counts under "Waiting on me", as everywhere (lib/review-queue.ts). */
+export type WaitingUpdate = Pick<ReviewQueueItem, "id" | "title" | "effect" | "waitingSince" | "state" | "decidable">;
 export type DecidedUpdate = Pick<ReviewHistoryRow, "id" | "title" | "outcome" | "decidedBy" | "decidedAt">;
 export interface Updates { waiting: WaitingUpdate[]; decided: DecidedUpdate[]; /** All that were decided, and whether there may be more. */ total: number; atLeast: boolean }
 export interface ContextView extends Omit<ProjectKnowledge, "unread"> {
@@ -29,11 +30,11 @@ async function waitingOf(key: string): Promise<{ items: (WaitingUpdate & { paths
   return {
     items: records.flatMap((r) => {
       if (r.kind !== "update" || !updateWaits(r.record.update)) return [];
-      const { id, effect, waitingSince, state, project } = reviewItem(r);
+      const { id, effect, waitingSince, state, project, decidable } = reviewItem(r);
       // On the project's own page the reason says enough; Review asks "Apply … to the knowledge of ATLAS?".
-      return project === key ? [{ id, title: r.record.update.reason, effect, waitingSince, state, paths: r.record.update.paths }] : [];
+      return project === key ? [{ id, title: r.record.update.reason, effect, waitingSince, state, decidable, paths: r.record.update.paths }] : [];
     }).sort((a, b) => (a.waitingSince ?? "").localeCompare(b.waitingSince ?? "")),
-    unread: unread.map(({ reason }) => ({ name: "Waiting updates", reason })),
+    unread: unread.filter((u) => !u.elsewhere).map(({ reason }) => ({ name: "Waiting updates", reason })),
   };
 }
 

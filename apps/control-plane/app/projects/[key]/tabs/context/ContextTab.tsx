@@ -111,7 +111,7 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
               <p data-part="setup">{counted(total, "source")}{total === sources.length && total ? `: ${own.length} own, ${shared.length} shared` : ""} · readable folders: {folders.length ? folders.map((f, i) => <span key={f}>{i ? ", " : ""}<code>{f}</code></span>) : "none"}</p>
             </div>
           </section>
-          <Part id="updates" title="Waiting updates" view={updates} count={(v) => v.waiting.length || undefined} none={(v) => (v.waiting.length ? null : `No updates wait for ${key}`)} rows={2}>
+          <Part id="updates" title="Waiting updates" view={updates} count={(v) => v.waiting.filter((u) => u.decidable).length || undefined} none={(v) => (v.waiting.length ? null : `No updates wait for ${key}`)} rows={2}>
             {(v) => <RowList label="Waiting updates">{v.waiting.map((u) => <WaitingRow key={u.id} update={u} />)}</RowList>}
           </Part>
           {updates && !updates.error && updates.total ? <p data-part="decided"><TextLink as={Link} href={history} kind="more" label={`${updates.total}${updates.atLeast ? "+" : ""} decided ${updates.total === 1 && !updates.atLeast ? "update" : "updates"}`} /></p> : null}

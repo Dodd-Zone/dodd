@@ -293,6 +293,20 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   await expectAccessible(page);
 });
 
+flow("project.worktrees", desktop, async ({ page, go }) => {
+  // More than five: the rest opens here, so only those of this project are there.
+  const scan = JSON.parse(fs.readFileSync(path.join(ws, "scan.json"), "utf8"));
+  await changed("scan.json", JSON.stringify({ ...scan, rows: [...scan.rows, ...[1, 2, 3, 4].map((n) => tree(`feat/more-${n}`, {}))] }), async () => {
+    await go(url());
+    const rows = part(page, "Worktrees").getByRole("button", { name: /^Copy path of core, / });
+    await eventually(async () => assert.equal(await rows.count(), 5));
+    await part(page, "Worktrees").getByRole("button", { name: "Show all 7" }).press("Enter");
+    await eventually(async () => assert.equal(await rows.count(), 7));
+    await part(page, "Worktrees").getByRole("button", { name: "Show fewer" }).press("Enter");
+    await eventually(async () => assert.equal(await rows.count(), 5));
+  });
+});
+
 const UNREAD = /can't be read|Not all of it can be read/;
 flow("project.parts", desktop, async ({ page, go }) => {
   // Each source damaged by itself: its part says so, and no other part does but the one that needs it, too: checkpoints are steps of a
