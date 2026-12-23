@@ -195,23 +195,47 @@ flow("record.after-change", { kinds: ["desktop"] }, async ({ page, go }) => {
 
 flow("record.two-changes", { kinds: ["desktop"] }, async ({ page, ctx, base, go }) => {
   const [id, name] = ["T-0024", "Check the backup of the ledger, part 4"];
+  const reading = () => page.locator("[data-reading]").getAttribute("data-reading");
+  const held = async () => (await (await page.request.get(`${base}${FROM}?held`)).json()).held;
+  const letGo = () => page.request.delete(`${base}${FROM}`);
   await go(URL_);
   const opened = await openRow(page, name);
-  // The rows of the first reading come after the second change, which they don't know. The second reading waits, and Next drops it
-  // when the address changes.
-  await show(ctx, base, "slow-list");
+  // The rows of the first reading come after the second change, which they don't know. The second reading never comes: Next drops it when
+  // the address changes. Each step waits for the one before it. Were the second change faster than the first reading, "Done" would never show:
+  // the rows would know both changes, or Next would go on to the second reading without drawing the first.
+  await show(ctx, base, "held-list");
+  const before = await reading();
   let asked = 0;
+  let isAsked;
+  const second = new Promise((done) => { isAsked = done; });
+  let end;
+  const never = new Promise((done) => { end = done; });
   await page.route((url) => url.pathname === URL_ && url.searchParams.has("_rsc"), async (route) => {
-    if (++asked === 2) await new Promise((done) => setTimeout(done, 5000));
+    if (++asked === 2) {
+      isAsked();
+      await never;
+    }
     await route.continue().catch(() => {}); // dropped
   });
-  await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
-  await panel(page).getByRole("button", { name: "Open again" }).press("Enter");
-  await panel(page).getByRole("button", { name: "Mark as done" }).waitFor();
-  await row(page, id).filter({ hasText: "Done" }).waitFor();
-  await opened.focus();
-  await page.keyboard.press("ArrowDown");
-  await row(page, id).filter({ hasText: "To do" }).waitFor();
+  try {
+    await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
+    await eventually(async () => {
+      assert.notEqual(await reading(), before, "the page of the first reading is drawn");
+      assert.equal(await held(), 1, "and its rows are read, before the second change");
+    });
+    await panel(page).getByRole("button", { name: "Open again" }).press("Enter");
+    await panel(page).getByRole("button", { name: "Mark as done" }).waitFor();
+    await second;
+    await ctx.clearCookies();
+    await letGo();
+    await row(page, id).filter({ hasText: "Done" }).waitFor();
+    await opened.focus();
+    await page.keyboard.press("ArrowDown");
+    await row(page, id).filter({ hasText: "To do" }).waitFor();
+  } finally {
+    end();
+    await letGo();
+  }
 });
 
 flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
