@@ -1,3 +1,4 @@
+import { candidateDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { acceptCandidate, admitCandidate, approveLesson, mergeCandidate, readActivationState, readQueue, rejectCandidate, rejectionOutcomeOf, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
 import { publishOutcome } from "@dodd/core-lib/outcomes";
@@ -5,6 +6,7 @@ import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { invalidateLinkCache } from "@/lib/links";
+import { CHANGED, digestField, shownStateResponse } from "@/lib/review-refusal";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const list = (v: unknown) =>
@@ -20,7 +22,14 @@ const list = (v: unknown) =>
 //   reject  keeps it in the queue as rejected, so it is not offered again
 //   admit   offers a held-back candidate now, over the weekly budget (it counts in the window)
 // 400 with the validation errors when the lesson would not validate.
+// expected (merge also: expectedInto, for the lesson it goes into): the digests the item was shown
+// with. When the stored one differs, 409 with `reason` (changed, or decided with `at`) and nothing is
+// written; without them the item is taken as it is stored.
 export async function POST(req: Request) {
+  return recordingDecision(decide, candidateDecided)(req, undefined);
+}
+
+async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -36,6 +45,7 @@ export async function POST(req: Request) {
     if (item?.source?.kind === "memory") return NextResponse.json({ error: STAGING_REFUSED }, { status: 403 });
   }
   try {
+    const expected = digestField(body, "expected"), expectedInto = digestField(body, "expectedInto");
     if (body.action === "accept") {
       const e = (body.edits && typeof body.edits === "object" ? body.edits : {}) as Record<string, unknown>;
       const edits: Partial<CandidateDraft> = { id: str(e.id), title: str(e.title), summary: str(e.summary) };
@@ -49,7 +59,7 @@ export async function POST(req: Request) {
       if (e.portable === true) edits.portable = true;
       if (str(e.detail)) edits.detail = str(e.detail);
       if (e.guard === "ask" || e.guard === "deny") edits.guard = e.guard;
-      const r = acceptCandidate(WORKSPACE_ROOT, cid, edits);
+      const r = acceptCandidate(WORKSPACE_ROOT, cid, edits, { expected });
       invalidateLinkCache();
       if (readActivationState(WORKSPACE_ROOT).status !== "ok") return NextResponse.json({ ...r, approved: false, pending: false });
       if (!sameOriginBrowserRequest(req)) return NextResponse.json({ ...r, approved: false, pending: true });
@@ -63,14 +73,15 @@ export async function POST(req: Request) {
     if (body.action === "merge") {
       const into = str(body.into);
       if (!into) return NextResponse.json({ error: "into (a lesson id) is required" }, { status: 400 });
-      return NextResponse.json(mergeCandidate(WORKSPACE_ROOT, cid, into));
+      if (expected && !expectedInto) return NextResponse.json({ error: "expectedInto (the lesson's digest) is required with expected" }, { status: 400 });
+      return NextResponse.json(mergeCandidate(WORKSPACE_ROOT, cid, into, { expected, expectedInto }));
     }
     if (body.action === "admit") {
-      admitCandidate(WORKSPACE_ROOT, cid);
+      admitCandidate(WORKSPACE_ROOT, cid, { expected });
       return NextResponse.json({ cid });
     }
     if (body.action === "reject") {
-      const rejected = rejectCandidate(WORKSPACE_ROOT, cid);
+      const rejected = rejectCandidate(WORKSPACE_ROOT, cid, { expected });
       // The private rejection is saved first. A repeat of the rejection publishes the tracked outcome if this try could not.
       let outcome: { status: string; path: string } | { status: "failed" } | undefined;
       try {
@@ -83,8 +94,11 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ error: "action must be accept, merge, reject or admit" }, { status: 400 });
   } catch (err) {
+    const shown = shownStateResponse(err);
+    if (shown) return shown;
     const msg = (err as Error).message;
     const status = /^no candidate|already|no lesson|must|required|limit|exists/.test(msg) ? 400 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    // A shown candidate whose lesson id was taken since.
+    return NextResponse.json({ error: msg, ...(body.expected !== undefined && /^a lesson "[^"]+" already exists/.test(msg) ? CHANGED : {}) }, { status });
   }
 }

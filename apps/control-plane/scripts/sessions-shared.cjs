@@ -4,11 +4,12 @@
 
 const fs = require('fs');
 const path = require('path');
-const { replaceTokens } = require('../../../packages/core-lib/src/token-shapes.mjs');
+const { StringDecoder } = require('string_decoder');
+const { maskSecrets } = require('../lib/mask-secrets.mjs');
 
 /** The readers' common flags (see claude-sessions.cjs for what each does). */
 function parseArgs(argv) {
-  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, includeJunk: false, concurrency: 16 };
+  const o = { limit: 50, filter: null, detailId: null, projectScope: null, sinceMs: null, by: null, includeJunk: false, concurrency: 16 };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--limit' && argv[i + 1]) {
       o.limit = parseInt(argv[++i], 10) || 50;
@@ -20,6 +21,8 @@ function parseArgs(argv) {
       o.projectScope = argv[++i].toLowerCase();
     } else if (argv[i] === '--since' && argv[i + 1]) {
       o.sinceMs = parseDuration(argv[++i]);
+    } else if (argv[i] === '--by' && argv[i + 1]) {
+      o.by = argv[++i];
     } else if (argv[i] === '--all') {
       o.includeJunk = true;
     } else if (argv[i] === '--concurrency' && argv[i + 1]) {
@@ -37,6 +40,54 @@ function parseDuration(s) {
   const unit = m[2].toLowerCase();
   const mult = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[unit];
   return n * mult;
+}
+
+// Who started a session. T3 Code puts a note before a message that did not come
+// from the person: another thread sent it, a schedule did, or it came through
+// T3 Code's tools from an agent it can't name. A child of a thread that goes on
+// in a new session starts with a handover that names it, in one of T3 Code's
+// forms (with its history, without it, or shortened for many handovers). A
+// handover of any other thread does not say who started it, so it stays "me".
+const NOTE_STARTS = ['[T3 Code: the agent in T3 thread "', '[T3 Code: scheduled task "', "[T3 Code: this message came through T3 Code's tools"];
+const CHILD_HANDOVER = /^Context handoff \([^)]*\)(?::?\s*(?:Provider context handoff\.\s*Thread:|From thread|Thread:)\s*|\.\s*\d+ handoff records;[^{]*\{threadId:")thread:delegated-task:/;
+// A thread's or a schedule's name can hold quotes and brackets, so the note ends after the words behind it.
+const T3_NOTE = /^\s*\[T3 Code: (?:(?:the agent in T3 thread|scheduled task) ".*?" sent this |this message came through T3 Code's tools)[^\]]*\]\s*/;
+
+/** "agent" or "me", from the first message of a session (without the blocks a harness adds). */
+function startedBy(firstMessage) {
+  const text = firstMessage || '';
+  return NOTE_STARTS.some((start) => text.startsWith(start)) || CHILD_HANDOVER.test(text) ? 'agent' : 'me';
+}
+
+/** Whether --by asks for a session: "me", "agents", or everything ("all" and no --by). */
+function wantedBy(who, by) {
+  if (!by || by === 'all') return true;
+  return by === 'agents' ? who === 'agent' : who !== 'agent';
+}
+
+/** A message without T3 Code's note. Nothing is left of a note that was cut off; any other text in brackets stays. */
+function withoutT3Note(text) {
+  const rest = text.replace(T3_NOTE, '');
+  const lead = rest.trim().replace(/(?:…|\.{3})$/, '');
+  const cut = NOTE_STARTS.some((start) => lead.startsWith(start) || (lead.startsWith('[T3 Code:') && start.startsWith(lead)));
+  return cut ? '' : rest;
+}
+
+/** A text as a title. Masked as a whole, so that the cut leaves no piece of a secret that the mask doesn't know. */
+function titleOf(text) {
+  return maskSecrets(text).slice(0, 240);
+}
+
+// Where a session ran, from what the harness writes about itself: Claude Code's
+// `entrypoint`, Codex's `originator`.
+const RAN_IN = new Map([
+  ['t3-code', 't3'], ['cli', 'terminal'], ['sdk-cli', 'terminal'], ['claude-desktop', 'desktop'],
+  ['T3 Code', 't3'], ['codex-tui', 'terminal'], ['codex_exec', 'terminal'], ['Codex Desktop', 'desktop'],
+]);
+
+/** "t3", "terminal", "desktop", "other" (a name not seen before), or null when the file does not say. */
+function ranIn(value) {
+  return value && typeof value === 'string' ? RAN_IN.get(value) || 'other' : null;
 }
 
 /** --project (substring of the folder name) and --since (by mtime). */
@@ -57,26 +108,8 @@ function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Search snippets and tool calls come from tool output too (cat .env, curl
-// headers, env dumps), so values that look secret are masked before they
-// reach the page: the value after a token / secret / password / cookie / key
-// name, a Bearer or Basic credential, a GitHub token, a JWT (one part of it is
-// enough here), and long base64 or hex runs.
-// Hyphenated slugs and UUIDs are left alone (the hyphens break the run).
-const SECRET_KV = /\b([\w.-]*(?:token|secret|passw(?:or)?d|pwd|cookie|api[_-]?key|private[_-]?key|auth|bearer|credential)[\w.-]*)(\s*[=:]\s*)(["']?)([^\s"',;&]{6,})/gi;
-const SECRET_SCHEME = /\b(Bearer|Basic)\s+[\w.~+\/=-]{8,}/gi;
-const SECRET_JWT = [{ id: 'token-jwt', re: /\beyJ[\w-]{8,}(?:\.[\w-]+){0,2}/g }];
-const SECRET_RUN = /[A-Za-z0-9+\/=_]{32,}/g;
-
-function maskSecrets(text) {
-  // Scheme first: "Authorization: Bearer x" would otherwise mask only "Bearer".
-  const named = String(text)
-    .replace(SECRET_SCHEME, '$1 •••')
-    .replace(SECRET_KV, '$1$2$3•••');
-  return replaceTokens(named, () => '•••', { also: SECRET_JWT })
-    .replace(SECRET_RUN, (run) => (/[0-9]/.test(run) && /[A-Za-z]/.test(run) ? '•••' : run));
-}
-
+// Search snippets and tool calls come from tool output too, so they are masked
+// (lib/mask-secrets.mjs) before they reach the page.
 function buildSnippet(content, terms, contextChars = 80) {
   content = maskSecrets(content);
   const lower = content.toLowerCase();
@@ -197,6 +230,22 @@ async function processInChunks(items, n, fn) {
   return results.filter(Boolean);
 }
 
+/**
+ * The lines of a file, one after the other. Only a line feed or a carriage
+ * return ends one: readline also breaks at U+2028 and U+2029, which stand
+ * unescaped in JSON, and a message that holds one was lost.
+ */
+async function* linesOf(filePath) {
+  let rest = '';
+  for await (const chunk of fs.createReadStream(filePath, { encoding: 'utf8' })) {
+    const lines = chunk.split(/[\r\n]/);
+    lines[0] = rest + lines[0];
+    rest = lines.pop();
+    yield* lines;
+  }
+  if (rest) yield rest;
+}
+
 /** The first `bytes` of a file as lines, without the last one (cut, or the empty one after the final newline). */
 function readHead(filePath, bytes) {
   let fd;
@@ -211,6 +260,25 @@ function readHead(filePath, bytes) {
     return null;
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch {}
+  }
+}
+
+/** The lines of a file after its first `skip` lines (split as in readHead), read piece by piece while they are asked for. */
+function* linesAfter(filePath, skip) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(1 << 20);
+    const decoder = new StringDecoder('utf8');
+    let rest = '';
+    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
+      const lines = decoder.write(buf.subarray(0, n)).split('\n');
+      lines[0] = rest + lines[0];
+      rest = lines.pop();
+      for (const line of lines) if (skip-- <= 0) yield line;
+    }
+    if (rest && skip <= 0) yield rest;
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -237,7 +305,8 @@ function finishList(sessions, opts, deep) {
     sessions = sessions.filter(s => s && s.sessionId);
     sessions.sort((a, b) => (b.mtime || '').localeCompare(a.mtime || ''));
   }
-  sessions = sessions.filter((s) => passesScope(s, opts));
+  // Before the cap, so that newer sessions of the other kind take no place.
+  sessions = sessions.filter((s) => wantedBy(s.startedBy, opts.by) && passesScope(s, opts));
   if (!opts.includeJunk) sessions = sessions.filter(s => !s.isJunk);
   sessions = sessions.slice(0, opts.limit);
   // Deep-scan fields stay out of a list: the detail call returns them.
@@ -247,6 +316,11 @@ function finishList(sessions, opts, deep) {
 module.exports = {
   parseArgs,
   parseDuration,
+  startedBy,
+  wantedBy,
+  withoutT3Note,
+  titleOf,
+  ranIn,
   passesScope,
   maskSecrets,
   buildSnippet,
@@ -258,6 +332,8 @@ module.exports = {
   capTimeline,
   topWords,
   processInChunks,
+  linesOf,
   readHead,
+  linesAfter,
   finishList,
 };

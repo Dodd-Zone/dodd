@@ -134,6 +134,13 @@ const copies: Example[] = [
 copies.push(
   { component: 'Copy button', name: 'beside its value', node: <span className="ex-field"><code>pnpm --filter atlas build</code><CopyButton value="pnpm --filter atlas build" label="Copy command" /></span> },
   { component: 'Copy button', name: 'clipboard refused', node: <CopyButton value={FILE} label="Copy path" write={refuse} onResult={emit} /> },
+  {
+    component: 'Copy button',
+    name: 'words end at the button',
+    node: <div className="ex-end">{toReact(copyButtonTree({ value: FILE, label: 'Copy path', state: 'failed', align: 'end' }))}</div>,
+    html: `<div class="ex-end">${copyButtonHtml({ value: FILE, label: 'Copy path', state: 'failed', align: 'end' })}</div>`,
+  },
+  { component: 'Copy button', name: 'in a panel', node: <div className="ex-panel" onKeyDown={(e) => { if (e.key === 'Escape') emit('panel closes'); }}><CopyButton value="ATLAS-142" label="Copy ID" onResult={emit} /></div> },
 );
 
 const path = (name: string, options: PathOptions, frame = ''): Example => ({

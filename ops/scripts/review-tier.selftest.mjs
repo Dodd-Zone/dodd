@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { MAX_VISUAL_BYTES, classifyDiff, classifyEntry, classifyPath, cssProblem, decodeText, svgProblem, T1_TOKENS, WEAK_TOKENS } from './review-tier.mjs';
+import { MAX_VISUAL_BYTES, classifyDiff, classifyEntry, classifyPath, cssProblem, decodeText, exportsOnly, svgProblem, T1_TOKENS, WEAK_TOKENS } from './review-tier.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -231,6 +231,67 @@ check('an invalid new mode throws', throws(() => classifyEntry({ status: 'modifi
 check('an invalid old mode throws', throws(() => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: 'abc', mode: '100644' })));
 check('a numeric mode throws', throws(() => classifyEntry({ status: 'modified', path: 'docs/a.md', oldMode: 100644, mode: '100644' })));
 
+// --- a private package's manifest that only gets new exports is T2; whatever is not certain stays T1
+const PKG = { name: '@x/ui', version: '1.0.0', private: true, dependencies: { a: '1' }, exports: { '.': './src/index.ts', './old': { types: './src/old.d.ts', default: './src/old.ts' }, './*': './src/*/index.ts' } };
+const pkgFiles = new Set(['src/index.ts', 'src/new.ts', 'src/a+b.ts', 'inner/package.json', 'inner/x.ts'].map((x) => `packages/ui/${x}`).concat('packages/other/x.ts', 'src/new.ts'));
+const pkg = (over, entry = {}) => ({ path: 'packages/ui/package.json', status: 'modified', oldMode: '100644', mode: '100644', manifest: { before: JSON.stringify(PKG), after: typeof over === 'string' ? over : JSON.stringify({ ...PKG, ...over }), hasFile: (p) => pkgFiles.has(p), hadFile: (p) => p === 'packages/ui/src/taken/index.ts' }, ...entry });
+const withExport = (target, key = './new') => ({ exports: { ...PKG.exports, [key]: target } });
+for (const [name, over] of [
+  ['a new entry for a file of the package', withExport('./src/new.ts')],
+  ['a new entry with conditions', withExport({ types: './src/new.ts', default: './src/a+b.ts' })],
+  ['a new entry before the others', { exports: { './new': './src/new.ts', ...PKG.exports } }],
+]) {
+  const r = classifyEntry(pkg(over));
+  check(`new exports are T2: ${name}`, r.tier === 'T2' && r.rule === 'exports-only', r);
+}
+for (const [name, over, entry] of [
+  ['another key changed too', { ...withExport('./src/new.ts'), version: '1.0.1' }],
+  ['a script added', { ...withExport('./src/new.ts'), scripts: { postinstall: 'x' } }],
+  ['a dependency changed', { ...withExport('./src/new.ts'), dependencies: { a: '2' } }],
+  ['a key named __proto__ added', JSON.stringify({ ...PKG, ...withExport('./src/new.ts') }).replace('{', '{"__proto__":{"x":1},')],
+  ['private taken away', { ...withExport('./src/new.ts'), private: undefined }],
+  ['private as text', { ...withExport('./src/new.ts'), private: 'true' }],
+  ['a public package', JSON.stringify({ ...PKG, private: false, ...withExport('./src/new.ts') }), { manifest: { before: JSON.stringify({ ...PKG, private: false }), after: JSON.stringify({ ...PKG, private: false, ...withExport('./src/new.ts') }), hasFile: () => true } }],
+  ['a target in another package', withExport('../other/x.ts')],
+  ['a target that leaves the package on the way', withExport('./src/../../other/x.ts')],
+  ['an encoded target', withExport('./src/%2e%2e/new.ts')],
+  ['a target with a backslash', withExport('.\\src\\new.ts')],
+  ['a target without ./', withExport('src/new.ts')],
+  ['a target that is another package', withExport('a')],
+  ['a target with a space before a real one', withExport('../../x ./src/new.ts')],
+  ['a target in node_modules', withExport('./node_modules/a/x.js')],
+  ['a target in a package inside this one', withExport('./inner/x.ts')],
+  ['a target that does not exist', withExport('./src/gone.ts')],
+  ['an existing entry pointed at another file of the package', withExport('./src/new.ts', '.')],
+  ['an entry taken away', { exports: { '.': './src/index.ts' } }],
+  ['an entry taken away and another one added', { exports: { '.': './src/index.ts', './new': './src/new.ts' } }],
+  ['a condition added to an existing entry', withExport({ types: './src/old.d.ts', import: './src/new.ts', default: './src/old.ts' }, './old')],
+  ['the conditions of an existing entry in another order', withExport({ default: './src/old.ts', types: './src/old.d.ts' }, './old')],
+  ['the entries in another order', { exports: { './*': PKG.exports['./*'], '.': PKG.exports['.'], './old': PKG.exports['./old'] } }],
+  ['a new entry for a name that a pattern already gave', withExport('./src/new.ts', './taken')],
+  ['a new entry that blocks a path', withExport(null)],
+  ['a new entry that is a condition', withExport('./src/new.ts', 'default')],
+  ['a new pattern', withExport('./src/*/new.ts', './*/new')],
+  ['an existing entry pointed at a file that does not exist', withExport('./src/gone.ts', '.')],
+  ['one bad target in a list of conditions', withExport({ types: './src/new.ts', default: '../other/x.ts' })],
+  ['a target that is a number', withExport(1)],
+  ['no exports any more', { exports: undefined }],
+  ['exports as one text', { exports: './src/index.ts' }],
+  ['a repeated key', JSON.stringify({ ...PKG, ...withExport('./src/new.ts') }).replace('"private":true', '"private":false,"private":true')],
+  ['text that is not JSON', '{'],
+  ['text that could not be read', null, { manifest: { before: JSON.stringify(PKG), after: null, hasFile: () => true } }],
+  ['a new manifest', withExport('./src/new.ts'), { status: 'added', oldMode: '000000' }],
+  ['a renamed manifest', withExport('./src/new.ts'), { status: 'renamed', oldPath: 'packages/old/package.json' }],
+  ['a manifest that became executable', withExport('./src/new.ts'), { mode: '100755' }],
+  ['a manifest that became a symlink', withExport('./src/new.ts'), { mode: '120000' }],
+  ['the root manifest', withExport('./src/new.ts'), { path: 'package.json' }],
+  ['a package in a T1 place', withExport('./src/new.ts'), { path: 'services/ui/package.json', manifest: { ...pkg(withExport('./src/new.ts')).manifest, hasFile: () => true } }],
+  ['a package with a T1 word in its name', withExport('./src/new.ts'), { path: 'packages/release/package.json', manifest: { ...pkg(withExport('./src/new.ts')).manifest, hasFile: () => true } }],
+  ['a lockfile', withExport('./src/new.ts'), { path: 'packages/ui/package-lock.json' }],
+  ['nothing known about the two sides', {}, { manifest: undefined }],
+]) check(`a manifest stays T1: ${name}`, classifyEntry(pkg(over ?? {}, entry)).tier === 'T1', classifyEntry(pkg(over ?? {}, entry)));
+check('exportsOnly is false for a file it was not made for', exportsOnly({ path: 'packages/ui/x.json', status: 'modified' }) === false);
+
 // --- finding 4: unknown or inherited status names are rejected
 for (const s of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf', 'mystery', '', 'ADDED', 12, null]) {
   check(`unknown status rejected: ${JSON.stringify(s)}`, throws(() => classifyEntry({ status: s, path: 'docs/a.md' })));
@@ -371,6 +432,8 @@ put('docs/old name.md', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
 put('ops/tool.mjs', 'export {};\n');
 put('app/styles/s.css', '.a{color:red}\n');
 put('package.json', '{}\n');
+put('packages/ui/package.json', JSON.stringify(PKG));
+put('packages/ui/src/new.ts');
 // a base that already holds a symlink and a gitlink at docs paths, to delete or replace them
 indexEntry('120000', blobOf('ops/tool.mjs'), 'docs/link.md');
 indexEntry('160000', 'c'.repeat(40), 'docs/sub');
@@ -398,6 +461,13 @@ gitCase('docs-delete', () => gitIn(repo, 'rm', '-q', 'docs/a.md'), 'T3');
 gitCase('add-code', () => put('ops/new.mjs'), 'T2');
 gitCase('edit-workflow', () => put('.github/workflows/ci.yml', 'name: x\n'), 'T1');
 gitCase('edit-manifest', () => put('package.json', '{"a":1}\n'), 'T1');
+gitCase('exports-only', () => put('packages/ui/package.json', JSON.stringify({ ...PKG, ...withExport('./src/new.ts') })), 'T2');
+gitCase('exports-of-a-missing-file', () => put('packages/ui/package.json', JSON.stringify({ ...PKG, ...withExport('./src/gone.ts') })), 'T1');
+gitCase('exports-of-a-symlink', () => {
+  indexEntry('120000', blobOf('ops/tool.mjs'), 'packages/ui/src/link.ts');
+  put('packages/ui/package.json', JSON.stringify({ ...PKG, ...withExport('./src/link.ts') }));
+}, 'T1');
+gitCase('exports-and-version', () => put('packages/ui/package.json', JSON.stringify({ ...PKG, version: '2', ...withExport('./src/new.ts') })), 'T1');
 gitCase('rename-docs', () => {
   gitIn(repo, 'mv', 'docs/old name.md', 'docs/new name.md');
 }, 'T3', (j) => check('git source reports the rename', j.files.length === 1 && j.files[0].from === 'docs/old name.md', j.files));
@@ -507,6 +577,9 @@ else if (/\\/contents\\/\\.github\\/path-map\\.json\\?ref=/.test(url)) {
   const text = ref === s.meta.head.sha && s.headMap ? s.headMap : s.baseMap ?? fs.readFileSync(process.env.REAL_MAP, 'utf8');
   console.log(JSON.stringify({ type: s.mapType ?? 'file', encoding: 'base64', content: Buffer.from(text).toString('base64') }));
 }
+else if (/\\/contents\\/\\.github\\/review-rule\\.json\\?ref=/.test(url)) {
+  console.log(JSON.stringify({ type: 'file', encoding: 'base64', content: fs.readFileSync(process.env.REAL_MAP.replace('path-map', 'review-rule')).toString('base64') }));
+}
 else if ((m = /\\/git\\/trees\\/([0-9a-f]{40})/.exec(url))) {
   const t = s.trees[m[1]];
   if (!t || (s.fail === 'headtree' && m[1] === s.meta.head.sha) || (s.fail === 'basetree' && m[1] !== s.meta.head.sha)) fail('tree gone');
@@ -540,14 +613,15 @@ const scenario = (files, opts = {}) => {
       const p = f.previous_filename ?? f.filename;
       if (!dropBase.includes(p)) {
         const mode = f.baseMode ?? '100644';
-        baseTree.push({ path: p, mode, type: mode === '160000' ? 'commit' : 'blob', sha: shaOf(`base:${p}`), size: 1 });
+        baseTree.push({ path: p, mode, type: mode === '160000' ? 'commit' : 'blob', sha: shaOf(`base:${p}`), size: f.baseContent?.length ?? 1 });
+        if (f.baseContent) blobs[shaOf(`base:${p}`)] = { encoding: 'base64', content: Buffer.from(f.baseContent).toString('base64'), size: f.baseContent.length };
         // a copy leaves its source in place at the head
         if (f.status === 'copied') headTree.push({ path: p, mode, type: 'blob', sha: shaOf(`base:${p}`), size: 1 });
       }
     }
   }
   fs.writeFileSync(file, JSON.stringify({
-    meta: { head: { sha: noHead ? 'x' : HEAD }, base: { sha: noBase ? 'x' : BASE }, changed_files: count ?? files.length },
+    meta: { user: { id: 53573740 }, head: { sha: noHead ? 'x' : HEAD, repo: { full_name: 'Org/repo' } }, base: { ref: 'stage', sha: noBase ? 'x' : BASE }, changed_files: count ?? files.length },
     compare: { merge_base_commit: { sha: noMergeBase ? 'x' : MB } },
     rawFiles: rawFiles ?? files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: f.previous_filename ?? null, changes: 1 })),
     trees: { [HEAD]: { truncated, tree: headTree }, [MB]: { truncated: baseTruncated, tree: baseTree } },
@@ -576,6 +650,19 @@ const gh = (files, opts, expectTier, name) => {
   check('gh source: the rename source is reported', r.json?.files[0].from === 'ops/a.mjs', r.json?.files);
   gh([{ filename: 'docs/b.md', previous_filename: 'docs/a.md', status: 'renamed' }], {}, 'T3', 'rename of docs');
   gh([{ filename: 'docs/a.md', status: 'removed' }], {}, 'T3', 'a removed docs file');
+}
+// the two sides of a manifest over the API
+{
+  const change = (over, extra = {}) => mod('packages/ui/package.json', { baseContent: JSON.stringify(PKG), content: JSON.stringify({ ...PKG, ...over }), ...extra });
+  const target = { filename: 'packages/ui/src/new.ts', status: 'added' };
+  gh([change(withExport('./src/new.ts')), target], {}, 'T2', 'exports of a private package');
+  gh([change({ ...withExport('./src/new.ts'), version: '2' }), target], {}, 'T1', 'exports and the version');
+  gh([change(withExport('./src/gone.ts')), target], {}, 'T1', 'exports of a file the head does not have');
+  gh([change(withExport('./src/new.ts')), { ...target, headMode: '120000' }], {}, 'T1', 'exports of a symlink');
+  gh([change(withExport('./src/new.ts'), { blobContent: '!!!!' }), target], {}, 'T1', 'a manifest that does not decode');
+  gh([change(withExport('./src/new.ts'), { size: MAX_VISUAL_BYTES + 1 }), target], {}, 'T1', 'a manifest over the size cap');
+  const e = ghRun(scenario([change(withExport('./src/new.ts')), target], { fail: 'blob' }));
+  check('gh source: a manifest that cannot be fetched is exit 2 with no output', e.code === 2 && e.out === '', e);
 }
 // finding 1 over the API
 gh([mod('fixtures/skills/SKILL.md'), mod('docs/a.md')], {}, 'T2', 'an instruction fixture');
@@ -822,7 +909,7 @@ gh([mod('docs/a.md', { baseMode: '100644', headMode: '100644' })], {}, 'T3', 'a 
   // A map that cannot be used is an error (exit 2), never a lower tier: a copy of the classifier beside a broken map.
   const mk = (mapText) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'review-tier-map-'));
-    for (const f of ['ops/scripts/review-tier.mjs', 'ops/scripts/lib/path-map.mjs', 'packages/core-lib/src/gh-accounts.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/repo-url.mjs']) {
+    for (const f of ['ops/scripts/review-tier.mjs', 'ops/scripts/lib/path-map.mjs', 'ops/scripts/lib/review-gate.mjs', 'packages/core-lib/src/gh-accounts.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/repo-url.mjs']) {
       fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
       fs.copyFileSync(path.join(ROOT, f), path.join(root, f));
     }
