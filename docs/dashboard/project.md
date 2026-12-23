@@ -10,7 +10,7 @@ release. Until then it counts where the two differ.
 | Report, its file is missing | "This report file is missing: <path>", with Retry |
 | Report, too large, linked or not readable | "<name> can't be shown", the reason in a fold, with Retry |
 | App, not approved | "Waiting for approval", with a link to its item in Review |
-| App, no approval was ever made on this PC | "Project apps are paused on this PC until you approve the current ones.", with a link to Review |
+| App, no approval was ever made on this PC | "Activation is paused on this machine. No skill, check or app is approved here yet.", with a link to Review |
 | App, damaged or not valid | that it doesn't run, with a link to its item in Review |
 | App, another version waits | the approved version, under a line that says so |
 | App, its folder can't be read now | the approved version, under a line that nobody can tell whether another one waits |
