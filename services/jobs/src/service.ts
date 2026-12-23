@@ -508,6 +508,15 @@ export function setJobEnabled(svc: JobsService, name: string, enabled: boolean |
   const wasEnabled = isJobEnabled(svc, cfg);
   writeJobEnabled(svc.workspaceRoot, name, enabled, svc.workspaceConfigPath);
   const effective = isJobEnabled(svc, cfg);
+  // "On since": the last switch from off to on; a second "on" changes nothing. The switch stands if this can't be
+  // written (a locked run database): the date is then missing, or an older one.
+  if (effective !== wasEnabled) {
+    try {
+      svc.store.setOnSince(name, effective ? new Date().toISOString() : null);
+    } catch {
+      /* no date is shown, and none is guessed */
+    }
+  }
   // next_due only advances when the cron ticks or a run finishes, so a job
   // that sat switched off keeps a fire weeks in the past. Switching it on
   // re-seeds the next fire from its schedule; otherwise every page reads it
