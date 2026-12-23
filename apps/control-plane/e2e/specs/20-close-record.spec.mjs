@@ -11,6 +11,7 @@ const MISSION = "2026-12-03-orbit-release-train";
 const cross = (page) => page.locator(".dodd-panel button[aria-label='Close panel'], .topbar [data-part='back'], button.c-inspector-close").filter({ visible: true }).first();
 /** Deletes the open task. */
 async function deleteOpen(page) {
+  await settled(page); // the panel that loading.tsx draws comes first, and its question would go away with it
   await page.locator(".dodd-panel").getByRole("button", { name: "Delete", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Move to trash", exact: true }).press("Enter");
 }

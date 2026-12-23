@@ -55,6 +55,8 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
       if (!document.activeElement?.matches("input")) {
         rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
         scrollTo(place.tops);
+        // A record covered the tabs of the top bar on a phone. They come back right after this, and the browser scrolls on by their height.
+        queueMicrotask(() => scrollTo(place.tops));
       }
     }
     // React reports no blur for an element it removes, so this still names one that is gone.
