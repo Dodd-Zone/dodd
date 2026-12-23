@@ -116,7 +116,7 @@ flow("session.transcript", { server: "empty" }, async ({ page, phone, go }) => {
   if (phone) {
     await expectTargets(page, { scope: ".dodd-panel", allow: ".dodd-transcript" });
     await messages(page).locator("[data-part='entry']").last().scrollIntoViewIfNeeded();
-    await eventually(async () => assert.equal((await transcript(page).locator("[data-part='header']").boundingBox()).y, 0, "the search stays at the upper edge"));
+    await eventually(async () => assert.equal((await transcript(page).getByRole("search").boundingBox()).y, 0, "the search stays at the upper edge"));
   }
 
   // To a subagent, from the place where it was started, and back.
