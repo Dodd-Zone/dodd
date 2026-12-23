@@ -1,11 +1,21 @@
 // P27, Jobs: the eighteen jobs of frame 0047. Their times are in Asia/Yerevan, where it is 18:00.
-import { openRuns, writeJobs, writeRuns, ZONE } from "../../fixtures/jobs.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { definition, openRuns, writeJobs, writeRuns, ZONE } from "../../fixtures/jobs.mjs";
 
 const OFF = "The scheduler is off: 14 jobs are on and will not start by themselves.";
 const own = "backup-nightly";
 const history = ({ ws }, change) => { const runs = openRuns(ws); change(runs); runs.close(); };
 /** Takes the run history away while the dashboard runs: at its start it would make a new one. */
 const blind = async ({ page, ...kit }) => { history(kit, (runs) => runs.raw.exec("ALTER TABLE jobs_state RENAME TO jobs_away")); await page.reload(); };
+/** Changes the definition of a job. */
+const define = ({ ws, put }, name, change) => { const file = definition(ws, name); put(path.relative(ws, file), change(fs.readFileSync(file, "utf8"))); };
+/** A run whose log is longer than the page shows. */
+const longLog = (kit) => {
+  kit.put(".dodd/jobs/long.log", `${"[content-health] one more document read, and nothing wrong with it\n".repeat(130_000)}[content-health] done\n`);
+  history(kit, (runs) => runs.run("content-health", 1, "success", { logPath: path.join(kit.ws, ".dodd", "jobs", "long.log") }));
+};
+const LONG = "Quarterly reconciliation of the support threads, invoices and settlement notices of every connected mailbox";
 /** As if a scheduler had just said that it starts the jobs of this workspace. */
 const scheduler = ({ put }) => {
   const at = new Date().toISOString();
@@ -21,11 +31,15 @@ export const P27 = {
     failed: { url: "/system?job=content-review", expect: "the lesson index is locked" },
     running: { change: (kit) => { scheduler(kit); history(kit, (runs) => runs.run(own, 2, "running")); }, url: `/system?q=${own}`, expect: "Running" },
     late: { change: (kit) => { scheduler(kit); history(kit, (runs) => runs.due("daily-brief", -300)); }, url: "/system?q=daily-brief", expect: "Late" },
-    "never-ran": { url: "/system?job=release-check", expect: "No runs recorded yet." },
-    "outside-schedule": { url: "/system?job=cloud-digest", expect: "Its runs are not recorded here." },
+    "never-ran": { url: "/system?job=release-check", expect: ["No runs recorded yet.", "Runs by itself"] },
+    "outside-schedule": { url: "/system?job=cloud-digest", expect: ["Another scheduler (cowork) runs this job.", "Its runs are not recorded here."] },
     "scheduler-off": { expect: OFF },
-    "restart-needed": "waits for the new job panel (RD-64)",
-    "log-cut": "waits for the new job panel (RD-64)",
+    "restart-needed": {
+      once: true, url: "/system?job=content-review",
+      act: async (kit) => { define(kit, "content-review", (text) => text.replace('cron: "0 3 * * *"', 'cron: "0 4 * * *"')); await kit.page.reload(); },
+      expect: [/Restart needed\. The definition of this job was changed/],
+    },
+    "log-cut": { change: longLog, url: "/system?job=content-health", expect: "This log is longer than 8 MB, so only its end is shown." },
     "try-again": "the same as unreadable: Retry stands beside the message",
     loading: { hold: "support-mail-read", expect: "Loading jobs", never: "support-mail-read" },
     empty: "not on this page: Dodd brings jobs of its own",
@@ -38,7 +52,7 @@ export const P27 = {
       expect: ["Jobs can't be read now. These are the ones from before.", "support-mail-read"],
     },
     "unknown-record": { url: "/system?job=never-there", expect: "There is no job never-there in this workspace" },
-    long: "waits for a job with a long name in the fixture (RD-64)",
+    long: { change: (kit) => define(kit, "daily-brief", (text) => text.replace("display: { name: daily-brief", `display: { name: "${LONG}"`)), url: "/system?job=daily-brief", expect: LONG },
     one: "not on this page: Dodd brings jobs of its own",
     many: "waits for the workspace of a real size (RD-12)",
     "change-fails": {
