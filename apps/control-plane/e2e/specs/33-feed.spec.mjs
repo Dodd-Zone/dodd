@@ -129,7 +129,7 @@ flow("feed.records", desktop, async ({ page, go }) => {
     ["Retry payouts after", "/sessions?id=c1a0de00-0000-4000-8000-000000000001", "Retry payouts after bank timeout"],
     ["installed", "/system?tab=versions", "Dodd core"],
     ["ledger-check", "/system?job=ledger-check&run=", "Run of"],
-    ["Step", "/roadmaps/payments-2027#stream-core", "Core"],
+    ["Step", "/roadmaps/payments-2027", "Core"],
     ["Talking points", "/inbox?note=inbox/nova-review.md", "Talking points for the NOVA checkout review"],
     ["Refund flow", "/missions?mission=2026-12-01-refund-flow", "Refund flow cleanup"],
   ]) {
@@ -139,6 +139,15 @@ flow("feed.records", desktop, async ({ page, go }) => {
     await eventually(() => assert.ok(decodeURIComponent(page.url().slice(main.base.length)).startsWith(address), `${words}: ${page.url()}`));
     await page.locator("main").getByText(there).first().waitFor();
   }
+  // The step's link names its stream. The roadmap follows it once and takes it out of the address, so what counts is where it leads: the
+  // fold, closed by itself because every step is done, is open and has the focus.
+  await go(url());
+  assert.equal(new URL(await row(page, "Step").locator("a").getAttribute("href"), main.base).hash, "#stream-core");
+  await row(page, "Step").locator("a").click();
+  await eventually(async () => assert.deepEqual(await page.evaluate(() => {
+    const fold = document.querySelector("#stream-core details");
+    return [fold?.open, fold?.querySelector("summary") === document.activeElement];
+  }), [true, true], "the stream is open and has the focus"));
 });
 
 flow("feed.address", desktop, async ({ page, go }) => {
