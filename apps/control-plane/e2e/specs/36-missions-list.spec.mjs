@@ -105,7 +105,7 @@ flow("missions.panel", { server: "empty", kinds: ["phone", "desktop", "tablet", 
   await openRow(page, PAYOUTS);
   await section(page, "Checkpoints by stream").waitFor();
   await eventually(() => assert.equal(query(page).get("mission"), slugOf(PAYOUTS)));
-  await eventually(async () => assert.match(await page.title(), /payouts-reliability/));
+  await eventually(async () => assert.equal(await page.title(), "Payouts reliability · Work · Missions · Dodd"));
   const text = async (name) => (await section(page, name).innerText()).replace(/\s+/g, " ");
   const head = (await panel(page).locator(".dodd-record-header").innerText()).replace(/\s+/g, " ");
   assert.match(head, /^ATLAS Active /);
