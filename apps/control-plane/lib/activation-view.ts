@@ -24,6 +24,8 @@ export const PROBLEM_WORD: Record<string, string> = {
   "bad-path": "a path is not allowed",
   "bad-command": "a command is not valid",
   changing: "it was changing while it was read",
+  alias: "it is a second link to another skill",
+  "outside-root": "it is a link that leads out of its folder",
 };
 
 export const KIND_WORD = { skill: "Skill", check: "Check", view: "App" } as const;
