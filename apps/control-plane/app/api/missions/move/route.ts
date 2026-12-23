@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 
 import { recordActivity } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
+import { cantRead, codeOf, why } from "@/lib/data/read-error";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
 import { missionStatuses } from "@/lib/capture";
@@ -22,18 +23,26 @@ function pinDates(data: Record<string, unknown>): void {
   }
 }
 
+function isFolderIn(parent: string, name: unknown): boolean {
+  try {
+    return fs.readdirSync(parent, { withFileTypes: true }).some((e) => e.isDirectory() && e.name === name);
+  } catch {
+    return false;
+  }
+}
+
 // Change a mission's lifecycle status. Missions are flat (content/missions/<slug>/);
 // status lives in README frontmatter, so a status change is a frontmatter edit — the
-// folder never moves. `fromStatus` is accepted for the client's confirm UX but the
-// current status is read authoritatively from frontmatter.
+// folder never moves. The current status is read from the file; `fromStatus`, when given,
+// is the one the owner saw: where another one stands there by now, nothing is changed.
 export async function POST(req: Request) {
-  let body: { slug?: string; toStatus?: string } = {};
+  let body: { slug?: string; fromStatus?: string | null; toStatus?: string } = {};
   try {
     body = (await req.json()) || {};
   } catch {
     body = {};
   }
-  const { slug, toStatus } = body;
+  const { slug, toStatus, fromStatus: seen } = body;
   const folder = `missions/${slug}`;
   const noun = "mission";
   if (!slug || !toStatus) {
@@ -45,24 +54,30 @@ export async function POST(req: Request) {
   }
   // The old regex accepted "." and "..", which resolve to missions/ or the content root itself.
   // directChild also requires the slug to resolve to a direct child folder of its parent.
-  const slugDir = directChild(path.join(CONTENT_ROOT, "missions"), slug);
+  // A folder that is there may have a name it refuses (a space, another alphabet): it is taken from the listing, so it leads nowhere else.
+  const missions = path.join(CONTENT_ROOT, "missions");
+  const slugDir = directChild(missions, slug) ?? (isFolderIn(missions, slug) ? path.join(missions, slug) : null);
   if (!slugDir) {
     return NextResponse.json({ error: "invalid slug" }, { status: 400 });
   }
   const readmePath = path.join(slugDir, "README.md");
-  if (!fs.existsSync(readmePath)) {
-    return NextResponse.json({ error: `${noun} not found: ${folder}` }, { status: 404 });
-  }
 
+  // What the page shows of a failure is in plain words, without a path of this PC; the log has the rest.
   let parsed;
   try {
     parsed = parseFrontmatter(fs.readFileSync(readmePath, "utf8"));
   } catch (err) {
-    return NextResponse.json({ error: `failed to read ${noun} frontmatter: ${(err as Error).message}` }, { status: 500 });
+    if (codeOf(err) === "ENOENT") return NextResponse.json({ error: `the ${noun} is not there any more. It may have been renamed or deleted.` }, { status: 404 });
+    log.error(`${noun} status change failed`, { slug, toStatus, error: (err as Error).message });
+    return NextResponse.json({ error: cantRead(`${folder}/README.md`, err) }, { status: 500 });
   }
-  const fromStatus = (parsed.data.status as string) || null;
+  // Read as the pages read it, so that the status they show is the one compared here.
+  const fromStatus = typeof parsed.data.status === "string" ? parsed.data.status.trim() || null : null;
   if (fromStatus === toStatus) {
     return NextResponse.json({ error: `${noun} is already ${toStatus}` }, { status: 400 });
+  }
+  if (seen && seen !== (fromStatus ?? "draft")) {
+    return NextResponse.json({ error: `it was changed elsewhere and is ${fromStatus ?? "draft"} now` }, { status: 409 });
   }
 
   parsed.data.status = toStatus;
@@ -71,7 +86,7 @@ export async function POST(req: Request) {
     writeFileAtomic(readmePath, stringifyFrontmatter(parsed.content, parsed.data));
   } catch (err) {
     log.error(`${noun} status change failed`, { slug, fromStatus, toStatus, error: (err as Error).message });
-    return NextResponse.json({ error: `status change failed: ${(err as Error).message}` }, { status: 500 });
+    return NextResponse.json({ error: `its README can't be written: ${why(err)}. Another program may be using the file. Try again in a moment.` }, { status: 500 });
   }
 
   invalidateLinkCache();
