@@ -1880,6 +1880,17 @@ shared with the acceptance runner.
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
 
+**A workspace as big and uneven as a real one:** 133 open tasks, 579 next steps, 64 proposals, 200 sessions, 34 active missions.
+No test run builds it unasked. From `apps/control-plane`:
+
+```bash
+node --import tsx e2e/fixtures/e2e-workspace.ts lab <dir> [<scenario>...]
+```
+
+It prints the environment to start a dashboard with (`root` is its `DODD_HOME`). A scenario makes one thing go wrong: `job-fails`,
+`step-drifts`, `proposal-stale`, `release-waits`, `task-overdue`, `pack-breaks`. The same `E2E_NOW` gives the same files.
+`scripts/lab-size.selftest.ts` reads every count and scenario back as the dashboard does; only next steps, which no page reads, are counted in the files.
+
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
 
