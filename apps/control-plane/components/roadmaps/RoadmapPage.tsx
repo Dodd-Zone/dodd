@@ -49,6 +49,8 @@ const FIELDS: ListFields<Step> = {
   status: { kind: "filter", label: "Status", param: one(STEP_FILTERS.map((f) => f.value), "open"), options: STEP_FILTERS },
 };
 const EMPTY_TIE: Tie = { waiting: [], working: [] };
+/** What the page names itself where it can't read it (its streams and its steps' tasks), and what hides nothing of its steps. */
+const NAMED = ["tasks", "roadmap", "mission", "project", "inbound"];
 
 interface Clock {
   now: number;
@@ -80,9 +82,10 @@ function Sections({ sections }: { sections: Section[] }) {
 }
 
 function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; today: string; clock: Clock; link?: ReturnType<ReturnType<typeof useOpenRecord>["link"]> }) {
-  const mark = markOf(step, today);
-  const late = lateDays(step, today);
   const question = tie.waiting[0];
+  // A step that a question holds is waiting, whatever its file says.
+  const mark = question && isOpenStep(step) ? "waiting" : markOf(step, today);
+  const late = lateDays(step, today);
   const notes = [
     step.task?.lost ? `Task ${step.task.key ?? step.task.id}: ${step.task.lost}` : null,
     step.ready ? "Ready to start" : null,
@@ -292,7 +295,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
         />
         <div className="rp-body">
           {failed}
-          <TiesNote ties={ties} asOf={view.asOf} focusAfter={list} />
+          <TiesNote ties={ties} asOf={view.asOf} named={NAMED} focusAfter={list} />
           {view.partial.length ? <InlineAlert tone="partial" text="Some of this roadmap can't be read" sources={view.partial} onRetry={refresh} retrying={refreshing} focusAfter={list} /> : null}
           <div ref={list} data-part="rows" className="dodd-focus rp-streams" role="group" aria-label="Steps" tabIndex={-1}>
             {shown.map(({ stream, phases }) => (

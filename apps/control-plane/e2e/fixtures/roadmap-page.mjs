@@ -38,7 +38,7 @@ export function writeRoadmapPage(ws) {
   put(ws, "content/tasks/T-0005-step.md", "---\nid: T-0005\ntitle: [\n---\n");
   task(ws, 6, "todo", "Send the refund notice");
   task(ws, 7, "todo", "Write the refund rules");
-  put(ws, ".dodd/decisions/Q-limit0.json", JSON.stringify({ id: "Q-limit0", question: QUESTION, options: ["Three", "Five"], allow_other: true, asked_by: { kind: "task", ref: "T-0003" }, created: new Date(Date.now() - 3600_000).toISOString() }));
+  put(ws, ".dodd/decisions/Q-limit0.json", JSON.stringify({ id: "Q-limit0", question: QUESTION, options: ["Three", "Five"], allow_other: true, asked_by: { kind: "task", ref: "T-0003" }, task_id: "T-0003", created: new Date(Date.now() - 3600_000).toISOString() }));
   put(ws, ".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "open", draft: false, checkedAt: new Date(Date.now() - 3 * DAY).toISOString() } }));
 
   readme(ws, SLUG, "Payments 2027", "project: ATLAS\n");

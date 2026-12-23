@@ -104,6 +104,9 @@ function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<str
   };
 }
 
+/** "Phase 2 · Retries"; a phase that is named by a word keeps its title alone. */
+const phaseTitle = (id: string, title: string) => (/^\d+(\.\d+)*$/.test(id) && !/^phase\b/i.test(title) ? `Phase ${id} · ${title}` : title);
+
 function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>, asksForProof: boolean, errors: ReadonlyMap<string, string>): Stream {
   const slug = missionSlugOf(s.mission);
   const mission = slug ? readMission(slug) : null;
@@ -119,7 +122,7 @@ function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>,
     sections: sectionsOf(s.sections, s.id),
     phases: s.phases.map((p) => ({
       anchor: phaseAnchor(s.id, p.id),
-      title: s.phases.length > 1 || p.title !== s.title ? p.title : "",
+      title: s.phases.length > 1 || p.title !== s.title ? phaseTitle(p.id, p.title) : "",
       steps: p.items.map((it) => stepOf(s.id, it, broken, asksForProof)),
     })),
     done: s.counts.done,

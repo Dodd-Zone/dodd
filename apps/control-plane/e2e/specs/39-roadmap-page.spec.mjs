@@ -45,12 +45,20 @@ const shows = (locator, text) => eventually(async () => assert.match(await said(
 flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
   await page.addInitScript(() => {
     globalThis.shift = 0;
-    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+    globalThis.moved = [];
+    const box = (r) => [r.x, r.y, r.width, r.height].map(Math.round).join(",");
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        globalThis.shift += e.value;
+        for (const s of e.sources) globalThis.moved.push(`${e.value.toFixed(3)} at ${Math.round(e.startTime)}ms: ${s.node?.parentElement?.className ?? ""} > ${s.node?.className ?? s.node?.nodeName} ${box(s.previousRect)} to ${box(s.currentRect)}`);
+      }
+    }).observe({ type: "layout-shift", buffered: true });
   });
   const writes = watchWrites(page);
   await go(url());
   await shows(row(page, "Choose the retry limit"), /Decide in Review/);
-  assert.ok((await page.evaluate(() => globalThis.shift)) < 0.05, "layout shift on the first load");
+  const [shift, moved] = await page.evaluate(() => [globalThis.shift, globalThis.moved]);
+  assert.ok(shift < 0.05, `layout shift ${shift} on the first load:\n${moved.join("\n")}`);
   assert.deepEqual(writes(), [], "opening the page writes nothing");
 
   // The numbers of the header, the cards, the folds and the toolbar are one set of numbers. The dropped step is in none.
@@ -63,7 +71,8 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
   await shows(page.locator(".rp-total"), /3 streams · 6 open steps/);
   assert.equal(await rows(page).count(), 6, "as many rows as open steps");
   assert.deepEqual(await Promise.all(["Payouts", "Ledger", "Refunds"].map((n) => isOpen(page, n))), [true, false, true], "a finished stream is folded");
-  assert.equal(await page.getByRole("heading", { name: "Rollout" }).count(), 0, "a phase with no open step is not drawn");
+  assert.equal(await page.getByRole("heading", { name: "Phase 1 · Retries" }).count(), 1);
+  assert.equal(await page.getByRole("heading", { name: /Rollout/ }).count(), 0, "a phase with no open step is not drawn");
 
   await shows(row(page, "Retry failed payouts"), /ATLAS-1.*PR #412 open, as of .*ago/);
   await shows(row(page, "Alert on stuck payouts"), /[34] days late/);
@@ -74,7 +83,7 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
 
   await expectAccessible(page);
   await expectNotClipped(page, { scope: "main" });
-  if (phone) await expectTargets(page, { scope: ".dodd-roadmap" });
+  if (phone) await expectTargets(page, { scope: ".dodd-roadmap", allow: ".dodd-row a[data-part=title]" }); // the title's link covers its whole row
 
   await go(url(SLUG, "?status=all"));
   assert.equal(await rows(page).count(), 12);
@@ -185,7 +194,9 @@ flow("roadmap.damaged", desktop, async ({ page, go }) => {
   // Corrected on disk, the stream comes back.
   put(ws, "content/roadmaps/damaged-2027/streams/bad.yaml", "stream: bad\ntitle: Bad no more\nphases: []\n");
   await go(url("damaged-2027"));
-  await shows(region(page, "Bad no more"), /No steps|Every step/);
+  await shows(region(page, "Bad no more"), /0 of 0/);
+  await toggle(page, "Bad no more");
+  await shows(region(page, "Bad no more"), /No steps yet\./);
 });
 
 flow("roadmap.big", { server: "empty" }, async ({ page, go }) => {
