@@ -270,6 +270,10 @@ flow("task.due", desktop, async ({ page, go }) => {
   const asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
   await asks.getByRole("button", { name: "Keep editing" }).click();
   assert.equal(await chip(page, "Due").inputValue(), "the day aft");
+  // Changed elsewhere meanwhile: the text stays, and what the date is now stands beside it.
+  writeTask(ws, numbers["ATLAS-163"], { key: "ATLAS-163", title: "Publish payout worker v2.4.1 release notes", project: "ATLAS", priority: "p3", due: 20, body: "Notes of ATLAS-163.\n" });
+  await panel(page).getByText(/^Changed elsewhere: the date is now/).waitFor();
+  assert.equal(await chip(page, "Due").inputValue(), "the day aft");
   await chip(page, "Due").fill("2027-01-15");
   await chip(page, "Due").press("Enter");
   await eventually(() => assert.match(file("ATLAS-163"), /due: '?"?2027-01-15/));
@@ -315,9 +319,13 @@ flow("task.comment", desktop, async ({ page, go }) => {
   await panel(page).getByText(/Not saved: The file is locked/).waitFor();
   assert.equal(await comment(page).inputValue(), "Half a sentence\n\nAnd one more");
   await page.unroute(at);
+  // Written, and only its answer is lost: it is in the list, once, and nobody is told that it was not saved.
+  await page.route(at, async (route) => { await route.fetch(); await route.abort(); });
   await comment(page).press("Control+Enter");
   await panel(page).locator(".dodd-task-comments").getByText("And one more").waitFor();
-  await eventually(async () => assert.equal(await comment(page).inputValue(), ""));
+  await eventually(async () => assert.deepEqual([await comment(page).inputValue(), await panel(page).getByText(/Not saved/).count(), await panel(page).getByText("Sending…").count()], ["", 0, 0]));
+  assert.equal(await panel(page).locator(".dodd-task-comments").getByText("And one more").count(), 1);
+  await page.unroute(at);
 
   // Comments that can't be read are not "None yet", and the words go away with the next good reading.
   const comments = commentsFile(ws, id("ATLAS-154")), kept = fs.readFileSync(comments);

@@ -37,7 +37,7 @@ export function TaskSessions({ record: { task }, ...at }: Props) {
           const lost = typeof found === "object" && !info;
           return (
             <li key={id}>
-              {lost ? <span>Its log is not on this computer</span> : <TextLink as={Link} href={info?.where ? `/sessions?session=${info.where}:${encodeURIComponent(id)}` : `/sessions?id=${encodeURIComponent(id)}`} label={info?.title ?? `Session ${short}`} />}
+              {lost ? <span>Its log is not on this computer</span> : <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(id)}`} label={info?.title ?? `Session ${short}`} />}
               <code>{info?.where ? `${info.where}:${short}` : short}</code>
             </li>
           );
