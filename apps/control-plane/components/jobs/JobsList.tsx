@@ -44,8 +44,8 @@ function nextRun({ state: st }: ListedJob, view: JobsView, clock: RowClock): Rea
   if (view.paused) return "paused";
   const due = Date.parse(st.nextDueAt ?? "");
   if (Number.isNaN(due)) return "none";
-  if (due > clock.now) return <Time value={due} {...clock} format="clock" exact={false} />;
-  return st.late ? <Time value={due} {...clock} format="due" exact={false} /> : "due now";
+  if (due > clock.now) return <Time value={due} {...clock} format="clock" exact="row" />;
+  return st.late ? <Time value={due} {...clock} format="due" exact="row" /> : "due now";
 }
 
 function JobRow({ job, view, clock, link }: { job: ListedJob; view: JobsView; clock: RowClock; link: Partial<Parameters<typeof Row>[0]> }) {

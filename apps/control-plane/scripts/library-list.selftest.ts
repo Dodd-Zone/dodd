@@ -53,12 +53,11 @@ test("the rows and the ready-made filters", () => {
   assert.deepEqual([links(none.html)[1]![1], none.found], ["0", []], "Active missions 0 shows none");
   assert.match(none.html, /aria-label="Status: active, remove this filter"/);
   for (const gone of ["project=GONE", "tag=gone", "job=gone", "status=gone", "type=gone"]) assert.deepEqual(draw(gone).found, [], gone);
-  // Why Mark all read is off.
+  // Mark all read is only there where it can mark something.
   const learnings = Array.from({ length: 50 }, (_, i) => doc(`vault/learnings/${i}/README.md`, "learning", `Learning ${i}`, 1));
-  const why = (html: string) => /data-part="reason">([^<]*)/.exec(html)?.[1];
   assert.deepEqual(
-    [draw(), draw("type=mission"), draw("", { rows: [...learnings, ...ROWS] }), draw("", { loading: true }), draw("", { rows: [], counts: {}, error: { name: "The library", reason: "why" } })].map((d) => why(d.html)),
-    [undefined, "No unread report in this list", "To see the unread ones, choose Unread reports", "The documents are not read yet", "The documents are not read yet"],
+    [draw(), draw("type=mission"), draw("", { rows: [...learnings, ...ROWS] }), draw("", { loading: true }), draw("", { rows: [], counts: {}, error: { name: "The library", reason: "why" } })].map((d) => d.html.includes("Mark all read")),
+    [true, false, false, false, false],
   );
   assert.match(draw("", { headers: [{ name: "content/a.md", reason: "why" }] }).html, /The details at the top of 1 document can(?:'|&#x27;)t be read: content\/a\.md\. Its title and project may be missing\./);
   assert.match(draw("item=missions/a/README.md").panel, /Mission<\/h2><p class="c-inspector-meta">changed 3d ago/);

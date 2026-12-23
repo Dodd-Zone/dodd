@@ -97,7 +97,8 @@ const RENAMES = {
     jcat: null,
     jgroup: null,
   },
-  "/projects/[key]": { tab: { to: "tab", values: { configuration: "settings", access: "settings" } } },
+  // project= and sourceId= come with the row of /library/project-context (lib/redirects.mjs).
+  "/projects/[key]": { tab: { to: "tab", values: { configuration: "settings", access: "settings" } }, project: null, sourceId: { to: "item" } },
 } satisfies Record<string, Record<string, Rename>>;
 
 export type RenamedPage = keyof typeof RENAMES;

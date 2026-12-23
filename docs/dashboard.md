@@ -1,10 +1,10 @@
 # Dashboard
 
-The Library's Project context tab (`/library/project-context`) inspects project
+A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-context` leads there) inspects its
 purpose and setup, the project's knowledge-update proposals, its sources
 grouped by mission or folder, a compact overview and relationships.
 It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the project picker, overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
+Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
 update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
 glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
 reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
@@ -87,7 +87,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
 - **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
   (Missions when Tasks is hidden).
 - **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
-  Next steps, Project context and Health (`/library/<section>`). The old Knowledge
+  Next steps and Health (`/library/<section>`). The old Knowledge
   tab (`/library/knowledge`) is the second half of Health now and redirects there.
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
 - **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
@@ -441,27 +441,49 @@ named above the list and is in none of the numbers. Above the rows are the label
 open tasks that are no project, each with a link to its tasks, and the project files that do not validate, with the
 file and the open tasks that wait on it.
 
-`/projects/<KEY>` is the native overview (frames `0118`, `0133`): the project's missions (a
-mission's `project:` names it), the open questions about its tasks, its tasks and "Recent work": the tasks,
-missions and recorded sessions of the project touched most recently, newest first, under the project's
-widgets. It is built only from the workspace, with no
-project markup, and `?tab=overview` always shows it. After Overview come the project's report tabs
-(`ui.nav[]`, then other `*.html` in the folder or its `views/`), then **App** when `app/view.yaml`
-exists; a report shows its path, SHA-256, size and modified time above its frame. `ui.defaultTab` is
-used only when that tab is available now. A tab that cannot be shown names its reason: an unavailable
-report is its own error state, an app that is not approved, damaged or did not start within 5 seconds
-falls back to the overview with one notice. An unknown tab shows the overview with a notice; an
-unknown key is a 404. Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows
-its cached value and how long ago it was fetched, and only the **Refresh** button under the widgets
-fetches it again. How reports and apps are isolated, their routes and the bridge:
-[project-hub.md](project-hub.md).
+`/projects/<KEY>` is the project's page (frame `0051`): the trail "Projects › KEY", a header, and one open tab.
+The header holds the key, the name, how the project stands (by the rule above), its last change, its repositories, each
+with **Copy path** for its folder on this PC (`.dodd/machine.yaml`), and four numbers from the shared counter: **Open**,
+**Overdue**, **Waiting on me** and **Done this week** (finished tasks of the last seven days, today among them, against the
+seven before; a dropped task isn't done). Each number leads to what it counts. One that can't be read is "–", one that
+misses a part has a plus ("9+"), and an alert under the header names the source. The header stays while the tabs change.
 
-The heading row of a project page holds the project switcher, its status tag, "Native project
-workspace" and **Project config** (the Configuration tab); the heading's line gives the repositories
-and the open, completed and needs-decision counts. Above an app, a violet strip names the custom
-workspace, its project scope and what is granted.
+The tabs are Overview, Tasks, Missions, Roadmaps, Context and Settings, then the project's own: its reports
+(`ui.nav[]`, then other `*.html` in the folder or its `views/`) and **App** when `app/view.yaml` exists. Each tab
+is a page of its own in the browser's history: Back returns to the tab before it, and from the first one to where the
+project was opened. Left and Right go along the tabs, Enter opens one. `ui.defaultTab` is used only when that tab is
+available now, and never for Settings. An unavailable report says why in its own place; an app that is not approved or
+damaged falls back to the Overview with one notice, as does a tab that doesn't exist. An entry of `ui.nav[]` whose id is
+taken, or not valid, is named. An unknown key is a 404 with a link to all projects; a project whose file can't be read says so, and is
+not called gone; when that happens while its page is open, the page stays under that message
+(`ProjectKeeper`). Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows its cached value and how long ago it was fetched, and only its **Refresh** button fetches it again. How reports and apps are isolated, their
+routes and the bridge: [project-hub.md](project-hub.md).
 
-**Configuration (`?tab=settings`, frame `0119`).** The metadata editor for a project with a `project.yaml`:
+**Overview** (`tabs/overview/`) has, on the left, the project's facts (its `ui.widgets`, only when it has any), its active missions with
+their checkpoints, the progress of its active roadmaps and the tasks that changed last; on the right the agents that work on it
+now, its worktrees (only with a pack that gives [worktree facts](modules-and-packs.md#worktree-facts); each row copies
+its path) and the last eight events. On a phone it is one column: facts, missions, roadmaps, agents, worktrees, tasks,
+activity. Each part is read by itself, and a source that can't be read is named in its own part only.
+
+**A tab is a folder**, `app/projects/[key]/tabs/<tab>/`, and one line in the table `tabs/table.ts`. Its `index.ts` says its id, its
+name, what it reads and what draws it (`lib/pages/project-tab.ts`):
+
+```tsx
+// tabs/missions/index.ts
+export const missions = projectTab<MissionsPage>({ id: "missions", name: "Missions", load: (key, query) => loadMissions(key, query), Content: MissionsTab, none: (view) => (view.rows.length ? null : "No missions yet") });
+// tabs/missions/MissionsTab.tsx
+export function MissionsTab({ project, view }: { project: TabProject; view: PageView<MissionsPage> }) { … }
+```
+
+`load` is a `pageLoader` and runs only while the tab is open. The page does the rest: loading, a failed read (what was
+shown before stays under the alert), the names of what is missing in `partial`, the sentence of `none`, and an error while the
+tab is drawn, which ends there. A list page gives `List` in place of `Content`: it gets the promise and draws those
+states, its filters and its side panel itself. The address is in `useSearchParams`, and `writeFilters` changes it.
+`useProjectPage()` gives the time of the page, who works on the project and what waits in it, and `refresh`. What is typed in a
+tab is guarded with `useLeaveGuard(what, "tab")`; `["tab", "item"]` when it belongs to one record of the tab.
+
+**Settings (`?tab=settings`, frame `0119`; `?tab=configuration` leads there).** The metadata editor for a project with a `project.yaml`, and under it
+**App access** (`#access`, [project-hub.md](project-hub.md#app-access)), where `?tab=access` leads. The editor holds
 identity (display name, kind, purpose), lifecycle (status), branding and the landing tab. Each section
 saves on its own with `PUT /api/projects/<KEY>` and sends only what changed; a clear sends `null`. A save
 that finds the file changed since the page loaded says so beside the section and writes nothing, as does a
@@ -540,10 +562,13 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+- **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
+  `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
+  of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
 - **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
 - **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
-- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page.
+- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page. The tabs of a project don't: each is a page of its own.
 - **A toast** is `toast("Archived")` from `components/shell/ToastHost.tsx`, on any page.
 
 `app/page-kit-record` is the example, with made-up records, and `e2e/lib/record.mjs` has the checks that the
@@ -595,7 +620,7 @@ whole screen with Back on a phone. The line beside the title says how many tasks
 week (on a phone and a small tablet only the first two), and each number opens exactly those tasks.
 
 A row shows the key, the title, the owner, when it is due, its priority and its status. A task that is not started and
-past its day says **Late**; one that waits keeps saying Waiting. A finished task has no date. A task file that can't be
+past its day says **Overdue**; one that waits keeps saying Waiting. A finished task has no date. A task file that can't be
 read is a row of its own before all others ("File can't be read", with its path). Nobody knows its project, owner or
 status, so no filter counts it: where one is set, a line above the rows names the file instead.
 
@@ -791,7 +816,7 @@ its type, title, project and how long ago its file changed. A session without a 
 mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
 where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
 when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
-destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is System > Versions and updates.
+destination's tabs (Library, Lessons, Proposals, Next steps, Health); Dodd's own install is System > Versions and updates.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page

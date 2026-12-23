@@ -2,7 +2,7 @@
 //   - open tasks first, by project; "N of M" is the number of rows, and a group counts all of its tasks;
 //   - every parameter of the address, several values at once, and those that only a link sets, each as a chip;
 //   - a file that can't be read is a row that says so, without a date, before the others in every order; no filter counts it;
-//   - what waits is not "Late"; a finished task has no date; days are the workspace's.
+//   - what waits is not "Overdue"; a finished task has no date; days are the workspace's.
 // The rest is in e2e/specs/30-tasks-list.spec.mjs. Run: node --import tsx scripts/tasks-list.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -67,7 +67,7 @@ test("the Tasks list", async () => {
   assert.deepEqual([[...plain.titles].sort(), plain.count], [[...OPEN].sort(), "7 of 9"]);
   assert.deepEqual(plain.groups, ["Can't be read · 1", "ATLAS · 3", "HOME · 2", "No project · 1"]);
   assert.match(plain.html, /1 of 4/, "the progress of ATLAS: one of four is done, and the dropped one is not among them");
-  assert.deepEqual(draw("q=rotate").groups, ["ATLAS · 3"], "the header counts the group, not what the search leaves");
+  assert.deepEqual(draw("q=rotate").groups, ["ATLAS · 1"], "the header counts what is found, as the toolbar does");
   // By due date the project with the earliest one comes first, also "No project"; in any other order they stand as in the settings.
   const late = [...ROWS, task("Pay the hosting", "todo", { project: "HOME", due: "2026-12-10" }), task("Return the parcel", "todo", { due: "2026-12-12" })];
   assert.deepEqual(draw("", late).groups, ["Can't be read · 1", "HOME · 3", "No project · 2", "ATLAS · 3"]);
@@ -81,10 +81,10 @@ test("the Tasks list", async () => {
 
   // What a row says.
   const row = (query: string, title: string) => draw(query).rows.find((r) => r.includes(title))!;
-  assert.match(row("", "Rotate keys"), /ATLAS-1.*P1.*data-kind="late".*Late/s, "due yesterday in the workspace's zone, though not in UTC");
-  assert.match(row("", "Vendor answer"), /data-kind="waiting".*Waiting/s, "what waits is not called late");
+  assert.match(row("", "Rotate keys"), /ATLAS-1.*P1.*data-kind="late".*Overdue/s, "due yesterday in the workspace's zone, though not in UTC");
+  assert.match(row("", "Vendor answer"), /data-kind="waiting".*Waiting/s, "what waits is not called overdue");
   assert.match(row("", "Draft the notes"), /Agent.*data-kind="running".*Doing/s);
-  assert.doesNotMatch(row("status=done", "Ship it"), /overdue|Late|2 Dec/, "a finished task has no date");
+  assert.doesNotMatch(row("status=done", "Ship it"), /overdue|2 Dec/i, "a finished task has no date");
   const broken = row("", FILE);
   assert.match(broken, /File can&#x27;t be read/);
   assert.doesNotMatch(broken, /data-part="cell"|To do/, "nothing is said that is not known");
@@ -146,11 +146,11 @@ test("the Tasks list", async () => {
   // More than one page of rows, and a link to a task far down: its row is there.
   const many = Array.from({ length: 130 }, (_, i) => task(`Task ${i}`, "todo", { project: i < 70 ? "ATLAS" : "HOME", due: `2027-01-${String(1 + (i % 28)).padStart(2, "0")}` }));
   const long = draw("", many);
-  assert.deepEqual([long.rows.length, long.count, long.groups], [50, "50 of 130", ["ATLAS · 70"]]);
+  assert.deepEqual([long.rows.length, long.count, long.groups], [50, "130 of 130", ["ATLAS · 70"]]);
   const last = many[69]!;
   const linked = draw(`group=none&sort=title&task=${last.id}`, many);
   assert.ok(linked.rows.some((r) => r.includes("data-selected") && r.includes(last.id)) || linked.html.includes(`${last.id}</`), "the open task's row is drawn");
-  assert.equal(linked.rows.length, Number(linked.count!.split(" ")[0]));
+  assert.deepEqual([linked.rows.length % 50, linked.count], [0, "130 of 130"]);
 
   // Nothing at all, nothing found, and settings that were ignored.
   assert.match(draw("", []).html, /No tasks yet.*<button[^>]*>.*Create task/s);

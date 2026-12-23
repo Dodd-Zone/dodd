@@ -8,6 +8,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLeaveGuard } from "@/components/shell/leave-guard";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { showToast } from "@/components/ui/Toast";
@@ -77,6 +78,8 @@ export function ProjectSettingsForm({ projectKey, revision, initial, tabs }: { p
     }
   }
   const dirty = (section: SettingsSection) => Object.keys(settingsPatch(section, values, saved)).length > 0;
+  const typed = (Object.keys(SECTION_KEYS) as SettingsSection[]).filter(dirty);
+  useLeaveGuard(typed.length ? typed.join(", ") : null, "tab");
   const actions = (section: SettingsSection, label: string, ok = true) => (
     <div className="pj-form-actions">
       {problem?.section === section ? (

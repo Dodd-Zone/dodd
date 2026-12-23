@@ -1,4 +1,4 @@
-// What the Access tab shows and sends (G9; gh-contract 4.5, 4.6). Pure: the page hands in the
+// What App access shows and sends (G9; gh-contract 4.5, 4.6). Pure: the page hands in the
 // capability list the grants route reports (`viewCapabilities`), and gets rows in plain words, the
 // grant a click would send, and nothing else. Nothing here grants anything: only the owner's click
 // on the tab does, through POST /api/projects/<KEY>/app/grants.

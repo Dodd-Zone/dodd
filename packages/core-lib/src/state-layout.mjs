@@ -47,7 +47,7 @@ export const STATE_LAYOUT = Object.freeze([
   E("pack-grants.json", "core", "machine", "private", "never", false,
     "Task read grants bound to this install. Private backup omits authority so recovery needs a fresh grant."),
   E("project-grants.json", "core", "machine", "private", "never", false,
-    "Project app grants bound to the approved app revision (docs/project-hub.md). Never backed up: recovery is a fresh grant on the project's Access tab."),
+    "Project app grants bound to the approved app revision (docs/project-hub.md). Never backed up: recovery is a fresh grant in the project's Settings tab."),
   E("remote/tunnel-token", "pack:remote-access", "durable", "secret", "required", true,
     "A remote-access pack's tunnel credential. Retain it in the owner's private credential backup for rollback. Exclude it from previews, logs, prompts and shared artifacts."),
   E("remote/", "pack:remote-access", "durable", "local", "required", true,

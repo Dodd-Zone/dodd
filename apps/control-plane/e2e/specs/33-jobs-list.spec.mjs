@@ -109,6 +109,7 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await panel(page).getByText("the lesson index is locked").first().waitFor();
   assert.equal(query(page), "?job=content-review");
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the job"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the job takes the whole screen");
