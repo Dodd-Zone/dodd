@@ -71,6 +71,8 @@ const rgb = (token) => { const hex = cssVariables[`--dodd-color-${token}`]; retu
 const style = (locator, prop) => locator.evaluate((el, p) => getComputedStyle(el)[p], prop);
 /** The computed style once its transition is over. */
 const becomes = (locator, prop, value, what) => eventually(async () => assert.equal(await style(locator, prop), value, what), { timeout: 3000 });
+/** What the examples reported, in order. A control tells its host in an effect, a moment after the screen has changed, so a read right after a wait can be too early. */
+const reported = (events, list) => eventually(async () => assert.deepEqual(await events(), list));
 const box = (locator) => locator.boundingBox();
 /** Focus by keyboard, which is what shows a ring or a tooltip. */
 const tabTo = async (page, locator) => { await locator.focus(); await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab"); };
@@ -753,7 +755,7 @@ describe("Menu", { concurrency: true }, () => {
     await page.keyboard.press("Enter");
     await list.waitFor({ state: "detached" });
     assert.ok(await focused(button));
-    assert.deepEqual(await events(), ["escape handled", "trash"]);
+    await reported(events, ["escape handled", "trash"]);
     await page.keyboard.press("ArrowDown");
     await at("Task settings");
     await page.keyboard.press("Tab");
@@ -777,7 +779,7 @@ describe("Menu", { concurrency: true }, () => {
     await list.waitFor({ state: "detached" });
     await button.click();
     await item("Copy link").click();
-    assert.deepEqual(await events(), ["link"]);
+    await reported(events, ["link"]);
     assert.equal(await ex("menu", "open").getByRole("menu").count(), 0, "the menu that was open at first closed too");
   });
 
@@ -787,7 +789,7 @@ describe("Menu", { concurrency: true }, () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await ex("button", "primary-idle").getByRole("button").click();
     await list.waitFor({ state: "detached" });
-    assert.deepEqual(await events(), ["primary"]);
+    await reported(events, ["primary"]);
     assert.equal(await page.evaluate(() => scrollY), 0);
   });
 });
@@ -811,7 +813,7 @@ describe("Inline confirm", { concurrency: true }, () => {
     await page.keyboard.press("Enter"); // Cancel has focus: a repeated Enter is safe
     await trigger.waitFor();
     assert.ok(await focused(trigger));
-    assert.deepEqual(await events(), ["ATLAS opens", "ATLAS closes", "escape handled", "ATLAS opens", "ATLAS closes"]);
+    await reported(events, ["ATLAS opens", "ATLAS closes", "escape handled", "ATLAS opens", "ATLAS closes"]);
   });
 
   check("confirming runs once, busy takes focus and refuses keys, and focus comes back when it ends", async ({ page, ex, events }) => {
@@ -825,7 +827,7 @@ describe("Inline confirm", { concurrency: true }, () => {
     assert.equal(await example.getByRole("button").count(), 0);
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
-    assert.deepEqual(await events(), ["ATLAS opens", "confirm ATLAS", "ATLAS closes"]);
+    await reported(events, ["ATLAS opens", "confirm ATLAS", "ATLAS closes"]);
     await page.evaluate(() => globalThis.doddDone());
     await example.getByRole("button", { name: "Run now" }).waitFor();
     assert.ok(await focused(example.getByRole("button", { name: "Run now" })));
@@ -981,7 +983,7 @@ describe("Inline confirm under a fast hand", { concurrency: true }, () => {
       await page.keyboard.press("Enter");
       await confirm.press("Enter");
       await trigger.waitFor();
-      assert.deepEqual(await events(), ["A opens", "B closes", "B opens", "delete B", "B closes"]);
+      await reported(events, ["A opens", "B closes", "B opens", "delete B", "B closes"]);
       if (action !== "recordControlled") return;
       // A host that asks about another record in one step gets its question.
       await host(action, { record: "C", open: true });
@@ -997,7 +999,7 @@ describe("Inline confirm and a host that is slow to close it", { concurrency: tr
     await confirm.waitFor();
     await host("recordKeptOpen", { record: "B" });
     await confirm.waitFor({ state: "detached" });
-    assert.deepEqual(await events(), ["B closes"]);
+    await reported(events, ["B closes"]);
     await host("recordKeptOpen", { record: "B", open: false });
     await host("recordKeptOpen", { record: "B", open: true });
     await confirm.waitFor();
