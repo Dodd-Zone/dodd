@@ -4,6 +4,8 @@
 //   - what can't be shown in full can't be approved, and a public text is read before it is sent;
 //   - what an answer means, also when none comes; a step that goes before and fails ends it;
 //   - the rows: groups, the count, and the names of what can't be read;
+//   - an item's own address, there and back, for every kind of id;
+//   - several at once: each is sent as it was chosen, and what became of each is told apart;
 //   - the revision on the page changes with what is read there, and not with a new reading of the same.
 // The page in a browser is e2e/specs/38-review-list.spec.mjs. Nothing here is sent to a route.
 //
@@ -195,6 +197,66 @@ async function main() {
       }
       answers(new TypeError("Failed to fetch"));
       assert.match((await readPosting(call) as { message: string }).message, /did not answer\. Nothing was posted/);
+    } finally { globalThis.fetch = real; }
+  });
+
+  await check("an item's own address leads to it, whatever its id holds, and keeps the filter and the open part", async () => {
+    const { itemHref, queueHref } = await import("../lib/pages/review-links");
+    const { idOf } = await import("../lib/pages/words");
+    const { parseReviewId } = await import("../lib/review-queue");
+    for (const id of [...all.map((i) => i.id), "candidate:log:missions/a//summary.md#draft-1f", "inbound:feed/50% & more?"]) {
+      const url = new URL(itemHref(id), "http://dodd.invalid"), [kind, ...rest] = url.pathname.split("/").slice(2);
+      assert.deepEqual([rest.length, `${kind}:${rest.map(idOf).join("/")}`, url.search, url.hash], [1, id, "", ""]);
+      assert.ok(parseReviewId(id));
+    }
+    const query = new URLSearchParams("q=a+b&kind=lesson,question&project=ORBIT&item=x&pane=compare&file=2&tab=history");
+    assert.equal(itemHref("lesson:a", query), "/review/lesson/a?q=a+b&kind=lesson,question&project=ORBIT&pane=compare&file=2");
+    assert.equal(queueHref(query), "/review?q=a+b&kind=lesson,question&project=ORBIT");
+    assert.equal(queueHref(new URLSearchParams("pane=compare")), "/review");
+  });
+
+  await check("several: only what may be rejected together, as it was chosen, 50 at a time; each that didn't go through is named, and only what can be tried again stays", async () => {
+    const { cameWords, chosenOf, closable, declineEach, rejectChosen } = await import("../lib/review-several");
+    for (const item of all) assert.equal(chosenOf(item)?.expected ?? null, item.rejectTogether ? (item.actions.find((a) => a.id === "reject")!.call as { body: { expected: string } }).body.expected : null, item.id);
+    assert.deepEqual([...new Set(all.filter(chosenOf).map((i) => i.kind))].sort(), ["candidate", "proposal"]);
+    const real = globalThis.fetch, sent: { items: { id: string; expected: string }[]; reason: string }[] = [];
+    const answers = (...list: ((ids: string[]) => Response | Error)[]) => {
+      sent.length = 0;
+      globalThis.fetch = (async (_url: string, init: RequestInit) => { const body = JSON.parse(String(init.body)); sent.push(body); const a = list.shift()!((body.items ?? []).map((i: { id: string }) => i.id)); if (a instanceof Error) throw a; return a; }) as typeof fetch;
+    };
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }), lost = () => new TypeError("Failed to fetch");
+    const some = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `proposal:p-${i}`, title: `T${i}`, expected: "a".repeat(64) }));
+    const ok = (ids: string[]) => json({ done: ids, refused: [], outcomeFailed: [] });
+    try {
+      answers(ok, ok);
+      assert.deepEqual(await rejectChosen(some(51), "Why."), { done: 51, left: [], named: [] });
+      assert.deepEqual([sent.map((s) => s.items.length), sent[0]!.items[0], sent[1]!.reason], [[50, 1], { id: "proposal:p-0", expected: "a".repeat(64) }, "Why."]);
+      answers(() => json({ done: ["proposal:p-0", "proposal:p-4"], refused: [{ id: "proposal:p-1", reason: "changed", message: "Changed." }, { id: "proposal:p-2", reason: "decided", message: "Decided." }, { id: "proposal:p-3", reason: "error", message: "Locked." }], outcomeFailed: ["proposal:p-4"] }));
+      const came = await rejectChosen(some(6), "Why.");
+      assert.deepEqual([came.done, came.left.map((c) => c.title), came.named.map((x) => x.name)], [2, ["T3", "T4", "T5"], ["T1", "T2", "T3", "T4", "T5"]]);
+      assert.match(cameWords(came, 6), /^5 of 6 didn't go through as asked: T1, T2, T3 and 2 more$/);
+      assert.equal(cameWords({ named: [{ name: "T1", reason: "Changed." }] }, 6), "T1: Changed.");
+      // Without an answer nothing is said to have failed, and what wasn't sent stays, too.
+      for (const none of [lost, () => new Response("<html>", { status: 502 }), () => json({}), () => new Response("ok")]) {
+        answers(ok, none);
+        const half = await rejectChosen(some(60), "Why.");
+        assert.deepEqual([half.done, half.left.length, half.named.length], [50, 10, 10]);
+        assert.match(half.named[0]!.reason, /it is not known whether it was rejected/);
+      }
+      answers(() => json({ error: "The reason must be at most 800 characters" }, 400));
+      assert.deepEqual((await rejectChosen(some(1), "Why.")).named, [{ name: "T0", reason: "The reason must be at most 800 characters." }]);
+
+      const left = closable(queue.items);
+      assert.deepEqual(left.map((i) => i.leftover), [true, true]);
+      answers(() => json({ error: "The file is locked" }, 500), () => json({ status: "declined" }));
+      const closed = await declineEach(left);
+      assert.deepEqual([closed.done, closed.named], [1, [{ name: left[0]!.title, reason: "The file is locked." }]]);
+      assert.deepEqual(sent.map((s) => s), left.map((i) => (i.actions.find((a) => a.id === "decline")!.call as { body: unknown }).body), "each with its own request");
+      answers(lost);
+      const none = await declineEach(left);
+      assert.deepEqual([none.done, none.named.length, sent.length], [0, 2, 1], "nothing more is sent to a dashboard that doesn't answer");
+      answers(() => json({ reason: "decided", at: null }, 409), () => json({ status: "declined" }));
+      assert.match((await declineEach(left)).named[0]!.reason, /already decided/);
     } finally { globalThis.fetch = real; }
   });
 
