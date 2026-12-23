@@ -95,6 +95,8 @@ check("a page's keys: letters follow the switch, Enter and Escape stay, none is 
   assert.equal(pageKeyAllowed({ key: "j", target: body, defaultPrevented: true }, storage), false, "a letter another handler took");
   assert.equal(pageKeyAllowed({ key: "Enter", target: input }, storage), false, "Enter in a field");
   assert.equal(pageKeyAllowed({ key: "Escape", target: body, ctrlKey: true }, storage), false, "a modified Escape");
+  const inDialog = { tagName: "DIV", closest: (s: string) => (s === ".modal-backdrop" ? {} : null) };
+  for (const key of ["e", "Enter", "Escape"]) assert.equal(pageKeyAllowed({ key, target: inDialog }, storage), false, `${key} in a dialog above the page`);
   setShortcutsOn(false, storage);
   assert.equal(pageKeyAllowed({ key: "j", target: body }, storage), false, "a letter, switched off");
   assert.equal(pageKeyAllowed({ key: "/", target: body }, storage), false, "/, switched off");

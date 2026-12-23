@@ -40,15 +40,17 @@ const DECLARATION = 'launch-adapter.json';
  * Whether `start` may skip the separate `check`: the adapter's own `launch-adapter.json`, beside its entry, says
  * its `start` makes the same checks, and both that file and the entry are among the bytes the pack lock pins.
  * So a launcher outside a contract pack, without a lock, or with a pin that does not cover the two keeps the
- * separate round. The bytes are compared with the pin here again, after the file was read: the gate compares
- * nothing for a pack that is also the core folder, and a file can change after it. Any doubt or error: false.
+ * separate round. The bytes are compared with the pin here again: the gate compares nothing for a pack that is
+ * also the core folder, and a file can change after it. The declaration is read before that comparison and
+ * again after it, and counts only when both reads gave the same text. Any doubt or error: false.
  */
 async function pinnedChecksOnStart(ws, root, entry) {
   try {
     const file = path.join(path.dirname(entry), DECLARATION);
     const stat = fs.lstatSync(file); // never follows a link
     if (!stat.isFile() || stat.size > 4096) return false;
-    const said = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const text = fs.readFileSync(file, 'utf8');
+    const said = JSON.parse(text);
     if (said?.schema !== 'dodd.launch-adapter/1' || said.checksOnStart !== true) return false;
     const gateFile = createRequire(path.join(runtime, 'packages/job-config/package.json')).resolve('@dodd/core-lib/pack-gate');
     const gate = await import(pathToFileURL(gateFile).href);
@@ -60,6 +62,7 @@ async function pinnedChecksOnStart(ws, root, entry) {
     const pinned = lock.ok ? lock.lock.packs.get(manifest.id)?.artifact : undefined;
     const installed = pinned && gate.installedIdentity(pack, manifest);
     if (!installed || !['algorithm', 'digest', 'bytes'].every(k => installed[k] === pinned[k])) return false;
+    if (fs.readFileSync(file, 'utf8') !== text) return false;
     const covered = new Set(gate.identityFiles(pack, manifest).files);
     const real = fs.realpathSync(pack);
     return [entry, file].every(f => covered.has(path.relative(real, f).split(path.sep).join('/')));

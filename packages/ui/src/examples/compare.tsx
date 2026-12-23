@@ -114,6 +114,12 @@ function RunningLog({ most = Infinity }: { most?: number }): ReactElement {
   );
 }
 
+/** Can't be read at first. "Try again" fetches it again, which takes a moment. */
+export function LogReadAgain(): ReactElement {
+  const [text, setText] = useState<string | null | undefined>(null);
+  return <Log label="Log that is fetched again" text={text} whole onRetry={() => { setText(undefined); setTimeout(() => setText(FAILED), 200); }} />;
+}
+
 const logs: Example[] = [
   log('running', { text: RUNNING, status: 'Running' }),
   log('failed', { status: 'Failed' }),

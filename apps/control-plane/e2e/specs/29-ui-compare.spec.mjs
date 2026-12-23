@@ -1,7 +1,9 @@
 // Compare files and Log of @dodd/ui in a real browser: the look of a change, the two layouts, folds, long texts, what is copied, narrow places.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("compare-files", "log");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;

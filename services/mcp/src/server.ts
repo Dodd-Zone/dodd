@@ -20,6 +20,7 @@ import { registerContentTools } from "./content-tools.ts";
 import { registerPresenceTools } from "./presence-tools.ts";
 import { registerSessionLogTools } from "./session-log-tools.ts";
 import { registerRoadmapTools } from "./roadmap-tools.ts";
+import { registerFeedbackTools } from "./feedback-tools.ts";
 import { attachPackTools } from "./pack-tools.ts";
 import { listRoadmaps, roadmapsBriefLine } from "@dodd/roadmaps";
 import { capBrief } from "./brief-cap.ts";
@@ -214,7 +215,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   const defaultHarness = opts.harness ?? process.env.DODD_HARNESS ?? "claude-code";
   const defaultActor = opts.actor ?? process.env.DODD_ACTOR ?? "claude";
   const allowEnvSessionId = opts.allowEnvSessionId ?? true;
-  const runAct = <T>(fn: () => T): T => withActivityActor(defaultActor, fn);
+  const runAct = <T>(fn: () => T): T => withActivityActor(defaultActor, fn, "mcp");
   const codeRoot = opts.codeRoot ?? resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   // Before any core tool registers: pack tools compose into the SDK's own list and call handlers.
   attachPackTools(server, { workspaceRoot, coreRoot: codeRoot });
@@ -228,6 +229,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     allowEnvSessionId,
   });
   registerSessionLogTools(server, workspaceRoot, ws.contentDir);
+  registerFeedbackTools(server, ws.stateDir, { harness: defaultHarness, actor: defaultActor, allowEnvSessionId });
   const store = () => openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir });
   /** Best effort: a numbered task answer saved by a process that stopped before
    *  delivering reaches its task on the next read. It completes a write the user

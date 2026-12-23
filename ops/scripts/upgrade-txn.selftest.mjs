@@ -16,6 +16,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flipLink, prepareVersion, readState, samePath, writeState } from './lib/versions.mjs';
+import { freePort as pickPort } from './lib/free-port.mjs';
 import { readRecord } from './lib/migrations.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -114,13 +115,7 @@ function initRepo(dir) {
   git(dir, 'config', 'commit.gpgsign', 'false');
 }
 const manifest = (version, extra = {}) => JSON.stringify({ schema: 'dodd.pack/1', id: 'fixture-pack', version, packApi: 1, host: { core: '>=1.0.0 <2.0.0' }, contributions: [], ...extra });
-const freePort = async () => {
-  const s = net.createServer();
-  await new Promise((resolve) => s.listen(0, '127.0.0.1', resolve));
-  const port = s.address().port;
-  await new Promise((resolve) => s.close(resolve));
-  return String(port);
-};
+const freePort = async () => String(await pickPort());
 const isListening = (port) => new Promise((resolve) => { const c = net.connect(Number(port), '127.0.0.1'); c.once('connect', () => { c.destroy(); resolve(true); }); c.once('error', () => resolve(false)); });
 const journals = (ws) => {
   const dir = path.join(ws, '.dodd', 'updates', 'txn');
@@ -537,7 +532,13 @@ try {
   fs.mkdirSync(tmpRoot);
   const scratchRoot = path.join(tmpRoot, 'dodd-scratch');
   const scratchEnv = { ...env, TMPDIR: tmpRoot, TEMP: tmpRoot, TMP: tmpRoot };
-  const acc = (extra, timeout = 5 * 60_000, more = {}) => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: { ...scratchEnv, ...more }, timeout });
+  const acc = (extra, timeout = 5 * 60_000, more = {}) => {
+    const r = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'update-acceptance.mjs'), '--artifacts', ...extra], { encoding: 'utf8', env: { ...scratchEnv, ...more }, timeout });
+    // A run with a stalled command: its thread states in full, because tail() below shows only the end of stderr.
+    const at = r.stderr?.indexOf('update-acceptance: the threads of ') ?? -1;
+    if (at >= 0) console.log(r.stderr.slice(at).trimEnd().split('\n').map((l) => `  ${l}`).join('\n'));
+    return r;
+  };
   const folderOf = (r) => /^update-acceptance: (.+?) \(/m.exec(r.stdout)?.[1];
   // A kept install's dependency links point into this checkout: removed first at the end, never followed.
   const linksOf = (dir) => { const nm = path.join(dir, 'node_modules'); for (const n of fs.existsSync(nm) ? fs.readdirSync(nm) : []) outward.push(path.join(nm, n)); };
@@ -625,6 +626,14 @@ try {
   const t0 = Date.now();
   const hung = acc(['--rows', 'a-setup', '--evidence', path.join(TMP, 'evidence-hang')], 60_000, { DODD_UPDATE_ACCEPTANCE_FAULT: 'hang', DODD_UPDATE_ACCEPTANCE_CMD_TIMEOUT_MS: '3000' });
   check('update-acceptance: a command that never exits is stopped at its limit and named, with its log', hung.status !== 0 && !hung.error && Date.now() - t0 < 45_000 && /fault-hang \(pid \d+\) stalled: no exit in 3 s.*fixture: waiting/.test(`${hung.stderr}${hung.stdout}`), tail(hung));
+  if (process.platform === 'linux') {
+    // What a stall needs to be explained afterwards: each thread with its name, state and the kernel function it waits in.
+    // Only the stopped command's file: with this short limit a slow command of a-setup may leave one too.
+    const pid = /fault-hang \(pid (\d+)\) stalled/.exec(`${hung.stderr}${hung.stdout}`)?.[1];
+    const states = (() => { try { return fs.readFileSync(path.join(TMP, 'evidence-hang', 'logs', `stall-${pid}.txt`), 'utf8'); } catch { return ''; } })();
+    check('update-acceptance: the threads of the stopped command are saved with its log and printed, and the message names the file', /fixture: waiting/.test(states) && hung.stderr.includes(states.trim())
+      && states.split('\n').filter((l) => /^ {2}\d+ \S+ state=[A-Z] wchan=\S+ ticks=\d+$/.test(l)).length > 1 && `${hung.stderr}${hung.stdout}`.includes(`stall-${pid}.txt has the states of its threads`), states || tail(hung));
+  }
   const inScratch = acc(['--rows', 'a-setup', '--out', path.join(scratchRoot, 'mine')]);
   check('update-acceptance: an --out inside the scratch root is refused (the sweeper would remove it), nothing created', inScratch.status === 2 && /inside the scratch root/.test(inScratch.stderr) && !fs.existsSync(path.join(scratchRoot, 'mine')), tail(inScratch));
 

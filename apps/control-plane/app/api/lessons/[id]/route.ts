@@ -1,7 +1,9 @@
+import { lessonDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { ActivationError, ID_RE, applyEscalation, approveLesson, currentLesson, escalatedRecord, lessonDigests, loadLessons, recordDigest, verifyLesson } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
+import { lessonRefusal } from "@/lib/review-refusal";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +24,10 @@ const headers = { "Cache-Control": "no-store" };
 const digestOrNull = (v: unknown) => v === null || (typeof v === "string" && /^[0-9a-f]{64}$/.test(v));
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  return recordingDecision(decide, lessonDecided)(req, { params });
+}
+
+async function decide(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!ID_RE.test(id)) return NextResponse.json({ error: "bad lesson id" }, { status: 400, headers });
   let body: Record<string, unknown>;
@@ -36,8 +42,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving a lesson change needs a click on the dashboard's Lessons page (Pending).", code: "browser-only" }, { status: 403, headers });
       if (body.confirmed !== true) return NextResponse.json({ error: "Confirm that you reviewed the change.", code: "unconfirmed" }, { status: 400, headers });
       if (!digestOrNull(body.expectedCurrentDigest) || !digestOrNull(body.expectedApprovedDigest)) return NextResponse.json({ error: "expectedCurrentDigest and expectedApprovedDigest are required (a digest or null)", code: "bad-request" }, { status: 400, headers });
-      const r = approveLesson(WORKSPACE_ROOT, id, { expectedCurrentDigest: body.expectedCurrentDigest as string | null, expectedApprovedDigest: body.expectedApprovedDigest as string | null });
-      return NextResponse.json(r, { headers });
+      const expectedApprovedDigest = body.expectedApprovedDigest as string | null;
+      try {
+        return NextResponse.json(approveLesson(WORKSPACE_ROOT, id, { expectedCurrentDigest: body.expectedCurrentDigest as string | null, expectedApprovedDigest }), { headers });
+      } catch (err) {
+        if (!(err instanceof ActivationError) || err.code !== "stale") throw err;
+        return NextResponse.json({ error: err.message, code: err.code, ...lessonRefusal(WORKSPACE_ROOT, id, expectedApprovedDigest) }, { status: 409, headers });
+      }
     }
     if (body.action === "escalate") {
       const before = loadLessons(WORKSPACE_ROOT, { useCache: false });

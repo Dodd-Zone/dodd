@@ -220,7 +220,7 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
     const store = taskStore(), settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
     projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
     tasks = store.list();
-    failed = someRefused(tasks);
+    failed = Boolean(settings.error) || someRefused(tasks); // the right to read settings.yaml can come back without a new date too
   } catch { failed = true; /* named with the tasks: a question then has no project */ }
 
   read("question", "Past questions can't be read.", () => {

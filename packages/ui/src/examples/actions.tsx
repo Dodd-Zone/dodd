@@ -13,6 +13,7 @@ import { textLinkHtml, type TextLinkOptions } from '../text-link/tree.ts';
 import { TextLink } from '../text-link/TextLink.tsx';
 import type { LinkButtonOptions } from '../link-button/tree.ts';
 import { LinkButton } from '../link-button/LinkButton.tsx';
+import { Textarea } from '../text-field/TextField.tsx';
 import { Tooltip } from '../tooltip/Tooltip.tsx';
 
 export interface Example {
@@ -134,6 +135,13 @@ const copies: Example[] = [
 copies.push(
   { component: 'Copy button', name: 'beside its value', node: <span className="ex-field"><code>pnpm --filter atlas build</code><CopyButton value="pnpm --filter atlas build" label="Copy command" /></span> },
   { component: 'Copy button', name: 'clipboard refused', node: <CopyButton value={FILE} label="Copy path" write={refuse} onResult={emit} /> },
+  {
+    component: 'Copy button',
+    name: 'words end at the button',
+    node: <div className="ex-end">{toReact(copyButtonTree({ value: FILE, label: 'Copy path', state: 'failed', align: 'end' }))}</div>,
+    html: `<div class="ex-end">${copyButtonHtml({ value: FILE, label: 'Copy path', state: 'failed', align: 'end' })}</div>`,
+  },
+  { component: 'Copy button', name: 'in a panel', node: <div className="ex-panel" onKeyDown={(e) => { if (e.key === 'Escape') emit('panel closes'); }}><CopyButton value="ATLAS-142" label="Copy ID" onResult={emit} /></div> },
 );
 
 const path = (name: string, options: PathOptions, frame = ''): Example => ({
@@ -202,6 +210,18 @@ function TrashFromMenu(): ReactElement {
   );
 }
 
+/** The host asks by itself while somebody writes. */
+function AskedWhileTyping(): ReactElement {
+  const [open, setOpen] = useState(false);
+  (globalThis as { doddAsk?: () => void }).doddAsk = () => setOpen(true);
+  return (
+    <div className="ex-row">
+      <Textarea aria-label="Comment on ATLAS-142" rows={1} />
+      <InlineConfirm {...trash} open={open} onOpenChange={setOpen} onConfirm={() => emit('trash')} trigger={<Button variant="destructive">Delete</Button>} />
+    </div>
+  );
+}
+
 const confirms: Example[] = [
   { name: 'idle', node: <ConfirmRow code="ATLAS" title="night-reconcile" {...run} tone="cost" busyOnConfirm /> },
   { name: 'cost', node: <ConfirmRow code="ORBIT" title="night-reconcile" {...run} tone="cost" defaultOpen /> },
@@ -209,6 +229,7 @@ const confirms: Example[] = [
   { name: 'plain', node: <ConfirmRow code="LYRA" title="dodd-core v2.4.1" question="Update now? The dashboard restarts for about 30 seconds." confirmLabel="Update" defaultOpen trigger={<Button>Update now</Button>} /> },
   { name: 'destructive', node: <ConfirmRow code="ATLAS-142" title="Retry failed payouts" {...trash} defaultOpen trigger={<Button variant="destructive">Delete</Button>} /> },
   { name: 'opened from a menu', node: <TrashFromMenu /> },
+  { name: 'opened while somebody types', node: <AskedWhileTyping /> },
 ].map((e) => ({ component: 'Inline confirm', frame: 'ex-wide', ...e }));
 confirms.push({
   component: 'Inline confirm',

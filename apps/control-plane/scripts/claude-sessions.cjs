@@ -21,6 +21,8 @@
 //   --project <name>       case-insensitive substring on basename(cwd)
 //   --since <dur>          7d / 2w / 30d / 24h / 60m — filter by mtime
 //   --all                  include junk sessions (default: hidden)
+//   --by me|agents|all     who started the session (default: everything). A T3 thread or
+//                          schedule marks its first message; see startedBy in sessions-shared.cjs
 //
 // Common:
 //   --limit <n>            max results (default 50)
@@ -29,14 +31,17 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const readline = require('readline');
 
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
 const FAST_READ_BYTES = 65536;
+// A long handover can push the first message past the fast read.
+const FAR_READ_BYTES = 262144;
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, readHead, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, finishList,
+  startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
+const { INJECTED_BLOCKS, isLocalEcho, isCleanContent, textBlocks, claudeTyped } = require('./sessions-said.cjs');
 
 const opts = parseArgs(process.argv.slice(2));
 const { filterTerms, detailId } = opts;
@@ -45,11 +50,6 @@ const SKIPPED_TYPES = new Set([
   'progress', 'queue-operation', 'last-prompt', 'pr-link', 'file-history-snapshot',
 ]);
 const SKIPPED_SYSTEM_SUBTYPES = new Set(['stop_hook_summary', 'turn_duration']);
-const NOISE_PREFIXES = [
-  /^<task-notification\b/i,
-  /^<local-command-(?:caveat|stdout|stderr)\b/i,
-  /^<command-(?:name|message|args)>/i,
-];
 const BAD_LABEL_PATTERNS = [
   /^Unknown skill[: ]/i,
   /^Error[: ]/i,
@@ -65,10 +65,6 @@ function flattenContent(content) {
   return '';
 }
 
-function isLocalEcho(s) {
-  return /^<(local-command-(?:caveat|stdout|stderr)|command-(?:name|message|args))\b/i.test(s);
-}
-
 function isSlashOnly(s) {
   if (/<command-(?:name|message)>/.test(s)) return true;
   if (/^\/[a-zA-Z0-9_:-]+\s*$/.test(s)) return true;
@@ -82,13 +78,6 @@ function isGenuineUser(msg) {
   if (isLocalEcho(c)) return false;
   if (isSlashOnly(c)) return false;
   if (c.length < 4) return false;
-  return true;
-}
-
-function isCleanContent(content, isMeta) {
-  if (isMeta) return false;
-  if (!content) return false;
-  for (const re of NOISE_PREFIXES) if (re.test(content)) return false;
   return true;
 }
 
@@ -141,36 +130,12 @@ function toolInputSummary(name, input) {
 // content block as its own line, so text blocks and tool calls are folded into
 // the open turn until the next genuine user message. Subagent (sidechain)
 // lines stay out; they would interleave with the main conversation.
-/** Text blocks of a message, newlines kept (flattenContent collapses them). */
-function textBlocks(content) {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .filter((c) => typeof c === 'string' || (c && c.type === 'text' && typeof c.text === 'string'))
-    .map((c) => (typeof c === 'string' ? c : c.text))
-    .join('\n\n');
-}
-
 /** A user line as the timeline shows it, or null when it is not something the
  *  person typed (tool results, meta lines, local command output). */
-// Blocks the harness adds to a user line; what is left is what the person typed.
-const INJECTED_BLOCKS = /<(system-reminder|task-notification|artifact-view-context|ci-monitor-event|side-sessions-event)\b[^>]*>[\s\S]*?(<\/\1>|$)/g;
-
 function userEntry(obj) {
-  if (obj.isMeta) return null;
-  const raw = textBlocks(obj.message.content).replace(INJECTED_BLOCKS, '').trim();
-  if (!raw) return null;
-  if (/^\[Request interrupted by user[^\]]*\]$/.test(raw)) return null;
-  // A slash command the person ran shows as the command, before the noise
-  // check (whose prefixes include the command tags).
-  const cmd = raw.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);
-  if (cmd) {
-    const argsM = raw.match(/<command-args>([\s\S]*?)<\/command-args>/);
-    const a = argsM ? argsM[1].trim() : '';
-    return { role: 'user', timestamp: obj.timestamp || null, command: true, ...clip(a ? `${cmd[1]} ${a}` : cmd[1]) };
-  }
-  if (isLocalEcho(raw) || !isCleanContent(raw, false)) return null;
-  return { role: 'user', timestamp: obj.timestamp || null, ...clip(raw) };
+  const typed = claudeTyped(obj);
+  if (!typed) return null;
+  return { role: 'user', timestamp: obj.timestamp || null, ...(typed.command ? { command: true } : {}), ...clip(typed.text) };
 }
 
 function tagText(block, name) {
@@ -228,21 +193,27 @@ function detectRename(obj) {
   return m ? m[1].trim() : null;
 }
 
+/** The first thing said to the session: it tells who started it. */
+const firstMessage = (userMessages) => userMessages.find((m) => !m.isMeta);
+
 function pickLabel({ renameLabel, summaryLabel, userMessages }) {
-  if (renameLabel) return renameLabel.slice(0, 240);
-  if (summaryLabel) return summaryLabel.slice(0, 240);
+  for (const given of [renameLabel, summaryLabel]) {
+    const name = given && withoutT3Note(given);
+    if (name) return titleOf(name);
+  }
+  userMessages = userMessages.map((m) => ({ ...m, content: withoutT3Note(m.content) })).filter((m) => m.content);
 
   // Tier 1: among first 5 genuine candidates, prefer the most informative
   const genuineCandidates = userMessages.filter(isGenuineUser).slice(0, 5);
   const goodCandidates = genuineCandidates.filter(m => !isBadLabelCandidate(m.content));
   if (goodCandidates.length) {
     goodCandidates.sort((a, b) => b.content.length - a.content.length);
-    return goodCandidates[0].content.slice(0, 240);
+    return titleOf(goodCandidates[0].content);
   }
 
   // Fallbacks
-  if (genuineCandidates.length) return genuineCandidates[0].content.slice(0, 240);
-  if (userMessages.length) return userMessages[0].content.slice(0, 240);
+  if (genuineCandidates.length) return titleOf(genuineCandidates[0].content);
+  if (userMessages.length) return titleOf(userMessages[0].content);
   return '(empty session)';
 }
 
@@ -285,14 +256,14 @@ function listProjectFiles() {
   return files;
 }
 
-function readSessionFast(filePath) {
+function readSessionFast(filePath, bytes = FAST_READ_BYTES) {
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
 
-  const lines = readHead(filePath, FAST_READ_BYTES);
+  const lines = readHead(filePath, bytes);
   if (!lines) return null;
 
-  let sessionId = null, cwd = null, startTime = null;
+  let sessionId = null, cwd = null, startTime = null, entrypoint = null;
   let firstAssistantModel = null;
   let renameLabel = null, summaryLabel = null;
   const userMessages = [];
@@ -315,6 +286,7 @@ function readSessionFast(filePath) {
     if (!sessionId && obj.sessionId) sessionId = obj.sessionId;
     if (!cwd && obj.cwd) cwd = obj.cwd;
     if (!startTime && obj.timestamp) startTime = obj.timestamp;
+    if (!entrypoint && obj.entrypoint) entrypoint = obj.entrypoint;
 
     if (obj.type === 'user' && obj.message) {
       // Without the blocks the harness injects (a linked session's first message
@@ -326,6 +298,10 @@ function readSessionFast(filePath) {
     }
   }
 
+  const first = firstMessage(userMessages);
+  // Who started it needs the first message. The plain list hides a session
+  // without one in the fast read, as it always did.
+  if (!first && (opts.by || opts.includeJunk) && bytes < FAR_READ_BYTES && stat.size > bytes) return readSessionFast(filePath, FAR_READ_BYTES);
   if (!sessionId) return null;
 
   const label = pickLabel({ renameLabel, summaryLabel, userMessages });
@@ -342,21 +318,21 @@ function readSessionFast(filePath) {
     mtime: stat.mtime.toISOString(),
     sizeBytes: stat.size,
     model: shortModel(firstAssistantModel),
+    startedBy: startedBy(first && first.content),
+    ranIn: ranIn(entrypoint),
     label,
     job,
     isJunk,
   };
 }
 
-async function readSessionDeep(filePath, { timeline = false, terms = null } = {}) {
+async function readSessionDeep(filePath, { timeline = false, terms = null, by = null } = {}) {
   const search = terms && terms.length ? newSearch(terms) : null;
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
 
-  const fileStream = fs.createReadStream(filePath, { encoding: 'utf8' });
-  const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
-
-  let sessionId = null, cwd = null, startTime = null, endTime = null;
+  let sessionId = null, cwd = null, startTime = null, endTime = null, entrypoint = null;
+  let who = null;
   let firstAssistantModel = null;
   let renameLabel = null, summaryLabel = null;
   const userMessages = [];
@@ -382,7 +358,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
   let turn = null;
   let turnCount = 0;
 
-  for await (const line of rl) {
+  for await (const line of linesOf(filePath)) {
     if (!line.trim()) continue;
     totalLines++;
     let obj;
@@ -407,6 +383,7 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
     }
     if (!sessionId && obj.sessionId) sessionId = obj.sessionId;
     if (!cwd && obj.cwd) cwd = obj.cwd;
+    if (!entrypoint && obj.entrypoint) entrypoint = obj.entrypoint;
 
     if (obj.isSidechain === true) sidechainCount++;
     if (typeof obj.costUSD === 'number') costUSD += obj.costUSD;
@@ -417,6 +394,11 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
       // starts with a system-reminder, which became its title).
       const c = flattenContent(obj.message.content).replace(INJECTED_BLOCKS, '').replace(/\s+/g, ' ').trim();
       if (c) userMessages.push({ timestamp: obj.timestamp || null, content: c, isMeta: !!obj.isMeta });
+      if (who === null && c && !obj.isMeta) {
+        who = startedBy(c);
+        // The search leaves a session it is not asked about here, not at the end of the file.
+        if (!wantedBy(who, by)) return null;
+      }
       if (search) {
         if (!obj.isMeta) searchChunk(search, 'you', textBlocks(obj.message.content).replace(INJECTED_BLOCKS, ''));
         if (Array.isArray(obj.message.content)) {
@@ -564,6 +546,8 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
       total: inputTokens + outputTokens + cacheCreationTokens + cacheReadTokens,
     },
     costUSD,
+    startedBy: who || 'me',
+    ranIn: ranIn(entrypoint),
     label,
     isJunk,
     userMessages,
@@ -606,8 +590,8 @@ async function readSessionDeep(filePath, { timeline = false, terms = null } = {}
   }
 
   const sessions = filterTerms.length
-    ? await processInChunks(files, opts.concurrency, (f) => readSessionDeep(f, { terms: filterTerms }))
-    : files.map(readSessionFast);
+    ? await processInChunks(files, opts.concurrency, (f) => readSessionDeep(f, { terms: filterTerms, by: opts.by }))
+    : files.map((f) => readSessionFast(f));
   const out = finishList(sessions, opts, filterTerms.length > 0);
 
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');
