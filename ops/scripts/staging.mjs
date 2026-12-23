@@ -312,7 +312,7 @@ const commands = {
     if (swapped.leftover) console.log(`  note: the old copy could not be deleted; remove ${swapped.leftover} yourself`);
     console.log(`  ${stats.files} files, ${stats.dbs} database(s) by online backup, ${rewritten} file(s) pointed at dev${stats.skipped.length ? `; skipped ${stats.skipped.length}: ${stats.skipped.join(', ')}` : ''}`);
     if (stats.nested.length) console.log(`  nested workspace copies not copied (the state backup leaves them out too): ${stats.nested.join(', ')}`);
-    if (stats.machine.length) console.log(`  not copied, because they belong to this machine's running workspace: ${stats.machine.join(', ')}`);
+    if (stats.machine.length) console.log(`  not copied, because they belong to this machine's running workspace or are built again: ${stats.machine.join(', ')}`);
     console.log(`  dodd.config.yaml: instance.staging, scheduler paused; no config file names the prod workspace. start.bat starts the staging dashboard on ${port}.`);
     console.log(`\nNext: node ops/scripts/staging.mjs start (or ${path.join(L.stagingWs, 'start.bat')}).`);
   },

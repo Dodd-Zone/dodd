@@ -52,6 +52,14 @@ import net from 'node:net';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+// Self-contained twin of lib/no-background-compile.mjs, which says why: without V8's background compile threads
+// this command always ends. It starts itself again in place, before anything has run.
+const V8_OPTIONS = ['--no-concurrent-recompilation', '--no-concurrent-sparkplug'];
+if (process.platform !== 'win32' && process.execve && !V8_OPTIONS.every((o) => process.execArgv.includes(o))) {
+  try { process.execve(process.execPath, [process.execPath, ...process.execArgv, ...V8_OPTIONS, ...process.argv.slice(1)]); }
+  catch { /* refused by the system: Node 26.1 and newer go on without the options; Node 24 and 26.0 end here, before anything has run */ }
+}
+
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
 const opt = (n) => {
