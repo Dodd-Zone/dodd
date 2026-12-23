@@ -1,6 +1,6 @@
 // Made-up records that open beside their list, for the example of the page kit. What is changed lives as long as the server.
-// The cookie `dodd-example` says how the record is read: "slow", "failed" or as it is; with "held-list" the rows are read,
-// and come only when a test lets them go.
+// The cookie `dodd-example` says how the record is read: "held", "failed" or as it is; with "held-list" the rows are. What is held is read,
+// and comes only when a test lets it go.
 // T-0004 can be read only in part.
 
 import { cookies } from "next/headers";
@@ -21,18 +21,18 @@ const all = (): ExampleRecord[] => Array.from({ length: 40 }, (_, i) => {
   return { ...task, note: "Ask the bank first.", place: "Room 4", steps: Array.from({ length: 30 }, (_, n) => `Step ${n + 1}`), ...changes.get(task.id) };
 });
 
-/** The lists that were read and are held back, each with what lets it go. */
-export const heldLists: (() => void)[] = ((globalThis as { doddExampleHeld?: (() => void)[] }).doddExampleHeld ??= []);
+/** The lists and records that are held back, each with what lets it go. */
+export const held: (() => void)[] = ((globalThis as { doddExampleHeld?: (() => void)[] }).doddExampleHeld ??= []);
 
 export const loadExampleRecords = pageLoader("example-records", { rows: [] as ExampleTask[] }, async () => {
   const rows = all();
-  if ((await cookies()).get("dodd-example")?.value === "held-list") await new Promise<void>((go) => heldLists.push(go));
+  if ((await cookies()).get("dodd-example")?.value === "held-list") await new Promise<void>((go) => held.push(go));
   return { rows };
 });
 
 export const loadExampleRecord = recordLoader<ExampleRecord>("example-record", async (id) => {
   const state = (await cookies()).get("dodd-example")?.value;
-  if (state === "slow") await new Promise((done) => setTimeout(done, 1500));
+  if (state === "held") await new Promise<void>((go) => held.push(go));
   if (state === "failed") throw new Error("The file is locked");
   const found = changes.get(id)?.gone ? null : all().find((r) => r.id === id);
   return found ? { ...found, partial: id === "T-0004" ? [{ name: "steps.yaml", reason: "Line 3 is not valid YAML" }] : [] } : null;
