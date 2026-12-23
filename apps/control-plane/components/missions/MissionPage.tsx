@@ -38,13 +38,17 @@ const NO_TIE: Tie = { waiting: [], working: [] };
 /** A link to one of the sections leads there once, when what it names is drawn: what waits is read after the page. */
 function Arrival() {
   useContext(TiesContext);
-  const followed = useRef(false);
+  // The section the address named when the page came; "" once there is nothing left to follow. A section the address gets later
+  // is the browser's to go to: followed again here, it would take the focus off the row a task was opened from.
+  const wanted = useRef<string | null>(null);
   useEffect(() => {
-    if (followed.current) return;
-    const id = window.location.hash.slice(1);
-    const at = SECTIONS.includes(id) ? document.getElementById(id) : null;
+    if (wanted.current === null) {
+      const id = window.location.hash.slice(1);
+      wanted.current = SECTIONS.includes(id) ? id : "";
+    }
+    const at = wanted.current ? document.getElementById(wanted.current) : null;
     if (!at?.childElementCount) return;
-    followed.current = true;
+    wanted.current = "";
     at.scrollIntoView({ block: "start" });
     at.focus({ preventScroll: true });
   });

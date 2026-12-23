@@ -23,6 +23,8 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   assert.equal(made.status(), 201, "the seed task was created");
   const { id } = await made.json();
   const TASK = `/tasks?task=${id}`;
+  // A task of a mission opens on the mission's own page, over it.
+  const ON_MISSION = `/missions/${MISSION}?task=${id}`;
 
   const opened = async (p = page) => {
     await p.locator(".dodd-panel").filter({ hasText: `${id}-` }).first().waitFor({ state: "visible" }); // its file
@@ -33,7 +35,7 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
     await p.getByRole("link", { name: title, exact: true }).waitFor();
     await settled(p);
     await p.getByRole("link", { name: title, exact: true }).click();
-    await at(TASK, p);
+    await at(ON_MISSION, p);
     await opened(p);
   };
 
@@ -69,14 +71,14 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   await page.keyboard.press("Escape");
   await at("/tasks");
 
-  // A browser without the Navigation API: replaced with the list, still in the dashboard.
+  // A browser without the Navigation API: replaced with the page it lies on, still in the dashboard.
   const old = await ctx.newPage();
   await old.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined, configurable: true }));
   await old.goto(`${base}${FROM_MISSION}`);
   await settle(old);
   await openFromMission(old);
   await old.keyboard.press("Escape");
-  await at("/tasks", old);
+  await at(`/missions/${MISSION}`, old);
   await old.close();
 
   if (phone) return; // the record covers the list, so there is no moving between records
@@ -198,17 +200,19 @@ flow("address.stale-status", { server: "rw" }, async ({ page, phone, base, go })
   await page.getByRole("link", { name: title, exact: true }).waitFor();
   await settled(page);
   await page.getByRole("link", { name: title, exact: true }).click();
-  const status = page.locator(".dodd-panel").getByRole("combobox", { name: "Status" });
+  // The task's panel: the mission's page under it has a status of its own.
+  const status = page.locator(".dodd-over > .dodd-panel").getByRole("combobox", { name: "Status" });
   await status.waitFor({ state: "visible" });
   await settle(page);
   await settled(page);
   // Hold the page's own re-reads, so the close always lands while the one after the save is in flight.
-  await page.route(/\/tasks\?/, async (route) => {
+  const under = new RegExp(`/missions/${MISSION}\\?`);
+  await page.route(under, async (route) => {
     if (route.request().headers().rsc) await new Promise((r) => setTimeout(r, 1500));
     await route.continue().catch(() => {});
   });
   await status.click();
-  const read = reread(page, /\/tasks\?/);
+  const read = reread(page, under);
   await page.getByRole("option", { name: "Doing" }).click();
   await read;
   await cross(page).click();

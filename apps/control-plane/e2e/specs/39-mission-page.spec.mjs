@@ -63,6 +63,7 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
   const tasks = section(page, "Tasks");
   assert.equal(await tasks.getByRole("listitem").count(), 9);
   const done = tasks.locator("summary", { hasText: "Done · 2" });
+  await settled(page);
   await done.click();
   await eventually(async () => assert.equal(await tasks.getByRole("listitem").count(), 11));
 
@@ -71,7 +72,7 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
   assert.equal(await text.getByRole("heading", { name: PAYOUTS }).count(), 0, "the title stands over the page already");
   assert.match(await said(text), /content\/missions\/payouts-reliability\/README\.md/);
   await text.locator("summary", { hasText: "Details" }).click();
-  await text.getByText("retries", { exact: false }).first().waitFor();
+  await text.getByText("project", { exact: true }).waitFor();
 
   await expectNotClipped(page);
   await expectAccessible(page);
