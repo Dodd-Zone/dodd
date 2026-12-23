@@ -7,18 +7,23 @@ import "server-only";
 import { broadPrompts, currentLesson, entryProblem, lessonFromCandidate, lessonNames, LESSONS_DIR, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
 import { pendingGroups, sha256, type PendingGroup } from "@dodd/activation";
 import { readDecisions } from "@dodd/tasks";
+import { dashboardAddress, getFeedback } from "@dodd/tasks/feedback";
 import { STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { readArchive } from "@/lib/data/inbound-archive";
 import { getProposalsState } from "@/lib/data/proposals";
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
+import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
 import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewAction, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
 import { readStoredUpdate, readUpdate } from "@/lib/review-reader";
 
 type Fact = [label: string, value: string | number | null | undefined | false];
-interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; revision: Fact[]; changes?: { label: string; before: string; after: string }[]; remark?: string; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
+interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; facts?: { label: string; value: string | null; href?: string | null }[]; texts?: { label: string; value: string | null; code?: boolean }[]; revision: Fact[]; changes?: { label: string; before: string; after: string }[]; remark?: string; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
 
 /** These are decided in one store and wait again through another, so "decided" holds only when both were read. */
 const WAITS_AGAIN: ReviewKind[] = ["lesson", "activation", "inbound"];
+
+/** The records these reasons name by an id: the damage of another one says nothing about this one. */
+const NAMED: Partial<Record<ReviewKind, RegExp>> = { question: /\bQ-/, feedback: /\bF-/ };
 
 /** One waiting item by its address (`?item=`), or why there is none: decided, unknown, or in a store that can't be read. */
 export async function loadReviewItem(id: string): Promise<ReviewItemView> {
@@ -36,8 +41,7 @@ export async function loadReviewItem(id: string): Promise<ReviewItemView> {
       return { status: "unread", id, reason: "Its record is damaged, so it can't be shown." };
     }
   }
-  // A question is named by its id, so another one's damage says nothing about this one.
-  const reasons = [...stores.notices.map((n) => `${n.title}. ${n.effect}`), ...stores.unread.filter((u) => u.source === kind && !(kind === "question" && /\bQ-/.test(u.reason) && !u.reason.includes(ref))).map((u) => u.reason)];
+  const reasons = [...stores.notices.map((n) => `${n.title}. ${n.effect}`), ...stores.unread.filter((u) => u.source === kind && !(NAMED[kind]?.test(u.reason) && !u.reason.includes(ref))).map((u) => u.reason)];
   if (!reasons.length || !WAITS_AGAIN.includes(kind)) {
     try {
       const at = decidedAt(kind, ref, stores);
@@ -63,6 +67,8 @@ function waiting(item: ReviewQueueItem, p: Panel, { kind, record }: ReviewRecord
   const text = (p.summary ?? []).flatMap((s) => (s?.trim() ? [visible(s.trim())] : [])).join("\n\n");
   return {
     status: "waiting", item, summary: text || null, evidence: p.evidence ?? { references: [], sessions: [] },
+    facts: (p.facts ?? []).flatMap(({ label, value, href }) => (value ? [{ label, value: visible(value), href: href ?? null }] : [])),
+    texts: (p.texts ?? []).flatMap(({ label, value, code }) => (value ? [{ label, value: visible(value), code: code ?? false }] : [])),
     changes: (p.changes ?? []).map((c) => ({ label: c.label, before: visible(c.before), after: visible(c.after) })), remark: p.remark ?? null,
     revision: p.revision.flatMap(([label, value]) => (value === null || value === undefined || value === false || value === "" ? [] : [{ label, value: visible(String(value)) }])),
     files: p.files ?? [],
@@ -103,6 +109,11 @@ function decidedAt(kind: ReviewKind, ref: string, { shared }: ReviewStores): str
   if (kind === "activation") {
     const group = ref.replace(/\|restore$/, ""), times = (shared?.activation?.receipts ?? []).filter((r) => r.group === group && (r.action === "restore") === (group !== ref)).map((r) => r.at);
     return times.sort().at(-1);
+  }
+  if (kind === "feedback") {
+    // A rejected one is deleted, so nothing says that it was there.
+    const report = getFeedback(STATE_ROOT, ref);
+    return report?.by.who === "agent" && report.state === "kept" ? report.keptAt : undefined;
   }
   if (kind !== "inbound") return undefined;
   const at = ref.indexOf("/"), entry = readArchive()[`${ref.slice(0, at)}:${ref.slice(at + 1)}`];
@@ -246,6 +257,14 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
         evidence: seenIn([item.source, ...(item.mentions ?? [])]),
         revision: [["Idea", item.cid], ["Layer", layer], ["Raised", raised === 1 ? "once" : `${raised} times`], ["Open issue with the same idea", item.openIssue], ["Shown as", r.expected]],
         mergeTargets: () => { const { pending, sent } = getProposalsState(); return [...pending, ...sent].filter((i) => i.cid !== item.cid).map((i) => ({ id: i.cid, title: i.draft.title, expected: shownDigest("proposal-target", i) })); },
+      };
+    }
+    case "feedback": {
+      const { id, at, kind: about, page, record: address, happened, expected, details, image } = r.report;
+      return {
+        facts: [{ label: "Kind", value: FEEDBACK_KIND_NAMES[about] }, { label: "Page", value: page }, { label: "Address", value: address, href: address && dashboardAddress(address) === address ? address : null }],
+        texts: [{ label: "What happened", value: happened }, { label: "What was expected", value: expected }, { label: "Technical details", value: details, code: true }],
+        revision: [["Report", id], ["Written", day(at)], ["Picture", image && `${image.type}, ${image.bytes} bytes`], ["Shown as", r.expected]],
       };
     }
     default: return { revision: [["Source", r.sourceLabel], ["Record", r.key], ["Last activity", day(r.activityAt)]] };

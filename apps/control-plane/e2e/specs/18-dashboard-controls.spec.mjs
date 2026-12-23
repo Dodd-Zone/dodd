@@ -97,7 +97,7 @@ flow("The agenda names its status change and keeps the waiting queue reachable",
 });
 
 flow("Whole words filters project context and keeps the query", {}, async ({ page, go }) => {
-  await go("/library/project-context?project=ATLAS&q=Atla");
+  await go("/projects/ATLAS?tab=context&q=Atla");
   const inspector = page.getByRole("region", { name: "Project context inspector", exact: true });
   const toggle = inspector.getByRole("checkbox", { name: "Whole words", exact: true });
   const excerpts = inspector.getByText("An excerpt around the match.").filter({ visible: true });

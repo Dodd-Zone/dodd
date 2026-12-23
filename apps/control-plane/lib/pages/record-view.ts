@@ -15,12 +15,3 @@ export function recordLoader<T extends object>(name: string, read: (id: string) 
 /** The route a panel reads its record from: `export const GET = recordRoute(loadMission)`, asked with `?id=`. */
 export const recordRoute = <T extends object>(load: (id: string) => Promise<RecordView<T>>) => async (req: Request) =>
   Response.json(await load(new URL(req.url).searchParams.get("id") ?? ""), { headers: { "Cache-Control": "no-store" } });
-
-/** The id in the address of a record's own page. Next hands it over as it stands there: "%20" for a space. */
-export function idOf(part: string): string {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part; // not an encoding: the record is then missing under this name
-  }
-}

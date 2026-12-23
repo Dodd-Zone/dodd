@@ -99,6 +99,7 @@
   display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px;
   border: 0; border-radius: var(--radius); background: transparent; color: var(--fg-2); cursor: pointer;
 }
+.c-inspector-back { display: none; }
 .c-inspector-close:hover { background: var(--surface-3); color: var(--fg); }
 .c-inspector-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .c-inspector-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px 16px; }
@@ -126,7 +127,11 @@
 }
 @media (max-width: 760px) {
   .c-inspector[data-modal] { width: 100vw; border-left: 0; padding-bottom: env(safe-area-inset-bottom); }
-  .c-inspector-close { width: 44px; height: 44px; }
+  .c-inspector-head { flex-wrap: wrap; }
+  .c-inspector-close { order: -1; display: flex; margin: -8px auto -4px -8px; width: auto; height: 44px; padding-inline: 4px 8px; }
+  .c-inspector-titles { flex-basis: 100%; }
+  .c-inspector-x { display: none; }
+  .c-inspector-back { display: inline-flex; align-items: center; gap: 6px; font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
 }
 
 /* The scrim behind a modal sheet (761-1240px, and an overlay sheet at every width above a phone): the page
@@ -191,8 +196,7 @@
    emerald, Protected violet, Off a muted tint. Existing page tags share
    this shape and keep their own status colors. */
 .badge, .sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag,
-.jtag, .tk-chip, .tk-token, .ss-tag, .rm-pill, .rm-you,
-.rm-live-pill, .rm-pr-badge, .rm-tag, .inv-status, .inv-ticket, .tc-kind,
+.jtag, .tk-chip, .tk-token, .ss-tag, .inv-status, .inv-ticket, .tc-kind,
 .tk-tag, .tk-pill, .sd-toolchip, .td-now-tag, .td-kind, .td-cont-state, .mr-status, .c-tag {
   --c: var(--fg-2);
   --t: var(--surface-2);

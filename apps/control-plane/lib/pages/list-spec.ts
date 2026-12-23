@@ -12,6 +12,8 @@ const MOST_CHIPS = 4;
 export interface ListOption {
   value: string;
   label: string;
+  /** What it is, at the end of its line in the list: the name of a project. */
+  hint?: string;
 }
 
 export interface ListField<R> {
@@ -33,9 +35,9 @@ export type ListValues = Record<string, string | string[]>;
 /** Free text: a row is kept when its words hold every word that was typed. */
 export const search = <R>(label: string, words: ListField<R>["words"]): ListField<R> => ({ kind: "search", label, param: text(), options: [], words });
 
-/** One of a few fixed values, or All. A row may answer to several: a task that is `doing` is also `open`. */
+/** One of a few fixed values, or All. A row may answer to several: a task that is `doing` is also `open`. A link may ask for one that it doesn't have: the list says so. */
 export const pick = <R>(label: string, options: Record<string, string>, of: ListField<R>["of"], first = ALL): ListField<R> => ({
-  kind: "filter", label, of, param: one([ALL, ...Object.keys(options)], first),
+  kind: "filter", label, of, param: { ...one([ALL, ...Object.keys(options)], first), any: true },
   options: [{ value: ALL, label: "All" }, ...Object.entries(options).map(([value, name]) => ({ value, label: name }))],
 });
 
@@ -48,9 +50,9 @@ export const several = <R>(label: string, options: readonly ListOption[], of: Li
   options: [{ value: first ? ALL : "", label: "All" }, ...options],
 });
 
-/** Values that name themselves, such as project keys. `none` names the choice for the rows that have none (the value NONE). */
+/** Values that name themselves, such as project keys, by the alphabet. `none` names the choice for the rows that have none (the value NONE). */
 export const choose = <R>(label: string, values: readonly string[], of: ListField<R>["of"], none = "None"): ListField<R> =>
-  several(label, values.map((value) => ({ value, label: value === NONE ? none : value })), of);
+  several(label, [...values].sort((a, b) => Number(a === NONE) - Number(b === NONE) || a.localeCompare(b)).map((value) => ({ value, label: value === NONE ? none : value })), of);
 
 /** What only a link asks for: "Due: overdue". One that no record answers to stays, too. */
 export const linked = <R>(label: string, options: Record<string, string>, of: ListField<R>["of"]): ListField<R> => ({
@@ -73,6 +75,15 @@ export const everything = <R>(fields: ListFields<R>): ListValues => Object.fromE
 
 /** A value in words. A link can name several, and one that no option has stands as it is. */
 export const wordsOf = (options: readonly ListOption[], value: string | readonly string[]): string => [value].flat().map((v) => options.find((o) => o.value === v)?.label ?? v).join(", ");
+
+/** A value that leaves rows out: not All. */
+export const hides = (value: string | string[]): boolean => [value].flat().some((v) => v && v !== ALL);
+
+/** What a link asks for and the filter doesn't have, in words: 'Status has no "nonsense"'. */
+export function notThere<R>(field: ListField<R>, value: string | string[]): string | undefined {
+  const missing = field.kind === "filter" ? [value].flat().filter((v) => v && !field.options.some((o) => o.value === v)) : [];
+  return missing.length ? `${field.label} has no ${missing.map((v) => `"${v}"`).join(", ")}` : undefined;
+}
 
 /** The field is not at its first value. */
 export function isSet<R>({ param }: ListField<R>, value: string | string[]): boolean {

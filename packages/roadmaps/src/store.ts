@@ -890,8 +890,8 @@ function readRoadmapDir(
   // What can't be read may name another project or another mission, so then the missions don't speak for the roadmap.
   const unread = !!parseError || readmeBroken || streamErrors.length > 0 || ![fm.missions, cfg.missions].every(isTextList);
   const project = written !== undefined ? projects.keyOf(written) : unread ? undefined : projects.sharedBy(missions);
-  // The project may stand in a file that can't be read.
-  const projectUnread = written === undefined && (readmeBroken || projects.anyUnread(missions));
+  // The project may stand in a file that can't be read, or follow from a mission that such a file names.
+  const projectUnread = written === undefined && (unread || projects.anyUnread(missions));
   if (written !== undefined && !project) {
     notes.projectProblem =
       typeof written === "object"
@@ -960,6 +960,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         summary: r.summary,
         updated: r.updated,
         ...(r.project ? { project: r.project } : {}),
+        ...(r.projectUnread ? { projectUnread: true } : {}),
         streamCount: r.streams.length,
         streams: r.streams.map((s) => ({ id: s.id, title: s.title, pct: s.counts.pct })),
         waiting,

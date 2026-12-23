@@ -718,6 +718,8 @@ phases:
     };
     const listed = listRoadmaps(content, state);
     assert.deepEqual(Object.fromEntries(listed.map((r) => [r.slug, r.project])), expected);
+    for (const r of listed) assert.equal(r.projectUnread, getRoadmap(content, state, r.slug)!.projectUnread, `${r.slug}: the list says it, too`);
+    assert.deepEqual(listed.filter((r) => r.projectUnread).map((r) => r.slug).sort(), ["mission-not-text", "missions-not-a-list", "readme-unread", "stream-unread", "unparsed"], "what would say it can't be read");
     for (const [slug, project] of Object.entries(expected)) {
       const one = getRoadmap(content, state, slug)!;
       assert.equal(one.project, project, slug);

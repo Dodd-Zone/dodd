@@ -5,7 +5,7 @@ import { isTypingTarget, singleKeyAllowed } from "@/lib/shortcuts";
 
 const LINK = "a[data-part='title']";
 /** Where the record stands beside its list, and not over it. As in app/styles/dodd-page.css. */
-const BESIDE = "(min-width: 1241px)";
+export const BESIDE = "(min-width: 1241px)";
 
 export interface OpenRecord<R> {
   /** Its id, while one is open. */
@@ -15,8 +15,9 @@ export interface OpenRecord<R> {
 }
 
 /**
- * The open record in its list. It is scrolled into view when it opens, and ↑/↓ (from a row) and j/k (from anywhere but a field, where the
- * owner has them on) go to the row before or after. Beside the list the record moves along; without one only the focus moves.
+ * The open record in its list. It is scrolled into view when it opens, and ↑/↓ (from a row, or from the title of its record, where Enter
+ * leads) and j/k (from anywhere but a field, where the owner has them on) go to the row before or after. Beside the list the record moves
+ * along; without one only the focus moves.
  * `ids`: the records of the drawn rows, in their order.
  */
 export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRecord<never> | undefined, ids: readonly string[]) {
@@ -30,7 +31,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
   // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
-  // to takes it after that, unless another step came first.
+  // to takes it after that, unless another step came first or the focus has gone on, such as with Enter into the record. A dialog that has
+  // opened by then, such as the question about typed text, keeps the focus: Enter is meant for it. It gives the focus back when it closes.
   const stepped = useRef<string>(null);
   useEffect(() => {
     if (!drawn || stepped.current !== id) return;
@@ -38,17 +40,19 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     setTimeout(() => {
       if (stepped.current !== id) return;
       stepped.current = null;
-      row?.focus({ preventScroll: true });
+      const here = document.activeElement;
+      if (!dialogOpen() && (!here || here === document.body || list.current?.contains(here))) row?.focus({ preventScroll: true });
     }, 0);
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each step
 
   const press = (e: KeyboardEvent) => {
-    if (!record || e.defaultPrevented || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+    if (!record || e.defaultPrevented || dialogOpen()) return;
     const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
     if (!arrow && e.key !== "j" && e.key !== "k") return;
     const here = document.activeElement;
     const inList = Boolean(here && list.current?.contains(here));
-    if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || (drawn && here === document.body)) : !singleKeyAllowed(e)) return;
+    const onTitle = Boolean(here?.matches("h2[tabindex='-1']") && here.closest(".dodd-page > [data-part='panel']"));
+    if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || (drawn && (onTitle || here === document.body))) : !singleKeyAllowed(e)) return;
     const links = all();
     const shown = links.filter((a) => !a.closest("details:not([open])"));
     const from = inList && here !== list.current ? here : links[at];
@@ -75,4 +79,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, [steps]);
+}
+
+function dialogOpen() {
+  return document.querySelector('[aria-modal="true"], dialog[open]') !== null;
 }

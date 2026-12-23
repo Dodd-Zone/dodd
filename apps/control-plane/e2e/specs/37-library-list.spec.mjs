@@ -132,6 +132,50 @@ flow("library.typed", desktop, async ({ page, go }) => {
   }
 });
 
+// The keys of a list put the focus on the row they went to, a moment later. The question about typed text can be open by then, and has to
+// keep the focus: Enter behind it answers nothing. Here that moment comes only once the question is open.
+flow("library.question-focus", desktop, async ({ page, go }) => {
+  const clean = own("asked", "A note to be asked about", "The first text.");
+  const TEXT = "The first text.\n\nHalf a senten";
+  const text = page.locator("textarea.ie-body");
+  const question = page.getByRole("alertdialog", { name: "Discard what you typed?" });
+  await page.addInitScript(() => {
+    const soon = window.setTimeout;
+    window.setTimeout = (fn, ms, ...rest) => (!ms && globalThis.late ? void globalThis.late.push(() => fn(...rest)) : soon(fn, ms, ...rest));
+  });
+  /** From the first mission to the second one, with "j". */
+  const step = async () => {
+    await links(page).first().focus();
+    await page.evaluate(() => { globalThis.late = []; });
+    await page.keyboard.press("j");
+    await question.waitFor();
+    await eventually(async () => assert.equal(await focused(page), "Keep editing"));
+    const late = await page.evaluate(() => { const all = globalThis.late; globalThis.late = null; all.forEach((fn) => fn()); return all.length; });
+    assert.ok(late > 0, "the late focus was held");
+    assert.equal(await focused(page), "Keep editing", "the focus stays in the question");
+  };
+  try {
+    await go(url(`${at(idOf.note("asked"))}&type=mission`));
+    await button(page, "Edit").click();
+    await text.fill(TEXT);
+    await step();
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "detached" });
+    await eventually(() => assert.equal(item(page), idOf.note("asked"), "the address names the note again"));
+    assert.equal(await text.inputValue(), TEXT);
+
+    await step();
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(page), "Discard");
+    await page.keyboard.press("Enter");
+    await text.waitFor({ state: "detached" });
+    assert.notEqual(item(page), idOf.note("asked"));
+    await eventually(async () => assert.equal(await links(page).nth(1).evaluate((e) => e === document.activeElement), true, "then the row that was stepped to has it"));
+  } finally {
+    clean();
+  }
+});
+
 const saveKey = (page) => page.locator(".ie").getByRole("button", { name: "Save", exact: true }).press("Enter");
 const onDisk = (name) => fs.readFileSync(fileOf(ws, idOf.note(name)), "utf8");
 /** Saves, and types on at the end of the note while the answer is on its way. */
@@ -362,7 +406,7 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
   });
   await openList(page, go, url());
-  assert.deepEqual(await expectCount(page), [50, ALL]);
+  assert.deepEqual(await expectCount(page), [ALL, ALL]);
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   assert.deepEqual((await links(page).allTextContents()).filter((title) => /^(Content|Check|Ask)/.test(title)).slice(0, 7), ["Content health 14", "Content health 13", "Content health 12", "Content health 11", "Content health 10", "Check payout retries on weekends", "Ask about reverse charge"], "what changed last stands first");
@@ -394,6 +438,7 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(item(page), idOf.report(14));
   await eventually(async () => assert.match(await page.title(), /content-health/));
   assert.ok(await panel(page).getByRole("button", { name: "Mark read" }).isVisible(), "opening does not mark it read");
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the document"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the document takes the whole screen");
@@ -460,7 +505,7 @@ flow("library.address", desktop, async ({ page, go }) => {
   assert.equal((await link.boundingBox()).y, y);
   await go(url("?tag=gone"));
   await page.getByRole("button", { name: "Tag: gone, remove this filter" }).press("Enter");
-  await eventually(async () => assert.deepEqual(await expectCount(page), [50, ALL]));
+  await eventually(async () => assert.deepEqual(await expectCount(page), [ALL, ALL]));
   // A word that stands only in the text of a document. Until the answer is there the page doesn't say that there is none.
   let look;
   const looked = new Promise((resolve) => { look = resolve; });
@@ -514,7 +559,7 @@ flow("library.address", desktop, async ({ page, go }) => {
   // One that no filter can say.
   await go(url("?view=stale"));
   await page.getByText("That view no longer exists; showing everything").waitFor();
-  assert.deepEqual(await expectCount(page), [50, ALL]);
+  assert.deepEqual(await expectCount(page), [ALL, ALL]);
   await page.getByRole("button", { name: "Dismiss" }).click();
   await eventually(() => assert.equal(page.url(), url()));
   await eventually(async () => assert.equal(await focused(page), "Documents", "the list has the focus"));
@@ -569,12 +614,12 @@ flow("library.mark-all-read", desktop, async ({ page, go }) => {
     await press("Mark all read");
     await afterWrite(page, dashboard.base, () => page.getByRole("button", { name: "Mark read", exact: true }).press("Enter"));
     await eventually(async () => assert.equal(await rows(page).getByRole("img", { name: "Unread" }).count(), 0));
-    await page.getByText("No unread report in this list").waitFor();
-    assert.equal(await line(), high, "the reason moves nothing");
+    await page.getByRole("button", { name: "Mark all read" }).waitFor({ state: "detached" });
+    assert.equal(await line(), high, "the button goes, and nothing moves");
+    await eventually(async () => assert.equal(await focused(page), "Search the library", "and the focus stays in the toolbar"));
     assert.deepEqual(before.map((was, i) => [i + 1, was, header(i + 1)]).filter(([, was, now]) => was !== now).map(([i]) => i), [11, 13], "only the two that were shown");
     await page.getByRole("link", { name: `Unread reports · ${UNREAD - 2}` }).waitFor();
     assert.match(await said(page, "Content health 13"), /7h ago$/, "a report keeps its age and its place");
-    assert.equal(await page.getByRole("button", { name: "Mark all read" }).getAttribute("aria-disabled"), "true", "there is nothing left to mark");
   } finally {
     writeLibrary(ws);
   }
@@ -590,7 +635,7 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     fs.writeFileSync(broken, "---\ntitle: Ledger: with a colon\n---\n\nText.\n");
     await go(url());
     await page.getByText(/^The details at the top of 1 document can't be read: content\/missions\/2026-12-03-broken\/README\.md/).waitFor();
-    assert.deepEqual(await expectCount(page), [50, ALL + 1], "it is listed all the same");
+    assert.deepEqual(await expectCount(page), [ALL + 1, ALL + 1], "it is listed all the same");
     fs.rmSync(path.dirname(broken), { recursive: true });
     await page.getByText("The details at the top of 1 document").waitFor({ state: "detached" });
 
@@ -613,7 +658,7 @@ flow("library.unreadable", desktop, async ({ page, go }) => {
     fs.renameSync(away, vault);
     await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
     await panel(page).getByRole("heading", { name: "Round payouts at the invoice, not at the line" }).waitFor();
-    await eventually(async () => assert.deepEqual(await expectCount(page), [50, ALL]));
+    await eventually(async () => assert.deepEqual(await expectCount(page), [ALL, ALL]));
     assert.ok(await panel(page).evaluate((e) => e.contains(document.activeElement)), "the focus stays in the panel");
 
     // The document itself can't be read: a line in the panel, and Retry.

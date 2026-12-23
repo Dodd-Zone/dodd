@@ -7,6 +7,7 @@ import "server-only";
 
 import {
   openTaskStore,
+  loadTaskSettings,
   readNotes,
   isOpen,
   projectChoices as projectChoicesIn,
@@ -72,6 +73,19 @@ export function workspaceTimeZone(): string {
   return (resolvedZone = zone ?? "UTC");
 }
 let resolvedZone: string | undefined;
+
+/** What the projects of the settings are called, by key, where that is not the key itself. None where the settings can't be read: the
+ *  root layout asks, and the pages that need the settings say what is wrong with them. */
+export function projectNames(): Record<string, string> {
+  return reuseWhileUnchanged("project-names", [CONTENT_ROOT], () => {
+    try {
+      return Object.fromEntries(loadTaskSettings(CONTENT_ROOT).projects.filter((p) => p.name && p.name !== p.key).map((p) => [p.key, p.name]));
+    } catch (error) {
+      log.warn("the names of the projects can't be read", { error: (error as Error).message });
+      return {};
+    }
+  });
+}
 
 /** Projects to offer: the settings' projects, then names only on tasks (see @dodd/tasks projectChoices). */
 export function projectChoices(tasks: Task[]) {

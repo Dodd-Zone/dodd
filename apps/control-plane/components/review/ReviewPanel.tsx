@@ -36,11 +36,14 @@ function useClock() {
 }
 const Since = ({ value, format }: { value: string; format: "waited" | "ago" }) => <Time value={value} {...useClock()} format={format} />;
 
+/** An agent begins no sentence here: "Asked by an agent". Every other name is a title. */
+const askerOf = ({ kind, label }: NonNullable<ReviewQueueItem["askedBy"]>) => (kind === "agent" ? label.replace(/^A/, "a") : label);
+
 const headerOf = (item: ReviewQueueItem): RecordHeaderProps => ({
   title: item.title, recordKey: item.project ?? undefined, status: statusOf(item),
   facts: [
     <Tag key="kind" kind="kind" label={KIND_NAMES[item.kind][0]} />,
-    item.askedBy ? <span key="by" className="rq-by">Asked by <RowFact as={Link} text={item.askedBy.label} href={item.askedBy.href} /></span> : null,
+    item.askedBy ? <span key="by" className="rq-by">Asked by <RowFact as={Link} text={askerOf(item.askedBy)} href={item.askedBy.href} /></span> : null,
     item.waitingSince ? <Since key="since" value={item.waitingSince} format="waited" /> : null,
     item.risk ? <RiskMark key="risk" risk={item.risk} /> : null,
   ],
@@ -130,7 +133,7 @@ function ToPost({ posting: { repo, title, body, findings, lines }, level }: { po
 
 const changeOf = ({ before, proposed, fault }: ReviewFile) => (fault ? "can't be shown" : before === null ? "new" : proposed === null ? "goes away" : "changes");
 
-function Summary({ opened: { text, evidence: { references, sessions }, changes, remark, revision, files }, item, level }: { opened: OpenedItem; item: ReviewQueueItem; level: 2 | 3 }) {
+function Summary({ opened: { text, evidence: { references, sessions }, facts, texts, changes, remark, revision, files }, item, level }: { opened: OpenedItem; item: ReviewQueueItem; level: 2 | 3 }) {
   const { changesAsked, suggested } = item;
   const clock = useClock();
   const pictures = useRef<HTMLElement>(null);
@@ -141,6 +144,12 @@ function Summary({ opened: { text, evidence: { references, sessions }, changes, 
       {item.decidable ? null : <div className="dodd-panel-section"><InlineAlert tone="warning" text={item.effect} /></div>}
       {changesAsked ? <div className="dodd-panel-section"><InlineAlert tone="info" text={`You asked for changes ${timeWords({ value: changesAsked.at, ...clock, format: "ago" })?.text ?? ""}: “${changesAsked.note}”`} /></div> : null}
       {text !== null ? <PanelSection title="What is asked" level={level}><Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} />{remark ? <p className="rq-line">{remark}</p> : null}</PanelSection> : null}
+      {facts.length ? (
+        <div className="dodd-panel-section">
+          <dl className="rq-facts">{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.href ? <TextLink as={Link} href={f.href} label={f.value} /> : f.value}</dd></div>)}</dl>
+        </div>
+      ) : null}
+      {texts.map((t) => <PanelSection key={t.label} title={t.label} level={level}>{t.code ? <CodeBlock code={t.value} numbers={false} /> : <p className="rq-line rq-written">{t.value}</p>}</PanelSection>)}
       {changes.length ? (
         <PanelSection title="What changes" count={changes.length} level={level}>
           <dl className="rq-facts">{changes.map((c) => <div key={c.label}><dt>{c.label}</dt><dd><del>{c.before || "none"}</del> <ins>{c.after || "none"}</ins></dd></div>)}</dl>

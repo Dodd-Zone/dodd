@@ -12,6 +12,7 @@ import { useTaskNotes } from "@/components/tasks/writes/use-task-notes";
 import { useTaskRecord } from "@/components/tasks/writes/use-task-record";
 import { useTaskSaves } from "@/components/tasks/writes/use-task-saves";
 import type { Task } from "@/lib/tasks-client";
+import { useTyped } from "@/lib/typed-text";
 
 const kept = new Map<string, string>();
 globalThis.localStorage = {
@@ -126,6 +127,19 @@ async function main() {
     assert.deepEqual([calls.changed, saves.failures.current, kept.size], [1, 0, 0]);
   }
   {
+    // Another field's save answers with the notes as the file has them: the text box keeps what was typed, without the file's line breaks.
+    const { notes, saves } = panel();
+    notes.setNotes("Typed here.");
+    replies.push({ body: task({ body: "Typed here.", updated: "r2" }) }, { body: task({ body: "\nTyped here.\n", updated: "r3" }) });
+    await saves.saveBody();
+    await saves.save({ estimate: "30m" });
+    assert.deepEqual([notes.bodyRef.current, notes.baseRef.current, kept.size], ["Typed here.", "\nTyped here.\n", 0]);
+    // Notes that somebody else changed still come in.
+    replies.push({ body: task({ body: "\nTheirs.\n", updated: "r4" }) });
+    await saves.save({ estimate: "45m" });
+    assert.equal(notes.bodyRef.current, "\nTheirs.\n");
+  }
+  {
     // Delete: the task goes to the trash, its draft with it; a refusal keeps both.
     const { notes, saves, calls } = panel();
     notes.setNotes("Typed here.\n");
@@ -182,6 +196,21 @@ async function main() {
     comments.setText("One. Two.");
     await out;
     assert.equal(typed(), "One. Two.");
+  }
+  {
+    // A kept form with other fields, or none: what doesn't fit is as if nothing was typed. A field that starts as null takes text.
+    const nothing = { text: "", title: null as string | null };
+    const form = (stored: string) => {
+      kept.set("dodd.typed:form", stored);
+      let now = nothing;
+      mount(() => useTyped("form", nothing))[1]((is) => (now = is));
+      return now;
+    };
+    assert.deepEqual(form('{"text":"Mine","title":"Yours"}'), { text: "Mine", title: "Yours" });
+    assert.deepEqual(form('{"text":"Mine","title":null}'), { text: "Mine", title: null });
+    assert.deepEqual(form('{"text":7,"title":["x"],"old":"field"}'), nothing);
+    assert.deepEqual(form('{"title":"Yours"}'), { text: "", title: "Yours" });
+    for (const stored of ["null", '"text"', "7", "[]", "{", ""]) assert.deepEqual(form(stored), nothing, stored);
   }
   assert.equal(replies.length, 0);
   console.log("task-panel-writes selftest passed");

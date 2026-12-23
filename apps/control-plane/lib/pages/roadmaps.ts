@@ -4,12 +4,19 @@
 
 import type { RoadmapSummary } from "@dodd/roadmaps/types";
 import { loadRoadmaps } from "@/lib/data/roadmaps";
-import { pageLoader } from "./page-view";
+import { pageLoader, type PageError } from "./page-view";
+import { whyUnread } from "./unread";
 
-/** `project`: the key of its project. The core does not say it yet, so until then no roadmap has one. */
-export type ListedRoadmap = Omit<RoadmapSummary, "error"> & { project?: string };
+export type ListedRoadmap = Omit<RoadmapSummary, "error">;
+
+/** The roadmaps that may be of any project: the page of a project names them, because its list can't. */
+export const ofNobodyKnown = (rows: readonly ListedRoadmap[]): PageError[] =>
+  rows.flatMap(({ slug, projectUnread }) => (projectUnread ? [{ name: slug, reason: "Whose roadmap it is isn't known: one of its files, or a mission it names, can't be read. Correct the file, then retry." }] : []));
 
 export const loadRoadmapsPage = pageLoader("Roadmaps", { rows: [] as ListedRoadmap[] }, () => {
+  // The steps take their state from their tasks, so both folders are read. The store's own error holds a path of this PC.
+  const refused = whyUnread("roadmaps") ?? whyUnread("tasks");
+  if (refused) throw new Error(refused);
   const all = loadRoadmaps();
   return {
     rows: all.filter((r) => !r.error),

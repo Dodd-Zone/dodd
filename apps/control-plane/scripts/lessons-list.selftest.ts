@@ -36,7 +36,7 @@ test("the Lessons list and its panel", async () => {
     const view = { rows: ROWS, waiting: { candidates: 2, approvals: 1 }, activation: "ok" as const, partial: [], counts: {}, asOf: new Date(NOW).toISOString(), ...over };
     const html = renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: "/library/lessons" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(LessonsList, { view })))));
     const [list, panel = ""] = html.split('data-part="panel"');
-    const words = (s: string) => s.replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+    const words = (s: string) => s.replace(/<span[^>]*class="dodd-tip".*?<\/span>/g, "").replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
     return { html, list: words(list!), panel: words(panel.slice(1)), rows: list!.split('<li class="dodd-row"').slice(1).map((r) => ({ html: r.split("</li>")[0]!, text: words(`<li${r.split("</li>")[0]!}`) })), count: /data-part="count"[^>]*>([^<]*)/.exec(html)?.[1] };
   };
 
@@ -55,7 +55,7 @@ test("the Lessons list and its panel", async () => {
   assert.ok(all.rows.every((r) => r.html.match(/<a /g)?.length === 1), "one row is one link");
   for (const head of ["Waiting for approval · 1", "Recurring · 1", "Working · 3", "Unknown · 1", "Never used · 1", "Not in use · 1"]) assert.ok(all.list.includes(head), head);
   assert.equal(all.html.match(/<details[^>]*data-variant="group"[^>]*open/g)?.length, 6, "every group is open");
-  assert.deepEqual([draw("status=recurring").count, draw("category=topic").count, draw("q=summary+never").count, draw("status=unknown").count], ["1 of 8", "1 of 8", "1 of 8", "8 of 8"]);
+  assert.deepEqual([draw("status=recurring").count, draw("category=topic").count, draw("q=summary+never").count, draw("status=unknown").count], ["1 of 8", "1 of 8", "1 of 8", "1 of 8"]);
 
   assert.match(all.html, /href="\/library\/lessons\?tab=queue"[^>]*>.*?2 lesson candidates wait</);
   assert.match(all.html, /href="\/review\/lessons"[^>]*>.*?1 change waits for approval</);
