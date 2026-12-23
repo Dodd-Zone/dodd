@@ -1,5 +1,5 @@
 "use client";
-// Keeps the tab title true on a page that opens its records by shallow routing (Today, Tasks, Missions,
+// Keeps the tab title true on a page that opens its records by shallow routing (Tasks, Missions,
 // Sessions): the address changes through the browser's own pushState/replaceState, so Next does not re-run
 // the page's metadata. The title is made from the live address by the same function the server used
 // (lib/page-titles.ts), so opening a record names it and closing it drops the name. A list that has read the open

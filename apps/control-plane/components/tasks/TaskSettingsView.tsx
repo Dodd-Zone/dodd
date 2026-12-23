@@ -60,7 +60,7 @@ const CATEGORY_HELP: Record<string, string> = {
   active: "in progress (Doing)",
   waiting: "on someone else",
   blocked: "blocked",
-  closed: "finished: left out of Today and the counts",
+  closed: "finished: left out of Overview and the counts",
 };
 const TONE_OPTIONS = [
   { value: "none", label: "Plain" },
@@ -372,7 +372,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
             <Icon name="plus" size={14} /> Add status
           </button>
         </header>
-        <p>In board and menu order. The category says what a status means; Today, the board and what counts as finished follow it. Keep at least one open and one closed status.</p>
+        <p>In board and menu order. The category says what a status means; Overview, the board and what counts as finished follow it. Keep at least one open and one closed status.</p>
         <p className="ts-note">{CATEGORIES.map((c) => `${c}: ${CATEGORY_HELP[c]}`).join(" · ")}</p>
         <table className="ts-table">
           <thead>

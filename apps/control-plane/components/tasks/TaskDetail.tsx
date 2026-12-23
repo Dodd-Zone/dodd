@@ -21,8 +21,8 @@
 //
 // One frame everywhere: the page frame's Inspector (components/ui/Inspector.tsx:
 // beside the Tasks list above 1240px, a sheet below it, a full page with
-// Back on a phone), with the controls in its footer. Today and a roadmap have
-// no list beside it, so they pass overlay (always the sheet) and keep ?task= in their
+// Back on a phone), with the controls in its footer. A roadmap has
+// no list beside it, so it passes overlay (always the sheet) and keeps ?task= in its
 // address (lib/use-detail-param.ts), as Tasks does.
 
 import { useState } from "react";
@@ -68,7 +68,7 @@ export function TaskDetail({
   onChanged: () => void;
   /** Always true: RegisterLayout (a roadmap) reads it from the element to know the inspector is open. */
   open: true;
-  /** A sheet over the page at every width (Today, a roadmap: no list beside it). */
+  /** A sheet over the page at every width (a roadmap: no list beside it). */
   overlay?: boolean;
 }) {
   const [newProject, setNewProject] = useState<string | null>(null);
