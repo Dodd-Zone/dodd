@@ -49,7 +49,7 @@ before(async () => {
   // As an installed release is: its folder has the version in its name, and moduleRoots names a link to it.
   const release = path.join(ws, "releases", "fx-linked@1.0.0");
   put("releases/fx-linked@1.0.0/package.json", '{ "name": "fx-linked", "version": "1.0.0", "private": true }\n');
-  put("releases/fx-linked@1.0.0/dodd.pack.yaml", "schema: dodd.pack/1\nid: fx-linked\nversion: 1.0.0\npackApi: 1\nhost:\n  core: \">=0.41.0 <1.0.0\"\n");
+  put("releases/fx-linked@1.0.0/dodd.pack.yaml", "schema: dodd.pack/1\nid: fx-linked\nversion: 1.0.0\npackApi: 1\nhost:\n  core: \">=0.41.0 <1.0.0\"\ncontributions:\n  - { id: linked-digest, type: job, entry: modules/fx-linked/jobs/linked-digest/config.yaml }\n");
   put("releases/fx-linked@1.0.0/modules/fx-linked/dodd.module.yaml", "name: fx-linked\nconfig:\n  colour: { default: grey }\n");
   fs.cpSync(path.join(ws, "packs", CONTRACT_PACK_ID, "modules", "fx-notes", "jobs", "notes-digest"), path.join(release, "modules", "fx-linked", "jobs", "linked-digest"), { recursive: true });
   const job = path.join(release, "modules", "fx-linked", "jobs", "linked-digest", "config.yaml");

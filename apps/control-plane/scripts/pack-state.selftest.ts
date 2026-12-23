@@ -202,20 +202,18 @@ async function main() {
     git("init", "-q");
     git("add", ".");
     git("commit", "-qm", "made up");
-    const unknown = (p: typeof page) => p.partial.filter((e) => /local changes are not known/.test(e.reason)).map((e) => e.name).sort();
-    const changes = (p: typeof page) => {
-      const about = p.about["legacy-pack"];
-      return about?.kind === "pack" ? about.release?.uncommitted : `no panel (${about?.kind})`;
-    };
+    const unknown = (p: Pick<typeof page, "partial">) => p.partial.filter((e) => /local changes are not known/.test(e.reason)).map((e) => e.name).sort();
+    const said = async (id: string) => (await loadVersion(id)).release.find((d) => d.label === "Release")?.value;
     const clean = await loadVersionsPage();
-    assert.deepEqual([changes(clean), unknown(clean)], [0, []], "an answered question: none");
+    assert.deepEqual([await said("legacy-pack"), unknown(clean)], ["Not at a release tag", []], "an answered question: none");
     const index = path.join(ws, "not-an-index");
     fs.writeFileSync(index, "not an index\n".repeat(20));
     process.env.GIT_INDEX_FILE = index; // `git status` fails in every checkout, and nothing else does
     try {
       const blind = await loadVersionsPage();
-      assert.deepEqual([changes(blind), unknown(blind)], [null, ["Dodd core", "legacy-pack"]]);
-      assert.ok(!blind.core.some((d) => /no local changes/.test(d.value ?? "")), "the core's panel does not call itself clean");
+      assert.deepEqual([await said("legacy-pack"), unknown(blind)], ["Not at a release tag, local changes not known", ["Dodd core", "legacy-pack"]]);
+      assert.doesNotMatch((await said("core")) ?? "", /no local changes/, "the core's open row does not call itself clean");
+      for (const [id, name] of [["core", "Dodd core"], ["legacy-pack", "legacy-pack"]] as const) assert.deepEqual(unknown(await loadVersion(id)), [name], "each names its own checkout only");
       assert.deepEqual(blind.partial.filter((e) => /local changes are not known/.test(e.reason) && /[\\/]/.test(e.reason)), [], "without the folders of this PC");
     } finally {
       delete process.env.GIT_INDEX_FILE;
