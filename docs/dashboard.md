@@ -1117,8 +1117,8 @@ answers `{rows, total, lastCheck, unread}`:
 
 - **A row** is one attempt with its last state: `{id, at, by, outcome, what, reason}`. `by` is `dashboard` (the one-click
   updater, also as `dodd update`) or `terminal` (`upgrade.mjs`). `outcome` is `updated`, `failed`, `rolled-back`,
-  `rollback-incomplete`, `restarted`, `blocked` or `stopped`: an attempt whose last record is a step, also one that is
-  running now. A rollback in a terminal upgrade is `failed`, and its reason says it. `what` lists `{name, from, to}` for
+  `rollback-incomplete`, `restarted`, `blocked`, `running` or `stopped`. The last two are an attempt whose last record is
+  a step: `running` for 30 minutes after it, then `stopped`. A rollback in a terminal upgrade is `failed`, and its reason says it. `what` lists `{name, from, to}` for
   the core (`core`) and packs; `reason` is one line without a path. A run with nothing to install, or one you declined,
   is no row. A terminal run that was a step of a dashboard attempt is part of that row; which finished ones count is the
   Feed's rule.

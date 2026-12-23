@@ -6,7 +6,7 @@ import { redactLocal } from "@dodd/core-lib/redact-local";
 import { feedReleaseRows, type FeedReceipt } from "@dodd/tasks/feed";
 import { maskSecrets } from "./mask-secrets.mjs";
 
-export type UpdateOutcome = "updated" | "failed" | "rolled-back" | "rollback-incomplete" | "restarted" | "blocked" | "stopped";
+export type UpdateOutcome = "updated" | "failed" | "rolled-back" | "rollback-incomplete" | "restarted" | "blocked" | "running" | "stopped";
 export interface UpdateChange { name: string; from: string | null; to: string | null }
 export interface UpdateHistoryRow {
   id: string;
@@ -43,6 +43,8 @@ export interface UpdateReceipts {
 const ENDED = ["updated", "failed", "rolled-back", "rollback-incomplete", "restarted", "blocked"] as const;
 /** The steps of an attempt that is not over. Their last one stays when the updater never finished. */
 const STEPS = ["preparing", "stopping", "upgrading", "starting", "rolling-back"];
+/** Nothing records whether an updater still runs. No step takes this long, so until then it is taken to. */
+const RUNS_MS = 30 * 60_000;
 /** Nothing was to be installed, or the person said no: no update was attempted. */
 const NOTHING = ["up-to-date", "cancelled"];
 
@@ -89,7 +91,7 @@ const moved = (r: FeedReceipt): UpdateChange[] => (r.after ?? []).flatMap((a) =>
 });
 
 /** Every attempt on record, newest first, and what of the receipts couldn't be used. */
-export function updateHistoryRows(receipts: UpdateReceipts, roots: string[] = []): { rows: UpdateHistoryRow[]; unread: UpdateHistoryUnread[] } {
+export function updateHistoryRows(receipts: UpdateReceipts, roots: string[] = [], now = Date.now()): { rows: UpdateHistoryRow[]; unread: UpdateHistoryUnread[] } {
   const rows: UpdateHistoryRow[] = [];
   const unread: UpdateHistoryUnread[] = [];
   const cannot = (kind: keyof typeof UNREAD, source: "updater" | "cli") => {
@@ -118,7 +120,7 @@ export function updateHistoryRows(receipts: UpdateReceipts, roots: string[] = []
     records.sort((a, b) => a.at.localeCompare(b.at) || step(a.file) - step(b.file));
     const last = records.at(-1)!;
     if (NOTHING.includes(last.state)) continue;
-    const outcome = ENDED.find((s) => s === last.state) ?? (STEPS.includes(last.state) ? "stopped" : null);
+    const outcome = ENDED.find((s) => s === last.state) ?? (STEPS.includes(last.state) ? (now - Date.parse(last.at) < RUNS_MS ? "running" : "stopped") : null);
     if (!outcome) {
       cannot("unknown", "updater");
       continue;

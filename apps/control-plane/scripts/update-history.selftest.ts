@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { UpdateHistory } from "../lib/update-history";
+import type { UpdateHistory, UpdateReceipts } from "../lib/update-history";
 
 const SELF = fileURLToPath(import.meta.url);
 const CHILD = process.argv.includes("--child");
@@ -50,7 +50,7 @@ async function main() {
   put("dodd.config.yaml", "jobs: {}\n");
   put("content/README.md", "# Made up\n");
   const { loadUpdateHistory } = await import("../lib/data/update-history");
-  const { plainReason } = await import("../lib/update-history");
+  const { plainReason, updateHistoryRows } = await import("../lib/update-history");
   const { GET } = await import("../app/api/install/history/route");
   const { loadFeed } = await import("../lib/data/feed");
   if (CHILD) return void process.stdout.write(JSON.stringify(loadUpdateHistory(100)));
@@ -91,6 +91,14 @@ async function main() {
     assert.equal(row("dashboard:broke")!.reason, "pnpm install failed in <path>");
     assert.equal(row("dashboard:held")!.reason, "2 running programs held the files of the core or a pack.");
     assert.deepEqual(row("terminal:t-broke")!.what, []);
+  });
+
+  await check("an attempt whose last step is less than 30 minutes old is running, an older one stopped", () => {
+    for (const [minutes, outcome] of [[1, "running"], [29, "running"], [31, "stopped"]] as const) {
+      const at = new Date(Date.now() - minutes * 60_000).toISOString();
+      const { rows } = updateHistoryRows({ updater: [{ file: "a-1-1.json", receipt: { source: "updater", attempt: "now", state: "upgrading", at } }], cli: [] } as unknown as UpdateReceipts);
+      assert.deepEqual(rows.map((r) => r.outcome), [outcome], `${minutes} minutes`);
+    }
   });
 
   await check("a reason holds no path and no secret, whatever the form", () => {
