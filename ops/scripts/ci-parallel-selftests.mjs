@@ -45,6 +45,7 @@ const suites = [
   '../../plugins/dodd/hooks/activation-guard.selftest.mjs',
   '../../plugins/dodd/hooks/knowledge-guard.selftest.mjs',
   'update-transaction.selftest.mjs',
+  'no-background-compile.selftest.mjs',
   'conversion-preview.selftest.mjs',
   'release-artifact.selftest.mjs',
   'pack-artifact.selftest.mjs',

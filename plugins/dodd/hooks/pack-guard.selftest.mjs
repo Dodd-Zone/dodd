@@ -107,6 +107,8 @@ try {
   for (const [name, command] of [
     ["--ws before lock", 'dodd packs --ws "C:/My files/ws" lock --write --expected-plan abc'],
     ["lock over two lines", "dodd packs lock --adopt mine@abc \\\n  --write --expected-plan abc"],
+    ["lock over two lines inside a substitution", "echo $(dodd packs lock \\\n  --write --expected-plan abc)"],
+    ["lock over two lines in a text for a shell", "bash <<'EOF'\ndodd packs lock \\\n  --write --expected-plan abc\nEOF"],
   ]) check(`asks before ${name}`, /pack lock/.test(decide("Bash", { command }).reason), command);
 
   // The pack trust record: writing it records trust in a repository, which is the owner's decision.
@@ -122,6 +124,7 @@ try {
     ["trust over two lines", `dodd packs trust acme/pack \\\n  --write ${PLAN}`],
     ["trust over two lines inside a substitution", `echo $(dodd packs trust acme/pack \\\n  --write ${PLAN})`],
     ["trust over two lines in PowerShell", `dodd packs trust acme/pack \`\n  --write ${PLAN}`, "PowerShell"],
+    ["trust over two lines in a text for a shell", `bash <<'EOF'\ndodd packs trust acme/pack \\\n  --write ${PLAN}\nEOF`],
     ["trust inside a substitution", `echo $(dodd packs trust acme/pack --write ${PLAN})`],
     ["rewriting the trust record", "echo '{}' > dodd.packs.trust.json"],
     ["a here-document into it", "cat > dodd.packs.trust.json <<'EOF'\n{}\nEOF"],
@@ -207,8 +210,23 @@ try {
     const plain = lookedUp({ path: "notes.txt" });
     check("a path is looked up once, not once for each protected file", plain.out === '""' && plain.paths.filter((p) => /notes\.txt$/.test(p)).length === 1, JSON.stringify(plain));
     const first = lookedUp({ path: "dodd.packs.trust.json", others: ["later/a.txt", path.join(ws, "later", "b.txt")] });
-    check("once the record is found, no other path is looked up", /pack trust record/.test(first.out) && !first.paths.some((p) => /later/.test(p)), JSON.stringify([first.out.slice(0, 120), first.paths.slice(-3)]));
+    check("in an MCP call, once the record is found, no other path is looked up", /pack trust record/.test(first.out) && !first.paths.some((p) => /later/.test(p)), JSON.stringify([first.out.slice(0, 120), first.paths.slice(-3)]));
   }
+  {
+    const args = { path: "dodd.packs.trust.json" };
+    args.self = args;
+    let out = "";
+    try {
+      out = JSON.stringify(runLessons("tool", { session_id: "pg", cwd: ws, tool_name: "mcp__filesystem__write_file", tool_input: args }, { env: { ...ENV, DODD_HOME: ws }, guardsOnly: true }));
+    } catch (e) {
+      out = String(e);
+    }
+    check("arguments that can't be written as text still ask", /pack trust record/.test(out), out);
+  }
+
+  // A protected name in a text that a here-document saves asks, as everywhere else.
+  check("asks for the lock: a note that a here-document saves", /pack lock/.test(decide("Bash", { command: "cat > notes/plan.md <<'EOF'\nPin it with `dodd packs lock --write`.\nEOF" }).reason));
+
   const codex = decide("Bash", { command: TRUST }, false, CODEX);
   check("Codex blocks it with the same text", codex.decision === "deny" && /pack trust record/.test(codex.reason) && codex.reason.includes("Codex hooks cannot ask"), JSON.stringify(codex));
 

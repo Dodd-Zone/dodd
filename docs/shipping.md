@@ -581,6 +581,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    runner was assigned, so the job also reads the run's jobs
    (`ops/scripts/ci-summary.mjs`) and fails when a `checks` leg the run must have (Node 26 on a PR;
    24 and 26 otherwise) is missing or not success. Every new job of `ci.yml` goes into its `needs`.
+   When GitHub can't be reached or answers with a 5xx, it asks again twice, within two minutes;
+   a list that shows a red or missing job, and a 4xx, fail at once.
 3. **`dodd/council`** is the commit status on the PR head that the council coordinator
    posts with `council-status.mjs` after the council passed that head ("Council verdict
    as a commit status" above). A new push gives the PR a new head with no status, so it
@@ -2124,6 +2126,19 @@ The versions root's update lock protects both saved-selection and legacy rollbac
 from concurrent or unfinished updates, including updates from another workspace.
 With a saved selection, the registered links must point to the current releases
 in `versions/state.json` before rollback can prepare a switch.
+
+**No hang at the end on Linux.** Node waits for V8's background compile threads when a process
+ends, and on a busy Linux machine the two could wait for each other: the result was printed and
+the command never ended ([nodejs/node#54918](https://github.com/nodejs/node/issues/54918)).
+`versions.mjs`, `upgrade.mjs` and `update.mjs` run without those threads
+(`--no-concurrent-recompilation --no-concurrent-sparkplug`), so this can't stop them. V8 reads these options only at the
+start, so on Linux and macOS a command that was started without them starts itself again in place,
+with the same process id, before it does anything (`lib/no-background-compile.mjs`; `update.mjs`
+has its own copy). On Windows nothing changes: the fault was never seen there. The `dodd` wrapper and
+the helpers of an update (`adapter-action.mjs`, `stop-running.mjs`, `pack-services.mjs`) keep their
+threads: the wrapper never stopped in 7,229 repeats, and no stop of a helper is known. When a command of
+the update acceptance doesn't end on Linux, `logs/stall-<pid>.txt` has the states of its threads,
+and the run prints them.
 
 **The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
 release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted
