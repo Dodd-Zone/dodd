@@ -39,13 +39,14 @@ const parts = (async () => {
     });
   })) as typeof fetch;
   const router = { push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
-  /** Draws a form as its page would. Drawing it again changes what the page has read. */
+  /** Draws a form as its page would. Drawing it again changes what the page has read; `leave` goes to another page. */
   const open = async () => {
     const place = document.body.appendChild(document.createElement("div"));
     const root = createRoot(place);
     const form = {
       place,
       draw: (what: ReactNode) => act(() => root.render(React.createElement(AppRouterContext.Provider, { value: router as never }, what))),
+      leave: () => act(() => { root.unmount(); place.remove(); }),
     };
     forms.push({ unmount: () => { root.unmount(); place.remove(); } });
     return form;
