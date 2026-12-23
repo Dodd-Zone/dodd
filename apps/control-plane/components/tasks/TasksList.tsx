@@ -13,7 +13,7 @@ import type { Loading } from "@/components/page/use-page-view";
 import { ViewTabs } from "@/components/page/ViewTabs";
 import { filterHref, NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
 import { isSet, matching, specOf } from "@/lib/pages/list-spec";
-import { groupOf, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
+import { groupOf, groupsByDate, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
 import { counted, firstNames } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
 import { useDetailParam } from "@/lib/use-detail-param";
@@ -87,6 +87,16 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
     const { status } = taskFields(read, board);
     return isSet(status!, readFilters(specOf({ status: status! }), query).status!);
   };
+  /** The projects as in the settings, then labels that are no project there. By due date they stand by their first task: what is overdue is not below a project without a date. */
+  const projectsOf = (read: TasksView) => {
+    const fields = taskFields(read, board);
+    const values = readFilters(specOf(fields), query);
+    const found = matching(fields, values, read.rows).filter((t) => !t.broken);
+    const of = groupOf(read, "project");
+    const known = read.projects.map((p) => p.value);
+    const order = [...new Set([...known, ...found.map(of).filter((id) => id !== NONE), NONE])];
+    return values.sort === "due" ? groupsByDate(order, found, of) : order;
+  };
   const choices = [...TASK_GROUPS, NONE].filter((g) => g !== group && !(board && g === "status"));
 
   return (
@@ -98,7 +108,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       events="/api/roadmaps/events"
       groups={(read) => (group === NONE ? undefined : {
         of: groupOf(read, group),
-        order: [UNREADABLE, ...(group === "owner" ? ["me", "ai"] : group === "project" ? read.projects.map((p) => p.value) : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
+        order: [UNREADABLE, ...(group === "project" ? projectsOf(read) : group === "owner" ? ["me", "ai"] : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
         head: (id, tasks, found) => headOf(read, group, id, tasks, byStatus(read) ? found : undefined),
         keep: `tasks:${group}`,
       })}
