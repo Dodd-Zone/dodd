@@ -5,7 +5,7 @@
 import path from "node:path";
 import type { StatusKind, TranscriptEntry } from "@dodd/ui";
 import { loadSessionDetail, sessionFamily } from "@/lib/data/session-list";
-import { SessionNotFoundError } from "@/lib/data/sessions";
+import { SessionNotFoundError, SessionReaderTimeout } from "@/lib/data/sessions";
 import { readMission, readmeOf } from "@/lib/data/missions";
 import { taskStore } from "@/lib/data/tasks";
 import { tiesOfTask } from "@/lib/data/ties";
@@ -59,7 +59,7 @@ export const loadSession = recordLoader<SessionRecord>("Session", async (asked) 
   const read = await loadSessionDetail(address.id).catch((err: unknown) => {
     if (err instanceof SessionNotFoundError) return null;
     // What fails may name a folder of the user's home, which is nothing for a page or a log.
-    throw new Error("Its transcript can't be read");
+    throw new Error(err instanceof SessionReaderTimeout ? "Reading its transcript took too long" : "Its transcript can't be read");
   }) as Read | null;
   const family = await sessionFamily(address.id, read?.parent ?? null).catch(() => null);
   const unsure = !family || family.unread;
@@ -75,6 +75,7 @@ export const loadSession = recordLoader<SessionRecord>("Session", async (asked) 
   const subagents = (family?.subagents ?? []).map((s) => ({ id: `${where}:${s.id}`, title: titled(s.title), startedAt: s.startedAt, live: s.outcome === null && isLive(s.lastAt), outcome: s.outcome }));
   const outcome = family?.self?.outcome ?? (read.run?.status === "failed" ? "failed" : null);
 
+  if (read.runsUnread && !parent) partial.push({ name: "Jobs", reason: "The history of the job runs can't be read, so whether it is a run, how that ended and its cost may be missing." });
   if (read.tasksUnread && !read.task) partial.push({ name: "Tasks", reason: "Not all of them can be read, so its task and its project may be missing." });
   if (read.logsUnread && !read.log) partial.push({ name: "Session logs", reason: "Not all of them can be read, so its mission and its log may be missing." });
   const mission = read.mission ? readMission(read.mission) : null;
@@ -88,7 +89,7 @@ export const loadSession = recordLoader<SessionRecord>("Session", async (asked) 
     where,
     // Only Codex says what started a session.
     tool: read.originator === undefined ? "claude" : "codex",
-    title: titled(read.job || family?.self?.title || read.label || "") || "Untitled session",
+    title: titled(read.job || family?.self?.title || family?.title || read.label || "") || "Untitled session",
     live: outcome === null && (isLive(read.mtime) || subagents.some((s) => s.live)),
     outcome,
     folder: read.cwd ? path.win32.basename(read.cwd) : null,

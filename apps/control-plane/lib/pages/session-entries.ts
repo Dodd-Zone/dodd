@@ -44,9 +44,21 @@ function eventOf(m: Extract<SessionMessage, { role: "event" }>): { text: string;
   return { text: [what, ...facts].filter(Boolean).join(" · "), status: !m.status || /^(completed|success|done)$/i.test(m.status) ? "done" : "failed" };
 }
 
+/** So many entries of the beginning and of the end are drawn. The reader leaves out the middle of a session with many questions, but one question can have thousands of steps. */
+const HEAD = 200;
+const TAIL = 800;
+function withoutMiddle(all: TranscriptEntry[]): TranscriptEntry[] {
+  if (all.length <= HEAD + TAIL) return all;
+  const gap = all.findIndex((e) => e.kind === "gap");
+  const from = gap < 0 ? HEAD : Math.min(HEAD, gap);
+  const to = Math.max(all.length - TAIL, gap + 1);
+  const count = all.slice(from, to).reduce((n, e) => n + (e.kind === "gap" ? e.count : e.kind === "message" ? 1 : 0), 0);
+  return [...all.slice(0, from), { id: "gap", kind: "gap", count }, ...all.slice(to)];
+}
+
 export function entriesOf(messages: readonly SessionMessage[], subagents: readonly Subagent[], asker: Asker): TranscriptEntry[] {
   let first = true;
-  const out = messages.flatMap((m, no): TranscriptEntry[] => {
+  const out = withoutMiddle(messages.flatMap((m, no): TranscriptEntry[] => {
     if (m.role === "gap") return [{ id: "gap", kind: "gap", count: m.omitted }];
     // The reader leaves out the middle of a long session, so a place in it is no name for an entry.
     const id = m.timestamp ?? `no time ${no}`;
@@ -60,7 +72,7 @@ export function entriesOf(messages: readonly SessionMessage[], subagents: readon
     return m.parts.map((p, i) => (p.type === "tools"
       ? { id: `${id} ${i}`, ...toolCalls(p) }
       : { id: `${id} ${i}`, kind: "message", from: "agent", time: p.timestamp ?? m.timestamp, text: p.text, cut: p.truncated }));
-  });
+  }));
   // Each subagent stands where it was started: before the first thing that was said later.
   for (const s of subagents) {
     const at = s.startedAt && out.findIndex((e) => "time" in e && Boolean(e.time) && e.time! > s.startedAt!);

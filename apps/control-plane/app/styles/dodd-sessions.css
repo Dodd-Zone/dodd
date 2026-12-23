@@ -38,9 +38,9 @@
 .dodd-session-fold .dodd-panel-section { --_inside: 0px; --_outside: 0px; margin-top: var(--dodd-space-lg); padding-block: var(--dodd-space-lg) 0; }
 .dodd-session-facts dd, .dodd-session-facts .dodd-time { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 
-/* On a phone it is the page, below the top bar (57px with its line). */
+/* On a phone it is the page, and the top bar scrolls away with it. */
 @media (max-width: 760px) {
-  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel { --transcript-top: 57px; }
+  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel { --transcript-top: 0px; }
 }
 
 /* Beside the list, which is as wide as in frame 0056, and its rows stand line under line. */

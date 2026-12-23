@@ -8,7 +8,7 @@ import "server-only";
 // The rows are chosen and ordered in lib/session-list.ts.
 
 import path from "node:path";
-import { loadTaskSettings, projectResolver, tasksBySession, type SessionRef, type SessionTracking } from "@dodd/tasks";
+import { loadTaskSettings, projectResolver, tasksBySession, type SessionRef, type SessionTracking, type Task } from "@dodd/tasks";
 import { CONTENT_ROOT, SESSIONS_INDEX_SCRIPT, STATE_ROOT } from "@/lib/config";
 import { runsBySessionId } from "@/lib/jobs";
 import { itemsList } from "@/lib/scan";
@@ -69,9 +69,16 @@ export interface SessionLinks {
 }
 
 /** `unread`: a session log can't be read, so a session without a mission may have one. `brokenTasks`: these task
- *  files can't be read, so the sessions they list show without them. */
-function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: boolean; brokenTasks: string[] } {
-  const tasks = new Map(taskStore().list().map((t) => [t.id, t]));
+ *  files (or their folder, then `noTasks`) can't be read, so the sessions they list show without them. */
+function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: boolean; brokenTasks: string[]; noTasks: boolean } {
+  let list: Task[] = [];
+  let noTasks = false;
+  try {
+    list = taskStore().list();
+  } catch {
+    noTasks = true;
+  }
+  const tasks = new Map(list.map((t) => [t.id, t]));
   let unread = false;
   let tracking: Pick<SessionTracking, "tasks" | "missions">;
   try {
@@ -92,7 +99,7 @@ function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: b
     const project = (ref && tasks.get(ref.id)?.project) || (log && missionProject.get(log.id));
     return { project: projectOf(project || undefined) ?? null, task: ref?.id ?? null, taskKey: (ref && tasks.get(ref.id)?.key) || ref?.id || null, mission: log?.id ?? null, log: log?.path ?? null };
   };
-  return { linksOf, unread, brokenTasks: [...tasks.values()].filter((t) => t.broken).map((t) => `content/${t.path}`) };
+  return { linksOf, unread, brokenTasks: noTasks ? ["content/tasks"] : list.filter((t) => t.broken).map((t) => `content/${t.path}`), noTasks };
 }
 
 const TOOL_WHERE = { claude: "claude-code", codex: "codex" } as const;
@@ -103,10 +110,11 @@ export async function loadSessionDetail(id: string) {
   const tool = sessionToolOf(id);
   if (!tool) throw new SessionNotFoundError("Session not found.");
   const raw = await sessionDetail(id, ["--detail", id, "--tree"], tool);
-  const { linksOf, unread: logsUnread, brokenTasks } = linkReader();
-  // withTracking reads the same session tracking: where that failed, it keeps no session from opening.
-  const own = tool === "claude" ? withRuns(raw) : raw;
-  const data = (tool === "claude" && !logsUnread ? withTracking(own) : own) as Record<string, unknown> & SessionOrigin;
+  const { linksOf, unread: logsUnread, brokenTasks, noTasks } = linkReader();
+  let runsUnread = false;
+  const own = tool === "claude" ? withRuns(raw, () => { runsUnread = true; }) : raw;
+  // withTracking reads the same session tracking and tasks: where that failed, it keeps no session from opening.
+  const data = (tool === "claude" && !logsUnread && !noTasks ? withTracking(own) : own) as Record<string, unknown> & SessionOrigin;
   const job = !!data.job;
   return {
     ...data,
@@ -117,6 +125,8 @@ export async function loadSessionDetail(id: string) {
     logsUnread,
     /** A task file can't be read: a null `task` or `project` says nothing, not "none". */
     tasksUnread: brokenTasks.length > 0,
+    /** The history of the job runs can't be read: a session without a `run` may be one. */
+    runsUnread,
     parent: typeof data.parent === "string" ? `${TOOL_WHERE[tool]}:${data.parent}` : null,
   };
 }
@@ -168,18 +178,35 @@ export async function sessionFamily(id: string, parent: string | null) {
   const { sessions, children } = newestCopies(all);
   const idOf = (of: string) => parseSessionAddress(of)?.id;
   const own = [...(children.get(`${tool}:${id}`)?.values() ?? [])].map(({ of }) => of);
-  const above = parent && sessions.get(`${tool}:${idOf(parent)}`)?.of;
-  const self = parent && children.get(`${tool}:${idOf(parent)}`)?.get(id)?.of;
+  /** A subagent by its id, under whichever session: one can have started another. */
+  const subagent = (of: string | undefined) => {
+    for (const [key, all] of children) if (of && key.startsWith(`${tool}:`) && all.has(of)) return all.get(of)!.of;
+    return undefined;
+  };
+  const above = parent ? idOf(parent) : undefined;
+  const self = parent ? subagent(id) : undefined;
   return {
     /** A folder of its tool (of any, where the session is not found) can't be read, so what is not here may be there. */
     unread: all.some((t) => (!tool || t.tool === tool) && (t.failed || !t.home || t.unreadable > 0)),
     subagents: own.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "")),
+    /** What its row in the list is called: the list reads only a file's beginning, so the whole file can suggest another title. */
+    title: titleOf(sessions.get(`${tool}:${id}`)?.of),
     /** The title of the session that started it. */
-    parentTitle: above ? above.label : null,
+    parentTitle: titleOf(sessions.get(`${tool}:${above}`)?.of) ?? subagent(above)?.title ?? null,
     /** A subagent's: what its session calls it, and how it ended. */
     self: self ? { title: self.title, outcome: self.outcome } : null,
     activeMs: searchIndex().read((view) => view.sessions().get(`${tool}:${id}`)?.activeMs ?? null) ?? null,
   };
+}
+
+/** As in the list: a run of a job begins with the same prompt each time, so its job says more. */
+function titleOf(row: SessionTreeRow | undefined): string | null {
+  if (!row) return null;
+  let run: string | undefined;
+  try {
+    run = runsBySessionId().get(row.sessionId)?.jobName;
+  } catch { /* the open session says that the history can't be read */ }
+  return row.job || run || row.label || null;
 }
 
 const searchIndex = () => sessionIndex(path.join(STATE_ROOT, "cache", "sessions-index"), SESSIONS_INDEX_SCRIPT);

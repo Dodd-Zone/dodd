@@ -83,7 +83,7 @@ function writeSubagent(root, parent, name, description, said, { ago, minutes, fi
   write(`${base}.jsonl`, claudeLines(parent, path.join(root, "atlas-api"), timed(end, minutes, said), { isSidechain: true, agentId: name.slice(6) }), end);
   fs.writeFileSync(`${base}.meta.json`, JSON.stringify({ description, finished }));
 }
-function writeCodex(root, id, said, { ago, minutes, parent, originator = "codex-tui" }) {
+export function writeCodex(root, id, said, { ago, minutes, parent, originator = "codex-tui" }) {
   const end = Date.now() - ago;
   const lines = timed(end, minutes, said);
   const meta = { id, session_id: id, timestamp: lines[0].at, cwd: path.join(root, "helix"), originator, cli_version: "0.159.0", source: "cli", ...(parent ? { thread_source: "subagent", parent_thread_id: parent, source: { subagent: { thread_spawn: { parent_thread_id: parent, depth: 1, agent_nickname: "Ohm" } } } } : {}) };

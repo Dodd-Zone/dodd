@@ -113,7 +113,11 @@ flow("session.transcript", { server: "empty" }, async ({ page, phone, go }) => {
   await link(page, "ATLAS-142").waitFor();
   await expectNotClipped(page);
   await expectAccessible(page);
-  if (phone) await expectTargets(page, { scope: ".dodd-panel", allow: ".dodd-transcript" });
+  if (phone) {
+    await expectTargets(page, { scope: ".dodd-panel", allow: ".dodd-transcript" });
+    await messages(page).locator("[data-part='entry']").last().scrollIntoViewIfNeeded();
+    await eventually(async () => assert.equal((await transcript(page).locator("[data-part='header']").boundingBox()).y, 0, "the search stays at the upper edge"));
+  }
 
   // To a subagent, from the place where it was started, and back.
   await link(page, `Subagent: ${SUBAGENTS[0]}`).press("Enter");

@@ -9,9 +9,9 @@ summary: "An open session shows its transcript with the tool calls, the agents i
 - **Search in the session.** The words you searched the list for are marked, with previous and next, and you can type others.
 - **Who asked** is named: you, another agent, a schedule, a job, or the main agent of a subagent.
 - **Details:** where it ran, model, start, length, tokens and, for a job's run, its cost, with links to the project, task, mission, roadmap, the session that started it and its session log.
-- A session that goes on is read again by itself, and its end stays in sight.
-- What can't be read is named: a transcript, a folder of sessions, the session logs, the tasks, the mission or the roadmaps.
-- **Gone from an open session:** the button "Copy resume command" (a task still has it for its sessions), the separate list of all tool calls, the breakdown of the tokens, and the drawing of bold text and links: the text stands as it was written.
+- A session that goes on is read again by itself. With three panes its end stays in sight.
+- What can't be read is named: a transcript, a folder of sessions, the session logs, the tasks, the history of the job runs, the mission or the roadmaps.
+- **Gone from an open session:** the button "Copy resume command" (a task still has it for its sessions), the separate list of all tool calls, the breakdown of the tokens, the note that a job's run finished with problems (the page of the job says it), and the drawing of bold text and links: the text stands as it was written.
 
 ## Upgrade steps
 None.

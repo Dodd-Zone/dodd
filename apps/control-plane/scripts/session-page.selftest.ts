@@ -10,9 +10,9 @@ import fs from "node:fs";
 import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import type { TranscriptEntry } from "@dodd/ui";
-import { AGENTS, claudeId, codexId, files, OWN, RETRY, REVIEWER, ROADMAP, SUBAGENT, SUBAGENTS, writeClaude, writeSessions } from "../e2e/fixtures/sessions.mjs";
+import { AGENTS, claudeId, codexId, files, OWN, RETRY, REVIEWER, ROADMAP, SUBAGENT, SUBAGENTS, writeClaude, writeCodex, writeSessions } from "../e2e/fixtures/sessions.mjs";
 import type { SessionMessage } from "../lib/types";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-session-page-")));
@@ -40,7 +40,8 @@ test("the open session", async (t) => {
   // As in sessions-page.selftest.ts: plain Node would load the browser's part of next/navigation.
   registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   const { loadSession } = await import("../lib/pages/session");
-  const { forgetSessions } = await import("../lib/data/session-list");
+  const { forgetSessions, loadSessionList } = await import("../lib/data/session-list");
+  const { getJobsService } = await import("../lib/jobs");
   const { drawnEntries, entriesOf, wordsIn } = await import("../lib/pages/session-entries");
   /** Reads the files, not what the list kept of them. */
   const load = (id: string) => {
@@ -86,12 +87,42 @@ test("the open session", async (t) => {
     assert.equal(older.id, `t3:${claudeId(2)}`, "an older link doesn't know where it ran");
   });
 
+  await t.test("one session has one title, also where the list reads only its beginning", async () => {
+    const id = claudeId(21);
+    writeClaude(homes, id, ["Move the ledger export to the new bucket", "It is moved. ".repeat(9000), "Now write down for everybody who reads the export where the old bucket was and when it goes away"], { ago: 60_000, talk: true });
+    const s = await load(`claude-code:${id}`);
+    const row = (await loadSessionList({ by: "all" })).rows.find((r) => r.id === s.id);
+    fs.rmSync(path.join(path.dirname(files(homes).retry), `${id}.jsonl`));
+    assert.deepEqual([s.title, row?.title], ["Move the ledger export to the new bucket", "Move the ledger export to the new bucket"]);
+  });
+
+  await t.test("a subagent that another subagent started knows it", async () => {
+    writeCodex(homes, codexId(4), ["Read the kernel's limits", "They are the defaults, too."], { ago: 3 * 86_400_000 + 700_000, minutes: 4, parent: codexId(3) });
+    const [below, above] = [await load(`codex:${codexId(4)}`), await load(`codex:${codexId(3)}`)];
+    assert.equal(below.parent?.id, `codex:${codexId(3)}`);
+    assert.equal(below.parent?.title, above.title);
+    assert.notEqual(above.title, "Untitled session");
+    assert.equal(below.outcome, "done");
+  });
+
   await t.test("a long session leaves out its middle and says how much", async () => {
     const id = claudeId(20);
     writeClaude(homes, id, ["A long one", ...Array.from({ length: 700 }, (_, i) => `Part ${i + 1} is done.`)], { ago: 60_000, minutes: 600, talk: true });
     const { entries } = await load(`claude-code:${id}`);
     const gap = entries.find((e) => e.kind === "gap")!;
     assert.equal(entries.length - 1 + gap.count, 701);
+    // One question with thousands of steps, and what the reader left out itself counts in.
+    const steps = Array.from({ length: 3000 }, (_, i) => [{ type: "text", text: `Step ${i}`, timestamp: null }, { type: "tools", calls: { Read: 1 }, list: [] }]).flat();
+    const long = (before: SessionMessage[]) => entriesOf([...before, { role: "assistant", timestamp: null, parts: steps } as unknown as SessionMessage], [], "me");
+    const one = { role: "user", text: "One", timestamp: null } as SessionMessage;
+    for (const [before, said] of [[[one], 3001], [[one, { role: "gap", omitted: 5 } as SessionMessage], 3006]] as [SessionMessage[], number][]) {
+      const drawn = long(before);
+      const gaps = drawn.filter((e) => e.kind === "gap");
+      assert.ok(drawn.length <= 1001 && gaps.length === 1);
+      assert.equal(gaps[0].count + drawn.filter((e) => e.kind === "message").length, said);
+      assert.equal(told(drawn)[0], "me: One");
+      assert.equal(told(drawn.slice(-2))[0], "agent: Step 2999");
+    }
     fs.rmSync(path.join(path.dirname(files(homes).retry), `${id}.jsonl`));
   });
 
@@ -165,6 +196,21 @@ test("the open session", async (t) => {
     const [task, own] = [await load(`codex:${codexId(1)}`), await load(RETRY)];
     fs.rmSync(file);
     assert.deepEqual([names(task), task.task, names(own)], [["Tasks"], null, []]);
+    // The folder of the tasks, and the history of the job runs: what was said has nothing to do with either.
+    fs.renameSync(at("tasks"), at("tasks-away"));
+    fs.writeFileSync(at("tasks"), "");
+    const noTasks = await load(RETRY);
+    const listed = await loadSessionList({ by: "all" });
+    fs.rmSync(at("tasks"));
+    fs.renameSync(at("tasks-away"), at("tasks"));
+    assert.deepEqual([noTasks.error, names(noTasks), noTasks.task, noTasks.mission?.slug], [undefined, ["Tasks"], null, "payouts-reliability"]);
+    assert.ok(noTasks.entries.length > 5);
+    assert.deepEqual([listed.rows.length, listed.sources.map((s) => s.where)], [10, ["tasks"]], "the list keeps its rows");
+    const noRuns = mock.method(getJobsService().store, "runsBySession", () => { throw new Error(`cannot open ${root}`); });
+    const [run, scan] = [await load(`job:${claudeId(8)}`), await load(SUBAGENT)];
+    noRuns.mock.restore();
+    assert.deepEqual([run.error, names(run), run.title, names(scan)], [undefined, ["Jobs"], AGENTS[0], []]);
+    assert.ok(!JSON.stringify(run.partial).includes(path.basename(root)), "no path");
     const mission = await damaged(at("missions/payouts-reliability/README.md"), "---\ntitle: [\n---\n");
     assert.deepEqual([names(mission), mission.mission], [["content/missions/payouts-reliability/README.md"], { slug: "payouts-reliability", title: "payouts-reliability" }]);
     const roadmap = await damaged(path.join(ROADMAP(ws), "streams", "retries.yaml"), "phases: [\n");
