@@ -27,7 +27,7 @@ export const P12 = {
       act: async ({ page, loseRefresh }) => { await loseRefresh("Payments 2027"); await page.getByRole("button", { name: "Retry" }).press("Enter"); },
       expect: ["Roadmaps can't be read now. These are the ones from before.", "Payments 2027"],
     },
-    "unknown-record": "waits for the new page of a roadmap (RD-56)",
+    "unknown-record": { url: "/roadmaps/no-such-plan", expect: ["No roadmap called “no-such-plan”", "All roadmaps"], never: "Payments 2027" },
     long: { change: (kit) => roadmap(kit, "a-long-one", `${"A roadmap whose title goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(6)}`, 340), url: "/roadmaps?status=all", expect: ["A roadmap whose title goes on", "Ledger archive"] },
     one: { write: (kit) => { config(kit); roadmap(kit, "the-only-one", "The only roadmap"); }, expect: "The only roadmap" },
     many: { change: (kit) => { for (let i = 1; i <= 120; i++) roadmap(kit, `more-${i}`, `Roadmap ${i} of many`); }, expect: "Show 50 more" },

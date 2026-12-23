@@ -30,7 +30,8 @@ export interface TiesRead {
 }
 export const TiesContext = createContext<Ties | null>(null);
 
-export function useTies(): TiesRead {
+/** `query`: the part a page needs, as the route takes it: "roadmap=<slug>". */
+export function useTies(query = ""): TiesRead {
   const [kept, set] = useState<Omit<TiesRead, "read">>({ now: null, error: null, reading: false });
   const flight = useRef<{ again: boolean } | null>(null);
   useEffect(() => () => { flight.current = null; }, []);
@@ -39,7 +40,7 @@ export function useTies(): TiesRead {
     if (flight.current) { flight.current.again = true; return; }
     const mine = (flight.current = { again: false });
     set((was) => ({ ...was, reading: true }));
-    fetch("/api/ties", { signal: AbortSignal.timeout(ANSWER_MS) })
+    fetch(query ? `/api/ties?${query}` : "/api/ties", { signal: AbortSignal.timeout(ANSWER_MS) })
       .then(async (res) => (res.ok ? { now: (await res.json()) as Ties, error: null } : { error: `The dashboard answered with an error (${res.status}).` }))
       .catch(() => ({ error: "The dashboard could not be reached." }))
       .then((got) => {
@@ -48,7 +49,7 @@ export function useTies(): TiesRead {
         set((was) => ({ ...was, ...got, reading: false }));
         if (mine.again) read();
       });
-  }, []);
+  }, [query]);
   return { ...kept, read };
 }
 
