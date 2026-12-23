@@ -157,7 +157,7 @@ flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, as
   await eventually(() => assert.ok(there("content/tasks/T-0092-x.md")));
   await page.getByText("Restored NOVA-71").waitFor();
   await form(page).getByText("Duplicate rate check").waitFor({ state: "hidden" });
-  await page.locator("[data-part=toast]", { hasText: "Restored NOVA-71" }).getByRole("button", { name: "Open", exact: true }).click();
+  await page.locator("[data-part=toast]", { hasText: "Restored NOVA-71" }).getByRole("button", { name: "Open", exact: true }).press("Enter"); // a message refuses a pointer in its first half second
   await page.waitForURL("**/tasks?task=T-0092");
   await page.locator(".dodd-panel").getByText("Duplicate rate check").first().waitFor();
 });
@@ -177,7 +177,7 @@ flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ p
   assert.match(read(FILE), /label: To do/);
 
   // The anchors of the page before.
-  await page.reload().catch(() => {});
+  await page.goto("about:blank"); // a new page: a jump inside one that is still getting ready can lose its #
   await page.goto(url("#ts-priorities"));
   await page.waitForURL("**/tasks/settings#priorities");
   await page.goto("about:blank");
