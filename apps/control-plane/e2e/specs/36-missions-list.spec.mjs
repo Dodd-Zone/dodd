@@ -89,7 +89,7 @@ flow("missions.address", desktop, async ({ page, go }) => {
   assert.equal(await links(page).first().textContent(), "Alert threshold tuning");
   await go(url("?sort=progress"));
   assert.equal(await links(page).first().textContent(), "Certificate inventory");
-  await page.getByRole("button", { name: /^Status/ }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).click();
   assert.deepEqual(await page.getByRole("option").allTextContents(), ["All", "Draft", "Active", "On hold", "Complete"]);
   await page.getByRole("option", { name: "Draft", exact: true }).click();
   await eventually(() => assert.deepEqual(Object.fromEntries(query(page)), { sort: "progress", status: "draft" }));
