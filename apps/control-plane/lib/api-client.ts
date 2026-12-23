@@ -152,7 +152,9 @@ export async function triggerJobRun(name: string, opts: { confirmStaging?: boole
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(opts.confirmStaging ? { confirmStaging: true } : {}),
   });
-  const data = (await r.json().catch(() => ({}))) as { error?: string; staging?: boolean };
+  const data = (await r.json().catch(() => null)) as { error?: string; staging?: boolean } | null;
+  // Not the dashboard's own words: the connection broke, or something between here and there gave up waiting. As if nobody had answered.
+  if (!data) throw new TypeError("The dashboard did not answer, so the job may be running.");
   if (r.status === 409 && data.staging) throw new StagingConfirmNeeded(data.error || "staging");
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data as TriggerResponse;

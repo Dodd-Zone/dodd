@@ -62,6 +62,7 @@ test("what is wrong with a job", async () => {
   assert.deepEqual(wrong({}, { restart: "changed" }).map((t) => t[0]), ["warning"]);
   assert.deepEqual(wrong(null, { restart: "added" }).map((t) => t[0]), ["info"]);
   assert.deepEqual(wrong(null, { invalid: "frequency: Required" }).map((t) => t[2]), ["frequency: Required"]);
+  assert.deepEqual([wrong({}, { invalid: "x" }), wrong(null, { invalid: "x" })].map(([t]) => /version from before stays in use/.test(String(t![1]))), [true, false], "it goes on until Dodd is started again");
 });
 
 test("what came of a run, and what it took", () => {

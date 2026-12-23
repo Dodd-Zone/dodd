@@ -312,6 +312,24 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await afterWrite(page, noon.base, () => button(page, "Save").press("Enter"));
     await eventually(() => assert.match(fs.readFileSync(configFile(ws), "utf8"), /note: "?After the holidays/));
 
+    // The file that holds the switch, the schedule and the note is damaged for a while: what was read before stays, and so does what is typed.
+    const settings = fs.readFileSync(configFile(ws), "utf8");
+    await row(page, "release-check").click();
+    await heading(page).filter({ hasText: "Release Check" }).waitFor();
+    await note(page).fill("After the holidays");
+    fs.writeFileSync(configFile(ws), "jobs: [\n  broken: {");
+    await minute(page);
+    await panel(page).getByText("Some of this job can't be read: dodd.config.yaml").waitFor();
+    await kept("while the settings can't be used");
+    assert.deepEqual([await panel(page).getByText("The note is now").count(), await panel(page).getByRole("switch").getAttribute("aria-disabled")], [0, "true"]);
+    fs.writeFileSync(configFile(ws), settings);
+    await minute(page);
+    await panel(page).getByText("Some of this job can't be read").waitFor({ state: "detached" });
+    await kept("when they can be read again");
+    await button(page, "Discard").press("Enter");
+    await row(page, "weekly-review").click();
+    await heading(page).filter({ hasText: "weekly-review" }).waitFor();
+
     // A schedule.
     const cron = panel(page).getByRole("textbox", { name: "Cron expression" });
     const asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
@@ -484,6 +502,17 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await run.getByRole("button", { name: "Run", exact: true }).click();
     await run.getByText("The job was not run. Another run is going, so nothing was started.").waitFor();
     assert.deepEqual(asked, ["/api/jobs/daily-brief/trigger"]);
+    // The connection breaks, or something on the way gives up waiting: nobody knows whether it runs.
+    for (const broken of [(route) => route.abort(), (route) => route.fulfill({ status: 524, contentType: "text/html", body: "<p>A timeout occurred</p>" })]) {
+      await page.unroute("**/api/jobs/*/trigger");
+      await page.route("**/api/jobs/*/trigger", broken);
+      await settled(page);
+      await run.getByRole("button", { name: "Run now" }).click();
+      await settled(page);
+      await run.getByRole("button", { name: "Run", exact: true }).click();
+      await run.getByText("No answer came, so the job may be running.").waitFor();
+      assert.equal(await run.getByText("was not run").count(), 0);
+    }
     // Off asks nothing, on asks.
     await write(() => run.getByRole("switch").click());
     await eventually(async () => assert.match(await said(page, "daily-brief"), /Off/));
@@ -577,6 +606,21 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await retry();
     await eventually(async () => assert.match(await said(page, "content-review"), /Failed/));
 
+    // Its switch, schedule and note stand in dodd.config.yaml. While that can't be used, no default takes their place, also on a phone, where the list with its alert is not in sight.
+    const settings = fs.readFileSync(configFile(ws), "utf8");
+    fs.writeFileSync(configFile(ws), "jobs: [\n  broken: {");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await go(url("?job=release-check"));
+    await panel(page).getByText("Some of this job can't be read: dodd.config.yaml").waitFor();
+    await part(page, "Runs by itself").getByText("Whether it is on is not known now.").waitFor();
+    assert.deepEqual([await panel(page).getByRole("switch").count(), await note(page).count(), await part(page, "Schedule").count()], [0, 0, 0]);
+    assert.equal(await panel(page).getByRole("button", { name: "Run now" }).getAttribute("aria-disabled"), "true");
+    await expectAccessible(page);
+    fs.writeFileSync(configFile(ws), settings);
+    await retry();
+    await panel(page).getByRole("switch").waitFor();
+    await page.setViewportSize({ width: 1440, height: 900 });
+
     // A definition that was edited while Dodd runs: the row and the panel say what holds now, and what to do.
     fs.writeFileSync(file, good.replace('cron: "30 6 * * *"', 'cron: "0 5 * * *"'));
     await go(url("?job=lessons-digest"));
@@ -584,6 +628,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await part(page, "Needs attention").getByText("Restart needed. The definition of this job was changed, and that takes effect only after Dodd is started again.").waitFor();
     assert.match(await text(part(page, "Schedule")), /Daily at 06:30/);
   } finally {
+    reset();
     fs.writeFileSync(file, good);
     if (blind) runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state");
   }
@@ -734,6 +779,11 @@ flow("jobs.run", { server: "empty", timeout: 120_000 }, async ({ page, phone, go
   await run.getByText("This log is longer than 8 MB, so only its end is shown.").waitFor();
   assert.deepEqual([await run.getByRole("button", { name: "Copy whole log" }).count(), await run.getByRole("button", { name: /Copy path/ }).count()], [0, 1]);
   fs.rmSync(long.logPath);
+  const oneLine = logged(`${"No break in all of this. ".repeat(360_000)}\n`);
+  await go(atNoon(`?job=content-health&run=${oneLine.id}`));
+  await run.getByText("This log is longer than 8 MB, so only its end is shown.").waitFor();
+  assert.match(await text(lines), /No break in all of this/, "a last line longer than the end that is read");
+  fs.rmSync(oneLine.logPath);
 
   // One that is still going has no log yet, and is read again when it has ended. What is there stays when a later reading fails.
   const going = logged("It is done\n");

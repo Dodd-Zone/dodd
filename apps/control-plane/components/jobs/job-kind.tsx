@@ -57,6 +57,10 @@ function NeedsAttention({ job, ...at }: Props) {
   ) : null;
 }
 
+/** A run lasts as long as the request for it, so without an answer it may be going, or already done. */
+const NO_ANSWER = "No answer came, so the job may be running. Look at its runs before you start it again.";
+const start = (...job: Parameters<typeof triggerJobRun>) => triggerJobRun(...job).catch((err: unknown) => { throw err instanceof TypeError ? new Error(NO_ANSWER) : err; });
+
 /** An agent job asks before it spends tokens: D29. */
 const costs = ({ lastTokens }: JobRecord) => `Each run spends tokens${lastTokens ? ` (last run: ${tokenWords(lastTokens)})` : ""}.`;
 
@@ -73,16 +77,16 @@ function RunNow({ job, agent, stale }: { job: RecordView<JobRecord>; agent: bool
       await change(async () => {
         let done;
         try {
-          done = await triggerJobRun(job.id);
+          done = await start(job.id);
         } catch (err) {
           if (!(err instanceof StagingConfirmNeeded)) throw err;
           if (!(await askConfirm(`${err.message}\n\nRun ${job.name} anyway?`, { title: "Run a job from staging?", confirmLabel: "Run it" }))) return;
-          done = await triggerJobRun(job.id, { confirmStaging: true });
+          done = await start(job.id, { confirmStaging: true });
         }
         if (!done.ran) throw new Error("Another run is going, so nothing was started. Try again when it has ended.");
         // Its run is what somebody waits for, unless they have gone on to another one meanwhile.
         if (done.run !== null && at() === before) showRun(done.run, { quietly: true });
-      }, `“${job.name}” was not run`);
+      }, `Run now of “${job.name}”`);
     } finally {
       sent.current = false;
     }
@@ -93,7 +97,7 @@ function RunNow({ job, agent, stale }: { job: RecordView<JobRecord>; agent: bool
       {agent && !stale ? (
         <InlineConfirm tone="cost" layout="stacked" question={`Run now? ${costs(job)}`} confirmLabel="Run" busy={busy} busyLabel="Running…" trigger={button()} onConfirm={() => void run()} />
       ) : button(() => void run())}
-      {error && !busy ? <InlineAlert tone="error" text={`The job was not run. ${error}`} /> : null}
+      {error && !busy ? <InlineAlert tone="error" text={error === NO_ANSWER ? error : `The job was not run. ${error}`} /> : null}
     </>
   );
 }
@@ -107,7 +111,7 @@ function SwitchAndRun({ job, ...at }: Props) {
   const says = (why: string) => <PanelSection title="Runs by itself" {...at}><p className="dodd-none">{why}</p></PanelSection>;
   if (st && st.managedBy !== "jobs") return says(`Another scheduler (${st.managedBy}) runs this job. Switch it and run it there.`);
   if (invalid) return says("It can't be switched or run here while its definition can't be used.");
-  if (!st && restart) return says("It can be switched and run once Dodd has been started again.");
+  if (!st && restart === "added") return says("It can be switched and run once Dodd has been started again.");
 
   const on = st?.enabled ?? false;
   const agent = job.about !== null && jobRunner(job.about).is === "agent";
@@ -115,10 +119,10 @@ function SwitchAndRun({ job, ...at }: Props) {
   return (
     <PanelSection title="Runs by itself" {...at} className="dodd-job-switch">
       <div className="dodd-job-line">
-        <Switch
+        {st ? <Switch
           label="Runs by itself" checked={on} disabledReason={stale} busy={busy} error={error ? `Could not switch it. ${error}` : undefined}
           onChange={() => { if (!on && agent) setAsking(true); else set(!on); }}
-        />
+        /> : <span className="dodd-none">Whether it is on is not known now.</span>}
         {on && job.onSince ? <span className="dodd-none">On since <Time value={job.onSince} {...clock} format="date" /></span> : null}
       </div>
       <InlineConfirm tone="cost" layout="stacked" open={asking && !on} onOpenChange={setAsking} question={`Turn on? ${costs(job)}`} confirmLabel="Turn on" onConfirm={() => set(true)} />
@@ -153,7 +157,7 @@ function agentFacts(id: string, { harness, model, reasoningEffort, promptFile }:
 }
 
 function Details({ job, level }: Props) {
-  const { id, source, state: st } = job;
+  const { id, source, state: st, lastTokens } = job;
   const clock = useClock(job);
   const month = st?.last30d;
   const agent = job.about !== null && jobRunner(job.about).is === "agent";
@@ -162,6 +166,7 @@ function Details({ job, level }: Props) {
   const facts: [string, ReactNode][] = [
     ["Name for the command line", <code key="id">{id}</code>], ["Kind", `${source.label} · ${purposeOf(job)}`],
     ...(here ? ([["Last success", st.lastSuccessAt ? <Time key="ok" value={st.lastSuccessAt} {...clock} format="ago" /> : "never"], ["Last 30 days", runsLine(month, cost)]] as [string, ReactNode][]) : []),
+    ...(agent && lastTokens ? [["Tokens of the last run", tokenWords(lastTokens)]] as [string, ReactNode][] : []),
     ...(st?.agent ? agentFacts(id, st.agent) : []),
   ];
   return (

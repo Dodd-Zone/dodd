@@ -14,5 +14,5 @@ summary: "The open job on System > Jobs is rebuilt — what is wrong comes first
 - A schedule shows its time in UTC and yours. Leaving with a changed schedule that is not saved asks first.
 - A note is saved with Save, no longer when you leave the field. What you typed stays in this browser until then, and never
   replaces a note that was changed elsewhere without saying so.
-- A run of a job whose definition is broken or gone still opens.
+- A run of a job whose definition is broken still opens.
 - On a phone an open job is read again every minute, as on a wide screen. Before, it stood still until it was closed.

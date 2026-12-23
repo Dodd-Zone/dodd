@@ -3,7 +3,7 @@
 
 import os from "node:os";
 import path from "node:path";
-import { loadWorkspaceConfig, type LoadedWorkspaceConfig, type RestartReason } from "@dodd/jobs";
+import { loadWorkspaceConfig, unreadableDefinitions, type LoadedWorkspaceConfig, type RestartReason } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { runningFacts } from "@/lib/data/job-facts";
 import { listPacks } from "@/lib/data/packs";
@@ -123,8 +123,13 @@ export const loadJob = recordLoader<JobRecord>("This job", async (id) => {
   const { rows: [job], partial, paused, scheduler, configError } = readJobs(id);
   // Without that file nobody knows which packs there are, so a job of a pack is not gone: it can't be read.
   if (!job && configError) throw new Error(`dodd.config.yaml can't be used, so the jobs of the packs are not known: ${configError}`);
+  // Nor is one whose folder nobody may look into.
+  if (!job && unreadableDefinitions(ROOT, WORKSPACE_ROOT)) throw new Error("Some folders of job definitions can't be read, so it is not known whether this job is still there.");
   if (!job) return null;
+  // Its switch, schedule and note stand in that file, too. What the scheduler goes by without it are the defaults, and they are not what the owner has set.
+  const unset = configError !== null && job.state?.managedBy === "jobs";
+  if (unset) partial.push({ name: "dodd.config.yaml", reason: `The file can't be used, so the switch, the schedule and the note of this job are not known. Correct it. ${configError}` });
   const more = readsInto(partial)<Pick<JobRecord, "runs" | "onSince" | "lastTokens">>("Runs", "Its runs, and since when it is on, are not known.", () => ({ runs: recentRunsFor(id, RUNS).map(jobRun), ...runningFacts(id) }), { runs: null, onSince: null, lastTokens: null });
   // Its own definition is what the panel says first, and not something missing beside the rest.
-  return { ...job, paused, scheduler, ...more, partial: partial.filter((p) => !p.item) };
+  return { ...job, ...(unset ? { state: null } : {}), paused, scheduler, ...more, partial: partial.filter((p) => !p.item) };
 });

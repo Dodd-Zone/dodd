@@ -29,6 +29,9 @@ async function readPart(job: string, run: string, from: number, signal: AbortSig
   return said;
 }
 
+/** Without the rest of the line it begins in, unless nothing else is there: a last line can be longer than what is read. */
+const wholeLines = (end: string) => end.slice(end.indexOf("\n") + 1) || end;
+
 async function readLog(job: string, id: string, signal: AbortSignal): Promise<RunLog> {
   const first = await readPart(job, id, 0, signal);
   const { about: run, path, state, size } = first;
@@ -36,7 +39,7 @@ async function readLog(job: string, id: string, signal: AbortSignal): Promise<Ru
   if (run.outcome === "running" || state !== "ok") return { run, path, state, text: null, whole: false };
   if (size > WHOLE_LOG) {
     const end = await readPart(job, id, size - END_OF_LOG, signal);
-    return { run, path, state: end.state, text: end.state === "ok" ? end.text.slice(end.text.indexOf("\n") + 1) : null, whole: false };
+    return { run, path, state: end.state, text: end.state === "ok" ? wholeLines(end.text) : null, whole: false };
   }
   const parts = [first.text];
   for (let next = first.next; next !== null;) {

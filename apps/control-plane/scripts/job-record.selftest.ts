@@ -109,11 +109,21 @@ test("one job", async () => {
   assert.equal((await loadJob("content-review")).state!.note, "Second");
   setJobNoteByName("content-review", null);
 
-  // dodd.config.yaml names the packs. While it can't be used, a job of a pack is not gone.
+  // dodd.config.yaml names the packs. While it can't be used, a job of a pack is not gone, and what is set for the others is not known.
   const config = fs.readFileSync(configFile(root), "utf8");
+  setJobEnabledByName("release-check", false);
+  setJobNoteByName("release-check", "Off for now");
+  const ofCoreBefore = await loadJob("release-check");
   fs.writeFileSync(configFile(root), "jobs: [\n  broken: {");
   const [ofPack, ofCore] = [await loadJob("content-review"), await loadJob("release-check")];
+  assert.equal(ofCoreBefore.state!.note, "Off for now");
+  assert.deepEqual([ofCore.state, names(ofCore), ofCore.about!.runner], [null, ["dodd.config.yaml"], "node"], "no defaults in the place of what the owner has set");
+  assert.match(ofCore.partial[0]!.reason, /the switch, the schedule and the note of this job are not known/);
+  const held = followJob(ofCoreBefore, ofCore);
+  assert.deepEqual([held.before, held.state], [true, ofCoreBefore.state]);
+  assert.equal(followJob(ofCoreBefore, { ...ofCore, restart: "changed" }).state, ofCoreBefore.state, "also with a definition that was edited since the start");
   fs.writeFileSync(configFile(root), config);
+  assert.equal(followJob(held, await loadJob("release-check")).before, undefined);
   assert.deepEqual([ofPack.missing, ofCore.name], [undefined, "Release Check"]);
   assert.match(ofPack.error!.reason, /^dodd\.config\.yaml can't be used/);
 });

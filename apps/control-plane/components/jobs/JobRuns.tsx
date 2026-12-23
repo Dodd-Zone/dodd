@@ -116,7 +116,7 @@ function OneRun({ job, id, known, clock, level, agent }: { job: RecordView<JobRe
   return (
     <div className="dodd-job-run" aria-busy={(!run && !log) || undefined}>
       <Heading ref={heading} tabIndex={-1} data-part="run" className="dodd-focus">{time ? `Run of ${time.text}` : `Run ${id}`}</Heading>
-      {facts ? <p className="dodd-none">{neverRan(run!) ? "It was due then, and did not start." : `${facts}.`}</p> : null}
+      {facts ? <p className="dodd-none">{neverRan(run!) ? (run!.trigger === "manual" ? "It was started by hand, and did not run." : "It was due then, and did not start.") : `${facts}.`}</p> : null}
       {/* Another element when nothing is left to try, so that the focus goes from Retry to the heading and not to the page. */}
       {log?.failed ? (
         <InlineAlert
