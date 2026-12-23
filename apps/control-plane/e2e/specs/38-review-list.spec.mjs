@@ -706,7 +706,7 @@ const alertOf = (page, text) => page.locator(".dodd-page > [data-part='list'] .d
 const kept = (which, cid) => { const i = JSON.parse(fs.readFileSync(fileOf(ws, which === "idea" ? ".dodd/proposals/queue.json" : ".dodd/lessons/queue.json"), "utf8")).items.find((x) => x.cid === cid); return [i.status, i.decisionNote ?? i.outcome?.note]; };
 
 flow("review.several", both, async ({ page, phone, go, shot }) => {
-  const n = phone ? "pear" : "plum", writes = watchWrites(page);
+  const n = phone ? "rowan" : "yew", writes = watchWrites(page);
   addCandidate(ws, `c-${n}`, `The ${n} lesson`);
   addIdea(ws, `p-${n}`, `The ${n} idea`);
   addIdea(ws, `p-${n}-2`, `The ${n} other`);

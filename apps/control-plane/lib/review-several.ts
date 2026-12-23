@@ -69,6 +69,6 @@ export async function declineEach(items: readonly ReviewQueueItem[]): Promise<Om
 
 /** What didn't go through, in one line: one item with its reason, several by their names; their reasons stand in the fold of the alert. */
 export function cameWords({ named }: Pick<Came, "named">, of: number): string {
-  if (named.length === 1) return `${named[0]!.name}: ${named[0]!.reason}`;
+  if (named.length === 1) return `${named[0]!.name}${named[0]!.name.endsWith("?") ? "" : ":"} ${named[0]!.reason}`; // most titles are questions
   return `${named.length} of ${of} didn't go through as asked: ${firstNames(named.map((n) => n.name))}`;
 }
