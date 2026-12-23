@@ -18,7 +18,7 @@
 // - the running scheduler and dashboard startup hooks keep the job list and hooks they started with.
 //
 // Only the dashboard's own page may call the switch (app/api/packs/[id]/enabled, same-origin browser
-// requests only), with no MCP tool or CLI; the lessons hook's guard asks before an agent's tools call the route or
+// requests only), with no MCP tool or CLI; the lessons hook's guard blocks an agent's tools that call the route or
 // write .dodd/machine.yaml. A process that forges the browser headers can still call it (the accepted limit of the
 // lesson and knowledge routes). Only a contract pack whose id comes from its manifest and that is not held for its
 // identity is switchable; a switch that could not change whether the pack runs is disabled with the reason.

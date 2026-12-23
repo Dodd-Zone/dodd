@@ -1,7 +1,7 @@
 // The git guard shares a process with the lessons hook, so a slow lessons run must
 // not cost the guard its decision. Notices and presence stay ON here (the equivalence
 // test turns them off): a push to checkouts whose remote never answers makes the
-// throttled stage check wait, and the guard's deny or ask has to land well inside the
+// throttled stage check wait, and the hook's answer has to land well inside the
 // hook timeout anyway (Claude 10 s, Codex 15 s). The slow remote is a local bare repo
 // whose upload-pack sleeps; nothing here touches the network.
 // Also: a lessons module that fails to load must not take the guard with it.
@@ -77,15 +77,20 @@ try {
   // The deny skips lessons: nothing about notices or lessons in the answer.
   assert.ok(!r.out.additionalContext, "a deny carries no lesson context");
 
-  // B1, ask path: the outward text asks; the stage checks are capped, so the ask lands in budget.
+  // B1, outward text: it is blocked before any stage check.
   r = run(claude, push("feat-x") + outward);
-  assert.equal(r.decision, "ask", "claude ask with slow remotes");
-  assert.ok(r.ms < 7000, `claude ask took ${r.ms} ms`);
+  assert.equal(r.decision, "deny", "claude blocks the outward text with slow remotes");
+  assert.ok(r.ms < 5000, `claude outward deny took ${r.ms} ms`);
 
-  // B2: Codex turns the ask into a deny; it too lands well inside the 15 s handler timeout.
-  r = run(codex, push("feat-x") + outward, { DODD_HARNESS: "codex" });
-  assert.equal(r.decision, "deny", "codex deny (from an ask) with slow remotes");
-  assert.ok(r.ms < 9000, `codex ask->deny took ${r.ms} ms`);
+  // B1, no block: the stage checks are capped, so the answer lands in budget.
+  r = run(claude, push("feat-x"));
+  assert.equal(r.decision, "allow", "claude allows a push to a feature branch");
+  assert.ok(r.ms < 7000, `claude push with slow remotes took ${r.ms} ms`);
+
+  // B2: the same in Codex, well inside its 15 s handler timeout.
+  r = run(codex, push("feat-x"), { DODD_HARNESS: "codex" });
+  assert.equal(r.decision, "allow", "codex allows a push to a feature branch");
+  assert.ok(r.ms < 9000, `codex push with slow remotes took ${r.ms} ms`);
   assert.ok(Object.keys(readHeads(state).heads).length, "Codex checks a stage head with a full deadline");
   r = run(codex, push("main"), { ...protectedEnv, DODD_HARNESS: "codex" });
   assert.equal(r.decision, "deny", "codex protected deny with slow remotes");
@@ -155,12 +160,12 @@ try {
   assert.equal(r.decision, "deny", "guard runs although the lessons modules fail to load");
   r = run(viaRunHook, "git status", protectedEnv);
   assert.equal(r.decision, "allow");
-  // A scanner that cannot load turns the outward guard into an ask, not into silence.
+  // A scanner that cannot load turns the outward guard into a block, not into silence.
   const clean = 'gh pr create -R dodd-zone/dodd --title t --body "clean"';
   assert.equal(run(viaRunHook, clean).decision, "allow", "clean outward text passes with a working scanner");
   fs.appendFileSync(path.join(broken, "ops/scripts/lib/leak-rules.mjs"), boom);
   r = run(viaRunHook, clean);
-  assert.equal(r.decision, "ask", "outward text asks when the scanner cannot load");
+  assert.equal(r.decision, "deny", "outward text is blocked when the scanner cannot load");
   assert.match(r.out.permissionDecisionReason, /scanner could not load/);
   console.log("pretool timing: guard decisions land inside the hook budgets");
 } finally {
