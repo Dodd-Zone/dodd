@@ -276,8 +276,8 @@ owner's zone, worked out from stored times:
 | waiting | each item's opening and closing time |
 | failing jobs | the latest run that had ended by the end of that day failed |
 
-`flow` says for each of the 14 days how many tasks were opened and how many were closed (done or dropped), in total
-and in each project's row; `null` when tasks can't be read.
+`flow` says for each of the 14 days how many tasks were opened and how many were closed, in total and in each
+project's row. `closed` holds the dropped ones too, `done` only the others. It is `null` when tasks can't be read.
 
 **What the stored times can't tell**, so the counter assumes:
 

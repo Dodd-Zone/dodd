@@ -31,8 +31,9 @@ export interface CountSeries {
 
 export interface CountsUnread { source: string; reason: string }
 
-/** Tasks opened and closed (done or dropped) on each of the 14 days, oldest first; null: tasks can't be read. */
-export type CountFlow = { day: string; opened: number; closed: number }[] | null;
+/** Tasks opened and closed on each of the 14 days, oldest first; null: tasks can't be read. `closed` holds the
+ *  dropped ones too, `done` doesn't. */
+export type CountFlow = { day: string; opened: number; closed: number; done: number }[] | null;
 
 export interface ProjectCountRow {
   key: string;
@@ -232,7 +233,10 @@ export function buildCounts(input: CountsInput): Counts {
   }
 
   const flowOf = (of: typeof tasks): CountFlow => tasksRead
-    ? days.map((day) => ({ day, opened: of.filter((x) => x.created === day).length, closed: of.filter((x) => x.span.to === day).length }))
+    ? days.map((day) => {
+        const closed = of.filter((x) => x.span.to === day);
+        return { day, opened: of.filter((x) => x.created === day).length, closed: closed.length, done: closed.filter((x) => x.t.status !== "dropped").length };
+      })
     : null;
 
   // Jobs. "Failing" is System > Jobs' rule: the latest run failed, so a skipped run after a failure hides it.
