@@ -62,7 +62,12 @@ flow("tasks.list", { server: "empty" }, async ({ page, phone, go }) => {
     await page.getByRole("button", { name: "More actions" }).click();
     const items = await page.getByRole("menuitem").evaluateAll((all) => all.map((e) => { const b = e.getBoundingClientRect(); return { left: Math.round(b.left), top: b.top, height: b.height }; }));
     assert.ok(items.length > 4 && items.every((b, i) => b.left === items[0].left && b.height >= 28 && (!i || b.top > items[i - 1].top)), `one item under the other: ${JSON.stringify(items)}`);
+    const ends = await page.evaluate(() => ["[role='menu']", "[aria-label='More actions']"].map((s) => document.querySelector(s).getBoundingClientRect().right));
+    assert.ok(ends[0] <= ends[1] + 1, `the menu ends with its button, not beside the page: ${ends}`);
     await page.keyboard.press("Escape");
+    // The search has the edge of the filters beside it.
+    const edges = await page.locator(".dodd-toolbar").evaluate((e) => [".dodd-search", "[data-part='filters'] [data-part='control'] :is(button, .dodd-input)"].map((s) => getComputedStyle(e.querySelector(s)).borderTopColor));
+    assert.equal(edges[0], edges[1]);
   }
 
   // A row opens its task; it is chosen in the list, and closing goes back to it.
@@ -122,11 +127,11 @@ flow("tasks.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   }
   await go(url());
   // The filters unfold; Back closes nothing but the page.
-  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("button", { name: "Filters · 1", exact: true }).click(); // only the open ones
   await page.getByRole("radio", { name: "Agent", exact: true }).check();
   await eventually(() => assert.equal(asked(page, "owner"), "agent"));
   await expectCount(page);
-  await page.getByRole("button", { name: "Filters · 1" }).waitFor();
+  await page.getByRole("button", { name: "Filters · 2" }).waitFor();
 
   // Several of a kind from a link, and what has no control: named, and one tap takes it away.
   await go(url("?due=overdue&project=NOVA,ORBIT"));
@@ -175,7 +180,8 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   await eventually(() => assert.equal(query(page), ""));
   const choose = async (filter, value) => {
     await page.getByRole("combobox", { name: filter, exact: true }).click();
-    await page.getByRole("option", { name: value, exact: true }).click();
+    // A project has its name after its key, with a space between them for a screen reader.
+    await page.getByRole("option", { name: filter === "Project" && value !== "All" ? new RegExp(`^${value} \\S`) : value, exact: true }).click();
   };
   await choose("Project", "ORBIT");
   await choose("Owner", "Agent");
@@ -218,6 +224,14 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   await page.getByRole("button", { name: /Show .*more/ }).click();
   assert.deepEqual([await expectCount(page), await rows(page).count()], [[61, 61], 61]);
   assert.equal((await headers(page)).at(-1), "Dropped · 1");
+});
+
+// The browser's tab names the page by its place in the menu.
+flow("tasks.tab", desktop, async ({ page, go }) => {
+  await go(url());
+  await eventually(async () => assert.equal(await page.title(), "Work · Tasks · Dodd"));
+  await page.getByRole("link", { name: "Inbox", exact: true }).first().click();
+  await eventually(async () => assert.equal(await page.title(), "Work · Inbox · Dodd"));
 });
 
 // Check 6: what changes in the open task or on the disk shows in the list, and nothing the owner is in the middle of is lost.

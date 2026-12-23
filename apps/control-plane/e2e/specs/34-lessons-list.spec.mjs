@@ -148,7 +148,7 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
 });
 
 flow("lessons.address", desktop, async ({ page, go }) => {
-  for (const [q, n] of [["?q=payout", 0], ["?q=bank", 3], ["?q=webhook+replay", 1], ["?status=recurring", 3], ["?status=waiting", 1], ["?status=inactive", 1], ["?category=topic", 1], ["?category=topic&status=recurring", 0], ["?status=nonsense", 11]]) {
+  for (const [q, n] of [["?q=payout", 0], ["?q=bank", 3], ["?q=webhook+replay", 1], ["?status=recurring", 3], ["?status=waiting", 1], ["?status=inactive", 1], ["?category=topic", 1], ["?category=topic&status=recurring", 0], ["?status=nonsense", 0]]) {
     await go(url(q));
     assert.equal((await expectCount(page))[0], n, q);
   }

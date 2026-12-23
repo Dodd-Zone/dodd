@@ -38,6 +38,9 @@
   letter-spacing: normal;
   overflow-wrap: anywhere;
 }
+/* The group that needs the owner. */
+.dodd-disclosure[data-urgent] > [data-part='header'] > [data-part='label'] { font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
+.dodd-disclosure[data-urgent] > [data-part='header'] .dodd-count-badge { margin-inline-start: var(--dodd-space-xs); vertical-align: 1px; }
 .dodd-disclosure > [data-part='header'] > [data-mono] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-row-title-line) var(--dodd-type-mono-family); }
 
 .dodd-disclosure > [data-part='header'] > [data-part='detail'] {
