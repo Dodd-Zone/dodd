@@ -196,7 +196,7 @@ export async function startHttpMcpServer(ws: Workspace, opts: HttpMcpOptions = {
 
     try {
       await mcpServer.connect(transport);
-      await withActivityActor(route.actor, () => transport.handleRequest(req, res));
+      await withActivityActor(route.actor, () => transport.handleRequest(req, res), "mcp");
     } catch (err) {
       console.error("[dodd-mcp] HTTP request error:", err);
       sendJson(res, 500, {

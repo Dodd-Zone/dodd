@@ -7,7 +7,7 @@ import { Icon } from "@/components/ui/Icon";
 import { askConfirm } from "@/components/shell/AppDialog";
 import type { Task } from "@/lib/tasks-client";
 
-export function TaskActions({ task, editing, editButtonRef, saving, titleError, notesConflict, dirty, pin, setEditing, onDone, remove }: {
+export function TaskActions({ task, editing, editButtonRef, saving, titleError, notesConflict, dirty, setEditing, onDone, remove }: {
   task: Task;
   editing: boolean;
   editButtonRef: Ref<HTMLButtonElement>;
@@ -15,7 +15,6 @@ export function TaskActions({ task, editing, editButtonRef, saving, titleError, 
   titleError: boolean;
   notesConflict: boolean;
   dirty: boolean;
-  pin: () => void;
   setEditing: (editing: boolean) => void;
   onDone: () => Promise<void>;
   remove: (taskId: string) => Promise<void>;
@@ -43,7 +42,7 @@ export function TaskActions({ task, editing, editButtonRef, saving, titleError, 
       Done
     </button>
   ) : task.broken ? null : ( // a broken file is repaired by hand; every edit here would be refused
-    <button type="button" ref={editButtonRef} className="abtn" onClick={() => { pin(); setEditing(true); }} title="Edit this task">
+    <button type="button" ref={editButtonRef} className="abtn" onClick={() => setEditing(true)} title="Edit this task">
       <Icon name="edit" size={14} /> Edit
     </button>
   );

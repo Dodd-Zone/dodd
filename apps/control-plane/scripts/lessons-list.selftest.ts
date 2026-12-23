@@ -20,7 +20,7 @@ const ROWS = [
   lesson("came-back", { state: "recurring", recurrences: 1, rung: 4, cases: [{ what: "Bank B timeout", date: "2026-12-20", href: "/library?item=a" }, { what: "", date: null, href: "/library?item=b" }], proposal: { text: "guard: it came back", apply: 5 } }),
   lesson("works", { deliveries: 1, rung: 5 }),
   lesson("changed", { waits: "change", proposal: { text: "guard", apply: 5 } }),
-  lesson("broken", { problem: "title: missing" }),
+  lesson("broken", { problem: "Its file has a problem: title: missing" }),
   lesson("not-known", { state: "unknown", deliveries: null, last: null, recurrences: null }),
   lesson("never", { state: "unused", deliveries: 0, last: null, rung: 1 }),
   lesson("old", { state: "inactive", status: "superseded", deliveries: 0 }),
@@ -73,5 +73,8 @@ test("the Lessons list and its panel", async () => {
   assert.ok(waits.html.includes('href="/review/lessons?lesson=new-one"'));
   assert.ok(!draw("lesson=changed").panel.includes("Escalate"), "a lesson with a change that waits can't be made stronger");
   assert.ok(draw("lesson=broken").panel.includes("Its file has a problem: title: missing"));
-  assert.ok(draw("lesson=nothing-like-it").panel.includes("There is no lesson with this name"));
+  assert.ok(draw("lesson=nothing-like-it").panel.includes("There is no lesson with this name."));
+  const shut = draw("lesson=shut", { partial: [{ name: "shut", reason: "why", item: true }] });
+  assert.ok(shut.panel.includes("This lesson can't be read. See the message above the list.") && shut.list.includes("1 lesson can't be read: shut"), shut.list);
+  assert.ok(draw("status=working&q=works").list.includes("Working · 1"), "a header counts the rows under it");
 });

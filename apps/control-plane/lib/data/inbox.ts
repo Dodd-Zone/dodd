@@ -30,11 +30,17 @@ const TRIAGED = "inbox/triaged";
 const words = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
 const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
-/** Without a path of this PC, which is in every message of the file system, and without the lines a YAML message quotes. */
+const ofSystem = (err: unknown) => /^E[A-Z]+$/.test(codeOf(err) ?? "");
+
+/** In words for the page: no path of this PC, which is in every message of the file system, and no words of the YAML parser. */
 function why(err: unknown): string {
-  const code = codeOf(err);
-  if (code && /^E[A-Z]+$/.test(code)) return `the system says ${code}`;
-  return (err instanceof Error ? err.message : String(err)).split("\n")[0]!.replace(/[.:]$/, "");
+  if (ofSystem(err)) return `the system says ${codeOf(err)}`;
+  const { code, linePos, message } = err as { code?: string; linePos?: { line: number }[]; message?: string };
+  const line = linePos?.[0]?.line;
+  const at = line ? ` (line ${line + 1})` : ""; // the parser starts after the first "---"
+  // "title: Idea: more". The message quotes the line below its first one.
+  if (code === "BLOCK_AS_IMPLICIT_KEY" && /: .*:(\s|$)/.test(message?.split("\n")[2] ?? "")) return `a text with a colon needs quotes${at}`;
+  return `the lines at the top of the file are not valid${at}`;
 }
 
 function noteOf(file: string, raw: string, mtime: number): StoredNote {
@@ -72,8 +78,7 @@ export function readInbox(content = CONTENT_ROOT): { notes: StoredNote[]; unread
       return [noteOf(file, fs.readFileSync(at, "utf8"), fs.statSync(at).mtimeMs)];
     } catch (err) {
       // Not there any more: it was processed or deleted a moment ago.
-      const system = /^E[A-Z]+$/.test(codeOf(err) ?? "");
-      if (codeOf(err) !== "ENOENT") unreadable.push({ name, reason: `content/${file} can't be read: ${why(err)}. ${system ? "Check" : "A title with a colon needs quotes. Correct"} the file, then retry.`, item: true });
+      if (codeOf(err) !== "ENOENT") unreadable.push({ name, reason: `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`, item: true });
       return [];
     }
   });

@@ -37,6 +37,12 @@
 @import "@dodd/ui/skeleton.css";
 @import "@dodd/ui/inline-alert.css";
 @import "@dodd/ui/text-link.css";
+@import "@dodd/ui/section-header.css";
+@import "@dodd/ui/record-header.css";
+@import "@dodd/ui/side-panel.css";
+@import "@dodd/ui/save-bar.css";
+@import "@dodd/ui/toast.css";
+@import "@dodd/ui/menu.css";
 @import "./styles/tokens.css";
 @import "./styles/primitives.css";
 @import "./styles/text.css";
@@ -48,6 +54,7 @@
 @import "./styles/components.css";
 @import "./styles/page-frame.css";
 @import "./styles/dodd-page.css";
+@import "./styles/dodd-record.css";
 @import "./styles/register.css";
 @import "./styles/review.css";
 @import "./styles/status.css";
@@ -69,6 +76,7 @@
 @import "./styles/library-lessons.css";
 @import "./styles/library-register.css";
 @import "./styles/packs.css";
+@import "./styles/providers.css";
 @import "./styles/state-kit.css";
 @import "./styles/capture.css";
 
@@ -631,7 +639,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .page-empty .hint { font-size: 13px; color: var(--fg-soft); margin: 4px 0; }
 
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .tk-filter-panel, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
+:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page

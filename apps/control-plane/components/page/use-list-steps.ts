@@ -56,8 +56,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     const side = down ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
     const ahead = from ? shown.filter((a) => a !== from && from.compareDocumentPosition(a) & side) : shown;
     const next = down ? ahead[0] : from ? ahead.at(-1) : undefined;
+    if (!next) return; // past the last row, or no rows at all (a board): the page scrolls as it does without this
     e.preventDefault();
-    if (!next) return;
     next.focus({ preventScroll: true });
     next.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
     const to = ids[links.indexOf(next)];

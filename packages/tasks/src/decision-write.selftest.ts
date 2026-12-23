@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { answerAndDeliver, answerDecision, askDecision, getDecision, markDelivered, withdrawDecision } from "./decisions.ts";
+import { answerAndDeliver, answerDecision, askDecision, getDecision, listDecisions, markDelivered, readDecisions, withdrawDecision } from "./decisions.ts";
 import { openTaskStore } from "./store.ts";
 
 const [, , mode, childState, childId] = process.argv;
@@ -118,6 +118,20 @@ if (mode === "answer" || mode === "withdraw") {
     assert.equal(notes(), 1, "a repeat adds no second note");
     answerAndDeliver(plain, stateDir, dup.id, "no", "changed");
     assert.equal(notes(), 2, "a different answer is a change and is noted");
+
+    // A question that is on disk and can't be listed is named by readDecisions; listDecisions leaves it out, as always.
+    const kept = ask({ kind: "job", ref: "kept-job" });
+    const put = (rel: string, text: string) => { const f = join(stateDir, "decisions", rel); fs.mkdirSync(join(f, ".."), { recursive: true }); fs.writeFileSync(f, text); };
+    const damaged = ask({ kind: "job", ref: "damaged-job" });
+    put(`${damaged.id}.revs/007`, "{");
+    put("Q-broken1.json", "{");
+    put("Q-other22.json", JSON.stringify({ ...kept, id: "Q-notthis" }));
+    put("Q-nothing.json", "null");
+    const seen = readDecisions(stateDir, { open: true });
+    assert.deepEqual(seen.decisions, listDecisions(stateDir, { open: true }));
+    assert.ok(seen.decisions.some((d) => d.id === kept.id));
+    assert.deepEqual(seen.unread.map((u) => `${u.id}: ${u.reason}`).sort(), ["Q-broken1: its file can't be read", "Q-nothing: its file can't be read", "Q-other22: its file can't be read", `${damaged.id}: its answer record is damaged`].sort());
+    assert.deepEqual(readDecisions(join(root, "nowhere")), { decisions: [], unread: [] });
     console.log("Decision identity, cross-process writes and legacy task-note handoff passed.");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

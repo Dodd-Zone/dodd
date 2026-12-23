@@ -26,18 +26,23 @@
 //   node ops/scripts/leak-scan.mjs --require-denylist  # fail if no denylist (CI)
 //   node ops/scripts/leak-scan.mjs --untracked     # also new files git does not ignore
 //   node ops/scripts/leak-scan.mjs --history       # every version in every commit (before a first push)
+//   node ops/scripts/leak-scan.mjs --push          # what a push of the current branch would add: the files, file
+//                                                  # names, messages and people of every commit that the base does
+//                                                  # not have, and the branch name (before every push)
+//        [--base <remote>/<branch>]                # the base, a fetched branch of a remote; default origin/stage
 //   node ops/scripts/leak-scan.mjs --text <file|->  # one text about to leave (an issue, a message);
 //                                                  # adds any absolute path (C:\x, \\host\share; relative
 //                                                  # and <placeholder>/{placeholder} paths pass) and
 //                                                  # this machine's home, account and host name
 //                                                  # (not in CI; LEAK_SCAN_IDENTITY=0 turns it off)
-// Exit: 0 clean, 1 findings (or a stale/invalid allowlist), 2 usage error.
+// Exit: 0 clean, 1 findings (or a stale/invalid allowlist), 2 usage error, or --push could not read everything.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { BINARY, allowEntry, loadRules, parseAllowlist, scanText, textRulesFor } from './lib/leak-rules.mjs';
+import { NotChecked, READ_LIMITS, branchName, changedEntries, commitAt, commitText, commitsOf, mergeBases, readCommits, textOf, timeLeft } from './lib/pr-objects.mjs';
 
 const argv = process.argv.slice(2);
 const arg = (name) => {
@@ -47,6 +52,21 @@ const arg = (name) => {
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(arg('--root') ?? path.join(SCRIPT_DIR, '..', '..'));
 const ONLY = (arg('--only') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const PUSH = argv.includes('--push');
+const BASE = argv.includes('--base') ? arg('--base') : 'origin/stage';
+// An argument this version does not know could ask for more than it reads, so "clean" would say too much.
+for (let i = 0; i < argv.length; i++) {
+  if (['--root', '--only', '--base', '--text'].includes(argv[i])) i++;
+  else if (!['--push', '--history', '--untracked', '--require-denylist'].includes(argv[i])) {
+    console.error('[leak-scan] usage: unknown argument; known are --root <dir>, --only <paths>, --untracked, --history, --push, --base <remote>/<branch>, --text <file|-> and --require-denylist');
+    process.exit(2);
+  }
+}
+// Another mode or a part of the files beside --push would say "clean" about something else than the push.
+if (PUSH ? ['--only', '--untracked', '--history', '--text'].some((a) => argv.includes(a)) || !BASE || BASE.startsWith('-') : argv.includes('--base')) {
+  console.error('[leak-scan] usage: leak-scan.mjs --push [--base <remote>/<branch>] [--root <dir>] [--require-denylist]; --push takes no other mode, and --base needs --push');
+  process.exit(2);
+}
 
 // ---------- rules: generic (no org names) plus the private denylist (lib/leak-rules.mjs) ----------
 const { rules: RULES, deny: DENY, sources, looked } = loadRules(ROOT);
@@ -106,6 +126,63 @@ const allowed = (file, rule) => {
   if (hit) hit.used++;
   return Boolean(hit);
 };
+
+// ---------- --push: what a push of the current branch would add ----------
+if (PUSH) {
+  const UNREAD = {
+    branch: 'no branch is checked out, so its name is not known',
+    base: 'the base is not a fetched branch of a remote: fetch it, or name another one, such as --base origin/main',
+    history: 'the branch and the base have no common commit',
+    limit: 'the commits are over a size or count limit',
+    time: 'the scan ran out of time',
+  };
+  const found = [];
+  // An address can hold a listed word, so its place is printed and not the address. The folder is not
+  // printed either: a worktree often has the name of its branch.
+  const rules = RULES.map((r) => (r.id === 'email' ? { ...r, shown: '(an address)' } : r));
+  const add = (where, text, skip) => {
+    for (const h of scanText(text, rules, { skip })) found.push(`${where(h.line)}  ${h.rule}  ${h.shown}`);
+  };
+  let read;
+  try {
+    const at = { dir: path.join(ROOT, '.git'), env: process.env, remaining: timeLeft(READ_LIMITS.runMs) };
+    const tip = commitAt(at, 'HEAD');
+    const branch = branchName(at);
+    // Only what was fetched from a remote is out already; a local branch can hold commits that are not.
+    const base = commitAt(at, `refs/remotes/${BASE}`, 'base');
+    add(() => 'the name of the branch', branch);
+    const commits = commitsOf(at, base, tip);
+    const { files: versions, objects } = readCommits(at, { commits, changed: changedEntries(at, mergeBases(at, base, tip), tip) }, READ_LIMITS);
+    let binary = 0;
+    for (const e of versions) {
+      at.remaining();
+      const skip = (rule) => allowed(e.path, rule);
+      // A file name with a finding is not printed: its commit and its place in that commit are.
+      const name = scanText(e.path, RULES).length ? `file ${e.n} of ${e.commit ? `commit ${e.commit.slice(0, 7)}` : 'the difference to the base'}` : `${e.path}@${(e.commit ?? tip).slice(0, 7)}`;
+      add(() => `the name of ${name}`, e.path, skip);
+      const text = e.mode === '160000' ? '' : textOf(e.path, objects.get(e.oid));
+      if (text === null) binary++;
+      else add((line) => `${name}:${line}`, text, skip);
+    }
+    for (const sha of commits) {
+      at.remaining();
+      const { people, message } = commitText(objects.get(sha));
+      // GitHub's own address, on every commit it makes itself (a merge in the browser), is nobody's.
+      add((line) => `the ${line === 1 ? 'author' : 'committer'} of commit ${sha.slice(0, 7)}`, people.replace(/<noreply@github\.com>/g, ''));
+      add((line) => `the message of commit ${sha.slice(0, 7)}:${line}`, message);
+    }
+    read = `${commits.length} commit(s) that ${base.slice(0, 7)} does not have, with ${versions.length} file version(s) (${binary} binary, not searched), and the branch name`;
+  } catch (e) {
+    if (!(e instanceof NotChecked)) throw e;
+    console.error(`[leak-scan] NOT CHECKED: ${UNREAD[e.code] ?? 'git could not read the commits completely'}`);
+    process.exit(2);
+  }
+  console.log(`[leak-scan] push: ${read}`);
+  console.log(denylistLabel());
+  for (const f of found) console.log(`  ${f}`);
+  console.log(found.length ? `[leak-scan] FAILED: ${found.length} finding(s)` : '[leak-scan] clean');
+  process.exit(found.length ? 1 : 0);
+}
 
 // ---------- what to scan ----------
 // Default: the tracked files. --untracked adds new files git does not ignore

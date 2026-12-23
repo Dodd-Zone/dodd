@@ -60,8 +60,8 @@ export async function processNote(noteId: string, d: ProcessDraft): Promise<Proc
   return { what: "item", key: r.id, id: r.id, title: kindLabel(d.kind), href: `/library?item=${encodeURIComponent(r.id)}`, counts: r.counts, repeated: false, gone: false };
 }
 
-/** The preview: the note as captured, what it will become, and the sentence that says nothing is made yet. */
-export function ProcessPreview({ original, draft, onDraft, onSubmit }: { original: string; draft: ProcessDraft; onDraft: (d: ProcessDraft) => void; onSubmit: () => void }) {
+/** The preview: the note as captured, what it will become, and the sentence that says nothing is made yet. Of a note that is `gone` only the words are left. */
+export function ProcessPreview({ original, draft, onDraft, onSubmit, gone }: { original: string; draft: ProcessDraft; onDraft: (d: ProcessDraft) => void; onSubmit: () => void; gone: boolean }) {
   const asTask = draft.kind === TASK;
   const domains = contentView().captureDomains[draft.kind];
   const domain = domains?.includes(draft.domain) ? draft.domain : domains?.[0];
@@ -101,7 +101,7 @@ export function ProcessPreview({ original, draft, onDraft, onSubmit }: { origina
           </div>
         </>
       )}
-      <p className="ib-effect">{asTask ? "Creates one task and moves the note out of the Inbox. It does not start any work on the task." : "Moves the note out of the Inbox into the item. No task is created."} Opening this preview does not change the note.</p>
+      {gone ? null : <p className="ib-effect">{asTask ? "Creates one task and moves the note out of the Inbox. It does not start any work on the task." : "Moves the note out of the Inbox into the item. No task is created."} Opening this preview does not change the note.</p>}
     </form>
   );
 }

@@ -31,7 +31,7 @@ function Decisions({ waiting: { candidates, approvals }, activation, rows }: Les
       {paused ? (
         <InlineAlert
           tone="warning"
-          text={activation === "corrupt" ? "Lessons are paused: the approvals on this machine are damaged, so no session gets a lesson" : "Lessons are paused: no session gets one until you approve them on this machine"}
+          text={activation === "corrupt" ? "Lessons are paused: the approvals on this machine can't be read, so no session gets a lesson" : "Lessons are paused: no session gets one until you approve them on this machine"}
           action={<TextLink as={Link} href="/review/lessons" kind="more" label="Review" />}
         />
       ) : null}
@@ -52,13 +52,14 @@ export function LessonsList({ view }: { view?: Loading<LessonsPage> }) {
       none="No lessons yet. A candidate becomes one when you accept it."
       fields={fields}
       layout={{ key: 208, cells: [96, { width: 104, end: true }, { width: 112, end: true }, { width: 88, end: true }], status: 104, statusFirst: true, wide: true }}
-      groups={{ of: (l) => l.state, head: (state, rows) => ({ label: STATE[state as LessonState].label, count: rows.length, defaultOpen: true }) }}
+      groups={{ of: (l) => l.state, head: (state, _, found) => ({ label: STATE[state as LessonState].label, count: found.length, defaultOpen: true }) }}
+      skeleton={{ rows: 11, group: true }}
       notes={(read) => <Decisions {...read} />}
       record={{ id, of: (l) => l.id, open }}
       row={(l, clock) => (
         <Row
           key={l.id} {...link(l.id)} recordKey={l.id} title={l.title}
-          note={l.problem ? "Its file has a problem" : l.waits === "change" ? "A change waits for approval" : l.waits ? "Its removal waits for approval" : undefined}
+          note={l.problem ? l.problem.split(":")[0] : l.waits === "change" ? "A change waits for approval" : l.waits ? "Its removal waits for approval" : undefined}
           meta={[
             <Tag key="rung" label={RUNG[l.rung]} />,
             number(l.deliveries, "delivery", "deliveries"),
@@ -68,7 +69,7 @@ export function LessonsList({ view }: { view?: Loading<LessonsPage> }) {
           status={l.state === "inactive" ? { kind: "skipped", label: word(l.status) } : l.state === "waiting" ? { kind: "waiting", label: "Waiting" } : STATE[l.state]}
         />
       )}
-      panel={id ? ({ rows }) => <LessonPanel key={id} id={id} lesson={rows.find((l) => l.id === id)} onClose={close} /> : undefined}
+      panel={id ? ({ rows, partial }) => <LessonPanel key={id} id={id} lesson={rows.find((l) => l.id === id)} unreadable={partial.some((p) => p.item && p.name === id)} onClose={close} /> : undefined}
     />
   );
 }

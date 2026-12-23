@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: what the Inbox page reads (lib/data/inbox.ts, lib/pages/inbox.ts), over a made-up workspace.
 //   - a note that waits has the title, the text and the order that readNotes of @dodd/tasks gives it, and its source;
 //   - processed and archived notes keep the address they had, unless another note has it now;
@@ -69,7 +70,8 @@ test("the Inbox is read once and as it is", async () => {
   assert.equal(notes.length, rows.length, "the others stay");
   assert.deepEqual(unreadable.map((u) => [u.name, u.item]), [["folder.md", true], ["quick-idea.md", true], ["untitled-3.md", true]]);
   assert.match(unreadable[0]!.reason, /^content\/inbox\/folder\.md can't be read: the system says E[A-Z]+\. Check the file/);
-  assert.match(unreadable[1]!.reason, /^content\/inbox\/quick-idea\.md can't be read: .* needs quotes\. Correct the file/);
+  assert.match(unreadable[1]!.reason, /^content\/inbox\/quick-idea\.md can't be read: a text with a colon needs quotes \(line 2\)\. Correct the file/);
+  assert.match(unreadable[2]!.reason, /untitled-3\.md can't be read: the lines at the top of the file are not valid \(line \d\)\. Correct the file/);
   for (const { reason } of unreadable) assert.ok(!reason.includes(root) && !reason.includes("\n"), reason);
 
   // The folder of the processed ones is gone, or a file: they are named as a whole. Without the Inbox itself there is nothing to show.

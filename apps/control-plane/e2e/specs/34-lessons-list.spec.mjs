@@ -212,24 +212,47 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
   const [log, queue, approvals] = ["fired.jsonl", "queue.json", "activations.json"].map((name) => stateFile(ws, name));
   const text = async () => (await page.locator("main").innerText()).replace(/\s+/g, " ");
   try {
-    await restoring([lessonFile(ws, PRS), log, queue, approvals], async () => {
+    await restoring([lessonFile(ws, PRS), lessonFile(ws, "name-the-ledger"), log, queue, approvals], async () => {
       writeLesson(ws, "no-summary", "No summary", { summary: "" });
       fs.writeFileSync(lessonFile(ws, PRS), "---\ntitle: a: b\n---\n");
       await go(url());
-      await page.getByText("1 lesson could not be read: no-summary").waitFor();
+      await page.getByText("1 lesson can't be read: no-summary").waitFor();
       assert.match(await said(page, PRS), /Its file has a problem .*Working$/, "sessions still get the approved version");
       await page.getByText("Details").click();
       await page.getByText("content/vault/lessons/no-summary/README.md is not a valid lesson").waitFor();
       await expectAccessible(page);
+      // Now the whole folder: the lessons from before stay, and the next read after the repair is right again.
+      fs.renameSync(folder, path.join(root, "away"));
+      fs.writeFileSync(folder, "");
+      await retry(page);
+      await page.getByText("Lessons can't be read now. These are the ones from before.").waitFor();
+      assert.deepEqual(await expectCount(page), [11, 11]);
+      fs.rmSync(folder);
+      fs.renameSync(path.join(root, "away"), folder);
       fs.rmSync(path.dirname(lessonFile(ws, "no-summary")), { recursive: true });
       await retry(page);
-      await eventually(async () => assert.equal(await page.getByText("could not be read").count(), 0));
+      await eventually(async () => assert.equal(await page.getByText("can't be read").count(), 0));
 
+      // A folder in place of a lesson's file: an approved one stays, a new one is named, and neither was removed.
+      for (const id of [PRS, "name-the-ledger"]) {
+        fs.rmSync(lessonFile(ws, id));
+        fs.mkdirSync(lessonFile(ws, id));
+      }
+      await go(url("?lesson=name-the-ledger"));
+      await page.getByText(/^2 lessons can't be read: /).waitFor();
+      await panel(page).getByText("This lesson can't be read. See the message above the list.").waitFor();
+      assert.match(await said(page, PRS), /Its file can't be read .*Working$/);
+      assert.deepEqual(await expectCount(page), [10, 10]);
+
+      fs.rmdirSync(lessonFile(ws, "name-the-ledger"));
+      writeLesson(ws, "name-the-ledger", "Name the ledger in every correction");
+      fs.rmdirSync(lessonFile(ws, PRS));
+      fs.writeFileSync(lessonFile(ws, PRS), "---\ntitle: a: b\n---\n");
       fs.rmSync(log);
       fs.mkdirSync(log);
       fs.writeFileSync(queue, "{");
       await go(url());
-      await page.getByText("Some of this page could not be read: Deliveries, Candidates and recurrences").waitFor();
+      await page.getByText("Some of this page can't be read: Deliveries, Candidates and recurrences").waitFor();
       assert.match(await said(page, CUTOFF), /– deliveries – recurrences – .*Unknown$/);
       assert.deepEqual(await expectCount(page), [11, 11]);
       assert.ok(!/ in 14 days/.test(await page.locator(".topbar").innerText()), "no sum of what is not known");
@@ -238,11 +261,11 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
 
       fs.writeFileSync(approvals, "{");
       await go(url());
-      await page.getByText("Lessons are paused: the approvals on this machine are damaged").waitFor();
+      await page.getByText("Lessons are paused: the approvals on this machine can't be read").waitFor();
       fs.rmSync(approvals);
       await go(url());
       await page.getByText("Lessons are paused: no session gets one until you approve them").waitFor();
-      await page.getByText(`could not be read: Deliveries, Candidates and recurrences, ${PRS}`).waitFor();
+      await page.getByText(`can't be read: Deliveries, Candidates and recurrences, ${PRS}`).waitFor();
       assert.deepEqual(await heads(page), ["Waiting for approval · 10"], "all but the one whose file is not valid now");
       await expectAccessible(page);
       await page.locator(".dodd-page .dodd-alert").getByRole("link", { name: "Review" }).click();
@@ -251,7 +274,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
     fs.renameSync(folder, path.join(root, "away"));
     fs.writeFileSync(folder, "");
     await go(url());
-    await page.getByText("Lessons could not be read").waitFor();
+    await page.getByText("Lessons can't be read", { exact: true }).waitFor();
     assert.equal(await page.getByText("No lessons yet").count(), 0);
     // Approved lessons whose files are gone stay until the owner approves that; without an approval there are none.
     fs.rmSync(folder);

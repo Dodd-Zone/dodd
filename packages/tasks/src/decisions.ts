@@ -249,18 +249,33 @@ export function decisionQueueState(stateDir: string): FolderState {
   return folderState(dir(stateDir), (name) => ID.test(name.endsWith(".json") ? name.slice(0, -5) : ""));
 }
 
+/** A question that is on disk and can't be listed. The reason holds no path. */
+export interface UnreadDecision {
+  id: string;
+  reason: string;
+}
+
 /** Questions, newest first. A file that does not parse, or a question whose
  *  numbered store cannot be read (getDecision reports why), is skipped. */
 export function listDecisions(stateDir: string, filter: DecisionFilter = {}): Decision[] {
+  return readDecisions(stateDir, filter).decisions;
+}
+
+/** listDecisions, and the questions it had to skip. A skipped one may be open: nothing says it was answered. */
+export function readDecisions(stateDir: string, filter: DecisionFilter = {}): { decisions: Decision[]; unread: UnreadDecision[] } {
   const d = dir(stateDir);
-  if (!existsSync(d)) return [];
+  const unread: UnreadDecision[] = [];
+  if (!existsSync(d)) return { decisions: [], unread };
   const out: Decision[] = [];
   for (const f of readdirSync(d)) {
     if (!f.endsWith(".json")) continue;
     const id = f.slice(0, -5);
     if (!ID.test(id)) continue;
     const stored = readStoredDecision(stateDir, id);
-    if (!stored) continue;
+    if (!stored || !isQuestion(stored, id)) {
+      unread.push({ id, reason: "its file can't be read" });
+      continue;
+    }
     let q: Decision;
     try {
       // One question's damaged store must not hide every other question.
@@ -270,6 +285,7 @@ export function listDecisions(stateDir: string, filter: DecisionFilter = {}): De
     if (filter.asked_by?.ref && stored.asked_by.ref !== filter.asked_by.ref) continue;
       q = projectNumbered(stateDir, stored, readNumbered(stateDir, id), filter.open !== true);
     } catch {
+      unread.push({ id, reason: "its answer record is damaged" });
       continue;
     }
     if (filter.open === true && q.answer) continue;
@@ -277,7 +293,12 @@ export function listDecisions(stateDir: string, filter: DecisionFilter = {}): De
     if (filter.undelivered && (!q.answer || q.delivered_at)) continue;
     out.push(q);
   }
-  return out.sort((a, b) => b.created.localeCompare(a.created));
+  return { decisions: out.sort((a, b) => (b.created ?? "").localeCompare(a.created ?? "")), unread };
+}
+
+/** JSON that parses but isn't a question must not break the list of the others. */
+function isQuestion(q: Partial<Decision>, id: string): boolean {
+  return q.id === id && typeof q.question === "string" && Array.isArray(q.options) && typeof q.asked_by?.kind === "string" && typeof q.asked_by.ref === "string";
 }
 
 /** Record the user's answer: one of the options, or free text when allowed. */
@@ -355,6 +376,7 @@ export function withdrawDecision(stateDir: string, id: string, reason = "withdra
     // `withdrawn` is new on legacy rows (numbered claims already carry it); older readers ignore it.
     const done: Decision = { ...q, answer: q.answer ?? { choice: `(${reason})`, at: when }, delivered_at: when, ...(q.answer ? {} : { withdrawn: { at: when, reason } }) };
     write(stateDir, done);
+    if (!q.answer) recordActivity(stateDir, { kind: "decision.withdrawn", ref: q.id, title: q.question, detail: reason });
     // Only a real withdrawal is an effect: withdrawing an answered question changes nothing.
     if (!q.answer) publishDecisionOutcome(stateDir, done, "withdrawn", done.withdrawn!.at);
     return done;

@@ -104,6 +104,19 @@ flow("inbox.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) 
   assert.deepEqual(await expectCount(page), [2, 23]);
 });
 
+flow("inbox.stream", desktop, async ({ page, go }) => {
+  await page.addInitScript(() => {
+    globalThis.streams = [];
+    globalThis.EventSource = class extends EventSource { constructor(...a) { super(...a); if (this.url.endsWith("/api/inbox/events")) globalThis.streams.push(this); } };
+  });
+  const states = () => page.evaluate(() => globalThis.streams.map((s) => s.readyState));
+  await go(url());
+  await eventually(async () => assert.deepEqual(await states(), [1], "one stream while the list is open"));
+  await page.locator('nav a[href="/projects"]').first().click();
+  await page.waitForURL("**/projects");
+  await eventually(async () => assert.deepEqual(await states(), [2], "closed when the page is left"));
+});
+
 flow("inbox.address", desktop, async ({ page, go }) => {
   for (const [q, n] of [["?q=nova", 2], ["?q=vat+number", 1], ["?status=processed", 3], ["?status=archived", 2], ["?status=all", 23], ["?status=all&q=payout", 3], ["?status=nonsense", 18]]) {
     await go(url(q));
@@ -152,6 +165,10 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
     await row(page, "A note to type about").click();
     await button(page, "Process note").click();
     const title = page.getByLabel("Resulting task title");
+    await eventually(async () => assert.ok(await title.evaluate((e) => e === document.activeElement), "the focus is in the title"));
+    await button(page, "Cancel").press("Enter");
+    await eventually(async () => assert.ok(await button(page, "Process note").evaluate((e) => e === document.activeElement), "and back on the button"));
+    await page.keyboard.press("Enter");
     await title.fill("Half a senten");
     clean.push(own(page, "arrived", "Written by an agent meanwhile", { source: "session 42" }));
     await row(page, "Written by an agent meanwhile").waitFor();
@@ -170,9 +187,36 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
     await page.keyboard.press("Enter");
     await page.context().setOffline(false);
     assert.equal(await title.inputValue(), "Half a senten", "after a change that failed");
+    // Another note and back, with a press and with the keys; and a failure that comes while another one is open names its note.
+    await page.getByRole("searchbox", { name: "Search notes" }).fill("");
+    await row(page, "Written by an agent meanwhile").click();
+    await panel(page).getByRole("heading", { name: "Written by an agent meanwhile" }).waitFor();
+    assert.equal(await title.count(), 0, "the other note has no preview");
+    await row(page, "A note to type about").click();
+    await eventually(async () => assert.equal(await title.inputValue(), "Half a senten", "after another row and back"));
+    await button(page, "Cancel").focus();
+    await page.keyboard.press("j");
+    await title.waitFor({ state: "detached" });
+    await page.keyboard.press("k");
+    await eventually(async () => assert.equal(await title.inputValue(), "Half a senten", "after j and k"));
+    let fail;
+    const later = new Promise((ok) => { fail = ok; });
+    await page.route("**/api/inbox/triage", async (r) => { await later; await r.abort(); });
+    await button(page, "Create task").click();
+    await row(page, "Written by an agent meanwhile").click();
+    await title.waitFor({ state: "detached" });
+    fail();
+    await page.getByText('The note: "A note to type about"').waitFor();
+    await page.keyboard.press("Enter");
+    await page.unroute("**/api/inbox/triage");
+    await row(page, "A note to type about").click();
+    await eventually(async () => assert.equal(await title.inputValue(), "Half a senten", "after a failure that came late"));
     fs.rmSync(fileOf(ws, "typed"));
     await panel(page).getByText("This note is no longer in the Inbox. What you typed is still here.").waitFor();
     assert.equal(await title.inputValue(), "Half a senten");
+    assert.deepEqual([await button(page, "Create task").count(), await panel(page).getByText("Creates one task").count()], [0, 0], "nothing is offered for a note that is gone");
+    await button(page, "Cancel").click();
+    await title.waitFor({ state: "detached" });
   } finally {
     clean.forEach((rm) => rm());
   }
@@ -192,6 +236,12 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     await afterWrite(page, dashboard.base, () => button(page, "Create task").click());
     assert.match(await page.getByTestId("process-counts").innerText(), /^Inbox \d+ · Open tasks 3$/);
     const made = (await panel(page).getByRole("link", { name: /^Open T-\d+$/ }).innerText()).replace("Open ", "");
+    await row(page, "Note to-process").waitFor({ state: "detached" });
+    // The same words captured again on the same day take the same name: the result is not about that note.
+    clean.push(own(page, "to-process", "Note to-process", { hours: 0.5 }));
+    await button(page, "Process note").waitFor();
+    assert.equal(await page.getByTestId("process-counts").count(), 0);
+    fs.rmSync(fileOf(ws, "to-process"));
     await row(page, "Note to-process").waitFor({ state: "detached" });
     await button(page, "Close").click();
     await eventually(() => assert.equal(page.url(), url()));
@@ -247,20 +297,25 @@ flow("inbox.unreadable", desktop, async ({ page, go }) => {
   const retry = () => page.getByRole("button", { name: "Retry" }).press("Enter");
   try {
     await go(url());
-    await page.getByText("2 notes could not be read: quick-idea.md, untitled-3.md").waitFor();
+    await page.getByText("2 notes can't be read: quick-idea.md, untitled-3.md").waitFor();
     assert.deepEqual(await expectCount(page), [18, 23]);
     await page.getByText("Details").click();
-    await page.getByText("content/inbox/quick-idea.md can't be read:").waitFor();
+    await page.getByText("content/inbox/quick-idea.md can't be read: a text with a colon needs quotes (line 2).").waitFor();
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
     await expectAccessible(page);
-    clean();
-    await retry();
-    await eventually(async () => assert.equal(await page.getByText("could not be read").count(), 0));
+    for (const name of ["quick-idea", "untitled-3"]) {
+      await go(url(at(name)));
+      await panel(page).getByText("This note can't be read. See the message above the list.").waitFor();
+      assert.equal(await panel(page).getByText("deleted").count(), 0, "it is there, so it was not deleted");
+    }
+    await page.keyboard.press("Escape");
+    clean(); // the list follows by itself; Retry is pressed below
+    await eventually(async () => assert.equal(await page.getByText("2 notes can't be read").count(), 0));
 
     fs.renameSync(inbox, away);
     fs.writeFileSync(inbox, "");
     await go(url());
-    await page.getByText("Notes could not be read").waitFor();
+    await page.getByText("Notes can't be read", { exact: true }).waitFor();
     assert.equal(await page.getByText("Inbox is empty").count(), 0);
     fs.rmSync(inbox);
     await retry();

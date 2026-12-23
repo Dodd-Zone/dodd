@@ -17,12 +17,12 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div
 
 const Lines = ({ name, children }: { name: string; children: ReactNode }) => <div><p className="ib-label">{name}</p><ul className="ll-evidence">{children}</ul></div>;
 
-/** `lesson`: what the list has under this id now; nothing where there is no such lesson. */
-export function LessonPanel({ id, lesson: l, onClose }: { id: string; lesson?: ListedLesson; onClose: () => void }) {
+/** `lesson`: what the list has under this id now; nothing where there is no such lesson, or where it can't be read. */
+export function LessonPanel({ id, lesson: l, unreadable, onClose }: { id: string; lesson?: ListedLesson; unreadable: boolean; onClose: () => void }) {
   if (!l) {
     return (
       <OldPanel title="Lesson" meta={id} open onClose={onClose} closeLabel="Back">
-        <p role="status" className="ib-missing">There is no lesson with this name, or its file can&apos;t be read.</p>
+        <p role="status" className="ib-missing">{unreadable ? "This lesson can't be read. See the message above the list." : "There is no lesson with this name."}</p>
       </OldPanel>
     );
   }
@@ -41,7 +41,7 @@ export function LessonPanel({ id, lesson: l, onClose }: { id: string; lesson?: L
       ) : undefined}
     >
       <div className="ib-process">
-        {l.problem ? <InlineAlert tone="warning" text={`Its file has a problem: ${l.problem}`} /> : null}
+        {l.problem ? <InlineAlert tone="warning" text={l.problem} /> : null}
         {l.waits ? <InlineAlert tone="warning" text={l.waits === "change" ? "A change of this lesson waits for your approval. Sessions get the approved version until then." : "This lesson was removed. Sessions get it until you approve that."} /> : null}
         <p className="ib-text">{l.summary}</p>
         <dl className="ib-facts">

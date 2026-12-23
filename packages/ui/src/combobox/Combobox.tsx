@@ -4,7 +4,8 @@ import { ids, useField } from '../field/Field.tsx';
 import { ownPresses, useMergedRef } from '../host-events.ts';
 import { Icon } from '../icons/Icon.tsx';
 import { refuseSecondPress } from '../second-press.ts';
-import { matching, namesOf, valueOf } from '../select/options.ts';
+import { matching, useNames, valueOf } from '../select/options.ts';
+import { inLine } from '../select/SelectButton.tsx';
 import { useChosen } from '../select/use-chosen.tsx';
 import { useOptionList, type ListProps } from '../select/use-option-list.tsx';
 import { textOf, textOr } from '../text.ts';
@@ -30,7 +31,7 @@ export type ComboboxProps = OneChoice | SeveralChoices;
 /**
  * Combobox: a choice among many options, found by typing. It only chooses: a text that is no option is not taken. With `multiple` what is
  * chosen stands in it as chips. `className` goes to the wrapper, every other prop to the `<input>`. Style it with `combobox.css`,
- * `select.css`, `text-field.css`, `button.css` and `focus.css`.
+ * `select.css`, `sheet.css`, `text-field.css`, `button.css` and `focus.css`.
  */
 export function Combobox(props: ComboboxProps): ReactElement {
   const {
@@ -51,6 +52,7 @@ export function Combobox(props: ComboboxProps): ReactElement {
     if (props.multiple) props.onValueChange?.(next);
     else props.onValueChange?.(next[0] ?? null);
   };
+  const namesOf = useNames(options, loading);
   const without = (gone: string) => values.filter((v) => v !== gone);
 
   const list = useOptionList({
@@ -64,8 +66,10 @@ export function Combobox(props: ComboboxProps): ReactElement {
     },
     onClosed: (how) => {
       setText(null);
-      if (how === 'leave' && !multiple && text !== null && !text.trim() && values.length) change([]);
+      if (how === 'leave' && !list.phone && !multiple && text !== null && !text.trim() && values.length) change([]);
     },
+    // In a sheet an emptied text only looks for something else: nobody sees what "Close" would do with it.
+    onClear: multiple || !values.length || rest.required || names['aria-required'] ? undefined : () => change([]),
   });
 
   // The host closed the list, or refused to open it: what was typed goes with it.
@@ -80,7 +84,7 @@ export function Combobox(props: ComboboxProps): ReactElement {
     autoComplete: 'off',
     spellCheck: false,
     placeholder: placeholder ?? (multiple ? 'Add…' : 'Search'),
-    value: text ?? (multiple ? '' : namesOf(values, options).join(', ')),
+    value: text ?? (multiple ? '' : inLine(namesOf(values))),
     onChange: (e: ChangeEvent<HTMLInputElement>) => {
       e.stopPropagation(); // looking for something is no change of the form around it; a choice is
       setText(e.target.value);
@@ -89,8 +93,8 @@ export function Combobox(props: ComboboxProps): ReactElement {
     },
     onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
       onKeyDown?.(e);
-      // Not while the key is held down, which is how the text before it was emptied.
-      if (e.key === 'Backspace' && multiple && !e.defaultPrevented && !e.repeat && !e.currentTarget.value && values.length) change(values.slice(0, -1));
+      // Not while the key is held down, which is how the text before it was emptied, and not in a sheet, which covers the chips.
+      if (e.key === 'Backspace' && multiple && e.currentTarget === control.current && !e.defaultPrevented && !e.repeat && !e.currentTarget.value && values.length) change(values.slice(0, -1));
       list.onKeyDown(e);
     },
   } as const;
@@ -118,7 +122,7 @@ export function Combobox(props: ComboboxProps): ReactElement {
         onClick={press}
       >
         {multiple ? chips.map((v) => {
-          const called = namesOf([v], options)[0];
+          const called = namesOf([v])[0];
           return (
             <span key={v} data-part="chip">
               <span data-part="chosen" dir="auto">{textOr(options.find((o) => valueOf(o) === v)?.recordKey, called)}</span>
@@ -145,7 +149,7 @@ export function Combobox(props: ComboboxProps): ReactElement {
         />
         <Icon name="chevron-down" />
       </div>
-      {multiple ? <span id={spoken} data-part="spoken" role="status">{chips.length ? `Chosen: ${namesOf(chips, options).join(', ')}` : ''}</span> : null}
+      {multiple ? <span id={spoken} data-part="spoken" role="status">{chips.length ? `Chosen: ${inLine(namesOf(chips))}` : ''}</span> : null}
       {posts}
       {list.view(<input {...typing} ref={inSheet} className="dodd-input dodd-focus" data-part="search" {...list.called} />)}
     </div>

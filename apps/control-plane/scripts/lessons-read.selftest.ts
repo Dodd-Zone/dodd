@@ -1,9 +1,12 @@
+// @selftest react-server
 // Self-test: what the Lessons page reads (lib/data/lesson-list.ts, lib/pages/lessons.ts), over a made-up workspace.
 //   - every lesson stands in the list once, by how it does: waiting, recurring, working, never used, not in use;
 //   - what can't be read is named and no number is made up for it; the rest stays;
-//   - paused lessons are listed as waiting; opening writes nothing.
+//   - paused lessons are listed as waiting; opening writes nothing;
+//   - each source missing, damaged, a folder in its place and not allowed: only a missing one is empty, and after the repair all is as before.
 // Run: node --conditions=react-server --import tsx scripts/lessons-read.selftest.ts
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
 import os from "node:os";
@@ -39,43 +42,123 @@ test("the lessons are read once and as they are", async () => {
   assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { text: "always on: recurred 1 time(s) after it was injected: the reminder alone is not enough", apply: 4 });
   assert.equal(lesson("check-bank-cutoff-times").cases[0]!.href, "/library?item=missions%2F2026-12-01-payouts%2Fsessions%2Fcase-0%2Fsummary.md");
 
-  // A file with an error: a lesson sessions still get stays, with a word about it; one that nobody gets is named above the list.
-  fs.writeFileSync(lessonFile(ws, "prefer-small-prs"), "---\ntitle: a: b\n---\n");
-  writeLesson(ws, "no-summary", "No summary", { summary: "" });
-  let read = readLessonList(ws);
-  assert.ok(lesson("prefer-small-prs", read.lessons).problem);
-  assert.deepEqual(read.unreadable.map((u) => [u.name, u.item]), [["no-summary", true]]);
-  assert.match(read.unreadable[0]!.reason, /^content\/vault\/lessons\/no-summary\/README\.md is not a valid lesson, so no session gets it: .*summary.*\. Correct the file, then retry\.$/);
 
-  // The log of the deliveries, then the queue: what they would say is not known, and not 0.
-  const swap = (name: string, text: string, check: () => void) => {
-    const was = fs.readFileSync(stateFile(ws, name));
-    fs.writeFileSync(stateFile(ws, name), text);
-    check();
-    fs.writeFileSync(stateFile(ws, name), was);
+  // Each source broken once, and repaired. `held`: takes the right to read it away; root may read everything.
+  const now = Date.now();
+  const good = readLessonList(ws, now);
+  const root = process.getuid?.() === 0;
+  const held = (file: string) => {
+    const all = fs.statSync(file).isDirectory() ? "(OI)(CI)(RD)" : "(RD)";
+    const rights = (...args: string[]) => execFileSync("icacls", [file, ...args], { stdio: "ignore", windowsHide: true });
+    if (process.platform === "win32") return rights("/deny", `*S-1-1-0:${all}`), () => rights("/remove:d", "*S-1-1-0");
+    const { mode } = fs.statSync(file);
+    fs.chmodSync(file, 0);
+    return () => fs.chmodSync(file, mode);
   };
-  const log = stateFile(ws, "fired.jsonl");
-  fs.renameSync(log, `${log}.away`);
-  assert.deepEqual(readLessonList(ws).lessons.filter((l) => l.state === "working"), [], "no log yet: nothing was delivered");
-  fs.mkdirSync(log);
-  read = readLessonList(ws);
-  fs.rmdirSync(log);
-  fs.renameSync(`${log}.away`, log);
-  assert.deepEqual([read.unreadable[0]!.name, lesson("audit-legacy-csv-exporter", read.lessons).state, lesson("audit-legacy-csv-exporter", read.lessons).deliveries, lesson("check-bank-cutoff-times", read.lessons).state], ["Deliveries", "unknown", null, "recurring"]);
-  swap("queue.json", "{", () => {
-    read = readLessonList(ws);
-    assert.deepEqual([read.unreadable[0]!.name, read.waiting.candidates, lesson("check-bank-cutoff-times", read.lessons).state, lesson("check-bank-cutoff-times", read.lessons).recurrences], ["Candidates and recurrences", null, "unknown", null]);
+  const instead = (file: string, put: () => void) => {
+    fs.renameSync(file, `${ws}-away`);
+    put();
+    return () => {
+      fs.rmSync(file, { recursive: true, force: true });
+      fs.renameSync(`${ws}-away`, file);
+    };
+  };
+  const [missing, folder] = [(file: string) => instead(file, () => {}), (file: string) => instead(file, () => fs.mkdirSync(file))];
+  const text = (words: string) => (file: string) => instead(file, () => fs.writeFileSync(file, words));
+  type Read = ReturnType<typeof readLessonList>;
+  const broken = (what: string, repair: () => void, check: (read: Read) => void) => {
+    try {
+      const read = readLessonList(ws, now);
+      for (const { reason } of read.unreadable) assert.ok(!reason.includes(ws) && !reason.includes("\n"), reason);
+      check(read);
+    } catch (err) {
+      (err as Error).message = `${what}: ${(err as Error).message}`;
+      throw err;
+    } finally {
+      repair();
+    }
+    assert.deepEqual(readLessonList(ws, now), good, `${what}: right again after the repair`);
+  };
+  /** What nobody may read: a folder in place of a file, and no right to it. */
+  const shut = root ? [folder] : [folder, held];
+  const names = (read: Read) => read.unreadable.map((u) => u.name);
+  const [CUTOFF, PRS, NEW] = ["check-bank-cutoff-times", "prefer-small-prs", "name-the-ledger"];
+  const [log, queue, approvals] = ["fired.jsonl", "queue.json", "activations.json"].map((name) => stateFile(ws, name));
+
+  // The log of the deliveries.
+  broken("no log", missing(log!), (read) => {
+    assert.deepEqual([names(read), lesson(PRS, read.lessons).state, lesson(PRS, read.lessons).deliveries], [[], "unused", 0]);
   });
-  // No approval on this machine, or a damaged one: each lesson is there and waits.
-  swap("activations.json", "{", () => {
-    read = readLessonList(ws);
-    assert.deepEqual([read.activation, new Set(read.lessons.map((l) => l.state)), read.lessons.length], ["corrupt", new Set(["waiting"]), 10]);
-    assert.deepEqual([lesson("check-bank-cutoff-times", read.lessons).recurrences, lesson("check-bank-cutoff-times", read.lessons).proposal], [3, undefined], "its numbers are still true");
+  for (const put of shut) broken("the log is shut", put(log!), (read) => {
+    assert.deepEqual([names(read), new Set(read.lessons.map((l) => l.deliveries)), lesson(PRS, read.lessons).state, lesson(CUTOFF, read.lessons).state], [["Deliveries"], new Set([null]), "unknown", "recurring"]);
+    assert.match(read.unreadable[0]!.reason, /fired\.jsonl, then retry: the system says E[A-Z]+\.$/);
   });
-  for (const { reason } of read.unreadable) assert.ok(!reason.includes(ws), reason);
-  // The folder itself.
-  const folder = path.join(ws, "content", "vault", "lessons");
-  fs.renameSync(folder, `${folder}-away`);
-  fs.writeFileSync(folder, "");
-  assert.throws(() => readLessonList(ws), /^Error: The folder content\/vault\/lessons can't be read: the system says ENOTDIR\. Check it, then retry\.$/);
+  broken("two damaged lines", text(`${fs.readFileSync(log!, "utf8")}{"at":\n{"at":"never","lesson":"${PRS}"}\n`)(log!), (read) => {
+    assert.deepEqual([names(read), lesson(PRS, read.lessons).deliveries, lesson(PRS, read.lessons).state], [["Deliveries"], 41, "working"], "what it does say is counted");
+    assert.match(read.unreadable[0]!.reason, /^2 lines of the file .* are damaged, /);
+    assert.deepEqual([lesson("audit-legacy-csv-exporter", read.lessons).deliveries, lesson("audit-legacy-csv-exporter", read.lessons).state], [null, "unknown"], "never used is not known");
+  });
+
+  // The queue: the candidates and what came back.
+  broken("no queue", missing(queue!), (read) => {
+    assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [[], 0, "working", 0]);
+  });
+  const shape = JSON.stringify({ ...JSON.parse(fs.readFileSync(queue!, "utf8")), recurrences: { [CUTOFF]: [null] } });
+  for (const put of [...shut, text("{"), text("[]"), text(shape)]) broken("the queue is shut or damaged", put(queue!), (read) => {
+    assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [["Candidates and recurrences"], null, "unknown", null]);
+  });
+
+  // The approvals: without them no session gets a lesson, and each one is there and waits, with its true numbers.
+  for (const [activation, put] of [["none", missing], ...[...shut, text("{")].map((p) => ["corrupt", p] as const)] as const) broken(`approvals: ${activation}`, put(approvals!), (read) => {
+    assert.deepEqual([read.activation, names(read), new Set(read.lessons.map((l) => l.state)), read.lessons.length], [activation, [], new Set(["waiting"]), 11]);
+    assert.deepEqual([lesson(CUTOFF, read.lessons).recurrences, lesson(CUTOFF, read.lessons).proposal], [3, undefined]);
+  });
+  const record = JSON.parse(fs.readFileSync(approvals!, "utf8"));
+  record.lessons[PRS].digest = "0".repeat(64);
+  broken("one approval is damaged", text(JSON.stringify(record))(approvals!), (read) => {
+    assert.deepEqual([names(read), lesson(PRS, read.lessons).state, lesson(PRS, read.lessons).problem], [[], "waiting", "Its approval on this machine is damaged"]);
+  });
+
+  // The file of a lesson, or its folder. Sessions still get an approved one, and nobody removed or changed it.
+  broken("the file is gone", missing(lessonFile(ws, PRS)), (read) => assert.deepEqual([names(read), lesson(PRS, read.lessons).waits], [[], "removal"]));
+  broken("the file is damaged", text("---\ntitle: a: b\n---\n")(lessonFile(ws, PRS)), (read) => {
+    assert.match(lesson(PRS, read.lessons).problem!, /^Its file has a problem: /);
+    assert.equal(lesson(PRS, read.lessons).state, "working");
+  });
+  const places = (id: string) => [...shut.map((put) => put.bind(null, lessonFile(ws, id))), ...(root ? [] : [held.bind(null, path.dirname(lessonFile(ws, id)))])];
+  for (const put of places(PRS)) broken("an approved lesson is shut", put(), (read) => {
+    const l = lesson(PRS, read.lessons);
+    assert.deepEqual([names(read), read.waiting.approvals, l.state, l.waits, l.deliveries], [[PRS], 2, "working", undefined, 41]);
+    assert.match(l.problem!, /^Its file can't be read: the system says E[A-Z]+$/);
+    assert.match(read.unreadable[0]!.reason, /^content\/vault\/lessons\/prefer-small-prs\/README\.md can't be read: the system says E[A-Z]+\. Sessions get the approved version\. Check the file, then retry\.$/);
+  });
+  for (const put of places(NEW)) broken("a new lesson is shut", put(), (read) => {
+    assert.deepEqual([names(read), read.unreadable[0]!.item, read.lessons.length], [[NEW], true, 10]);
+    assert.match(read.unreadable[0]!.reason, /No session gets it\./);
+  });
+  for (const [id, wrong] of [["no-summary", /README\.md is not a valid lesson, so no session gets it: .*summary.*\. Correct the file, then retry\.$/], ["Bad_Name", /folder name/]] as const) {
+    writeLesson(ws, id, "A new one", id === "no-summary" ? { summary: "" } : {});
+    broken(id, () => fs.rmSync(path.dirname(lessonFile(ws, id)), { recursive: true }), (read) => {
+      assert.deepEqual([names(read), read.lessons.length], [[id], 11]);
+      assert.match(read.unreadable[0]!.reason, wrong);
+    });
+  }
+
+  // The folders. Approved lessons outlive theirs, until the owner approves that they are gone.
+  const all = path.join(ws, "content", "vault", "lessons");
+  broken("no folder", missing(all), (read) => assert.deepEqual([names(read), read.lessons.length, new Set(read.lessons.map((l) => l.waits))], [[], 10, new Set(["removal"])]));
+  for (const put of [text(""), ...(root ? [] : [held])]) {
+    const repair = put(all);
+    try {
+      const { error, rows, partial } = await loadLessonsPage();
+      assert.deepEqual([error!.name, rows, partial], ["Lessons", [], []]);
+      assert.match(error!.reason, /^The folder content\/vault\/lessons can't be read: the system says E[A-Z]+\. Check it, then retry\.$/);
+    } finally {
+      repair();
+    }
+    assert.deepEqual(readLessonList(ws, now), good);
+  }
+  if (!root) broken("the folder of the state is shut", held(path.dirname(log!)), (read) => {
+    assert.deepEqual([names(read), read.activation, read.lessons.length], [["Deliveries", "Candidates and recurrences"], "corrupt", 11]);
+  });
 });

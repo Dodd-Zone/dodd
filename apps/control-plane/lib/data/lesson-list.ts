@@ -6,13 +6,14 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  ID_RE, LESSONS_DIR as FOLDER, RUNGS, currentLesson, escalationReport, lessonNames, loadLessons, parseFrontmatter, readFireLog, readQueue, rungOf,
+  ACTIVATION_PROBLEM_ID, LESSONS_DIR as FOLDER, RUNGS, currentLesson, escalationReport, loadLessons, parseFrontmatter, readQueue, rungOf,
   type ActivationRecord, type ActivationStatus, type Queue,
 } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { contentRef, lessonSourceRefs, type SourceRef } from "@/lib/data/source-paths";
 import { deliveryOf } from "@/lib/lesson-delivery";
 import type { PageError } from "@/lib/pages/page-view";
+import { counted } from "@/lib/pages/words";
 
 /** `waiting`: no session gets it before you approve it. `inactive`: superseded or retired. `unknown`: what decides it can't be read. */
 export type LessonState = "waiting" | "recurring" | "working" | "unused" | "inactive" | "unknown";
@@ -38,7 +39,7 @@ export interface ListedLesson {
   verified?: string;
   /** A change of it, or that it is gone, waits for your approval. */
   waits?: "change" | "removal";
-  /** The first thing that is wrong with its file. */
+  /** What is wrong with its file or its approval: "Its file has a problem: title is required". */
   problem?: string;
   file: SourceRef;
   sources: SourceRef[];
@@ -54,6 +55,8 @@ export interface LessonList {
 /** Written with "/" on every system. */
 const LESSONS = FOLDER.replaceAll("\\", "/");
 const DAYS = 14 * 86_400_000;
+/** How @dodd/lessons starts a problem with the approval of one lesson, not with its file. */
+const APPROVAL = "approval record:";
 /** A session log is content/<path>, and opens in the Library. */
 const logHref = (file: string) => `/library?item=${encodeURIComponent(file)}`;
 /** Without a path of this PC, which is in every message of the file system and of the queue. */
@@ -61,71 +64,106 @@ function why(err: unknown): string {
   const code = (err as NodeJS.ErrnoException).code;
   return code && /^E[A-Z]+$/.test(code) ? `the system says ${code}` : "it is damaged";
 }
-/** Its file or folder is there and can't be read. A missing one is an empty one. */
-function readable(file: string, read: (file: string) => void): unknown {
+/** Reads a file or a folder. A missing one is an empty one; every other failure is `err`. */
+function attempt<T>(none: T, read: () => T): { got: T; err?: unknown } {
   try {
-    read(file);
+    return { got: read() };
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") return err;
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? { got: none } : { got: none, err };
   }
-  return undefined;
+}
+/** Whether a file that is there can be opened. On Windows a folder in its place opens without an error. */
+function openable(file: string) {
+  const fd = fs.openSync(file, "r");
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw Object.assign(new Error("not a file"), { code: "EISDIR" });
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+type Got = Map<string, { deliveries: number; last: string }>;
+/** How often sessions got each lesson. `bad`: the lines that say nothing, which @dodd/lessons leaves out without a word. */
+function readDeliveries(file: string, since: number): { got: Got; bad: number } {
+  const got: Got = new Map();
+  let bad = 0;
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    let entry: { lesson?: unknown; at?: unknown } | null = null;
+    try {
+      entry = JSON.parse(line);
+    } catch { /* counted below */ }
+    if (typeof entry?.lesson !== "string" || typeof entry.at !== "string" || Number.isNaN(Date.parse(entry.at))) {
+      bad++;
+      continue;
+    }
+    const was = got.get(entry.lesson) ?? { deliveries: 0, last: "" };
+    got.set(entry.lesson, { deliveries: was.deliveries + (Date.parse(entry.at) >= since ? 1 : 0), last: entry.at > was.last ? entry.at : was.last });
+  }
+  return { got, bad };
 }
 
 export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonList {
-  // @dodd/lessons takes a folder and a log that can't be read for empty ones.
-  const folder = readable(path.join(ws, FOLDER), (f) => fs.readdirSync(f));
-  if (folder) throw new Error(`The folder ${LESSONS} can't be read: ${why(folder)}. Check it, then retry.`);
-  const { lessons, problems, pending, activation } = loadLessons(ws, { useCache: false });
+  // @dodd/lessons takes a folder that can't be read for an empty one, and a lesson whose file can't be read for a removed or a changed one.
+  const folder = attempt([], () => fs.readdirSync(path.join(ws, FOLDER), { withFileTypes: true }).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).map((e) => e.name));
+  if (folder.err) throw new Error(`The folder ${LESSONS} can't be read: ${why(folder.err)}. Check it, then retry.`);
+  const closed = new Map(folder.got.flatMap((id) => {
+    const { err } = attempt(undefined, () => openable(path.join(ws, FOLDER, id, "README.md")));
+    return err ? [[id, why(err)] as const] : [];
+  }));
+  const { lessons, problems, pending: asked, activation } = loadLessons(ws, { useCache: false });
+  const pending = asked.filter((p) => !closed.has(p.id));
   const unreadable: PageError[] = [];
 
-  const got = new Map<string, { deliveries: number; last: string }>();
-  const log = readable(path.join(ws, ".dodd", "lessons", "fired.jsonl"), (f) => {
-    // A folder in its place opens without an error on Windows.
-    if (!fs.statSync(f).isFile()) throw Object.assign(new Error("not a file"), { code: "EISDIR" });
-    fs.closeSync(fs.openSync(f, "r"));
-  });
+  const { got: { got, bad }, err: log } = attempt({ got: new Map() as Got, bad: 0 }, () => readDeliveries(path.join(ws, ".dodd", "lessons", "fired.jsonl"), now - DAYS));
   if (log) unreadable.push({ name: "Deliveries", reason: `How often sessions got each lesson is not known. Check the file .dodd/lessons/fired.jsonl, then retry: ${why(log)}.` });
-  else for (const { lesson, at } of readFireLog(ws)) {
-    const was = got.get(lesson) ?? { deliveries: 0, last: "" };
-    got.set(lesson, { deliveries: was.deliveries + (Date.parse(at) >= now - DAYS ? 1 : 0), last: at > was.last ? at : was.last });
-  }
+  else if (bad) unreadable.push({ name: "Deliveries", reason: `${counted(bad, "line")} of the file .dodd/lessons/fired.jsonl ${bad === 1 ? "is" : "are"} damaged, so sessions may have got a lesson more often than it says. Correct the file, then retry.` });
 
   let queue: Queue | null = null;
   try {
-    queue = readQueue(ws);
+    const read = readQueue(ws);
+    if (!Object.values(read.recurrences).flat().every((r) => typeof r?.path === "string")) throw new Error("a recurrence without its session log");
+    queue = read;
   } catch (err) {
     unreadable.push({ name: "Candidates and recurrences", reason: `Which candidates wait and which lessons came back is not known. Check the file .dodd/lessons/queue.json, then retry: ${why(err)}.` });
   }
   // While lessons are paused every one waits; otherwise the new ones do.
-  const names = activation.status === "ok" ? pending.filter((p) => p.kind !== "change" && p.kind !== "removal").map((p) => p.id) : lessonNames(ws).filter((id) => ID_RE.test(id));
+  const names = activation.status === "ok" ? pending.filter((p) => p.kind !== "change" && p.kind !== "removal").map((p) => p.id) : folder.got.filter((id) => !closed.has(id));
   const held = names.map((id) => currentLesson(ws, id));
   const known = [...lessons, ...held.flatMap(({ id, record }) => (record ? [{ ...record, id }] : []))];
   const back = new Map((queue ? escalationReport(ws, { lessons: known as typeof lessons, queue }) : []).map((e) => [e.lesson, e]));
 
-  const wrong = new Map(problems.map((p) => [p.id, p.errors[0] ?? p.warnings[0]]));
+  const wrong = new Map(problems.map(({ id, errors: [error], warnings }) => [id, error?.startsWith(APPROVAL) ? "Its approval on this machine is damaged" : `Its file has a problem: ${error ?? warnings[0]}`]));
+  for (const [id, reason] of closed) wrong.set(id, `Its file can't be read: ${reason}`);
   const rowOf = (id: string, record: ActivationRecord, sources: unknown, over: Partial<ListedLesson> = {}): ListedLesson => {
     const { deliveries = 0, last = null } = got.get(id) ?? {};
     const e = back.get(id);
     const rung = rungOf(record as never);
     const cases = queue?.recurrences[id] ?? [];
-    const state = record.status !== "active" ? "inactive" : e ? "recurring" : log || !queue ? "unknown" : last ? "working" : "unused";
+    const state = record.status !== "active" ? "inactive" : e ? "recurring" : log || !queue ? "unknown" : last ? "working" : bad ? "unknown" : "unused";
     return {
       id, title: record.title, summary: record.summary, category: record.category, status: record.status, state, rung, delivery: deliveryOf(record).text,
-      deliveries: log ? null : deliveries, last, recurrences: queue ? e?.recurrences ?? (record.status === "active" ? 0 : cases.length) : null,
+      deliveries: log || (bad && !deliveries) ? null : deliveries, last, recurrences: queue ? e?.recurrences ?? (record.status === "active" ? 0 : cases.length) : null,
       cases: cases.map((r) => ({ what: r.what, date: r.date, href: logHref(r.path) })),
       proposal: e?.proposal ? { text: `${RUNGS[e.proposal.next]}: ${e.proposal.reason}`, apply: e.proposal.auto ? e.proposal.next : undefined } : undefined,
       problem: wrong.get(id), file: contentRef(`vault/lessons/${id}/README.md`), sources: lessonSourceRefs(sources), ...over,
     };
   };
 
-  const rows = lessons.map((l) => rowOf(l.id, l, l.sources, { verified: l.last_verified, waits: l.pending }));
+  const rows = lessons.map((l) => rowOf(l.id, l, l.sources, { verified: l.last_verified, waits: closed.has(l.id) ? undefined : l.pending }));
   for (const { id, record, text } of held) {
     if (record) rows.push(rowOf(id, record, parseFrontmatter(text ?? "")?.sources, { state: "waiting", proposal: undefined }));
   }
 
   const listed = new Set(rows.map((r) => r.id));
+  for (const [id, reason] of closed) unreadable.push({ name: id, reason: `${LESSONS}/${id}/README.md can't be read: ${reason}. ${listed.has(id) ? "Sessions get the approved version." : "No session gets it."} Check the file, then retry.`, item: true });
   for (const { id, errors } of problems) {
-    if (errors.length && ID_RE.test(id) && !listed.has(id)) unreadable.push({ name: id, reason: `${LESSONS}/${id}/README.md is not a valid lesson, so no session gets it: ${errors.join("; ")}. Correct the file, then retry.`, item: true });
+    if (!errors.length || id === ACTIVATION_PROBLEM_ID || id.startsWith(".") || listed.has(id) || closed.has(id)) continue;
+    unreadable.push({
+      name: id, item: true,
+      reason: errors[0]!.startsWith(APPROVAL) ? `Its approval in .dodd/lessons/activations.json is damaged, so no session gets it. Approve it again in Review, then retry.`
+        : `${LESSONS}/${id}/README.md is not a valid lesson, so no session gets it: ${errors.join("; ")}. Correct the file, then retry.`,
+    });
   }
   return {
     lessons: rows, activation: activation.status, unreadable,

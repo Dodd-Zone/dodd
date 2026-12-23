@@ -1,0 +1,107 @@
+// What the Tasks list can be searched, filtered, sorted and grouped by, over what its loader read (lib/pages/tasks.ts).
+// Pure, for the server and the browser; every date is read against the workspace's day and zone that the loader sent.
+// Pinned by scripts/tasks-list.selftest.ts, and for the links of Today by scripts/today.selftest.ts.
+
+import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
+import { addDays, CLOSE_DAYS, compareTasks, isOpen, isReadyForAgent, isScheduledNow } from "@dodd/tasks/derive";
+import { projectKeyOfChoices } from "@dodd/tasks/selectors";
+import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
+import { NONE } from "@/lib/filter-params";
+import { stampInZone } from "@/lib/zone-time";
+import { linked, order, pick, search, several, type ListFields } from "./list-spec";
+
+export interface TasksView {
+  /** Whole tasks: the search reads their notes, and the panel opens with them. */
+  rows: Task[];
+  /** The workspace's day and time zone, never the browser's. */
+  today: string;
+  timeZone: string;
+  statuses: TaskStatusDef[];
+  priorities: TaskPriorityDef[];
+  projects: ProjectChoice[];
+  labels: string[];
+  /** Chips that installed packages add to a task's panel, by task id. */
+  chips: Record<string, DashboardTaskChip[]>;
+  /** What of the task settings and the project files is not used: `text` says what that means for the page, `reason` what is wrong. */
+  problems: { text: string; name: string; reason: string }[];
+}
+
+/** The words of `status` that stand for several statuses. They win over a status of the settings with the same id. */
+const OPEN = "open";
+const CLOSED = "closed";
+const CLOSED_DAYS = [7, 14, 30];
+
+export const TASK_GROUPS = ["project", "status", "priority", "owner"] as const;
+export type TaskGroup = (typeof TASK_GROUPS)[number];
+
+/** The group of the files that can't be read. No project, status or owner is known of them, so none of those counts them. */
+export const UNREADABLE = "can't be read";
+
+/** The group of a task: a project's key (also for a task still filed under its former name), a status or priority id, or an owner. NONE without one. */
+export function groupOf(view: Pick<TasksView, "projects">, by: TaskGroup): (task: Task) => string {
+  const keyOf = projectKeyOfChoices(view.projects);
+  return (t) => (t.broken ? UNREADABLE : (by === "project" ? keyOf(t.project) : t[by]) || NONE);
+}
+
+/** A closed task's day, in the workspace's zone. "" when it can't be read. */
+const closedOn = (t: Task, timeZone?: string) => {
+  const at = t.done_at ?? t.updated;
+  return at.includes("T") ? stampInZone(at, timeZone).slice(0, 10) : at.slice(0, 10);
+};
+
+/** A file that can't be read comes first, whatever the order: when it is due is not known. */
+const ranked = (compare: (a: Task, b: Task) => number) => (a: Task, b: Task) => Number(Boolean(b.broken)) - Number(Boolean(a.broken)) || compare(a, b) || compareTasks(a, b);
+const rank = (t: Task) => (t.priority ? (t.priority_rank ?? 50) : 99);
+
+/** `board`: every status is a column there, so none is left out at first. */
+export function taskFields(view: TasksView | undefined, board = false): ListFields<Task> {
+  const { today = "", timeZone, statuses = [], projects = [], labels = [] } = view ?? {};
+  const projectOf = groupOf({ projects }, "project");
+  /** What a file that can't be read answers to a filter: nothing. */
+  const known = (of: (t: Task) => string | string[]) => (t: Task) => (t.broken ? [] : of(t));
+  const formerly = new Map(projects.map((p) => [p.value, p.labels ?? []]));
+  const ids = new Set(statuses.map((s) => s.id));
+  const first = statuses.find((s) => s.category === "open")?.id ?? "";
+  /** One that the settings don't have counts as open everywhere, so it is with the first of those: the list agrees with the counts. */
+  const statusIn = (t: Task) => (ids.has(t.status) ? t.status : isOpen(t) ? first : "");
+  return {
+    q: search("Search tasks", (t) => [t.id, t.key, t.title, t.project, projects.find((p) => p.value === projectOf(t))?.name, ...(t.labels ?? []), t.body]),
+    project: several(
+      "Project",
+      [...projects.filter((p) => p.value !== NONE).map((p) => ({ value: p.value, label: p.value })), { value: NONE, label: "No project" }],
+      known((t) => [projectOf(t), ...(formerly.get(projectOf(t)) ?? [])]),
+      "", [...formerly.values()].flat(),
+    ),
+    owner: pick("Owner", { me: "Me", agent: "Agent" }, known((t) => (t.owner === "ai" ? "agent" : t.owner))),
+    status: several(
+      "Status",
+      [
+        { value: OPEN, label: "Open" },
+        ...statuses.filter((s) => s.id !== OPEN && s.id !== CLOSED).map((s) => ({ value: s.id, label: s.label })),
+        { value: CLOSED, label: "Closed" },
+      ],
+      // Open as long as nobody can say otherwise: a file that can't be read is on the page as it opens.
+      (t) => [isOpen(t) ? OPEN : CLOSED, ...(t.broken || t.status === OPEN || t.status === CLOSED ? [] : [statusIn(t)])],
+      board ? "" : OPEN,
+    ),
+    due: linked("Due", { overdue: "overdue", today: "today", week: "this week", none: "no date" }, known((t) => {
+      if (!isOpen(t)) return [];
+      if (!t.due) return NONE;
+      if (t.due < today) return "overdue";
+      return [...(t.due === today ? ["today"] : []), ...(t.due <= addDays(today, CLOSE_DAYS) ? ["week"] : [])];
+    })),
+    closed: linked("Closed", Object.fromEntries(CLOSED_DAYS.map((n) => [`${n}d`, `last ${n} days`])), (t) =>
+      isOpen(t) ? [] : CLOSED_DAYS.filter((n) => closedOn(t, timeZone) > addDays(today, -n)).map((n) => `${n}d`)),
+    label: linked("Label", Object.fromEntries(labels.map((l) => [l, l])), (t) => t.labels ?? []),
+    only: linked("Only", { ready: "ready for an agent", planned: "planned for today or earlier" }, (t) => [
+      ...(isReadyForAgent(t, today) ? ["ready"] : []), ...(isScheduledNow(t, today) ? ["planned"] : []),
+    ]),
+    sort: order({
+      due: ["Due date", compareTasks],
+      priority: ["Priority", ranked((a, b) => rank(a) - rank(b))],
+      updated: ["Last changed", ranked((a, b) => b.updated.localeCompare(a.updated))],
+      created: ["Newest", ranked((a, b) => b.created.localeCompare(a.created))],
+      title: ["Title", ranked((a, b) => a.title.localeCompare(b.title))],
+    }, "due"),
+  };
+}
