@@ -70,7 +70,6 @@ export function taskFields(view: TasksView | undefined, board = false): ListFiel
       "Project",
       [...projects.filter((p) => p.value !== NONE).map((p) => ({ value: p.value, label: p.value })), { value: NONE, label: "No project" }],
       known((t) => [projectOf(t), ...(formerly.get(projectOf(t)) ?? [])]),
-      "", [...formerly.values()].flat(),
     ),
     owner: pick("Owner", { me: "Me", agent: "Agent" }, known((t) => (t.owner === "ai" ? "agent" : t.owner))),
     status: several(
