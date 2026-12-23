@@ -6,6 +6,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { StagingConfirmNeeded, triggerJobRun } from "@/lib/api-client";
 import { pollIntervalMs, shouldRefreshForRun } from "@/lib/release-check-refresh";
@@ -52,7 +53,7 @@ export function useReleaseCheck(checkedAt: string | null | undefined) {
       const now = runs(r, minutes);
       if (!now && r && shown.current !== undefined && !seen.has(r.id) && (wasRunning.current || shouldRefreshForRun(shown.current, r, seen))) {
         seen.add(r.id);
-        router.refresh();
+        void refreshWhenBack(router);
       }
       wasRunning.current = now;
       return now;

@@ -9,10 +9,13 @@ import path from "node:path";
 import { listDecisions, loadTaskSettings, projectResolver } from "@dodd/tasks";
 import { readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { WORKSPACE_ROOT, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
+import { missionRecorded, missionSlugs } from "@/lib/data/missions";
 import { getItems } from "@/lib/data/server";
-import { taskStore, workspaceToday } from "@/lib/data/tasks";
+import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
+import { lastActivityOf, loggedAt, tasksByMission } from "@/lib/mission-activity";
 import { buildProjects } from "@/lib/projects-model";
+import { missionHomes } from "@/lib/ties";
 
 /** `unread`: why a part is missing from the model. Its numbers are then too low, so a page must not show them as they are. */
 export type ProjectsRead = { ok: true; model: ReturnType<typeof buildProjects>; records: ManifestRecord[]; unread: { questions?: string; items?: string; settings?: string } } | { ok: false; error: string };
@@ -48,6 +51,19 @@ export async function loadProjects(): Promise<ProjectsRead> {
     const questions = (() => {
       try { return listDecisions(STATE_ROOT, { open: true }); } catch (err) { unread.questions = reason(err); return []; }
     })();
+    const timeZone = workspaceTimeZone();
+    const sessions = items.flatMap((i) => {
+      const [, mission, folder] = (i.kind === "session" && /^missions\/([^/]+)\/sessions\/([^/]+)\/summary\.md$/.exec(i.id)) || [];
+      return mission && folder ? [{ id: i.id, title: displayTitle(i).replace(/^Session:\s*/i, ""), mission, mtime: loggedAt(folder, i.mtime, timeZone) }] : [];
+    });
+    const missions = items.filter((i) => i.kind === "mission").map((i) => {
+      const slug = (i as { slug?: string }).slug ?? i.id.split("/").slice(-2, -1)[0] ?? i.id;
+      return {
+        id: i.id, slug, title: displayTitle(i).replace(/^Mission:\s*/i, ""), status: i.status, project: (i as { project?: string }).project,
+        mtime: missionRecorded(slug, i.mtime),
+      };
+    });
+    const tasksOf = tasksByMission(tasks.filter((t) => !t.broken), missions.length ? missionSlugs() : [], missionHomes(settings.projects));
     return {
       ok: true,
       records: canonical,
@@ -59,20 +75,8 @@ export async function loadProjects(): Promise<ProjectsRead> {
         tasks,
         projectOf: projectResolver(settings),
         statusLabels: Object.fromEntries(settings.statuses.map((s) => [s.id, s.label])),
-        missions: items
-          .filter((i) => i.kind === "mission")
-          .map((i) => ({
-            id: i.id,
-            slug: (i as { slug?: string }).slug ?? i.id.split("/").slice(-2, -1)[0] ?? i.id,
-            title: displayTitle(i).replace(/^Mission:\s*/i, ""),
-            status: i.status,
-            project: (i as { project?: string }).project,
-            mtime: i.mtime,
-          })),
-        sessions: items.flatMap((i) => {
-          const home = i.kind === "session" ? /^missions\/([^/]+)\/sessions\//.exec(i.id)?.[1] : undefined;
-          return home ? [{ id: i.id, title: displayTitle(i).replace(/^Session:\s*/i, ""), mission: home, mtime: i.mtime }] : [];
-        }),
+        missions: missions.map((m) => ({ ...m, lastActivity: lastActivityOf(m.mtime, sessions.filter((s) => s.mission === m.slug).map((s) => s.mtime), tasksOf.get(m.slug) ?? []) })),
+        sessions,
         questions: questions.map((q) => ({ id: q.id, question: q.question, taskId: q.task_id })),
         today: workspaceToday(),
       }),

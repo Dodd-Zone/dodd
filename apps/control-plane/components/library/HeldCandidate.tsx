@@ -6,6 +6,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { SourcePath, type SourcePathProps } from "@/components/library/SourcePath";
 
 export interface HeldCandidateProps {
@@ -35,7 +36,7 @@ export function HeldCandidate({ cid, title, summary, source, sourceKind, seen, r
       const data = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
       setState("done");
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (e) {
       setState("error");
       setMessage((e as Error).message);
