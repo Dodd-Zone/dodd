@@ -21,6 +21,21 @@ and writes using a healthy project's stable key can proceed. A write targeting
 the invalid project or an ambiguous label reports the workspace-relative manifest
 path. Project-context validation also reports that file.
 
+A save that drops a status, priority or project moves the tasks that used it:
+to the replacement, else to the default status, no priority or no project. A
+task that can't be moved (the file is in use, or can't be read) stops no other
+one. The save names it, and saving once more moves it to the same place:
+`.dodd/tasks/pending-moves.json` keeps the replacements until then. A broken
+task file is never written. While that memory can't be used, a task left over
+from an earlier save stays where it is.
+
+`GET /api/tasks/usage` counts how tasks use the settings. A source it can't read
+is named in `unread`. While `content/tasks/settings.yaml` can't be used, tasks
+are counted by the ids they name and nothing is called unknown; while the tasks
+folder can't be read, there are no numbers. A label that an unusable
+`project.yaml` may own is not called unknown; where that file's names can't be
+read at all, this is certain only for labels Dodd gave a task key under.
+
 `packages/tasks` (`@dodd/tasks`) owns these formats. The dashboard, MCP
 and local CLI use the same task library:
 

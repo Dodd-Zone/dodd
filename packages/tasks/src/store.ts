@@ -48,6 +48,8 @@ import {
   type TaskProject,
   type TaskSettings,
 } from "./settings.ts";
+import { hasMoves, keepPendingMoves, movesOf, planTask, readPendingMoves, type MovePlan, type TaskMove, type TaskNotMoved } from "./settings-moves.ts";
+import { plainReason, settingsReadable } from "./task-usage.ts";
 
 /** Where the tasks of a removed status, priority or project go: old -> new. */
 export interface SettingsRemap {
@@ -695,38 +697,59 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   /** Save the settings, then move the tasks that used a status, priority or
    *  project the new settings drop: to `remap[kind][old]`, else to the default
-   *  status, no priority, or no project. Returns the saved settings and how
-   *  many tasks moved. */
-  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string): { settings: LoadedSettings; moved: number } {
+   *  status, no priority, or no project. A task that can't be moved stops no
+   *  other one: it is named in `notMoved`, and saving once more moves it
+   *  (settings-moves.ts keeps where to). Returns the saved settings, how many
+   *  tasks moved, and each kind of move with its count. */
+  function saveSettings(input: unknown, ifMtime?: number, remap: SettingsRemap = {}, ifIdentity?: string): { settings: LoadedSettings; moved: number; movedBy: TaskMove[]; notMoved: TaskNotMoved[] } {
     // The old settings say which projects were real ones (a free-text project
     // is left alone).
     const old = settings();
-    const before = listFromDisk();
+    files(); // a tasks folder that can't be listed stops the save before anything is written
     const saved = saveTaskSettings(opts.contentDir, input, ifMtime, ifIdentity);
+    // Listed after the save: from here on no writer can give a task a removed status.
+    const tasks = listFromDisk();
+    const memory = readPendingMoves(opts.stateDir);
+    const moves = movesOf(old, saved, remap, memory.moves, tasks);
+    const open = hasMoves(moves);
+    const planned = tasks.filter((t) => !t.broken && planTask(t, old, saved, moves).moves.length);
+    const notMoved: TaskNotMoved[] = !open ? [] : tasks.flatMap((t) => (t.broken ? [{ id: t.id, reason: `the file can't be read: ${plainReason(t.broken)}. Repair it by hand, then save again` }] : []));
+    // Settings that could not be read say nothing about what was removed: the memory stays as it is.
+    const remember = !memory.error && settingsReadable(old);
+    // Kept before the first task is written, so a save cut short can be finished.
+    if (remember && (planned.length || notMoved.length)) keepPendingMoves(opts.stateDir, moves);
+    const movedBy = new Map<string, TaskMove>();
     let moved = 0;
-    for (const t of before) {
-      if (t.broken) continue; // its real fields are unknown, and it cannot be saved
-      const patch: TaskPatch = {};
-      if (!saved.statuses.some((x) => x.id === t.status)) {
-        const to = remap.statuses?.[t.status];
-        patch.status = to && saved.statuses.some((x) => x.id === to) ? to : defaultStatus(saved);
+    const nothing = new Error("nothing to move");
+    for (const t of planned) {
+      // With the memory unreadable, where a leftover of an earlier save was to go is not known.
+      if (memory.error && planTask(t, old, saved, moves).moves.some((m) => (m.kind === "status" && !moves.statuses.has(m.from)) || (m.kind === "priority" && !moves.priorities.has(m.from)))) {
+        notMoved.push({ id: t.id, reason: `.dodd/tasks/pending-moves.json can't be used (${memory.error}), so where an earlier save wanted this task is not known. Repair or delete that file, then save again` });
+        continue;
       }
-      if (t.priority && !saved.priorities.some((x) => x.id === t.priority)) {
-        const to = remap.priorities?.[t.priority];
-        patch.priority = to && saved.priorities.some((x) => x.id === to) ? to : null;
-      }
-      // Only a project that was in the settings and is gone; free-text projects stay.
-      if (t.project && findProject(old, t.project) && !findProject(saved, t.project)) {
-        const to = remap.projects?.[t.project];
-        patch.project = to && findProject(saved, to) ? to : null;
-      }
-      if (Object.keys(patch).length) {
-        update(t.id, patch, undefined, "none");
+      try {
+        let done: MovePlan["moves"] = [];
+        // Planned again from the task as it is under the lock: another writer may have changed it.
+        update(t.id, (cur: Task) => {
+          const plan = planTask(cur, old, saved, moves);
+          if (!plan.moves.length) throw nothing;
+          done = plan.moves;
+          return plan.patch;
+        }, undefined, "none");
         moved += 1;
+        for (const m of done) {
+          const id = JSON.stringify([m.kind, m.from, m.to]);
+          movedBy.set(id, { ...m, count: (movedBy.get(id)?.count ?? 0) + 1 });
+        }
+      } catch (e) {
+        // Nothing left to move, or deleted since it was listed.
+        if (e === nothing || e instanceof TaskNotFoundError || (e as NodeJS.ErrnoException).code === "ENOENT") continue;
+        notMoved.push({ id: t.id, reason: plainReason(e) });
       }
     }
+    if (remember && !notMoved.length) keepPendingMoves(opts.stateDir, null);
     recordActivity(opts.stateDir, { kind: "tasks.settings", ref: "settings", title: "Task settings saved", detail: moved ? `${moved} task${moved === 1 ? "" : "s"} moved` : undefined, href: "/tasks/settings" });
-    return { settings: saved, moved };
+    return { settings: saved, moved, movedBy: [...movedBy.values()], notMoved };
   }
 
   /** Add one project to the settings (the project picker's "Add project"). */

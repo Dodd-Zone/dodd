@@ -161,7 +161,7 @@ export function loadTaskSettings(contentDir: string, manifests?: readonly Manife
   catch (error) {
     const legacy = loadTaskSettings(contentDir, []);
     const identityError = (error as Error).message;
-    return { ...legacy, error: identityError, identityError, identityRevision: "unavailable" };
+    return { ...legacy, error: legacy.error ?? identityError, identityError, identityRevision: "unavailable" };
   }
   const settings = readLegacySettings(contentDir, manifests, invalid);
   const keys = new Set(manifests.map(({ manifest }) => manifest.key));
@@ -263,11 +263,21 @@ function claimedBy(manifests: readonly ManifestRecord[], row: TaskProject): Mani
 function readLegacySettings(contentDir: string, manifests: readonly ManifestRecord[], invalid: readonly InvalidProjectManifest[] = []): LoadedSettings {
   const file = settingsPath(contentDir);
   const identityToken = identityRevision(manifests);
-  if (!existsSync(file)) return { ...DEFAULT_SETTINGS, mtime: 0, identityRevision: identityToken };
-  const mtime = statSync(file).mtimeMs;
+  // Only a file that is not there is the defaults without a word: one that may not be read is named.
+  const unreadable = (e: unknown, mtime: number): LoadedSettings => ({ ...DEFAULT_SETTINGS, mtime, identityRevision: identityToken, error: `settings.yaml can't be read (${(e as NodeJS.ErrnoException).code ?? "unknown error"})` });
+  let mtime = 0;
+  let text: string;
+  try {
+    mtime = statSync(file).mtimeMs;
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return { ...DEFAULT_SETTINGS, mtime: 0, identityRevision: identityToken };
+    return unreadable(e, mtime);
+  }
   let raw: unknown;
   try {
-    raw = parseYaml(readFileSync(file, "utf8")) ?? {};
+    raw = parseYaml(text) ?? {};
   } catch (e) {
     return { ...DEFAULT_SETTINGS, mtime, identityRevision: identityToken, error: `settings.yaml is not valid YAML: ${(e as Error).message}` };
   }

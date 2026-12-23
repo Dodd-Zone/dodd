@@ -4,7 +4,8 @@
 // PUT /api/tasks/settings — { settings, ifMtime, ifIdentity, remap? } save them. remap
 //   ({ statuses: { old: new }, priorities: {...}, projects: {...} }) says
 //   where the tasks of a removed one go; without it they get the default
-//   status, no priority or no project. 409 when the file changed since ifMtime, or
+//   status, no priority or no project. Answers { settings, moved, movedBy,
+//   notMoved }: saving once more moves what is in notMoved. 409 when the file changed since ifMtime, or
 //   when ifIdentity (the registered-project revision the form was read at) is
 //   missing or no longer current, so a stale form cannot restore a retired project.
 
@@ -29,10 +30,10 @@ export async function PUT(req: Request) {
   const store = taskStore();
   try {
     const remap = (body.remap && typeof body.remap === "object" ? body.remap : {}) as SettingsRemap;
-    const { settings, moved } = store.saveSettings(body.settings, typeof body.ifMtime === "number" ? body.ifMtime : undefined, remap,
+    const { settings, moved, movedBy, notMoved } = store.saveSettings(body.settings, typeof body.ifMtime === "number" ? body.ifMtime : undefined, remap,
       typeof body.ifIdentity === "string" ? body.ifIdentity : "missing");
-    log.info("task settings saved", { projects: settings.projects.length, statuses: settings.statuses.length, moved });
-    return NextResponse.json({ settings, moved });
+    log.info("task settings saved", { projects: settings.projects.length, statuses: settings.statuses.length, moved, notMoved: notMoved.length });
+    return NextResponse.json({ settings, moved, movedBy, notMoved });
   } catch (e) {
     if (e instanceof TaskSettingsInvalidError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof TaskSettingsConflictError) return NextResponse.json({ error: "The settings changed since you opened them (another tab or an edit on disk). Reload and make the change again.", current: store.settings() }, { status: 409 });
