@@ -1,3 +1,5 @@
+"use client";
+
 // A report or the approved app of a project, in its closed frame (components/projects/ProjectDocument.tsx).
 
 import { InlineAlert } from "@dodd/ui";

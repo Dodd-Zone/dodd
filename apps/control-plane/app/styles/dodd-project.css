@@ -46,3 +46,28 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   .dodd-project:has(> [data-part='tab'] > .dodd-page > [data-part='panel'] > .dodd-panel) > .dodd-record-header { display: none; }
   .dodd-project > [data-part='tab']:has(> .dodd-page > [data-part='panel'] > .dodd-panel) { padding: 0; }
 }
+
+/* ---- The Overview: what is planned beside what happens now; one column under 1100px ---- */
+.dodd-project-overview { display: grid; gap: var(--dodd-space-xl) var(--dodd-space-xxl); min-width: 0; }
+.dodd-project-overview > div { display: contents; }
+.dodd-project-overview section { min-width: 0; }
+.dodd-project-overview section > .dodd-section-header { margin-bottom: var(--dodd-space-md); }
+.dodd-project-overview ul { margin: 0; padding: 0; list-style: none; }
+.dodd-project-overview [data-part='values'] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--dodd-space-lg); }
+.dodd-project-overview [data-part='values'] .dodd-value-widget { box-sizing: border-box; width: 100%; height: 100%; }
+.dodd-project-overview .c-refresh { margin-top: var(--dodd-space-md); }
+.dodd-project-overview [data-part='bars'] { border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-project-overview [data-part='bars'] > li { padding: var(--dodd-space-md) var(--dodd-space-lg); }
+.dodd-project-overview [data-part='bars'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+/* One column: missions, roadmaps, who works now, tasks, activity. */
+.dodd-project-overview [data-part='facts'] { order: 1; }
+.dodd-project-overview [data-part='missions'] { order: 2; }
+.dodd-project-overview [data-part='roadmaps'] { order: 3; }
+.dodd-project-overview [data-part='agents'] { order: 4; }
+.dodd-project-overview [data-part='worktrees'] { order: 5; }
+.dodd-project-overview [data-part='tasks'] { order: 6; }
+.dodd-project-overview [data-part='activity'] { order: 7; }
+@container (width > 1100px) {
+  .dodd-project-overview { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); align-items: start; }
+  .dodd-project-overview > div { display: grid; gap: var(--dodd-space-xl); min-width: 0; }
+}

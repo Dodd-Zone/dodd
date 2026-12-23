@@ -5,11 +5,13 @@
 
 import { useRouter } from "next/navigation";
 import { Component, useState, type ReactNode } from "react";
-import { EmptyState, InlineAlert } from "@dodd/ui";
+import { EmptyState, InlineAlert, Skeleton } from "@dodd/ui";
 import { retryRoute } from "@/components/shell/ErrorFrame";
 import type { PageError } from "@/lib/pages/page-view";
 import { firstNames } from "@/lib/pages/words";
 import { useProjectPage } from "./project-context";
+
+export const TabLoading = ({ name }: { name: string }) => <Skeleton label={`Loading ${name}`} rows={8} />;
 
 /** `children`: the content of a read that worked. A later read that fails leaves it there, with what was typed in it, under the alert. */
 export function TabContent({ name, error, partial, none, children }: { name: string; error?: PageError; partial: PageError[]; none?: string | null; children: ReactNode }) {

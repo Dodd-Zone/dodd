@@ -150,7 +150,7 @@ try {
 
   // Overview with widgets (U9 tier 2): a file, an invalid value, a feed and a revoked feed.
   await page.goto(`${base}/projects/ATLAS`, { waitUntil: "load" });
-  const widget = (id) => page.locator(`.pj-widget`).nth(["open-incidents", "broken", "btc", "eth"].indexOf(id)).getAttribute("data-state");
+  const widget = (id) => page.locator(".dodd-project-overview .dodd-value-widget").nth(["open-incidents", "broken", "btc", "eth"].indexOf(id)).getAttribute("data-state");
   check("U9", "widgets: a project file, an invalid value, a feed and a feed scoped elsewhere", [await widget("open-incidents"), await widget("broken"), await widget("btc"), await widget("eth")].join() === "ok,invalid,ok,revoked");
   const accent = await page.evaluate(() => ({ region: getComputedStyle(document.querySelector(".dodd-project")).getPropertyValue("--project-accent").trim(), body: getComputedStyle(document.body).getPropertyValue("--project-accent").trim() }));
   check("U9", "the project accent is set on the content region only", accent.region.toLowerCase() === "#3d8bfd" && accent.body === "", JSON.stringify(accent));

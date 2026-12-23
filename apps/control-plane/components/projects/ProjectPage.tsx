@@ -5,12 +5,11 @@
 // Styles: app/styles/dodd-project.css. Pinned by scripts/project-page.selftest.ts and e2e/specs/38-project-page.spec.mjs.
 
 import Link from "next/link";
-import { useMemo, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Button, CopyButton, InlineAlert, Metric, RecordHeader, Time, type MetricProps } from "@dodd/ui";
 import { Icon } from "@dodd/ui/icons/react";
 import type { CountSeries } from "@dodd/tasks/counts";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
-import { usePageView } from "@/components/page/use-page-view";
 import { PageTitle } from "@/components/shell/TopBar";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { TabStrip } from "@/components/ui/TabStrip";
@@ -19,18 +18,8 @@ import type { LocalRepo, ProjectFacts, ProjectFigures, ProjectTies } from "@/lib
 import type { TabProject } from "@/lib/pages/project-tab";
 import { counted, firstNames, waitingWords } from "@/lib/pages/words";
 import type { Branding } from "@/lib/project-branding";
-import { ProjectPageContext } from "./project-context";
-
-/** Another tab takes the place of this one: Back leaves the project. */
-const TabLink = (props: ComponentProps<typeof Link>) => <Link {...props} replace scroll={false} prefetch={false} />;
-
-/** What has arrived last. It stays while the page is read again. */
-function useLast<T extends object>(promise: Promise<PageView<T>>): PageView<T> | null {
-  const arrived = usePageView<T>(promise, {} as T);
-  const [last, setLast] = useState(arrived);
-  if (arrived && arrived !== last) setLast(arrived);
-  return arrived ?? last;
-}
+import { ProjectPageContext, useLast } from "./project-context";
+import { TabLink } from "./TabLink";
 
 // ---- The numbers
 

@@ -20,6 +20,7 @@ import { resolveBranding, type Branding } from "@/lib/project-branding";
 import type { Tie } from "@/lib/ties";
 import { pageLoader, type PageError } from "./page-view";
 import { projectState, type ProjectState } from "./projects";
+import { whyUnread } from "./unread";
 import { counted } from "./words";
 
 /** The project as its file says it, or as the task settings do where it has none. */
@@ -36,16 +37,6 @@ export interface OpenProject {
 export type FoundProject = { project: OpenProject } | { none: true } | { unread: PageError };
 
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-/** Why a folder can't be listed. One that isn't there can: nothing is in it. Some stores take a folder they may not look at for none. */
-export function whyUnread(...at: string[]): string | null {
-  try {
-    fs.readdirSync(path.join(CONTENT_ROOT, ...at));
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") return `The folder content/${at.join("/")} can't be read. Check who may open it, then retry.`;
-  }
-  return null;
-}
 
 /** The missions whose README is there but can't be used. No list names them, and whose they are can't be said, so each project's page does. */
 const lostMissions = cache((): PageError[] => {

@@ -3,9 +3,8 @@
 
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { Skeleton } from "@dodd/ui";
 import { ProjectPage } from "@/components/projects/ProjectPage";
-import { TabBoundary, TabContent } from "@/components/projects/ProjectTabFrame";
+import { TabBoundary, TabContent, TabLoading } from "@/components/projects/ProjectTabFrame";
 import { ProjectUnread } from "@/components/projects/ProjectUnread";
 import { renamedQuery } from "@/lib/old-addresses";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
@@ -30,7 +29,7 @@ async function Loaded({ tab, project, query }: { tab: Extract<ProjectTab, { List
 
 function OpenTab({ tab, project, query }: { tab: ProjectTab; project: TabProject; query: string }) {
   if (tab.List) return <tab.List project={project} view={tab.load(project.key, query)} />;
-  return <Suspense fallback={<Skeleton label={`Loading ${tab.name}`} rows={8} />}><Loaded tab={tab} project={project} query={query} /></Suspense>;
+  return <Suspense fallback={<TabLoading name={tab.name} />}><Loaded tab={tab} project={project} query={query} /></Suspense>;
 }
 
 export default async function Page({ params, searchParams }: Props) {

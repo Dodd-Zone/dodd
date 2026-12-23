@@ -1,6 +1,6 @@
 // @selftest react-server, slow
 // What the page of one project reads (lib/pages/project.ts), on a made-up workspace: which project it is, its state, repositories,
-// numbers, ties and missions, never those of another project, and each source missing, damaged and not allowed: only "missing" may look
+// numbers, ties and missions, the parts of its Overview, never those of another project, and each source missing, damaged and not allowed: only "missing" may look
 // empty. Every answer is a read in a child process of this file; "not allowed" is ops/scripts/lib/fault-preload.mjs.
 // What is drawn of it: e2e/specs/38-project-page.spec.mjs.
 //
@@ -44,7 +44,10 @@ const check = async (name: string, fn: () => unknown) => {
 /** All that the page of `key` reads. */
 async function read(key: string) {
   const { findProject, loadProjectFacts, loadProjectFigures, loadProjectMissions, loadProjectTies } = await import("../lib/pages/project");
-  return { found: findProject(key), facts: await loadProjectFacts(key), figures: await loadProjectFigures(key), missions: await loadProjectMissions(key), ties: await loadProjectTies(key) };
+  const { loadOverview } = await import("../app/projects/[key]/tabs/overview/load");
+  const { facts: values, missions: _shared, ...parts } = await loadOverview(key);
+  const overview = { values: await values, roadmaps: await parts.roadmaps, tasks: await parts.tasks, worktrees: await parts.worktrees, activity: await parts.activity };
+  return { found: findProject(key), overview, facts: await loadProjectFacts(key), figures: await loadProjectFigures(key), missions: await loadProjectMissions(key), ties: await loadProjectTies(key) };
 }
 type Answer = Awaited<ReturnType<typeof read>>;
 const PARTS = ["facts", "figures", "missions", "ties"] as const;
@@ -54,16 +57,17 @@ const ONE = "2026-01-01-one", TWO = "2026-01-02-two", OTHER = "2026-01-03-other"
 async function main() {
   put("dodd.config.yaml", "moduleRoots: []\n");
   put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n  - {key: CC, name: Coral, description: Only in the settings}\n");
-  put("content/projects/atlas/project.yaml", "version: 1\nkey: AA\nname: Atlas\npurpose: What it is for\nrepos:\n  - {id: core, remote: Example/Atlas}\n  - {id: tools, remote: Example/Tools}\n  - {id: site, remote: Example/Site}\n");
+  put("content/projects/atlas/project.yaml", "version: 1\nkey: AA\nname: Atlas\npurpose: What it is for\nrepos:\n  - {id: core, remote: Example/Atlas}\n  - {id: tools, remote: Example/Tools}\n  - {id: site, remote: Example/Site}\nui:\n  widgets:\n    - {id: lag, label: Lag, source: {file: lag.json}}\n    - {id: empty, label: Not yet, source: {file: empty.json}}\n");
   put("content/projects/beacon/project.yaml", "version: 1\nkey: BB\nname: Beacon\n");
   const here = at("repos/core");
   fs.mkdirSync(here, { recursive: true });
   put(".dodd/machine.yaml", `version: 1\nprojects:\n  AA:\n    repos:\n      core: {base: ${JSON.stringify(here)}}\n      tools: {base: ${JSON.stringify(at("repos/gone"))}}\n`);
   const mission = (slug: string, project: string, status = "active") => put(`content/missions/${slug}/README.md`, `---\nstatus: ${status}\nproject: ${project}\n---\n\n# The mission ${slug.slice(11)}\n`);
+  put("content/projects/atlas/_local/widgets/lag.json", { value: 1.8, unit: "days", label: "Settlement lag", updatedAt: "2026-01-03T06:00:00Z" });
   mission(ONE, "AA");
   mission(TWO, "AA", "on-hold");
   mission(OTHER, "BB");
-  put("content/roadmaps/plan/roadmap.json", { title: "Plan" });
+  put("content/roadmaps/plan/roadmap.json", { title: "Plan", project: "AA", status: "active" });
   const steps = (slug: string, ...status: string[]) => put(`content/roadmaps/plan/streams/${slug.slice(11)}.json`, { mission: slug, phases: [{ id: "1", title: "One", items: status.map((s, i) => ({ id: `${s}${i}`, title: s, status: s })) }] });
   steps(ONE, "done", "doing", "dropped");
   steps(OTHER, "todo");
@@ -79,6 +83,8 @@ async function main() {
   for (const [session, task] of [["agent-0001", late.id], ["agent-0002", foreign.id]] as const) {
     put(`.dodd/presence/${session}.json`, { session, harness: "claude-code", lastSeen: new Date().toISOString(), lastEvent: "tool", branch: "main", task });
   }
+
+  put(`.dodd/activity/${new Date().toISOString().slice(0, 7)}.jsonl`, [["AA", late], ["BB", foreign]].map(([, t]) => JSON.stringify({ at: new Date().toISOString(), actor: "codex", via: "mcp", kind: "task.created", ref: (t as { id: string }).id, title: `${(t as { key: string }).key} ${(t as { title: string }).title}` })).join("\n") + "\n");
 
   const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1]!)).href;
   const ask = (key = "AA", faults: { op: string; match: string }[] = []): Answer => {
@@ -127,6 +133,30 @@ async function main() {
     assert.equal(progress(TWO).total, 0);
     assert.deepEqual([whole.ties.waiting.map((w) => w.title), whole.ties.working.map((a) => a.session)], [["About Late?"], ["agent-0001"]]);
     assert.deepEqual(Object.keys(whole.ties.missions), [ONE]);
+  });
+  await check("the parts of its Overview", () => {
+    const { values, roadmaps, tasks: recent, worktrees, activity } = whole.overview;
+    for (const [part, view] of Object.entries(whole.overview)) assert.deepEqual([view.error ?? null, view.partial], [null, []], part);
+    assert.deepEqual(values.facts.map((f) => [f.label, f.state, f.value ?? null, f.unit ?? null]), [["Settlement lag", "ok", "1.8", "days"], ["Not yet", "invalid", null, null]]);
+    assert.equal(values.feeds, null);
+    assert.deepEqual(roadmaps.rows.map((r) => [r.slug, r.counts.done]), [["plan", 1]]);
+    assert.deepEqual(recent.rows.map((t) => t.title).sort(), ["Dropped", "Finished", "Late", "Open"]);
+    assert.equal(worktrees.worktrees, null, "no pack brings any");
+    assert.deepEqual([activity.rows.length > 0, activity.rows.every((r) => r.project === "AA")], [true, true]);
+  });
+  await check("a source of the Overview that is damaged or shut is said in its own part only", () => {
+    const parts = (answer: Answer) => Object.entries(answer.overview).flatMap(([part, { error, partial }]) => (error || partial.length ? [part] : []));
+    changed("content/projects/atlas/_local/widgets/lag.json", "{", () => {
+      const { values } = ask().overview;
+      assert.deepEqual([values.facts[0]!.state, values.partial.map((p) => p.name)], ["invalid", ["Lag"]]);
+    });
+    changed("content/roadmaps/plan/roadmap.json", "{", () => assert.deepEqual(parts(ask()), ["roadmaps"]));
+    assert.deepEqual(parts(ask("AA", [{ op: "readdirSync", match: "content/roadmaps" }])), ["roadmaps"]);
+    changed(".dodd/activity", null, () => assert.deepEqual([parts(ask()), ask().overview.activity.rows.filter((r) => r.type === "task")], [[], []]));
+    assert.deepEqual(parts(ask("AA", [{ op: "readdirSync", match: ".dodd/activity" }])), ["activity"]);
+    const shut = ask("AA", [{ op: "readdirSync", match: "content/tasks" }]);
+    assert.ok(shut.overview.tasks.error, JSON.stringify(shut.overview.tasks));
+    assert.deepEqual([shut.overview.values.error ?? null, shut.overview.roadmaps.error?.reason], [null, "The folder content/tasks can't be read. Check who may open it, then retry."], "the steps take their state from their tasks");
   });
   await check("nothing of another project", () => {
     assert.doesNotMatch(JSON.stringify(whole), /Beacon|Elsewhere|agent-0002|2026-01-03-other/);
@@ -216,7 +246,7 @@ async function main() {
   await check("no reason holds a path of this PC", () => {
     const shut = ask("AA", ["content/tasks", "content/missions", "content/roadmaps", ".dodd/presence", ".dodd/decisions"].map((match) => ({ op: "readdirSync", match })));
     const machine = ask("AA", [{ op: "readFileSync", match: ".dodd/machine.yaml" }]);
-    const said = JSON.stringify([shut, machine].flatMap((answer) => PARTS.map((part) => [answer[part].error, answer[part].partial])));
+    const said = JSON.stringify([shut, machine].flatMap((answer) => [...PARTS.map((part) => answer[part]), ...Object.values(answer.overview)].map(({ error, partial }) => [error, partial])));
     assert.ok(!said.includes(path.basename(workspace)), said);
   });
 

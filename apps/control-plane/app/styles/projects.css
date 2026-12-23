@@ -1,17 +1,8 @@
 /* =============================================================
-   What stands in a project's tabs (components/projects/): the native overview (frames 0118 and 0133), its configuration, access and app.
-   The page around them is dodd-project.css.
+   What stands in a project's tabs (components/projects/): its settings, access, reports and app.
+   The page around them, and the Overview, is dodd-project.css.
    --project-accent colours markers and borders only, never text, status colours or approval controls.
    ============================================================= */
-
-.pj-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
-.pj-stats > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); }
-.pj-stats > div { border-left: 2px solid var(--project-accent, var(--line)); }
-.pj-stats dt { color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-.pj-stats dd { margin: 0; font: 600 18px/28px var(--font-mono); font-variant-numeric: tabular-nums; }
-.pj-stats dd[data-tone="ok"] { color: var(--ok); }
-.pj-stats dd[data-tone="warn"] { color: var(--warn); }
-
 .pj-more { min-height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-1); color: var(--fg); font: inherit; cursor: pointer; }
 .pj-more:hover { background: var(--surface-3); }
 .pj-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -42,16 +33,9 @@
 .pj-list li > span[data-late] { color: var(--warn); }
 .pj-quiet { margin: 0; padding: 10px 14px; color: var(--fg-3); }
 .pj-panel > .st { margin: 14px; }
-
-/* ---- Overview: two columns, one on a phone ---- */
-/* D15: no accent rule on the wrapper; the project accent marks the metric tiles only (.pj-stat, .pj-widget). */
-.pj-overview { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0 16px; align-items: start; }
 .pj-col { min-width: 0; }
 .pj-col > :first-child { margin-top: 16px; }
-
-@media (max-width: 1100px) { .pj-overview { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
-  .pj-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pj-more { min-height: 44px; }
   .pj-list a { min-height: 24px; }
 }
@@ -68,21 +52,6 @@
 .pj-facts--panel { margin: 0; padding: 14px; }
 .pj-panel code, .pj-list code { color: var(--technical); font: 400 12px var(--font-mono); }
 @media (max-width: 1100px) { .pj-settings { grid-template-columns: minmax(0, 1fr); } }
-
-/* Overview widgets, report and app frames, and the host dialogs (G4b, G5, G8). */
-/* Tiles keep a bounded width, so a wider page adds room beside them, not a different wrap (V60-66). */
-.pj-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 18rem)); gap: 8px; margin: 14px 0 0; }
-.pj-widget { padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--project-accent, var(--line-strong)); border-radius: var(--radius); background: var(--surface-1); min-width: 0; }
-.pj-widget h2 { margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); overflow-wrap: anywhere; }
-.pj-widget-value { margin: 4px 0 0; font: 600 18px/28px var(--font-mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.pj-widget-value span { color: var(--fg-3); font-size: 13px; font-weight: 400; }
-.pj-widget-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-/* The date and the time stay together; the word "Updated" is what wraps first. */
-.pj-widget-meta time { white-space: nowrap; }
-.pj-widget-meta [data-tone="ok"] { color: var(--ok); }
-.pj-widget-meta [data-tone="warn"] { color: var(--warn); }
-.pj-widget-meta [data-tone="danger"] { color: var(--danger); }
-.pj-widget[data-state="revoked"], .pj-widget[data-state="invalid"], .pj-widget[data-state="error"] { border-left-color: var(--warn); }
 .pj-doc { margin-top: 14px; }
 .pj-doc .a-banner { margin-bottom: 8px; }
 .pj-frame { display: block; width: 100%; min-height: 120px; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-0); }
