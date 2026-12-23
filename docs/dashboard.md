@@ -1236,7 +1236,7 @@ state it shows. `count` is the items that can be
 decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
 (`ownerActions`) and the paused notices are given beside the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
-least": a store or an Inbound source that can't be read, a module that can't be read in full, a damaged question, candidate, idea
+least": a store or an Inbound source that can't be read, a module that doesn't load as it should, a damaged question, candidate, idea
 or knowledge update, an undecided knowledge update whose project was renamed or removed, an interrupted one of several files when one of them can't be read, damaged requests for checks and restores, and knowledge updates beyond
 what one read takes. A roadmap that can't be read in full is named without `partial`, because
 owner actions aren't counted; so are the projects' settings (`source: "project"`), without

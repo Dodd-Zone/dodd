@@ -16,6 +16,7 @@ import { z } from "zod";
 import { discoveryBudget } from "./discovery.ts";
 import { addNote, lastNote, NOTES_MAX_BYTES, type ChangesAsked } from "./changes-asked.ts";
 import { createReceipt } from "./receipt-file.ts";
+import { takeUpdateLock } from "./update-lock.ts";
 
 export const REGISTRY_FILE = "project-context.yaml";
 export const MAX_SOURCE_BYTES = 1024 * 1024;
@@ -1392,9 +1393,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
     const physical = fs.realpathSync(initial.current.file);
     const lockId = digest(Buffer.from(process.platform === "win32" ? physical.toLowerCase() : physical));
     const lock = path.join(stateDirectory(), `${lockId}.lock`);
-    let handle: number;
-    try { handle = fs.openSync(lock, "wx"); }
-    catch { throw new ProjectContextError("update_busy", "Another update is in progress; retry after it completes. A stale lock needs deliberate inspection."); }
+    const taken = takeUpdateLock(lock);
+    if ("busy" in taken) throw new ProjectContextError("update_busy", taken.busy);
     try {
       const { record, current } = proposalFor(resolveForWrite(args.project, args), args.proposalId);
       if (record.nextDigest !== args.reviewedDigest || JSON.stringify(record) !== JSON.stringify(initial.record) || fs.realpathSync(current.file) !== physical) throw new ProjectContextError("update_conflict", "The proposal or source changed while acquiring the update lock. Review it again.");
@@ -1420,17 +1420,21 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       writeFileAtomic(stateFile(record.id, ".receipt.json"), JSON.stringify({ status: "applied", nextDigest: record.nextDigest, appliedAt }), "utf8", 0o600);
       publishKnowledgeOutcome(record, "applied", appliedAt, 1);
       return { ...preview(record, record.nextDigest, current.projects, current.global), alreadyApplied: false, recovered: false };
-    } finally { fs.closeSync(handle); fs.rmSync(lock); }
+    } finally { taken.release(); }
   }
   /** Run under the per-file update locks of every listed source, in one order; busy when any is held. */
   function withRelatedLocks<T>(files: string[], run: () => T): T {
     const physical = (file: string) => { try { return fs.realpathSync(file); } catch { return file; } }; // gone: the path it would have
     const lockFiles = files.map(physical).map((file) => path.join(stateDirectory(), `${digest(Buffer.from(process.platform === "win32" ? file.toLowerCase() : file))}.lock`)).sort();
-    const handles: number[] = [], acquired: string[] = [];
+    const releases: (() => void)[] = [];
     try {
-      for (const lock of lockFiles) { try { handles.push(fs.openSync(lock, "wx")); acquired.push(lock); } catch { throw new ProjectContextError("update_busy", "Another related update is in progress; retry after it completes. A stale lock needs deliberate inspection."); } }
+      for (const lock of lockFiles) {
+        const taken = takeUpdateLock(lock);
+        if ("busy" in taken) throw new ProjectContextError("update_busy", taken.busy);
+        releases.push(taken.release);
+      }
       return run();
-    } finally { for (const handle of handles) { try { fs.closeSync(handle); } catch {} } for (const lock of acquired) { try { fs.rmSync(lock); } catch {} } }
+    } finally { for (const release of releases) release(); }
   }
   function applyRelatedUpdate(args: { project: string; proposalId: string; reviewedDigest: string; confirmed: boolean } & Omit<ProjectSignals, "project">, initial = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId)) {
     if (args.reviewedDigest !== initial.record.revisionSetDigest) throw new ProjectContextError("update_conflict", "The reviewed revision set does not match this proposal.");
@@ -1486,8 +1490,8 @@ export function createProjectContextService(options: { workspaceRoot: string; no
       // Nothing from the approved set is on disk, so no transaction is left to decide:
       // the proposal returns to Review and can be confirmed again. Removing the receipt
       // of an apply that is still running would lose its record, so this takes the
-      // apply's locks and looks again under them. After a crash the stale locks have to
-      // be removed first, as they do before any new apply to these files.
+      // apply's locks and looks again under them (update-lock.ts takes over the ones a
+      // dead apply left).
       return withRelatedLocks(related.current.map(({ current }) => current.file), () => {
         const latest = relatedProposalFor(resolveForWrite(args.project, args), args.proposalId);
         if (relatedReceiptFor(latest.record.id, latest.record)?.status !== "intent" || latest.current.some(({ entry, current }) => current.hash !== entry.baseDigest)) throw new ProjectContextError("update_conflict", "The related update changed while it was being reconciled. Review it again.");

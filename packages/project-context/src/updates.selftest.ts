@@ -4,8 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { stringify } from "yaml";
 import { createProjectContextService, ProjectContextError } from "./index.ts";
+import { takeUpdateLock } from "./update-lock.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-update-"));
 let count = 0;
@@ -187,18 +190,18 @@ try {
     const f = relatedFixture();
     const receipt = (status: string, outcome: string) => JSON.stringify({ status, revisionSetDigest: f.proposal.revisionSetDigest, files: f.proposal.files.map((file) => ({ path: file.path, nextDigest: file.nextDigest, outcome })) });
     fs.writeFileSync(f.receipt, receipt("intent", "pending"));
-    const open = fs.openSync;
+    const link = fs.linkSync;
     let finished = false;
-    fs.openSync = ((...args: Parameters<typeof fs.openSync>) => {
-      if (!finished && String(args[0]).endsWith(".lock")) {
+    fs.linkSync = ((...args: Parameters<typeof fs.linkSync>) => {
+      if (!finished && String(args[1]).endsWith(".lock")) {
         finished = true;
         fs.writeFileSync(f.file, f.files[0].text);
         fs.writeFileSync(f.second, f.files[1].text);
         fs.writeFileSync(f.receipt, receipt("applied", "applied"));
       }
-      return open(...args);
-    }) as typeof fs.openSync;
-    try { fails(() => f.service.reconcileUpdate(f.scope), "update_conflict"); } finally { fs.openSync = open; }
+      return link(...args);
+    }) as typeof fs.linkSync;
+    try { fails(() => f.service.reconcileUpdate(f.scope), "update_conflict"); } finally { fs.linkSync = link; }
     assert.equal(finished, true);
     assert.equal(JSON.parse(fs.readFileSync(f.receipt, "utf8")).status, "applied");
     assert.equal(f.review().status, "applied");
@@ -335,17 +338,19 @@ try {
     f.service.applyUpdate({ project: "AA", proposalId: restore.id, reviewedDigest: restore.nextDigest, confirmed: true }); assert.equal(fs.readFileSync(f.file, "utf8"), original);
   });
   test("proposal replacement during lock acquisition cannot apply an unreviewed change", () => {
-    const f = fixture(), p = f.propose(), original = fs.openSync;
-    fs.openSync = ((...args: any[]) => {
-      const fd = (original as any)(...args);
-      if (String(args[0]).endsWith(".lock")) {
+    const f = fixture(), p = f.propose(), original = fs.linkSync;
+    let replaced = false;
+    fs.linkSync = ((...args: Parameters<typeof fs.linkSync>) => {
+      original(...args);
+      if (String(args[1]).endsWith(".lock")) {
+        replaced = true;
         const proposal = path.join(f.root, `.dodd/knowledge-updates/${p.id}.json`);
         const record = JSON.parse(fs.readFileSync(proposal, "utf8")); record.after = "Unreviewed replacement"; record.nextDigest = hash(record.after); fs.writeFileSync(proposal, JSON.stringify(record));
       }
-      return fd;
-    }) as typeof fs.openSync;
+    }) as typeof fs.linkSync;
     try { fails(() => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true }), "update_conflict"); }
-    finally { fs.openSync = original; }
+    finally { fs.linkSync = original; }
+    assert(replaced);
     assert(fs.readFileSync(f.file, "utf8").includes("Original guidance"));
   });
   test("POSIX source modes and private history modes are preserved", () => {
@@ -568,6 +573,95 @@ try {
     fs.writeFileSync(g.second, "Original method.\n");
     assert.throws(() => g.service.declineUpdate({ ...g.scope, expected: g.proposal.revisionSetDigest }), /Reconcile it first/);
     assert.equal(g.service.reconcileUpdate(g.scope).status, "returned_to_review");
+  });
+  /** A process that is really killed inside Apply, at the replacement of the source file: before it or right after it. */
+  const killedInApply = (f: { root: string; file: string }, args: object, when: "before" | "after") => {
+    const code = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; import { createProjectContextService } from ${JSON.stringify(new URL("./index.ts", import.meta.url).href)};
+      const [root, file, args, when] = JSON.parse(process.env.DODD_TEST_APPLY), rename = fs.renameSync;
+      fs.renameSync = (from, to) => { if (to !== file) return rename(from, to); if (when === "after") rename(from, to); process.kill(process.pid, "SIGKILL"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10000); };
+      syncBuiltinESMExports(); createProjectContextService({ workspaceRoot: root }).applyUpdate(args); console.log("not killed");`;
+    const child = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], { encoding: "utf8", windowsHide: true, cwd: path.dirname(fileURLToPath(import.meta.url)), env: { ...process.env, DODD_TEST_APPLY: JSON.stringify([f.root, fs.realpathSync(f.file), args, when]) } });
+    assert.deepEqual([child.status === 0, child.stdout, child.stderr], [false, "", ""]);
+    return { pid: child.pid, records: locksOf(f.root).map((lock) => JSON.parse(fs.readFileSync(lock, "utf8")) as { pid: number; at: string }) };
+  };
+  const locksOf = (root: string) => { const dir = path.join(root, ".dodd/knowledge-updates"); return fs.readdirSync(dir).filter((name) => /\.lock/.test(name)).map((name) => path.join(dir, name)); };
+  let deadRecord: { pid: number; at: string };
+  test("Apply was killed: the next decline, apply or reconcile takes over the lock of the dead process", () => {
+    for (const [when, then] of [["before", "changed"], ["before", "finish"], ["after", "finish"]] as const) {
+      const f = fixture(), p = f.propose(), args = { project: "AA", proposalId: p.id }, apply = { ...args, reviewedDigest: p.nextDigest, confirmed: true };
+      const receipt = () => JSON.parse(fs.readFileSync(path.join(f.root, ".dodd/knowledge-updates", `${p.id}.receipt.json`), "utf8"));
+      const killed = killedInApply(f, apply, when);
+      deadRecord = killed.records[0];
+      assert.deepEqual([killed.records.map((r) => r.pid), receipt()], [[killed.pid], { status: "intent", nextDigest: p.nextDigest }], "it left its lock");
+      if (then === "finish") {
+        const done = f.service.applyUpdate(apply);
+        assert.deepEqual([done.status, "recovered" in done && done.recovered, receipt().status, fs.readFileSync(f.file, "utf8")], ["applied", when === "after", "applied", "# Notes\nReviewed guidance.\n"]);
+      } else {
+        fs.writeFileSync(f.file, "Someone else's text.\n");
+        const done = f.service.declineUpdate({ ...args, expected: p.nextDigest, reason: "Too late.", decidedBy: "me" });
+        assert.equal(done.alreadyDeclined, false);
+        assert.deepEqual(receipt(), { status: "declined", digest: p.nextDigest, declinedAt: done.declined.at, decidedBy: "me", reason: "Too late.", applyBegun: true });
+        assert.equal(fs.readFileSync(f.file, "utf8"), "Someone else's text.\n");
+      }
+      assert.deepEqual(locksOf(f.root), []);
+    }
+    const g = relatedFixture(), set = killedInApply(g, { ...g.scope, reviewedDigest: g.proposal.revisionSetDigest, confirmed: true }, "before");
+    assert.deepEqual(set.records.map((r) => r.pid), [set.pid, set.pid], "one per file");
+    fs.writeFileSync(g.second, "Original method.\n"); // whichever file came first, both hold their originals
+    assert.equal(g.service.reconcileUpdate(g.scope).status, "returned_to_review");
+    assert.deepEqual(locksOf(g.root), []);
+  });
+  test("a lock stays when its process lives or can't be told, whatever its age, and the refusal says what to do", () => {
+    const f = fixture(), p = f.propose(), apply = () => f.service.applyUpdate({ project: "AA", proposalId: p.id, reviewedDigest: p.nextDigest, confirmed: true });
+    const physical = fs.realpathSync(f.file), lock = path.join(f.root, ".dodd/knowledge-updates", `${hash(process.platform === "win32" ? physical.toLowerCase() : physical)}.lock`);
+    const LIVES = /in progress \(process \d+\)\. Try again when it has finished\..* remove \.dodd\/knowledge-updates\/[0-9a-f]{64}\.lock/, UNTOLD = /can't be told whether .* When no Dodd is running, remove \.dodd\/knowledge-updates\/[0-9a-f]{64}\.lock and try again\.$/;
+    const busy = (says: RegExp) => { const text = fs.readFileSync(lock, "utf8"); fails(apply, "update_busy"); assert.throws(apply, says); assert.equal(fs.readFileSync(lock, "utf8"), text); };
+    const { pid, at } = deadRecord;
+    for (const [text, says] of [
+      [JSON.stringify({ pid: process.pid, at }), LIVES], [JSON.stringify({ pid: process.ppid, at }), LIVES], ["", UNTOLD], ["{", UNTOLD], ["held", UNTOLD], ["[]", UNTOLD], [JSON.stringify({ at }), UNTOLD],
+      [JSON.stringify({ pid }), UNTOLD], [JSON.stringify({ pid, at: null }), UNTOLD], [JSON.stringify({ pid, at: `${at}-2` }), UNTOLD], [JSON.stringify({ pid: String(pid), at }), UNTOLD], [JSON.stringify({ pid: -pid, at }), UNTOLD], [JSON.stringify({ pid: 0, at }), UNTOLD],
+    ] as [string, RegExp][]) {
+      fs.writeFileSync(lock, text);
+      fs.utimesSync(lock, 1, 1); // from 1970
+      busy(says);
+    }
+    fs.writeFileSync(lock, JSON.stringify({ pid, at }));
+    const { readFileSync, kill } = { readFileSync: fs.readFileSync, kill: process.kill };
+    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: []) => { if (file === lock) throw Object.assign(new Error("denied"), { code: "EACCES" }); return readFileSync(file, ...rest); }) as typeof fs.readFileSync;
+    try { assert.throws(apply, UNTOLD); } finally { fs.readFileSync = readFileSync; }
+    process.kill = (() => { throw Object.assign(new Error("not allowed"), { code: "EPERM" }); }) as typeof process.kill;
+    try { busy(LIVES); } finally { process.kill = kill; }
+    // The running apply itself is a live process: a second one inside it is refused, and its own lock is gone after it.
+    fs.rmSync(lock);
+    const rename = fs.renameSync;
+    let inside = 0;
+    fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => { if (to === physical) { inside += 1; busy(LIVES); } rename(from, to); }) as typeof fs.renameSync;
+    syncBuiltinESMExports();
+    try { assert.equal(apply().status, "applied"); } finally { fs.renameSync = rename; syncBuiltinESMExports(); }
+    assert.deepEqual([inside, locksOf(f.root)], [1, []]);
+  });
+  test("two that find a dead lock at the same moment: only one takes it, and it is judged again when it changed meanwhile", () => {
+    const root = fs.mkdtempSync(path.join(tmp, "locks-")), lock = path.join(root, "a.lock"), write = fs.writeFileSync;
+    const between = (act: () => void) => {
+      write(lock, JSON.stringify(deadRecord));
+      let acted = false;
+      // The first one has judged the lock dead and is about to take it over.
+      fs.writeFileSync = ((file: fs.PathOrFileDescriptor, ...rest: [string]) => { if (!acted && String(file).endsWith(".takeover")) { acted = true; act(); } write(file, ...rest); }) as typeof fs.writeFileSync;
+      try { return takeUpdateLock(lock); } finally { fs.writeFileSync = write; assert(acted); }
+    };
+    let second: ReturnType<typeof takeUpdateLock> | undefined;
+    const first = between(() => { second = takeUpdateLock(lock); });
+    assert.deepEqual(["busy" in first, second && "release" in second], [true, true]);
+    if (second && "release" in second) second.release();
+    assert(!fs.existsSync(lock));
+    const other = JSON.stringify({ pid: process.ppid, at: deadRecord.at });
+    assert("busy" in between(() => write(lock, other)));
+    assert.equal(fs.readFileSync(lock, "utf8"), other);
+    fs.rmSync(lock);
+    const taken = takeUpdateLock(lock);
+    write(lock, other); // removed by hand and taken by another one meanwhile
+    assert("release" in taken); taken.release();
+    assert.equal(fs.readFileSync(lock, "utf8"), other, "never another one's lock");
   });
   test("a declined update opens from its record when its file is gone; one of a file the project may not see stays closed", () => {
     const f = relatedFixture(), p = f.propose(), single = { project: "AA", proposalId: p.id };

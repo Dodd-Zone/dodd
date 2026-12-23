@@ -20,8 +20,11 @@ The routes and the data behind three choices of the next Review page. No page us
 - **Reject several** rejects up to 50 lesson candidates and ideas with one reason
   (`POST /api/review/reject-several`). One that changed or was decided meanwhile stays and is named,
   and so is a rejection whose tracked outcome couldn't be written.
-- `GET /api/review/queue` says when a module can't be read, because its Inbound requests are missing
-  then, and when an interrupted update of several files waits for a file that can't be read.
+- After a crash in the middle of an Apply, the next Apply, Decline or Reconcile goes on by itself: the
+  lock of a process that is dead for certain is taken over. Any other lock stays, and the message
+  says what to do.
+- `GET /api/review/queue` says when a module doesn't load as it should, because Inbound requests may be
+  missing then, and when an interrupted update of several files waits for a file that can't be read.
 - Rejecting one lesson candidate now keeps its reason too. A decision made with a click in the
   dashboard is stored with `decidedBy: "me"`.
 - A reason or a note has at most 800 characters; a longer one is refused with a sentence. The reason

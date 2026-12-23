@@ -657,8 +657,12 @@ Independent editors do not take this lock, so the service cannot guarantee a
 filesystem-wide compare-and-swap against every external writer. Applied retries
 are idempotent and never reapply over later manual edits. An interrupted apply
 can be retried: its receipt and current digest determine recovery. A crash can
-leave a lock; inspect the proposal, receipt and source before deliberately
-removing a stale lock once no writer is active. Do not automatically clear it.
+leave a lock (`.dodd/knowledge-updates/<digest>.lock`). It names its process, so
+the next apply, decline or reconcile takes it over when that process is dead for
+certain. It never does so by age, nor when the process lives or can't be told:
+another machine or system, a lock without a process (written up to 0.65.0) or
+one that can't be read. The refusal then says which file to remove once no Dodd
+is running.
 
 An applied proposal offers a restore action. It prepares another proposal
 against the current digest; the source changes only after that proposal receives
@@ -689,7 +693,6 @@ Reconciliation compares each file with its approved base and target:
 - every file is back at its original: the receipt is removed and the set
   returns to Review, where it can be approved again. This step takes the
   files' update locks, so it reports busy while an apply is still running;
-  after a crashed apply, inspect and remove its stale lock files first;
 - anything else stays in Needs decision with the observed outcomes recorded.
   Finish the remaining files by hand and reconcile, or restore the changed
   files and reconcile.

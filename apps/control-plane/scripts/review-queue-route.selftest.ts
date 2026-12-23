@@ -1022,7 +1022,7 @@ async function main() {
     const clean = snapshot(), inbound = async () => { recheckContributions(); const q = await loadReviewQueue(); return [q.items.filter((i) => i.kind === "inbound").map((i) => i.id), q.unread, q.partial]; };
     assert.deepEqual(await inbound(), [["inbound:feed/deploy-1"], [], false]);
     put("mods/feed/dodd.module.yaml", "name: [");
-    assert.deepEqual(await inbound(), [[], [{ source: "inbound", reason: "Not every module can be read in full, so requests may be missing." }], true]);
+    assert.deepEqual(await inbound(), [[], [{ source: "inbound", reason: "A module doesn't load as it should, so requests may be missing." }], true]);
     restore(clean);
     assert.deepEqual(await inbound(), [["inbound:feed/deploy-1"], [], false]);
   });
@@ -1103,6 +1103,15 @@ async function main() {
       assert.match(await denied(rel, () => see(id)), says, rel);
       assert.equal(await see(id), "waiting", `${rel} is fine again`);
     }
+    // A module file that refused and is readable again has the same date as before. It is new when it refuses: a reading
+    // without a fault is kept until the date changes.
+    const { recheckContributions } = await import("../lib/data/contributions"), feed = "mods/feed/dodd.module.yaml";
+    fs.utimesSync(at(feed), 1, 1);
+    const inbound = async () => { recheckContributions(); const q = await loadReviewQueue(); return [q.items.filter((i) => i.kind === "inbound").map((i) => i.id), q.unread]; };
+    assert.deepEqual(await denied(feed, inbound), [[], [{ source: "inbound", reason: "A module doesn't load as it should, so requests may be missing." }]]);
+    assert.deepEqual([fs.statSync(at(feed)).mtimeMs, await inbound()], [1000, [["inbound:feed/deploy-1"], []]]);
+    restore(clean);
+    recheckContributions();
     assert.deepEqual(changed(clean, snapshot()), []);
   });
   await check("damaged settings of the projects are named, and so are the knowledge updates, which need them; every other item is still there", async () => {
