@@ -8,21 +8,21 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Button, CodeBlock, Combobox, CompareFiles, DecisionBar, Disclosure, Document, Field, InlineAlert, LocalTabs, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, Time, timeWords,
+  Button, CodeBlock, Combobox, CompareFiles, DecisionBar, Disclosure, Document, Field, InlineAlert, LocalTabs, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, Time, timeWords,
   type ComparedFile, type Decision, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, RecordContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
-import { useLeaveGuard } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { watchPictures } from "@/lib/outside-pictures";
 import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
-import { KIND_NAMES, type ReviewFile, type ReviewQueueItem } from "@/lib/review-queue";
+import { COUNTED, KIND_NAMES, type ReviewFile, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
 import type { ReviewRole } from "@/lib/review-state";
+import { afterSending, useTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext } from "./decisions";
 
 const ROLE: Record<ReviewRole, StatusName> = { info: "todo", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
@@ -210,7 +210,8 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const atLeast = useContext(AtLeast);
   const clock = useClock();
   const [picked, setPicked] = useState<string | null>(null);
-  const [typed, setTyped] = useState(false);
+  // Kept by item, so nothing asks before somebody leaves: it stands here again, also after the page was loaded anew.
+  const [typed, setTyped] = useTyped(`review:${id}`, NOTHING_TYPED);
   // The words of the confirmation have stood long enough.
   const [announced, setAnnounced] = useState(false);
   const target = opened.targets.find((t) => t.id === picked) ?? null;
@@ -220,8 +221,9 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   // Decided elsewhere while it was open, or before the answer to what was sent here could come.
   const shown = opened.decided && !(sent && (sent.state === "applied" || sent.state === "already" || sent.state === "busy")) ? { state: "already" as const, message: `${when(opened.decided.at)}. Nothing was written again` } : sent;
 
-  // Also while it is sent: the decision can still fail, and then the text is needed again.
-  useLeaveGuard(typed && !(shown && ["applied", "already"].includes(shown.state)) ? "what you typed for this decision" : null, "item");
+  // An item that is decided needs no words any more, whoever decided it.
+  const over = Boolean(opened.decided);
+  useEffect(() => { if (over) setTyped(NOTHING_TYPED); }, [over, setTyped]);
 
   // The order at the moment of the decision: the row is gone from the list by the time the next one opens.
   const order = useRef<string[]>([]);
@@ -234,8 +236,10 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
     };
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when this item goes
 
-  const waiting = (all: readonly unknown[]) => (all as ReviewRow[]).filter((r) => r.group === "waiting" && r.id !== id && !decisions.isDecided(r.id, asOf)).map((r) => r.id);
-  const left = waiting(found);
+  // After one that can only be closed comes the next of these, and else the next that waits.
+  const mine: ReviewGroup = item.leftover ? "leftover" : "waiting";
+  const besides = (all: readonly unknown[], groups: readonly ReviewGroup[]) => (all as ReviewRow[]).filter((r) => groups.includes(r.group) && r.id !== id && !decisions.isDecided(r.id, asOf)).map((r) => r.id);
+  const left = besides(found, [mine]);
   const next = () => decisions.go(order.current.slice(order.current.indexOf(id) + 1).find((r) => left.includes(r)) ?? left[0] ?? null);
   // By itself it goes on only after a press here, and not past something that somebody has to read. With nothing left the last words stay;
   // an item that waits further, because only changes were asked for, is offered again once that is read.
@@ -252,11 +256,11 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
     }
   }, [announced, waitsOn, left.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- when one of these comes true, once
 
-  const end = async (outcome: Outcome) => {
+  const end = async (outcome: Outcome, words = typed) => {
     const { title } = item;
     const message = outcome.state === "already" ? `${when(outcome.at)}. Nothing was written again` : outcome.state === "uncertain" ? undefined : outcome.message;
     if (outcome.state === "applied") {
-      setTyped(false);
+      setTyped(afterSending(words, NOTHING_TYPED));
       decisions.decided(id, asOf);
       if (outcome.link) toast(`“${title}” is posted`, { action: { label: "Open", onSelect: () => window.open(outcome.link, "_blank", "noopener") } });
     }
@@ -281,7 +285,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
       return;
     }
     setAnnounced(false);
-    order.current = (found as ReviewRow[]).filter((r) => r.group === "waiting").map((r) => r.id);
+    order.current = (found as ReviewRow[]).filter((r) => r.group === mine).map((r) => r.id);
     if (action.preview && !posting) {
       decisions.set(id, { state: "busy", message: "Reading the exact text…" });
       const text = await readPosting(action.preview);
@@ -296,13 +300,13 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   };
 
   const applied = shown?.state === "applied" || shown?.state === "already";
-  const others = applied ? waiting(rows).length : 0;
+  const others = applied ? besides(rows, [mine, ...COUNTED]).length : 0;
   // What is on the page from before can't be decided on: the server would refuse it, or it is not known.
   const choices = current || opened.decided ? bar.choices : bar.choices.map((c) => ({ ...c, blocked: "What you see is from before" }));
   return (
-    <div className="rq-bar" onInput={(e) => setTyped(Array.from(e.currentTarget.querySelectorAll("textarea")).some((t) => t.value.trim()))}>
+    <div className="rq-bar">
       <DecisionBar
-        {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} onDecide={onDecide}
+        {...bar} choices={choices} record={id} revision={opened.shown} state={shown?.state ?? "open"} message={shown?.message} onDecide={onDecide} typed={typed} onTyped={setTyped}
         revisionNote={sent?.still ? sent.message?.replace(/\.$/, "") : undefined}
         onReview={() => {
           if (sent?.still) decisions.set(id, null);

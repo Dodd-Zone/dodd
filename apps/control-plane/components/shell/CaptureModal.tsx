@@ -26,7 +26,7 @@ import { kindDestination, kindLabel } from "@/lib/kind-meta";
 import { contentView } from "@/lib/content-model-client";
 import { useShellUI } from "@/components/shell/shell-context";
 import { useModalFocus } from "@/lib/use-modal-focus";
-import { askConfirm, showNotice } from "@/components/shell/AppDialog";
+import { askDiscard, showNotice } from "@/components/shell/AppDialog";
 import { leave } from "@/components/shell/leave-guard";
 import { Select } from "@/components/primitives/Select";
 import { afterSending, useTyped } from "@/lib/typed-text";
@@ -124,7 +124,7 @@ export function CaptureModal() {
   /** Throws away what is typed in the form on the screen. */
   async function cancel() {
     const typed = mode === "dump" ? Boolean(text.trim()) : itemTyped;
-    if (typed && !(await askConfirm("It can't be brought back.", { title: "Discard what you typed?", confirmLabel: "Discard", cancelLabel: "Keep editing" }))) return;
+    if (typed && !(await askDiscard("It can't be brought back."))) return;
     if (mode === "dump") setNote(NO_NOTE);
     else setItem(blank);
     closeCapture();

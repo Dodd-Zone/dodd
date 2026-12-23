@@ -26,6 +26,8 @@ interface Request {
   title: string;
   confirmLabel: string;
   cancelLabel: string;
+  /** The yes throws something away: the other button is then the main one. */
+  discards?: boolean;
   /** It came up by itself, while the reader was typing, or behind one that did. */
   typing: boolean;
   resolve: (ok: boolean) => void;
@@ -44,6 +46,11 @@ function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
 
 export function askConfirm(message: string, opts: { title?: string; confirmLabel?: string; cancelLabel?: string } = {}): Promise<boolean> {
   return ask({ kind: "confirm", message, title: opts.title ?? "Are you sure?", confirmLabel: opts.confirmLabel ?? "OK", cancelLabel: opts.cancelLabel ?? "Cancel" });
+}
+
+/** Before something typed is lost: true throws it away. "Keep editing" is the main button, and what every other way out means. */
+export function askDiscard(message: string, { title = "Discard what you typed?", confirmLabel = "Discard" }: { title?: string; confirmLabel?: string } = {}): Promise<boolean> {
+  return ask({ kind: "confirm", message, title, confirmLabel, cancelLabel: "Keep editing", discards: true });
 }
 
 export function showNotice(message: string, opts: { title?: string } = {}): Promise<void> {
@@ -129,11 +136,11 @@ export function AppDialogHost() {
         </div>
         <div className="capture-footer">
           {current.kind === "confirm" ? (
-            <button type="button" ref={cancelRef} className="abtn" onClick={() => answer(false)}>
+            <button type="button" ref={cancelRef} className={current.discards ? "abtn abtn--primary" : "abtn"} onClick={() => answer(false)}>
               {current.cancelLabel}
             </button>
           ) : null}
-          <button type="button" ref={okRef} className="abtn abtn--primary" onClick={() => answer(true)}>
+          <button type="button" ref={okRef} className={current.discards ? "abtn abtn--danger" : "abtn abtn--primary"} onClick={() => answer(true)}>
             {current.confirmLabel}
           </button>
         </div>

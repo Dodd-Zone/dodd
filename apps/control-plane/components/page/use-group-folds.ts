@@ -4,27 +4,32 @@ import { useLayoutEffect, useState } from "react";
 
 const keyOf = (name: string) => `dodd.folds:${name}`;
 
+/** A group that begins closed, and was opened by hand. */
+const openedOf = (id: string) => `open:${id}`;
+
 /**
- * Which groups of a list are closed, kept in this browser under `name`, not in the address. The group of the open record
- * (`holds`, for the record `because`) is open whatever is kept, until it is closed by hand: a link to a record shows it.
+ * Which groups of a list are closed, kept in this browser under `name`, not in the address. `begins`: the ones that are closed until
+ * somebody opens them. The group of the open record (`holds`, for the record `because`) is open whatever is kept, until it is closed by
+ * hand: a link to a record shows it.
  */
-export function useGroupFolds(name: string | undefined, holds?: string, because?: string) {
-  const [closed, setClosed] = useState<string[]>([]);
+export function useGroupFolds(name: string | undefined, holds?: string, because?: string, begins: readonly string[] = []) {
+  const [kept, setKept] = useState<string[]>([]);
   const [refused, setRefused] = useState<string>();
   useLayoutEffect(() => {
-    let kept: unknown;
+    let stored: unknown;
     try {
-      kept = JSON.parse((name && localStorage.getItem(keyOf(name))) || "[]");
-    } catch { /* no storage, or not ours: every group is open */ }
-    setClosed(Array.isArray(kept) ? kept.filter((id) => typeof id === "string") : []);
+      stored = JSON.parse((name && localStorage.getItem(keyOf(name))) || "[]");
+    } catch { /* no storage, or not ours: every group is as it begins */ }
+    setKept(Array.isArray(stored) ? stored.filter((id) => typeof id === "string") : []);
   }, [name]);
 
   return {
-    isOpen: (id: string) => !closed.includes(id) || (id === holds && because !== refused),
+    isOpen: (id: string) => kept.includes(openedOf(id)) || (!kept.includes(id) && !begins.includes(id)) || (id === holds && because !== refused),
     fold: (id: string, open: boolean) => {
-      const next = open ? closed.filter((c) => c !== id) : [...new Set([...closed, id])];
+      const others = kept.filter((k) => k !== id && k !== openedOf(id));
+      const next = !open ? [...others, id] : begins.includes(id) ? [...others, openedOf(id)] : others;
       if (id === holds) setRefused(open ? undefined : because);
-      setClosed(next);
+      setKept(next);
       try {
         if (name) localStorage.setItem(keyOf(name), JSON.stringify(next));
       } catch { /* it holds until the page is left */ }

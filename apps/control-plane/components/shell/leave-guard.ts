@@ -5,7 +5,7 @@
 // Browser tests: e2e/specs/31-page-kit-record.spec.mjs.
 
 import { useEffect } from "react";
-import { askConfirm } from "@/components/shell/AppDialog";
+import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
 
 interface Guard {
@@ -32,7 +32,7 @@ export function leave(go: () => void, to?: URL): void {
   if (!held.length) return go();
   if (asking) return;
   asking = true;
-  void askConfirm(`Not saved: ${held.map((g) => g.what).join(", ")}.`, { title: "Leave without saving?", confirmLabel: "Discard changes", cancelLabel: "Keep editing" }).then((yes) => {
+  void askDiscard(`Not saved: ${held.map((g) => g.what).join(", ")}.`, { title: "Leave without saving?", confirmLabel: "Discard changes" }).then((yes) => {
     asking = false;
     if (!yes) return;
     for (const g of held) g.freeUntil = performance.now() + FREE_MS;
