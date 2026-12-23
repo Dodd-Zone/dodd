@@ -5,8 +5,8 @@
 //   node --import tsx scripts/review-queue.selftest.ts
 import assert from "node:assert/strict";
 import {
-  ADVICE, ADAPTERS, buildReviewQueue, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions,
-  type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewRecord,
+  ADVICE, ADAPTERS, buildReviewQueue, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
+  type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewOwnerAction, type ReviewRecord,
 } from "../lib/review-queue";
 
 let passed = 0;
@@ -63,15 +63,15 @@ const EVERY: ReviewRecord[] = [
   feedback(), feedback({ by: { who: "agent", label: null, session: null } }),
 ];
 
-check("every item: its id leads back to it, one main choice, and an effect that is the main choice's own", () => {
+check("every item: its id leads back to it, one main choice unless it can only be closed, and an effect that is that of its first choice", () => {
   assert.deepEqual([...new Set(EVERY.map((r) => r.kind))].sort(), [...REVIEW_KINDS].sort(), "every kind is covered");
   for (const r of EVERY) {
     const i = reviewItem(r);
     assert.deepEqual(parseReviewId(i.id), { kind: r.kind, ref: (ADAPTERS[r.kind].id as (x: unknown) => string)(r.record) }, i.id);
     assert.equal(i.decidable, i.actions.length > 0, i.id);
-    assert.equal(i.actions.filter((a) => a.primary).length, i.decidable ? 1 : 0, `${i.id} ${i.state.word}`);
+    assert.equal(i.actions.filter((a) => a.primary).length, isCounted(i) ? 1 : 0, `${i.id} ${i.state.word}`);
     assert.equal(new Set(i.actions.map((a) => a.id)).size, i.actions.length, "action ids are unique");
-    if (i.decidable) assert.equal(i.effect, i.actions.find((a) => a.primary)!.effect);
+    if (i.decidable) assert.equal(i.effect, (i.actions.find((a) => a.primary) ?? i.actions[0]).effect);
     else assert.ok(i.effect.length > 20, `${i.id} says why: ${i.effect}`);
     assert.ok(i.actions.every((a) => isKnownAction(i.kind, a)));
   }
@@ -201,12 +201,13 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
   const decline = { action: "decline", project: "AA", id: "u-1", expected: D("c") }, out = (file: string, more: object = {}) => update("unavailable", undefined, { declinable: { digest: D("c"), set: false, file, ...more } }), gone = out("gone");
   assert.deepEqual([ids(update("proposed", {})), ids(update("interrupted", {})), ids(update("interrupted", { complete: false }))], [["apply", "decline"], ["apply"], []], "Decline would be refused while Apply can finish it");
   const changedSince = update("interrupted", { changedElsewhere: true });
-  for (const [r, why, word, begun] of [
-    [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Pending/], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^Blocked/],
-    [gone, /^A file it changes isn't available any more/, /^A file isn't available$/], [out("large"), /^A file it changes is larger than 1 MiB now/, /^A file is too large$/], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/],
-    [changedSince, /A file changed since/, /^Interrupted: the file changed since$/, true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, true],
-  ] as [ReviewRecord, RegExp, RegExp, boolean?][]) {
+  for (const [r, why, word, never, begun] of [
+    [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Pending/, "here"], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^Blocked/, "any more"],
+    [gone, /^A file it changes isn't available any more/, /^A file isn't available$/, "any more"], [out("large"), /^A file it changes is larger than 1 MiB now/, /^A file is too large$/, "here"], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/, "here"],
+    [changedSince, /A file changed since/, /^Interrupted: the file changed since$/, "any more", true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, "any more", true],
+  ] as [ReviewRecord, RegExp, RegExp, string, boolean?][]) {
     const i = reviewItem(r);
+    assert.deepEqual([i.title, i.leftover, isCounted(i), i.actions.some((a) => a.primary)], [`Can't be applied ${never}: "New port", for the knowledge of AA`, true, false, false], "its first words say so, and Decline isn't pressed on anybody");
     assert.deepEqual([ids(r), i.decidable, bodyOf(i.actions[0]), i.actions[0].optional], [["decline"], true, decline, ["reason"]]);
     assert.match(i.effect, why);
     assert.match(i.state.word, word);
@@ -218,11 +219,12 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
   assert.equal(reviewRequest(action(gone, "decline"), { reason: " Old " }).body.reason, "Old");
   assert.ok(!("reason" in reviewRequest(action(gone, "decline"), { reason: " " }).body), "a reason is the owner's to give");
   assert.deepEqual(bodyOf(action(update("proposed", {}), "apply")), { action: "apply", project: "AA", proposalId: "u-1", reviewedDigest: D("c"), confirmed: true });
+  assert.deepEqual([update("proposed", {}), update("interrupted", {}), update("interrupted", { set: true, changedElsewhere: true })].map((r) => [reviewItem(r).title, isCounted(reviewItem(r))]), Array(3).fill(['Apply "New port" to the knowledge of AA?', true]), "what Apply or Reconcile can still finish waits as before");
   assert.deepEqual(ids(update("interrupted", { set: true })), ["reconcile"]);
   assert.deepEqual(ids(update("interrupted", { set: true, changedElsewhere: true })), ["reconcile"], "a set is never declined once applying it has begun");
   assert.deepEqual([ids(update("proposed", undefined)), reviewItem(update("proposed", undefined)).decidable], [[], false]);
   const q = buildReviewQueue({ records: [gone, update("applied", {}, { id: "u-2" }), update("conflict", { changedElsewhere: true }, { id: "u-3", receipt: "applied" }), update("declined", undefined, { id: "u-4" }), update("unavailable", undefined, { id: "u-5" })] });
-  assert.deepEqual([q.items.map((i) => i.id), q.count], [["update:AA/u-1"], 1], "applied and declined ones and sets changed after applying aren't waiting");
+  assert.deepEqual([q.items.map((i) => i.id), q.count], [["update:AA/u-1"], 0], "it is listed and not counted; applied and declined ones and sets changed after applying aren't waiting");
 });
 
 check("activation: a restore is bound to the recorded revision, also when that is a removal", () => {
@@ -300,19 +302,31 @@ check("the owner's input goes into the field the route reads, and a missing one 
   assert.equal(bodyOf(shown).note, undefined, "the item itself stays as it was");
 });
 
+check("where a request is, as its source names it: a repository with its number, or a ticket, and no number of the source's own", () => {
+  for (const [key, where] of [["acme/orbit#17", "acme/orbit#17"], ["ABC-12", "ABC-12"], ["deploy-1", null], ["a:b/1", null], ["CgkIx8-2", null]]) assert.equal(reviewItem(inbound({ key: key! })).where, where, key!);
+  assert.equal(reviewItem(question()).where, null);
+});
+
 check("the list: oldest first, no date last, counted by what can be decided; one damaged record hides nothing", () => {
   const q = buildReviewQueue({ records: [inbound(), group("change"), question(), candidate(), candidate({ cid: "c2" }, { held: true }), update("conflict", { changedElsewhere: true }), { kind: "proposal", record: as({ item: { cid: "broken" }, repo: null, askedBy: null }) }] });
   assert.deepEqual(q.items.map((i) => i.kind), ["candidate", "update", "question", "inbound", "activation"]);
-  assert.deepEqual([q.count, q.held.map((i) => i.id), q.partial, q.unread], [5, ["candidate:c2"], true, [{ source: "proposal", reason: "1 idea can't be read." }]]);
-  assert.deepEqual((["roadmap", "project", "question"] as const).map((source) => buildReviewQueue({ records: [], unread: [{ source, reason: "x" }] }).partial), [false, false, true], "owner actions are never counted, and without the projects' settings no item is missing");
+  assert.deepEqual([q.count, q.held.map((i) => i.id), q.partial, q.unread], [4, ["candidate:c2"], true, [{ source: "proposal", reason: "1 idea can't be read." }]]);
+  assert.deepEqual((["roadmap", "project", "question"] as const).map((source) => buildReviewQueue({ records: [], unread: [{ source, reason: "x" }] }).partial), [true, false, true], "owner actions are counted, and without the projects' settings no item is missing");
+});
+
+check("what waits, said once: the items that can be decided and the owner's actions, each with its project", () => {
+  const ownerActions = as<ReviewOwnerAction[]>([{ id: "owner:launch:0", title: "Sign", project: "BB" }, { id: "owner:launch:1", title: "Call", project: null }]);
+  const q = buildReviewQueue({ records: [question(), group("invalid", { current: { digest: null, problem: "too-large", bytes: 1 } }), candidate({}, { held: true }), update("conflict", { changedElsewhere: true })], ownerActions });
+  assert.deepEqual(waitingOf(q), [{ kind: "question", project: "AA", opened: DAY(3) }, { kind: "owner", project: "BB", opened: null }, { kind: "owner", project: null, opened: null }]);
+  assert.equal(q.count, 3);
 });
 
 check("owner actions: the newest roadmap first, one entry for a shared task, complete ones left out, unreadable ones named", () => {
   const road = (slug: string, mtime: number, more: object = {}) => ({ slug, title: slug.toUpperCase(), status: "active", mtime, waiting: { actions: 1, decisions: 0, total: 1 }, ...more });
   const shared = { kind: "action", title: "Sign", task: "T-0001", taskKey: "AA-1", taskTitle: "The task" };
   const full: Record<string, object[]> = { old: [{ ...shared, task: "AA-1" },{ kind: "action", title: "Call", why: "Blocks it" }], fresh: [shared, { kind: "decision", title: "Which?", decisionId: "Q-1" }, { kind: "action", title: "Call" }, { kind: "action", title: "Gone", task: "T-9999" }], done: [shared] };
-  const r = roadmapOwnerActions(as([road("old", 1), road("fresh", 2, { project: "AA" }), road("done", 3, { status: "complete" }), road("bad", 0, { waiting: { actions: 0, decisions: 0, total: 0 }, error: "C:/x" }), road("lost", 0)]), (slug) => as(slug === "lost" ? null : { waitingOnOwner: full[slug] ?? [] }), (ref) => (["T-0001", "AA-1"].includes(ref) ? "T-0001" : null));
-  assert.deepEqual(r.ownerActions.map((a) => [a.roadmap.slug, a.title, a.project, a.task?.key ?? null, a.why]), [["fresh", "Sign", "AA", "AA-1", null], ["fresh", "Call", "AA", null, null], ["fresh", "Gone", "AA", null, null], ["old", "Call", null, null, "Blocks it"]]);
+  const r = roadmapOwnerActions(as([road("old", 1), road("fresh", 2, { project: "AA" }), road("done", 3, { status: "complete" }), road("bad", 0, { waiting: { actions: 0, decisions: 0, total: 0 }, error: "C:/x" }), road("lost", 0)]), (slug) => as(slug === "lost" ? null : { waitingOnOwner: full[slug] ?? [] }), (ref) => (["T-0001", "AA-1"].includes(ref) ? { id: "T-0001", project: "BB" } : null));
+  assert.deepEqual(r.ownerActions.map((a) => [a.id, a.title, a.project, a.task?.key ?? null, a.why]), [["owner:fresh:0", "Sign", "BB", "AA-1", null], ["owner:fresh:2", "Call", "AA", null, null], ["owner:fresh:3", "Gone", "AA", null, null], ["owner:old:1", "Call", null, null, "Blocks it"]], "the project of its task, else its roadmap's");
   assert.equal(r.ownerActions[0].task?.href, "/tasks?task=T-0001");
   assert.deepEqual(r.unread.map((u) => u.reason), ["The roadmap bad can't be read in full.", "The roadmap lost can't be read in full."]);
 });
