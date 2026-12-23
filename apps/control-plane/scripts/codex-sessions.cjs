@@ -20,14 +20,15 @@
 // a task Claude Code handed over (<task>...</task>) keeps the task.
 //
 // Modes and flags: the same as claude-sessions.cjs (--filter, --detail,
-// --project, --since, --all, --limit, --concurrency).
+// --project, --since, --all, --by, --limit, --concurrency). A thread T3 Code
+// started as a child also says so in session_meta (thread_source: "subagent").
 
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const readline = require('readline');
 const {
-  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, readHead, finishList,
+  parseArgs, maskSecrets, newSearch, searchChunk, searchResult, clip, capTimeline, topWords, processInChunks, linesOf, readHead, linesAfter, finishList,
+  startedBy, wantedBy, withoutT3Note, titleOf, ranIn,
 } = require('./sessions-shared.cjs');
 
 const CODEX_HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
@@ -109,10 +110,12 @@ function isGenuine(text) {
 
 function pickLabel(threadName, typed) {
   // A thread Claude Code handed over is named "Codex Companion Task: <task>...".
-  if (threadName) return threadName.replace(/<\/?[\w-]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+  const name = threadName ? withoutT3Note(threadName.replace(/<\/?[\w-]+>/g, ' ').replace(/\s+/g, ' ').trim()) : '';
+  if (name) return titleOf(name);
+  typed = typed.map(withoutT3Note).filter(Boolean);
   const good = typed.filter(isGenuine).slice(0, 5).filter((t) => t.length >= 30 && /\s/.test(t.trim()));
-  if (good.length) return good.sort((a, b) => b.length - a.length)[0].replace(/\s+/g, ' ').slice(0, 240);
-  if (typed.length) return typed[0].replace(/\s+/g, ' ').slice(0, 240);
+  if (good.length) return titleOf(good.sort((a, b) => b.length - a.length)[0].replace(/\s+/g, ' '));
+  if (typed.length) return titleOf(typed[0].replace(/\s+/g, ' '));
   return '(empty session)';
 }
 
@@ -128,6 +131,8 @@ function metaFields(payload) {
     // Claude handed the task over (the codex plugin).
     originator: typeof payload.originator === 'string' ? payload.originator : null,
     subagent,
+    // null: only the first message tells.
+    startedBy: subagent || payload.thread_source === 'subagent' ? 'agent' : null,
     agentNickname: subagent ? (payload.agent_nickname || source.subagent.thread_spawn?.agent_nickname || null) : null,
   };
 }
@@ -162,6 +167,8 @@ function rowBase(meta, filePath, stat, extra) {
     // codex resume runs from the session's folder; a removed worktree cannot be resumed there.
     cwdExists: !!meta.cwd && fs.existsSync(meta.cwd),
     originator: meta.originator,
+    startedBy: meta.startedBy || 'me',
+    ranIn: ranIn(meta.originator),
     subagent: meta.subagent || undefined,
     agentNickname: meta.agentNickname || undefined,
     startTime: meta.startTime,
@@ -178,21 +185,35 @@ function readSessionFast(filePath, names) {
   const lines = readHead(filePath, FAST_READ_BYTES);
   if (!lines) return null;
 
-  let meta = null, model = null;
+  let meta = null, model = null, first = null, answered = false;
   const typed = [];
-  for (const line of lines) {
-    if (!line.trim()) continue;
+  const take = (line) => {
+    if (!line.trim()) return;
     let obj;
-    try { obj = JSON.parse(line); } catch { continue; }
+    try { obj = JSON.parse(line); } catch { return; }
     const p = obj.payload || {};
     if (obj.type === 'session_meta' && !meta) meta = metaFields(p);
     else if (obj.type === 'turn_context' && !model && p.model) model = p.model;
     else if (obj.type === 'response_item' && p.type === 'message' && p.role === 'user') {
-      const t = typedText(messageText(p.content));
+      const text = messageText(p.content);
+      const t = typedText(text);
+      if (t && !typed.length) first = text.trim();
       if (t) typed.push(t);
-    }
-  }
+    } else if (obj.type === 'response_item' && (p.role === 'assistant' || /^reasoning$|_call$/.test(p.type))) answered = true;
+  };
+  lines.forEach(take);
   if (!meta || !meta.sessionId) return null;
+  // The first message can be longer than the fast read (a picture stands in it as text). Read on to it, and
+  // no further: once Codex answered, nothing is missing.
+  if (!typed.length && !answered && !meta.subagent && stat.size > FAST_READ_BYTES) {
+    try {
+      for (const line of linesAfter(filePath, lines.length)) {
+        take(line);
+        if (typed.length || answered) break;
+      }
+    } catch { /* gone in the meantime */ }
+  }
+  if (!meta.startedBy) meta.startedBy = startedBy(first);
 
   const threadName = names.get(meta.sessionId) || null;
   const wholeFile = stat.size <= FAST_READ_BYTES;
@@ -246,12 +267,10 @@ function failed(text) {
   return !!m && m[1] !== '0';
 }
 
-async function readSessionDeep(filePath, names, { timeline = false, terms = null } = {}) {
+async function readSessionDeep(filePath, names, { timeline = false, terms = null, by = null } = {}) {
   const search = terms && terms.length ? newSearch(terms) : null;
   let stat;
   try { stat = fs.statSync(filePath); } catch { return null; }
-
-  const rl = readline.createInterface({ input: fs.createReadStream(filePath, { encoding: 'utf8' }), crlfDelay: Infinity });
 
   let meta = null, model = null, endTime = null;
   let totalLines = 0, userMessageCount = 0, assistantMessageCount = 0, compactionCount = 0, toolUseCount = 0, errorCount = 0;
@@ -273,7 +292,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
     return turn;
   };
 
-  for await (const line of rl) {
+  for await (const line of linesOf(filePath)) {
     if (!line.trim()) continue;
     totalLines++;
     let obj;
@@ -283,7 +302,11 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
     if (ts) endTime = ts;
 
     if (obj.type === 'session_meta') {
-      if (!meta) meta = metaFields(p);
+      if (!meta) {
+        meta = metaFields(p);
+        // The search leaves a session it is not asked about here or at its first message, not at the end of the file.
+        if (meta.startedBy && !wantedBy(meta.startedBy, by)) return null;
+      }
       continue;
     }
     if (obj.type === 'turn_context') {
@@ -306,6 +329,10 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
       const text = messageText(p.content);
       if (p.role === 'user') {
         const t = typedText(text);
+        if (t && meta && !meta.startedBy) {
+          meta.startedBy = startedBy(text.trim());
+          if (!wantedBy(meta.startedBy, by)) return null;
+        }
         if (search && t) searchChunk(search, 'you', t);
         if (!t) {
           const note = /^<subagent_notification>([\s\S]*?)(?:<\/subagent_notification>|$)/i.exec(text.trim());
@@ -421,7 +448,7 @@ async function readSessionDeep(filePath, names, { timeline = false, terms = null
   }
 
   const sessions = filterTerms.length
-    ? await processInChunks(files, opts.concurrency, (f) => readSessionDeep(f, names, { terms: filterTerms }))
+    ? await processInChunks(files, opts.concurrency, (f) => readSessionDeep(f, names, { terms: filterTerms, by: opts.by }))
     : files.map((f) => readSessionFast(f, names));
   const out = finishList(sessions, opts, filterTerms.length > 0);
 
