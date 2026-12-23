@@ -780,14 +780,14 @@ section = 'Lessons';
   // Lesson approval (docs/lessons.md, "Approving lesson changes"): read-only.
   {
     const state = readActivationState(WS);
-    if (state.status === 'corrupt') bad('lesson approval', `.dodd/lessons/activations.json is damaged (${state.error}): no lesson is injected, guards included. Check the recent lesson commits, then approve the current lessons on the dashboard (Lessons > Pending, "Approve current lessons"; node ops/scripts/lessons.mjs approve --print gives the link); the damaged file is kept beside the new one`);
+    if (state.status === 'corrupt') bad('lesson approval', `.dodd/lessons/activations.json is damaged (${state.error}): no lesson is injected, guards included. Check the recent lesson commits, then approve the current lessons on the dashboard (Review, "Approve current lessons"; node ops/scripts/lessons.mjs approve --print gives the link); the damaged file is kept beside the new one`);
     else if (state.status === 'none') {
       const any = fs.existsSync(path.join(WS, 'content', 'vault', 'lessons')) && fs.readdirSync(path.join(WS, 'content', 'vault', 'lessons')).some((n) => !n.startsWith('_') && !n.startsWith('.'));
-      (any ? warn : info)('lesson approval', any ? 'lessons are paused on this machine: no lesson is injected until you approve the current set once on the dashboard (Lessons > Pending, "Approve current lessons"; node ops/scripts/lessons.mjs approve --print gives the link)' : 'no lessons yet');
+      (any ? warn : info)('lesson approval', any ? 'lessons are paused on this machine: no lesson is injected until you approve the current set once on the dashboard (Review, "Approve current lessons"; node ops/scripts/lessons.mjs approve --print gives the link)' : 'no lessons yet');
     }
     else {
       const waiting = pendingApprovals(WS);
-      if (waiting.length) warn('lesson approval', `${waiting.length} change(s) wait for approval (${waiting.slice(0, 5).map((p) => p.id).join(', ')}${waiting.length > 5 ? ', ...' : ''}): node ops/scripts/lessons.mjs approve opens the Lessons page`);
+      if (waiting.length) warn('lesson approval', `${waiting.length} change(s) wait for approval (${waiting.slice(0, 5).map((p) => p.id).join(', ')}${waiting.length > 5 ? ', ...' : ''}): node ops/scripts/lessons.mjs approve opens them in Review`);
       else ok('lesson approval', `every lesson change is approved (${Object.keys(state.lessons).length} approved)`);
     }
   }

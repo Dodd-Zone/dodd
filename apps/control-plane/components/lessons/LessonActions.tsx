@@ -1,56 +1,60 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { refreshWhenBack } from "@/components/page/use-refresh";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@dodd/ui";
+import { useChange } from "@/components/page/record-context";
 import { askConfirm } from "@/components/shell/AppDialog";
 import { toast } from "@/components/shell/ToastHost";
+import type { LessonRecord } from "@/lib/pages/lessons";
+import { STRONGER } from "./words";
 
-/** Verify (last_verified = today) and, when proposed, apply an escalation. */
-export function LessonActions({ id, escalateTo, escalateLabel }: { id: string; escalateTo?: number; escalateLabel?: string }) {
-  const router = useRouter();
-  const [state, setState] = useState<"idle" | "busy" | "error">("idle");
-  const [error, setError] = useState<string | null>(null);
+async function post(id: string, body: Record<string, unknown>) {
+  const answer = await fetch(`/api/lessons/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = (await answer.json().catch(() => ({}))) as { error?: string; approved?: boolean };
+  if (!answer.ok) throw new Error(data.error || `The dashboard answered with an error (${answer.status})`);
+  return data;
+}
+
+/** Whether something can be done with a lesson here. Both presses write into its file, so they are there only where that works. */
+export const canChange = ({ writable, state }: LessonRecord) => writable && state !== "waiting" && state !== "inactive";
+
+/** Mark verified, which makes today its date, and what would make the lesson stronger, where one press can do that and no other change of it waits. */
+export function LessonActions({ lesson: { id, title, proposal, waits } }: { lesson: LessonRecord }) {
+  const { change, busy, error } = useChange();
+  const [pressed, setPressed] = useState<"verify" | "strengthen">("verify");
   const verified = useRef<HTMLButtonElement>(null);
-  async function post(body: Record<string, unknown>, confirmText?: string) {
-    if (state === "busy") return;
-    if (confirmText && !(await askConfirm(confirmText, { title: escalateLabel ?? "Change this lesson?", confirmLabel: escalateLabel ?? "Apply" }))) return;
-    setState("busy");
-    setError(null);
-    try {
-      const r = await fetch(`/api/lessons/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const data = (await r.json().catch(() => ({}))) as { error?: string; approved?: boolean };
-      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
-      setState("idle");
-      // Escalate goes away now that it is applied; Verified stays.
-      if (confirmText) verified.current?.focus();
-      // The page shows neither: the date can be today's already, and a change that waits looks like one that was refused.
-      if (!confirmText) toast("Verified today");
-      else if (data.approved === false) toast(`The change to ${escalateLabel} is saved. It now waits for your approval.`);
-      void refreshWhenBack(router);
-    } catch (e) {
-      setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message);
-      setState("error");
-    }
-  }
+  const next = proposal?.auto && !waits ? proposal.next : null;
+  const stronger = next === null ? undefined : STRONGER[next];
+
+  // The button goes with the proposal, and the focus on it would be lost. Somebody who went on keeps theirs.
+  const strengthened = useRef(false);
+  useLayoutEffect(() => {
+    if (stronger || !strengthened.current) return;
+    strengthened.current = false;
+    if (document.activeElement === document.body) verified.current?.focus();
+  }, [stronger]);
+
+  const verify = async () => {
+    if (busy) return;
+    setPressed("verify");
+    // The date can be today's already, and then nothing on the page says that it worked. Another lesson can be open by now.
+    if (await change(() => post(id, { action: "verify" }))) toast(`“${title}” is verified today.`);
+  };
+  const strengthen = async () => {
+    if (busy || !stronger || !(await askConfirm(`“${title}”: ${stronger.then}\n\nThis changes the lesson's file.`, { title: `${stronger.label}?`, confirmLabel: stronger.label }))) return;
+    setPressed("strengthen");
+    strengthened.current = true;
+    let approved: boolean | undefined;
+    const done = await change(async () => { ({ approved } = await post(id, { action: "escalate", rung: next })); });
+    if (!done) strengthened.current = false;
+    // A change that waits looks like one that was refused.
+    else if (approved === false) toast(`The change of “${title}” is saved. It now waits for your approval.`);
+  };
   return (
-    <span className="ll-actions">
-      <button ref={verified} type="button" className="btn tiny secondary" aria-disabled={state === "busy" || undefined} title="Set last_verified to today" onClick={() => post({ action: "verify" })}>
-        Verified
-      </button>
-      {escalateTo ? (
-        <button
-          type="button"
-          className="btn tiny"
-          aria-disabled={state === "busy" || undefined}
-          onClick={() =>
-            post({ action: "escalate", rung: escalateTo }, `Escalate ${id} to ${escalateLabel}?\n\n${escalateTo === 5 ? "Matching tool calls will need your confirmation." : "It will be in every session's start set."} The lesson file is changed.`)
-          }
-        >
-          Escalate: {escalateLabel}
-        </button>
-      ) : null}
-      {error ? <span role="alert" className="ll-error">{error}</span> : null}
-    </span>
+    <div className="lesson-actions">
+      {error && !busy ? <p role="alert">{error}</p> : null}
+      <Button ref={verified} busy={busy && pressed === "verify"} onClick={() => void verify()}>Mark verified</Button>
+      {stronger ? <Button busy={busy && pressed === "strengthen"} onClick={() => void strengthen()}>{stronger.label}</Button> : null}
+    </div>
   );
 }

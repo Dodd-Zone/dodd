@@ -23,8 +23,8 @@ test("the lessons are read once and as they are", async () => {
   // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
   registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   writeLessons(ws, await import("@dodd/lessons"));
-  const { readLessonList } = await import("../lib/data/lesson-list");
-  const { loadLessonsPage } = await import("../lib/pages/lessons");
+  const { lessonText, readLessonList } = await import("../lib/data/lesson-list");
+  const { loadLesson, loadLessonsPage } = await import("../lib/pages/lessons");
 
   const before = files();
   const page = await loadLessonsPage();
@@ -37,11 +37,26 @@ test("the lessons are read once and as they are", async () => {
     ["inactive", "split-dead-letter-replays", 0, 0],
   ]);
   assert.deepEqual([page.counts, page.waiting], [{ lessons: 11, deliveries: 139 }, { candidates: ["c1", "c2"], approvals: ["check-eu-vat-rounding", "name-the-ledger"] }]);
-  const lesson = (id: string, rows = page.rows) => rows.find((l) => l.id === id)!;
+  const all11 = readLessonList(ws);
+  const lesson = (id: string, rows = all11.lessons) => rows.find((l) => l.id === id)!;
   assert.deepEqual([lesson("check-eu-vat-rounding").waits, lesson("check-eu-vat-rounding").rung], ["change", 2], "sessions get the approved version, so that is shown");
-  assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { next: 4, reason: "recurred 1 time after it was injected: the reminder alone is not enough", auto: true });
+  assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { next: 4, why: "Its problem came back 1 time after a session got it, so a reminder alone is not enough.", auto: true });
+  assert.deepEqual(lesson("check-bank-cutoff-times").cases.map((c) => c.date), ["2026-12-20", "2026-12-19", "2026-12-18"], "the newest first");
   assert.equal(lesson("check-bank-cutoff-times").cases[0]!.href, "/library?item=missions%2F2026-12-01-payouts%2Fsessions%2Fcase-0%2Fsummary.md");
-  assert.ok(page.rows.every((l) => l.writable), "each file can be changed, also the one whose change waits");
+  assert.deepEqual(new Set(all11.lessons.map((l) => l.verified)), new Set(["2026-12-01"]), "each has the date of its file, also the one that waits");
+  assert.ok(all11.lessons.every((l) => l.writable), "each file can be changed, also the one whose change waits");
+  assert.ok(!("cases" in page.rows[0]!) && !("sources" in page.rows[0]!), "the list sends only what its rows say");
+
+  // One lesson in full.
+  const now1 = files();
+  const open = await loadLesson("check-bank-cutoff-times");
+  assert.deepEqual([files(), open.error, open.partial, open.missing, open.paused], [now1, undefined, [], undefined, false], "opening a lesson writes nothing");
+  assert.equal(open.text, "<p>The whole story of check-bank-cutoff-times.</p>\n");
+  assert.deepEqual(open.sources.map((s) => [s.label, s.copy]), [
+    ["vault/lessons/check-bank-cutoff-times/README.md", "content/vault/lessons/check-bank-cutoff-times/README.md"], ["missions/2026-12-01-payouts/README.md", "content/missions/2026-12-01-payouts/README.md"],
+  ]);
+  assert.ok(!JSON.stringify(open).includes(path.basename(ws)), "no full path");
+  for (const none of ["", "nothing", "../../../secret", "constructor"]) assert.equal((await loadLesson(none)).missing, true, `"${none}" is no lesson`);
 
   // Each source broken once, and repaired. `held`: takes the right to read it away; root may read everything.
   const now = Date.now();
@@ -82,6 +97,17 @@ test("the lessons are read once and as they are", async () => {
   /** What nobody may read: a folder in place of a file, and no right to it. */
   const shut = root ? [folder] : [folder, held];
   const names = (read: Read) => read.unreadable.map((u) => u.name);
+  /** The open lesson while something is broken: what it can't say, and why it can't be read at all. */
+  const shown = async (put: () => () => void, id: string) => {
+    const repair = put();
+    try {
+      const view = await loadLesson(id);
+      assert.ok(!JSON.stringify(view).includes(path.basename(ws)), "no full path");
+      return view;
+    } finally {
+      repair();
+    }
+  };
   const [CUTOFF, PRS, NEW] = ["check-bank-cutoff-times", "prefer-small-prs", "name-the-ledger"];
   const [log, queue, approvals] = ["fired.jsonl", "queue.json", "activations.json"].map((name) => stateFile(ws, name));
 
@@ -108,6 +134,14 @@ test("the lessons are read once and as they are", async () => {
     assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [["Candidates and recurrences"], null, "unknown", null]);
   });
 
+  const oneDay = { ...JSON.parse(fs.readFileSync(queue!, "utf8")), recurrences: { [CUTOFF]: [[undefined, "none"], ["2026-12-20", "first", "2026-12-20T08:00:00Z"], ["2026-12-20", "second", "2026-12-20T09:00:00Z"]].map(([date, what, recordedAt]) => ({ path: "missions/a/summary.md", date, what, recordedAt })) } };
+  broken("two recurrences of one day and one without a date", text(JSON.stringify(oneDay))(queue!), (read) => {
+    assert.deepEqual([names(read), lesson(CUTOFF, read.lessons).cases.map((c) => c.what)], [[], ["second", "first", "none"]]);
+  });
+  broken("a recurrence with a damaged date", text(JSON.stringify({ ...oneDay, recurrences: { [CUTOFF]: [{ path: "missions/a/summary.md", date: 3 }] } }))(queue!), (read) => {
+    assert.deepEqual([names(read), read.lessons.length], [["Candidates and recurrences"], 11]);
+  });
+
   // What the last intake could not read: each file once, with all that is wrong with it. An entry of another shape hides nothing.
   const errors = [{ path: "missions/a/summary.md", error: "title is required" }, { path: "missions/b/summary.md", error: "Could not read source" }, { path: "missions/a/summary.md", error: "summary is required" }, null, { path: "missions/c/summary.md" }];
   broken("an intake with errors", text(JSON.stringify({ ...JSON.parse(fs.readFileSync(queue!, "utf8")), intake: { at: new Date().toISOString(), errors } }))(queue!), (read) => {
@@ -123,6 +157,16 @@ test("the lessons are read once and as they are", async () => {
   record.lessons[PRS].digest = "0".repeat(64);
   broken("one approval is damaged", text(JSON.stringify(record))(approvals!), (read) => {
     assert.deepEqual([names(read), lesson(PRS, read.lessons).state, lesson(PRS, read.lessons).problem], [[], "waiting", "Its approval on this machine is damaged"]);
+    assert.ok(read.waiting.approvals.includes(PRS), "it is one of those that wait");
+  });
+  const noApproval = text(JSON.stringify(record))(approvals!);
+  const [folderOf, aside] = [path.dirname(lessonFile(ws, PRS)), `${ws}-folder`];
+  fs.renameSync(folderOf, aside);
+  broken("one approval is damaged and the folder is gone", () => (fs.renameSync(aside, folderOf), noApproval()), (read) => {
+    assert.deepEqual([names(read), read.waiting.approvals.includes(PRS)], [[PRS], true]);
+  });
+  broken("a file that could be better", text(fs.readFileSync(lessonFile(ws, PRS), "utf8").replace("\ntitle:", "\nmood: fine\ntitle:"))(lessonFile(ws, PRS)), (read) => {
+    assert.deepEqual([lesson(PRS, read.lessons).problem, lesson(PRS, read.lessons).writable], ['Its file could be better: unknown key "mood"', true]);
   });
 
   // Its file is wrong, too: one lesson with two faults, so the page counts one.
@@ -133,6 +177,13 @@ test("the lessons are read once and as they are", async () => {
   broken("the file and the approval are damaged", () => (putBack(), fs.writeFileSync(twice, wasFile)), (read) => {
     assert.deepEqual([names(read), read.lessons.some((l) => l.id === PRS)], [[PRS], false]);
     assert.match(read.unreadable[0]!.reason, /is not a valid lesson, so no session gets it: .*summary is required.*\. Its approval in \S+ is damaged, too\. Correct the file, approve it again in Review, then retry\.$/);
+  });
+
+  // The date of a file, also without quotes, which YAML reads as a date and not as text.
+  const bare = (file: string) => text(fs.readFileSync(file, "utf8").replace('last_verified: "2026-12-01"', "last_verified: 2026-11-30"))(file);
+  broken("a date without quotes", bare(lessonFile(ws, NEW)), (read) => assert.equal(lesson(NEW, read.lessons).verified, "2026-11-30"));
+  broken("lessons are paused", missing(approvals!), (read) => {
+    assert.deepEqual([new Set(read.lessons.map((l) => l.state)), new Set(read.lessons.map((l) => l.verified))], [new Set(["waiting"]), new Set(["2026-12-01"])]);
   });
 
   // Verified works on a lesson whose change waits, and leaves it waiting.
@@ -189,4 +240,21 @@ test("the lessons are read once and as they are", async () => {
   if (!root) broken("the folder of the state is shut", held(path.dirname(log!)), (read) => {
     assert.deepEqual([names(read), read.activation, read.lessons.length], [["Deliveries", "Candidates and recurrences"], "corrupt", 11]);
   });
+
+  // The open lesson: what isn't known about it is named, a file that is shut says so, and one that was never approved can't be shown then.
+  for (const put of shut) {
+    const noLog = await shown(() => put(log!), PRS);
+    assert.deepEqual([noLog.partial.map((p) => p.name), noLog.deliveries, noLog.text !== null], [["Deliveries"], null, true]);
+    const approved = await shown(() => put(lessonFile(ws, PRS)), PRS);
+    assert.deepEqual([approved.text, approved.writable, approved.partial], [null, false, []]);
+    assert.match(approved.problem!, /^Its file can't be read: the system says E[A-Z]+$/);
+    const fresh = await shown(() => put(lessonFile(ws, NEW)), NEW);
+    assert.match(fresh.error!.reason, /^content\/vault\/lessons\/name-the-ledger\/README\.md can't be read: the system says E[A-Z]+\. No session gets it\./);
+  }
+  const gone = await shown(() => missing(lessonFile(ws, PRS)), PRS);
+  assert.deepEqual([gone.waits, gone.text, gone.sources.map((s) => s.label)], ["removal", null, ["missions/2026-12-01-payouts/README.md"]], "no way to a file that isn't there");
+  const wrong = await shown(() => text("---\ntitle: a: b\n---\n\nStill **here**.\n")(lessonFile(ws, PRS)), PRS);
+  assert.deepEqual([wrong.text, wrong.writable], ["<p>Still <strong>here</strong>.</p>\n", false], "what stands in a file that is not valid can be read");
+  assert.equal((await shown(() => missing(approvals!), PRS)).paused, true);
+  assert.equal(lessonText("nothing", ws), null);
 });

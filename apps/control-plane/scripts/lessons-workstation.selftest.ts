@@ -15,7 +15,7 @@ import type { ReviewFile, ReviewModel } from "../lib/review-state";
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { Workstation } = await import("../app/review/updates/Workstation");
-  const { deliveryOf, deliveryPair } = await import("../lib/lesson-delivery");
+  const { deliveryOf, deliveryPair, whyStronger } = await import("../lib/lesson-delivery");
 
   let passed = 0;
   const failed: string[] = [];
@@ -82,8 +82,13 @@ void (async () => {
     assert.equal(deliveryOf(rec({ guard: "deny" })).word, "Guard: refuses");
     const advisory = deliveryOf(rec({ triggers: { tools: [], input: [], prompt: ["deploy"], cwd: [] } }));
     assert.equal(advisory.word, "Advisory");
-    assert.match(advisory.text, /prompt matches/);
-    assert.match(deliveryOf(rec({})).text, /never injected/);
+    assert.match(advisory.text, /when a message matches it/);
+    assert.match(deliveryOf(rec({})).text, /no session gets it by itself/);
+    const back = { lesson: "a", title: "A", recurrences: 2, afterFire: 0, unfired: 0, unknown: 0, last: null };
+    assert.equal(whyStronger({ ...back, rung: 2, afterFire: 2, proposal: { next: 4, reason: "", auto: true } }), "Its problem came back 2 times after a session got it, so a reminder alone is not enough.");
+    assert.match(whyStronger({ ...back, rung: 4, afterFire: 1, proposal: { next: 3, reason: "", auto: false } }), /1 time after .* To make it a guard, add a tool trigger to its file first\.$/);
+    assert.equal(whyStronger({ ...back, rung: 1, unfired: 2, proposal: { next: 2, reason: "", auto: false } }), "Its problem came back 2 times in sessions that did not get it. Add words of a message to its triggers, in its file.");
+    assert.equal(whyStronger({ ...back, rung: 2, unknown: 2, proposal: { next: 3, reason: "", auto: false } }), "Its problem came back 2 times. Add a tool call to its triggers, in its file.", "whether a session got it is not known");
   });
 
   check("a pending change says what is live now and what it becomes, never Not delivered for a live version", () => {

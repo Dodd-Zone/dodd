@@ -225,19 +225,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/lessons/LessonActions.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-button": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/lessons/LessonPanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 11
-    }
-  },
   "apps/control-plane/components/library/DeleteNoteButton.tsx": {
     "dodd/raw-button": {
       "count": 1

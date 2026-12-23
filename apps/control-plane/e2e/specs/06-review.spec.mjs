@@ -161,6 +161,6 @@ flow("review.lessons", { server: "rw" }, async ({ page, kind, phone, go, write }
   });
   if (id === "brand-new-lesson") {
     await go(`/library/lessons?lesson=${id}`);
-    await page.locator(".c-inspector").getByText("Never used").waitFor();
+    await page.locator(".dodd-panel").getByText("Never used").waitFor();
   }
 });
