@@ -649,7 +649,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
       ...(worker ? { worker } : {}),
     }), undefined, "none");
     const detail = `session ${sessionId.slice(0, 8)} ${known ? "is the worker" : "linked"}${worker ? ` (${worker.harness})` : ""}`;
-    recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${id} ${next.title}`, detail, href: `/tasks?task=${id}` });
+    recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${next.key ?? id} ${next.title}`, detail, href: `/tasks?task=${id}` });
     return next;
   }
 

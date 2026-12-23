@@ -11,13 +11,17 @@
 .feed .dodd-row [data-as='key'] { margin-inline-end: calc(var(--dodd-space-xs) / 2); }
 /* Here all who did something look the same; the mark itself draws an agent fainter. */
 .feed .dodd-owner-mark[data-owner] { color: var(--dodd-color-text-secondary); }
-.feed .dodd-row time { min-width: calc(var(--dodd-space-xxl) + var(--dodd-space-sm)); }
+.feed .dodd-row .dodd-time { min-width: calc(var(--dodd-space-xxl) + var(--dodd-space-sm)); }
 .feed .dodd-disclosure > [data-part='header'] > [data-part='label'] { font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
 
 /* A failed run: the cross leads the sentence, the word stays in its place. */
 .feed [data-part='name']:has(> .dodd-status) { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--dodd-space-xs); }
 .feed [data-part='name'] > .dodd-status { display: contents; font: inherit; }
 .feed [data-part='name'] > .dodd-status > [data-part='glyph'] { order: -1; align-self: center; }
+
+/* A search is on its way. The words stand beside the first day and take no room, so nothing moves. */
+.feed .dodd-toolbar { position: relative; }
+.feed .feed-searching { position: absolute; z-index: 1; inset: calc(100% + var(--dodd-space-md)) var(--dodd-space-md) auto auto; white-space: nowrap; color: var(--dodd-color-text); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 
 /* The place of a reader is kept by components/activity/use-feed-place.ts. */
 .feed [data-part='rows'] { overflow-anchor: none; }
