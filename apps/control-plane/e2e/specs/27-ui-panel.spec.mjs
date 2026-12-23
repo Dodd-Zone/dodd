@@ -657,10 +657,10 @@ describe("Side panel", { concurrency: true }, () => {
     const footer = panel.locator("> [data-part=footer]");
     const toast = live.locator("[data-part=toast]");
     // The room is measured once the page has been drawn.
-    const above = async (what) => page.waitForFunction(([f, t]) => {
+    const above = async (what, keys = 0) => page.waitForFunction(([f, t, keys]) => {
       const [bar, message] = [f, t].map((e) => e.getBoundingClientRect());
-      return Math.abs(bar.bottom - innerHeight) <= 1 && message.bottom <= bar.y - 15 && message.bottom > bar.y - 40;
-    }, [await footer.elementHandle(), await toast.elementHandle()], { timeout: 5_000 }).catch(async () => assert.fail(`${what} ${JSON.stringify([await box(footer), await box(toast)])}`));
+      return Math.abs(bar.bottom - (innerHeight - keys)) <= 1 && message.bottom <= bar.y - 15 && message.bottom > bar.y - 40;
+    }, [await footer.elementHandle(), await toast.elementHandle(), keys], { timeout: 5_000 }).catch(async () => assert.fail(`${what} ${JSON.stringify([await box(footer), await box(toast)])}`));
     await above("closed question");
     const low = (await box(footer)).height;
     await settled(page);
@@ -679,6 +679,17 @@ describe("Side panel", { concurrency: true }, () => {
       return out;
     });
     assert.deepEqual(covered, []);
+    // The keyboard of a tablet lifts both by its own height, once.
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - 300 });
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await above("open keyboard", 300);
+    await page.evaluate(() => {
+      delete visualViewport.height;
+      visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await above("closed keyboard");
     await set(page, { footer: false });
     await footer.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "", "and goes back without it");

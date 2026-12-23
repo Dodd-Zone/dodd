@@ -1,0 +1,7 @@
+[
+  {
+    "rule": "no-restricted-imports",
+    "count": 1,
+    "reason": "OldPanel.tsx: the Library opens a document in the panel of the old pages until its second pull request brings the new one"
+  }
+]

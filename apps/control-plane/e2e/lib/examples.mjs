@@ -5,7 +5,7 @@ import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
-import { openExamples, ORIGIN } from "./open-examples.mjs";
+import { openExamples, ORIGIN, reports } from "./open-examples.mjs";
 
 const VIEW = {
   desktop: { viewport: { width: 1920, height: 1080 } },
@@ -30,7 +30,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-/** `ex(component, example)` finds an example, `plain(component, example)` its plain HTML form; `events()` is what the examples reported.
+/** `ex(component, example)` finds an example, `plain(component, example)` its plain HTML form; `events()` is what the examples reported, once the page is at rest.
  *  The page is the whole one, unless `sections` names the components it holds: use `checkOn` for that. */
 export function check(name, body, { view = "desktop", sections, ...context } = {}) {
   test(name, { timeout: 240_000 }, async () => {
@@ -46,7 +46,7 @@ export function check(name, body, { view = "desktop", sections, ...context } = {
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
       const ex = await openExamples(page, { sections });
-      await body({ page, ex, plain: (component, example) => ex("plain", `${component}-${example}`), events: () => page.evaluate(() => globalThis.doddEvents) });
+      await body({ page, ex, plain: (component, example) => ex("plain", `${component}-${example}`), events: () => reports(page) });
       assert.deepEqual(errors, []);
     } finally {
       try { await ctx?.close(); } finally { leave(); }

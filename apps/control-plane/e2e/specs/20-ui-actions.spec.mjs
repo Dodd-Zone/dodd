@@ -13,7 +13,7 @@ import { toHtml } from "../../../../packages/ui/src/markup.ts";
 import { rowListHtml } from "../../../../packages/ui/src/row/tree.ts";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { openExamples, ORIGIN } from "../lib/open-examples.mjs";
+import { openExamples, ORIGIN, reports } from "../lib/open-examples.mjs";
 import { eventually } from "../lib/page.mjs";
 
 const SECTIONS = ["button", "copy-button", "text-link", "link-button", "inline-confirm", "menu", "tooltip", "path", "row"];
@@ -59,7 +59,7 @@ function check(name, body, { view = "desktop", cases = false, whole = false, cli
       }, clipboard);
       const ex = await openExamples(page, { cases, sections: whole || cases ? undefined : SECTIONS });
       const host = (action, value) => page.evaluate(([a, v]) => globalThis.doddHost[a](v), [action, value]);
-      await body({ page, ex, host, events: () => page.evaluate(() => globalThis.doddEvents), copied: () => page.evaluate(() => globalThis.doddCopied) });
+      await body({ page, ex, host, events: () => reports(page), copied: () => page.evaluate(() => globalThis.doddCopied) });
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
@@ -215,6 +215,18 @@ describe("Tooltip", { concurrency: true }, () => {
 });
 
 describe("Tooltip in a page that changes", { concurrency: true }, () => {
+  check("a button that stays open keeps its tip: only a popup takes its place", async ({ page, ex }) => {
+    const [button, tip] = [ex("stays-open").getByRole("button", { name: "Collapse sidebar" }), ex("stays-open").locator(".dodd-tip")];
+    assert.equal(await button.getAttribute("aria-expanded"), "true");
+    await button.hover();
+    await tip.waitFor();
+    await page.keyboard.press("Escape");
+    await tip.waitFor({ state: "hidden" });
+    await page.mouse.move(1, 1);
+    await tabTo(page, button);
+    await tip.waitFor();
+  }, { cases: true });
+
   check("one Escape closes the tip only, the next one is the panel's", async ({ page, ex, events }) => {
     const tip = ex("panel").locator(".dodd-tip");
     await watchEscape(page);
@@ -525,6 +537,13 @@ describe("In a clickable row", { concurrency: true }, () => {
     await page.keyboard.press("Enter");
     assert.deepEqual((await events()).slice(3), ["row click", "row key"], "text without a press belongs to the row");
   }, { cases: true });
+});
+
+describe("The reports of the examples", { concurrency: true }, () => {
+  check("one that comes a moment after the screen has changed is read too", async ({ page, events }) => {
+    await page.evaluate(() => requestAnimationFrame(() => setTimeout(() => globalThis.doddEvents.push("late"))));
+    assert.deepEqual(await events(), ["late"]);
+  });
 });
 
 describe("Refs", { concurrency: true }, () => {
@@ -967,6 +986,39 @@ describe("Inline confirm under a fast hand", { concurrency: true }, () => {
       assert.deepEqual(await confirmed(), [`confirm ${tone}`, `confirm ${tone}`]);
     }, { cases: true, viewport: { width, height: 900 }, hasTouch: press === "tap" });
   }
+
+  check("the half second runs from the question, not from the last refused press", async ({ page, ex, events }) => {
+    const example = ex("ask-cost");
+    // Presses with a time of their own, so that a slow machine cannot change the result.
+    const bounds = await example.locator("[data-state=idle] > .dodd-button > button").evaluate(async (trigger) => {
+      const before = performance.now();
+      const root = trigger.closest(".dodd-confirm");
+      trigger.click();
+      while (!root.querySelector("[data-part=confirm] button")) await new Promise((done) => { requestAnimationFrame(done); });
+      return { before, after: performance.now() };
+    });
+    const pressAt = (time) => example.locator("[data-part=confirm] button").evaluate((el, at) => {
+      const e = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 });
+      Object.defineProperty(e, "timeStamp", { value: at });
+      el.dispatchEvent(e);
+    }, time);
+    for (const early of [150, 300, 499]) await pressAt(bounds.before + early);
+    assert.deepEqual(await events(), [], "too soon");
+    assert.ok(await focused(example.getByRole("button", { name: "Cancel" })), "a refused press leaves focus on the safe choice");
+    await pressAt(bounds.after + 500);
+    await eventually(async () => assert.deepEqual(await events(), ["confirm cost"]));
+  }, { cases: true });
+
+  check("one confirm for several rows, keyed by the record, asks about the next row at once", async ({ ex, host, events }) => {
+    const confirm = ex("record-keyed").getByRole("button", { name: "Delete" });
+    await host("recordKeyed", "A");
+    await confirm.waitFor();
+    await host("recordKeyed", "B");
+    // The question about A says that it went away, and the one about B stays.
+    await eventually(async () => assert.deepEqual(await events(), ["A closes"]));
+    await confirm.press("Enter");
+    await eventually(async () => assert.deepEqual(await events(), ["A closes", "delete B", "B closes"]));
+  }, { cases: true });
 
   for (const [name, action] of [["record", "record"], ["record-controlled", "recordControlled"]]) {
     check(`an open question closes when its record changes (${name})`, async ({ page, ex, host, events }) => {

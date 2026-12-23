@@ -2,13 +2,14 @@
 
 // One line to add a task, with inline shortcuts shown as chips while you type:
 //   #label  @project  !p1  due:fri  on:mon  ai
-// Enter creates it (written to disk before the reply) and opens it for detail.
+// Enter creates it (written to disk before the reply) and opens it for detail. Until then the line is kept.
 
 import { useMemo, useState } from "react";
 import { ApiError, createTask, dueLabel, parseQuickAdd, type Task } from "@/lib/tasks-client";
 import { useWorkspaceToday } from "@/components/shell/WorkspaceClock";
 import { Icon } from "@/components/ui/Icon";
 import { Combobox } from "@/components/primitives/Combobox";
+import { afterSending, useTyped } from "@/lib/typed-text";
 
 export function QuickAdd({
   projects,
@@ -19,7 +20,7 @@ export function QuickAdd({
   labels: string[];
   onCreated: (t: Task) => void;
 }) {
-  const [line, setLine] = useState("");
+  const [line, setLine] = useTyped("new-task", "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The workspace's day, not the browser's: "due:today" in a browser a day ahead is still the workspace's today.
@@ -47,7 +48,7 @@ export function QuickAdd({
         ...(parsed.due ? { due: parsed.due } : {}),
         ...(parsed.scheduled ? { scheduled: parsed.scheduled } : {}),
       });
-      setLine("");
+      setLine(afterSending(line, ""));
       onCreated(t);
     } catch (e) {
       setError(e instanceof ApiError && e.issues.length ? e.issues.map((i) => `${i.field}: ${i.message}`).join("; ") : (e as Error).message);

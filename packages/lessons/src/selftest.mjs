@@ -19,7 +19,7 @@ import {
   firedInSession,
   formatLessons,
   loadLessons as loadLessonsRaw,
-  matchPrompt,
+  matchPrompt, broadPrompts,
   matchTool,
   commandSkeleton,
   rememberFired,
@@ -177,6 +177,13 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   check("retired lessons never match", !p.includes("old"));
   check("cwd-scoped lessons match only there", !p.includes("scoped") && matchPrompt(all, "kafka", path.join(tmpRoot, "x", "other-repo")).some((l) => l.id === "scoped"));
   check("a keyword matches whole words only (lag is not flag)", !matchPrompt(all, "set the feature flag", ws).some((l) => l.id === "lag-flag"));
+  {
+    const ordinary = ["Fix the failing test in the parser, please.", "What does the parser do?", "Is it ready, and can we ship it to the users?"], broad = ["the", " A ", ",", ".", "é", "и"], own = ["kafka", "port", "c", "c#", "->", "deploy the app", "部署"];
+    check("broadPrompts names common words, single marks and single letters of another script, and no real keyword", JSON.stringify(broadPrompts([...broad, ...own, ""])) === JSON.stringify(broad), broadPrompts([...broad, ...own, ""]).join("|"));
+    const fires = (kw, text) => matchPrompt([{ ...all[0], id: "x", status: "active", triggers: { ...all[0].triggers, cwd: [], prompt: [kw] } }], text, ws).length === 1;
+    check("such a letter does match inside a longer word, and a latin one doesn't", fires("и", "проверить тесты") && !fires("c", "check"));
+    check("and a common word matches ordinary messages", ordinary.every((text) => broad.some((kw) => fires(kw, text))));
+  }
   check("an empty prompt matches nothing", matchPrompt(all, "  ", ws).length === 0);
   const t = matchTool(all, "Bash", { command: "cat <<'EOF'\nhi\nEOF" }, ws).map((l) => l.id);
   check("tool + input regexes match a heredoc", t.length === 1 && t[0] === "heredoc", t.join(","));

@@ -22,6 +22,7 @@
 // Styles: app/styles/components.css. Pinned by scripts/components.selftest.ts.
 
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { Icon as Back } from "@dodd/ui";
 import { Icon } from "@/components/ui/Icon";
 import { useModalFocus } from "@/lib/use-modal-focus";
 
@@ -63,13 +64,12 @@ export function Inspector({
   const modal = overlay || narrow;
   const ref = useModalFocus<HTMLDivElement>(open, onClose, { inline: !modal, inertPage: true });
   if (!open) return null;
-  // A dialog is not a complementary landmark: the sheet is a div, the panel beside the list is the aside.
-  const Tag = (modal ? "div" : "aside") as "div";
+  // One element at every width: another tag would draw what is in it anew, and typed text would be gone. The role says what it is.
   return (
     <>
     {/* The scrim behind the sheet (CSS shows it 761px and up): a tap on it closes the sheet. */}
     {modal ? <div className="c-scrim" aria-hidden="true" onClick={onClose} /> : null}
-    <Tag
+    <div
       ref={ref}
       className="c-inspector"
       data-modal={modal || undefined}
@@ -81,16 +81,18 @@ export function Inspector({
       {/* ✕ at the right of the head, as in the register inspectors (DS 3.8; design review N12). */}
       <header className="c-inspector-head">
         <div className="c-inspector-titles">
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId} tabIndex={-1} className="dodd-focus">{title}</h2>
           {meta ? <p className="c-inspector-meta">{meta}</p> : null}
         </div>
         <button type="button" className="c-inspector-close" onClick={onClose} aria-label={closeLabel} data-initial-focus={modal || undefined}>
-          <Icon name="x" />
+          <Icon name="x" className="c-inspector-x" />
+          {/* A phone has its way back at the top left, as the pages do. */}
+          <span className="c-inspector-back"><Back name="chevron-left" />Back</span>
         </button>
       </header>
       <div className="c-inspector-body">{children}</div>
       {actions ? <footer className="c-inspector-actions">{actions}</footer> : null}
-    </Tag>
+    </div>
     </>
   );
 }

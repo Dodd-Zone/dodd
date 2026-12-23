@@ -1,19 +1,11 @@
-// Self-test for Dodd status's version tone (lib/version-tone.ts) and System >
-// Jobs grouping (lib/job-groups.ts). Both are pure: fixtures only, no workspace,
-// no git, no run-state. The module default and the jobs.<name>.group override are
-// resolved in @dodd/jobs (its selftest covers them); here a job carries the
-// group the service resolved.
+// Self-test for the state of a version (lib/version-tone.ts), what waits for a release, and the next run a job's panel names.
+// Pure: fixtures only, no workspace, no git, no run-state. The Jobs list has scripts/jobs-list.selftest.ts.
 // Run: pnpm --filter @dodd/control-plane selftest (or node --import tsx this file).
 import assert from "node:assert/strict";
 import { CHECK_STALE_MS, versionFactsOf, versionHealth, type VersionFacts } from "../lib/version-tone.ts";
-import type { InstallStatus, PackRelease, ReleaseCheckRepo, UnreleasedOnBranch } from "../lib/data/install.ts";
+import type { InstallStatus, ReleaseCheckRepo, UnreleasedOnBranch } from "../lib/data/install.ts";
 import { unreleasedEmptyText, unreleasedRows } from "../lib/unreleased.ts";
-import { CORE_SOURCE, OTHER_GROUP, groupJobs, sourceForDir } from "../lib/job-groups.ts";
-import { checkCaption, releaseTagText, versionRows } from "../lib/version-rows.ts";
-import { healthOf } from "../lib/job-health.ts";
-import type { JobSummary } from "../lib/types.ts";
-import { nextDueLabel, nextRunFact } from "../lib/pulse-format.ts";
-import type { PackStateRow } from "../lib/pack-state.ts";
+import { nextDueLabel } from "../lib/pulse-format.ts";
 import { POLL_IDLE_MS, POLL_RUNNING_MS, pollIntervalMs, shouldRefreshForRun } from "../lib/release-check-refresh.ts";
 
 let passed = 0;
@@ -97,7 +89,7 @@ check("versions layout: a release folder detached at its tag is ok", () => {
 });
 check("versions layout: on a branch, or detached off its tag, warns", () => {
   assert.deepEqual(versionHealth({ ...folder, branch: "main" }, NOW).reasons, ["a release folder on branch main, not detached at its tag"]);
-  assert.deepEqual(versionHealth({ ...folder, atTag: null }, NOW).reasons, ["not at a release tag: prod takes only releases"]);
+  assert.deepEqual(versionHealth({ ...folder, atTag: null }, NOW).reasons, ["not at a release tag"]);
   assert.equal(versionHealth({ ...folder, uncommitted: 2 }, NOW).tone, "warn");
 });
 check("versions layout: a pack is found by its repo name in the release check and a CLI receipt", () => {
@@ -120,53 +112,6 @@ check("staging: a dev clone off its tag, on a branch and dirty is still ok", () 
 });
 check("staging: still warns on a stale release check", () => {
   assert.equal(versionHealth({ ...prod, staging: true, check: null }, NOW).tone, "warn");
-});
-
-// ------------------------------------------------------------ grouping
-const PACKS = [
-  { id: "acme", label: "acme-pack", dir: "C:\\org\\packages\\acme-pack" },
-  { id: "beta", label: "beta-pack", dir: "C:/org/packages/beta-pack/" },
-];
-type J = { id: string; defDir: string; group?: string; category?: string; on: boolean };
-const jobs: J[] = [
-  { id: "release-check", defDir: "C:\\org\\core\\modules\\updates\\jobs\\release-check", group: "Updates", category: "Maintenance", on: true },
-  { id: "legacy-job", defDir: "C:\\org\\core\\services\\jobs\\definitions\\legacy-job", on: true },
-  // Two jobs of one module, different categories: one group (the module default).
-  { id: "ci-sync", defDir: "C:\\org\\packages\\acme-pack\\modules\\teamcity-ci\\jobs\\ci-sync", group: "Teamcity CI", category: "CI & monitoring", on: true },
-  { id: "teamcity-connect", defDir: "c:/ORG/packages/acme-pack/modules/teamcity-ci/jobs/teamcity-connect", group: "Teamcity CI", category: "Integrations & auth", on: false },
-  // An explicit display.group (or a workspace override) puts a job of another module in it too.
-  { id: "tc-health", defDir: "C:\\org\\packages\\acme-pack\\modules\\health\\jobs\\tc-health", group: "Teamcity CI", category: "Reports & digests", on: true },
-  { id: "beta-pulse", defDir: "C:\\org\\packages\\beta-pack\\modules\\beta\\jobs\\beta-pulse", group: "Beta", on: false },
-  // A pack folder whose name only starts like another pack's is not inside it.
-  { id: "lookalike", defDir: "C:\\org\\packages\\acme-pack-old\\modules\\x\\jobs\\lookalike", on: true },
-];
-const by = (keep?: (j: J) => boolean) => ({ source: (j: J) => sourceForDir(j.defDir, PACKS), group: (j: J) => j.group, keep });
-
-check("sourceForDir: the core, each pack (any case and separator), and no prefix match", () => {
-  assert.equal(sourceForDir(jobs[0].defDir, PACKS), CORE_SOURCE);
-  assert.equal(sourceForDir(jobs[3].defDir, PACKS).id, "acme");
-  assert.equal(sourceForDir(jobs[5].defDir, PACKS).id, "beta");
-  assert.equal(sourceForDir(jobs[6].defDir, PACKS), CORE_SOURCE);
-  assert.equal(sourceForDir(null, PACKS), CORE_SOURCE);
-});
-check("groupJobs: core first, then packs by label; a job without a group goes to Other, last", () => {
-  const s = groupJobs(jobs, by());
-  assert.deepEqual(s.map((x) => x.source.id), ["core", "acme", "beta"]);
-  assert.deepEqual(s[0].groups.map((g) => g.name), ["Updates", OTHER_GROUP]);
-  assert.deepEqual(s[0].groups[1].jobs.map((j) => j.id), ["legacy-job", "lookalike"]);
-});
-check("groupJobs: one module's jobs with different categories, and an explicit group, share one group", () => {
-  const acme = groupJobs(jobs, by()).find((x) => x.source.id === "acme")!;
-  assert.deepEqual(acme.groups.map((g) => g.name), ["Teamcity CI"]);
-  assert.deepEqual(acme.groups[0].jobs.map((j) => j.id), ["ci-sync", "teamcity-connect", "tc-health"]);
-});
-check("groupJobs: a filter that empties a group drops it, and a source left empty drops too", () => {
-  const s = groupJobs(jobs, by((j) => j.on));
-  assert.deepEqual(s.map((x) => x.source.id), ["core", "acme"]);
-  const acme = s.find((x) => x.source.id === "acme")!;
-  assert.equal(acme.total, 3);
-  assert.deepEqual(acme.groups[0].jobs.map((j) => j.id), ["ci-sync", "tc-health"]);
-  assert.deepEqual(groupJobs(jobs, by(() => false)), []);
 });
 
 // ------------------------------------------- refresh after a release-check run
@@ -227,43 +172,42 @@ const branch = (over: Partial<UnreleasedOnBranch> = {}): UnreleasedOnBranch => (
 });
 const lastCheck = (repos: ReleaseCheckRepo[]) => ({ checkedAt, errors: [], repos });
 
-check("unreleased: merged PRs on stage, core first and named as such, with the titles", () => {
+check("unreleased: what waits in plain words, core first and named as such, with the titles of the changes", () => {
   const rows = unreleasedRows(lastCheck([rb("dodd-core", { unreleased: branch() }), rb("dodd-acme", { latest: "0.8.0", unreleased: branch({ base: "0.8.0", count: 1, changes: [{ sha: "031604d", pr: 22, title: "teamcity-connect: an empty stale lock" }] }) })]));
-  assert.deepEqual(rows.map((r) => r.title), ["Dodd core: 2 merged PRs on stage since v0.27.0", "dodd-acme: 1 merged PR on stage since v0.8.0"]);
-  assert.equal(rows[0].meta, "#110 Widget and Dodd status: no false alarms · #108 Release from a detached tag");
-  assert.equal(rows[0].tone, "accent");
+  assert.deepEqual(rows.map((r) => r.title), ["Dodd core: 2 changes wait for a release", "dodd-acme: 1 change waits for a release"]);
+  assert.deepEqual(rows[0].state, { kind: "waiting", label: "Waiting" });
   const fields = Object.fromEntries(rows[0].fields.map((f) => [f.label, f]));
   assert.deepEqual(fields.Changes.list, ["#110 Widget and Dodd status: no false alarms", "#108 Release from a detached tag"]);
+  assert.deepEqual([fields.Branch.value, fields.Since.value], ["stage", "v0.27.0"], "the branch and the release are in the fold");
   assert.equal(fields.Compare.value, "https://github.com/org/repo/compare/v0.27.0...stage");
   assert.equal(fields.Compare.copy, true);
 });
-check("unreleased: nothing waiting is green and says the branch is level", () => {
+check("unreleased: nothing waiting is done, and says so", () => {
   const [row] = unreleasedRows(lastCheck([rb("dodd-core", { unreleased: branch({ count: 0, changes: [] }) })]));
-  assert.equal(row.title, "Dodd core: nothing waiting on stage");
-  assert.equal(row.meta, "stage has nothing v0.27.0 lacks");
-  assert.equal(row.tone, "ok");
+  assert.equal(row.title, "Dodd core: nothing waits for a release");
+  assert.deepEqual(row.state, { kind: "done", label: "Released" });
 });
 check("unreleased: a prepared release says what finishes it", () => {
   const [row] = unreleasedRows(lastCheck([rb("dodd-core", { unreleased: branch({ prepared: "0.28.0" }) })]));
-  assert.equal(row.title, "Dodd core: release 0.28.0 prepared on stage");
-  assert.equal(row.meta, "2 merged PRs since v0.27.0 · merge the release PR into main, then release.mjs 0.28.0 --finish");
-  assert.equal(row.tone, "accent");
+  assert.equal(row.title, "Dodd core: release 0.28.0 is prepared");
+  assert.equal(row.fields.find((f) => f.label === "Prepared")!.value, "0.28.0: merge the release PR into main, then release.mjs 0.28.0 --finish");
+  assert.deepEqual(row.state, { kind: "waiting", label: "Prepared" });
 });
-check("unreleased: direct commits and a capped list say changes, with the rest counted", () => {
+check("unreleased: a direct commit has its short id, and the rest of a capped list is counted", () => {
   const [row] = unreleasedRows(lastCheck([rb("dodd-core", { unreleased: branch({ count: 3, changes: [{ sha: "abcdef1234", pr: null, title: "Docs straight on stage" }] }) })]));
-  assert.equal(row.title, "Dodd core: 3 changes on stage since v0.27.0");
-  assert.equal(row.meta, "abcdef1 Docs straight on stage · and 2 more");
+  assert.equal(row.title, "Dodd core: 3 changes wait for a release");
+  assert.deepEqual(row.fields.find((f) => f.label === "Changes")!.list, ["abcdef1 Docs straight on stage", "and 2 more"]);
 });
-check("unreleased: a branch that could not be read is grey, with the error", () => {
+check("unreleased: a branch that could not be read is not known, with the error", () => {
   const [row] = unreleasedRows(lastCheck([rb("dodd-acme", { unreleased: null, unreleasedError: "Could not read from remote repository." })]));
-  assert.equal(row.title, "dodd-acme: release branch not read");
-  assert.equal(row.meta, "Could not read from remote repository.");
-  assert.equal(row.tone, undefined);
+  assert.equal(row.title, "dodd-acme: what waits is not known");
+  assert.equal(row.fields[0].value, "Could not read from remote repository.");
+  assert.deepEqual(row.state, { kind: "unknown", label: "Not known" });
 });
 check("unreleased: no rows before the first check or from an older core's check, each with its own text", () => {
   assert.deepEqual(unreleasedRows(null), []);
   assert.deepEqual(unreleasedRows(lastCheck([rb("dodd-core")])), []);
-  assert.match(unreleasedEmptyText(null), /not checked yet/);
+  assert.match(unreleasedEmptyText(null), /^Not checked yet/);
   assert.match(unreleasedEmptyText(lastCheck([rb("dodd-core")])), /older core/);
 });
 check("unreleased: stage work leaves the version dots alone (informational only)", () => {
@@ -289,98 +233,16 @@ check("unreleased: stage work leaves the version dots alone (informational only)
   assert.equal(versionHealth(versionFactsOf(withStage, "core"), NOW).tone, "ok");
 });
 
-// ---------------------------------------------------------------- V60-09 / V60-43: Status wording
-const packState = (id: string, dir: string): PackStateRow => ({ id, version: "0.3.0", state: "active", reasons: [], modules: [], dir, override: null, switchable: true, switchBlocked: null });
-const packRel = (name: string, dir: string, v: string): PackRelease => ({ name, dir, version: v, newerRelease: null, atTag: v, uncommitted: 0, revision: null });
-const statusOf = (lastCheck: unknown) =>
-  ({
-    version: "0.60.0", newerRelease: null, atTag: "0.60.0", staging: false, layout: "versions", branch: null, ahead: null, uncommitted: 0, instance: null,
-    packs: [packRel("public-v060", "C:/x/github/public-v060", "0.3.0"), packRel("public-v060", "C:/x/worktrees/public-v060", "0.4.0")],
-    lastCheck, lastUpdate: null, lastCliUpgrade: null, lastUpdateSuperseded: false, lastCliUpgradeSuperseded: false,
-  }) as unknown as InstallStatus;
-const states = [packState("github", "C:/x/github/public-v060"), packState("worktree-monitoring", "C:/x/worktrees/public-v060")];
-
-check("Status: two checkouts with one folder name are told apart by the pack id, the checkout kept as detail", () => {
-  const rows = versionRows(statusOf(null), states).filter((r) => r.pack);
-  assert.deepEqual(rows.map((r) => r.name), ["github", "worktree-monitoring"]);
-  assert.deepEqual(rows.map((r) => r.checkout), ["public-v060", "public-v060"]);
-});
-check("Status: Newest release is 'Not checked yet' before any release check, never the installed version", () => {
-  const rows = versionRows(statusOf(null), states);
-  assert.ok(rows.every((r) => r.newestState === "unchecked" && r.newest === null));
-});
-check("Status: a failed fetch reads 'Check failed' for that repo only", () => {
-  const failed = { checkedAt: fresh, errors: ["offline"], repos: [rb("dodd-core", { latest: "0.60.0" }), rb("public-v060", { fetchError: "offline" })] };
-  const rows = versionRows(statusOf(failed), states);
-  assert.deepEqual(rows.map((r) => r.newestState), ["known", "failed", "failed"]);
-  assert.equal(rows[0].newest, "0.60.0");
-});
-check("Status: after a check, Newest release is the check's latest tag, not the installed version", () => {
-  // The checkout reports 0.3.0 in package.json while the newest tag is older: the cell must say the tag.
-  const ok = { checkedAt: fresh, errors: [], repos: [rb("dodd-core", { latest: "0.60.0" }), rb("public-v060", { latest: "0.2.0" })] };
-  const status = statusOf(ok);
-  const rows = versionRows(status, states);
-  assert.equal(rows[1].installed, "0.3.0");
-  assert.deepEqual(rows.slice(1).map((r) => [r.newestState, r.newest]), [["known", "0.2.0"], ["known", "0.2.0"]]);
-});
-check("Status: a release newer than the last check (Update waiting) is the Newest release, not the older check", () => {
-  const ok = { checkedAt: fresh, errors: [], repos: [rb("dodd-core", { latest: "0.60.0" })] };
-  const live = { ...statusOf(ok), newerRelease: "0.61.0" } as InstallStatus;
-  const [core] = versionRows(live, states);
-  assert.deepEqual([core.state.label, core.newestState, core.newest], ["Update waiting", "known", "0.61.0"]);
-  const older = { ...statusOf({ ...ok, repos: [rb("dodd-core", { latest: "0.62.0" })] }), newerRelease: "0.61.0" } as InstallStatus;
-  assert.equal(versionRows(older, states)[0].newest, "0.62.0");
-});
-check("Status: the caption names the last check, or why no release is known", () => {
-  assert.match(checkCaption(null), /not checked yet/);
-  assert.match(checkCaption({ checkedAt: fresh, errors: [], repos: [rb("dodd-core")] }), /as of the last release check/);
-  assert.match(checkCaption({ checkedAt: fresh, errors: ["x"], repos: [rb("dodd-core", { fetchError: "x" })] }), /could not fetch any repo.*Check failed/);
-  const mixed = checkCaption({ checkedAt: fresh, errors: ["x"], repos: [rb("dodd-core"), rb("p", { fetchError: "x" })] });
-  assert.match(mixed, /Check failed/);
-  assert.doesNotMatch(mixed, /could not fetch any repo/, "one failed repo is not 'every fetch failed'");
-});
-check("Status: the release-tag column says 'not at a release tag' for a checkout off its tag, and the tag when at one", () => {
-  const off = (uncommitted: number) => {
-    const status = statusOf(null) as unknown as { atTag: string | null; uncommitted: number; packs: PackRelease[] };
-    status.atTag = null;
-    status.uncommitted = uncommitted;
-    status.packs = [{ ...packRel("public-v060", "C:/x/github/public-v060", "0.3.0"), atTag: null, uncommitted }];
-    return versionRows(status as unknown as InstallStatus, states.slice(0, 1)).map((r) => r.onTag);
-  };
-  assert.deepEqual(off(0), ["not at a release tag", "not at a release tag"]);
-  assert.deepEqual(off(2), ["not at a release tag, 2 local changes", "not at a release tag, 2 local changes"]);
-  assert.deepEqual(off(1)[0], "not at a release tag, 1 local change");
-  // At a tag (the base fixtures): the tag and whether the tree is clean.
-  assert.deepEqual(versionRows(statusOf(null), states).map((r) => r.onTag), ["v0.60.0, no local changes", "v0.3.0, no local changes", "v0.4.0, no local changes"]);
-});
-check("Packs and About say the release-tag state in one phrase", () => {
-  assert.equal(releaseTagText({ atTag: null }), "not at a release tag");
-  assert.equal(releaseTagText(null), "not a release checkout");
-});
-
 // ---------------------------------------------------------------- V60-10: next run with the scheduler off
 check("Jobs: a switched-on job has no next run while the scheduler is off or paused", () => {
   const soon = new Date(Date.now() + 3600_000).toISOString();
   const st = { enabled: true, managedBy: "jobs", nextDueAt: soon };
   assert.match(nextDueLabel(st), /^in /);
   assert.equal(nextDueLabel(st, { off: true }), "not scheduled");
-  // The row's fact: a tracked job with no next due time has none; without run state it is unknown.
-  assert.equal(nextRunFact({ ...st, nextDueAt: null }), "none");
-  assert.equal(nextRunFact(null), "unavailable");
-  assert.equal(nextRunFact({ ...st, nextDueAt: null }, { off: true }), "not scheduled");
   assert.equal(nextDueLabel(st, { paused: true }), "paused");
   assert.equal(nextDueLabel({ ...st, enabled: false }, { off: true }), "off");
   assert.equal(nextDueLabel({ ...st, managedBy: "cron" }, { off: true }), "runs on cron's scheduler");
   assert.equal(nextDueLabel({ ...st, late: true, nextDueAt: new Date(Date.now() - 86400_000).toISOString() }, { off: true }), "not scheduled");
-});
-
-check("Jobs: a job past its grace period is Late only while the scheduler is dispatching", () => {
-  const job = { id: "j", name: "j", invalid: false, state: { managedBy: "jobs", enabled: true, late: true, lastRun: { status: "success" }, consecutiveFailures: 0 } } as unknown as JobSummary;
-  assert.equal(healthOf(job).word, "Late");
-  assert.equal(healthOf(job, true).word, "Late");
-  assert.equal(healthOf(job, false).word, "On");
-  const failed = { ...job, state: { ...job.state, lastRun: { status: "failed" } } } as unknown as JobSummary;
-  assert.equal(healthOf(failed, false).word, "Failed");
 });
 
 console.log(`status-jobs selftest: ${passed} checks ok`);

@@ -621,7 +621,9 @@ export function openTaskStore(opts: TaskStoreOptions) {
       const href = `/tasks?task=${id}`;
       const title = `${next.key ?? id} ${next.title}`;
       if (next.status !== cur.status) {
-        recordActivity(opts.stateDir, { kind: "task.status", ref: id, title, detail: `${cur.status} -> ${next.status}`, href });
+        // Kept in the line, so a later change of the settings can't rewrite it. None where the settings don't say.
+        const category = (status: string) => (s.error && s.error !== s.identityError ? undefined : s.statuses.find((x) => x.id === status)?.category);
+        recordActivity(opts.stateDir, { kind: "task.status", ref: id, title, detail: `${cur.status} -> ${next.status}`, href, categories: { from: category(cur.status), to: category(next.status) } });
       } else {
         const changed = Object.keys(p).filter((k) => JSON.stringify((cur as unknown as Record<string, unknown>)[k]) !== JSON.stringify((next as unknown as Record<string, unknown>)[k]));
         if (changed.length) {
@@ -647,7 +649,7 @@ export function openTaskStore(opts: TaskStoreOptions) {
       ...(worker ? { worker } : {}),
     }), undefined, "none");
     const detail = `session ${sessionId.slice(0, 8)} ${known ? "is the worker" : "linked"}${worker ? ` (${worker.harness})` : ""}`;
-    recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${id} ${next.title}`, detail, href: `/tasks?task=${id}` });
+    recordActivity(opts.stateDir, { kind: "task.session", ref: id, title: `${next.key ?? id} ${next.title}`, detail, href: `/tasks?task=${id}` });
     return next;
   }
 

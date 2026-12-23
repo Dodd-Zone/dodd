@@ -11,26 +11,95 @@
    ============================================================= */
 
 @import "./styles/fonts.css";
+/* The component library (packages/ui): its tokens, which tokens.css below points at, then one line per component in use. */
+@import "@dodd/ui/tokens.css";
+@import "@dodd/ui/focus.css";
+@import "@dodd/ui/tooltip.css";
+@import "@dodd/ui/button.css";
+@import "@dodd/ui/count-badge.css";
+@import "@dodd/ui/sparkline.css";
+@import "@dodd/ui/metric.css";
+@import "@dodd/ui/status.css";
+@import "@dodd/ui/key.css";
+@import "@dodd/ui/tag.css";
+@import "@dodd/ui/owner-mark.css";
+@import "@dodd/ui/time.css";
+@import "@dodd/ui/progress.css";
+@import "@dodd/ui/row.css";
+@import "@dodd/ui/run-dots.css";
+@import "@dodd/ui/freshness.css";
+@import "@dodd/ui/confirm.css";
+@import "@dodd/ui/disclosure.css";
+@import "@dodd/ui/field.css";
+@import "@dodd/ui/form-section.css";
+@import "@dodd/ui/colour-field.css";
+@import "@dodd/ui/text-field.css";
+@import "@dodd/ui/search-field.css";
+@import "@dodd/ui/choice-chips.css";
+@import "@dodd/ui/select.css";
+@import "@dodd/ui/sheet.css";
+@import "@dodd/ui/dialog.css";
+@import "@dodd/ui/toolbar.css";
+@import "@dodd/ui/show-more.css";
+@import "@dodd/ui/empty-state.css";
+@import "@dodd/ui/skeleton.css";
+@import "@dodd/ui/inline-alert.css";
+@import "@dodd/ui/text-link.css";
+@import "@dodd/ui/switch.css";
+@import "@dodd/ui/section-header.css";
+@import "@dodd/ui/record-header.css";
+@import "@dodd/ui/side-panel.css";
+@import "@dodd/ui/save-bar.css";
+@import "@dodd/ui/toast.css";
+@import "@dodd/ui/menu.css";
+@import "@dodd/ui/risk-mark.css";
+@import "@dodd/ui/choice.css";
+@import "@dodd/ui/combobox.css";
+@import "@dodd/ui/date-picker.css";
+@import "@dodd/ui/properties.css";
+@import "@dodd/ui/local-tabs.css";
+@import "@dodd/ui/copy.css";
+@import "@dodd/ui/path.css";
+@import "@dodd/ui/code-block.css";
+@import "@dodd/ui/document.css";
+@import "@dodd/ui/compare-files.css";
+@import "@dodd/ui/applied-confirmation.css";
+@import "@dodd/ui/decision-bar.css";
+@import "@dodd/ui/value-widget.css";
+@import "@dodd/ui/working-now.css";
 @import "./styles/tokens.css";
 @import "./styles/primitives.css";
 @import "./styles/text.css";
 @import "./styles/surfaces.css";
 @import "./styles/shell.css";
+@import "./styles/dodd-rail.css";
+@import "./styles/dodd-topbar.css";
+@import "./styles/dodd-phone.css";
 @import "./styles/components.css";
 @import "./styles/page-frame.css";
+@import "./styles/dodd-page.css";
+@import "./styles/dodd-versions.css";
+@import "./styles/feed.css";
+@import "./styles/dodd-library.css";
+@import "./styles/dodd-record.css";
+@import "./styles/dodd-feedback.css";
+@import "./styles/dodd-review.css";
+@import "./styles/dodd-missions.css";
+@import "./styles/dodd-tasks.css";
+@import "./styles/dodd-project.css";
+@import "./styles/dodd-jobs.css";
+@import "./styles/dodd-lessons.css";
 @import "./styles/register.css";
 @import "./styles/review.css";
 @import "./styles/status.css";
 @import "./styles/atlas.css";
 @import "./styles/today.css";
-@import "./styles/missions.css";
 @import "./styles/projects.css";
-@import "./styles/roadmaps.css";
+@import "./styles/dodd-roadmap.css";
 @import "./styles/system.css";
 @import "./styles/library.css";
 @import "./styles/inbound.css";
 @import "./styles/controls.css";
-@import "./styles/library-health.css";
 @import "./styles/reader-extras.css";
 @import "./styles/outside-pictures.css";
 @import "./styles/tasks.css";
@@ -39,6 +108,8 @@
 @import "./styles/library-lessons.css";
 @import "./styles/library-register.css";
 @import "./styles/packs.css";
+@import "./styles/providers.css";
+@import "./styles/health.css";
 @import "./styles/state-kit.css";
 @import "./styles/capture.css";
 
@@ -268,21 +339,6 @@ a { color: inherit; text-decoration: none; }
 
 /* Status strip variants */
 
-/* ===== Library list cards ===== */
-.card-item {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  position: relative;
-  transition: background 0.08s;
-}
-.card-item:hover { background: var(--hover); }
-.card-item.unread::before {
-  content: ""; position: absolute; left: 6px; top: 16px;
-  width: 4px; height: 4px; border-radius: 50%; background: var(--unread);
-}
-.card-item.selected { background: var(--accent-soft); border-left: 2px solid var(--accent); padding-left: 14px; }
-
 /* ===== Reader ===== */
 .reader-toolbar {
   display: flex; align-items: center; gap: 8px;
@@ -367,7 +423,6 @@ a { color: inherit; text-decoration: none; }
   font-size: 13px;
 }
 .session-row:hover { background: var(--hover); }
-.session-row.selected { background: var(--accent-soft); border-left: 2px solid var(--accent); padding-left: 14px; }
 
 .timeline {
   border-left: 1px solid var(--border);
@@ -601,7 +656,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .page-empty .hint { font-size: 13px; color: var(--fg-soft); margin: 4px 0; }
 
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .tk-filter-panel, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
+:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page

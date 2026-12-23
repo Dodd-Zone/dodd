@@ -13,6 +13,9 @@
 // body). "More options" shows the full form for another kind. A preset (a broken
 // Library link with its slug, a kind) opens the full form. An inbox note from the
 // full form goes through the same /api/inbox call.
+//
+// Closing keeps what is typed, also over a reload: it stands there when the dialog opens again. Cancel throws it
+// away, and asks first.
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -21,25 +24,35 @@ import { createItem } from "@/lib/api-client";
 import { captureToInbox, getTaskSettings, localDate } from "@/lib/tasks-client";
 import { kindDestination, kindLabel } from "@/lib/kind-meta";
 import { contentView } from "@/lib/content-model-client";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { useShellUI } from "@/components/shell/shell-context";
 import { useModalFocus } from "@/lib/use-modal-focus";
-import { showNotice } from "@/components/shell/AppDialog";
+import { askDiscard, showNotice } from "@/components/shell/AppDialog";
+import { leave } from "@/components/shell/leave-guard";
 import { Select } from "@/components/primitives/Select";
+import { afterSending, useTyped } from "@/lib/typed-text";
+
+const NO_NOTE = { text: "", project: "" };
 
 export function CaptureModal() {
   const { captureOpen, capturePreset, closeCapture, fireRefresh } = useShellUI();
   const router = useRouter();
-  const [kind, setKind] = useState("inbox-item");
-  const [domainPick, setDomainChoice] = useState("");
-  const [slug, setSlug] = useState("");
-  const [title, setTitle] = useState("");
+  // The full form as it opens: a form that was opened for something else has its own text.
+  const { presetKind = "", presetSlug = "" } = capturePreset;
+  const preferred = presetKind || "inbox-item";
+  const blank = { kind: !captureOpen || contentView().captureKinds.includes(preferred) ? preferred : "", domain: "", slug: presetSlug, title: "" };
+  const [item, setItem] = useTyped(`capture:${presetKind}:${presetSlug}`, blank);
+  const { kind, slug, title } = item;
+  const itemTyped = Boolean(title.trim() || slug !== presetSlug);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"dump" | "item">("dump");
-  const [text, setText] = useState("");
+  const [note, setNote] = useTyped("capture", NO_NOTE);
+  const { text, project } = note;
+  const setText = (next: (now: string) => string) => setNote((now) => ({ ...now, text: next(now.text) }));
+  const setProject = (key: string) => setNote((now) => ({ ...now, project: key }));
   const [saved, setSaved] = useState<string | null>(null);
   // The task projects a note can be filed under (optional; the note stays in the Inbox either way).
   const [projects, setProjects] = useState<{ key: string; name: string }[]>([]);
-  const [project, setProject] = useState("");
   // "More options" moves focus to the full form's Title (the button that had it is gone).
   const [focusTitle, setFocusTitle] = useState(false);
   useEffect(() => {
@@ -50,19 +63,15 @@ export function CaptureModal() {
   const dialogRef = useModalFocus<HTMLDivElement>(captureOpen, closeCapture);
 
   useEffect(() => {
-    if (captureOpen) {
-      const kinds = contentView().captureKinds;
-      const preferred = capturePreset.presetKind || "inbox-item";
-      setKind(kinds.includes(preferred) ? preferred : "");
-      setDomainChoice("");
-      setSlug(capturePreset.presetSlug || "");
-      setTitle("");
-      setText("");
-      setSaved(null);
-      setProject("");
-      setMode(capturePreset.presetSlug || (capturePreset.presetKind && capturePreset.presetKind !== "inbox-item") ? "item" : "dump");
-    }
-  }, [captureOpen, capturePreset]);
+    if (!captureOpen) return;
+    setSaved(null);
+    // A choice without a word typed is not worth keeping: the next note would go to that project.
+    if (!text.trim()) setNote(NO_NOTE);
+    if (!itemTyped) setItem(blank);
+    const goesOn = itemTyped && !text.trim();
+    if (goesOn) setFocusTitle(true);
+    setMode(presetSlug || preferred !== "inbox-item" || goesOn ? "item" : "dump");
+  }, [captureOpen, capturePreset]); // eslint-disable-line react-hooks/exhaustive-deps -- as it stands when the dialog opens
 
   // Fetch the project choices each time the dialog opens; a failure leaves the picker out.
   useEffect(() => {
@@ -74,16 +83,16 @@ export function CaptureModal() {
       if (!live) return;
       const list = r.settings.projects.map(({ key, name }) => ({ key, name }));
       setProjects(list);
-      setProject((cur) => (list.some((p) => p.key === cur) ? cur : ""));
+      setNote((now) => (list.some((p) => p.key === now.project) ? now : { ...now, project: "" }));
     }, () => {});
     return () => { live = false; };
-  }, [captureOpen]);
+  }, [captureOpen, setNote]);
 
   if (!captureOpen) return null;
 
   const view = contentView();
   const domains = view.captureDomains[kind];
-  const domain = domains?.includes(domainPick) ? domainPick : domains?.[0];
+  const domain = domains?.includes(item.domain) ? item.domain : domains?.[0];
   // An inbox note is a dated brain-dump note named from its title (/api/inbox), so it has no slug of its own.
   const isInbox = kind === "inbox-item";
   const fileSlug = slug.trim() || (title.trim() ? slugify(title, 48, "note") : "");
@@ -96,18 +105,30 @@ export function CaptureModal() {
     setBusy(true);
     // The box empties as the note is sent, so whatever is typed next is a new note (never the sent text again).
     // A failed save puts the note back in front of anything typed since, and the notice quotes it.
-    setText("");
+    setText(() => "");
     try {
-      const note = await captureToInbox(value, "capture", project || undefined);
-      setSaved(note.title);
+      const made = await captureToInbox(value, "capture", project || undefined);
+      setSaved(made.title);
       fireRefresh();
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (err) {
       setText((cur) => (cur.trim() ? `${value}\n${cur}` : value));
       void showNotice(`${(err as Error).message} The note is back in the box: “${value}”`, { title: "Not saved" });
     } finally {
       setBusy(false);
     }
+  }
+
+  /** To what was just captured. The page behind the dialog may hold something typed: then it asks first. */
+  const goTo = (href: string) => leave(() => router.push(href), new URL(href, window.location.href));
+
+  /** Throws away what is typed in the form on the screen. */
+  async function cancel() {
+    const typed = mode === "dump" ? Boolean(text.trim()) : itemTyped;
+    if (typed && !(await askDiscard("It can't be brought back."))) return;
+    if (mode === "dump") setNote(NO_NOTE);
+    else setItem(blank);
+    closeCapture();
   }
 
   async function submit() {
@@ -117,9 +138,10 @@ export function CaptureModal() {
       setBusy(true);
       try {
         await captureToInbox(title.trim(), "capture", project || undefined);
+        setItem(afterSending(item, blank));
         closeCapture();
         fireRefresh();
-        router.push("/inbox");
+        goTo("/inbox");
       } catch (err) {
         void showNotice((err as Error).message, { title: "Not saved" });
       } finally {
@@ -136,9 +158,10 @@ export function CaptureModal() {
         ...(domains ? { domain } : {}),
       };
       const result = await createItem(payload);
+      setItem(afterSending(item, blank));
       closeCapture();
       fireRefresh();
-      router.push(`/library?item=${encodeURIComponent(result.id)}`);
+      goTo(`/library?item=${encodeURIComponent(result.id)}`);
     } catch (err) {
       void showNotice((err as Error).message, { title: "Create failed" });
     } finally {
@@ -179,7 +202,7 @@ export function CaptureModal() {
                 rows={4}
                 data-initial-focus
                 value={text}
-                onChange={(e) => { setText(e.target.value); setSaved(null); }}
+                onChange={(e) => { const typed = e.target.value; setText(() => typed); setSaved(null); }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
@@ -213,8 +236,8 @@ export function CaptureModal() {
               More options
             </button>
             <div className="cm-actions">
-              <button type="button" id="capture-cancel" className="btn" onClick={closeCapture}>
-                {saved ? "Done" : "Cancel"}
+              <button type="button" id="capture-cancel" className="btn" onClick={() => void cancel()}>
+                {saved && !text.trim() ? "Done" : "Cancel"}
               </button>
               <button type="submit" id="capture-submit" className="btn primary" disabled={!text.trim()} aria-disabled={busy || undefined}>
                 {busy ? "Saving…" : "Save to Inbox"}
@@ -260,7 +283,7 @@ export function CaptureModal() {
               value={kind}
               placeholder="Choose a kind"
               options={view.captureKinds.map((k) => ({ value: k, label: kindLabel(k) }))}
-              onChange={setKind}
+              onChange={(next) => setItem({ ...item, kind: next })}
             />
           </label>
           {domains && (
@@ -271,7 +294,7 @@ export function CaptureModal() {
                 aria-label={`${kindLabel(kind)} domain`}
                 value={domain}
                 options={domains.map((d) => ({ value: d, label: d }))}
-                onChange={setDomainChoice}
+                onChange={(next) => setItem({ ...item, domain: next })}
               />
             </label>
           )}
@@ -283,7 +306,7 @@ export function CaptureModal() {
               autoComplete="off"
               data-initial-focus={!capturePreset.presetSlug || undefined}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => setItem({ ...item, title: e.target.value })}
             />
           </label>
           {isInbox ? null : (
@@ -296,7 +319,7 @@ export function CaptureModal() {
               autoComplete="off"
               data-initial-focus={Boolean(capturePreset.presetSlug) || undefined}
               value={slug}
-              onChange={(e) => setSlug(e.target.value)}
+              onChange={(e) => setItem({ ...item, slug: e.target.value })}
             />
           </label>
           )}
@@ -308,9 +331,9 @@ export function CaptureModal() {
           ) : null}
         </div>
         <div className="capture-footer">
-          <span className="cm-foot-note">Esc closes</span>
+          <span className="cm-foot-note">Esc closes and keeps the text</span>
           <div className="cm-actions">
-            <button type="button" id="capture-cancel" className="btn" onClick={closeCapture}>
+            <button type="button" id="capture-cancel" className="btn" onClick={() => void cancel()}>
               Cancel
             </button>
             <button type="submit" id="capture-submit" className="btn primary" disabled={!ready} aria-disabled={busy || undefined}>

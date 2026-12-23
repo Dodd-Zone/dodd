@@ -6,7 +6,7 @@ import { flow } from "../lib/spec.mjs";
 flow("palette", { parallel: true }, async ({ page, phone, go }) => {
   await go("/tasks");
   if (phone) {
-    await page.locator(".phone-tabs").getByRole("button", { name: /more/i }).click();
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
     await page.getByRole("dialog").last().getByRole("button", { name: /search|ask or jump|jump/i }).first().click();
   } else {
     await page.keyboard.press("Control+k");
@@ -19,12 +19,12 @@ flow("palette", { parallel: true }, async ({ page, phone, go }) => {
   await page.keyboard.press("Enter");
   // The first hit for "runbook" is the task or its file in the Library: either way the URL names it.
   await page.waitForURL((u) => decodeURIComponent(u.href).includes("T-0003"));
-  await page.locator(".c-inspector,[role=dialog],.lib-reader").last().waitFor();
+  await page.locator(".c-inspector,.dodd-panel,[role=dialog]").last().waitFor();
 
   // Escape closes a freshly opened palette.
   await go("/tasks");
   if (phone) {
-    await page.locator(".phone-tabs").getByRole("button", { name: /more/i }).click();
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
     await page.getByRole("dialog").last().getByRole("button", { name: /search|ask or jump|jump/i }).first().click();
   } else {
     await page.keyboard.press("Control+k");

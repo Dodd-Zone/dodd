@@ -58,7 +58,7 @@ export { recordHeaderHtml, type RecordHeaderOptions } from './record-header/tree
 export { LocalTabs, TabList, TabPanel, type LocalTabsProps, type TabPanelProps } from './local-tabs/LocalTabs.tsx';
 export { localTabsHtml, type LocalTab, type LocalTabsHtmlOptions, type TabListOptions } from './local-tabs/tree.ts';
 export { AppliedConfirmation, type AppliedConfirmationProps } from './applied-confirmation/AppliedConfirmation.tsx';
-export { DecisionBar, DECISION_STATES, type Decision, type DecisionBarProps, type DecisionChoice, type DecisionState } from './decision-bar/DecisionBar.tsx';
+export { DecisionBar, DECISION_STATES, NOTHING_TYPED, type Decision, type DecisionBarProps, type DecisionChoice, type DecisionState, type DecisionTyped } from './decision-bar/DecisionBar.tsx';
 export { PropertiesLine, type PropertiesLineProps } from './properties/PropertiesLine.tsx';
 export { PropertyChip, PROPERTY_STATES, type PropertyChipProps, type PropertyOption, type PropertyState } from './properties/PropertyChip.tsx';
 export { SectionHeader, type SectionHeaderProps } from './section-header/SectionHeader.tsx';
@@ -100,6 +100,8 @@ export type { Option } from './choice/Options.tsx';
 export { ChoiceChips, type ChoiceChipsProps } from './choice-chips/ChoiceChips.tsx';
 export { Switch, type SwitchProps } from './switch/Switch.tsx';
 export { Sheet, type SheetProps } from './sheet/Sheet.tsx';
+export { Dialog, type DialogProps } from './dialog/Dialog.tsx';
+export { FileButton, type FileButtonProps } from './file-button/FileButton.tsx';
 export { useCloseRequest } from './use-close-request.ts';
 export { usePhone } from './use-popover.ts';
 export { Select, type SelectProps } from './select/Select.tsx';

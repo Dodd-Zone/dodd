@@ -9,14 +9,14 @@
 //   - when every CI group was needed, each heavy job really ran (lib/ci-attest.mjs), as for a reviewed pull request;
 //   - the content check of this machine (council-scan.mjs) is clean for exactly this head and base;
 //   - this checkout does not hold the head, and head, base and the missing status are read again right before the post.
-import fs from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { noVerdict } from './council-carry.mjs';
+import { readMemory } from './council-round.mjs';
 import { attestHeavyJobs } from './lib/ci-attest.mjs';
 import { computeTier, runsFromHead } from './lib/council-pass.mjs';
 import { scanPullRequest, scanRefusal } from './lib/council-scan.mjs';
-import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, councilStatusOf, ghApi, postCouncilStatus, prNow, smallChangeText } from './lib/council.mjs';
+import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, ghApi, postCouncilStatus, postedStatusOf, prNow, smallChangeText } from './lib/council.mjs';
 import { runGh } from './lib/gh.mjs';
 
 /** The checks that must have succeeded on the head, and the app that runs them. */
@@ -58,14 +58,6 @@ export function checksProblem(repo, head, env) {
   const missing = NEEDED_CHECKS.find((name) => last.get(`${ACTIONS_APP} ${name}`)?.conclusion !== 'success');
   return missing ? `the check ${missing} did not succeed` : null;
 }
-
-const readMemory = (file) => {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) ?? {};
-  } catch {
-    return {};
-  }
-};
 
 /**
  * One pass. Returns [{ number, head, outcome, reason }] for each pull request that was looked at: approved | would-approve (dry run) |
@@ -114,7 +106,9 @@ export function smallOnce({ repo, env, cfg, dir, dryRun = false, until = Infinit
       if (!row.reason && dryRun) row.outcome = 'would-approve';
       else if (!row.reason) {
         postCouncilStatus(repo, head, 'success', smallChangeText(number, c.baseSha), { env });
-        if (councilStatusOf(repo, head, env)?.creatorId !== cfg.botId) throw new Error('the posted status is not the council app\'s');
+        const mine = postedStatusOf(repo, head, env);
+        if (!mine) throw new Error('GitHub does not show the posted status yet');
+        if (mine.creatorId !== cfg.botId) throw new Error('the posted status is not the council app\'s');
         row.outcome = 'approved';
       }
     } catch (e) {

@@ -26,7 +26,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createProjectContextService } from "@dodd/project-context";
 import { activationsFile } from "@dodd/lessons";
 import { approveCurrentGroups } from "@dodd/activation";
-import { statusTag, HISTORY_LIMIT, buildReviewIndex, createReviewCache, inboundDecisionItems, reviewCount, withInboundDecisions, type ReviewInput } from "../lib/review-index";
+import { statusTag, HISTORY_LIMIT, buildReviewIndex, createReviewCache, inboundDecisionItems, withInboundDecisions, type ReviewInput } from "../lib/review-index";
 import { createReviewReader } from "../lib/review-reader";
 import { withDeadline } from "../lib/deadline";
 
@@ -85,16 +85,6 @@ check("Inbound decision requests follow the lesson approvals, newest first, with
   assert.ok(merged.partial && merged.unchecked.includes("GitHub: rate limited"), "a failing source is named and the list is partial");
   assert.equal(inboundDecisionItems(src, [row("o/r#6", { decision: { kind: "review-request", label: null } })])[0].word, "Decision requested");
   assert.equal(withInboundDecisions(buildReviewIndex(mixed), []).partial, false);
-});
-
-check("the rail count is the Needs decision items plus Inbound decision requests; null when the read failed; partial when either part is", () => {
-  const base = buildReviewIndex(mixed);
-  const n = base.needs.length;
-  assert.deepEqual(reviewCount(base, { items: [], unchecked: [] }), { count: n, partial: false });
-  assert.deepEqual(reviewCount(base, { items: [1, 2], unchecked: [] }), { count: n + 2, partial: false }, "Inbound decision requests are counted");
-  assert.deepEqual(reviewCount(base, { items: [1], unchecked: ["GitHub: down"] }), { count: n + 1, partial: true }, "a failing Inbound source makes the count at least");
-  assert.equal(reviewCount({ ...base, partial: true }, { items: [], unchecked: [] }).partial, true);
-  assert.deepEqual(reviewCount({ ...base, failed: true }, { items: [1], unchecked: [] }), { count: null, partial: false });
 });
 
 try {
@@ -231,34 +221,14 @@ check("the list: the title is the link, the word has a glyph, an empty list says
   assert.match(renderToStaticMarkup(h(ReviewList, { items: [], empty: "Nothing is waiting for a decision.", label: "x" })), /Nothing is waiting for a decision\./);
 });
 
-check("the page on the frame: heading, page tabs with counts, one list; the other tab's list is not drawn", () => {
+check("the History tab: heading, one list, the kind filter; a row opens its receipt", () => {
   const idx = buildReviewIndex(mixed);
-  const needs = renderToStaticMarkup(h(ReviewScreen, { tab: "needs", index: idx }));
-  assert.match(needs, /<h1 class="pf-title">Review<\/h1>/);
-  assert.match(needs, /<nav aria-label="Review lists" class="pf-tabs c-tablist rv-tabs"><a class="c-tab" aria-current="page" href="\/review">/);
-  assert.match(needs, /<a class="c-tab" href="\/review\/activation"><span>Activation<\/span>/, "Activation is one of Review's tabs");
-  assert.match(needs, /href="\/review\?tab=history"/);
-  assert.equal(needs.match(/aria-current="page"/g)?.length, 1, "exactly one current tab");
-  assert.match(needs, new RegExp(`<span class="c-tab-badge">${idx.needs.length}</span>`));
-  assert.match(needs, new RegExp(`<span class="c-tab-badge">${idx.history.length}</span>`));
-  assert.match(needs, /<section class="pf-register-list" role="region" aria-label="Needs decision register"/);
-  assert.match(needs, /<ul class="rv-list" aria-label="Needs decision">/);
-  assert.ok(!needs.includes('aria-label="History"'), "History is not drawn on the Needs decision tab");
-  assert.ok(needs.includes('data-item-id="update:ATL:a-int"') && !needs.includes('data-item-id="update:BCN:b-changed"'));
-  assert.ok(!needs.includes("c-inspector"), "no inspector on Needs decision: a row opens its own page");
-  // The Later queue needs an engine (Q87): a placeholder tab, not a link.
-  assert.match(needs, /<span class="c-tab rv-tab-later"[^>]*><span>Later<\/span>/);
-  assert.ok(!/href="[^"]*later/i.test(needs), "Later is not a link");
-  // The kind filter: one chip per kind with items, with counts; ?kind= keeps only that kind.
-  assert.match(needs, /<nav aria-label="Filter by kind" class="rv-filter"><a class="rv-filter-chip" aria-current="true" href="\/review">All <span>6<\/span><\/a>/);
-  assert.match(needs, /href="\/review\?kind=lesson">Lesson <span>2<\/span>/);
-  const lessons = renderToStaticMarkup(h(ReviewScreen, { tab: "needs", index: idx, kind: "lesson" }));
-  assert.ok(lessons.includes('data-item-id="lesson:alpha"') && !lessons.includes('data-item-id="update:ATL:a-int"'), "?kind=lesson shows lessons only");
-  assert.match(lessons, /aria-current="true" href="\/review\?kind=lesson"/);
-  const hist = renderToStaticMarkup(h(ReviewScreen, { tab: "history", index: idx }));
-  assert.match(hist, /<a class="c-tab" aria-current="page" href="\/review\?tab=history">/);
+  const hist = renderToStaticMarkup(h(ReviewScreen, { index: idx }));
+  assert.match(hist, /<h1>Review<\/h1>/);
+  assert.match(hist, /<section class="pf-register-list" role="region" aria-label="History register"/);
   assert.match(hist, /<ul class="rv-list" aria-label="History">/);
-  assert.ok(hist.includes('data-item-id="update:BCN:b-changed"') && !hist.includes('data-item-id="update:ATL:a-int"'));
+  assert.ok(hist.includes('data-item-id="update:BCN:b-changed"') && !hist.includes('data-item-id="update:ATL:a-int"'), "what waits is not in it");
+  assert.ok(!hist.includes("Review lists"), "the tabs are the shell's (lib/nav.ts)");
   // A History row opens its receipt in the inspector (?item=), keeping the tab.
   assert.match(hist, /href="\/review\?tab=history&amp;item=update%3ABCN%3Ab-changed"/);
 });
@@ -270,21 +240,17 @@ check("a row keeps its selectors and says what kind of record it is", () => {
   for (const kind of ["update", "lesson", "lessons-paused", "inbound"] as const) assert.ok(KIND_LABEL[kind], `${kind} has a label`);
 });
 
-check("what could not be read is a partial block above the list, and an empty list says why it may be empty", () => {
-  const partial = renderToStaticMarkup(h(ReviewScreen, { tab: "needs", index: { needs: [], history: [], unchecked: ["broken: Synthetic read failed", "Inbound: slow"] } }));
+check("what could not be read is a partial block above the list, which a whole reading doesn't have", () => {
+  const partial = renderToStaticMarkup(h(ReviewScreen, { index: { history: [], unchecked: ["broken: Synthetic read failed", "Inbound: slow"] } }));
   assert.match(partial, /data-state="partial"[^>]*role="status"/);
   assert.match(partial, /These could not be read in full: broken: Synthetic read failed; Inbound: slow\./);
-  assert.match(partial, /data-state="empty"/);
-  assert.match(partial, /Nothing found in what could be read\./);
-  assert.ok(!partial.includes("Nothing is waiting for a decision."), "a partial read is never worded as nothing waiting");
-  const clean = renderToStaticMarkup(h(ReviewScreen, { tab: "needs", index: { needs: [], history: [], unchecked: [] } }));
-  assert.match(clean, /Nothing is waiting for a decision\./);
+  const clean = renderToStaticMarkup(h(ReviewScreen, { index: { history: [], unchecked: [] } }));
+  assert.match(clean, /No decided updates yet\./);
   assert.ok(!clean.includes('data-state="partial"'));
-  assert.match(renderToStaticMarkup(h(ReviewScreen, { tab: "history", index: { needs: [], history: [], unchecked: [] } })), /No decided updates yet\./);
 });
 
 check("a message that ends in a period does not leave two", () => {
-  const out = renderToStaticMarkup(h(ReviewScreen, { tab: "needs", index: { needs: [], history: [], unchecked: ["Inbound: Dashboard provider returned an invalid source result."] } }));
+  const out = renderToStaticMarkup(h(ReviewScreen, { index: { history: [], unchecked: ["Inbound: Dashboard provider returned an invalid source result."] } }));
   assert.match(out, /invalid source result\.">|invalid source result\.</);
   assert.ok(!out.includes("result.."), "one period at the end of the sentence");
 });
@@ -502,17 +468,18 @@ check("through the real engine: a set applied and then reverted by hand moves to
 check("the count is wired from the server signals to the rail badge, partial or absent", () => {
   const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
   const read = (rel: string) => fs.readFileSync(path.join(root, rel), "utf8");
-  assert.match(read("lib/data/server.ts"), /reviewBadge\(\)/);
-  assert.match(read("lib/data/server.ts"), /reviewItems: count, reviewPartial: partial/);
+  assert.match(read("lib/data/server.ts"), /reviewItems: counts\.status === "fulfilled" \? counts\.value\.total\.waiting\.now : null/, "the shared counter, which counts the rows of the Review page");
+  assert.match(read("lib/data/server.ts"), /reviewPartial: counts\.status === "fulfilled" && counts\.value\.total\.waiting\.partial/);
   const shell = read("components/shell/Shell.tsx");
-  assert.match(shell, /review: signals\.reviewItems/);
-  assert.equal(shell.split("partial={{ review: signals.reviewPartial }}").length - 1, 2, "the rail and the phone tabs both get it");
+  assert.ok(shell.includes("const waiting = arrived ? { review: { count: arrived.reviewItems, partial: arrived.reviewPartial } } : {};"), "the count and the partial flag, once, and nothing before they arrive");
+  const railNav = shell.match(/<RailNav\b[\s\S]*?\/>/)?.[0] ?? "";
+  assert.ok(railNav.includes("counts={waiting}"), "the rail gets both");
+  const phoneTabs = shell.match(/<PhoneTabs\b[\s\S]*?\/>/)?.[0] ?? "";
+  assert.ok(phoneTabs.includes("waiting={waiting}"), "and so do the phone tabs");
   assert.match(read("app/review/page.tsx"), /await getReviewIndex\(\)/);
   const data = read("lib/data/review.ts");
   assert.ok(data.includes("createReviewReader({ workspaceRoot: WORKSPACE_ROOT })"), "the dashboard binds the reader to this workspace");
   assert.ok(data.includes("reader.get(true)"), "the Review page reads fresh");
-  assert.ok(data.includes("const r = reader.get();"), "and the rail reads through the cache");
-  assert.ok(data.includes("return reviewCount(r, inbound);"), "the rail count adds the Inbound decision requests (reviewCount: no number when the read failed)");
   assert.ok(data.includes("withDeadline(\"Inbound feed\", buildInboundFeed(), INBOUND_WAIT_MS)"), "the page never waits on the Inbound feed without a bound");
   // The read is one listAllUpdates call: listUpdates per project took about 18 s on a real workspace and blocks the process.
   const loader = read("lib/review-reader.ts");

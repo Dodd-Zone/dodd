@@ -1,1 +1,5 @@
-export { default } from "@/components/shell/PageLoading";
+import { ProjectsList } from "@/components/projects/ProjectsList";
+
+export default function Loading() {
+  return <ProjectsList />;
+}

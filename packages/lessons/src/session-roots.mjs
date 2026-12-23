@@ -18,14 +18,16 @@ export const SESSION_ROOTS = [{ kind: "mission", parents: "missions" }];
 /** The top-level content folders that hold sessions. */
 export const SESSION_TOPS = ["missions"];
 
-function subdirs(dir, noAliases) {
+function subdirs(dir, noAliases, onError) {
   try {
     if (noAliases && path.relative(dir, fs.realpathSync.native(dir))) return [];
     return fs
       .readdirSync(dir, { withFileTypes: true })
       .filter((d) => d.isDirectory() && !d.name.startsWith("_"))
       .map((d) => d.name);
-  } catch {
+  } catch (e) {
+    // Only "nothing there" is missing: a file in the place of a folder is damage.
+    if (e.code !== "ENOENT") onError?.(e);
     return [];
   }
 }
@@ -37,17 +39,18 @@ function parentOf(slug) {
 /**
  * Every session folder under contentDir: { rel, abs, name, parent } where rel is
  * content-relative with forward slashes and parent is { kind: "mission", slug, home, sessions }.
+ * A folder that is there and can't be listed is left out; `onError` hears of it.
  */
-export function listSessionFolders(contentDir, { noAliases = false } = {}) {
+export function listSessionFolders(contentDir, { noAliases = false, onError } = {}) {
   const out = [];
   const push = (parent, name) => {
     const rel = `${parent.sessions}/${name}`;
     out.push({ rel, abs: path.join(contentDir, ...rel.split("/")), name, parent });
   };
   for (const root of SESSION_ROOTS) {
-    for (const slug of subdirs(path.join(contentDir, ...root.parents.split("/")), noAliases)) {
+    for (const slug of subdirs(path.join(contentDir, ...root.parents.split("/")), noAliases, onError)) {
       const parent = parentOf(slug);
-      for (const name of subdirs(path.join(contentDir, ...parent.sessions.split("/")), noAliases)) push(parent, name);
+      for (const name of subdirs(path.join(contentDir, ...parent.sessions.split("/")), noAliases, onError)) push(parent, name);
     }
   }
   return out;

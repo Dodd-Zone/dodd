@@ -1,11 +1,11 @@
 import { candidateDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
-import { acceptCandidate, admitCandidate, approveLesson, mergeCandidate, readActivationState, readQueue, rejectCandidate, rejectionOutcomeOf, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
-import { publishOutcome } from "@dodd/core-lib/outcomes";
+import { acceptCandidate, admitCandidate, approveLesson, lessonFromCandidate, mergeCandidate, readActivationState, readQueue, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { invalidateLinkCache } from "@/lib/links";
+import { rejectCandidateItem } from "@/lib/review-decisions";
 import { CHANGED, digestField, shownStateResponse } from "@/lib/review-refusal";
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -17,9 +17,10 @@ const list = (v: unknown) =>
 //           (id, title, summary, category, severity, prompt, tools, portable) applied; a
 //           memory candidate's file becomes a pointer and leaves MEMORY.md. Sent by the
 //           dashboard page (same-origin browser request) the new lesson is approved in the
-//           same request; from anything else it waits on the Pending tab (docs/lessons.md).
+//           same request; from anything else it waits in Review (docs/lessons.md).
 //   merge   adds the candidate as a source of lesson `into`
-//   reject  keeps it in the queue as rejected, so it is not offered again
+//   reject  keeps it in the queue as rejected, so it is not offered again; `note` is the reason,
+//           at most 800 characters, and the dashboard page's own request is recorded as decidedBy "me"
 //   admit   offers a held-back candidate now, over the weekly budget (it counts in the window)
 // 400 with the validation errors when the lesson would not validate.
 // expected (merge also: expectedInto, for the lesson it goes into): the digests the item was shown
@@ -81,16 +82,7 @@ async function decide(req: Request) {
       return NextResponse.json({ cid });
     }
     if (body.action === "reject") {
-      const rejected = rejectCandidate(WORKSPACE_ROOT, cid, { expected });
-      // The private rejection is saved first. A repeat of the rejection publishes the tracked outcome if this try could not.
-      let outcome: { status: string; path: string } | { status: "failed" } | undefined;
-      try {
-        const input = rejectionOutcomeOf(WORKSPACE_ROOT, cid);
-        outcome = input ? publishOutcome(WORKSPACE_ROOT, input) : undefined;
-      } catch {
-        outcome = { status: "failed" }; // the rejection stands; repeating it publishes the outcome
-      }
-      return NextResponse.json({ ...rejected, ...(outcome ? { outcome } : {}) });
+      return NextResponse.json(rejectCandidateItem(cid, { expected, note: str(body.note), ...(sameOriginBrowserRequest(req) ? { decidedBy: "me" } : {}) }));
     }
     return NextResponse.json({ error: "action must be accept, merge, reject or admit" }, { status: 400 });
   } catch (err) {
@@ -98,7 +90,13 @@ async function decide(req: Request) {
     if (shown) return shown;
     const msg = (err as Error).message;
     const status = /^no candidate|already|no lesson|must|required|limit|exists/.test(msg) ? 400 : 500;
-    // A shown candidate whose lesson id was taken since.
-    return NextResponse.json({ error: msg, ...(body.expected !== undefined && /^a lesson "[^"]+" already exists/.test(msg) ? CHANGED : {}) }, { status });
+    return NextResponse.json({ error: msg, ...(body.expected !== undefined && takenSince(cid, msg) ? CHANGED : {}) }, { status });
   }
+}
+
+/** The lesson id a shown candidate has itself was taken since. One that the owner's own edit led to is another matter. */
+function takenSince(cid: string, message: string): boolean {
+  const id = /^a lesson "([^"]+)" already exists/.exec(message)?.[1];
+  const item = id && readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === cid);
+  return !!item && lessonFromCandidate(item).id === id;
 }

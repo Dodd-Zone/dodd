@@ -9,10 +9,10 @@ import type { Receipt } from "@dodd/activation";
 import type { Outcome } from "@dodd/core-lib/outcomes";
 import type { ProposalItem, QueueItem } from "@dodd/lessons";
 import type { Decision } from "@dodd/tasks";
+import type { FeedbackReport } from "@dodd/tasks/feedback";
 import { groupName, KIND_WORD } from "@/lib/activation-view";
 import { REVIEW_KINDS, type ReviewKind } from "@/lib/review-queue";
 
-/** "declined" and "kept" are names only: no store records either yet. */
 export type ReviewOutcome = "answered" | "approved" | "applied" | "rejected" | "kept" | "withdrawn" | "merged" | "declined" | "task" | "lesson" | "issue" | "done" | "archived";
 
 export interface ReviewHistory {
@@ -107,8 +107,8 @@ export function candidateRow(item: QueueItem, byPage: boolean): ReviewHistoryRow
   const into = item.status === "rejected" ? null : item.lesson ?? null;
   return row("candidate", item.cid, {
     title: item.draft.title, outcome: item.status === "accepted" ? "approved" : item.status,
-    detail: into ? `into lesson ${into}` : null, target: into ? lessonTarget(into) : null,
-    decidedAt: item.decidedAt, decidedBy: byPage ? "me" : null,
+    detail: into ? `into lesson ${into}` : item.decisionNote ?? null, target: into ? lessonTarget(into) : null,
+    decidedAt: item.decidedAt, decidedBy: byPage || item.decidedBy === "me" ? "me" : null,
   });
 }
 
@@ -148,6 +148,16 @@ export function updateRow(u: AppliedUpdate, project: string | null): ReviewHisto
   });
 }
 
+export interface DeclinedUpdate { id: string; project: string; reason: string; declinedAt: string; decidedBy?: string; why?: string }
+
+/** A knowledge update that was closed without applying it, with the owner's reason. */
+export function declinedRow(u: DeclinedUpdate, project: string | null): ReviewHistoryRow {
+  return row("update", `${u.project}/${u.id}`, {
+    title: u.reason, project: project ?? u.project, outcome: "declined", decidedAt: u.declinedAt, decidedBy: u.decidedBy === "me" ? "me" : null, detail: u.why,
+    target: { label: "Declined change", href: `/review/updates?${new URLSearchParams({ project: u.project, proposalId: u.id })}` },
+  });
+}
+
 /** An idea that left the queue. `task` finds a task by its id, `title` another idea's title. */
 export function proposalRow(item: ProposalItem, task: (ref: string) => { id: string; label: string } | null, title: (cid: string) => string | null): ReviewHistoryRow | null {
   const { status, outcome = {} } = item;
@@ -158,13 +168,19 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
   const by: Record<Exclude<ProposalItem["status"], "pending">, { detail: string | null; target: ReviewHistoryRow["target"] }> = {
     issue: { detail: ref ? `issue ${ref}` : null, target: url ? { label: "Issue", href: url } : null },
     task: { detail: ref ? `task ${found?.label ?? ref}` : null, target: to },
-    lesson: { detail: "To the lesson candidates", target: { label: "Lesson candidates", href: "/library/lessons?tab=queue" } },
+    lesson: { detail: "To the lesson candidates", target: { label: "Lesson candidates", href: "/review?kind=candidate" } },
     merged: { detail: merged ? `into "${merged}"` : null, target: ref ? { label: merged, href: `/library/proposals?${new URLSearchParams({ idea: ref })}` } : null },
     rejected: { detail: outcome.note ?? null, target: null },
     done: { detail: outcome.note || ref || null, target: to ?? (url ? { label: "Where it is built", href: url } : null) },
   };
   if (!Object.hasOwn(by, status)) return null;
-  return row("proposal", item.cid, { title: item.draft.title, outcome: status, ...by[status], decidedAt: item.decided });
+  return row("proposal", item.cid, { title: item.draft.title, outcome: status, ...by[status], decidedAt: item.decided, decidedBy: item.decidedBy === "me" ? "me" : null });
+}
+
+/** An agent's report that the owner kept; null for the owner's own, which nobody decided, and while it waits. A rejected one is deleted. */
+export function feedbackRow(r: FeedbackReport, title: string): ReviewHistoryRow | null {
+  if (r.by.who !== "agent" || r.state !== "kept") return null;
+  return row("feedback", r.id, { title, outcome: "kept", decidedAt: r.keptAt, decidedBy: "me" }); // only the page's own click keeps one
 }
 
 export interface ArchivedRequest { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; archivedAt: string }

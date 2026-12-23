@@ -263,7 +263,7 @@ the same moment are both kept; when the lock stays taken, the add is refused as 
 
 `buildCounts()` (`@dodd/tasks/counts`) is the one counter for waiting, overdue, due today, open and failing jobs,
 in total and per project. It takes plain lists (tasks, waiting items with opening and closing times, job runs) and
-the owner's time zone, and reads nothing itself. No page uses it yet.
+the owner's time zone, and reads nothing itself. The dashboard serves it as `GET /api/counts`; no page uses it yet.
 
 **Each number** has `now`, `yesterday` and `days` (14 values, oldest first, today last). `now` is the current state,
 so it matches the Tasks list with the same filter. A day before today is the state at the end of that day in the
@@ -276,6 +276,9 @@ owner's zone, worked out from stored times:
 | waiting | each item's opening and closing time |
 | failing jobs | the latest run that had ended by the end of that day failed |
 
+`flow` says for each of the 14 days how many tasks were opened and how many were closed, in total and in each
+project's row. `closed` holds the dropped ones too, `done` only the others. It is `null` when tasks can't be read.
+
 **What the stored times can't tell**, so the counter assumes:
 
 - A due date and a project are today's, on every day: edits and moves aren't recorded.
@@ -283,6 +286,9 @@ owner's zone, worked out from stored times:
 - Every change of status sets `done_at` anew: a task changed from done to dropped counts as open in between.
 - A task or waiting item without a readable opening time was there all along.
 - A waiting source that drops items once they are closed (`dropsClosed`) under-counts the past days.
+- Where a store keeps only the last change of a closed item, the counter takes the earliest closing it knows of, so
+  a past day may miss an item. A question's first answer comes from the activity log; an idea that became a task
+  closed when the task was made; one that became an issue and was later marked done counts on no past day.
 - Whether a job was switched on in the past isn't stored: today's switch is used.
 - A run that was skipped after a failure hides the failure, as in System > Jobs.
 
@@ -296,7 +302,9 @@ run lock) before them. If earlier runs exist that aren't loaded, set `older: tru
 at all gives `null`, never 0, also for `decided` and `detail.dueToday`. Both are named in `unread`. A task file that
 can't be read counts as open, as on the Tasks page, and makes the numbers partial. A job of which only refused runs
 are loaded, with older ones missing, makes failing jobs partial. Past days that runs not loaded would decide are
-`null`.
+`null`. An entry of `unread` with `elsewhere: true` misses only what belongs to no project that is there (Inbound,
+lessons, ideas, feedback, an update of a project that was renamed or removed): it makes the total partial, but no
+project's own number.
 
 **Projects** come ranked by 3 × waiting + 2 × overdue + 1 × due today, then by latest activity; a number that isn't
 known adds nothing to the score, and `unread` names its source. `decided` counts the decisions the owner made that
@@ -306,6 +314,16 @@ name the project: answered questions, and lesson and knowledge update decisions.
 included, and `failedRuns`, the runs that ended failed on each day. `due` leaves out only the status `dropped`: the
 task settings can't tell another closed status that means "not done" from one that means done. `flow` is the tasks
 opened (`created`) and closed (`done_at`, else `updated`) per day.
+
+**`GET /api/counts`** reads the sources and answers with these numbers, with `Cache-Control: no-store`. Waiting is what
+the Review list counts (what can be decided there, and the owner's actions of roadmaps, whose past isn't known), plus what was closed where the store keeps both times (an expired lesson candidate waited
+until it expired and is not a decision); lesson changes, activation, Inbound and rejected feedback reports keep nothing closed, so waiting always
+has `pastPartial: true`. The waiting items are read again when a file they come from changes, and at least every 30
+seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. A new read
+is done in short pieces, so other requests are answered meanwhile, and requests that arrive during it share it. Like the
+Review page, the first read after a lesson change can rewrite the lesson index; the request writes nothing else. It
+never fetches Inbound: a tab not loaded yet is named in `unread` and makes waiting partial. A job definition that
+doesn't load makes failing jobs partial.
 
 ## The brain dump (inbox)
 
@@ -352,6 +370,9 @@ For questions that can wait for you. Each is one JSON file under
 
 - A question is 3-500 characters, with 2-6 options. Free-text answers are allowed
   unless `allow_other: false`.
+- A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
+  most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
+  ignores both fields and still reads and answers the question.
 - Open questions show in Needs you, with one button per option. Those buttons
   and the Roadmap page answer with the state they showed and a request id
   (numbered answers, below): a double click is an exact retry, and a stale page
@@ -872,7 +893,7 @@ workspace points at the core checkout.
 | `inbox_triage` | Turn a note into tasks and move it. |
 | `inbox_archive` | Move a note without tasks. |
 | `project_list` | The projects from the task settings (with their keys) and free-text names already on tasks, the labels in use, and the statuses (with categories) and priorities. |
-| `decision_ask` | Ask a question. |
+| `decision_ask` | Ask a question. `references` (paths) and `sessions` (session ids), at most 10 each, name what it rests on. |
 | `decision_get` | Read a question and its answer; delivers a numbered task answer. |
 | `decision_list` | List questions; delivers pending numbered task answers first. |
 | `activity_list` | Recent activity. |

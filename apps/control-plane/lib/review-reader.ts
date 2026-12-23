@@ -22,7 +22,7 @@ import { activationsFile, loadLessons, pendingApprovals, type PendingReview } fr
 import { listReceipts, pendingGroups, requestsDamaged, requestsFile, stateFile, type PendingGroup } from "@dodd/activation";
 import { buildReviewIndex, createReviewCache, type ReviewIndex, type ReviewInput, type ReviewStamp } from "@/lib/review-index";
 
-const LIMIT = 500;
+export const UPDATE_LIMIT = 500;
 const MAX_LESSONS_STAMPED = 200;
 
 const mtime = (file: string) => {
@@ -76,7 +76,7 @@ export interface ReviewSources extends ReviewInput {
   activation: (Pick<NonNullable<ReviewInput["activation"]>, "status" | "receipts"> & { groups: PendingGroup[] }) | null;
   /** `unchecked` by kind, plus what the stores leave out of their lists: records they had to skip, undecided updates nobody can
    *  decide, damaged requests for checks and restores. No reason holds a path. */
-  unread: { source: "update" | "lesson" | "activation"; reason: string }[];
+  unread: { source: "update" | "lesson" | "activation"; reason: string; elsewhere?: boolean }[];
 }
 
 export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectContextService, "listAllUpdates">): ReviewSources {
@@ -85,16 +85,17 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   let failed = false;
   let updates: ReviewInput["updates"] = [];
   try {
-    const r = (service ?? createProjectContextService({ workspaceRoot })).listAllUpdates({ limit: LIMIT });
+    const r = (service ?? createProjectContextService({ workspaceRoot })).listAllUpdates({ limit: UPDATE_LIMIT });
     updates = r.updates;
     if (r.total > r.updates.length) unchecked.push(`knowledge updates: the newest ${r.updates.length} of ${r.total} are listed`);
     else if (r.truncated) unchecked.push("knowledge updates: the list was cut at the engine's read limit");
     if (unchecked.length) unread.push({ source: "update", reason: "Not every knowledge update is listed: there are too many to read at once." });
     const several = (n: number) => (n === 1 ? "" : "s");
     if (r.skipped) unread.push({ source: "update", reason: `${r.skipped} knowledge update${several(r.skipped)} can't be read.` });
-    const { unavailable = 0, unregistered = 0 } = r.undecided ?? {};
-    if (unavailable) unread.push({ source: "update", reason: `${unavailable} undecided knowledge update${several(unavailable)} can't be shown: a file may have been moved, or a record is damaged.` });
-    if (unregistered) unread.push({ source: "update", reason: `${unregistered} undecided knowledge update${several(unregistered)} can't be shown: the project was renamed or removed.` });
+    const { unavailable = 0, unregistered = 0, interrupted = 0 } = r.undecided ?? {};
+    if (unavailable) unread.push({ source: "update", reason: `${unavailable} undecided knowledge update${several(unavailable)} can't be shown: ${unavailable === 1 ? "its record is" : "their records are"} damaged.` });
+    if (interrupted) unread.push({ source: "update", reason: `${interrupted} interrupted knowledge update${several(interrupted)} can't be shown: a file of ${interrupted === 1 ? "it" : "each"} can't be read here now. Bring it back, then reconcile the update.` });
+    if (unregistered) unread.push({ source: "update", reason: `${unregistered} undecided knowledge update${several(unregistered)} can't be shown: the project was renamed or removed.`, elsewhere: true });
   } catch {
     unchecked.push("knowledge updates");
     unread.push({ source: "update", reason: "The knowledge updates can't be read." });
@@ -122,6 +123,11 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
   }
   return { updates, lessons, activation, unchecked, failed, unread };
 }
+
+/** One knowledge update whole, with its files: listAllUpdates cuts the reason and gives no text. Throws when it can't be read. */
+export const readUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getUpdate({ project, proposalId });
+/** The same from its stored record alone, for one whose file is gone. */
+export const readStoredUpdate = (workspaceRoot: string, project: string, proposalId: string) => createProjectContextService({ workspaceRoot }).getStoredUpdate({ project, proposalId });
 
 export function createReviewReader(opts: { workspaceRoot: string; service?: Pick<ProjectContextService, "listAllUpdates">; now?: () => number }) {
   const cache = createReviewCache<ReviewIndex>({

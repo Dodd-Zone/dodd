@@ -53,6 +53,13 @@ try {
   store.setEnabled("demo", null);
   check("clearing override falls back to config default again", store.isEnabled("demo", true) === true);
 
+  check("a job never switched has no on-since", store.onSince("demo6") === null);
+  store.setOnSince("demo6", "2026-09-01T00:00:00Z");
+  store.setOnSince("demo6", "2026-09-03T00:00:00Z");
+  check("on-since is the last one set", store.onSince("demo6") === "2026-09-03T00:00:00Z");
+  store.setOnSince("demo6", null);
+  check("switching off forgets it", store.onSince("demo6") === null);
+
   // --- mixed timestamp precision (the production seam) ---
   // Stored startedAt always has millis (toISOString); a caller's period boundary
   // may not. A lexicographic compare would read the run as "before" the equal
@@ -97,6 +104,12 @@ try {
   store.setRunUsage(rc, { costUsd: 0.5, deniedTools: [] });
   check("setRunUsage fills cost after the fact", store.getRun(rc)?.costUsd === 0.5 && store.getRun(rc)?.status === "success");
   check("runsSince returns only runs in the window", store.runsSince("demo6", "2026-08-31T00:00:00Z").length === 1 && store.runsSince("demo6", "2026-09-02T00:00:00Z").length === 0);
+  const old = store.startRun({ jobName: "counted", trigger: "cron", startedAt: "2026-05-01T00:00:00Z" });
+  store.finishRun(old, { status: "failed", endedAt: "2026-05-01T00:01:00Z" });
+  store.recordBusyRefusal({ jobName: "counted", trigger: "manual", at: "2026-05-02T00:00:00Z" });
+  store.recordBusyRefusal({ jobName: "counted", trigger: "manual", at: "2026-09-02T00:00:00Z" });
+  const counted = store.runsForCounts("2026-09-01T00:00:00Z").filter((r) => r.jobName === "counted");
+  check("runsForCounts gives the window and the last real run before it, refusals marked", JSON.stringify(counted.map((r) => [r.id === old, r.lockBusy]).sort()) === "[[false,true],[true,false]]");
 } finally {
   store.close();
   rmSync(dir, { recursive: true, force: true });

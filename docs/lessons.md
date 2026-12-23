@@ -11,7 +11,7 @@ session ──> interaction-log.md (schema v2: recurrence-of, lesson-candidate)
    ^                 │
    │           lessons-intake (daily, free) ──> .dodd/lessons/queue.json
    │                                                   │
-   │                         /library/lessons: Accept · Merge · Reject · Escalate
+   │       /review: Accept · Merge · Reject; /library/lessons: made stronger
    │                                                   │
    └── plugin hooks inject <── content/vault/lessons/<id>/README.md
 ```
@@ -21,7 +21,7 @@ session ──> interaction-log.md (schema v2: recurrence-of, lesson-candidate)
   Library (kind `lesson`) and private to it.
 - **Machinery:** the core. That is the `@dodd/lessons` package (plain ESM, so
   the hooks run it with no build step), the hooks in the `dodd` plugin, two jobs
-  in the `dodd-improve` module, the dashboard's Lessons page, and
+  in the `dodd-improve` module, the dashboard's Lessons page and Review, and
   `ops/scripts/lessons.mjs`.
 
 ## The lesson format
@@ -414,7 +414,7 @@ reported and skipped, in every kind of log.
 
 Older logs (no `schema: 2` or `3`) are read tolerantly by the full validator.
 Intake reports malformed YAML and invalid candidate/recurrence fields in every
-source, including older logs, instead of silently discarding candidates. Check a log with `lessons.mjs logs --file <log>`; `/library/knowledge`
+source, including older logs, instead of silently discarding candidates. Check a log with `lessons.mjs logs --file <log>`; `/library/health`
 lists v2 and v3 logs that fail.
 
 ### Session facts
@@ -492,8 +492,8 @@ From them it puts into `<workspace>/.dodd/lessons/queue.json`:
 - **recurrences:** each `recurrence-of`, with whether the lesson had been injected
   in that session (from the log's session id, `session_id` or an older key, and the fire log).
 
-It never writes a lesson. Decisions happen on the dashboard's **Lessons** page
-(`/library/lessons`), or with the CLI:
+It never writes a lesson. Decisions happen on the dashboard's **Review** page
+(`/review`), or with the CLI:
 
 Both intake jobs retain valid entries from partially invalid sources and list
 source-specific errors in their logs and the review pages. `lessons-intake`
@@ -534,8 +534,8 @@ for the user's click ("Approving lesson changes").
 A new candidate (from a log, a report, a memory, the session facts or
 `lessons.mjs migrate`) is **collected** with its evidence first and **offered**
 for a decision after. At most **5** new candidates are offered in any rolling
-7 days. The rest are **deferred**: they wait on the Lessons page under **Held
-back (n)**, with everything the candidate carries, and are offered as places
+7 days. The rest are **deferred**: they wait in Review under **Held
+back**, with everything the candidate carries, and are offered as places
 free up. Nothing is deleted: a held-back candidate that expires (30 days after it was
 collected) comes back on new evidence.
 
@@ -544,8 +544,8 @@ collected) comes back on new evidence.
 - **Not counted.** A candidate that was pending before this change (it has no
   `admittedAt`) stays pending and does not use the budget. A revision of a
   candidate that still waits takes that candidate's status and clock.
-- **Admit now** (the button on a held-back candidate, or
-  `lessons.mjs admit <cid>`) offers one over the budget. It counts in the
+- **Accept or Merge** on a held-back candidate in Review, or
+  `lessons.mjs admit <cid>`, offers it over the budget first. It counts in the
   window like any offered candidate. `lessons.mjs queue --held` lists the held-back ones.
 - **Settings** of the `dodd-improve` module: `maxNewPerWeek` (default 5) and
   `expiryDays` (default 30). A run that is not given them (`lessons.mjs intake`,
@@ -619,17 +619,17 @@ private rejection: if it cannot be written the rejection stands and repeating th
 rejection publishes it under the same ID. Rejections made before receipts existed have no
 outcome.
 
-Each candidate shows where it came from: the session log, report or memory file,
-with buttons that copy its full path and show it in Explorer (Finder). The Lessons
-tab does the same for each lesson's file and `sources:`.
+Each candidate shows where it came from: the session log, report or memory file.
+An open lesson lists its own file and its `sources:`, each with a button that copies
+its path in the workspace.
 
 **Suggestions.** `dodd:improve` leaves a suggestion on the candidates it reviewed:
 `accept` (with the edited draft: title, summary, id, triggers including `input`
 regexes, `detail`, a `guard`), `merge` (a lesson id, which may be the one another
 candidate of the same cluster will create when accepted), `reject`, `tool-fix` (the
-right answer is a code or config change, not a reminder) or `keep`, and why. The
-page shows it; **Use the suggested draft** fills the fields, and a merge target is
-preselected. A suggestion decides nothing; a decision removes it.
+right answer is a code or config change, not a reminder) or `keep`, and why. Review
+shows it with the texts it would change; `accept --use-suggestion` takes those texts.
+A suggestion decides nothing; a decision removes it.
 
 ```bash
 node ops/scripts/lessons.mjs suggest <cid> --action merge --target <lesson-id> --note "<why>"
@@ -671,6 +671,26 @@ decision writes them.
   (docs/dashboard.md, "Review").
 - Without `expected` a decision takes the item as it is stored, as the command line does.
 
+### The owner's notes
+
+A note or reason is at most 800 characters (`NOTE_MAX`); a longer one is refused with a sentence
+that says so, never cut. They are private, like the queue: the tracked outcome of a rejection
+doesn't have them.
+
+- **The reason of a rejection:** `decisionNote` on a candidate (`rejectCandidate`), `outcome.note`
+  on an idea (`rejectProposal`). `decidedBy: "me"` stands beside the time when the owner clicked in
+  the dashboard. Only its own route gives that, after its check of the request; the command line
+  leaves it out. Rejecting a candidate again changes neither.
+- **"Please change this"** (`askCandidateChanges`, `askProposalChanges`) decides nothing: the item
+  waits as before, under the same digest. `changesAsked` holds the last note, its time and the
+  digest of the version it is about (`shown`); `history` holds every one. Read it with
+  `changesAskedOf(kind, item)`: it gives the note only while the item is still that version. When
+  the candidate's source is edited, the revision reads as new, with the note in its history.
+  Agents get the note from `lessons.mjs queue` and `proposals.mjs list` / `show`, which print it
+  with the item while it waits, a held-back one's too; `dodd:improve` and `dodd:maintain` read those
+  and answer it once. Merging another idea into one keeps its note when the note was about
+  the current version.
+
 **Needs you** shows:
 - the number of candidates waiting;
 - lessons that do not validate;
@@ -687,7 +707,7 @@ approved version. Approval is recorded per machine in
 `category`, `status`, `superseded_by`, `severity`, `always`, `guard` and
 `triggers`. The approval is bound to the SHA-256 of those fields' canonical JSON,
 not to the file's bytes. So the body, `sources`, `last_verified`, `tags`,
-`created` and line endings change without approval, and **Verified**, merge, the
+`created` and line endings change without approval, and **Mark verified**, merge, the
 related-link and move rewrites never need one and never approve anything. The
 agent reads the body itself, so a body edit is live at once (an accepted
 limitation for now).
@@ -717,7 +737,7 @@ the public `Origin`, then rewrites `Origin` and `Host` together to the loopback
 address and passes `Sec-Fetch-Site` through.
 
 There is no CLI or MCP approve. `lessons.mjs approve [id]` writes nothing: it
-opens the Pending tab in the browser (`dodd.mjs open --path`), starting the
+opens the lesson changes in Review in the browser (`dodd.mjs open --path`), starting the
 dashboard first if needed. `--print`, or `DODD_NO_BROWSER=1` in the environment,
 only prints the page. Self-tests and the CI runners set the variable; agent
 shells do not, so the tool guard asks before an agent runs `lessons.mjs approve`
@@ -725,13 +745,13 @@ without `--print` or `dodd.mjs open` without `--plan`, and session start tells
 agents to print the link and give it to the user. `lessons.mjs pending` lists
 what waits.
 
-**Who approves what at once.** **Accept** on the Lessons page approves the new
+**Who approves what at once.** **Accept** in Review approves the new
 lesson in the same request; an escalation button applies and approves the rung,
 and refuses (409) while the lesson has a change waiting. The same actions from
 the CLI, a script or an agent write the file and leave the change pending, and
 the CLI says so.
 
-**Where it shows.** The Pending tab count, a Needs you row, one session-start
+**Where it shows.** Review and its number in the menu, a line above the Lessons list, a Needs you row, one session-start
 line naming what waits, and `doctor.mjs` (`lesson approval`).
 
 **The first approval on a machine** (owner decision 2026-12-09: one click, fail
@@ -744,7 +764,7 @@ user approves the current set, tells agents to give the user the link
 say so too. Nothing approves by itself: `upgrade`, `migrate --apply --yes` and
 `doctor` only report what the first approval would do and write nothing.
 
-The Pending tab then shows **Approve current lessons**: the set it approves (each
+`/review/lessons` then shows **Approve current lessons**: the set it approves (each
 lesson's id, title and digest), as committed at git `HEAD`, or as the current
 files in a workspace that is not in git. A lesson whose working file differs
 from `HEAD` is approved as committed, and its working change then waits. A
@@ -873,9 +893,11 @@ It also covers the pack lock and the pack trust record: writing, moving or delet
 `dodd packs trust` with `--write`, in any order of their options (through an MCP
 tool: in a single-line argument). In a shell command, the preview, reading either
 file and `dodd packs untrust` don't ask; an MCP argument that is the path of either
-file asks. A question names one reason. When another one applies too, it is that one
-and not the trust record, except in an MCP call that reaches the other file through a
-link. A call longer than 4000 characters that names the trust record asks about it
+file asks. A question of the guard names every reason that applies, each once (after the
+first one, a file counts by its path as written), and says so when more may apply. The
+guard answers in time on long commands: a call longer than 4000 characters that can't
+be checked within 5 seconds asks, or is refused when a lesson with `guard: deny` is
+meant for that tool. A long call that names the trust record asks about it
 first, a read included.
 
 **Disposable copies do not ask** (owner decision Q53). The state checks above ask
@@ -943,7 +965,7 @@ human-only; a stronger local owner check may follow as a separate package.
   injected, guards included; session start says so once, `validate`, `health`
   and `doctor` report one problem, approving one by one refuses, and the
   migration reports it and writes nothing. A person approves the current set
-  again on the Pending tab; the damaged file is kept for review. A read that
+  again in Review; the damaged file is kept for review. A read that
   fails with `EBUSY`, `EPERM`, `EACCES` or `EAGAIN` (Windows while another process
   replaces the file) is retried a few times before the state counts as damaged;
 - a damaged record for one lesson (its fields do not match their digest): that
@@ -995,7 +1017,7 @@ A lesson that keeps failing moves up the ladder of how it is delivered:
 | 4 | always on |
 | 5 | guard: the tool call is gated |
 
-The Lessons page's **Recurring** tab, `lessons.mjs escalations` and the monthly
+The Lessons page (**Recurring**), `lessons.mjs escalations` and the monthly
 `maintenance-review` report propose the next rung:
 
 - **It recurred after it was injected:** the reminder was not enough. Go to
@@ -1003,12 +1025,12 @@ The Lessons page's **Recurring** tab, `lessons.mjs escalations` and the monthly
 - **It recurred twice without being injected:** its triggers miss. Add prompt
   keywords or a tool regex.
 
-Rungs 4 and 5 apply in one click (**Escalate**). Rungs 2 and 3 need new triggers,
+Rungs 4 and 5 apply in one click (**Give it to every session**, **Ask before matching tool calls**). Rungs 2 and 3 need new triggers,
 so you edit the file. Only recurrences recorded after the last escalation count.
 
 ## Knowledge health
 
-The Library's Knowledge tab (`/library/knowledge`) and the monthly
+The Library's Health page (`/library/health`) and the monthly
 `maintenance-review` report check whether what sessions learn from is still
 true, findable and loadable.
 
@@ -1022,7 +1044,7 @@ true, findable and loadable.
   - `CLAUDE.md` and its `@` imports, with sizes and whether external imports are
     approved;
   - `MEMORY.md` against its 200-line / 25 KB load limit;
-  - the always-loaded total.
+  - the always-loaded total (the report only).
 
 ## The monthly maintenance review
 
@@ -1116,8 +1138,9 @@ node ops/scripts/lessons.mjs migrate gotcha "JQL queries returning"
 node ops/scripts/lessons.mjs migrate memory feedback_teamcity_rest_auth.md
 ```
 
-Each queues a candidate with a draft: edit its summary and triggers on the Lessons
-page, then accept it, or merge it into a lesson that already covers it. A known
+Each queues a candidate with a draft: accept it in Review, or merge it into a
+lesson that already covers it. `lessons.mjs accept` takes another summary
+(`--summary`) and other triggers (`--prompt`, `--draft-file`). A known
 issue keeps its row as the record of the bug; the lesson is what sessions get.
 
 `node ops/scripts/lessons.mjs migrate coverage` (`--json` for the data) says how
@@ -1137,7 +1160,7 @@ node ops/scripts/lessons.mjs match               # the session-start set
 node ops/scripts/lessons.mjs stats --days 14     # injections per lesson; which never fired
 node ops/scripts/lessons.mjs verify <id>         # last_verified = today
 node ops/scripts/lessons.mjs intake              # what lessons-intake does, once
-node ops/scripts/lessons.mjs queue [--all|--held]  # --held: candidates the weekly budget holds back
+node ops/scripts/lessons.mjs queue [--all|--held]  # pending ones, and held-back ones with a note of yours; --held: all the weekly budget holds back
 node ops/scripts/lessons.mjs admit <cid>         # offer a held-back candidate now, over the budget
 node ops/scripts/lessons.mjs accept <cid> [--id x] [--summary s] [--severity s] [--prompt "a,b"] [--portable]
 node ops/scripts/lessons.mjs accept <cid> --draft-file edits.json  # any draft field: triggers.input, detail, guard
@@ -1149,7 +1172,7 @@ node ops/scripts/lessons.mjs suggest --file <suggestions.json> [--by <who>]
 node ops/scripts/lessons.mjs escalations
 node ops/scripts/lessons.mjs escalate <id> <4|5>     # from the CLI the change waits for approval
 node ops/scripts/lessons.mjs pending             # lesson changes waiting for approval (read-only)
-node ops/scripts/lessons.mjs approve [id] [--print]   # opens the Pending tab; writes nothing
+node ops/scripts/lessons.mjs approve [id] [--print]   # opens Review; writes nothing
 node ops/scripts/lessons.mjs migrate ki|gotcha|memory <what>
 node ops/scripts/lessons.mjs logs [--all] [--file <log>]
 node ops/scripts/lessons.mjs health [--json]
@@ -1188,7 +1211,7 @@ the fire log.
   keep `always: true` for a handful.
 - **A summary that works on its own,** in one sentence: the symptom and the fix.
 - **Sources** that point at the sessions it came from, so it can be checked later.
-- **Keep it current:** press **Verified** (or `lessons.mjs verify`) when you
+- **Keep it current:** press **Mark verified** (or `lessons.mjs verify`) when you
   confirm a lesson still holds, and set `status: superseded` with `superseded_by`
   rather than deleting.
 - **Mark it `portable: true`** only when it holds no org or personal detail, so it

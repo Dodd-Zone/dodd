@@ -62,7 +62,6 @@ export function Section<T>({
   emptyText,
   emptyTitle,
   emptyAction,
-  emptyBrief,
   skeletonRows = 3,
   footnote,
   children,
@@ -81,8 +80,6 @@ export function Section<T>({
   /** The kit Empty (glyph, one sentence, one action) in place of the plain text; `emptyText` then sits behind a details link. */
   emptyTitle?: string;
   emptyAction?: { label: string; href: string };
-  /** A passing check as one quiet line (a check mark and these words); `emptyText` sits behind a details link. */
-  emptyBrief?: string;
   skeletonRows?: number;
   /** A meta line under the body, derived from resolved data — where it came
    *  from and how old it is. Shown only when the state is ready. */
@@ -126,14 +123,6 @@ export function Section<T>({
                   <p>{emptyText}</p>
                 </details>
               </EmptyBlock>
-            ) : emptyBrief ? (
-              <div className="s-empty s-empty--ok">
-                <span className="s-empty-brief">{emptyBrief}</span>
-                <details className="st-more">
-                  <summary>Details</summary>
-                  <p>{emptyText}</p>
-                </details>
-              </div>
             ) : (
               <div className="s-empty">{emptyText}</div>
             )

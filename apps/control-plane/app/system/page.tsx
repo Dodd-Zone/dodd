@@ -1,32 +1,57 @@
-// System > Jobs (/system, frame 0175; phone 0176, 0177): job health, the schedule controls, and any health
-// data modules declare for it (what /pulse was; /pulse redirects here with
-// ?job=). The feed that was the Activity tab (?tab=activity) is Activity >
-// Feed now (/activity, Q90); the old address redirects there.
+// System > Jobs (/system): the scheduled jobs, and under them the health data that modules declare for this page (page: pulse) and that
+// no pack page lists. What the address holds (?q=, ?status=, ?source=, ?runner=, the open ?job=) is the list's. Older addresses lead
+// here: /pulse (app/pulse/page.tsx), ?tab=jobs and the filters' former names (lib/old-addresses.ts); ?tab=activity is Activity > Feed.
+// System > Versions and updates (/system?tab=versions): the core and every pack (components/versions/).
+// System > Providers (/system?tab=providers): from which homes Dodd reads the agents' sessions.
 
 import { redirect } from "next/navigation";
-import { PulseView } from "@/components/pulse/PulseView";
+import { Suspense } from "react";
+import { JobsList } from "@/components/jobs/JobsList";
+import { PageUpdated } from "@/components/page/PageUpdated";
+import { ProvidersList } from "@/components/providers/ProvidersList";
+import { RecordTitle } from "@/components/shell/RecordTitle";
+import { VersionsView } from "@/components/versions/VersionsView";
+import { HealthSources } from "@/components/pulse/HealthSources";
+import { PageHeading } from "@/components/ui/PageFrame";
 import { buildPulseSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
-import { systemTabRedirect } from "@/lib/legacy-system-tabs";
+import { renamedQuery, systemTabRedirect } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
+import { loadJobsPage } from "@/lib/pages/jobs";
+import { expectedHomes, loadProvidersPage } from "@/lib/pages/providers";
 
 export const dynamic = "force-dynamic";
 
-// Module health sources (page: pulse) under the job table; a source a pack page
-// lists is on that page instead (lib/data/packs.ts).
-const healthSources = () => toHealthSources(buildPulseSources);
+type Query = Record<string, string | string[] | undefined>;
+const isProviders = ({ tab }: Query) => [tab].flat()[0] === "providers";
 
-export default async function SystemPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const sp = await searchParams;
-  const moved = systemTabRedirect(sp);
+/** A source's filter chips link to ?tab=<source>&filter=<id>, as on a pack page. */
+async function Health({ query: { tab, filter } }: { query: Query }) {
+  const health = await toHealthSources(buildPulseSources);
+  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+  return health.length ? <div className="dodd-jobs-health"><HealthSources health={health} query={{ tab: one(tab), filter: one(filter) }} /></div> : null;
+}
+
+export default async function SystemPage({ searchParams }: { searchParams: Promise<Query> }) {
+  const query = await searchParams;
+  const moved = systemTabRedirect(query);
   if (moved) redirect(moved);
+  if (query.tab === "versions") return <VersionsView />;
+  if (isProviders(query)) return <ProvidersList view={loadProvidersPage()} expected={expectedHomes()} />;
+  const renamed = renamedQuery("/system", new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v]))));
+  if (renamed !== null) redirect(renamed ? `/system?${renamed}` : "/system");
+  const view = loadJobsPage();
   return (
-    <div className="sys">
-      <div className="sys-body">
-        <PulseView health={await healthSources()} />
-      </div>
-    </div>
+    <>
+      <RecordTitle />
+      <PageHeading title="System" sub={<PageUpdated view={view} />} />
+      <JobsList view={view} />
+      <Suspense><Health query={query} /></Suspense>
+    </>
   );
 }
 
-export const metadata = pageMeta("/system");
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Query> }) {
+  const query = await searchParams;
+  return pageMeta("/system", query.tab === "versions" ? query : isProviders(query) ? { tab: "providers" } : {});
+}
