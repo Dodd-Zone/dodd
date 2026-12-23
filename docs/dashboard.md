@@ -1754,7 +1754,7 @@ are at the top of the file.
   An `act` that changes a file while the page is open waits for `listening()` first, and says `once: true`.
   A fixture that is a program of its own is started with `run("<file>", ...)`: it gets the same clock, and counted ids.
 - **It stays in its workspace.** The dashboard of a state refuses to run a job, to update and to restart, also with `open`.
-- **Add a page:** copy `states/projects.mjs`, say something about every state of its row, and enter it in `PAGES` in `e2e/lab/rows.mjs`.
+- **Add a page:** copy `states/projects.mjs`, name its export like its row, and say something about every state of the row. The file is found by itself.
 - **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
   `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.
 
