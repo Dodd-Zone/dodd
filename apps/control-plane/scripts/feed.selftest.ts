@@ -170,8 +170,8 @@ async function main() {
   put(".dodd/updates/history/a.json", { schema: 1, source: "updater", attempt: "a1", state: "updated", startedAt: ago(50), at: ago(45), what: ["core 0.1.0 -> 0.2.0"] });
   const old = new Date(Date.now() - 45 * 86_400_000).toISOString();
   put(`.dodd/activity/${old.slice(0, 7)}.jsonl`, [
-    { at: old, kind: "task.created", ref: "T-0001", title: "An old line that says dashboard", actor: "dashboard" },
-    { at: old, kind: "task.status", ref: "T-0001", title: "An old line without an actor" },
+    { at: old, kind: "task.created", ref: "T-0901", title: "An old line that says dashboard", actor: "dashboard" },
+    { at: old, kind: "task.status", ref: "T-0901", title: "An old line without an actor" },
   ].map((l) => JSON.stringify(l)).join("\n") + "\n" + '{"at":"cut');
 
   const one = (rows: FeedRow[], match: (r: FeedRow) => boolean) => {
@@ -318,11 +318,12 @@ async function main() {
     old({ kind: "task.status", ref: moved.id, title: "Old move", detail: "todo -> done" });
     await wait();
     old({ kind: "task.status", ref: moved.id, title: "Old move, status gone", detail: "done -> shipped" });
-    const story = async () => (await all()).rows.filter((r) => r.ref === moved.id && r.event !== "task.created").map((r) => [r.title.replace(`${moved.key ?? moved.id} `, ""), r.event]).reverse();
-    assert.deepEqual(await story(), [["Status story", "task.closed"], ["Old move", "task.closed"], ["Old move, status gone", "task.status"]]);
+    const story = async () => (await all()).rows.filter((r) => r.ref === moved.id && r.event !== "task.created").map((r) => [r.title.replace(`${moved.key ?? moved.id} `, ""), r.detail, r.event]).reverse();
+    // Whatever name a line has, the row has the task's; and a status its label.
+    assert.deepEqual(await story(), [["Status story", "To do -> Done", "task.closed"], ["Status story", "To do -> Done", "task.closed"], ["Status story", "Done -> Shipped", "task.status"]]);
     const settingsBefore = fs.readFileSync(at("content/tasks/settings.yaml"), "utf8");
     put("content/tasks/settings.yaml", `${settingsBefore}statuses:\n  - {id: todo, label: To do, category: open}\n  - {id: done, label: Done, category: active}\n  - {id: dropped, label: Dropped, category: closed}\n`);
-    assert.deepEqual(await story(), [["Status story", "task.closed"], ["Old move", "task.status"], ["Old move, status gone", "task.status"]]);
+    assert.deepEqual((await story()).map((r) => r[2]), ["task.closed", "task.status", "task.status"]);
     put("content/tasks/settings.yaml", settingsBefore);
 
     // A name used twice: a ref and an address only for the note the line was written about.
@@ -349,7 +350,7 @@ async function main() {
     old({ kind: "inbox.edited", ref: kept.id, title: "Old edit", detail: "content", href: `/library?item=${encodeURIComponent(kept.id)}` });
     const refs = async (title: string) => (await titled(title)).map((r) => [r.ref, r.href, r.change]);
     const open = `/inbox?note=${encodeURIComponent(kept.id)}`;
-    assert.deepEqual([await refs("Old capture"), await refs("Old capture, another note"), await refs("Old edit")], [[[kept.id, open, null]], [[null, null, null]], [[null, null, { fields: ["text"] }]]]);
+    assert.deepEqual([(await refs("Kept since")).slice(0, 1), await refs("Old capture, another note"), await refs("Old edit")], [[[kept.id, open, null]], [[null, null, null]], [[null, null, { fields: ["text"] }]]]);
 
     // The list is a list: a property may be called anything a property may be called.
     const edited = tasks.updateNote(contentDir, kept.id, { title: "Listed", fields: { content: "a", name: "b" }, body: "words", name: "listed" });

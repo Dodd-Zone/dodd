@@ -26,8 +26,9 @@ const ROUTES = [
   ["/roadmaps", "/roadmaps", "Work", "work", "roadmaps"],
   ["/inbox", "/inbox", "Work", "work", "inbox"],
   ["/inbound", "/inbound", "Work", "work", "inbound"],
-  ["/review", "/review", "Review", "review", ""],
-  ["/review/activation", "/review/activation", null, "review", ""],
+  ["/review", "/review", "Review", "review", "waiting"],
+  ["/review?tab=history", "/review?tab=history", "Review", "review", "history"],
+  ["/review/activation", "/review/activation", null, "review", "waiting"],
   ["/library", "/library", "Knowledge", "knowledge", "library"],
   ["/library/lessons", "/library/lessons", "Knowledge", "knowledge", "lessons"],
   ["/library/proposals", "/library/proposals", "Knowledge", "knowledge", "proposals"],
@@ -50,7 +51,7 @@ const ROUTES = [
   ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
   ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
   ["/review/question/Q-1", "/?question=Q-1", "Today", "today", ""],
-  ["/review/feedback/f-1", "/review", "Review", "review", ""],
+  ["/review/feedback/f-1", "/review", "Review", "review", "waiting"],
 ];
 const KEYS = [["1", "/"], ["2", "/review"], ["3", "/projects"], ["4", "/tasks"], ["5", "/library"], ["6", "/sessions"], ["7", "/system"]];
 

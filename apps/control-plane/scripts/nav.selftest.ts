@@ -3,7 +3,7 @@
 //   - the rail is the destinations Today, Review, Projects, Work, Knowledge,
 //     Activity, System, in that order, with number keys 1-7;
 //   - every page it shows has a page file, and one that is not built shows nowhere;
-//   - their pages, in tab order: Work = Tasks, Missions, Roadmaps,
+//   - their pages, in tab order: Review = Waiting, History (one address, told apart by ?tab=); Work = Tasks, Missions, Roadmaps,
 //     Inbox, Inbound; Knowledge = the Library's sections; Activity = Sessions,
 //     Feed; System = Jobs, Versions and updates. Work opens Tasks;
 //   - display.pages still hides workspace pages (Work then opens Missions),
@@ -58,7 +58,6 @@ check("rail destinations in order with number keys 1-7 (D17)", () => {
   assert.deepEqual(destinations.map((d) => d.label), ["Today", "Review", "Projects", "Work", "Knowledge", "Activity", "System"]);
   const review = destinations.find((d) => d.id === "review")!;
   assert.equal(review.href, "/review");
-  assert.equal(review.children.length, 0, "Review holds no pages");
 });
 
 check("destinations open the right pages", () => {
@@ -74,7 +73,7 @@ check("destination tabs in the frames' order", () => {
   assert.deepEqual(kids(destinations, "activity"), ["sessions", "feed"]);
   assert.deepEqual(kids(destinations, "system"), ["jobs", "versions", "providers"]);
   assert.deepEqual(kids(destinations, "today"), []);
-  assert.deepEqual(kids(destinations, "review"), []);
+  assert.deepEqual(kids(destinations, "review"), ["waiting", "history"]);
   assert.deepEqual(kids(destinations, "projects"), []);
   const hrefs = Object.fromEntries(destinations.flatMap((d) => d.children).map((c) => [c.id, c.href]));
   assert.equal(hrefs.feed, "/activity");
@@ -128,7 +127,10 @@ check("paths land on their destination and page", () => {
   assert.equal(at("/projects/ATLAS"), "projects");
   assert.equal(at("/tasks/T-0008"), "work/tasks");
   assert.equal(at("/library/item/missions/x/README.md"), "knowledge/library");
-  assert.equal(at("/review/lesson/x"), "review");
+  assert.equal(at("/review"), "review/waiting");
+  assert.equal(at("/review?item=lesson%3Ax"), "review/waiting", "an open item is under Waiting");
+  assert.equal(at("/review?tab=history&item=lesson%3Ax"), "review/history");
+  assert.equal(at("/review/lesson/x"), "review/waiting");
   assert.equal(at("/tasks/settings"), "work/tasks");
   assert.equal(at("/library"), "knowledge/library");
   assert.equal(at("/library/lessons"), "knowledge/lessons");
@@ -197,6 +199,12 @@ check("More (0186) lists the pages of the destinations that are not tabs", () =>
   assert.ok(noReview.some((s) => s.id === "review") === false && noReview[0].id === "projects");
   const withoutTabs = moreSections(destinations.filter((d) => d.id !== "review" && d.id !== "work"));
   assert.deepEqual(withoutTabs.map((s) => s.id), ["projects", "knowledge", "activity", "system"]);
+});
+
+check("the palette can tell a tab from others: one whose label needs its destination has a name of its own", () => {
+  const names = resolveNav().pages.map((p) => p.name ?? p.label);
+  assert.ok(names.includes("What waits for you") && names.includes("Review history"));
+  assert.ok(!names.includes("Waiting") && !names.includes("History"));
 });
 
 check("number keys select destinations only: 1-7 in rail order, nothing for 8, 9 or other keys", () => {

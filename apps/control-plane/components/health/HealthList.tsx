@@ -90,7 +90,7 @@ const PROBLEM: RecordKind<RecordView<HealthProblem>, ListedProblem> = {
   param: "problem",
   from: "/api/health/problem",
   all: { href: "/library/health", label: "All checks" },
-  absent: "The address may be wrong, or this version of Dodd doesn't have it.",
+  words: { missing: (id) => `No check called “${id}”. The address may be wrong, or this version of Dodd doesn't have it.` },
   of: (check) => check.id,
   known: (check) => ({ title: check.title, status: statusOf(check) }),
   header: (check) => ({ title: check.title, status: statusOf(check) }),

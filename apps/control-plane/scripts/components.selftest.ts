@@ -259,11 +259,11 @@ check("The styles of the owner's line in the phone's More exist", () => {
   for (const name of ["dodd-more-owner", "dodd-more-dot"]) assert.ok(source.includes(`"${name}"`) && css.includes(`.${name} {`), name);
 });
 
-check("RailNav: the current destination is the page (Today, Review) or holds it (the others)", () => {
+check("RailNav: the current destination is the page (Today) or holds it (the others)", () => {
   const marks = (current: string) =>
     [...rail({ current }).matchAll(/<a [^>]*aria-current="([^"]+)"[^>]*data-page="([^"]+)"|<a [^>]*data-page="([^"]+)"[^>]*aria-current="([^"]+)"/g)].map((m) => `${m[2] ?? m[3]}=${m[1] ?? m[4]}`);
   assert.deepEqual(marks("today"), ["today=page"]);
-  assert.deepEqual(marks("review"), ["review=page"]);
+  assert.deepEqual(marks("review"), ["review=true"], "Waiting and History are its tabs");
   assert.deepEqual(marks("work"), ["work=true"], "Work's tab row marks the page");
   assert.deepEqual(marks(""), [], "nothing outside a destination");
 });
@@ -279,7 +279,9 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   assert.match(work, /data-page="tasks"[^>]*aria-current="page"/, "a page under a tab marks that tab");
   assert.match(work, /data-page="inbound"[\s\S]*?<span data-part="count">99\+<\/span>/);
   assert.equal(html(h(DestinationTabs, { nav, address: "/", badges: {} })), "");
-  assert.equal(html(h(DestinationTabs, { nav, address: "/review", badges: {} })), "");
+  const review = html(h(DestinationTabs, { nav, address: "/review?tab=history", badges: { waiting: 9 } }));
+  assert.match(review, /data-page="waiting"[^>]*href="\/review"[\s\S]*?<span data-part="count">9<\/span>/);
+  assert.deepEqual([...review.matchAll(/data-page="([^"]+)"[^>]*aria-current="page"/g)].map((x) => x[1]), ["history"]);
   assert.equal(html(h(DestinationTabs, { nav, address: "/projects/ATLAS", badges: {} })), "", "Projects has no tabs");
   // A page that is a `?tab=` of another's address marks its own tab.
   const byQuery = nav.map((d) => (d.id === "system" ? { ...d, children: [...d.children, { ...d.children[0]!, id: "versions", href: "/system?tab=versions", tab: "versions" }] } : d));

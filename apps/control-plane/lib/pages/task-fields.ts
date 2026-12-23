@@ -29,10 +29,10 @@ export interface TasksView {
 
 const MARK: Record<TaskCategory, StatusName> = { open: "todo", active: "running", waiting: "waiting", blocked: "blocked", closed: "done" };
 
-/** What a row says about the state of a task. One that is not started is late once its day has passed; one that waits keeps saying so. */
+/** What a row says about the state of a task. One that is not started is overdue once its day has passed; one that waits keeps saying so. */
 export function stateOf(t: Task, statuses: readonly TaskStatusDef[], today: string): { kind: StatusName; label: string } {
   const is = categoryOfTask(t);
-  if (is === "open" && t.due && t.due < today) return { kind: "late", label: "Late" };
+  if (is === "open" && t.due && t.due < today) return { kind: "late", label: "Overdue" };
   return { kind: t.status === "dropped" ? "skipped" : MARK[is], label: statuses.find((s) => s.id === t.status)?.label ?? t.status };
 }
 
