@@ -9,7 +9,6 @@
 // through, so a project or label filter narrows the week too. A task sits on its
 // deadline when that is close, else on its planned day (marked). Every task is
 // a button that opens it in the inspector; nothing is capped, the page scrolls.
-// Today keeps a one-line summary of this (components/today/TodayView.tsx).
 
 import { useMemo } from "react";
 import Link from "next/link";
@@ -17,7 +16,7 @@ import { Icon } from "@/components/ui/Icon";
 import { buildWorkPlan, type PlanTask, type WorkPlan } from "@/lib/data/today-plan";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 
-/** The plan Today summarises, over these tasks, with no limit on the open list (the plan's default keeps Today's list short; "No dates" is built from it). */
+/** The whole plan over these tasks, with no limit on the open list (the plan's default keeps a list short; "No dates" is built from it). */
 export function weekPlanOf(tasks: Task[], today: string, projects: ProjectChoice[], priorities: TaskPriorityDef[]): WorkPlan {
   return buildWorkPlan(tasks, today, projects, { priorities, openLimit: Number.MAX_SAFE_INTEGER });
 }

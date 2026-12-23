@@ -14,6 +14,7 @@ import type { CleanHtml } from "@dodd/ui/document/html";
 import { FilterSelect } from "@/components/page/FilterSelect";
 import { ListContext } from "@/components/page/record-context";
 import { useRecordPanel } from "@/components/page/RecordPanel";
+import { useAdoptedEntries } from "@/components/page/use-adopted-entries";
 import { useListAddress } from "@/components/page/use-list-address";
 import { useListSteps } from "@/components/page/use-list-steps";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
@@ -206,11 +207,17 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   // A link to a stream or a phase opens it, takes the filter away where that hides it, and puts the focus there.
   const [target, setTarget] = useState<string | null>(null);
   useEffect(() => {
-    const go = () => setTarget(hashTarget());
+    const go = (e?: HashChangeEvent) => {
+      // Back from a task to an address with a section: that link was followed before the task opened. To follow it again would take
+      // the focus off the row and lose the place.
+      if (e && new URL(e.oldURL).searchParams.has("task")) return;
+      setTarget(hashTarget());
+    };
     go();
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
   }, []);
+  useAdoptedEntries();
   useEffect(() => {
     if (!target) return;
     const stream = view.streams.find((s) => s.anchor === target || s.phases.some((p) => p.anchor === target));
@@ -229,8 +236,6 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     setTarget(null);
     at.scrollIntoView({ block: "start" });
     (phase ? at : at.querySelector("summary"))?.focus({ preventScroll: true });
-    // A link is followed once. Left in the address, closing a task would go back to it: the focus and the reader's place would be lost.
-    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
   });
   const go = (anchor: string) => (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

@@ -14,7 +14,7 @@ export function NotFoundView({ places }: { places: NavDestination[] }) {
         title="This address does not match a page"
         actions={
           <Link href="/" className="c-btn c-btn--open">
-            <span>Go to Today</span>
+            <span>Go to Overview</span>
           </Link>
         }
       >
