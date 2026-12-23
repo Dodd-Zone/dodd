@@ -15,13 +15,14 @@
 // full form goes through the same /api/inbox call.
 //
 // Closing keeps what is typed, also over a reload: it stands there when the dialog opens again. Cancel throws it
-// away, and asks first.
+// away, and asks first. A note on its way is kept too, until the answer says that it is saved. Where no answer came, the
+// Inbox's list says whether it was; while that can't be read, the dialog says that it isn't known.
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { slugify } from "@dodd/tasks/derive";
 import { createItem } from "@/lib/api-client";
-import { captureToInbox, getTaskSettings, localDate } from "@/lib/tasks-client";
+import { ApiError, captureToInbox, getTaskSettings, localDate } from "@/lib/tasks-client";
 import { kindDestination, kindLabel } from "@/lib/kind-meta";
 import { contentView } from "@/lib/content-model-client";
 import { refreshWhenBack } from "@/components/page/use-refresh";
@@ -31,9 +32,27 @@ import { askDiscard, showNotice } from "@/components/shell/AppDialog";
 import { leave } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { Select } from "@/components/primitives/Select";
-import { afterSending, useTyped } from "@/lib/typed-text";
+import { afterSending, LOST_MS, tabId, useTyped } from "@/lib/typed-text";
 
 const NO_NOTE = { text: "", project: "" };
+/** A note on its way: what was sent, from which tab and since when. */
+const NONE_OUT = { text: "", project: "", tab: "", since: 0 };
+type Sent = typeof NONE_OUT;
+/** A note of this window is being sent or looked for. One that a reload has cut off is on no way any more. */
+let onItsWay = false;
+/** How far the browser's clock may be ahead of the workspace's. */
+const CLOCKS_MS = 60_000;
+
+interface Listed { title: string; text: string; captured: string }
+/** Words without what the Inbox lays out in its own way: line ends, the "#" of a heading and the ":" after a name. */
+const words = (s: string) => s.replace(/[\s#:]+/g, "");
+/** Whether a note of the list is the one that was sent: captured since, with the same words. */
+function isSent(note: Listed, sent: Sent): boolean {
+  if (!(Date.parse(note.captured) >= sent.since - CLOCKS_MS)) return false;
+  const [all, title, typed] = [words(note.text), words(note.title), words(sent.text)];
+  // As typed; with the name before it, where the text begins with that name; under a heading, which stands twice.
+  return all === typed || words(note.title + note.text) === typed || all === title + typed;
+}
 
 export function CaptureModal() {
   const { captureOpen, capturePreset, closeCapture, fireRefresh } = useShellUI();
@@ -52,6 +71,10 @@ export function CaptureModal() {
   const setText = (next: (now: string) => string) => setNote((now) => ({ ...now, text: next(now.text) }));
   const setProject = (key: string) => setNote((now) => ({ ...now, project: key }));
   const [saved, setSaved] = useState<string | null>(null);
+  const [out, setOut] = useTyped("capture-out", NONE_OUT);
+  /** The last look into the Inbox failed: whether `out` was saved isn't known. */
+  const [unsure, setUnsure] = useState(false);
+  const [again, lookAgain] = useState(0);
   // The task projects a note can be filed under (optional; the note stays in the Inbox either way).
   const [projects, setProjects] = useState<{ key: string; name: string }[]>([]);
   // "More options" moves focus to the full form's Title (the button that had it is gone).
@@ -72,7 +95,7 @@ export function CaptureModal() {
     // A choice without a word typed is not worth keeping: the next note would go to that project.
     if (!text.trim()) setNote(NO_NOTE);
     if (!itemTyped) setItem(blank);
-    const goesOn = itemTyped && !text.trim();
+    const goesOn = itemTyped && !text.trim() && !out.text;
     if (goesOn) setFocusTitle(true);
     setMode(presetSlug || preferred !== "inbox-item" || goesOn ? "item" : "dump");
   }, [captureOpen, capturePreset]); // eslint-disable-line react-hooks/exhaustive-deps -- as it stands when the dialog opens
@@ -92,6 +115,57 @@ export function CaptureModal() {
     return () => { live = false; };
   }, [captureOpen, setNote]);
 
+  // A note that no answer came for, and that nothing here waits for: looked for when this window comes, and again when the dialog opens.
+  useEffect(() => {
+    if (!out.text || onItsWay) return;
+    const wait = out.tab === tabId() ? 0 : out.since + LOST_MS - Date.now();
+    if (wait > 0) {
+      const later = setTimeout(() => lookAgain((n) => n + 1), wait);
+      return () => clearTimeout(later);
+    }
+    void look(out);
+  }, [captureOpen, out.since, again]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each occasion
+
+  /** Takes the note off its way; false where that was done already. */
+  function arrived(sent: Sent): boolean {
+    let mine = false;
+    setOut((now) => {
+      mine = now.since === sent.since;
+      return mine ? NONE_OUT : now;
+    });
+    return mine;
+  }
+  /** Back into the box, before what was typed since. */
+  function putBack(sent: Sent, why: string) {
+    if (!arrived(sent)) return;
+    setNote((now) => (now.text.trim() ? { ...now, text: `${sent.text}\n${now.text}` } : { text: sent.text, project: sent.project }));
+    void showNotice(`${why} The note is back in the box: “${sent.text}”`, { title: "Not saved" });
+  }
+  function savedAs(title: string) {
+    setSaved(title);
+    fireRefresh();
+    void refreshWhenBack(router);
+  }
+  /** It is saved if the Inbox has it (true). Only a list that was read says that it hasn't. `failure`: why the answer is missing, to be told. */
+  async function look(sent: Sent, failure?: string): Promise<boolean> {
+    onItsWay = true;
+    try {
+      const res = await fetch("/api/inbox", { cache: "no-store" }).catch(() => null);
+      const list = res?.ok ? ((await res.json().catch(() => null)) as { notes?: Listed[] } | null) : null;
+      setUnsure(!list?.notes);
+      if (!list?.notes) {
+        if (failure) void showNotice(`${failure} It isn't known whether the note was saved, and the Inbox can't be read. The note is kept here.`, { title: "Not known if saved" });
+        return false;
+      }
+      const found = list.notes.find((n) => isSent(n, sent));
+      if (!found) putBack(sent, `${failure ?? "No answer came."} It is not among the waiting notes of the Inbox.`);
+      else if (arrived(sent)) savedAs(found.title);
+      return Boolean(found);
+    } finally {
+      onItsWay = false;
+    }
+  }
+
   if (!captureOpen) return null;
 
   const view = contentView();
@@ -105,20 +179,34 @@ export function CaptureModal() {
 
   async function dump() {
     const value = text.trim();
-    if (!value || busy) return;
+    if (!value || busy || onItsWay) return;
+    // One at a time: what became of the last one is found out before the next goes out.
+    if (out.text) {
+      if (out.tab !== tabId() && Date.now() < out.since + LOST_MS) return void showNotice("A note from another window is still on its way. What you typed stays here. Try again in a moment.", { title: "Not sent yet" });
+      setBusy(true);
+      const there = await look(out, "The note before this one got no answer.");
+      setBusy(false);
+      if (!there) return;
+    }
+    const sent = { text: value, project, tab: tabId(), since: Date.now() };
+    onItsWay = true;
     setBusy(true);
-    // The box empties as the note is sent, so whatever is typed next is a new note (never the sent text again).
-    // A failed save puts the note back in front of anything typed since, and the notice quotes it.
+    setSaved(null);
+    setUnsure(false);
+    // Kept as on its way before the box empties, so it is in the browser all the time. Whatever is typed next is a new note.
+    setOut(sent);
     setText(() => "");
     try {
       const made = await captureToInbox(value, "capture", project || undefined);
-      setSaved(made.title);
-      fireRefresh();
-      void refreshWhenBack(router);
+      arrived(sent);
+      savedAs(made.title);
     } catch (err) {
-      setText((cur) => (cur.trim() ? `${value}\n${cur}` : value));
-      void showNotice(`${(err as Error).message} The note is back in the box: “${value}”`, { title: "Not saved" });
+      // A refusal saved nothing. After anything else it may have been saved, with only the answer lost.
+      const why = `${(err as Error).message.replace(/\.$/, "")}.`;
+      if (err instanceof ApiError && err.status < 500) putBack(sent, why);
+      else await look(sent, why);
     } finally {
+      onItsWay = false;
       setBusy(false);
     }
   }
@@ -237,7 +325,7 @@ export function CaptureModal() {
                 />
               )
             ) : null}
-            <p className="cm-sub" role="status">{saved ? `Saved to Inbox: ${saved}` : "Saves to Inbox as a note, not a task."}</p>
+            <p className="cm-sub" role="status">{out.text ? (unsure && !busy ? `It isn't known whether this was saved: “${out.text}”` : `Saving: “${out.text}”`) : saved ? `Saved to Inbox: ${saved}` : "Saves to Inbox as a note, not a task."}</p>
           </div>
           <div className="capture-footer">
             <button type="button" className="btn" id="capture-more" onClick={() => { setMode("item"); setFocusTitle(true); }}>

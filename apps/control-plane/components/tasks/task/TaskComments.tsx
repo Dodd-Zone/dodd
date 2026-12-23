@@ -11,28 +11,12 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
 import { addTaskComment } from "@/lib/tasks-client";
-import { useTyped } from "@/lib/typed-text";
+import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
 
 /** The tasks with a comment on its way from this window. One that a reload has cut off is on no way any more. */
 const sending = new Set<string>();
 /** A comment on its way: from which tab and since when, and how many with the same words there were before it. */
 const NONE = { text: "", tab: "", since: 0, before: 0 };
-/** After this long another tab may ask what became of it: the one that sent it is gone. */
-const LOST_MS = 60_000;
-
-/** This tab, also after a reload. */
-function tabId(): string {
-  const fresh = Math.random().toString(36).slice(2);
-  try {
-    const known = sessionStorage.getItem("dodd.tab");
-    if (known) return known;
-    sessionStorage.setItem("dodd.tab", fresh);
-  } catch {
-    // no storage: then this window is a tab of its own each time
-  }
-  return fresh;
-}
-
 export function TaskComments({ record: { task, comments, asOf }, ...at }: { record: RecordView<TaskRecord>; level: 2 | 3 }) {
   const { change, busy, error, forget } = useChange();
   const timeZone = useWorkspaceZone() ?? "UTC";

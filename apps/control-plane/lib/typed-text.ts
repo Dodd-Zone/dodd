@@ -60,6 +60,21 @@ function subscribe(drawn: () => void) {
   };
 }
 
+/** This tab, also after a reload. */
+export function tabId(): string {
+  const fresh = Math.random().toString(36).slice(2);
+  try {
+    const known = sessionStorage.getItem("dodd.tab");
+    if (known) return known;
+    sessionStorage.setItem("dodd.tab", fresh);
+  } catch {
+    // no storage: then this window is a tab of its own each time
+  }
+  return fresh;
+}
+/** What is sent is noted with its tab until the answer comes. After this long another tab may ask what became of it: the one that sent it is gone. */
+export const LOST_MS = 60_000;
+
 /** As useState, for text that must not be lost. `nothing`: the form in which nothing is typed yet; then nothing is kept. */
 export function useTyped<T>(name: string, nothing: T): [T, (next: T | ((now: T) => T)) => void] {
   const text = useSyncExternalStore(subscribe, () => kept(name), () => null);
