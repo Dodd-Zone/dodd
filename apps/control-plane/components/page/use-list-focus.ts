@@ -17,6 +17,7 @@ interface Place {
   /** Its title, for rows with the same address, such as the steps of a roadmap. */
   title?: string;
 }
+const linkOf = (a: Element): Pick<Place, "href" | "title"> => ({ href: a.getAttribute("href") ?? "", title: a.textContent ?? undefined });
 /** The row that was opened; one with its address when its title is gone. */
 const openedRow = (rows: Element[], { href, title }: Place) => {
   const same = rows.map((row) => row.querySelector<HTMLElement>(LINK)).filter((a) => a?.getAttribute("href") === href);
@@ -41,7 +42,7 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   const rows = () => Array.from(list.current?.querySelectorAll(".dodd-row") ?? []);
 
   const path = usePathname();
-  const last = useRef("");
+  const last = useRef<Pick<Place, "href" | "title">>({ href: "" });
   const leaving = useRef<{ key: string; limit: number } | null>(null);
   useLayoutEffect(() => {
     const key = placeKey();
@@ -56,7 +57,7 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     const place = back.current;
     if (place && ready && limit >= place.limit) {
       back.current = null;
-      last.current = place.href;
+      last.current = { href: place.href, title: place.title };
       sessionStorage.removeItem(placeKey() ?? "");
       // Whoever types in the search by now stays there.
       if (!document.activeElement?.matches("input")) {
@@ -82,8 +83,8 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   useLayoutEffect(() => () => {
     if (!leaving.current) return;
     const { key, limit } = leaving.current;
-    const row = list.current?.contains(document.activeElement) ? document.activeElement!.closest(".dodd-row")?.querySelector(LINK)?.getAttribute("href") : null;
-    sessionStorage.setItem(key, JSON.stringify({ href: row ?? last.current, limit, tops: scrolled() } satisfies Place));
+    const row = list.current?.contains(document.activeElement) ? document.activeElement!.closest(".dodd-row")?.querySelector(LINK) : null;
+    sessionStorage.setItem(key, JSON.stringify({ ...(row ? linkOf(row) : last.current), limit, tops: scrolled() } satisfies Place));
   }, []);
 
   // Beside a record the list is narrower and its rows are higher; on a phone the record lies over it. The open row stays where it stood,
@@ -129,11 +130,11 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
       onFocus: (e: FocusEvent) => { held.current = { in: e.target, row: rows().findIndex((row) => row.contains(e.target)) }; },
       onBlur: () => { held.current = null; },
       onClickCapture: (e: MouseEvent) => {
-        const href = (e.target as Element).closest(LINK)?.getAttribute("href");
+        const link = (e.target as Element).closest(LINK);
         const key = placeKey();
-        if (href) last.current = href;
-        if (open || !href || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        sessionStorage.setItem(key, JSON.stringify({ href, limit, tops: scrolled(), title: (e.target as Element).closest(LINK)?.textContent ?? undefined } satisfies Place));
+        if (link?.getAttribute("href")) last.current = linkOf(link);
+        if (open || !link?.getAttribute("href") || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        sessionStorage.setItem(key, JSON.stringify({ ...linkOf(link), limit, tops: scrolled() } satisfies Place));
       },
     },
   };
