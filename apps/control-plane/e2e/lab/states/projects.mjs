@@ -19,7 +19,7 @@ export const P16 = {
     "unknown-labels": { change: ({ ws }) => writeLabels(ws, ["OLD", "OLD", "MISC", "a-label-that-somebody-typed-in-full-a-long-time-ago", "2026-01-01-notes"]), expect: "5 tasks use project labels that are not projects" },
     "broken-files": { change: ({ ws }) => fs.writeFileSync(manifest(ws, "KITE"), "version: 1\nkey: KITE\nname: [\n"), act: ({ page }) => page.getByText("Details").click(), expect: ["1 project can't be read: KITE", "content/projects/kite/project.yaml is not a valid project file"] },
     "without-project": { url: "/tasks?project=none", expect: "No project" },
-    add: { act: async ({ page }) => { await add(page); }, expect: "Where its files are on this computer" },
+    add: { act: async ({ page }) => { await add(page); }, expect: "Where its files are on the computer Dodd runs on" },
     "folder-missing": {
       act: async ({ page, ws }) => {
         await add(page);

@@ -5,10 +5,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { scopeHref } from "@dodd/tasks/selectors";
 import { Button, Disclosure, InlineAlert, ProjectRow, TextLink } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
+import { useOpenedEarly } from "@/components/page/use-opened-early";
 import type { Loading } from "@/components/page/use-page-view";
 import { order, pick, search, type ListFields } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
@@ -55,7 +55,7 @@ const keysOf = (read?: PageView<ProjectsPage>) => (read ? [...read.rows.map((p) 
 export function ProjectsList({ view }: { view?: Loading<ProjectsPage> }) {
   const router = useRouter();
   /** While a project is added: the keys that were taken when the dialog opened. */
-  const [adding, setAdding] = useState<string[] | null>(null);
+  const [adding, setAdding] = useOpenedEarly<string[]>("add-project", !view);
   const add = (taken: string[], variant?: "primary") => <Button variant={variant} icon="plus" onClick={() => setAdding(taken)}>Add project</Button>;
   return (
     <>
@@ -76,7 +76,7 @@ export function ProjectsList({ view }: { view?: Loading<ProjectsPage> }) {
           />
         )}
       />
-      {adding ? (
+      {view && adding ? (
         <AddProject
           takenKeys={adding}
           onClose={() => setAdding(null)}

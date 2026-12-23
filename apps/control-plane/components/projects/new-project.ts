@@ -46,7 +46,7 @@ export function refusedAt(issues: readonly { field: string; message: string }[])
     if (twice === "key") fields.key ??= "Another project has this key.";
     else if (twice === "name") fields.name ??= "Another project has this name.";
     else if (Object.hasOwn(NEW_PROJECT, field)) fields[field as FieldName] ??= message;
-    else rest.push(`${field}: ${message}`);
+    else rest.push(message.startsWith("Project manifest ") ? message : `${field}: ${message}`); // a broken project file names itself
   }
   return { fields, rest };
 }

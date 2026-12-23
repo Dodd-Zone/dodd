@@ -69,6 +69,11 @@ test("what the server refuses stands at its field", async () => {
   // Two at the same moment: the store has the last word.
   assert.deepEqual(refusedAt([{ field: "projects", message: "That project key already exists." }, { field: "project", message: "name Sample is used twice" }]), { fields: { key: "Another project has this key.", name: "Another project has this name." }, rest: [] });
 
+  put("content/projects/broken/project.yaml", "version: 1\nkey: [\n");
+  const broken = refusedAt((await add({ key: "NEW", name: "New one" })).issues ?? []);
+  assert.match(broken.rest.join(), /^Project manifest \S*broken\/project\.yaml is invalid\.$/, "a broken project file is named, and not the settings");
+  fs.rmSync(path.join(root, "content/projects/broken"), { recursive: true });
+
   put(SETTINGS, "projects: [\n");
   const { status, issues = [] } = await add({ key: "NEW", name: "New one" });
   const { fields, rest } = refusedAt(issues);

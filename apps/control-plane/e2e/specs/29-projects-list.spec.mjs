@@ -219,6 +219,41 @@ const openDialog = async (page) => {
   await dialog(page).waitFor();
 };
 
+// The button is there before the page is: the dialog opens as soon as the page has come, and not later over a page that was left meanwhile.
+flow("projects.add-early", desktop, async ({ page, go }) => {
+  const isPage = (u) => u.pathname === "/projects";
+  const opener = page.locator(".dodd-toolbar").getByRole("button", { name: "Add project" });
+  const early = async () => {
+    let answer;
+    const gate = new Promise((done) => { answer = done; });
+    await page.route(isPage, async (route) => {
+      const { rsc, "next-router-prefetch": ahead } = route.request().headers();
+      if (rsc && !ahead) await gate;
+      await route.continue().catch(() => {});
+    });
+    await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+    await opener.click();
+    assert.equal(await dialog(page).count(), 0);
+    return async () => { answer(); await page.unroute(isPage); };
+  };
+  await go(`${dashboard.base}/roadmaps`);
+  const arrive = await early();
+  await arrive();
+  await dialog(page).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+
+  await go(`${dashboard.base}/roadmaps`);
+  const late = await early();
+  await page.getByRole("link", { name: "Knowledge", exact: true }).first().click();
+  await page.waitForURL("**/library");
+  await late();
+  await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+  await page.waitForURL("**/projects");
+  await eventually(async () => assert.deepEqual(await expectCount(page), [10, 12]));
+  assert.equal(await dialog(page).count(), 0, "a press on a page that was left opens nothing later");
+});
+
 // The last one here: it writes the task settings, which the others don't have.
 flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
   const settings = path.join(ws, "content", "tasks", "settings.yaml");
@@ -263,6 +298,12 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
       await folder.fill(path.join(ws, "not-there"));
       await folder.press("Enter");
       await dialog(page).getByText("This path no longer exists").waitFor();
+      const file = path.join(ws, "a-file.txt");
+      fs.writeFileSync(file, "made up\n");
+      await folder.fill(file);
+      await folder.press("Enter");
+      await dialog(page).getByText("This is a file. Choose a folder.").waitFor();
+      fs.rmSync(file);
       await folder.fill(ws);
       await page.getByRole("option", { name: /^Use “/ }).waitFor();
       await folder.press("Enter");
@@ -289,6 +330,10 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
     await eventually(async () => assert.deepEqual(await expectCount(page), [11, 13]));
     await openDialog(page);
     assert.equal(await field(page, "Name").inputValue(), "", "the next one starts empty");
+    await field(page, "Name").fill("Not this one");
+    await field(page, "Name").fill("");
+    await press(page, "Cancel");
+    await dialog(page).waitFor({ state: "detached" }); // nothing is typed, so nothing is asked
   } finally {
     fs.rmSync(settings, { force: true });
   }

@@ -28,6 +28,9 @@ last change.
 (suggested from the name), description and folder. It writes the project into `content/tasks/settings.yaml` (`POST /api/tasks/projects`);
 from the list the settings of the new project open after it. A key or a name that already names another project is refused,
 also when only a `project.yaml` has it. What is typed stays in the browser until the project is made or discarded.
-What a project is about and its other folders are set in Task settings.
+Its "About" page and its other folders are set in Task settings.
+
+The button is there before the page is: `components/page/use-opened-early.ts` opens the dialog when the page has come, on this page and
+for "Create task" on Tasks.
 
 A long description takes at most two lines in the list.

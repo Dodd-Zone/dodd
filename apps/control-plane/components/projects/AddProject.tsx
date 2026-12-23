@@ -1,6 +1,6 @@
 "use client";
 
-// Add project: a name, a key, what it is for and its folder. The colour, the logo and the rest are in the project's settings. Opened from the
+// Add project: a name, a key, what it is for and its folder. The colour is picked and can be changed in the project's settings. Opened from the
 // Projects list and from Task settings. What is typed stays in this browser until the project is there or the
 // form is cancelled, also after closing and a reload. Browser tests: e2e/specs/29-projects-list.spec.mjs.
 
@@ -16,11 +16,11 @@ import { asKey, bodyOf, keyProblem, NEW_PROJECT, problemsIn, refusedAt, shownIn,
 
 const settingsOf = (key: string) => `/projects/${encodeURIComponent(key)}?tab=settings`;
 
-/** The folders the picker shows, and whether the chosen one is there. */
+/** The folders the picker shows, and what the chosen one is. */
 function useFolders(dir: string) {
   const [listing, setListing] = useState<FsListing | null>(null);
   const [failed, setFailed] = useState<string>();
-  const [gone, setGone] = useState("");
+  const [kind, setKind] = useState<string>();
   const asked = useRef(0);
   const browse = async (folder?: string) => {
     const mine = ++asked.current;
@@ -34,12 +34,13 @@ function useFolders(dir: string) {
     }
   };
   useEffect(() => {
+    setKind(undefined);
     if (!dir) return;
     let live = true;
-    statPaths([dir]).then(({ kinds }) => { if (live && kinds[dir] === "missing") setGone(dir); }, () => {});
+    statPaths([dir]).then(({ kinds }) => { if (live) setKind(kinds[dir]); }, () => {});
     return () => { live = false; };
   }, [dir]);
-  return { listing, browseError: failed, onBrowse: (folder?: string) => void browse(folder), missing: Boolean(dir) && gone === dir };
+  return { isFile: kind === "file", picker: { listing, browseError: failed, onBrowse: (folder?: string) => void browse(folder), missing: kind === "missing" } };
 }
 
 /**
@@ -67,15 +68,20 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
   useEffect(() => { if (refused) fields.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus(); }, [refused]);
 
   const shown = shownIn(form, name, takenKeys);
-  const typed = JSON.stringify(form) !== JSON.stringify(NEW_PROJECT);
+  const typed = Object.values(form).some(Boolean);
   useKeptText(typed);
-  const folders = useFolders(shown.dir);
+  const { isFile, picker } = useFolders(shown.dir);
+  const noFolder = isFile ? "This is a file. Choose a folder." : undefined;
   const set = (field: FieldName) => (to: string) => {
     if (sending.current) return;
     setFailed(null);
     // The key is suggested from the name, so another name may be another key.
     setWrong(({ [field]: _, key, ...rest }) => (key && field !== "key" && (field !== "name" || form.key !== null) ? { ...rest, key } : rest));
-    setForm((now) => ({ ...now, [field]: to }));
+    // Emptied by hand, it is a form in which nothing was typed. With a given name it isn't: then the name was taken out.
+    setForm((now) => {
+      const next = { ...now, [field]: to };
+      return name || Object.values(next).some(Boolean) ? next : NEW_PROJECT;
+    });
   };
   const refuse = (what: Problems) => {
     setWrong(what);
@@ -85,7 +91,7 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
   const create = async (event: FormEvent) => {
     event.preventDefault();
     if (sending.current) return;
-    const problems = problemsIn(shown, takenKeys);
+    const problems = { ...problemsIn(shown, takenKeys), ...(noFolder ? { dir: noFolder } : {}) };
     if (Object.keys(problems).length) return refuse(problems);
     sending.current = true;
     setBusy(true);
@@ -110,14 +116,15 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
     } catch (e) {
       const { fields: at, rest } = refusedAt(e instanceof ApiError ? e.issues : []);
       const known = Object.values(at);
-      const unanswered = e instanceof TypeError;
+      // 502 and 504 come from something between the browser and the dashboard.
+      const unanswered = e instanceof TypeError || (e instanceof ApiError && [502, 504].includes(e.status));
       const why = [...known, ...rest].join(" ") || (e as Error).message;
       if (!stays()) {
         toast(unanswered ? `The dashboard did not answer, so it is not known whether ${shown.key} was added.` : `${shown.key} was not added: ${why}`, { tone: "error" });
         return;
       }
       if (known.length) refuse(at);
-      if (unanswered) setFailed("The dashboard did not answer, so it is not known whether the project was added. Look in the list before you try again.");
+      if (unanswered) setFailed("The dashboard did not answer, so it is not known whether the project was added. Try again: if it was, its key is refused.");
       else if (rest.length || !known.length) setFailed(`The project was not added: ${rest.join(" ") || why}`);
     } finally {
       sending.current = false;
@@ -158,8 +165,8 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
         <Field label="Description" error={wrong.description} help="What belongs in this project">
           <Textarea rows={2} value={shown.description} maxLength={500} readOnly={busy} onChange={(e) => set("description")(e.target.value)} />
         </Field>
-        <Field label="Folder" error={wrong.dir} help="Where its files are on this computer. A task's files open there.">
-          <PathPicker foldersOnly value={shown.dir} onValueChange={set("dir")} disabled={busy} {...folders} />
+        <Field label="Folder" error={wrong.dir ?? noFolder} help="Where its files are on the computer Dodd runs on. A task's files open there.">
+          <PathPicker foldersOnly value={shown.dir} onValueChange={set("dir")} disabled={busy} {...picker} />
         </Field>
       </form>
     </Dialog>
