@@ -82,6 +82,13 @@ CREATE TABLE IF NOT EXISTS jobs_state (
   last_success_at TEXT,
   next_due_at     TEXT
 );
+
+-- When a job was last switched on. A table of its own: an older Dodd never looks at it, while a new column
+-- in the two tables above would make it refuse the database (the parity check in store.ts).
+CREATE TABLE IF NOT EXISTS job_switches (
+  job_name TEXT PRIMARY KEY,
+  on_since TEXT NOT NULL
+);
 `;
 
 // Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS leaves

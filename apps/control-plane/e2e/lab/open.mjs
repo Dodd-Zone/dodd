@@ -181,7 +181,7 @@ const madeUpPlace = (page, root) => page.evaluate((places) => {
   for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
     if (node.parentElement?.closest("script, style")) continue;
     if (node.nodeType === Node.TEXT_NODE) { if (change(node.data) !== node.data) node.data = change(node.data); } else {
-      for (const name of ["title", "aria-label", "placeholder"]) { const text = node.getAttribute(name); if (text && change(text) !== text) node.setAttribute(name, change(text)); }
+      for (const name of ["title", "data-tip", "aria-label", "aria-description", "aria-valuetext", "placeholder", "alt"]) { const text = node.getAttribute(name); if (text && change(text) !== text) node.setAttribute(name, change(text)); }
     }
   }
 }, [root, root.replaceAll("\\", "/")]);
@@ -253,8 +253,8 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       page.setDefaultTimeout(15_000);
       const problems = [];
       page.on("pageerror", (e) => { problems.push(e.message); errors.push(e.message); });
-      // The page hears of a changed file only from then on.
-      const listens = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/events"));
+      // The page hears of a changed file only from then on. The time runs from here, so it holds the opening of the page too.
+      const listens = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/events"), { timeout: 60_000 });
       listens.catch(() => {}); // most states don't ask
       try {
         await spec.before?.(page);

@@ -13,6 +13,7 @@
 // --skip-build     reuse .next-e2e from an earlier run
 // --browser <exe>  this Chrome or Edge
 // --at-once <n>    states at the same time, default 2
+// --part <n>/<of>  every <of>th of these states, beginning with the <n>th: together the parts are all of them
 // Exit code 1: a state was not reached. There is no picture of it then; the others are written.
 import fs from "node:fs";
 import os from "node:os";
@@ -26,7 +27,7 @@ import { collect, dataOf, report } from "./lab/texts.mjs";
 
 const { values, positionals: [command, ...words] } = parseArgs({
   allowPositionals: true,
-  options: { widths: { type: "string" }, out: { type: "string" }, browser: { type: "string" }, "skip-build": { type: "boolean", default: false }, "at-once": { type: "string", default: "2" } },
+  options: { widths: { type: "string" }, out: { type: "string" }, browser: { type: "string" }, "skip-build": { type: "boolean", default: false }, "at-once": { type: "string", default: "2" }, part: { type: "string", default: "1/1" } },
 });
 const stop = (text) => { console.error(`lab: ${text}`); process.exit(2); };
 
@@ -45,6 +46,10 @@ try { chosen = find(words); } catch (e) { stop(e.message); }
 const widths = (values.widths?.split(",") ?? (command === "pictures" ? Object.keys(SIZES) : ["1920", "390"])).map(Number);
 const wrong = widths.filter((w) => !SIZES[w]);
 if (wrong.length) stop(`no such width: ${wrong.join(", ")}. There are ${Object.keys(SIZES).join(", ")}`);
+const [, part, parts] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(values.part)?.map(Number) ?? [];
+if (!(part <= parts)) stop(`--part ${values.part} is not <n>/<of>, for example 2/3`);
+const jobs = chosen.flatMap((row) => row.names.map((name) => ({ row, name, spec: row.states[name].spec }))).filter((_, i) => i % parts === part - 1);
+if (!jobs.length) stop(`--part ${values.part} has no state: there are fewer than that`);
 const out = path.resolve(values.out ?? path.join(APP, "screenshots", "lab"));
 
 const tsconfig = path.join(APP, "tsconfig.json");
@@ -75,7 +80,6 @@ if (!values["skip-build"]) {
 
 // Playwright would end this process on Ctrl-C itself, before the dashboards are stopped.
 const browser = await launchBrowser(playwright, values.browser, { args: STEADY, handleSIGINT: false, handleSIGTERM: false });
-const jobs = chosen.flatMap((row) => row.names.map((name) => ({ row, name, spec: row.states[name].spec })));
 const queue = [...jobs];
 /** Also the ones that are still starting. */
 const running = new Set();

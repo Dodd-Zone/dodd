@@ -2,12 +2,19 @@
 import fs from "node:fs";
 import * as lessons from "@dodd/lessons";
 import { lessonFile, writeLesson, writeLessons } from "../../fixtures/lessons.mjs";
+import { settled } from "../../lib/record.mjs";
 
 const USED = "Preserve idempotency keys across refund retries";
 const FOLDER = "content/vault/lessons";
 const APPROVALS = ".dodd/lessons/activations.json";
 const at = (id) => `/library/lessons?lesson=${id}`;
-const verify = (page) => page.locator(".dodd-panel").getByRole("button", { name: "Mark verified", exact: true }).click();
+/** A panel that has just come refuses a press. */
+const verify = async (page) => {
+  const button = page.locator(".dodd-panel").getByRole("button", { name: "Mark verified", exact: true });
+  await button.waitFor();
+  await settled(page);
+  await button.press("Enter");
+};
 const approveAll = ({ ws, remove }) => {
   remove(APPROVALS);
   lessons.createBaseline(ws, (id) => fs.readFileSync(lessonFile(ws, id), "utf8"));
