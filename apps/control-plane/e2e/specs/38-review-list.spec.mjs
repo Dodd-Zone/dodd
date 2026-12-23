@@ -291,6 +291,7 @@ flow("review.once", desktop, async ({ page, go }) => {
   const writes = watchWrites(page);
   await go(url("?q=kiwi"));
   await openRow(page, "Kiwi 1");
+  await button(page, "Yes").waitFor();
   await settled(page);
   await button(page, "Yes").dblclick();
   await opened(page, ids[1], "Kiwi 2");
