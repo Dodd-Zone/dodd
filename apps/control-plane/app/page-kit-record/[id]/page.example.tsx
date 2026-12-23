@@ -1,4 +1,4 @@
-import { idOf } from "@/lib/pages/record-view";
+import { idOf } from "@/lib/pages/words";
 import { loadExampleRecord } from "../example-record";
 import { ExampleRecordPage } from "../ExampleRecords";
 
