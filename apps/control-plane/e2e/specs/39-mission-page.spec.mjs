@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { readme, works, writeMissions } from "../fixtures/missions.mjs";
+import { readme, RETRIES, works, writeMissions } from "../fixtures/missions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -81,6 +81,10 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
       await page.setViewportSize({ width, height: 1080 });
       await expectNotClipped(page);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth < 1), `no sideways scroll at ${width}px`);
+      // The link to the roadmap is no wider than the room kept for it: wider, it would lie over the bar.
+      const room = await checkpoints.locator(".mp-road-room").boundingBox();
+      const link = await checkpoints.getByRole("link", { name: "Payments 2027" }).boundingBox();
+      assert.ok(link.x >= room.x - 1, `the link fits its room at ${width}px: ${JSON.stringify({ room, link })}`);
     }
     return;
   }
@@ -128,10 +132,14 @@ flow("mission.page-status", { server: "empty", kinds: ["desktop"] }, async ({ pa
     await go(url("", "style-guide"));
     const button = head(page).getByRole("combobox", { name: "Status", exact: true });
     await button.waitFor();
-    await settled(page);
-    const onHold = async () => {
+    // A control that has just come, or just closed a layer, refuses a press: each choice waits first.
+    const choose = async () => {
+      await settled(page);
       await button.press("Enter");
       await page.getByRole("option", { name: "On hold", exact: true }).click();
+    };
+    const onHold = async () => {
+      await choose();
       await page.getByRole("button", { name: "Make it On hold" }).press("Enter");
     };
 
@@ -145,6 +153,16 @@ flow("mission.page-status", { server: "empty", kinds: ["desktop"] }, async ({ pa
     assert.ok(reason.y >= control.y + control.height, "the reason does not stand under the button");
     await page.unroute("**/api/missions/move");
 
+    // Somebody else was faster: nothing is replaced, and the button says what it is now.
+    await choose();
+    fs.writeFileSync(file, was.replace(/^status: .*$/m, "status: complete"));
+    await page.getByRole("button", { name: "Make it On hold" }).press("Enter");
+    await head(page).getByRole("alert").filter({ hasText: "The status is now “Complete”: it was changed elsewhere" }).waitFor();
+    assert.equal(await button.innerText(), "Complete");
+    assert.match(fs.readFileSync(file, "utf8"), /^status: complete$/m);
+    fs.writeFileSync(file, was);
+    await eventually(async () => assert.equal(await button.innerText(), "Active"));
+
     await onHold();
     await eventually(async () => assert.equal(await button.innerText(), "On hold"));
     assert.match(fs.readFileSync(file, "utf8"), /^status: on-hold$/m);
@@ -156,6 +174,108 @@ flow("mission.page-status", { server: "empty", kinds: ["desktop"] }, async ({ pa
   } finally {
     fs.writeFileSync(file, was);
   }
+});
+
+flow("mission.page-unread", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
+  // A roadmap and a task file that can't be read are named, and the rest of the page stands.
+  const stream = RETRIES(ws);
+  const was = fs.readFileSync(stream, "utf8");
+  const broken = path.join(ws, "content", "tasks", "T-0999-broken.md");
+  try {
+    fs.writeFileSync(stream, "phases: [");
+    fs.writeFileSync(broken, "---\nid: [\n---\n");
+    await go(url());
+    await page.getByText("Some of this mission can't be read").waitFor();
+    await page.getByText("2 sources").waitFor();
+    await section(page, "Checkpoints").getByText("None that can be read.").waitFor();
+    assert.match(await said(metric(page, "Checkpoints")), /unavailable/i);
+    assert.equal(await section(page, "Tasks").getByRole("listitem").count(), 9);
+    await section(page, "README").getByRole("heading", { name: "Goal" }).waitFor();
+  } finally {
+    fs.writeFileSync(stream, was);
+    fs.rmSync(broken, { force: true });
+  }
+
+  // What waits: a source of it that wasn't read makes no 0, and without an answer the page says so.
+  const nothing = { projects: {}, missions: {}, steps: {} };
+  await page.route("**/api/ties", (route) => route.fulfill({ json: { ...nothing, partial: true, unread: [{ source: "question", reason: "The file is locked" }] } }));
+  await go(url());
+  await page.getByText("Some of this page can't be read: Questions").waitFor();
+  assert.match(await said(metric(page, "Waiting on me")), /unavailable.*Can't be read in full/i);
+  await page.unroute("**/api/ties");
+  await page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+  await go(url());
+  await page.getByText("Some of this page can't be read: What waits for you, Agents").waitFor();
+  await section(page, "Tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).waitFor();
+});
+
+flow("mission.page-stays", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
+  const file = readme(ws, "Payouts reliability");
+  const was = fs.readFileSync(file, "utf8");
+  const change = async (words) => {
+    fs.writeFileSync(file, was.replace("## Goal", `${words}\n\n## Goal`));
+    await page.locator("#readme").getByText(words).waitFor();
+  };
+  try {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await go(url());
+    const tasks = section(page, "Tasks");
+    await section(page, "Waiting on me").waitFor();
+    await settled(page);
+    await tasks.locator("summary", { hasText: "Done · 2" }).click();
+    await eventually(async () => assert.equal(await tasks.getByRole("listitem").count(), 11));
+    const row = tasks.getByRole("link", { name: "Tell partners about the new limits" });
+    await row.focus();
+    const at = await page.evaluate(() => window.scrollY);
+    assert.ok(at > 0, "the page is scrolled");
+
+    await change("Written under the reader.");
+    assert.match(await focused(page), /Tell partners about the new limits/);
+    assert.equal(await page.evaluate(() => window.scrollY), at);
+    assert.equal(await tasks.getByRole("listitem").count(), 11);
+
+    await row.press("Enter");
+    await sheet(page).and(page.locator('[data-state="ready"]')).waitFor();
+    await change("Written while a task is open.");
+    assert.equal(await sheet(page).count(), 1);
+    assert.equal(await page.evaluate(() => !!document.activeElement.closest(".dodd-over")), true, "the focus stays in the task");
+    assert.match(page.url(), /\?task=/);
+  } finally {
+    fs.writeFileSync(file, was);
+  }
+});
+
+flow("mission.page-late", { server: "empty", kinds: ["desktop"] }, async ({ page, go }) => {
+  const at = () => page.evaluate(() => document.activeElement.id);
+  const blur = () => page.evaluate(() => document.activeElement.blur());
+  const nothing = { projects: {}, missions: {}, steps: {}, partial: false, unread: [] };
+
+  // Nothing waits when the page comes: a question that comes later moves neither the page nor the focus.
+  let waits = false;
+  await page.route("**/api/ties", (route) => (waits ? route.continue() : route.fulfill({ json: nothing })));
+  await go(url("#waiting"));
+  await eventually(async () => assert.match(await said(metric(page, "Waiting on me")), /Waiting on me 0/));
+  await blur();
+  waits = true;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await section(page, "Waiting on me").waitFor();
+  await settled(page);
+  assert.notEqual(await at(), "waiting");
+
+  // A reader who has gone on before what waits is read is not taken back.
+  await page.unroute("**/api/ties");
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route("**/api/ties", async (route) => { await held; await route.continue(); });
+  await page.reload();
+  await section(page, "Tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).waitFor();
+  await settled(page);
+  await page.keyboard.press("Shift");
+  await blur();
+  release();
+  await section(page, "Waiting on me").waitFor();
+  await settled(page);
+  assert.notEqual(await at(), "waiting");
 });
 
 flow("mission.page-address", { server: "empty" }, async ({ page, go }) => {

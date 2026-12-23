@@ -53,7 +53,9 @@
 .mp-head { display: flex; align-items: center; justify-content: flex-end; gap: var(--dodd-space-lg); }
 .mp-head > .dodd-progress { flex: 0 1 144px; min-width: 40px; }
 .mp-head .dodd-progress > [data-part='figure'] { display: none; }
-.mp-road-room, .mp-road > a { box-sizing: border-box; display: inline-block; max-width: 240px; overflow: hidden; font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); text-overflow: ellipsis; white-space: nowrap; }
+.mp-road-room, .mp-road > a { box-sizing: border-box; display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The font stands on the wrapper: an inline link takes it from there, and it is as wide as its room. */
+.mp-road-room, .mp-road { font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
 .mp-road-room { visibility: hidden; }
 .mp-road { position: absolute; top: 0; right: var(--dodd-space-lg); display: flex; align-items: center; min-height: var(--dodd-size-row-min); }
 .mp-open { display: inline-flex; color: var(--dodd-color-text-muted); }
@@ -67,5 +69,6 @@
 }
 @media (max-width: 760px), (pointer: coarse) {
   .mp-road > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+  .mp-road > a > [data-part='label'] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .mp-road { min-height: var(--dodd-size-control-phone); }
 }

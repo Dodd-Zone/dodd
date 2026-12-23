@@ -7,7 +7,7 @@ leads there. The panel shows the eight most urgent open tasks with a link to the
   checkpoints done, open tasks (yours and the agents') and what waits on you.
 - **Waiting on me**, **Checkpoints** by stream (a stream with work left is open, its roadmap is a link in its header) and **Tasks**,
   the finished ones folded. A link to `#waiting`, `#checkpoints`, `#tasks` or `#readme` leads to that section.
-- **README**: the file as it stands, without the heading that the title repeats, with its frontmatter folded as "Details" and its path
+- **README**: the file as it stands, without its first heading (the title stands over the page already), with its frontmatter folded as "Details" and its path
   to copy. It stands beside the work where the window is wide.
 - A task opens over the page (`?task=<id>`), and closing it leads back to the mission.
 

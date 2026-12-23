@@ -31,13 +31,20 @@ interface Clock {
   timeZone: string;
 }
 
-const TIED = ["presence", "review", "question", "candidate", "proposal"];
+/** The sources of what waits for the owner; `TIED`: those and the one of the agents. */
+const WAITS = ["review", "question", "candidate", "proposal"];
+const TIED = ["presence", ...WAITS];
 const SECTIONS = ["waiting", "checkpoints", "tasks", "readme"];
 const NO_TIE: Tie = { waiting: [], working: [] };
 
-/** A link to one of the sections leads there once, when what it names is drawn: what waits is read after the page. */
-function Arrival() {
-  useContext(TiesContext);
+/** A press, a key or a scroll of the reader. */
+const GONE_ON = ["pointerdown", "keydown", "wheel", "touchmove"];
+
+/**
+ * A link to one of the sections leads there once, when what it names is drawn: what waits is read after the page. Where that
+ * first reading (`read`) brings nothing, or the reader has gone on before it, nothing is followed later.
+ */
+function Arrival({ read }: { read: boolean }) {
   // The section the address named when the page came; "" once there is nothing left to follow. A section the address gets later
   // is the browser's to go to: followed again here, it would take the focus off the row a task was opened from.
   const wanted = useRef<string | null>(null);
@@ -47,11 +54,17 @@ function Arrival() {
       wanted.current = SECTIONS.includes(id) ? id : "";
     }
     const at = wanted.current ? document.getElementById(wanted.current) : null;
-    if (!at?.childElementCount) return;
+    if (at?.childElementCount) {
+      at.scrollIntoView({ block: "start" });
+      at.focus({ preventScroll: true });
+    } else if (!read) return;
     wanted.current = "";
-    at.scrollIntoView({ block: "start" });
-    at.focus({ preventScroll: true });
   });
+  useEffect(() => {
+    const drop = () => { wanted.current = ""; };
+    for (const type of GONE_ON) window.addEventListener(type, drop, { capture: true, passive: true });
+    return () => { for (const type of GONE_ON) window.removeEventListener(type, drop, { capture: true }); };
+  }, []);
   return null;
 }
 
@@ -153,6 +166,8 @@ function numbers(mission: Page, ties: TiesRead) {
   const { slug, progress, streams, tasks, partial } = mission;
   const next = streams.find((s) => { const n = progressOf(s.steps); return n.done < n.total; });
   const waiting = ties.now ? ties.now.missions[slug]?.waiting ?? [] : null;
+  // None, where a source of what waits wasn't read, is no 0.
+  const unsure = !!waiting && !waiting.length && ties.now!.unread.some((u) => WAITS.includes(u.source));
   const mine = tasks.filter((t) => t.owner === "me").length;
   return [
     <Metric
@@ -164,8 +179,8 @@ function numbers(mission: Page, ties: TiesRead) {
       note={[mine && `${mine} assigned to Me`, tasks.length - mine && `${tasks.length - mine} Agent`].filter(Boolean).join(" · ") || null}
     />,
     <Metric
-      key="waiting" layout="card" label="Waiting on me" value={waiting ? waiting.length : null} loading={!waiting && !ties.error}
-      tone={waiting?.length ? "amber" : "neutral"} href={waiting?.length ? "#waiting" : undefined} note={waiting && waitingWords(waiting)}
+      key="waiting" layout="card" label="Waiting on me" value={waiting && !unsure ? waiting.length : null} loading={!waiting && !ties.error}
+      tone={waiting?.length ? "amber" : "neutral"} href={waiting?.length ? "#waiting" : undefined} note={unsure ? "Can't be read in full" : waiting && waitingWords(waiting)}
     />,
   ];
 }
@@ -206,7 +221,7 @@ function missionPage({ ties, open, timeZone }: { ties: TiesRead; open: OpenTask;
     },
     sections: (mission, { level }) => (
       <>
-        <Arrival />
+        <Arrival read={!!(ties.now || ties.error)} />
         <div className="mp-notes"><TiesNote ties={ties} asOf={mission.asOf} sources={TIED} /></div>
         <div className="mp-columns" onClickCapture={leaveSection}>
           <div className="mp-work">
