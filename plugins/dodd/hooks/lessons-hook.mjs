@@ -331,10 +331,11 @@ const BROWSER_TOOLS = /browser|preview|playwright|puppeteer|chrome|devtools|sele
 /**
  * The state folder as a shell may spell it: `.dodd`, a glob that can match it (`.dod?`, `.d*`, `.[d]odd`, `.*`: what stands
  * before the wildcard is a beginning of `.dodd`, and no `:` follows it, so `.cache*` and the `.?:)` of a regular expression are none)
- * or its 8.3 short name `DODD~1`. Each state pattern below starts with it.
+ * or its 8.3 short name `DODD~1`. Each state pattern below starts at the slash after it and looks back over that one
+ * name, so every name in a text is read once.
  */
 const DODD_DIR = String.raw`(?:\.dodd|\.(?:d(?:o(?:dd?)?)?)?[*?[](?!:\)?[\\/])[^\s\\/]*|\bDODD~\d)`;
-const stateRe = (rest) => new RegExp(DODD_DIR + String.raw`[\\/]+` + rest, "i");
+const stateRe = (rest) => new RegExp(String.raw`(?=[\\/])(?<=${DODD_DIR})[\\/]+${rest}`, "i");
 const SHELL_STATE_RES = [
   stateRe(String.raw`(\*|lessons\b|l[\w-]*[*?[])`),
   /\bactivations(\.json|\.j\*|\*)/i,
@@ -394,7 +395,7 @@ const SHELL_TRUST_RES = [/\bdodd\.packs\.trust\b/i, packsWrite("trust")];
  * The same for pack grants (owner decision Q58: agents don't grant themselves tools): the grant store
  * `.dodd/pack-grants.json` and its lock `.dodd/locks/pack-grants.lock`, globs on them and the 8.3 short name.
  */
-const SHELL_GRANT_RES = [/\bpack-grants\b/i, /\bpack-gr[\w-]*[*?[]/i, stateRe(String.raw`(locks[\\/]+)?p[\w-]*[*?[]`), stateRe(String.raw`locks[\\/]+[*?[]`), /\bPACK-G~\d/i];
+const SHELL_GRANT_RES = [/\bpack-grants\b/i, /[*?[](?<=\bpack-gr[\w-]*[*?[])/i, stateRe(String.raw`(locks[\\/]+)?p[\w-]*[*?[]`), stateRe(String.raw`locks[\\/]+[*?[]`), /\bPACK-G~\d/i];
 /** The approval and apply code by name: a command naming it always asks, wherever it points. */
 const CODE_NAME_RES = [SHELL_STATE_RES[3], SHELL_KNOWLEDGE_RES[2], SHELL_ACTIVATION_RES[1]];
 /** `dodd pack-grant` (and pack-grant.mjs, pack-grant-cli.ts) by name, after removing quotes and escapes; not the store file. */

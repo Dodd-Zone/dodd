@@ -443,7 +443,7 @@ export function toolInputText(toolInput) {
 const MESSAGE_FLAG = String.raw`((?:^|[\s;&|(])(?:-m|-am|-b|--message|--body|--title|--notes|echo|printf)(?:\s+|=))`;
 const QUOTED = String.raw`(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*')`;
 /** `"$(cat <<'EOF' ... EOF)"` after a message flag: the form Claude Code writes commit and PR bodies in. */
-const HEREDOC_MESSAGE_RE = new RegExp(String.raw`${MESSAGE_FLAG}"\$\(\s*cat\s+<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2[^\n]*\n[\s\S]*?\n\s*\3\s*\n?\s*\)"`, "g");
+const HEREDOC_MESSAGE_RE = new RegExp(String.raw`${MESSAGE_FLAG}"\$\(\s*cat\s+<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2[^\n]*\n[\s\S]*?\n[^\S\n]*\3\s*\)"`, "g");
 const MESSAGE_RE = new RegExp(`${MESSAGE_FLAG}${QUOTED}`, "g");
 
 /** A shell command with the quoted text of message arguments emptied (heredoc
@@ -458,7 +458,7 @@ export function emptyMessages(command) {
  *  it passes along (`git commit -m "...push..."`). Other quoted strings stay: URLs,
  *  headers and paths in quotes are what many lessons look for. */
 export function commandSkeleton(command) {
-  return emptyMessages(command).replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, "<<$2");
+  return emptyMessages(command).replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[^\S\n]*\2\s*(?=\n|$)/g, "<<$2");
 }
 
 /** Lessons for one tool call: a `tools` regex matches the tool name and, when the
