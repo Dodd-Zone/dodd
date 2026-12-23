@@ -8,12 +8,12 @@ import { Button, Checkbox, CheckboxGroup, Disclosure, Document, Field, InlineAle
 import { DraftBar } from "@/components/page/DraftBar";
 import { useChange } from "@/components/page/record-context";
 import { useDraft } from "@/components/page/use-draft";
-import { readDraft, writeDraft } from "@/components/tasks/writes/task-draft";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
 import { checklistOf, DETAILS, formOf, notesOf, patchOf, tick, type ChecklistItem, type Detail, type TaskForm } from "@/lib/pages/task-text";
 import type { Task } from "@/lib/tasks-client";
 import { ChangedElsewhere, changeTask } from "./change-task";
+import { takeOldDraft } from "./old-draft";
 
 type At = { level: 2 | 3 };
 type OnTick = (index: number, item: ChecklistItem) => void;
@@ -86,10 +86,9 @@ export function TaskNotes({ record, ...at }: { record: RecordView<TaskRecord> } 
   const ticks = useTicks(task);
   // Notes that the panel before this one has kept.
   useEffect(() => {
-    const old = readDraft(task.id);
-    if (!old) return;
-    if (!dirty) set("notes", notesOf(old.text), old.base === null ? undefined : notesOf(old.base));
-    writeDraft(task.id, null);
+    if (dirty) return;
+    const old = takeOldDraft(task.id);
+    if (old) set("notes", notesOf(old.text), old.base === null ? undefined : notesOf(old.base));
   });
   // The focus goes into the notes when somebody asked for them, not when a task with a draft is opened.
   useEffect(() => { if (editing) text.current?.focus(); }, [editing]);

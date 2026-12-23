@@ -1,12 +1,10 @@
 import { notFound } from "next/navigation";
 import { RoadmapDetailView } from "@/components/roadmaps/RoadmapDetailView";
-import { loadRoadmap, loadRoadmapTaskMeta } from "@/lib/data/roadmaps";
+import { loadRoadmap } from "@/lib/data/roadmaps";
 import { STATE_ROOT } from "@/lib/config";
 import { ago } from "@/lib/format/display";
 import { prSummary, withPrStates } from "@/lib/roadmap-pr";
 import { renderMarkdown } from "@/lib/markdown";
-import { taskChipsFor } from "@/lib/data/task-chips";
-import { taskStore } from "@/lib/data/tasks";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +16,6 @@ export default async function RoadmapDetailPage({ params }: { params: Promise<{ 
   if (!loaded) notFound();
   // Cached pull request states only: opening the page asks nothing (its Refresh button does).
   const { roadmap, prs } = withPrStates(STATE_ROOT, loaded);
-  // Chips are read on each render (not with the cached task meta): the scan behind them changes on its own.
-  const taskMeta = { ...loadRoadmapTaskMeta(), chips: taskChipsFor(taskStore().list()) };
   const renderedSections: Record<string, string> = {};
   for (const sec of roadmap.sections) {
     if (sec.markdown) renderedSections[sec.id] = renderMarkdown(sec.markdown);
@@ -29,7 +25,7 @@ export default async function RoadmapDetailPage({ params }: { params: Promise<{ 
       if (sec.markdown) renderedSections[sec.id] = renderMarkdown(sec.markdown);
     }
   }
-  return <RoadmapDetailView roadmap={roadmap} taskMeta={taskMeta} renderedSections={renderedSections} prLine={prs.total ? prSummary(prs, ago) : undefined} />;
+  return <RoadmapDetailView roadmap={roadmap} renderedSections={renderedSections} prLine={prs.total ? prSummary(prs, ago) : undefined} />;
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {

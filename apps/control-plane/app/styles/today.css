@@ -203,7 +203,7 @@
 .td-cont-note { margin: var(--space-4) 0 0; color: var(--fg-3); font-size: var(--text-meta); }
 .td-cont-note[data-tone="warn"] { color: var(--warn); }
 
-/* ---- Dialogs: a task (the existing TaskDetail) and a column's full list ---- */
+/* ---- Dialog: a column's full list ---- */
 .td-scrim { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; background: rgba(5, 7, 11, 0.6); }
 .td-dialog { width: min(720px, 92vw); max-height: 86vh; overflow: auto; background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--radius-tile); box-shadow: var(--shadow-pop); padding: 18px 20px; }
 .td-dialog-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }

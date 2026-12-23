@@ -1,52 +1,55 @@
-// Case 4, tasks.from-today-roadmap: a task opened from Today or from a roadmap chip is the same
-// inspector as /tasks?task=: one frame, full screen on the phone, a URL, focus, Escape and Back.
-// Today and Roadmaps still open private modals (B02).
+// Case 4, tasks.from-today-roadmap: a task opened from Today or from a step of a roadmap is the panel of the Tasks page: a sheet over the
+// page, on a phone the page itself, with one frame, an address, the focus, Escape and Back.
 import assert from "node:assert/strict";
 import { expectDetailPattern, expectSingleFrame } from "../lib/assertions.mjs";
 import { eventually } from "../lib/page.mjs";
+import { heading, panel } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const DETAIL = ".c-inspector,[role=dialog],.td-dialog,.rm-modal";
-
+const DETAIL = ".dodd-panel";
 const surfacesOf = (page) => [
   { name: "Today", url: "/", open: () => page.getByText("Write the runbook section for rotating the deploy token").first().click() },
-  { name: "a roadmap chip", url: "/roadmaps/2026-q4-atlas-recovery", open: () => page.locator("button.rm-chip").first().click() },
+  { name: "a step of a roadmap", url: "/roadmaps/2026-q4-atlas-recovery", open: () => page.locator("button.rm-chip").first().click() },
 ];
 
-flow("tasks.from-today-roadmap", { parallel: true }, async ({ page, phone, go, bug }) => {
+flow("tasks.from-today-roadmap", { parallel: true }, async ({ page, phone, go }) => {
   for (const { name, url, open } of surfacesOf(page)) {
     await go(url);
-    await bug("B02", `a task opened from ${name} follows the detail pattern`, async () => {
-      await expectDetailPattern(page, { open, reset: () => go(url), param: "task", detail: DETAIL, phone });
-    }, { reason: /detail pattern: / });
+    // On a phone the record is the page between the bars of the app, not a dialog that fills the screen.
+    const checks = ["focus", "url", "escape", "escape-url", "back", ...(phone ? [] : ["viewport"])];
+    await expectDetailPattern(page, { open, reset: () => go(url), param: "task", detail: DETAIL, phone, checks });
     await go(url);
-    await bug("B02", `a task opened from ${name} is drawn in one frame`, async () => {
-      await open();
-      await page.locator(DETAIL).first().waitFor();
-      await expectSingleFrame(page, { scope: DETAIL });
-    }, { reason: /double frame/ });
+    await open();
+    await heading(page).waitFor();
+    await expectSingleFrame(page, { scope: DETAIL });
+    assert.equal(await panel(page).getAttribute("role"), phone ? "region" : "dialog", name);
+    const beside = await page.locator(".dodd-over").evaluate((over) => [...over.parentElement.children].filter((el) => el !== over && el.checkVisibility()).length);
+    if (phone) assert.equal(beside, 0, `${name}: the page is still shown around the task`);
+    else assert.ok(beside > 0, `${name}: the page behind the sheet is gone`);
   }
 });
 
-// The sheet is open, with the focus in it, before the task is read. When the task comes, or turns out to be gone, it is the same sheet:
+// The panel is open, with the focus in it, before the task is read. When the task comes, or turns out to be gone, it is the same panel:
 // the focus never leaves it, not even between two drawings, where a key or a screen reader would be back at the page behind it.
 flow("tasks.focus-while-loading", { parallel: true }, async ({ page, go }) => {
+  const isTask = (u) => u.pathname === "/api/tasks/record";
   for (const { name, url, open } of surfacesOf(page)) {
     for (const gone of [false, true]) {
       const what = `${name}, ${gone ? "a task that is gone" : "a task"}`;
       let answer;
       const held = new Promise((done) => { answer = done; });
-      const isTask = (u) => /^\/api\/tasks\/T-\d+$/.test(u.pathname);
-      await page.route(isTask, async (route) => {
+      const late = async (route) => {
         await held;
-        await (gone ? route.fulfill({ status: 404, json: { error: "no such task" } }) : route.continue());
-      });
+        const at = new URL(route.request().url());
+        if (gone) at.searchParams.set("id", "T-9999");
+        await route.continue({ url: at.href });
+      };
+      await page.route(isTask, late);
       await go(url);
       await open();
-      const sheet = page.locator(DETAIL).last();
-      await sheet.getByText(/^Loading T-/).waitFor();
-      const focusIn = () => sheet.evaluate((el) => el.contains(document.activeElement));
-      await eventually(async () => assert.ok(await focusIn(), `${what}: no focus in the sheet while the task is read`));
+      await page.locator(`${DETAIL}[data-state="loading"]`).waitFor();
+      const focusIn = () => panel(page).evaluate((el) => el.contains(document.activeElement));
+      await eventually(async () => assert.ok(await focusIn(), `${what}: no focus in the panel while the task is read`));
       // Asked after every change of the page, before anything else can run.
       await page.evaluate((detail) => {
         window.__outside = [];
@@ -56,10 +59,10 @@ flow("tasks.focus-while-loading", { parallel: true }, async ({ page, go }) => {
         }).observe(document.body, { childList: true, subtree: true });
       }, DETAIL);
       answer();
-      await (gone ? sheet.getByText("This task is no longer here") : sheet.getByRole("button", { name: "Edit", exact: true })).waitFor();
-      assert.deepEqual(await page.evaluate(() => window.__outside), [], `${what}: the focus left the sheet when the answer came`);
-      assert.ok(await focusIn(), `${what}: no focus in the sheet afterwards`);
-      await page.unroute(isTask);
+      await (gone ? panel(page).getByText("This task does not exist any more.") : page.locator(`${DETAIL}[data-state="ready"]`)).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.__outside), [], `${what}: the focus left the panel when the answer came`);
+      assert.ok(await focusIn(), `${what}: no focus in the panel afterwards`);
+      await page.unroute(isTask, late);
     }
   }
 });

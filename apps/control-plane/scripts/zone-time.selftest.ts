@@ -20,7 +20,6 @@ import { dueLabel, localDate, parseDay, parseQuickAdd, type Task } from "../lib/
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { WorkspaceClock } = await import("../components/shell/WorkspaceClock");
-  const { TaskRead } = await import("../components/tasks/TaskRead");
   const { DatePicker, formatDate } = await import("../components/primitives/DatePicker");
 
   let passed = 0;
@@ -66,17 +65,6 @@ void (async () => {
     assert.equal(parseDay("tomorrow", "2026-12-31"), "2027-01-01");
     assert.equal(parseDay("fri", "2026-12-15"), "2026-12-18");
     assert.equal(parseDay("tue", "2026-12-15"), "2026-12-22", "a weekday is the next one, never today");
-  });
-
-  check("the inspector says the same as the list when the browser is a day ahead (V60-47)", () => {
-    const wsToday = dateInZone(new Date(), WS);
-    const task = { id: "T-0008", title: "Orbit", status: "todo", owner: "me", due: wsToday, created: "", updated: "", body: "", path: "tasks/T-0008.md", extra: {} } as unknown as Task;
-    const inspector = h(TaskRead, { task, body: "", statuses: [{ id: "todo", label: "To do", category: "open" }], priorities: [], projects: [] } as never);
-    const shown = renderToStaticMarkup(h(WorkspaceClock, { timeZone: WS, children: inspector }));
-    assert.match(shown, /Due today/);
-    assert.doesNotMatch(shown, /late/);
-    // Without the workspace's zone it counts on the browser's clock: the disagreement V60-47 reported.
-    assert.match(renderToStaticMarkup(inspector), /\d+ days? late/);
   });
 
   check("Inbox capture times are on the workspace's clock, day included near midnight (V60-59)", () => {

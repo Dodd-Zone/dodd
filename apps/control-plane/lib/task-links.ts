@@ -1,5 +1,5 @@
 // What a task link is, and how to label it, for the task read mode
-// (components/tasks/TaskRead.tsx). Pure, so scripts/task-links.selftest.ts can
+// (components/tasks/task/TaskParts.tsx). Pure, so scripts/task-links.selftest.ts can
 // check it without a browser.
 //
 // - http(s) URLs open in a new tab, with a short label: "widgets#12" for a

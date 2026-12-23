@@ -15,7 +15,7 @@ import path from "node:path";
 import { DEFAULT_SETTINGS, type Task } from "@dodd/tasks";
 import { listPresence } from "@dodd/core-lib/presence";
 import { readNotices } from "@dodd/core-lib/notices";
-import { labelChoices, projectChoices, taskStore, workspaceToday } from "@/lib/data/tasks";
+import { projectChoices, taskStore, workspaceToday } from "@/lib/data/tasks";
 import { buildWorkPlan, liveByTask, type PresenceLike } from "@/lib/data/today-plan";
 import { buildSide, type SideInput } from "@/lib/data/today-side";
 import { STATE_ROOT } from "@/lib/config";
@@ -38,7 +38,6 @@ import { TodayView } from "@/components/today/TodayView";
 import { getWorkspaceSettings } from "@/lib/workspace-settings";
 import { resolveNav } from "@/lib/nav";
 import { timed } from "@/lib/perf";
-import { taskChipsFor } from "@/lib/data/task-chips";
 import { recentSessions } from "@/lib/data/continuity-sessions";
 import { buildContinuity } from "@/lib/data/today-continuity";
 import { SessionContinuity } from "@/components/today/Continuity";
@@ -211,7 +210,7 @@ export default async function TodayPage() {
   });
 
   const note = unchecked.length ? { text: `Could not read: ${joinMessages(unchecked, ", ")}.`, tone: "warn" as const } : null;
-  const meta = { projects: tasksList ? projectChoices(tasksList) : [], labels: tasksList ? labelChoices(tasksList) : [], statuses: settings?.statuses ?? DEFAULT_SETTINGS.statuses, priorities: settings?.priorities ?? DEFAULT_SETTINGS.priorities, chips: tasksList ? taskChipsFor(tasksList) : {} };
+  const meta = { statuses: settings?.statuses ?? DEFAULT_SETTINGS.statuses };
 
   // ---- Sources band ----
   const cards: { key: string; order: number; node: React.ReactNode }[] = contrib.overview

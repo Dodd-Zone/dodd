@@ -11,7 +11,6 @@ export const SECONDS = {
   "33-jobs-list": 109,
   "36-versions-list": 104,
   "36-missions-list": 89,
-  "17-task-drafts": 88,
   "20-ui-actions": 77,
   "30-tasks-list": 69,
   "16-shell": 60,

@@ -12,14 +12,12 @@ import type {
   StatusCounts,
 } from "@dodd/roadmaps/types";
 import { tallyWaiting, waitingText, type WaitingTally } from "@dodd/roadmaps/waiting";
-import type { ProjectChoice, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
-import { TaskDetail } from "@/components/tasks/TaskDetail";
-import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
-import { useDetailParam } from "@/lib/use-detail-param";
+import { useRecordPanel } from "@/components/page/RecordPanel";
+import { TASK } from "@/components/tasks/task/TaskPanel";
 import { missionSlugOf } from "@/lib/mission-checkpoints";
 import { answerBody, answerOutcome, newRequestId } from "@/lib/decision-answer";
 import { TaskChip, safeHref, shortLink } from "./TaskChip";
@@ -28,15 +26,6 @@ import { CompletionBar } from "./CompletionBar";
 import { RoadmapStatusBadge } from "./RoadmapStatusBadge";
 import { StatusTag } from "@/components/ui/StatusTag";
 import { RefreshControl } from "@/components/ui/RefreshControl";
-
-export interface RoadmapTaskMeta {
-  projects: ProjectChoice[];
-  labels: string[];
-  statuses: TaskStatusDef[];
-  priorities: TaskPriorityDef[];
-  /** Chips installed packages add, by task id (task detail shows them). */
-  chips?: Record<string, DashboardTaskChip[]>;
-}
 
 const STATUS_ORDER: RoadmapItemStatus[] = ["doing", "waiting", "blocked", "todo", "done"];
 /** The summary card reads done first, as frame 0104 and the list cards do. */
@@ -167,12 +156,10 @@ function StreamCard({ s, waiting, onSelect }: { s: ResolvedRoadmapStream; waitin
 
 export function RoadmapDetailView({
   roadmap,
-  taskMeta,
   renderedSections,
   prLine,
 }: {
   roadmap: ResolvedRoadmap;
-  taskMeta: RoadmapTaskMeta;
   renderedSections: Record<string, string>;
   /** How old the shown pull request states are; absent when the roadmap links none. */
   prLine?: string;
@@ -181,9 +168,8 @@ export function RoadmapDetailView({
   const [filter, setFilter] = useState<FilterMode>("open");
   const [query, setQuery] = useState("");
   const live = useRoadmapLive();
-  // A task chip opens the Tasks inspector as a sheet, kept in the address (?task=) so Back closes it.
-  const taskParam = useDetailParam("task", { shallow: true });
-  const activeTaskId = taskParam.value;
+  // A task chip opens the task as a sheet, kept in the address (?task=) so Back closes it.
+  const task = useRecordPanel(TASK, { form: "sheet" });
   const [phaseOpen, setPhaseOpen] = useState<Record<string, boolean>>({});
   const [streamOpen, setStreamOpen] = useState<Record<string, boolean>>({});
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -403,7 +389,7 @@ export function RoadmapDetailView({
                               taskKey={w.taskKey}
                               title={w.taskTitle}
                               status={w.taskStatus}
-                              onSelect={taskParam.open}
+                              onSelect={task.go}
                             />
                           ) : null}
                         </div>
@@ -571,7 +557,7 @@ export function RoadmapDetailView({
                                   taskKey={it.linkedTask?.key}
                                   title={it.linkedTask?.title}
                                   status={it.linkedTask?.status}
-                                  onSelect={taskParam.open}
+                                  onSelect={task.go}
                                 />
                               ) : null}
                             </div>
@@ -608,22 +594,7 @@ export function RoadmapDetailView({
         );
       })}
 
-      {activeTaskId ? (
-        <TaskDetail
-          key={activeTaskId}
-          id={activeTaskId}
-          initial={null}
-          projects={taskMeta.projects}
-          chips={taskMeta.chips?.[activeTaskId]}
-          labels={taskMeta.labels}
-          statuses={taskMeta.statuses}
-          priorities={taskMeta.priorities}
-          onClose={taskParam.close}
-          onChanged={() => router.refresh()}
-          open
-          overlay
-        />
-      ) : null}
+      {task.panel}
     </div>
   );
 }

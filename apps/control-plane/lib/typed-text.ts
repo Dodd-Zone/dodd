@@ -1,7 +1,7 @@
 "use client";
 
 // What is typed and not sent yet, kept in this browser under a name. It outlives the form it was typed in: another record, Back, closing,
-// another page, a reload. It goes when it is sent or thrown away. The notes of a task and of the Inbox are kept by task-draft.ts and
+// another page, a reload. It goes when it is sent or thrown away. The notes of the Inbox are kept by
 // note-draft.ts, as they are compared with a file.
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";

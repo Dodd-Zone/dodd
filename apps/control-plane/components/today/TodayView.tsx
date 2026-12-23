@@ -27,11 +27,11 @@ import { Button } from "@dodd/ui/button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { DueBadge, PriorityBadge, StateBadge } from "@/components/ui/Badges";
 import { PageHeading } from "@/components/ui/PageFrame";
-import { TaskDetail } from "@/components/tasks/TaskDetail";
-import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
+import { useRecordPanel } from "@/components/page/RecordPanel";
+import { TASK } from "@/components/tasks/task/TaskPanel";
 import { useModalFocus } from "@/lib/use-modal-focus";
 import { useDetailParam } from "@/lib/use-detail-param";
-import { ApiError, patchTask, type ProjectChoice, type TaskPriorityDef, type TaskStatusDef } from "@/lib/tasks-client";
+import { ApiError, patchTask, type TaskStatusDef } from "@/lib/tasks-client";
 import type { PlanTask, WorkPlan } from "@/lib/data/today-plan";
 import type { SideGroup, SideRow, SideTab } from "@/lib/data/today-side";
 import { buildAgenda, type AgendaView } from "@/lib/data/today-agenda";
@@ -41,12 +41,7 @@ import { RecordTitle } from "@/components/shell/RecordTitle";
 import { focusWithin, singleKeyAllowed, stepAgenda } from "@/lib/shortcuts";
 
 export interface TodayMeta {
-  projects: ProjectChoice[];
-  labels: string[];
   statuses: TaskStatusDef[];
-  priorities: TaskPriorityDef[];
-  /** Chips installed packages add, by task id (task detail shows them). */
-  chips?: Record<string, DashboardTaskChip[]>;
 }
 
 /**
@@ -840,15 +835,13 @@ function TodayBody({
   children: ReactNode;
 }) {
   const moves = useTaskMoves(meta);
-  const router = useRouter();
-  const detail = useDetailParam("task", { shallow: true });
+  const task = useRecordPanel(TASK, { form: "sheet" });
   const question = useDetailParam("question", { shallow: true });
-  const open = detail.value;
   const need = side.find((t) => t.id === "need");
   const others = side.filter((t) => t.id !== "need");
   const questionRows = useMemo(() => (need?.groups ?? []).flatMap((g) => g.rows).filter((r) => decisionIdOf(r.actions)), [need]);
   const sheetRow = question.value ? questionRows.find((r) => decisionIdOf(r.actions) === question.value) : undefined;
-  const openTask = (id: string) => detail.open(id);
+  const openTask = task.go;
   const openQuestion = (id: string) => question.open(id);
   const needCount = need?.count ?? 0;
 
@@ -914,9 +907,7 @@ function TodayBody({
         {children}
       </details>
 
-      {open ? (
-        <TaskDetail key={open} id={open} initial={null} projects={meta.projects} chips={meta.chips?.[open]} labels={meta.labels} statuses={meta.statuses} priorities={meta.priorities} onClose={detail.close} onChanged={() => router.refresh()} open overlay />
-      ) : null}
+      {task.panel}
       {sheetRow ? <QuestionSheet key={question.value} row={sheetRow} onClose={question.close} /> : null}
     </div>
   );

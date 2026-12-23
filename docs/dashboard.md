@@ -709,9 +709,8 @@ the title and the properties under it, notes and brief, checklist, linked record
 - **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash.
 - The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place.
 - Missing, damaged and unreadable are told apart for every source: comments, roadmaps, missions, working agents, settings, the file itself.
-
-Today and a roadmap still open the task inspector from before (`TaskDetail` with `overlay`) as a sheet over their page, with `?task=` in
-their address: read mode with resume commands of its sessions, Edit or Done, and Delete in the footer.
+- **Today and a roadmap** open the same panel as a sheet over their page, with `?task=` in their address (`useRecordPanel("task", { form: "sheet" })`);
+  on a phone it is the page.
 
 **References** are files and folders on this machine the task is about. "Add files or folders" opens the path picker: places to start from (the workspace,
 the org folder around it, the repos beside the org folder, the core), a folder's
