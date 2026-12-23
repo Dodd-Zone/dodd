@@ -40,7 +40,8 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 
 /* The open record: beside the list, against the edge of the window, as high as the page's part of it, and it scrolls by itself. */
 @media (min-width: 1241px) {
-  .dodd-page[data-panel] { display: grid; grid-template-columns: minmax(0, 1fr) 520px; column-gap: var(--dodd-space-lg); align-items: start; }
+  .dodd-page[data-panel] { display: grid; grid-template-columns: minmax(0, 1fr) var(--page-panel, 520px); column-gap: var(--dodd-space-lg); align-items: start; }
+  .dodd-page[data-panel='wide'] { --page-panel: clamp(520px, 52%, 760px); }
   main > .dodd-page[data-panel] { padding-inline-end: 0; }
   /* The page's part of the window, whatever stands above it: the top bar, tabs, a warning. */
   main:has(.dodd-page[data-panel]) { container-type: size; }
