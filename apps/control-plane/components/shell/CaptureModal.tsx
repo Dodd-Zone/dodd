@@ -196,14 +196,13 @@ export function CaptureModal() {
     const sent = { ...pressed, tab: tabId(), since: Date.now() };
     let going = false;
     take(() => {
-      going = true;
+      going = onItsWay = true;
       setOut(sent);
     });
     if (!going) {
       void showNotice("The text was changed while the Inbox was read, so it was not sent. Send it again.", { title: "Not sent yet" });
       return false;
     }
-    onItsWay = true;
     setBusy(true);
     setSaved(null);
     setUnsure(false);
@@ -272,9 +271,9 @@ export function CaptureModal() {
       // The brain-dump path: the same note, on the same way.
       const saved = await sendNote({ text: title.trim(), project, titled: true }, (go) => setItem((now) => {
         const rest = left(now.title, title);
-        if (rest === null) return now;
+        if (rest === null || now.kind !== kind) return now;
         go();
-        return { ...blank, kind: now.kind, title: rest };
+        return { ...blank, kind, title: rest };
       }));
       if (saved) done("/inbox");
       return;
