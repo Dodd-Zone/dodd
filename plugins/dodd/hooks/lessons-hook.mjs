@@ -329,10 +329,11 @@ const BROWSER_TOOLS = /browser|preview|playwright|puppeteer|chrome|devtools|sele
  * it can at worst pause lessons (docs/lessons.md, "The guard").
  */
 /**
- * The state folder as a shell may spell it: `.dodd`, a glob that can match it (`.dod?`, `.d*`, `.[d]odd`, `.*`)
+ * The state folder as a shell may spell it: `.dodd`, a glob that can match it (`.dod?`, `.d*`, `.[d]odd`, `.*`: what stands
+ * before the wildcard is a beginning of `.dodd`, and no `:` follows it, so `.cache*` and the `.?:)` of a regular expression are none)
  * or its 8.3 short name `DODD~1`. Each state pattern below starts with it.
  */
-const DODD_DIR = String.raw`(?:\.dodd|\.[\w-]*[*?[][^\s\\/]*|\bDODD~\d)`;
+const DODD_DIR = String.raw`(?:\.dodd|\.(?:d(?:o(?:dd?)?)?)?[*?[](?!:\)?[\\/])[^\s\\/]*|\bDODD~\d)`;
 const stateRe = (rest) => new RegExp(DODD_DIR + String.raw`[\\/]+` + rest, "i");
 const SHELL_STATE_RES = [
   stateRe(String.raw`(\*|lessons\b|l[\w-]*[*?[])`),
@@ -786,10 +787,10 @@ function fileProgramRelief(command, powershell, cwd, live, env = process.env) {
  * then `pack-grant`) with exactly one `--ws <folder>` that is disposable (see fileProgramRelief) and no
  * `--core`. A preview and `list` don't ask. Returns the reason, or "".
  */
-function grantCommandReason(command, skeleton, powershell, live) {
+function grantCommandReason(command, skeleton, powershell, live, bash) {
   if (!GRANT_NAME_RE.test(skeleton.replace(/[\\'"`^$]/g, ""))) return "";
   const segments = literalSegments(command, powershell);
-  if (!segments) return GRANT_REASON;
+  if (!segments) return bash && onlyReadsGrantCode(command) ? "" : GRANT_REASON;
   const all = segments.flat().map((w) => w.toLowerCase());
   if (!all.some((w) => w.includes("yes") || w.includes("confirm"))) return "";
   if (segments.length !== 1) return GRANT_REASON;
@@ -802,6 +803,91 @@ function grantCommandReason(command, skeleton, powershell, live) {
   if (!all.includes("pack-grant")) return GRANT_REASON;
   const target = words[ws[0] + 1];
   return target && isAbsolutePath(target) && pathOk(target, [], live) ? "" : GRANT_REASON;
+}
+
+/**
+ * Commands that only read files or name something in a text (owner decision Q82). Each helper below knows a few
+ * exact Bash shapes and says no to everything else, so a command that can't be read with certainty asks as before.
+ */
+/** An escaped character, a quoted string or a comment, found from the left as Bash reads them. */
+const SHELL_TOKEN_RE = /\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|(?<![^\s;&|()])#[^\n]*/g;
+/** The command with its quoted strings as `_` and its comments as `#`; a string with a substitution or a variable stays. */
+const withoutStrings = (text) => text.replace(SHELL_TOKEN_RE, (t) => {
+  if (t[0] === "#") return "#";
+  return t[0] === "'" || (t[0] === '"' && !/[`$]/.test(t.replace(/\\[\s\S]/g, ""))) ? "_" : t;
+});
+/** The command with the variables filled in that its first steps set to a plain value (`S=C:/notes; ...`; the date stays a variable), or null. */
+function withPlainVariables(command) {
+  if (command.length > LAST_MAX) return null;
+  const step = /[ \t\n]*(?:cd[ \t]+(?:"[^"'$`\\\n]*"|[\w./:-]+)|(?!(?:CD)?PATH=|IFS=|ENV=)([A-Za-z][A-Za-z0-9]*)=(?:"([\w ./:-]*)"|([\w./:-]+)|\$\(date(?: [\w+%:-]+)*\)))[ \t]*(?:&&|;|\n)/y;
+  const values = new Map();
+  let steps = "";
+  let at = 0;
+  for (let m; (m = step.exec(command)); at = step.lastIndex) {
+    if (!m[1]) steps += m[0];
+    else values.set(m[1], values.has(m[1]) ? null : m[2] ?? m[3] ?? null);
+  }
+  const rest = command.slice(at);
+  // A name that comes up again without `$` may get another value.
+  for (const [name] of rest.matchAll(/(?<![$\w{])[A-Za-z]\w*/g)) if (values.has(name)) values.set(name, null);
+  const text = steps + rest.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, a, b) => values.get(a ?? b) ?? all);
+  return text.length > LAST_MAX ? null : text;
+}
+
+/** A here-document with a quoted end word that is saved (`cat > file <<'END'`, or `>>`) or handed to Node (`node - <<'END'`): its start, then its text. */
+const TEXT_RE = /(?<![^\n;&])([ \t]*(?:cat[ \t]*>{1,2}[ \t]*(?:"[^"\n]*"|[^\s"'\\;&|<>()]+)|node[ \t]+-)[ \t]*<<[ \t]*(['"])([A-Za-z_]\w*)\2)(?=\n)([\s\S]*?)\n\3(?=\n|$)/g;
+/** Words that may run a saved text, or read their commands from one, and a program given by its path or a variable. */
+const RUNS_TEXT_RE = /\b(?:(?:ba|z|da|k|c|fi|pw)?sh|powershell|cmd|bat|ps1|wsl|source|eval|exec|xargs|chmod|alias|npm|npx|pnpm|yarn|make|start)\b|(?:^|[\n;&|])[ \t]*(?:[.~$/]|[A-Za-z]:)/i;
+/** Does `dodd open` stand only in the text of such here-documents, in a command that names no shell? */
+function opensOnlyInText(command) {
+  const starts = command.split("<<").length - 1;
+  if (!starts || starts > 20) return false;
+  const texts = [];
+  const rest = command.replace(TEXT_RE, (all, start, quote, end, text) => {
+    texts.push(text);
+    return start;
+  });
+  // Every here-document is one of these, and none begins inside a quoted string, a comment, a substitution or a continued line.
+  if (texts.length !== starts || rest.split("<<").length - 1 !== starts || /["'`\\#(]/.test(rest.replace(/'[^'\n]*'|"(?:[^"\n\\`]|\\.)*"/g, "_"))) return false;
+  if (RUNS_TEXT_RE.test(rest.replace(/["']/g, "")) || texts.some((text) => text.startsWith("\n#!"))) return false;
+  return !opensBrowser([rest, ...texts.map((text) => text.replace(/\bdodd(\.mjs)?\s+open\b/g, "dodd"))].join("\n"));
+}
+
+const ACTIVATION_FOLDER_RE = /\bpackages[\\/]+activation\b/i;
+/** Words with which a command may do more to the activation package than read its package.json. */
+const MORE_THAN_NAMED_RE = /approve|restore|\bsrc\b|(?<![\w-])index|write|append|copy|unlink|rename|truncate|exec|spawn|eval|delete|\b(?:rm|mv|cp|ln|dd|tee)|readdir|glob|move|link|open|export/i;
+/** Is the folder packages/activation only named: in a list of packages or as its package.json, beside no word of MORE_THAN_NAMED_RE? */
+function onlyNamesActivation(command) {
+  if (command.length > LAST_MAX || MORE_THAN_NAMED_RE.test(command.replace(/["'\\]/g, ""))) return false;
+  const loops = [];
+  const rest = command
+    .replace(/\[\s*(?:'[\w./-]+'[\s,]*)+\]/g, "_") // a list in code
+    .replace(/\bfor (\w+) in(?: [\w./-]+)+;/g, (all, name) => {
+      if (ACTIVATION_FOLDER_RE.test(all)) loops.push(name);
+      return "_;";
+    })
+    .replace(/(^|;|&&)\s*node (?!-)[\w./:-]+\.m?js(?: [\w./:-]+)*[ \t]*(?=$|;|&&|\n)/g, (call, before) => (/activation(?!\/package\.json(?: |$))/.test(call) ? call : `${before}_`));
+  // The loop's variable is only read as `require('./$p/package.json')` or printed as `$p:`.
+  return !ACTIVATION_FOLDER_RE.test(rest) && loops.every((name) =>
+    !new RegExp(String.raw`\$\{?${name}\b`).test(rest.replace(new RegExp(String.raw`require\('\./\$${name}/package\.json'\)|\$${name}:`, "g"), "_")));
+}
+
+/** Options with which a reader runs a program or writes a file, also shortened, and an assignment before it. */
+const READER_RUNS_RE = /^\s*\w+=|--(?:pre\b|com|co?\b|op|ou|o\b|ext)|(?:^|\s)-[A-Za-z]*[Oo]/;
+/** The programs of a read, written out: none runs a command that stands in its options (git grep does). sed only prints lines by number or replaces text, with nothing but file names after it. */
+const READ_RE = /^(?:(?:cat|head|tail|grep|wc|ls|echo|cut|tr|git (?:show|diff|log|status))(?=\s|$)|sed (?:-n '?\d+(?:,\d+)?p'?|'s#[^#']*#[^#']*#g?')(?: [\w./:][\w./:-]*| 2>\/dev\/null)*$|awk(?: -F\S)? '\{print \$\d+\}'$)/;
+/** What may stand beside a read: a folder change, and a switch such as MSYS_NO_PATHCONV=1. */
+const READ_STEP_RE = /^(?:cd "?[\w./:-]+"?|export [A-Z]+_NO_[A-Z]+=1)?$/;
+/** Does the command only read the grant code, with no yes or confirm and no other way to the grant? Running it asks. */
+function onlyReadsGrantCode(command) {
+  const text = command.includes("<<") || /\\\r?\n/.test(command) ? null : withPlainVariables(command);
+  const plain = (s) => s.replace(/[\\'"`^$]/g, "");
+  if (text === null || [command, text].some((t) => /yes|confirm/i.test(plain(t))) || /["']/.test(text.replace(SHELL_TOKEN_RE, ""))) return false;
+  const named = (s) => GRANT_NAME_RE.test(plain(s));
+  return segmentsOf(text).map((s) => s.trim().replace(/^git -C [\w./:-]+ /, "git ")).every((s) => READ_STEP_RE.test(s)
+    || (READ_RE.test(s) && ![s, unquote(s)].some((t) => READER_RUNS_RE.test(t))
+      && !/[`$&(<>\\|#\n{]|\s[*?[]/.test(withoutStrings(s.replace(/2>&1|2>\/dev\/null/g, "")))
+      && !named(s.replace(/\bpack-grant(?:-cli\b|\.mjs\b)/g, "_"))));
 }
 
 /** Every string in a tool input, at any depth (MCP arguments nest paths in lists and objects). */
@@ -840,8 +926,12 @@ function approvalGuard(input, ws, cwd, env = process.env) {
   const tool = String(input.tool_name ?? "");
   const args = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
   if (SHELL_TOOLS.test(tool)) {
-    const full = toolInputText(input.tool_input);
-    if (opensBrowser(full)) return BROWSER_REASON;
+    let full = toolInputText(input.tool_input);
+    // Q82 holds for Bash in Claude Code: the other adapters call every shell Bash, on Windows PowerShell too.
+    const bash = tool === "Bash" && (env.DODD_HARNESS || "claude-code") === "claude-code";
+    if (opensBrowser(full) && !(bash && opensOnlyInText(full))) return BROWSER_REASON;
+    // A folder that is only named gets another name: the rest is judged as any command.
+    if (bash && ACTIVATION_FOLDER_RE.test(full) && onlyNamesActivation(full)) full = full.replace(new RegExp(ACTIVATION_FOLDER_RE, "gi"), "packages/named");
     // $( ), backticks, here-docs, xargs and pipes into a shell or a delete hide what
     // runs: naming the state anywhere in such a command asks. Commit and PR messages
     // (their `"$(cat <<'EOF' ...)"` form too) are prose and left out; other heredocs stay.
@@ -850,7 +940,7 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // A `packs ... --write` may go on in the next line (`\`, in PowerShell a backtick): the text with such lines as one.
     const joined = (text) => text.replace(powershell ? /`\r?\n/g : /\\\r?\n/g, " ");
     if (full.length > LAST_MAX && namesTrust(unquote(joined(runs)))) return TRUST_REASON;
-    const hidden = SHELL_INDIRECT_RE.test(runs) ? shellStateReason(unquote(runs)) : "";
+    const hidden = SHELL_INDIRECT_RE.test(runs) ? shellStateReason(unquote(runs)) || (SHELL_LOCK_RES[1].test(unquote(joined(runs))) ? LOCK_REASON : "") : "";
     if (hidden) return hidden;
     const text = commandSkeleton(full);
     const skeleton = unquote(text);
@@ -875,7 +965,7 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     const whole = joined(text) === text ? segments : [...segments, ...segmentsOf(joined(text)).map(unquote)];
     if (whole.some((s) => SHELL_LOCK_RES[1].test(s) && !readOnlySegment(s))) return LOCK_REASON;
     const trust = (SHELL_INDIRECT_RE.test(runs) && [runs, joined(runs)].some((s) => namesTrust(unquote(s)))) || whole.some((s) => namesTrust(s) && !readOnlySegment(s));
-    const grant = grantCommandReason(full, text, powershell, ws);
+    const grant = grantCommandReason(full, text, powershell, ws, bash);
     if (grant) return grant;
     if (APPROVE_WORD_RE.test(skeleton) && (APPROVE_ROUTE_RE.test(skeleton) || ACTIVATION_ROUTE_RE.test(skeleton))) {
       if (tool !== "Bash" || !literalRouteSearch(full)) return APPROVE_ROUTE_RE.test(skeleton) ? ROUTE_REASON : ACTIVATION_ROUTE_REASON;
@@ -895,7 +985,12 @@ function approvalGuard(input, ws, cwd, env = process.env) {
     // A single-line MCP string (a shell tool's command) with `pack-grant` and a yes or a confirm (Q58): no relief here.
     if (strings.some((v) => !/[\r\n]/.test(v) && GRANT_NAME_RE.test(v.replace(/[\\'"`^$]/g, "")) && /yes|confirm/i.test(v))) return GRANT_REASON;
     if (strings.some((v) => !/[\r\n]/.test(v) && SHELL_LOCK_RES[1].test(v.replace(/[\\'"`^$]/g, "")))) return LOCK_REASON;
-    const long = JSON.stringify(args).length > LAST_MAX;
+    let long = true;
+    try {
+      long = JSON.stringify(args).length > LAST_MAX;
+    } catch {
+      // Arguments that can't be written as text count as long.
+    }
     let trust = strings.some((v) => !/[\r\n]/.test(v) && SHELL_TRUST_RES[1].test(v.replace(/[\\'"`^$]/g, "")));
     if (trust && long) return TRUST_REASON;
     if (BROWSER_TOOLS.test(tool) && strings.some((v) => LESSONS_PAGE_RE.test(pagePath(v)))) return BROWSER_TOOL_REASON;

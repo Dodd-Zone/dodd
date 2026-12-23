@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { judgeRun, matrixNodes, runJobs } from './ci-summary.mjs';
+import { RETRY_WAITS_MS, isTemporary, judgeRun, matrixNodes, runJobs } from './ci-summary.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -60,13 +60,21 @@ const jobsFile = path.join(tmp, 'jobs.json');
 fs.writeFileSync(stub, [
   "import fs from 'node:fs';",
   'const a = process.argv.slice(2);',
-  "if (process.env.STUB_FAIL) { process.stderr.write('HTTP 500: stub failure\\n'); process.exit(1); }",
+  // STUB_FAIL: every call fails with this text; STUB_FAIL_ONCE: only the first one does. Each call adds a line to STUB_CALLS.
+  "fs.appendFileSync(process.env.STUB_CALLS, 'call\\n');",
+  "const first = fs.readFileSync(process.env.STUB_CALLS, 'utf8') === 'call\\n';",
+  "const failure = process.env.STUB_FAIL || (first && process.env.STUB_FAIL_ONCE);",
+  "if (failure) { process.stderr.write(failure + '\\n'); process.exit(1); }",
   "if (!/^repos\\/o\\/r\\/actions\\/runs\\/42\\/jobs\\?filter=latest&per_page=100$/.test(a.find((x, i) => i && !x.startsWith('--')))) { process.stderr.write('stub: unhandled ' + a.join(' ') + '\\n'); process.exit(1); }",
   "const jobs = JSON.parse(fs.readFileSync(process.env.STUB_JOBS, 'utf8'));",
   "process.stdout.write(jobs.map((j) => `${j.name}\\t${j.status}\\t${j.conclusion}`).join('\\n') + '\\n');",
 ].join('\n'));
 const put = (jobs) => fs.writeFileSync(jobsFile, JSON.stringify(jobs));
-const env = (extra = {}) => ({ ...process.env, DODD_GH_BIN: stub, STUB_JOBS: jobsFile, NEEDS: JSON.stringify(needsOk), EVENT: 'push', CODE: 'true', REPO: 'o/r', RUN_ID: '42', ...extra });
+const callsFile = path.join(tmp, 'calls');
+const calls = () => fs.readFileSync(callsFile, 'utf8').split('\n').length - 1;
+/** The environment of one run; it also starts the count of its gh calls again. */
+const env = (extra = {}) => { fs.writeFileSync(callsFile, ''); return { ...process.env, ...base, ...extra }; };
+const base = { DODD_GH_BIN: stub, STUB_CALLS: callsFile, RETRY_WAITS_MS: '0,0', STUB_JOBS: jobsFile, NEEDS: JSON.stringify(needsOk), EVENT: 'push', CODE: 'true', REPO: 'o/r', RUN_ID: '42' };
 const cli = (e) => spawnSync(process.execPath, [path.join(HERE, 'ci-summary.mjs')], { encoding: 'utf8', env: e });
 put(J());
 check('runJobs reads name, status and conclusion', runJobs('o/r', '42', env()).find((j) => j.name === 'checks (24)')?.conclusion === 'success');
@@ -75,9 +83,32 @@ check('CLI: everything passed: exit 0', r.status === 0 && /every expected matrix
 put(swap(J(), 'checks (24)', 'cancelled'));
 r = cli(env());
 check('CLI: a cancelled matrix leg: exit 1 naming it', r.status === 1 && /checks \(24\)/.test(r.stderr), r);
+check('CLI: a list that shows a red job is not asked for again', calls() === 1, calls());
+put(without(J(), 'checks (24)'));
+r = cli(env());
+check('CLI: a list without a job the run must have fails, and is not asked for again', r.status === 1 && /"checks \(24\)" is missing/.test(r.stderr) && calls() === 1, { r, calls: calls() });
 put(J());
-r = cli(env({ STUB_FAIL: '1' }));
+r = cli(env({ STUB_FAIL: 'HTTP 500: stub failure' }));
 check('CLI: an unreadable jobs list fails closed', r.status === 1 && /cannot read the jobs/.test(r.stderr), r);
+check('CLI: it was asked for three times', calls() === 3, calls());
+const offline = 'Get "https://api.github.com/repos/o/r/actions/runs/42/jobs?filter=latest&per_page=100": dial tcp 192.0.2.1:443: i/o timeout';
+for (const text of [offline, 'gh: Bad Gateway (HTTP 502)']) {
+  r = cli(env({ STUB_FAIL_ONCE: text }));
+  check(`CLI: the first try fails, the second works: exit 0 (${text.slice(-30)})`, r.status === 0 && calls() === 2, { r, calls: calls() });
+}
+put(swap(J(), 'checks (24)', 'failure'));
+r = cli(env({ STUB_FAIL_ONCE: offline }));
+check('CLI: the first try fails, the second shows a red job: exit 1, and no third try', r.status === 1 && /checks \(24\)/.test(r.stderr) && calls() === 2, { r, calls: calls() });
+put(J());
+for (const text of ['gh: Not Found (HTTP 404)', 'gh: API rate limit exceeded (HTTP 403)', 'To get started with GitHub CLI, please run:  gh auth login']) {
+  r = cli(env({ STUB_FAIL: text }));
+  check(`CLI: fails at once, without a second try (${text.slice(0, 40)})`, r.status === 1 && /cannot read the jobs/.test(r.stderr) && calls() === 1, { r, calls: calls() });
+}
+for (const text of ['read tcp 192.0.2.2:5000->192.0.2.1:443: read: connection timed out', 'http2: client connection lost', 'http2: server sent GOAWAY and closed the connection', 'context deadline exceeded (Client.Timeout exceeded while awaiting headers)', 'write tcp 192.0.2.2:5000->192.0.2.1:443: write: broken pipe']) {
+  check(`a connection that breaks off is tried again (${text.slice(-40)})`, isTemporary(text));
+}
+check('a gh that ran out of time is tried again, one that is not installed is not', isTemporary('spawnSync gh ETIMEDOUT') && !isTemporary('spawnSync gh ENOENT'));
+check('without RETRY_WAITS_MS: three tries of 25 s and the waits take two minutes at most', RETRY_WAITS_MS.length === 2 && 3 * 25_000 + RETRY_WAITS_MS.reduce((a, b) => a + b, 0) <= 120_000);
 r = cli(env({ NEEDS: '{' }));
 check('CLI: unreadable needs is a usage error, never a pass', r.status === 2, r);
 r = cli(env({ RUN_ID: '' }));

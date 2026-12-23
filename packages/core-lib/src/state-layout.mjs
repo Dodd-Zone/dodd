@@ -66,6 +66,7 @@ export const STATE_LAYOUT = Object.freeze([
   // Pending decisions, approvals and queues: private durable stores.
   E("decisions/", "core", "durable", "private", "required", true, "Question JSON, optional immutable numbered claims and acknowledgment markers; retain the complete tree.", { expected: true }),
   E("approvals/", "core", "durable", "private", "required", true, "Approval records and receipts."),
+  E("feedback/", "core", "durable", "private", "required", true, "Feedback reports, one folder each: report.json and the user's picture."),
   E("questions/", "core", "durable", "private", "required", true, "Pending question state."),
   E("queues/", "core", "durable", "private", "required", true, "Pending review and work queues."),
   E("outcomes-pending/", "core", "durable", "private", "required", true, "Shareable outcomes whose tracked file could not be written yet: one private marker per intent, published again by reconcile."),
