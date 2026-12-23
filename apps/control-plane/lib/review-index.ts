@@ -132,13 +132,6 @@ const KIND_NOUN = { skill: "Skill", check: "Check", view: "App" } as const;
 
 const SETUP_ACTION = "Review initial setup";
 
-/** The Activation tab's badge. While activation is paused the tab has no changed groups to count (the paused notice stands for
- *  the whole set), so it says why instead of a 0: "setup" before the first approval, "paused" when the approval state is damaged. */
-export function activationTab(needs: Pick<ReviewItem, "kind" | "paused">[], count: number | null): number | "setup" | "paused" | null {
-  const notice = needs.find((i) => i.kind === "activation-paused");
-  return notice ? (notice.paused === "damaged" ? "paused" : "setup") : count;
-}
-
 export function buildReviewIndex(input: ReviewInput): ReviewIndex {
   const toItem = (u: ProjectUpdateSummary): ReviewItem => ({
     key: `update:${u.project}:${u.id}`, kind: "update", title: u.reason, ...updateWord(u),

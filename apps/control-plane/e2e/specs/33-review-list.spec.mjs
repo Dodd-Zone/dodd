@@ -46,7 +46,7 @@ const bar = (page) => panel(page).getByRole("group", { name: "Decision" });
 const button = (page, name) => bar(page).getByRole("button", { name, exact: true });
 const state = (page) => bar(page).getAttribute("data-state");
 const row = (page, words) => rows(page).filter({ hasText: words });
-const noteOf = (page) => bar(page).getByRole("textbox", { name: /^Note for/ });
+const noteOf = (page) => bar(page).getByRole("textbox", { name: "Your note", exact: true });
 const said = (page) => bar(page).locator(".dodd-applied [data-part='text']");
 const reviewed = (page) => bar(page).getByRole("checkbox", { name: "I reviewed this revision" }).check();
 /** The number of the menu, or on a phone that of its tab. */
@@ -83,7 +83,7 @@ flow("review.list", both, async ({ page, phone, go }) => {
   assert.equal(await rows(page).count(), q.items.length + q.held.length + q.ownerActions.length, "and the rest is listed");
   assert.deepEqual((await links(page).allTextContents()).slice(0, 3), q.items.slice(0, 3).map((i) => i.title), "what waits longest is first");
   const first = (await row(page, "Which port").innerText()).replace(/\s+/g, " ");
-  for (const words of ["Question", "Choose the preview port", "2d ago", "ORBIT"]) assert.ok(first.includes(words), `${words} in “${first}”`);
+  for (const words of ["Question", "T-0001", "2 days ago"]) assert.ok(first.includes(words), `${words} in “${first}”`);
   for (const [group, words] of [["Can't be decided yet", "skill claude/notes"], ["Held back", "Read the log twice"], ["Owner actions of roadmaps", "Sign the store agreement"]]) {
     await page.locator(".dodd-page .dodd-disclosure").filter({ hasText: group }).locator(".dodd-row").filter({ hasText: words }).waitFor();
   }
@@ -125,7 +125,7 @@ flow("review.read", both, async ({ page, phone, go, shot }) => {
     for (const action of item.actions.filter((a) => !a.onlyWith && !a.needs.includes("target"))) assert.ok(effects.some((t) => t.startsWith(action.effect)), `${kind}: “${action.label}” says what it does`);
     if (item.project) assert.ok(await panel(page).getByText(item.project, { exact: true }).first().isVisible());
     if (item.askedBy) await panel(page).getByText(item.askedBy.label).first().waitFor();
-    if (["update", "activation"].includes(kind)) {
+    if (["update", "activation", "lesson"].includes(kind)) {
       await panel(page).getByRole("tab", { name: /Compare files/ }).press("Enter");
       await eventually(() => assert.equal(query(page).get("pane"), "compare"));
     }
@@ -165,16 +165,16 @@ flow("review.next", both, async ({ page, phone, go }) => {
 });
 
 flow("review.changed", desktop, async ({ page, go }) => {
-  const id = writeLesson(ws, "quince", { body: "Quince, the first text." });
+  const id = writeLesson(ws, "quince", { summary: "Quince, the first text." });
   const writes = watchWrites(page);
   await go(at(id));
-  await panel(page).getByText("Quince, the first text.").waitFor();
+  await panel(page).getByText("Quince, the first text.").first().waitFor();
   await settled(page);
   await reviewed(page);
-  writeLesson(ws, "quince", { body: "Quince, the second text." });
+  writeLesson(ws, "quince", { summary: "Quince, the second text." });
   await button(page, "Approve").click();
   await bar(page).getByText("This was changed while you had it open; review the new revision").waitFor();
-  await panel(page).getByText("Quince, the second text.").waitFor();
+  await panel(page).getByText("Quince, the second text.").first().waitFor();
   assert.equal(await button(page, "Approve").count(), 0, "it can't be approved unread");
   assert.equal((await stored(id)).status, "waiting");
   await press(page, "Review it");
@@ -299,7 +299,7 @@ flow("review.post", desktop, async ({ page, go }) => {
   await press(page, "Open an issue");
   await panel(page).getByText("The leak scan found nothing in it.").waitFor();
   assert.equal(await button(page, "Post anyway").count(), 0);
-  const text = await panel(page).locator("[data-part='posting']").textContent();
+  const text = await panel(page).textContent();
   await press(page, "Open an issue");
   await bar(page).getByText("Post this text in acme/orbit?").waitFor();
   await press(page, "Open an issue");
@@ -463,7 +463,7 @@ flow("review.decide", desktop, async ({ page, go }) => {
     await control.click();
     await said(page).waitFor();
     assert.match(await said(page).textContent(), words, id);
-    await eventually(async () => assert.equal((await stored(id)).status, id.startsWith("inbound") ? "unknown" : "decided", id));
+    await eventually(async () => assert.equal((await stored(id)).status, "decided", id));
     await eventually(async () => assert.equal(await count(page), `${waited - 1} of ${waited - 1}`, id));
     await eventually(async () => assert.equal(parseInt(await menu(page, false), 10), waited - 1, `the menu after ${id}`));
   }
@@ -474,7 +474,8 @@ flow("review.clear", desktop, async ({ page, go }) => {
   await go(`${quiet.base}/review`);
   await page.getByText("Nothing waits for you").waitFor();
   addQuestion(small, "last01", "The last one?");
-  await go(`${quiet.base}/review?item=${encodeURIComponent("question:Q-last01")}`);
+  await go(`${quiet.base}/review`);
+  await openRow(page, "The last one?");
   await press(page, "Yes");
   await bar(page).getByText("Queue clear · nothing waits for you").waitFor();
   await page.waitForTimeout(2600); // longer than the words stand

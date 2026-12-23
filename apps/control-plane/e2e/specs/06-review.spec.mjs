@@ -6,19 +6,28 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { expectDetailPattern, expectPersisted, expectTargets } from "../lib/assertions.mjs";
+import { links, rows } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { openRow, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const KNOWLEDGE = { phone: "Record the cold start lesson", desktop: "Add the on-call check that the October review asked for" };
 const ACTIVATION = { phone: "Skill claude/brand-new", desktop: "Skill claude/skill-1" };
 const LESSON = { phone: "brand-new-lesson", desktop: "refresh-pr-description" };
+const waiting = async (page, base) => (await (await page.request.get(`${base}/api/review/queue`)).json()).items;
+/** The list is there, and the row isn't. */
+const gone = (page, words) => eventually(async () => {
+  assert.ok(await rows(page).count() > 0, "the list has no rows");
+  assert.equal(await rows(page).filter({ hasText: words }).count(), 0, `“${words}” is still waiting for review`);
+});
 
-flow("review.knowledge", { server: "rw", parallel: true }, async ({ page, kind, phone, go, bug, write }) => {
-  await go("/review");
-  const row = page.locator(".rv-row", { hasText: KNOWLEDGE[kind] });
-  await row.locator("a").first().click();
-  const apply = page.getByRole("button", { name: /Apply reviewed update/ });
-  await apply.waitFor();
-  assert.ok(await apply.isDisabled(), "Apply is enabled before the box is ticked");
+flow("review.knowledge", { server: "rw", parallel: true }, async ({ page, base, kind, phone, go, write }) => {
+  // The page of the update, which the history leads to: what it says before the box is ticked.
+  const [, project, proposalId] = /^update:([^/]+)\/(.+)$/.exec((await waiting(page, base)).find((i) => i.title.includes(KNOWLEDGE[kind])).id);
+  await go(`/review/updates?${new URLSearchParams({ project, proposalId })}`);
+  const old = page.getByRole("button", { name: /Apply reviewed update/ });
+  await old.waitFor();
+  assert.ok(await old.isDisabled(), "Apply is enabled before the box is ticked");
   // B19 for the review page (fixed in R8): every control on the page is a 44px target. B19 stays listed for the knowledge pages.
   if (phone) await expectTargets(page, { scope: "main" });
   if (phone) {
@@ -38,16 +47,21 @@ flow("review.knowledge", { server: "rw", parallel: true }, async ({ page, kind, 
     assert.ok(fit.copyRight <= fit.vw, `Copy ends at ${fit.copyRight}, past the ${fit.vw}px screen`);
     assert.ok(!fit.overlap, "the path runs over the counts");
   }
-  await page.getByRole("checkbox").first().check();
-  assert.ok(!(await apply.isDisabled()), "Apply stays disabled after the box is ticked");
-  await write(() => apply.click());
-  await page.getByText(/Applied/).first().waitFor();
-  await expectPersisted(page, async () => {}, async () => assert.ok(await page.getByText(/Applied/).first().isVisible(), "the update is not applied after a reload"));
+  // It is decided from the queue.
   await go("/review");
-  assert.equal(await page.locator(".rv-row", { hasText: KNOWLEDGE[kind] }).count(), 0, "the applied update is still waiting for review");
+  await openRow(page, KNOWLEDGE[kind]);
+  const apply = panel(page).getByRole("group", { name: "Decision" }).getByRole("button", { name: "Apply", exact: true });
+  await settled(page);
+  assert.equal(await apply.getAttribute("aria-disabled"), "true", "Apply is open before the box is ticked");
+  await panel(page).getByRole("checkbox", { name: "I reviewed this revision" }).check();
+  await write(() => apply.click());
+  await expectPersisted(page, async () => {}, async () => {
+    await go("/review");
+    await gone(page, KNOWLEDGE[kind]);
+  });
 });
 
-flow("review.activation", { server: "rw", parallel: true }, async ({ page, kind, phone, go, bug, write }) => {
+flow("review.activation", { server: "rw", parallel: true }, async ({ page, kind, phone, go, write }) => {
   const name = ACTIVATION[kind];
   // The register names the group in its own column (frame 0166): the row's link is the group's name alone.
   const group = name.replace(/^Skill /, "");
@@ -76,12 +90,12 @@ flow("review.activation", { server: "rw", parallel: true }, async ({ page, kind,
   await write(() => approve.click());
   await expectPersisted(page, async () => {}, async () => {
     await go("/review");
-    assert.equal(await page.locator(".rv-row", { hasText: name }).count(), 0, "the approved change is still waiting for review");
+    await gone(page, `${name}?`);
   });
 });
 
 // A group can wait twice: its working files changed after a restore of it was requested. Each of the two rows
-// has its own address (?group=<key>|<state>), the Review index links each to its own row, and an older link
+// has its own address (?group=<key>|<state>), the queue has an item for each, and an older link
 // (?group=<key>&state=<state>) opens the row it names. Desktop only: one group, set up once.
 flow("review.activation-twice", { server: "rw" }, async ({ page, phone, go, write }) => {
   if (phone) return;
@@ -103,8 +117,10 @@ flow("review.activation-twice", { server: "rw" }, async ({ page, phone, go, writ
   fs.appendFileSync(file, "\nRevision three, not approved.\n");
 
   await go("/review?kind=activation");
-  const hrefs = await page.locator(".rv-row a").evaluateAll((as) => as.map((a) => a.getAttribute("href")));
-  assert.ok(hrefs.includes(row("change")) && hrefs.includes(row("restore")), `Review links each row: ${hrefs.join(" ")}`);
+  await eventually(async () => {
+    const ids = await links(page).evaluateAll((as) => as.map((a) => new URL(a.href).searchParams.get("item")));
+    assert.ok(ids.includes(`activation:${group}`) && ids.includes(`activation:${group}|restore`), `the queue has both: ${ids.join(" ")}`);
+  });
   for (const [state, button] of [["change", /^approve revision/i], ["restore", /^approve restore/i]]) {
     await go(row(state));
     await page.locator(".rg-inspector").getByRole("button", { name: button }).first().waitFor();

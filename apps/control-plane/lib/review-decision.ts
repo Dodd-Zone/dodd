@@ -49,7 +49,7 @@ export function barOf(item: Pick<ReviewQueueItem, "actions">, files: readonly Re
       tone: a.primary || posting ? "primary" : ASIDE.includes(a.id) ? "quiet" : "secondary",
       needs: a.needs.includes("reviewed") ? [REVIEWED.id] : [],
       needsNote: a.needs.some((need) => TEXT_NEEDS.includes(need)),
-      field: a.needs.includes("text") ? { label: "Your answer" } : undefined,
+      field: a.needs.includes("text") ? { label: "Your answer", placeholder: "Your answer" } : undefined,
       blocked: a.needs.includes("reviewed") ? missing : null,
       confirm: a.needs.includes("confirm") && (posting || !a.preview) ? (posting ? `Post this text in ${posting.repo}?` : `${a.label}?`) : undefined,
     };
@@ -58,7 +58,7 @@ export function barOf(item: Pick<ReviewQueueItem, "actions">, files: readonly Re
   return {
     choices: posting ? [...choices, { id: NOT_POSTED, label: "Back", effect: choices.length ? "Posts nothing." : "What the leak scan found can't be posted from here. Nothing is posted.", tone: "quiet" }] : choices,
     checks: offered.some((a) => a.needs.includes("reviewed")) ? [REVIEWED] : [],
-    note: noted.length ? { label: `Note for ${joined(noted.map((a) => `“${a.label}”`))}` } : undefined,
+    note: noted.length ? { label: "Your note", placeholder: `Your note, for “${joined(noted.map((a) => a.label))}”` } : undefined,
     picks: open.some((a) => a.needs.includes("target")),
   };
 }

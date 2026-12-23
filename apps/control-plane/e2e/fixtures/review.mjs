@@ -37,9 +37,9 @@ export function addIdea(ws, cid, title, { hours = 1, summary = `${title}.`, ...m
   editQueue(ws, "idea", (items) => items.push({ cid, status: "pending", source: { kind: "report", path: REPORT, date: "2026-12-01" }, draft: { title, summary, layer: "core", evidence: [] }, mentions: [], created: ago(hours), ...more }));
   return `proposal:${cid}`;
 }
-export function writeLesson(ws, id, { extra = "", body = "Quote every path.", hours = 1 } = {}) {
+export function writeLesson(ws, id, { extra = "", body = "Quote every path.", summary = `Summary of ${id}.`, hours = 1 } = {}) {
   const rel = `content/vault/lessons/${id}/README.md`;
-  put(ws, rel, `---\ntype: lesson\nid: ${id}\ntitle: Title of ${id}\nsummary: Summary of ${id}.\ncategory: action\nstatus: active\nseverity: medium\ntriggers:\n  tools: ["^Bash$"]\n  input: ["deploy"]\ncreated: 2026-10-01\nlast_verified: 2026-10-23\n${extra}---\n\n${body}\n`);
+  put(ws, rel, `---\ntype: lesson\nid: ${id}\ntitle: Title of ${id}\nsummary: ${summary}\ncategory: action\nstatus: active\nseverity: medium\ntriggers:\n  tools: ["^Bash$"]\n  input: ["deploy"]\ncreated: 2026-10-01\nlast_verified: 2026-10-23\n${extra}---\n\n${body}\n`);
   fs.utimesSync(fileOf(ws, rel), new Date(ago(hours)), new Date(ago(hours)));
   return `lesson:${id}`;
 }
