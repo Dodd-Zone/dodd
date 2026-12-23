@@ -314,12 +314,12 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
 
     // The file that holds the switch, the schedule and the note is damaged for a while: what was read before stays, and so does what is typed.
     const settings = fs.readFileSync(configFile(ws), "utf8");
-    await row(page, "release-check").click();
+    await row(page, "Release Check").click();
     await heading(page).filter({ hasText: "Release Check" }).waitFor();
     await note(page).fill("After the holidays");
     fs.writeFileSync(configFile(ws), "jobs: [\n  broken: {");
     await minute(page);
-    await panel(page).getByText("Some of this job can't be read: dodd.config.yaml").waitFor();
+    await panel(page).getByText("Some of this job can't be read").waitFor();
     await kept("while the settings can't be used");
     assert.deepEqual([await panel(page).getByText("The note is now").count(), await panel(page).getByRole("switch").getAttribute("aria-disabled")], [0, "true"]);
     fs.writeFileSync(configFile(ws), settings);
@@ -618,7 +618,10 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     fs.writeFileSync(configFile(ws), "jobs: [\n  broken: {");
     await page.setViewportSize({ width: 390, height: 844 });
     await go(url("?job=release-check"));
-    await panel(page).getByText("Some of this job can't be read: dodd.config.yaml").waitFor();
+    await panel(page).getByText("Some of this job can't be read").waitFor();
+    await settled(page);
+    await panel(page).locator(".dodd-alert").getByText("Details").click();
+    await panel(page).getByText("the switch, the schedule and the note of this job are not known").waitFor();
     await part(page, "Runs by itself").getByText("Whether it is on is not known now.").waitFor();
     assert.deepEqual([await panel(page).getByRole("switch").count(), await note(page).count(), await part(page, "Schedule").count()], [0, 0, 0]);
     assert.equal(await panel(page).getByRole("button", { name: "Run now" }).getAttribute("aria-disabled"), "true");
