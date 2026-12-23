@@ -19,6 +19,7 @@
 // Run: node --import tsx scripts/nav.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   CORE_PAGES,
   WORKSPACE_PAGES,
@@ -158,12 +159,9 @@ check("tab paths are titled by their destination; pages under a tab are not", ()
 
 check("every page the menu shows has a page file; one that is not built shows nowhere", () => {
   const { pages } = resolveNav();
-  const app = new URL("../app/", import.meta.url);
-  for (const p of pages) {
-    const at = p.href === "/" ? "(today)" : p.href.split("?")[0].slice(1);
-    // The Library's list stands beside its other pages, outside their layout: app/(library)/library.
-    assert.ok([at, `${at}/(list)`, `${at}/(directory)`, `(${at})/${at}`].some((dir) => fs.existsSync(new URL(`${dir}/page.tsx`, app))), `${p.href} has no page`);
-  }
+  // A folder in brackets, a route group, is not in the address.
+  const built = fs.globSync("**/page.tsx", { cwd: fileURLToPath(new URL("../app/", import.meta.url)) }).map((file) => `/${file.split(/[\\/]/).slice(0, -1).filter((part) => !part.startsWith("(")).join("/")}`);
+  for (const p of pages) assert.ok(built.includes(p.href.split("?")[0]), `${p.href} has no page`);
   const waiting = [...CORE_PAGES, ...WORKSPACE_PAGES].filter((p) => p.ready === false);
   assert.deepEqual(waiting.map((p) => p.id), ["versions", "feedback"]);
   assert.ok(waiting.every((w) => !pages.some((p) => p.id === w.id)));
