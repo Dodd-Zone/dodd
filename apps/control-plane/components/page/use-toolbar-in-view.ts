@@ -10,15 +10,15 @@ import { BESIDE } from "./use-list-steps";
  */
 export function useToolbarInView(list: RefObject<HTMLElement | null>, open: string | null | undefined, values: unknown) {
   const bar = () => list.current?.parentElement?.querySelector<HTMLElement>(":scope > .dodd-toolbar");
+  const measure = () => list.current?.parentElement?.style.setProperty("--toolbar-height", `${bar()?.offsetHeight ?? 0}px`);
   useLayoutEffect(() => {
-    const [part, toolbar] = [list.current?.parentElement, bar()];
-    if (!part || !toolbar) return;
-    const measure = () => part.style.setProperty("--toolbar-height", `${toolbar.offsetHeight}px`);
+    const toolbar = bar();
+    if (!toolbar) return;
     measure(); // a record that opens narrows it, and scrolls its row into view before the observer says so
     const watch = new ResizeObserver(measure);
     watch.observe(toolbar);
     return () => watch.disconnect();
-  }, [list, open]); // eslint-disable-line react-hooks/exhaustive-deps -- `bar` reads the page
+  }, [list, open]); // eslint-disable-line react-hooks/exhaustive-deps -- `measure` reads the page
 
   const byHand = useRef(false);
   const now = JSON.stringify(values);
@@ -27,6 +27,7 @@ export function useToolbarInView(list: RefObject<HTMLElement | null>, open: stri
     byHand.current = false;
     const toolbar = bar();
     if (!open || !toolbar || !window.matchMedia(BESIDE).matches) return;
+    measure(); // the search takes the whole line with the focus, and "Clear" comes with the first filter
     if (list.current!.getBoundingClientRect().top < toolbar.getBoundingClientRect().bottom - 1) list.current!.scrollIntoView({ block: "start" });
   }, [now]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each change
   return () => { byHand.current = true; };

@@ -31,7 +31,7 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
   // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
-  // to takes it after that, unless another step came first.
+  // to takes it after that, unless another step came first or the focus has gone on, such as with Enter into the record.
   const stepped = useRef<string>(null);
   useEffect(() => {
     if (!drawn || stepped.current !== id) return;
@@ -39,7 +39,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     setTimeout(() => {
       if (stepped.current !== id) return;
       stepped.current = null;
-      row?.focus({ preventScroll: true });
+      const here = document.activeElement;
+      if (!here || here === document.body || list.current?.contains(here)) row?.focus({ preventScroll: true });
     }, 0);
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each step
 
