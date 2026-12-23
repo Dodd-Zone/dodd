@@ -59,7 +59,7 @@ interface Shared extends Pick<SessionRow, "id" | "title" | "startedAt" | "lastAt
   /** The row it stands below, for a subagent. */
   parent: string | null;
 }
-export interface ListedParent extends Shared, Pick<SessionRow, "where" | "project" | "taskKey"> {
+export interface ListedParent extends Shared, Pick<SessionRow, "where" | "project" | "taskKey" | "outcome"> {
   parent: null;
   subagents: number;
   /** Its subagents stand below it. */
@@ -76,10 +76,10 @@ const titled = (title: string) => (title === "(empty session)" ? "Untitled sessi
 /** `folds`: what was folded or unfolded by hand, by the id of the row. Else a session shows its subagents when one of them is the open session, or when the search found only them. */
 export function listed(rows: readonly SessionRow[], folds: Readonly<Record<string, boolean>>, open: string | null): ListedSession[] {
   const opened = open && bare(open);
-  return rows.flatMap(({ id, where, title, startedAt, lastAt, activeMs, live, excerpt, project, taskKey, matches, children }): ListedSession[] => {
+  return rows.flatMap(({ id, where, title, startedAt, lastAt, activeMs, live, excerpt, project, taskKey, outcome, matches, children }): ListedSession[] => {
     const unfolded = children.length > 0 && (folds[id] ?? (matches === 0 || children.some((c) => c.id === opened)));
     return [
-      { id, parent: null, where, title: titled(title), startedAt, lastAt, activeMs, live, excerpt, project, taskKey, subagents: children.length, unfolded },
+      { id, parent: null, where, title: titled(title), startedAt, lastAt, activeMs, live, excerpt, project, taskKey, outcome, subagents: children.length, unfolded },
       ...(unfolded ? children.map((c) => ({ id: `${where}:${c.id}`, parent: id, title: titled(c.title), startedAt: c.startedAt, lastAt: c.lastAt, activeMs: c.activeMs, live: c.live, excerpt: c.excerpt, outcome: c.outcome })) : []),
     ];
   });

@@ -58,7 +58,7 @@ function Excerpt({ text, words }: { text: string; words: string }) {
 }
 
 const statusOf = (s: ListedSession) =>
-  s.live ? { kind: "running", label: "Working now" } as const : s.parent !== null && s.outcome ? { kind: s.outcome, label: s.outcome === "done" ? "Done" : "Failed" } as const : undefined;
+  s.live ? { kind: "running", label: "Working now" } as const : s.outcome ? { kind: s.outcome, label: s.outcome === "done" ? "Done" : "Failed" } as const : undefined;
 
 export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) {
   const query = useSearchParams();

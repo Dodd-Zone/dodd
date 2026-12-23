@@ -392,7 +392,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       severity: "notice",
       title: `${untracked.length} untracked session${untracked.length === 1 ? "" : "s"} this week`,
       reason: untracked.slice(0, 3).map((s) => s.label || s.sessionId.slice(0, 8)).join(" · ") + (untracked.length > 3 ? " …" : ""),
-      href: "/sessions?view=untracked",
+      href: "/sessions",
       source: "sessions",
     });
   }

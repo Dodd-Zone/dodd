@@ -417,7 +417,7 @@ async function main() {
     const { children, ...mine } = row(ID.mine);
     assert.deepEqual(mine, {
       id: `claude-code:${ID.mine}`, where: "claude-code", tool: "claude", title: "Where do the puffins of the northern cliff nest this year", startedBy: "me",
-      startedAt: at(0), lastAt: at(60), live: false, activeMs: 5 * 60_000, project: "BIRDS", task: task.id, taskKey: "BIRDS-1", mission: null, parent: null, matches: null, excerpt: null,
+      startedAt: at(0), lastAt: at(60), live: false, outcome: null, activeMs: 5 * 60_000, project: "BIRDS", task: task.id, taskKey: "BIRDS-1", mission: null, parent: null, matches: null, excerpt: null,
     });
     const child = { live: false, matches: null, excerpt: null };
     assert.deepEqual(children, [
