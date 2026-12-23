@@ -9,6 +9,8 @@
 //
 //   NEEDS='<toJSON(needs)>' EVENT=<event_name> CODE=<changes.code> REPO=<owner/name> RUN_ID=<id>
 //   GH_TOKEN=<token, actions: read> node ops/scripts/ci-summary.mjs
+// The jobs are read again, twice at most, when GitHub could not be reached or answered with a 5xx: that says nothing
+// about the run. A list that was read is judged once. RETRY_WAITS_MS=<ms>,<ms> sets the waits between the tries.
 // Exit 0 passed, 1 failed (the reasons are printed), 2 usage.
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { runGh } from './lib/gh.mjs';
@@ -16,10 +18,31 @@ import { runGh } from './lib/gh.mjs';
 export const MATRIX_JOB = 'checks';
 export const matrixNodes = (event) => (event === 'pull_request' ? [26] : [24, 26]);
 
-/** [{ name, status, conclusion }] of the latest attempt of each job of a run (paged). Throws when gh fails. */
-export function runJobs(repo, runId, env) {
+/** The waits before the second and the third try: with 25 s for each try, two minutes at most in all. */
+export const RETRY_WAITS_MS = [15_000, 30_000];
+const waitsOf = (text) => (/^\d+(,\d+)*$/.test(text ?? '') ? text.split(',').map(Number) : RETRY_WAITS_MS);
+
+/** Whether gh failed on the way to GitHub, or on GitHub's side (5xx). Not a 4xx, and not a gh that is missing or signed out. */
+export function isTemporary(stderr) {
+  const code = /\bHTTP (\d{3})\b/.exec(stderr)?.[1];
+  if (code) return code.startsWith('5');
+  return /\b(dial (tcp|udp)|i\/o timeout|ETIMEDOUT|timeout awaiting|TLS handshake|connection (reset|refused|timed out)|client connection lost|GOAWAY|context deadline exceeded|broken pipe|no such host|network is unreachable|unexpected EOF|EOF$|error connecting to)/im.test(stderr);
+}
+
+/**
+ * [{ name, status, conclusion }] of the latest attempt of each job of a run (paged). A temporary failure
+ * (isTemporary) is tried again after each of `waits`; then, or on any other failure of gh, it throws.
+ */
+export function runJobs(repo, runId, env, waits = waitsOf(env.RETRY_WAITS_MS)) {
   const jq = '.jobs[] | [.name, .status, (.conclusion // "")] | @tsv';
-  const r = runGh(['api', '--paginate', `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`, '--jq', jq], { env, timeoutMs: 60_000 });
+  const read = () => runGh(['api', '--paginate', `repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`, '--jq', jq], { env, timeoutMs: 25_000 });
+  let r = read();
+  for (const ms of waits) {
+    if (r.status === 0 || !isTemporary(r.stderr)) break;
+    console.log(`ci-summary: GitHub could not be read (${r.stderr.split('\n')[0]}); trying again in ${Math.round(ms / 1000)} s`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    r = read();
+  }
   if (r.status !== 0) throw new Error(`cannot read the jobs of run ${runId}: ${(r.stderr || '').split('\n')[0] || `gh exit ${r.status}`}`);
   return r.stdout.split('\n').filter((l) => l.trim()).map((l) => {
     const [name, status = '', conclusion = ''] = l.split('\t');

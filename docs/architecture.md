@@ -237,6 +237,20 @@ otherwise `me`) and where it ran (`ranIn`: `t3`, `terminal`, `desktop`, `other`,
 null when the file does not say). Antigravity's files say neither. `--by me|agents|all`, in
 `GET /api/sessions` `by=`, keeps one kind; without it everything is listed.
 
+**The session search index** (`scripts/sessions-index.cjs`, asked through
+`lib/data/session-index.ts`) holds what was said in the Claude Code and Codex
+sessions and their subagents: no tool calls, results, thinking or text a harness
+adds (`sessions-said.cjs`). It is a SQLite file (FTS5) in
+`.dodd/cache/sessions-index/`. Secrets are masked before a text is stored. One
+child process keeps it up to date and gives itself a lower priority. It starts
+when somebody asks and a session changed, never by a timer or when Dodd starts,
+and reads only the new end of a file. No question waits for it. The text of a
+session whose file is gone is overwritten in the index, not only hidden. Until the
+index's journal is empty too, the index holds a mark (`cleanup`), and the dashboard
+starts the builder again for it alone. A staging copy leaves `.dodd/cache/` out. After a
+change of the mask, of the tables or of what counts as said, raise
+`INDEX_VERSION`: the index is then built again.
+
 ## Data on disk
 
 Everything lives in the workspace. The paths below are relative to it.
@@ -283,6 +297,7 @@ The layout map is data: `STATE_LAYOUT` in `packages/core-lib/src/state-layout.mj
 | `jobs/inbox-digest/last-sent.json` | When the digest was last sent. | Yes, but the digest may be sent again. |
 | `cache/inbound/*.json` | Rows written by independently installed Inbound packs. | Yes. Refilled on the next fetch. |
 | `cache/github-inbound.json` | Last good GitHub search results. | Yes. The next Inbound load blocks on `gh` once. |
+| `cache/sessions-index/` | The search index over what was said in your sessions: private text, never in a backup. `builder.db` is only the lock of the process that writes it. | Yes. It is built again when somebody searches. |
 | `cache/upstream/state.json` | upstream-watch cursors. | Not without reason: it re-baselines and drops unreported drift. |
 | `inbound/archive.json` | Rows you archived in Dodd on Inbound. | No. |
 | `activity/<YYYY-MM>.jsonl` | The activity log. | No. |
