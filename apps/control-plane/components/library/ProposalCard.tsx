@@ -88,8 +88,9 @@ export function ProposalCard(p: ProposalCardProps) {
     });
   }
 
-  async function send(action: Action, force = false, target = into) {
-    if (action === "issue" && !force && !(await confirmIssue())) return;
+  /** `again`: the id of an earlier attempt without a recorded result, once the owner has confirmed another. */
+  async function send(action: Action, force = false, target = into, again?: string) {
+    if (action === "issue" && !force && !again && !(await confirmIssue())) return;
     if (action === "reject" && !(await askConfirm(`"${title}"\n\nIt stays in the queue as rejected and is not offered again.`, { title: "Reject this proposal?", confirmLabel: "Reject" }))) return;
     if (action === "merge" && !target) {
       setState("error");
@@ -103,12 +104,18 @@ export function ProposalCard(p: ProposalCardProps) {
       const r = await fetch("/api/proposals", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cid: p.cid, action, title, summary, into: action === "merge" ? target : undefined, note: action === "done" ? doneNote : undefined, force }),
+        body: JSON.stringify({ cid: p.cid, action, title, summary, into: action === "merge" ? target : undefined, note: action === "done" ? doneNote : undefined, force, again }),
       });
-      const data = (await r.json().catch(() => ({}))) as { error?: string; needsConfirm?: boolean; outcome?: { ref?: string } };
+      const data = (await r.json().catch(() => ({}))) as { error?: string; needsConfirm?: boolean; again?: string; outcome?: { ref?: string } };
+      if (r.status === 409 && data.again) {
+        setState("idle");
+        if (await askConfirm(String(data.error), { title: "Is it on GitHub already?", confirmLabel: "Post again" })) return send("issue", force, target, data.again);
+        setMessage(String(data.error));
+        return;
+      }
       if (r.status === 409 && data.needsConfirm) {
         setState("idle");
-        if (await askConfirm(String(data.error), { title: "Post it anyway?", confirmLabel: "Post anyway" })) return send("issue", true);
+        if (await askConfirm(String(data.error), { title: "Post it anyway?", confirmLabel: "Post anyway" })) return send("issue", true, target, again);
         setMessage("Not posted. Edit the text and try again.");
         return;
       }
