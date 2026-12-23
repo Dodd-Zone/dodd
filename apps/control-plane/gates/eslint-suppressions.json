@@ -21,25 +21,12 @@
   },
   "apps/control-plane/app/packs/[pack]/[page]/page.tsx": {
     "dodd/legacy-class": {
-      "count": 5
+      "count": 8
     }
   },
   "apps/control-plane/app/packs/[pack]/not-found.tsx": {
     "dodd/legacy-class": {
       "count": 2
-    }
-  },
-  "apps/control-plane/app/projects/[key]/tabs/context/ContextTab.tsx": {
-    "dodd/raw-button": {
-      "count": 2
-    },
-    "dodd/raw-input": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/app/projects/[key]/tabs/context/WordToggle.tsx": {
-    "dodd/raw-input": {
-      "count": 1
     }
   },
   "apps/control-plane/app/projects/[key]/tabs/custom/CustomTab.tsx": {
@@ -293,17 +280,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/library/ProposeChange.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 1
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/Reader.tsx": {
     "dodd/legacy-class": {
       "count": 22
@@ -320,16 +296,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/library/SourceProposals.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/packs/PackHostBar.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/page/OldPanel.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -340,6 +306,11 @@
       "count": 4
     },
     "dodd/raw-input": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/components/primitives/CopyValue.tsx": {
+    "dodd/raw-button": {
       "count": 1
     }
   },
@@ -556,6 +527,11 @@
     },
     "dodd/raw-button": {
       "count": 1
+    }
+  },
+  "apps/control-plane/components/system/PackAbout.tsx": {
+    "dodd/legacy-class": {
+      "count": 32
     }
   },
   "apps/control-plane/components/tasks/PathList.tsx": {

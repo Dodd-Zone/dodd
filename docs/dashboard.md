@@ -1,10 +1,11 @@
 # Dashboard
 
-A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-context` leads there) inspects its
-purpose and setup, the project's knowledge-update proposals, its sources
-grouped by mission or folder, a compact overview and relationships.
-It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. What is typed stays in this browser, for each source, until the proposal is prepared or you press Discard; if you have left the page by then, a message says that the proposal is ready, or why not. A proposal in its list opens the separate
+A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-context` leads there) shows what agents are
+given of the project: its sources, shared and its own, with a search in them; its purpose; the knowledge updates that wait or
+were decided; and related projects (frame `0052`, spec 6.7). A source opens in the panel beside them, formatted or raw. It uses the same scoped
+knowledge service as MCP and `/api/project-context`, and changes nothing: agents propose, and Review decides. The page's
+loader is `app/projects/[key]/tabs/context/load.ts` over `lib/data/project-context.ts`; the panel reads
+`GET /api/projects/<KEY>/source?id=`. Each update also has the older
 update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
 glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
 reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
@@ -2161,6 +2162,7 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /projects/:key/settings`, `PUT /projects/:key/settings` | The settings form of a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
+| `GET /projects/:key/source?id=` | One source of what agents are given of the project, in full, as its Context tab shows it. Only a source that this project may see. Read only. |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |
