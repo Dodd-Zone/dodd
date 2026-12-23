@@ -28,6 +28,15 @@ function broken(rel: string, fits: (v: Record<string, unknown>) => boolean): str
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : bare((err as Error).message);
   }
 }
+/** Why a file can't be read; null when it can, or is not there. */
+function unreadable(file: string): string | null {
+  try {
+    fs.readFileSync(file);
+    return null;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : bare((err as Error).message);
+  }
+}
 /** Whether a module's folder is there and can't be opened. */
 function shut(dir: string): boolean {
   try {
@@ -51,8 +60,13 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   const say = (name: string, reason: string, system?: string | null) => errors.push({ name, reason: system ? `${reason} The system says: ${system}` : reason });
 
   // Settings that are not valid name no pack, and that must not look like "no pack is installed".
-  const settings = loadWorkspaceConfig(WORKSPACE_ROOT).error ?? null;
-  if (settings) say("dodd.config.yaml", "The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry.", bare(settings.replace(/\n\s*/g, " ")));
+  const { path: file, error } = loadWorkspaceConfig(WORKSPACE_ROOT);
+  const denied = unreadable(file);
+  const settings = error ?? denied;
+  // They are kept as they were read until the file is saved again, and its rights are no part of that (packages/job-config).
+  if (denied && !error) say("dodd.config.yaml", "The settings of this workspace can't be read any more. What stands here is from the last time they could. Allow this user to read the file, then retry.", denied);
+  else if (!denied && /\b(EACCES|EPERM)\b/.test(error ?? "")) say("dodd.config.yaml", "The settings of this workspace can be read again, and the dashboard still has the error from before. Save the file once, or restart the dashboard.");
+  else if (settings) say("dodd.config.yaml", "The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry.", bare(settings.replace(/\n\s*/g, " ")));
   const roots = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1); // the first is the core's own
   const missing = roots.filter((dir) => !entriesOf(dir));
   for (const dir of missing) {

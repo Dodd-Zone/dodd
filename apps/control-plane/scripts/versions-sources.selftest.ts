@@ -157,6 +157,25 @@ async function main() {
     for (const [rel, junk] of [[".dodd/cache/updates/release-check.json", "{}"], [".dodd/cache/updates/release-check.json", "[]"], [".dodd/updates/status.json", '{"state":5}'], [".dodd/migrations.json", "null"]] as const) {
       await breaks({ ...sources.find((s) => s.rel === rel)!, junk }, ["damaged"], good);
     }
+    // The settings are kept as they were read until the file is saved again: rights that were repaired need that, and the page says so.
+    if (canDeny) {
+      const file = path.join(ws, "dodd.config.yaml");
+      const { mode } = fs.statSync(file);
+      const saved = (minutes: number) => fs.utimesSync(file, new Date(), new Date(Date.now() - minutes * 60_000));
+      saved(3);
+      fs.chmodSync(file, 0);
+      try {
+        const page = await loadVersionsPage();
+        assert.match(names(page), /dodd\.config\.yaml/);
+        assert.equal(page.packsRead, false);
+        noAdvice(page);
+      } finally {
+        fs.chmodSync(file, mode);
+      }
+      assert.match(JSON.stringify((await loadVersionsPage()).partial), /can be read again.*Save the file once/);
+      saved(2);
+      assert.equal(shape(await loadVersionsPage()), good, "right again once it is saved");
+    }
     // A module folder inside a pack that can't be opened.
     if (canDeny) await breaks({ rel: `packs/${GIT}/modules/${GIT}`, folder: true, named: /the folder of the module fx-charts/, never: (p) => assert.equal(p.about[GIT]?.kind, "unread") }, ["rights"], good);
     console.log(`Versions and updates: ${ran} broken sources named, the good ones kept, and right again after each repair${canDeny ? "" : " (without \"not allowed\": this user can't be denied)"}`);

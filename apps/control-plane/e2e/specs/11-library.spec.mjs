@@ -284,6 +284,7 @@ const DAYS = [
 
 test("library.day: a file without a date stands under the workspace's day", () => {
   const script = `
+    globalThis.React = await import("react"); // tsx compiles the JSX of @dodd/ui the old way
     const m = await import("./components/library/LibraryShell.tsx");
     const dayLabel = m.dayLabel ?? m.default.dayLabel;
     const [zone, cases] = JSON.parse(process.argv[1]);
