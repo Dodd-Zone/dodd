@@ -61,6 +61,8 @@ check("a page reads page first, an open record leads", () => {
   assert.equal(tab("/review/activation"), "Review · Activation · Dodd");
   assert.equal(tab("/status"), "System · Dodd status · Dodd");
   assert.equal(tab("/library/health"), "Knowledge · Health · Dodd");
+  assert.equal(tab("/library/health?problem=wiki-links"), "Broken wiki-links · Knowledge · Health · Dodd");
+  assert.equal(tab("/library/health?problem=constructor"), "constructor · Knowledge · Health · Dodd");
   assert.equal(tab("/tasks?view=week"), "Tasks · Week · Dodd");
   assert.equal(tab("/tasks?task=T-0008"), "T-0008 · Tasks · Dodd");
   assert.equal(tab("/projects/ATLAS"), "ATLAS · Projects · Dodd");

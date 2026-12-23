@@ -4,16 +4,18 @@
 // Pinned by scripts/health-page.selftest.ts and e2e/specs/36-health.spec.mjs.
 
 import Link from "next/link";
-import { useContext } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { PanelSection, Row, RowList, TextLink, Time, type StatusName } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import { ListContext } from "@/components/page/record-context";
 import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
 import type { Loading } from "@/components/page/use-page-view";
+import { sameDashboard } from "@/components/page/use-refresh";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { CheckId, HealthGroup } from "@/lib/health-checks";
 import type { HealthPage, HealthProblem, ListedProblem } from "@/lib/pages/health";
+import type { RecordView } from "@/lib/pages/record-view";
 
 /** In the order of the page. A check that finds nothing is in none of them. */
 const GROUPS: Record<Exclude<HealthGroup, "passing">, string> = { "needs-you": "Needs you", agents: "Agents can fix", info: "For information" };
@@ -31,8 +33,35 @@ const ALL: Partial<Record<CheckId, { href: string; label: string }>> = { "report
 /** What could not be read is looked at again with the next read. */
 const reread = () => fetch("/api/library/events", { method: "POST" });
 
+const numbers = ({ count, incomplete }: Pick<ListedProblem, "count" | "incomplete">) => `${count} ${incomplete}`;
+
+/**
+ * The panel is also read without the list: after Back, which shows the list as it was, and on its own Retry. When it then says something
+ * else than its row, the list is read again, and the panel with it. Once for the same difference, so that two that keep differing come to rest.
+ */
+function useSameAsRow({ id, asOf, ...check }: RecordView<HealthProblem>) {
+  const { rows, asOf: listed, changed } = useContext(ListContext);
+  const row = (rows as ListedProblem[]).find((r) => r.id === id);
+  // A check without a row found nothing.
+  const [said, says] = [numbers(row ?? { count: 0, incomplete: false }), numbers(check)];
+  const difference = listed && said !== says ? `${id}: ${said}, ${says}` : "";
+  const asked = useRef("");
+  useEffect(() => {
+    if (!difference) asked.current = "";
+    if (asked.current === difference) return;
+    // After the list the panel is read anyway: that one is waited for.
+    const soon = setTimeout(async () => {
+      asked.current = difference;
+      if (await sameDashboard()) changed?.();
+    }, listed! > asOf ? 3000 : 0);
+    return () => clearTimeout(soon);
+  }, [difference, listed, asOf, changed]);
+}
+
 /** What a check found, each at the place where it is read or repaired. */
-function Affected({ id, count, items, more }: HealthProblem) {
+function Affected(check: RecordView<HealthProblem>) {
+  const { id, count, items, more } = check;
+  useSameAsRow(check);
   const { asOf } = useContext(ListContext);
   const { now } = usePageRefresh(asOf);
   const timeZone = useWorkspaceZone() ?? "UTC";
@@ -56,11 +85,12 @@ function Affected({ id, count, items, more }: HealthProblem) {
   );
 }
 
-const PROBLEM: RecordKind<HealthProblem, ListedProblem> = {
+const PROBLEM: RecordKind<RecordView<HealthProblem>, ListedProblem> = {
   noun: "check",
   param: "problem",
   from: "/api/health/problem",
   all: { href: "/library/health", label: "All checks" },
+  absent: "The address may be wrong, or this version of Dodd doesn't have it.",
   of: (check) => check.id,
   known: (check) => ({ title: check.title, status: statusOf(check) }),
   header: (check) => ({ title: check.title, status: statusOf(check) }),
@@ -100,6 +130,7 @@ export function HealthList({ view }: { view?: Loading<HealthPage> }) {
           status={statusOf(check)}
         />
       )}
+      events="/api/health/events"
       reread={reread}
       record={problem.record}
       panel={problem.panel}

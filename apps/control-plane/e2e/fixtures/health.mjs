@@ -47,7 +47,7 @@ export const WRONG = [
   ["Agents can fix", "Roadmap problems", 1],
   ["Agents can fix", "Project files that can't be read", 1],
   ["For information", "Known issues not seen recently", 1],
-  ["For information", "What every session loads", 1],
+  ["For information", "Files every session loads need attention", 1],
   ["For information", "Activation not delivered", 1],
 ];
 

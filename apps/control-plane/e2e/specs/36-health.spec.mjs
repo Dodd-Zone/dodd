@@ -7,11 +7,11 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { ATLAS, WRONG, writeHealth, writeSound } from "../fixtures/health.mjs";
+import { ATLAS, REPORT, WRONG, writeHealth, writeSound } from "../fixtures/health.mjs";
 import { expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
-import { expectRecord, heading, openRow, panel } from "../lib/record.mjs";
+import { expectRecord, heading, openRow, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-health-")));
@@ -80,7 +80,7 @@ flow("health.record", { server: "empty" }, async ({ page, phone, go }) => {
 flow("health.affected", { server: "empty" }, async ({ page, go }) => {
   await go(url("reports-unread"));
   await heading(page).filter({ hasText: "Unread reports older than 7 days" }).waitFor();
-  assert.equal(await page.title(), "reports-unread · Knowledge · Health · Dodd");
+  assert.equal(await page.title(), "Unread reports older than 7 days · Knowledge · Health · Dodd");
   for (const words of ["Reports from more than a week ago that are not marked read.", "You read them or mark them read in the Library."]) await panel(page).getByText(words).waitFor();
   assert.deepEqual(await sections(page), ["What it means", "Who fixes it", "Affected 3"]);
   assert.deepEqual(await affected(page).evaluateAll((all) => all.map((r) => [r.querySelector("a").textContent, r.querySelector("time").textContent])), [["Backup report", "12 days ago"], ["Daily brief for NOVA", "9 days ago"], ["Weekly review of ATLAS", "8 days ago"]], "the oldest first");
@@ -193,6 +193,113 @@ flow("health.broken", desktop, async ({ page, go }) => {
   } finally {
     fs.writeFileSync(readme, was);
   }
+});
+
+const affectedNumber = async (page) => (await sections(page))[2];
+/** The number of a row and of its open check, together. */
+const both = (page, title, id, row, open) => eventually(async () => {
+  assert.equal(new URL(page.url()).searchParams.get("problem"), id);
+  assert.deepEqual([await rowNumber(page, title), await affectedNumber(page)], [row, `Affected ${open}`]);
+});
+const rowNumber = (page, title) => row(page, title).evaluateAll(([found]) => found?.querySelector("[data-part='cell']").textContent.replace(" affected", "") ?? null);
+/** Writes a file for as long as `run` takes. */
+const withFile = async (rel, change, run) => {
+  const was = fs.readFileSync(at(rel), "utf8");
+  fs.writeFileSync(at(rel), change(was));
+  try { await run(); } finally { fs.writeFileSync(at(rel), was); }
+};
+const markRead = (text) => text.replace("title:", "reviewed: true\ntitle:");
+const NOVA = "content/missions/nova-search/README.md";
+const [UNREAD, STATUS] = ["Unread reports older than 7 days", "Missions without a valid status"];
+
+flow("health.follows", desktop, async ({ page, go }) => {
+  await go(url());
+  await expectCount(page);
+  await group(page, "For information").locator("summary").press("Enter");
+  await row(page, UNREAD).getByRole("link").focus();
+  // The list alone.
+  await withFile(REPORT, markRead, async () => {
+    await eventually(async () => assert.equal(await rowNumber(page, UNREAD), "2"));
+    assert.deepEqual([await focused(page), await isOpen(page, "For information")], [UNREAD, false], "the focus and the closed group stay");
+  });
+  await eventually(async () => assert.equal(await rowNumber(page, UNREAD), "3"));
+  // A file that is no document.
+  await withFile("content/projects/kite/project.yaml", () => "version: 1\nkey: KITE\nname: KITE\n", async () => {
+    await eventually(async () => assert.equal(await rowNumber(page, "Project files that can't be read"), null));
+  });
+  await eventually(async () => assert.equal(await rowNumber(page, "Project files that can't be read"), "1"));
+
+  // With the open check.
+  await openRow(page, UNREAD);
+  await both(page, UNREAD, "reports-unread", "3", "3");
+  await affected(page).first().locator("a").focus();
+  await withFile(REPORT, markRead, async () => {
+    await both(page, UNREAD, "reports-unread", "2", "2");
+    assert.equal(await focused(page), "Backup report", "the focus stays in the panel");
+  });
+  await both(page, UNREAD, "reports-unread", "3", "3");
+
+  // The last thing is repaired: the row goes, the open check stays and says so.
+  await go(url("mission-status"));
+  await both(page, STATUS, "mission-status", "1", "1");
+  await withFile(NOVA, (text) => text.replace("title:", "status: active\ntitle:"), async () => {
+    await both(page, STATUS, "mission-status", null, "0");
+    await panel(page).getByText("Nothing is wrong here.").waitFor();
+    assert.equal(await heading(page).textContent(), STATUS);
+  });
+  await both(page, STATUS, "mission-status", "1", "1");
+});
+
+flow("health.back", desktop, async ({ page, go }) => {
+  // Two missions without a status; one is opened from the panel and repaired there, then Back.
+  await withFile(ATLAS, (text) => text.replace("status: active\n", "").replace("\nstatus: active", ""), async () => {
+    await eventually(async () => {
+      await go(url());
+      assert.equal(await rowNumber(page, STATUS), "2");
+    });
+    await openRow(page, STATUS);
+    await both(page, STATUS, "mission-status", "2", "2");
+    await settled(page);
+    await affected(page).getByRole("link", { name: "NOVA search" }).click();
+    await page.waitForURL((u) => u.pathname.startsWith("/missions"));
+    await page.getByRole("heading", { name: "NOVA search" }).first().waitFor();
+    await withFile(NOVA, (text) => text.replace("title:", "status: active\ntitle:"), async () => {
+      await page.goBack();
+      await both(page, STATUS, "mission-status", "1", "1");
+    });
+  });
+});
+
+flow("health.panel-retry", desktop, async ({ page, go }) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return; // no rights to take away
+  const folder = path.dirname(at(ATLAS));
+  fs.chmodSync(folder, 0);
+  try {
+    assert.equal((await page.request.post(`${dashboard.base}/api/library/events`)).status(), 204);
+    await go(url("session-logs"));
+    await alert(page).waitFor();
+    await both(page, "Session logs missing or incomplete", "session-logs", "at least 1", "at least 1");
+  } finally {
+    fs.chmodSync(folder, 0o755);
+  }
+  await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
+  await both(page, "Session logs missing or incomplete", "session-logs", "2", "2");
+  await alert(page).waitFor({ state: "detached" });
+  assert.equal(await panel(page).locator(".dodd-alert").count(), 0);
+});
+
+flow("health.never-the-same", desktop, async ({ page, go }) => {
+  // An open check that always says another number than its row: the list is read once more for it, and then it rests.
+  await page.route("**/api/health/problem?*", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), count: 9 } });
+  });
+  let reads = 0;
+  page.on("request", (r) => { const u = new URL(r.url()); if (u.searchParams.has("_rsc") && u.pathname === "/library/health") reads += 1; });
+  await go(url("reports-unread"));
+  await both(page, UNREAD, "reports-unread", "3", "9");
+  await page.waitForTimeout(5000);
+  assert.equal(reads, 1);
 });
 
 flow("health.nothing-wrong", { server: "empty" }, async ({ page, phone, go }) => {

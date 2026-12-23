@@ -876,13 +876,16 @@ repaired.
 
 A check that could not run stays in its group with "–" and "Could not run" and is in no count; one that read only a part
 says "May be incomplete" and "at least 3". The alert above the rows names what could not be read, with the checks it
-concerns. The page is read again on Retry and when it is opened.
+concerns. While the page is open it follows what changes in `content/` (`GET /api/health/events`), the open check too. A
+change elsewhere, such as in `CLAUDE.md`, shows on Retry, when a check is opened or closed, or when the page is opened.
 
 `/library/next` and `?tab=next` lead to [Tasks](#tasks-tasks), `/library/knowledge` and `?tab=knowledge` to Health and
 `?tab=install` to Dodd status. The list of open next steps and the Repair button of a broken link are gone: a step that
-is to be done is a task, and links are repaired in the monthly maintenance.
+is to be done is a task, and an agent repairs a link when you ask.
 
-The monthly `maintenance-review` report includes these checks ([lessons.md](lessons.md), "Knowledge health").
+The monthly `maintenance-review` report covers the checks of sessions and lessons too: session logs, vault sources,
+lesson problems, lessons not verified, known issues and what loads into every session ([lessons.md](lessons.md),
+"Knowledge health"). The other checks are only here.
 
 `GET /api/health/problem?id=` answers with one check for the panel. `GET /api/health/content` lists all of them as Needs
 you, Agents can fix, For information or Passing, with each one's items and their addresses. Relative links between
@@ -1986,6 +1989,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /tags` | Tags in use. |
 | `GET /health/content` | The checks of Knowledge > Health, with their items. |
 | `GET /health/problem?id=` | One of them, for its panel. |
+| `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
 | `GET /views` | The views of `views.yaml`. |
 | `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
 | `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |

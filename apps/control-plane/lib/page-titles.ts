@@ -9,6 +9,7 @@
 
 import type { Metadata } from "next";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
+import { checkTitle } from "./health-checks";
 import { sessionAgent } from "./session-agents";
 
 export const SITE_TITLE = "Dodd";
@@ -97,7 +98,7 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
   "/review": [["item", bareId]],
   "/library": [["item", itemName]],
   "/library/lessons": [["lesson", asIs]],
-  "/library/health": [["problem", asIs]],
+  "/library/health": [["problem", (v) => checkTitle(v) ?? v]],
   "/sessions": [["id", session], ["session", session]],
   "/system": [["job", asIs]],
 };

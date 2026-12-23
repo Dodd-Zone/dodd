@@ -199,6 +199,40 @@ async function main() {
     assert.deepEqual([said(after), after.partial], [sound, []], "right again on the next read");
   });
 
+  await check("a session with a damaged summary is called by its folder", async () => {
+    const rel = "content/missions/nova-search/sessions/2026-01-05-search-index/summary.md";
+    put(ws, rel, "---\ntitle: [\n---\nText, and [[verge-plan]].\n");
+    await heard();
+    try {
+      const { partial } = await load();
+      assert.deepEqual(partial.map((p) => p.name), ["2026-01-05-search-index"]);
+      assert.ok((await loadHealthProblem("wiki-links")).items.some((i) => i.title === "2026-01-05-search-index"));
+    } finally {
+      fs.rmSync(path.dirname(at(rel)), { recursive: true });
+    }
+    await heard();
+    assert.deepEqual(said(await load()), sound);
+  });
+
+  await check("the event stream says that something changed, also a file that is no document, and not that one was only read", async () => {
+    const { GET } = await import("../app/api/health/events/route");
+    const { folderEvents } = await import("../lib/folder-events");
+    const stop = new AbortController();
+    const request = new Request("http://localhost/api/health/events", { signal: stop.signal });
+    const reader = (stream: Response) => stream.body!.getReader();
+    const next = async (from: ReturnType<typeof reader>) => new TextDecoder().decode((await from.read()).value);
+    // What Windows does when a file is read: an event, and nothing that moved.
+    const [events, still] = [reader(GET(request)), reader(folderEvents(request, [at("content")], { moved: () => 1 }))];
+    for (const from of [events, still]) assert.match(await next(from), /connected/);
+    const quiet = next(still);
+    const file = at("content/projects/orbit/project.yaml");
+    fs.writeFileSync(file, fs.readFileSync(file));
+    assert.match(await next(events), /^data: \d+\n\n$/);
+    assert.equal(await Promise.race([quiet, new Promise((resolve) => setTimeout(resolve, 600, "nothing"))]), "nothing");
+    stop.abort();
+    await quiet;
+  });
+
   // Single files. With a file that is damaged or locked a check has more to say, or can't say that all is well.
   const some = "2+"; // the two links of ATLAS, and maybe more
   const FILES: [name: string, file: string, damaged: Record<string, string>, denied: Record<string, string>, named: RegExp][] = [

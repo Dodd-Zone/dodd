@@ -26,6 +26,8 @@ export interface RecordKind<T extends object, R = never> {
   from: string;
   /** The list, for a record's page that has nothing to show: { href: "/missions", label: "All missions" }. */
   all: Crumb;
+  /** Why there is none by that name, where "It may have been renamed or deleted." doesn't fit. */
+  absent?: string;
   /** The address of its own page. */
   page?: (id: string) => string;
   /** The id of a row's record. */
@@ -144,7 +146,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: renaming.error && `Could not save the title: ${renaming.error}` } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
-        message={state === "missing" ? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
+        message={state === "missing" ? `No ${noun} called “${id}”. ${kind.absent ?? "It may have been renamed or deleted."}` : gone ? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
         sources={error && [error]}
         footer={<div ref={setFooter} data-part="slot" />}
       >

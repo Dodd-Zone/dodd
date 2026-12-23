@@ -227,7 +227,8 @@ async function contentChecks(now: Date, failed: () => void): Promise<Found & { g
     return rest;
   });
   const items = itemsList(); // as the report reads them, not as this request's frame did
-  const titles = new Map(items.map((i) => [i.id, i.title]));
+  // A session whose summary has no title, or a damaged one, is called by its folder, not "summary".
+  const titles = new Map(items.map((i) => [i.id, i.kind === "session" && i.title === "summary" ? path.posix.basename(path.posix.dirname(i.id)) : i.title]));
   const today = workspaceToday();
   const reportDate = (date: string, mtime: number) => {
     const written = /^\d{4}-\d{2}-\d{2}/.exec(date ?? "")?.[0];
@@ -240,7 +241,7 @@ async function contentChecks(now: Date, failed: () => void): Promise<Found & { g
       .map((i) => ({ i, date: reportDate(i.date, i.mtime) }))
       .filter(({ date }) => olderThanDays(date, WAITING_DAYS, now.getTime(), today))
       .map(({ i, date }) => item(i.title, library(i.id), null, date)),
-    "wiki-links": report.brokenLinks.map((b) => item(b.sourceTitle, library(b.sourceId), `[[${b.target}]] names no page`)),
+    "wiki-links": report.brokenLinks.map((b) => item(titles.get(b.sourceId) ?? b.sourceTitle, library(b.sourceId), `[[${b.target}]] names no page`)),
     "mission-status": report.missionProblems.map((m) => item(m.title, `/missions/${encodeURIComponent(m.id.split("/")[1])}`, m.status ? `Unknown status "${m.status}"` : "No status")),
     "inbox-old": report.staleInbox.map((n) => item(n.title, `/inbox?${new URLSearchParams({ note: n.id })}`, null, n.date)),
     roadmaps: report.roadmapProblems.map((r) => item(titles.get(`roadmaps/${r.slug}/README.md`) ?? r.slug, roadmap(r.slug), noPaths(r.message))),
