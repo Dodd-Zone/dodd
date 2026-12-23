@@ -438,28 +438,6 @@
       "count": 7
     }
   },
-  "apps/control-plane/components/sessions/SessionTracking.tsx": {
-    "dodd/legacy-class": {
-      "count": 25
-    },
-    "dodd/raw-button": {
-      "count": 8
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/sessions/SessionsView.tsx": {
-    "dodd/legacy-class": {
-      "count": 41
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/AppDialog.tsx": {
     "dodd/legacy-class": {
       "count": 3

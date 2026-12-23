@@ -20,7 +20,6 @@ import type {
   ReportsResponse,
   InboundResponse,
   PulseResponse,
-  SessionListRow,
   SessionDetail,
 } from "@/lib/types";
 
@@ -110,28 +109,6 @@ export function getInbound(): Promise<InboundResponse> {
 // Aggregate health/usage metrics (scheduler timeline, Claude usage, self stats).
 export function getPulse(): Promise<PulseResponse> {
   return fetchJSON<PulseResponse>("/api/pulse");
-}
-
-// Sessions list: an agent's transcripts (Claude Code's by default; scripts/<agent>-sessions.cjs). Optional filter/project/since/limit.
-export interface SessionsQuery {
-  agent?: string;
-  filter?: string;
-  project?: string;
-  since?: string;
-  limit?: number;
-  all?: boolean;
-}
-
-export function getSessions(query: SessionsQuery = {}): Promise<SessionListRow[]> {
-  const params = new URLSearchParams();
-  if (query.agent && query.agent !== "claude") params.set("agent", query.agent);
-  if (query.filter) params.set("filter", query.filter);
-  if (query.project) params.set("project", query.project);
-  if (query.since) params.set("since", query.since);
-  if (query.limit) params.set("limit", String(query.limit));
-  if (query.all) params.set("all", "1");
-  const qs = params.toString();
-  return fetchJSON<SessionListRow[]>(`/api/sessions${qs ? `?${qs}` : ""}`);
 }
 
 // Deep session detail (tokens, cost, topics, user messages). Never cached.

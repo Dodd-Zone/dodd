@@ -527,6 +527,7 @@ export interface SessionDetail {
   /** Links that exist, as in the list. */
   project?: string | null;
   task?: string | null;
+  taskKey?: string | null;
   mission?: string | null;
   /** The folder of the session log that names the session, content-relative. */
   log?: string | null;

@@ -10,7 +10,6 @@
 import type { Metadata } from "next";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { checkTitle } from "./health-checks";
-import { sessionAgent } from "./session-agents";
 
 export const SITE_TITLE = "Dodd";
 /** The layout's title template: a page title replaces %s. */
@@ -138,7 +137,6 @@ export function documentTitle(path: string, query: TitleQuery = {}, named?: Name
       const id = parts.slice(2).join("/");
       base = `${clip((named?.id === `${parts[1]}:${id}` && named.title.trim()) || id)} · Review`;
     }
-    else if (seg[0] === "sessions" && seg.length === 2) base = `Activity · ${sessionAgent(seg[1])?.label ?? seg[1]} sessions`;
     else if (seg[0] === "packs" && seg.length === 3) base = `${seg[2]} · ${seg[1]} · Packs`;
     else return NOT_FOUND_TITLES.page;
   }
@@ -149,8 +147,7 @@ export function documentTitle(path: string, query: TitleQuery = {}, named?: Name
   }
   const tab = one(query, "tab");
   if (TAB_TITLES[clean] && Object.hasOwn(TAB_TITLES[clean], tab)) base = TAB_TITLES[clean][tab];
-  // Sessions has a page per agent (/sessions/codex), all opening a record through ?id=.
-  const open = OPEN_RECORD[seg[0] === "sessions" ? "/sessions" : clean]?.find(([param]) => one(query, param));
+  const open = OPEN_RECORD[clean]?.find(([param]) => one(query, param));
   if (!open) return base;
   const id = one(query, open[0]);
   return `${clip((named?.id === id && named.title.trim()) || open[1](id))} · ${base}`;
