@@ -217,7 +217,7 @@ flow("project.addresses", desktop, async ({ page, go }) => {
 
   for (const [from, to] of [
     ["/projects/ATLAS?tab=configuration", "/projects/ATLAS?tab=settings"],
-    ["/projects/ATLAS?tab=access", "/projects/ATLAS?tab=settings#access"],
+    ["/projects/ATLAS?tab=access", "/projects/ATLAS?tab=settings#pj-access"],
     ["/library/project-context", "/projects"],
     ["/library/project-context?project=ATLAS", "/projects/ATLAS?tab=context"],
     ["/library/project-context?project=ATLAS&q=pay&sourceId=s1&view=raw", "/projects/ATLAS?item=s1&q=pay&tab=context&view=raw"],

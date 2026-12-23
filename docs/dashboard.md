@@ -487,7 +487,7 @@ does), branding (logo and colour) and presentation (the tab it opens with; the w
 changed says so at its field and in the Save bar ("2 unsaved changes: description, default tab"), and leaving asks first. A project that is only
 in the task settings has the fields that they can store, and **Remove project**: it goes out of the task settings, and its tasks go to
 the project that is chosen, or to none. What is only shown: the project's folder and its repositories with Copy path, and what is wrong with a
-folder ("folder missing"). `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#access`,
+folder ("folder missing"). `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#pj-access`,
 [project-hub.md](project-hub.md#app-access)), where `?tab=access` leads, saves each press by itself. `kind` and `fonts` are changed in `project.yaml`.
 
 **The form** (`GET` and `PUT /api/projects/<KEY>/settings`) is the same for a

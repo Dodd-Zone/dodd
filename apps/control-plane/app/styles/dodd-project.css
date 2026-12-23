@@ -93,7 +93,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-settings > [data-part='column'] > * { min-width: 0; }
 .dodd-project-settings [data-part='hint'] { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
 .dodd-project-settings > .dodd-draft-bar { margin: var(--dodd-space-xl) calc(-1 * var(--frame-px)) 0; }
-.dodd-project-settings #access { scroll-margin-top: var(--dodd-space-xxl); }
+.dodd-project-settings .dodd-pj-access { scroll-margin-top: var(--dodd-space-xxl); }
 .dodd-project-settings [data-part='changed'] { margin-inline-start: var(--dodd-space-sm); color: var(--dodd-color-amber); font-weight: var(--dodd-type-meta-weight); }
 .dodd-project-settings .dodd-field:has([data-part='changed']) .dodd-input:not([aria-invalid='true']) { border-color: var(--dodd-color-amber); }
 .dodd-project-settings [data-part='logo'] { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
@@ -113,7 +113,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-settings [data-part='places'] > li > svg { flex: none; }
 .dodd-project-settings [data-part='place'] { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 .dodd-project-settings [data-part='remote'] { display: block; color: var(--dodd-color-text-muted); }
-.dodd-project-settings [data-part='capabilities'] > li { padding-block: var(--dodd-space-md); }
-.dodd-project-settings [data-part='capabilities'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-project-settings [data-part='pj-access-list'] > li { padding-block: var(--dodd-space-md); }
+.dodd-project-settings [data-part='pj-access-list'] > li + li { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-project-settings [data-part='what'] { display: grid; flex: 1 1 260px; gap: var(--dodd-space-xs); min-width: 0; overflow-wrap: anywhere; }
 .dodd-project-settings [data-part='what'] > span:not([data-part]) { color: var(--dodd-color-text-secondary); }
