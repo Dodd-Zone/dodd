@@ -136,7 +136,8 @@ check("Inspector: closed renders nothing; open is a labelled region with actions
   assert.equal(html(h(Inspector, { title: "ATL-138", open: false, onClose: () => {}, children: "x" })), "");
   const m = html(h(Inspector, { title: "ATL-138", meta: "Atlas · open", open: true, onClose: () => {}, actions: h("button", null, "Save"), children: "detail" }));
   const labelled = attr(m, /aria-labelledby="([^"]+)"/);
-  assert.match(m, new RegExp(`<h2 id="${labelled}">ATL-138</h2>`));
+  // The title can take the focus: Enter on a row of a list leads there.
+  assert.match(m, new RegExp(`<h2 id="${labelled}" tabindex="-1" class="dodd-focus">ATL-138</h2>`));
   assert.match(m, /role="complementary"/, "beside the list on first render (no modal before the width is known)");
   assert.match(m, /aria-label="Close"/);
   assert.match(m, /class="c-inspector-actions"><button>Save<\/button>/);
