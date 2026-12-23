@@ -26,7 +26,7 @@ import "@/lib/content-model";
 import { jobsWithState } from "@/lib/jobs";
 import { buildInboundFeed, inboundCachedCount, type InboundFeed } from "@/lib/data/inbound";
 import { releasesWaiting } from "@/lib/data/install";
-import { reviewBadge } from "@/lib/data/review";
+import { loadCounts } from "@/lib/data/counts";
 
 // The server-side data layer.
 //
@@ -153,10 +153,11 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
   // executes on every route; calling the full builder made every page —
   // Library, Pulse, Sessions — block on the GitHub `gh`
   // subprocess for a nav badge none of them use.
-  const [reports, missions, releases] = await Promise.allSettled([
+  const [reports, missions, releases, counts] = await Promise.allSettled([
     getReports(),
     getItemsInView("missions-active"),
     releasesWaitingCount(),
+    loadCounts(),
   ]);
 
   let inboundItems: number | null = null;
@@ -172,7 +173,9 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
     activeMissions: missions.status === "fulfilled" ? missions.value.length : null,
     inboundItems,
     releasesWaiting: releases.status === "fulfilled" ? releases.value : null,
-    ...(({ count, partial }) => ({ reviewItems: count, reviewPartial: partial }))(reviewBadge()),
+    // The rows of the Review page are the same reading: its "Waiting" and these numbers can't disagree.
+    reviewItems: counts.status === "fulfilled" ? counts.value.total.waiting.now : null,
+    reviewPartial: counts.status === "fulfilled" && counts.value.total.waiting.partial,
   };
 });
 

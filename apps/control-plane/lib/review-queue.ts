@@ -157,6 +157,10 @@ export type ReviewItemView =
      *  that can't be seen stand there as [U+202E]. The same field as in the history's item. */
     summary: string | null;
     evidence: ReviewEvidence;
+    /** The fields that approving changes, where the store keeps the approved ones: a changed lesson. "" is none. */
+    changes: { label: string; before: string; after: string }[];
+    /** What this can't show, for the one who approves it; null when there is nothing to say. */
+    remark: string | null;
     /** "Revision details", in the order to show them. */
     revision: { label: string; value: string }[];
     /** The files that a knowledge update writes or an activation delivers; empty for every other kind. */
@@ -506,6 +510,11 @@ export function parseReviewId(id: string): { kind: ReviewKind; ref: string } | n
   return at > 0 && ref && REVIEW_KINDS.includes(kind) ? { kind, ref } : null;
 }
 
+/** What a kind is called on its Tag and in the filter, and all of its items together. */
+export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]> = {
+  question: ["Question", "Questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
+  activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
+};
 const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback" };
 
 export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?: ReviewOwnerAction[]; notices?: ReviewNotice[]; unread?: ReviewUnread[] }): ReviewQueue {

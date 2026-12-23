@@ -225,16 +225,6 @@ export function withInboundDecisions(index: ReviewIndex, items: ReviewItem[], un
   return { ...index, needs: [...index.needs, ...added], unchecked: [...index.unchecked, ...unchecked], partial: index.partial || unchecked.length > 0 };
 }
 
-/** The number beside Review in the rail: the Needs decision items plus the Inbound decision requests found in provider
- *  caches. null when the base read failed (no number is better than a wrong one); partial when either part is incomplete. */
-export function reviewCount(
-  base: Pick<ReviewIndex, "needs" | "partial" | "failed">,
-  inbound: { items: unknown[]; unchecked: string[] },
-): { count: number | null; partial: boolean } {
-  if (base.failed) return { count: null, partial: false };
-  return { count: base.needs.length + inbound.items.length, partial: base.partial || inbound.unchecked.length > 0 };
-}
-
 /** What a cached result was built from: one string that changes when any of it changes, and the newest modification time in it. */
 export interface ReviewStamp {
   key: string;

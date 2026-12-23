@@ -15,7 +15,7 @@ import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewAct
 import { readStoredUpdate, readUpdate } from "@/lib/review-reader";
 
 type Fact = [label: string, value: string | number | null | undefined | false];
-interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; revision: Fact[]; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
+interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; revision: Fact[]; changes?: { label: string; before: string; after: string }[]; remark?: string; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
 
 /** These are decided in one store and wait again through another, so "decided" holds only when both were read. */
 const WAITS_AGAIN: ReviewKind[] = ["lesson", "activation", "inbound"];
@@ -63,6 +63,7 @@ function waiting(item: ReviewQueueItem, p: Panel, { kind, record }: ReviewRecord
   const text = (p.summary ?? []).flatMap((s) => (s?.trim() ? [visible(s.trim())] : [])).join("\n\n");
   return {
     status: "waiting", item, summary: text || null, evidence: p.evidence ?? { references: [], sessions: [] },
+    changes: (p.changes ?? []).map((c) => ({ label: c.label, before: visible(c.before), after: visible(c.after) })), remark: p.remark ?? null,
     revision: p.revision.flatMap(([label, value]) => (value === null || value === undefined || value === false || value === "" ? [] : [{ label, value: visible(String(value)) }])),
     files: p.files ?? [],
     mergeTargets: item.actions.some((a) => a.id === "merge") ? (p.mergeTargets?.() ?? []).map((t) => ({ ...t, title: clean(t.title), effect: effect(t) })).sort((a, b) => a.title.localeCompare(b.title)) : [],
@@ -210,6 +211,8 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       const before = current && approved ? lessonFacts(approved) : {}, facts = now ? lessonFacts(now) : {};
       return {
         summary: [now?.summary, text && splitFrontmatter(text)?.body],
+        changes: current && approved ? Object.entries(facts).flatMap(([label, after]) => (before[label] === after ? [] : [{ label, before: before[label] ?? "", after }])) : [],
+        remark: !approved ? undefined : current ? "The approved text isn't kept, only its fields: this is the text as it is now." : "The file is gone, and the approved text isn't kept: only its approved fields are known.",
         revision: [
           ["Lesson", id], ["Changed", current && approved && list(changed)],
           ...Object.entries(facts).map(([label, value]): Fact => [label, label in before && before[label] !== value ? `${value || "none"} (approved: ${before[label] || "none"})` : value]),

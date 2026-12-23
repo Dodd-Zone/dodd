@@ -2,8 +2,9 @@
 // grouped how, in what order.
 //
 // The rail is seven destinations, always in this order (D17), with number keys
-// 1-7: Today, Review, Projects, Work, Knowledge, Activity, System. Four of them
+// 1-7: Today, Review, Projects, Work, Knowledge, Activity, System. Five of them
 // hold pages, drawn as tabs under the top bar rather than in the rail:
+//   Review     Waiting, History
 //   Work       Tasks, Missions, Roadmaps, Inbox, Inbound
 //   Knowledge  Library, Lessons, Proposals, Next steps, Project context, Health
 //   Activity   Sessions, Feed
@@ -37,6 +38,8 @@ export interface PageDef {
   id: string;
   href: string;
   label: string;
+  /** What the palette calls it, where its label says too little without its destination. */
+  name?: string;
   icon: IconName;
   /** The destination this entry is, or belongs to. */
   group: DestinationId;
@@ -56,7 +59,7 @@ export interface NavPage extends PageDef {
 }
 
 export interface NavDestination extends NavPage {
-  /** The pages inside this destination, in tab order (none for Today, Review and Projects). */
+  /** The pages inside this destination, in tab order (none for Today and Projects). */
   children: NavPage[];
 }
 
@@ -74,6 +77,8 @@ const DESTINATIONS: PageDef[] = [
 
 /** Pages inside a destination that every workspace has. */
 export const CORE_PAGES: PageDef[] = [
+  { id: "waiting", href: "/review", label: "Waiting", name: "What waits for you", icon: "decision", group: "review" },
+  { id: "history", href: "/review?tab=history", label: "History", name: "Review history", icon: "list", group: "review", tab: "history" },
   { id: "missions", href: "/missions", label: "Missions", icon: "map", group: "work" },
   // Knowledge: the Library's sections, each its own address under /library.
   { id: "lessons", href: "/library/lessons", label: "Lessons", icon: "bulb", group: "knowledge" },
@@ -108,7 +113,7 @@ export const WORKSPACE_PAGES: PageDef[] = [
 const ALWAYS = new Set(["library", "sessions"]);
 
 /** Tab order inside each destination (the frames' order); pages not listed follow in display.pages order. */
-const ORDER = ["tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "next", "project-context", "health", "sessions", "feed", "jobs", "status", "packs", "versions", "providers", "feedback"];
+const ORDER = ["waiting", "history", "tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "next", "project-context", "health", "sessions", "feed", "jobs", "status", "packs", "versions", "providers", "feedback"];
 
 /** Page ids that no longer name a workspace entry. A display.pages list naming
  *  one is still valid: the id is dropped quietly instead of reported as unknown.
