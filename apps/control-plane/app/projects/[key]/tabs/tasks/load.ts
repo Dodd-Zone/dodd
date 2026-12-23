@@ -14,7 +14,7 @@ export const loadProjectTasks = pageLoader("Tasks", {} as TasksView, async (key:
     ...view,
     rows: view.rows.filter((t) => projectOf(t) === key),
     partial: [
-      ...view.problems.map(({ text, reason }) => ({ name: text, reason })),
+      ...view.problems.map(({ text, name, reason }) => ({ name, reason: `${text.replace(/[^.]$/, "$&.")} ${reason}` })),
       // Its key may say whose it is. Without one that is not known, so every project says that it is missing.
       ...view.rows.flatMap((t) => (t.broken && (!t.key || t.key.startsWith(`${key}-`)) ? [{ name: t.key ?? t.id, reason: `content/${t.path} can't be read: ${t.broken}` }] : [])),
     ],

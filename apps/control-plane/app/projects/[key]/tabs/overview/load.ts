@@ -81,7 +81,7 @@ const loadWorktrees = pageLoader("Worktrees", { worktrees: null } as Worktrees, 
   const read = loadProjectWorktrees(key, WORKTREES);
   if (!read) return { worktrees: null };
   const { state, rows, total, more, unread } = read;
-  return { worktrees: state === "off" ? null : { state, rows, total, more }, partial: unread.map(({ source, reason }) => ({ name: source, reason })) };
+  return { worktrees: state === "off" ? null : { state, rows, total, more }, partial: unread.map(({ source, reason }) => ({ name: source === "project" ? "projects" : source, reason })) };
 });
 
 const loadActivity = pageLoader("Recent activity", { rows: [] as FeedRow[] }, async (key: string) => {

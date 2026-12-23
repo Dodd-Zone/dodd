@@ -16,6 +16,7 @@ export interface PartProps<T extends object> {
   view: PageView<T> | null;
   /** The way to all of it: a link, or a few words. */
   all?: { href: string; label: string; /** It is a tab of this page. */ tab?: boolean } | string;
+  /** Not shown while something can't be read: there may be more. */
   count?: (view: T) => number | undefined;
   /** One sentence when there is nothing. It is not said while something can't be read: then nobody knows. */
   none: (view: T) => string | null;
@@ -37,7 +38,7 @@ export function Part<T extends object>({ id, title, view, all, count, none, hidd
   const nothing = shown && none(shown);
   return (
     <section data-part={id} aria-label={title}>
-      <SectionHeader level={2} title={title} count={shown ? count?.(shown) : undefined} action={typeof all === "object" ? <TextLink as={all.tab ? TabLink : Link} href={all.href} label={all.label} kind="more" /> : all} />
+      <SectionHeader level={2} title={title} count={shown && !wrong.length ? count?.(shown) : undefined} action={typeof all === "object" ? <TextLink as={all.tab ? TabLink : Link} href={all.href} label={all.label} kind="more" /> : all} />
       {view?.error ? <InlineAlert key="error" tone="error" text={good ? `${title} can't be read now. This is from before.` : `${title} can't be read`} sources={[view.error]} {...retry} /> : null}
       {wrong.length ? <InlineAlert key="partial" tone="partial" text={`Not all of it can be read: ${firstNames([...new Set(wrong.map((p) => p.name))])}`} sources={wrong} {...retry} /> : null}
       {!view && !shown ? <Skeleton label={`Loading ${title.toLowerCase()}`} rows={rows} /> : null}

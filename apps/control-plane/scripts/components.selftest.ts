@@ -24,7 +24,7 @@
 //     order, proportional over max, a sentence for assistive technology).
 // Run: node --import tsx scripts/components.selftest.ts
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { resolveNav } from "../lib/nav";
@@ -313,6 +313,29 @@ check("MoreSheet: installed packs only when there are some, one row per pack pag
   assert.match(m, /href="\/packs\/worktree-monitoring\/list"[\s\S]*?<span class="phone-more-page-label">Worktrees<\/span><span class="phone-more-pack-id" title="Worktree monitoring and cleanup">worktree-monitoring<\/span>/);
   assert.match(m, /href="\/packs\/github"[\s\S]*?<span class="phone-more-page-label">GitHub<\/span>/, "a pack with no pages of its own opens its About page");
   assert.equal((m.match(/phone-more-pack"/g) ?? []).length, 2);
+});
+
+check("every @dodd/ui component that a page draws has its styles in globals.css", () => {
+  const styles = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const folder = new Map<string, string>();
+  for (const [, names, dir] of readFileSync(new URL("../../../packages/ui/src/index.ts", import.meta.url), "utf8").matchAll(/^export \{([^}]+)\} from '\.\/([a-z-]+)\/[^']+\.tsx'/gm)) {
+    for (const name of names!.split(",")) folder.set(name.trim(), dir!);
+  }
+  const missing = new Set<string>();
+  for (const root of ["../app/", "../components/"]) {
+    const from = new URL(root, import.meta.url);
+    for (const file of readdirSync(from, { recursive: true, encoding: "utf8" })) {
+      if (!file.endsWith(".tsx")) continue;
+      for (const [, names] of readFileSync(new URL(file.replaceAll("\\", "/"), from), "utf8").matchAll(/import \{([^}]+)\} from "@dodd\/ui"/g)) {
+        for (const name of names!.split(",").map((n) => n.trim())) {
+          const dir = folder.get(name);
+          if (dir && existsSync(new URL(`../../../packages/ui/src/${dir}/${dir}.css`, import.meta.url)) && !styles.includes(`"@dodd/ui/${dir}.css"`)) missing.add(`${name}: @dodd/ui/${dir}.css`);
+        }
+      }
+    }
+  }
+  assert.ok(folder.size > 30, "the components of the package were found");
+  assert.deepEqual([...missing], []);
 });
 
 check("RunStrip: a run the busy run lock refused is a skipped tick, not a failure bar", () => {

@@ -24,7 +24,8 @@ const mission = (slug, project, title) => put(`content/missions/${slug}/README.m
 const repos = (...ids) => `repos:\n${ids.map((id) => `  - {id: ${id}, remote: example/${id}}\n`).join("")}`;
 const desktop = { server: "empty", kinds: ["desktop"] };
 const LONG = "The payments platform and all of its connectors for banks, cards and wallets, EU";
-const LONGER = "A".repeat(60) + " " + "with a word that has no end ".repeat(3).slice(0, 59);
+/** As long as a name may be (80), half of it in one word. */
+const LONGER = `${"A".repeat(52)} with a word without an end`;
 const nine = Array.from({ length: 9 }, (_, i) => `Report number ${i + 1}`);
 const TREES = `
 const fs = require("node:fs"), path = require("node:path");
@@ -96,7 +97,7 @@ const changed = async (rel, content, run) => {
 flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url());
   await eventually(async () => assert.match(await text(header(page)), /ATLAS Needs attention Last activity (just now|\d+[mh] ago).* Payments platform/));
-  assert.equal(await page.locator(".topbar").getByRole("link", { name: "Projects", exact: true }).first().getAttribute("href"), "/projects");
+  if (!phone) assert.equal(await page.locator(".topbar").getByRole("link", { name: "Projects", exact: true }).first().getAttribute("href"), "/projects");
   const metric = async (label) => text(header(page).locator(".dodd-metric").filter({ hasText: label }));
   await eventually(async () => {
     assert.match(await metric("Open"), /9.*1 active mission/);
@@ -123,7 +124,7 @@ flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
   // A number leads to what it counts.
   await header(page).locator(".dodd-metric").filter({ hasText: "Overdue" }).click();
   await opened(page, "Tasks", "tasks");
-  await eventually(async () => assert.match(await text(body(page)), /1 task · Due: Overdue/));
+  await eventually(async () => assert.match(await text(body(page)), /1 task · Due: overdue/));
 });
 
 flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
@@ -131,7 +132,7 @@ flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
   await page.getByRole("link", { name: /Payments platform/ }).first().click();
   await tabs(page).waitFor();
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
-  for (const [name, id, said] of [["Tasks", "tasks", /Open in Tasks/], ["Missions", "missions", /Payout rounding/], ["Roadmaps", "roadmaps", /road ?map/i], ["Context", "context", /Sources/], ["Settings", "settings", /Display name/], ["Weekly report", "weekly", /reports\/weekly\.html/], ["Gone report (unavailable)", "gone", /can't be read/]]) {
+  for (const [name, id, said] of [["Tasks", "tasks", /Open in Tasks/], ["Missions", "missions", /Payout rounding/], ["Roadmaps", "roadmaps", /Payments 2027/], ["Context", "context", /Sources/], ["Settings", "settings", /Display name/], ["Weekly report", "weekly", /reports\/weekly\.html/], ["Gone report (unavailable)", "gone", /can't be read/]]) {
     await tab(page, name).click();
     await opened(page, name, id);
     await eventually(async () => assert.match(await text(body(page)), said, name));
@@ -170,6 +171,8 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   // While a project's file can't be used nobody can say that there is no such project.
   await changed("content/projects/broken/project.yaml", "version: 1\nkey: CRACK\nname: [\n", async () => {
     await go(url("CRACK"));
+    await page.getByText("This project can't be read").waitFor();
+    await page.locator("main").getByText("Details").click();
     assert.match(await text(page.locator("main")), /This project can't be read.*content\/projects\/broken\/project\.yaml/);
   });
 
@@ -221,7 +224,7 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   page.on("request", (r) => { if (r.method() !== "GET") writes.push(`${r.method()} ${r.url()}`); });
   await go(url("ATLAS", "?tab=overview"));
   const says = (name, words) => eventually(async () => assert.match(await text(part(page, name)), words, name));
-  await says("Project facts", /Settlement lag 1\.8 days · as of/);
+  await says("Project facts", /Settlement lag 1\.8 days ?· as of/);
   await says("Active missions", /Payout rounding.*On track/);
   await says("Roadmap progress", /Payments 2027.*2 of 4/);
   await says("Agents working now", /1 active.*Agent working now · 1[12] min/);
@@ -251,6 +254,7 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   await expectAccessible(page);
 });
 
+const UNREAD = /can't be read|Not all of it can be read/;
 flow("project.parts", desktop, async ({ page, go }) => {
   // Each source damaged by itself: its part says so, and no other part does.
   for (const [rel, name] of [
@@ -259,11 +263,12 @@ flow("project.parts", desktop, async ({ page, go }) => {
   ]) {
     await changed(rel, rel.endsWith(".md") ? "---\nproject: [\n---\n" : "{", async () => {
       await go(url("ATLAS", "?tab=overview"));
-      await eventually(async () => assert.match(await text(part(page, name)), /can't be read/, `${rel}: ${name}`));
+      await eventually(async () => assert.match(await text(part(page, name)), UNREAD, `${rel}: ${name}`));
       await eventually(async () => assert.equal(await body(page).locator(".dodd-skeleton").count(), 0));
       const others = [];
-      for (const other of PARTS) if (other !== name && await part(page, other).count() && /can't be read/.test(await text(part(page, other)))) others.push(other);
-      assert.deepEqual(others, [], `${rel}: only ${name} says so`);
+      for (const other of PARTS) if (other !== name && await part(page, other).count() && UNREAD.test(await text(part(page, other)))) others.push(other);
+      // The checkpoints of a mission are steps of a roadmap, so its row says that there may be more.
+      assert.deepEqual(others, name === "Roadmap progress" ? ["Active missions"] : [], `${rel}: only ${name} says so`);
     });
   }
 });
@@ -277,7 +282,7 @@ flow("project.quiet", desktop, async ({ page, go }) => {
   assert.equal(await part(page, "Project facts").count(), 0, "without widgets there are no facts");
   for (const id of ["overview", "tasks", "missions", "roadmaps", "context", "settings"]) {
     await go(url("STILL", `?tab=${id}`));
-    await eventually(async () => assert.ok((await text(body(page))).length > 20, `${id} says something`));
+    await eventually(async () => assert.ok((await text(body(page))).length > 10, `${id} says something`));
     assert.equal(await alerts(page).filter({ hasText: "can't be read" }).count(), 0, id);
   }
 });

@@ -131,7 +131,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
         </Part>
       </div>
       <div data-part="now">
-        <Part id="agents" title="Agents working now" view={ties} all={ties && !ties.error ? `${ties.working.length} active` : undefined} none={(v) => (v.working.length ? null : "No agent works on it now")} rows={2}>
+        <Part id="agents" title="Agents working now" view={ties} all={ties && !ties.error && !ties.partial.length ? `${ties.working.length} active` : undefined} none={(v) => (v.working.length ? null : "No agent works on it now")} rows={2}>
           {(v) => <RowList label="Agents working now" layout={{ key: 88 }}>{v.working.map((a) => <Agent key={a.session} agent={a} tasks={taskHref} />)}</RowList>}
         </Part>
         <Part
