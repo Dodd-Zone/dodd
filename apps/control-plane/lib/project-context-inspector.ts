@@ -1,3 +1,5 @@
+// No page uses this any more: the Context tab reads through lib/data/project-context.ts. It stays until services/mcp/src/project-context.selftest.ts no longer checks it.
+
 import { join } from "node:path";
 import { loadTaskSettings } from "@dodd/tasks";
 import { createProjectContextService, ProjectContextError, type ProjectIdentity, type SourceDescriptor, type KnowledgeRead, type ProjectRelationship, type ProjectUpdateSummary } from "@dodd/project-context";

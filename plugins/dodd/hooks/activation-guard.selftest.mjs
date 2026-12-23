@@ -118,7 +118,7 @@ try {
     ["removing it", "rm -rf packages/activation"],
   ]) check(`blocks ${name}`, decide("Bash", { command }).reason.includes("approvals of skills, checks and apps"), command);
   check("no block for editing a working skill file", silent("Edit", { file_path: path.join(ws, ".claude", "skills", "alpha", "SKILL.md"), old_string: "a", new_string: "b" }, true));
-  check("no block for a browser on another page", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/review" }));
+  check("no block for a browser on another page", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/tasks" }));
   // The lesson guard still answers with its own reason; the lessons code name is still blocked.
   check("the lesson state is still blocked with the lesson reason", decide("Bash", { command: "rm .dodd/lessons/activations.json" }).reason.includes("lesson approvals"));
   check("the lessons activation code is still blocked", blocks("Bash", { command: "node packages/lessons/src/activation.mjs" }));

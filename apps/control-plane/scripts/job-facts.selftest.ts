@@ -260,6 +260,8 @@ if (child) {
       const res = await GET(new Request(`http://localhost/api/jobs/${name}/log${query}`), { params: Promise.resolve({ name }) });
       return { status: res.status, body: await res.json() };
     };
+    /** The answer without what it says about the run itself. */
+    const part = ({ about: _, path: __, ...body }: Record<string, unknown>) => body;
     const whole = async (name: string, id: number) => {
       const parts: { from: number; next: number | null; size: number; text: string; state: string }[] = [];
       for (let from: number | null = 0; from !== null; ) {
@@ -271,7 +273,10 @@ if (child) {
     };
 
     const empty = logged("script-job", "");
-    assert.deepEqual((await get("script-job", `?run=${empty.id}`)).body, { run: String(empty.id), from: 0, next: null, size: 0, text: "", state: "ok" });
+    assert.deepEqual(part((await get("script-job", `?run=${empty.id}`)).body), { run: String(empty.id), from: 0, next: null, size: 0, text: "", state: "ok" });
+
+    const { about, path: file } = (await get("script-job", `?run=${empty.id}`)).body;
+    assert.deepEqual([about.id, about.outcome, about.trigger, about.deniedTools, file], [empty.id, "completed", "manual", [], empty.logPath], "what the run was, and where its log is");
 
     // 3 MB of Windows lines with characters of several bytes, and 25 runs since: an old run still has its log.
     const text = Array.from({ length: 30_000 }, (_, i) => `line ${i} ${"é€😀".repeat(10)}\r\n`).join("");
@@ -295,7 +300,7 @@ if (child) {
     assert.deepEqual([(await get("script-job", `?run=${torn.id}`)).body.state, (await get("script-job", `?run=${torn.id}`)).body.next], ["ok", null]);
 
     fs.rmSync(big.logPath);
-    assert.deepEqual((await get("script-job", `?run=${big.id}`)).body, { run: String(big.id), from: 0, next: null, size: 0, text: "", state: "gone" });
+    assert.deepEqual(part((await get("script-job", `?run=${big.id}`)).body), { run: String(big.id), from: 0, next: null, size: 0, text: "", state: "gone" });
     fs.mkdirSync(big.logPath);
     assert.equal((await get("script-job", `?run=${big.id}`)).body.state, "unreadable");
 
@@ -306,5 +311,8 @@ if (child) {
     assert.equal((await get("no-such-job", "")).status, 404);
     assert.equal((await get("script-job", "?from=-1")).status, 400);
     assert.equal((await get("agent-job", "")).body.text, "secret of another job\n", "without a run: the latest");
+    // The history says which runs there are, also of a job whose definition is broken by now.
+    const gone = logged("a-job-from-before", "it ran\n");
+    assert.equal((await get("a-job-from-before", `?run=${gone.id}`)).body.text, "it ran\n");
   });
 }

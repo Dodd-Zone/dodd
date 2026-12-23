@@ -26,3 +26,16 @@ last change.
 taken as Dodd 0.65.0 took it: the key in any case, the name, or a former key or other alias (with or without `@`). The
 search, the open source and the way it is shown come along. A word that no project goes by, or that two share, opens "No
 project called “x”", also a label that only old tasks carry. Without `?project=` the address leads to the Projects list.
+
+## Add project
+
+**Add project** (`components/projects/AddProject.tsx`) is the dialog of the list of projects: name, key
+(suggested from the name), description and folder. It writes the project into `content/tasks/settings.yaml` (`POST /api/tasks/projects`);
+after it the settings of the new project open. A key or a name that already names another project is refused,
+also when only a `project.yaml` has it. What is typed stays in the browser until the project is made or discarded.
+Its other folders are set in its Settings tab ([task-settings.md](task-settings.md)).
+
+The button is there before the page is: `components/page/use-opened-early.ts` opens the dialog when the page has come, on this page and
+for "Create task" on Tasks.
+
+A long description takes at most two lines in the list.
