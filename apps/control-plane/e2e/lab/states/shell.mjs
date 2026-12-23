@@ -49,8 +49,13 @@ export const S01 = {
     "long-names": { change: named(NAME, "a-name-that-goes-on-for-as-long-as-anybody-could-type-it-without-a-space"), act: ({ page }) => (wide(page) ? undefined : more(page)), expect: new RegExp(`^${NAME}`) },
     "short-window": {
       only: "wide", height: 360,
-      act: ({ page }) => page.waitForFunction(() => { const menu = document.querySelector(".dodd-rail"); return menu.scrollHeight > menu.clientHeight; }),
-      expect: badge("exact"),
+      // The menu is higher than the window, and its foot can still be reached.
+      act: async ({ page }) => {
+        await page.waitForFunction(() => { const menu = document.querySelector(".dodd-rail"); return menu.scrollHeight > menu.clientHeight; });
+        await button(page.locator(".dodd-rail"), "Feedback").focus();
+        await page.waitForFunction(() => document.querySelector(".dodd-rail").scrollTop > 0);
+      },
+      expect: (page) => page.locator(".dodd-rail .dodd-rail-feedback:focus"),
     },
   },
 };
