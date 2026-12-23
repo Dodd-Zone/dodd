@@ -21,28 +21,26 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
     await page.locator("h1").first().waitFor({ state: "visible" });
     await expectNotClipped(page, { scope: "main" });
   }
-  for (const url of ["/library/lessons?tab=queue", "/library/proposals", "/library/health", "/library/next"]) {
+  for (const url of ["/library/lessons?tab=queue", "/library/proposals", "/library/health"]) {
     assert.ok((await go(url)).status() < 400, `${url} answers`);
     await expectNotClipped(page, { scope: "main" });
   }
 
   // The Knowledge pages' links and copy buttons are 44px targets on a phone (B19 for Knowledge).
   if (phone) {
-    for (const url of ["/library", "/library/lessons", "/library/lessons?tab=queue", "/library/proposals", "/library/health", "/library/next"]) {
+    for (const url of ["/library", "/library/lessons", "/library/lessons?tab=queue", "/library/proposals", "/library/health"]) {
       await go(url);
       await page.locator("h1").first().waitFor({ state: "visible" });
       await expectTargets(page, { scope: "main", allow: ".dodd-row" });
     }
   }
 
-  // Health is one page (Q97); the old Knowledge tab comes to it.
+  // The old Knowledge tab leads to Health, which has a spec of its own (36).
   // The redirect arrives as a second document: wait for it instead of settling the first one.
   await page.goto("/library/knowledge", { waitUntil: "commit" });
   await page.waitForURL((u) => u.pathname === "/library/health", { timeout: 20_000 });
   await settle(page);
   assert.equal(new URL(page.url()).pathname, "/library/health", "/library/knowledge lands on Health");
-  await page.locator("#health-knowledge").waitFor({ state: "attached" });
-  assert.ok(await page.getByRole("heading", { name: "Content" }).isVisible(), "Health has its Content band");
 
   // An item opens beside the list with a URL; Back closes it and stays on the page.
   await go("/library?type=learning");

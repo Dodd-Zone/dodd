@@ -164,7 +164,10 @@ async function unit() {
   // Openers with no end, and runs of what the patterns repeat: the ways a pattern can look at the same text again and again.
   const runs = ['token', 'key=', '?key', '&a.b', '--token ', '-key', 'cookie', 'a://', '"password":"', `"password":\\"`, '\\', ' ', `key: '`, 'eyJ-', 'a1'];
   for (const [shape, re, to] of SHAPES) for (const run of runs) {
-    const cost = scaling((text) => text.replace(re, to), (n) => run.repeat(Math.ceil(n / run.length)), 1000, 4);
+    const args = [(text) => text.replace(re, to), (n) => run.repeat(Math.ceil(n / run.length)), 1000];
+    // Four rounds keep the many pairs quick. On a busy machine they can all be slow, so a result over the limit is measured with the usual number, and that one decides.
+    let cost = scaling(...args, 4);
+    if (!cost.linear) cost = scaling(...args);
     assert.ok(cost.linear, `the cost of '${shape}' grows with the text for a run of ${JSON.stringify(run)}: ${cost.text}`);
   }
   check('the cost of each pattern grows with the line and not faster', true);

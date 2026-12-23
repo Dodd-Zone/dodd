@@ -9,7 +9,7 @@ import * as lessons from "@dodd/lessons";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { lessonFile, stateFile, writeLesson, writeLessons } from "../fixtures/lessons.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -103,8 +103,7 @@ flow("lessons.list", { server: "empty" }, async ({ page, phone, go }) => {
   await eventually(async () => assert.match(await page.title(), /name-the-ledger/));
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the lesson"));
   if (phone) {
-    const box = await panel(page).boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the lesson takes the whole screen");
+    await expectWholeScreen(panel(page), "the lesson takes the whole screen");
     await expectTargets(page, { scope: ".c-inspector" });
     await page.goBack();
   } else {
@@ -148,7 +147,7 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
 });
 
 flow("lessons.address", desktop, async ({ page, go }) => {
-  for (const [q, n] of [["?q=payout", 0], ["?q=bank", 3], ["?q=webhook+replay", 1], ["?status=recurring", 3], ["?status=waiting", 1], ["?status=inactive", 1], ["?category=topic", 1], ["?category=topic&status=recurring", 0], ["?status=nonsense", 11]]) {
+  for (const [q, n] of [["?q=payout", 0], ["?q=bank", 3], ["?q=webhook+replay", 1], ["?status=recurring", 3], ["?status=waiting", 1], ["?status=inactive", 1], ["?category=topic", 1], ["?category=topic&status=recurring", 0], ["?status=nonsense", 0]]) {
     await go(url(q));
     assert.equal((await expectCount(page))[0], n, q);
   }

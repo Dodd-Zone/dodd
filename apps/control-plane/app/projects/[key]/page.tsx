@@ -11,6 +11,7 @@ import { renamedQuery } from "@/lib/old-addresses";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 import { findProject, loadProjectFacts, loadProjectFigures, loadProjectTies } from "@/lib/pages/project";
 import type { ProjectTab, TabProject } from "@/lib/pages/project-tab";
+import { namedRecord } from "@/lib/pages/project-records";
 import { idOf } from "@/lib/pages/words";
 import { tabsFor } from "./tabs/table";
 
@@ -47,6 +48,8 @@ export default async function Page({ params, searchParams }: Props) {
   if ("unread" in found) return <ProjectKeeper key={key} projectKey={key} address={query.toString()} unread={found.unread} />;
   const renamed = renamedQuery("/projects/[key]", query);
   if (renamed !== null) redirect(`/projects/${encodeURIComponent(key)}${renamed && `?${renamed}`}${query.get("tab") === "access" ? "#access" : ""}`);
+  const record = namedRecord(key, query);
+  if (record) redirect(record);
 
   const { name, branding } = found.project;
   const { tabs, open, notices } = tabsFor(found.project, query.get("tab"));
