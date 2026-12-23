@@ -25,6 +25,7 @@ import { jobsWithState } from "@/lib/jobs";
 import { buildInboundFeed, inboundCachedCount, type InboundFeed } from "@/lib/data/inbound";
 import { releasesWaiting } from "@/lib/data/install";
 import { loadCounts } from "@/lib/data/counts";
+import { inboxNotes } from "@/lib/data/tasks";
 
 // The server-side data layer.
 //
@@ -120,6 +121,8 @@ export const getItemsInView = cache(async (viewId: string): Promise<Item[]> => {
 export interface ShellSignals {
   unreadReports: number | null;
   activeMissions: number | null;
+  /** The notes that wait in the Inbox, as its page lists them. */
+  inboxNotes: number | null;
   inboundItems: number | null;
   /** Releases of the core and packs waiting to be installed: the badge of Versions and updates. */
   releasesWaiting: number | null;
@@ -158,6 +161,13 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
     loadCounts(),
   ]);
 
+  let inboxCount: number | null = null;
+  try {
+    inboxCount = inboxNotes().length;
+  } catch {
+    inboxCount = null;
+  }
+
   let inboundItems: number | null = null;
   try {
     inboundItems = inboundCachedCount();
@@ -169,6 +179,7 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
     unreadReports:
       reports.status === "fulfilled" ? reports.value.filter((r) => !r.reviewed).length : null,
     activeMissions: missions.status === "fulfilled" ? missions.value.length : null,
+    inboxNotes: inboxCount,
     inboundItems,
     releasesWaiting: releases.status === "fulfilled" ? releases.value : null,
     // The rows of the Review page are the same reading: its "Waiting" and these numbers can't disagree.

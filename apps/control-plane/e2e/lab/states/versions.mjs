@@ -6,7 +6,7 @@ import path from "node:path";
 import { ago, writeCheck, writeUpdate, writeVersions } from "../../fixtures/versions.mjs";
 
 /** Only the rows say it. The name of a pack is in the menu too, which has to stand while the page still loads. */
-const ROWS = "outside the tested range";
+const ROWS = "It is made for core";
 const at = (id) => `/system?tab=versions&pack=${id}`;
 const config = (...packs) => `moduleRoots:${packs.length ? packs.map((id) => `\n  - packs/${id}/modules`).join("") : " []"}\n`;
 /** Answers what asks how an update stands, and every press that would begin one. */
@@ -35,9 +35,9 @@ export const P28 = {
     "up-to-date": { change: ({ put }) => put("dodd.config.yaml", config("worktrees")), expect: ["worktrees", "Up to date"], never: "Update ready" },
     "update-ready": "the same as default",
     held: "not on this page: the pack check tells the dashboard of no such pack",
-    "outside-version": { url: at("maps"), expect: /outside the tested range/ },
-    off: { url: at("notes"), expect: (page) => page.locator(".rg-inspector").getByText("Off", { exact: true }) },
-    pack: { url: at("worktrees"), expect: ["Open page", "Open in Jobs"] },
+    "outside-version": { url: at("maps"), expect: "This pack is installed, and it does not run. It is made for core >=9.0.0" },
+    off: { url: at("notes"), expect: "This pack is turned off. It keeps its settings, caches and history" },
+    pack: { url: at("worktrees"), expect: ["1 of 2 on", "Each job"] },
     core: { url: at("core"), expect: "Full check" },
     "update-running": { change: ({ ws }) => writeUpdate(ws, { state: "upgrading", at: ago(0) }), before: updating({ state: "upgrading", at: "2026-12-22T14:00:00.000Z" }), expect: "An update is running: Dodd core 0.63.0 to 0.64.0, backups 1.4.0 to 1.4.2." },
     "update-failed": { change: ({ ws }) => writeUpdate(ws, failed), expect: "The last update failed: No space left on the disk. Nothing was stopped or changed. Correct this, then update again." },

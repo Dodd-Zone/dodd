@@ -22,11 +22,6 @@ interface ShellUI {
   capturePreset: CapturePreset;
   openCapture: (preset?: CapturePreset) => void;
   closeCapture: () => void;
-  // process inbox
-  processOpen: boolean;
-  processId: string | null;
-  openProcess: (id: string) => void;
-  closeProcess: () => void;
   // feedback: the address it was opened from, null while closed
   feedbackFrom: string | null;
   openFeedback: () => void;
@@ -48,8 +43,6 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [capturePreset, setCapturePreset] = useState<CapturePreset>({});
-  const [processOpen, setProcessOpen] = useState(false);
-  const [processId, setProcessId] = useState<string | null>(null);
   const [feedbackFrom, setFeedbackFrom] = useState<string | null>(null);
 
   const refreshRef = useRef<(() => void) | null>(null);
@@ -62,15 +55,6 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
     setCaptureOpen(true);
   }, []);
   const closeCapture = useCallback(() => setCaptureOpen(false), []);
-
-  const openProcess = useCallback((id: string) => {
-    setProcessId(id);
-    setProcessOpen(true);
-  }, []);
-  const closeProcess = useCallback(() => {
-    setProcessOpen(false);
-    setProcessId(null);
-  }, []);
 
   const openFeedback = useCallback(() => setFeedbackFrom(window.location.pathname + window.location.search), []);
   const closeFeedback = useCallback(() => setFeedbackFrom(null), []);
@@ -90,10 +74,6 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
     capturePreset,
     openCapture,
     closeCapture,
-    processOpen,
-    processId,
-    openProcess,
-    closeProcess,
     feedbackFrom,
     openFeedback,
     closeFeedback,

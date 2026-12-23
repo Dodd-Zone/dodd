@@ -2,7 +2,7 @@
 // server's answers are stood in for, and each comes when the test says so.
 //   - a draft that is the same as what is stored by now is over: it doesn't come back as a conflict later;
 //   - the owner's own save is no change from elsewhere, also where the file keeps a text in another form;
-//   - the answer for one note is not shown in the dialog of another;
+//   - the answer for one note is not shown at another, and a later note with the same name gets nothing that was typed about the first;
 //   - a captured note is kept until it is saved, and one whose answer was lost is not offered as unsaved;
 //   - a comment whose fate can't be read is not said to be either saved or not;
 //   - an idea's edited words ask before they are left, and a second issue is posted only after a question.
@@ -81,7 +81,9 @@ async function type(name: string, text: string) {
     at.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-const button = (name: string) => [...document.querySelectorAll("button")].find((one) => one.textContent!.trim() === name);
+/** What a button says. The words for a running action wait in it, hidden. */
+const says = (one: Element) => [one, ...one.querySelectorAll("[aria-hidden='true']")].map((e) => e.textContent!).reduce((all, hidden) => all.replace(hidden, "")).trim();
+const button = (name: string) => [...document.querySelectorAll("button")].find((one) => says(one) === name);
 async function press(name: string) {
   const { act } = await parts;
   assert.ok(button(name), `there is a button ${name}`);
@@ -194,34 +196,110 @@ test("typing on while a task is saved is no conflict with that save", async () =
   await next.answer(task({ body: "One line.\nAnd a second.\n", labels: ["bank", "refund", "urgent"], updated: "2026-12-01T08:00:02.000Z" }));
 });
 
-test("the answer for one note is not shown in the dialog of another", async () => {
-  const { React, act, open } = await parts;
-  const { ShellUIProvider, useShellUI } = await import("@/components/shell/shell-context");
-  const { ProcessModal } = await import("@/components/shell/ProcessModal");
-  let shell!: ReturnType<typeof useShellUI>;
-  const Opener = () => { shell = useShellUI(); return null; };
+test("what is typed about a note stays with it, and so does the answer", async () => {
+  const { React, open, ToastHost } = await parts;
+  const { NOTE } = await import("@/components/inbox/NotePanel");
+  const { RecordContext } = await import("@/components/page/record-context");
+  const { asCleanHtml } = await import("@dodd/ui");
+  const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+  Object.assign(page, { matchMedia: globalThis.matchMedia });
+  const footer = document.body.appendChild(document.createElement("div"));
   const form = await open();
-  await form.draw(React.createElement(ShellUIProvider, null, React.createElement(Opener), React.createElement(ProcessModal)));
-  const NOTES = { notes: [{ id: "inbox/a.md", title: "Note A", text: "Text A" }, { id: "inbox/b.md", title: "Note B", text: "Text B" }] };
-  const process = async (id: string) => {
-    await act(() => shell.openProcess(id));
-    await waiting("/api/inbox").answer(NOTES);
+  const toasts = await open();
+  await toasts.draw(React.createElement(ToastHost));
+  let left = 0;
+  const show = (name: string, over: Record<string, unknown> = {}, gone = false) => {
+    const note = { id: `inbox/${name}.md`, file: `inbox/${name}.md`, status: "waiting", title: `Note ${name}`, text: `Text ${name}`, body: `Text ${name}`, html: asCleanHtml(`<p>Text ${name}</p>`), when: "2026-12-12T09:12:00Z", captured: "2026-12-12T09:12:00Z", became: [], projects: [], partial: [], counts: {}, asOf: "2026-12-15T10:00:00Z", ...over };
+    const record = { id: note.id, title: note.title, param: "note", read: async () => {}, current: !gone, gone, trashed: false, leave: () => { left++; }, footer };
+    return form.draw(React.createElement(PathnameContext.Provider, { value: "/inbox" }, React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams() as never }, React.createElement(RecordContext.Provider, { value: record }, NOTE.sections(note as never, { level: 3 })))));
   };
-  const dialog = () => document.getElementById("process")!.textContent!;
-  await process("inbox/a.md");
-  await press("Create task");
-  await act(() => shell.closeProcess());
+  const value = (name: string) => field(name)?.value;
+  const text = () => form.place.textContent!;
+
+  await show("a");
+  await type("Title", "A better title");
+  await type("Reason", "Because");
+  await show("b");
+  assert.deepEqual([value("Title"), value("Reason")], ["Note b", ""], "another note");
+  await show("a", { captured: "2026-12-13T09:12:00Z" });
+  assert.deepEqual([value("Title"), value("Reason")], ["Note a", ""], "a later note with the same name");
+  await show("a");
+  assert.deepEqual([value("Title"), value("Reason")], ["A better title", "Because"], "back again");
+
+  // The answer comes when another note is open.
+  await press("Create");
   const a = waiting("/api/inbox/triage");
-  await process("inbox/b.md");
-  assert.match(dialog(), /Text B/);
-  const free = Boolean(button("Create task"));
-  await a.answer({ tasks: [{ id: "T-0100", key: "T-0100", title: "Note A" }], counts: { inbox: 1, openTasks: 5 } });
-  assert.match(dialog(), /Text B/);
-  assert.doesNotMatch(dialog(), /T-0100|Processed/);
-  assert.ok(free, "the other note's request holds nothing up here");
-  await press("Create task");
-  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0101", key: "T-0101", title: "Note B" }], counts: { inbox: 0, openTasks: 6 } });
-  assert.match(dialog(), /T-0101/, "its own answer is");
+  assert.deepEqual(a.body, { noteId: "inbox/a.md", tasks: [{ title: "A better title" }] });
+  await show("b");
+  await a.answer({ tasks: [{ id: "T-0100", title: "A better title" }] });
+  assert.doesNotMatch(text(), /T-0100|better/);
+  assert.match(document.body.textContent!, /“Note a” became a task/);
+  await press("Open");
+  assert.deepEqual(went, ["/tasks?task=T-0100"]);
+  assert.equal(value("Title"), "Note b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ error: "The file is locked" }, 500);
+  assert.match(text(), /Could not create it: The file is locked/);
+
+  // It was made, but the note could not be taken out: both are said, and what is typed stays for the next try.
+  await type("Title", "Title for b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0101", title: "Title for b" }], warning: "The note is still in the Inbox, because it could not be moved (EPERM)." });
+  assert.match(document.body.textContent!, /“Note b” became a task\. The note is still in the Inbox, because it could not be moved \(EPERM\)/);
+  assert.equal(value("Title"), "Title for b");
+
+  // Somebody else made a task of the note a moment before: this title is in no task, so it stays.
+  await type("Title", "Mine for b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0102", title: "Theirs" }], repeated: true });
+  assert.match(document.body.textContent!, /“Note b” had already become a task\. Nothing was created again, and your title is not in it\./);
+  assert.equal(value("Title"), "Mine for b");
+  await show("b", { status: "processed", became: [{ id: "T-0102", title: "Theirs", gone: false }] });
+  assert.match(text(), /Typed and not saved[\s\S]*Mine for b/);
+  await show("b");
+
+  // The note goes away while something is typed about it: the words can be copied, and nothing is offered.
+  await type("Title", "Half a senten");
+  await show("b", {}, true);
+  assert.match(text(), /Typed and not saved[\s\S]*Half a senten/);
+  assert.deepEqual([Boolean(button("Create")), Boolean(button("Archive")), Boolean(button("Delete"))], [false, false, false]);
+  await press("Discard");
+  await press("Discard");
+  assert.doesNotMatch(text(), /Typed and not saved/);
+  assert.equal(page.localStorage.length, 1, "only the reason typed at the first note is left");
+
+  // The text of a note: Create and Archive wait until it is saved, over what was seen and nothing newer.
+  await show("c");
+  await press("Edit");
+  await type("Text of the note", "Text c, longer");
+  await press("Create");
+  assert.equal(asked.length, 0, "Create would leave the new text behind");
+  await press("Save");
+  await waiting("/api/inbox/note").answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Written by an agent meanwhile", mtime: 5 });
+  assert.match(footer.textContent!, /it was changed elsewhere/);
+  assert.equal(value("Text of the note"), "Text c, longer");
+  await show("c", { body: "Written by an agent meanwhile" });
+  assert.match(footer.textContent!, /The text of the note is now “Written by an agent meanwhile”/);
+  await press("Review");
+  await press("Save");
+  await waiting("/api/inbox/note").answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Written by an agent meanwhile", mtime: 7 });
+  const saved = waiting("/api/inbox/note");
+  assert.deepEqual(saved.body, { id: "inbox/c.md", ifMtime: 7, body: "Text c, longer" });
+  await saved.answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Text c, longer", mtime: 9, notRelinked: ["missions/x/README.md"] });
+  assert.match(document.body.textContent!, /“Note c” is saved, but a link to it could not be changed in missions\/x\/README\.md/);
+  await show("c", { body: "Text c, longer", text: "Text c, longer" });
+  assert.ok(!field("Text of the note"), "saved, and read again");
+
+  // Archive, and back again with one press.
+  await press("Archive");
+  await waiting("/api/inbox/archive").answer({ archivedAs: "inbox/triaged/2026-12/c.md" });
+  assert.equal(left, 1, "the panel closes");
+  await press("Undo");
+  const back = waiting("/api/inbox/restore");
+  assert.deepEqual(back.body, { id: "inbox/triaged/2026-12/c.md" });
+  await back.answer({ restored: "inbox/c.md" });
+  assert.match(document.body.textContent!, /“Note c” is back in the Inbox/);
 });
 
 /** Everything this browser keeps of what was typed. */

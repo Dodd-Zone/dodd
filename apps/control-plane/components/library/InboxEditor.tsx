@@ -13,6 +13,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, refuseSecondPress } from "@dodd/ui";
 import { addLinkFrom, getInboxNote, saveInboxNote } from "@/lib/api-client";
+import { sayNotRelinked } from "@/components/inbox/note-forms";
 import { KindDot } from "@/components/ui/Chips";
 import { ItemPicker } from "@/components/library/ItemPicker";
 import { withoutLink, withRelated } from "@/lib/related-text";
@@ -158,6 +159,7 @@ export function InboxEditor({
         ...(body !== doc.body ? { body } : {}),
         ...(Object.keys(fields).length ? { fields } : {}),
       });
+      sayNotRelinked(out);
       // Typing went on while the answer was on its way. A form that was left meanwhile kept that text, or it was discarded.
       const now = here.current ? latest.current : noteDraft(doc.id);
       const next = now && !sameText(now, sent) ? onto(now, out, sent) : null;

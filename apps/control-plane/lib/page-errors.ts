@@ -38,6 +38,8 @@ export const ROUTES: readonly string[] = [
   "inbox/archive",
   "inbox/events",
   "inbox/note",
+  "inbox/record",
+  "inbox/restore",
   "inbox/triage",
   "install/history",
   "install/update",
@@ -112,6 +114,7 @@ export const ROUTES: readonly string[] = [
   "tasks/trash",
   "tasks/usage",
   "ties",
+  "versions/record",
   "views",
   "workspace-config",
 ];

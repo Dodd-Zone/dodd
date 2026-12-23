@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { expectPersisted } from "../lib/assertions.mjs";
 import { eventually } from "../lib/page.mjs";
 import { rows } from "../lib/list-page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 flow("capture.triage", { server: "rw", parallel: true }, async ({ page, base, kind, phone, go, bug, write }) => {
@@ -38,11 +39,11 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, base, ki
     const row = page.locator(".dodd-page .dodd-row", { hasText: title }).first();
     assert.ok(!/#/.test(await row.innerText()), `the row preview shows markup: ${(await row.innerText()).replace(/\s+/g, " ")}`);
     await row.locator("a").first().click();
-    const inspector = page.locator(".c-inspector,[role=dialog]").last();
-    await inspector.waitFor();
-    const text = (await inspector.innerText()).replace(/\s+/g, " ");
-    assert.ok(/\d{4}-\d{2}-\d{2}-[^ ]+\.md/.test(text), `the file name has no date prefix: ${text.slice(0, 120)}`);
-    assert.ok(new RegExp(`Original captured text ${title}( |$)`).test(text) && !text.includes(`${title}: #`), `the original text is garbled: ${text.slice(0, 200)}`);
+    await page.locator(".dodd-panel .dodd-panel-section").first().waitFor();
+    const text = (await page.locator(".dodd-panel").innerText()).replace(/\s+/g, " ");
+    const file = new URL(page.url()).searchParams.get("note");
+    assert.match(file, /^inbox\/\d{4}-\d{2}-\d{2}-[^ ]+\.md$/, `the file name has no date prefix: ${file}`);
+    assert.ok(text.includes(title) && !text.includes(`${title}: #`), `the original text is garbled: ${text.slice(0, 200)}`);
   }, { on: ["phone"], reason: /row preview shows markup|no date prefix|original text is garbled/ });
 
   // The register is in the order its dates say (newest first), not the files' modification times.
@@ -57,14 +58,14 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, base, ki
     });
   }, { reason: /the rows run/ });
 
-  // Triage: process that note into a task, in the page: a preview first (nothing is made), then the result.
+  // Triage: process that note into a task, in its panel.
   const note = title;
   await go("/inbox");
   await page.locator(".dodd-page .dodd-row a", { hasText: note }).first().click();
   await page.waitForURL((u) => u.searchParams.has("note"), { timeout: 10_000 });
-  const panel = page.locator(".c-inspector").last();
-  await panel.getByRole("button", { name: /Process note/i }).click();
-  await panel.getByRole("button", { name: /create task/i }).click();
+  const panel = page.locator(".dodd-panel");
+  await settled(page);
+  await panel.getByRole("button", { name: "Create", exact: true }).click();
   const opened = panel.getByRole("link", { name: /open T-\d+/i });
   await opened.waitFor({ timeout: 10_000 });
   const made = (await opened.innerText()).trim();
@@ -72,10 +73,9 @@ flow("capture.triage", { server: "rw", parallel: true }, async ({ page, base, ki
   // After a reload (the note is out of the Inbox) the same address names the task it became, and nothing more is made.
   await page.locator(".dodd-page .dodd-row", { hasText: note }).first().waitFor({ state: "detached", timeout: 15_000 });
   await page.reload();
-  const again = page.locator(".c-inspector").last();
-  await again.getByRole("heading", { name: "Processed note" }).waitFor({ timeout: 20_000 });
-  assert.equal(await again.getByRole("link", { name: `${made.replace(/^Open /, "")} ${note}` }).count(), 1, `the note does not name ${made}`);
-  assert.equal(await again.getByRole("button", { name: /process|create/i }).count(), 0, "a processed note can be processed again");
+  await panel.getByText(`Task created: ${note}`).waitFor({ timeout: 20_000 });
+  assert.equal(await panel.getByRole("link", { name: made }).count(), 1, `the note does not name ${made}`);
+  assert.equal(await panel.getByRole("button", { name: /process|create/i }).count(), 0, "a processed note can be processed again");
 
   await expectPersisted(page, async () => {}, async () => {
     await page.locator(".dodd-page .dodd-row", { hasText: note }).first().waitFor({ state: "detached", timeout: 10_000 });
