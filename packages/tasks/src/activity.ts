@@ -46,6 +46,15 @@ export interface ActivityEvent {
   actor?: string;
   /** How it came in, when that is known: the dashboard's own page, or an MCP tool call. */
   via?: "page" | "mcp";
+  // What the feed needs to say for certain what happened. Older versions ignore these.
+  /** inbox.*: the note's own capture time, which tells it from another note of the same name. */
+  captured?: string;
+  /** inbox.edited: what changed, as a list: "name", "title", "text", "property:<name>". */
+  fields?: string[];
+  /** task.status: what each status counted as when it changed. */
+  categories?: { from?: string; to?: string };
+  /** decision.answered: written by a version that keeps a withdrawal apart. */
+  outcome?: "answered";
 }
 
 function dirOf(stateDir: string): string {

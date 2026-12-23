@@ -1,21 +1,24 @@
-// Activity > Feed (/activity, frame 0174): what changed, newest first (Q90). It was a
-// System tab (/system?tab=activity) in v0.50-v0.52; that address now
-// redirects here, with its ?days= and ?area=.
+// Activity > Feed (/activity): what changed, newest first. The address holds the search, the filters, the range and how many are shown;
+// an address with the names of v0.50 to v0.60 (?days=, ?area=) moves to theirs.
 
-import { ActivityFeed } from "@/components/system/ActivityFeed";
+import { redirect } from "next/navigation";
+import { Feed } from "@/components/activity/Feed";
+import { PageHeading } from "@/components/ui/PageFrame";
+import { renamedQuery } from "@/lib/old-addresses";
 import { pageMeta } from "@/lib/page-titles";
+import { loadFeedPage } from "@/lib/pages/feed";
 
 export const dynamic = "force-dynamic";
+export const metadata = pageMeta("/activity");
 
-export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ days?: string; area?: string; q?: string; limit?: string }> }) {
-  const sp = await searchParams;
+export default async function ActivityPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const address = new URLSearchParams(Object.entries(await searchParams).flatMap(([name, value]) => (value === undefined ? [] : [[name, [value].flat()[0] ?? ""]])));
+  const moved = renamedQuery("/activity", address);
+  if (moved !== null) redirect(moved ? `/activity?${moved}` : "/activity");
   return (
-    <div className="sys">
-      <div className="sys-body">
-        <ActivityFeed days={sp.days} area={sp.area} q={sp.q} limit={sp.limit} />
-      </div>
-    </div>
+    <>
+      <PageHeading title="Activity" />
+      <Feed view={loadFeedPage(address.toString())} />
+    </>
   );
 }
-
-export const metadata = pageMeta("/activity");

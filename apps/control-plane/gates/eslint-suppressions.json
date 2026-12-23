@@ -4,11 +4,6 @@
       "count": 4
     }
   },
-  "apps/control-plane/app/activity/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/error.tsx": {
     "dodd/legacy-class": {
       "count": 2
@@ -803,14 +798,6 @@
     },
     "dodd/raw-button": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/system/ActivityFeed.tsx": {
-    "dodd/legacy-class": {
-      "count": 19
-    },
-    "dodd/raw-input": {
-      "count": 3
     }
   },
   "apps/control-plane/components/system/DoddStatus.tsx": {

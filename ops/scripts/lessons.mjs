@@ -9,7 +9,7 @@
 //   export --portable --out <dir>           copy portable lessons for another workspace
 // Queue (what the dashboard's Lessons page shows)
 //   intake [--memory <dir>]                 what the lessons-intake job does, once
-//   queue [--held|--all]                    pending candidates (--held: the ones held back by the weekly budget; --all: everything)
+//   queue [--held|--all]                    pending candidates, and held back ones the user asks to change (--held: all the weekly budget holds back; --all: everything)
 //   admit <cid>                             offer a held-back candidate now, over the weekly budget
 //   accept <cid> [--id x] [--title t] [--summary s] [--category c] [--severity s] [--prompt "a,b"] [--portable]
 //          [--draft-file <edits.json>]           edits as JSON (triggers.tools/input, detail, guard, ...)
@@ -53,6 +53,7 @@ import {
   acceptCandidate,
   addCandidate,
   admitCandidate,
+  changesAskedOf,
   heldOrder,
   alwaysSet,
   applyEscalation,
@@ -223,7 +224,9 @@ const commands = {
 
   queue() {
     const q = readQueue(ws);
-    const items = flag("--held") ? heldOrder(q.items) : q.items.filter((i) => flag("--all") || i.status === "pending");
+    const askedOf = (i) => (["pending", "deferred"].includes(i.status) ? changesAskedOf("candidate", i) : null);
+    // A held back one with a note of the user is listed too: whoever reads the queue answers the notes.
+    const items = flag("--held") ? heldOrder(q.items) : q.items.filter((i) => flag("--all") || i.status === "pending" || askedOf(i));
     for (const i of items) {
       console.log(`${i.status.padEnd(8)} ${i.cid}`);
       console.log(`         ${i.draft.title}: ${i.draft.summary}`);
@@ -231,6 +234,8 @@ const commands = {
       const where = i.source.memFile ?? (i.source.kind === "memory" ? i.source.path : path.join(content, i.source.path));
       console.log(`         from ${where}${i.lesson ? ` -> ${i.lesson}` : ""}`);
       if (i.suggestion) console.log(`         suggested: ${i.suggestion.action}${i.suggestion.target ? ` -> ${i.suggestion.target}` : ""}: ${i.suggestion.note}`);
+      const asked = askedOf(i);
+      if (asked) console.log(`         the user asks for changes (${asked.at.slice(0, 10)}): ${asked.note.replace(/\s+/g, " ")}`);
     }
     console.log(`${q.items.filter((i) => i.status === "pending").length} pending, ${heldOrder(q.items).length} held back, ${q.items.length} in all`);
   },

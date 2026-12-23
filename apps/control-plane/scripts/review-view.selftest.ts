@@ -80,6 +80,7 @@ check("file outcome words: not attempted, written, original kept, changed elsewh
   assert.equal(fileOutcomeWord({ outcome: "applied" }, { status: "applied" }), "Written");
   assert.equal(fileOutcomeWord({ outcome: "base" }, { status: "reconciled" }), "Original kept");
   assert.equal(fileOutcomeWord({ outcome: "conflict" }, null), "Changed elsewhere");
+  assert.equal(fileOutcomeWord({ outcome: "conflict", currentDigest: "" }, null), "Not available any more", "a declined update whose file is gone");
   assert.equal(fileOutcomeWord({ outcome: "base" }, { status: "intent" }), "Unknown: the write may have started");
   assert.equal(fileOutcomeWord({ outcome: "applied" }, { status: "intent" }), "Written");
 });
