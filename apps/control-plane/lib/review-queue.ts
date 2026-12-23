@@ -91,8 +91,8 @@ export interface ReviewQueueItem {
   /** A lesson candidate that reaches further than a trigger should: every session (`always`), a guard that asks before
    *  or refuses a matching tool call, or words of its prompt trigger that nearly every message has (`prompts`). */
   reach: ReviewReach | null;
-  /** What the monthly review advised for a candidate or an idea; null when there is no advice, or the item doesn't offer it.
-   *  `action` is the id of one of `actions`. A merge names its target while that one exists. */
+  /** What the monthly review advised for a candidate or an idea; null when there is no advice.
+   *  `action` is the id of one of `actions`, or one of ADVICE that the item doesn't offer now: then only its words and its note are there to read. A merge names its target while that one exists. */
   suggested: { action: string; target: { id: string; title: string } | null; note: string | null; edits: ReviewEdit[] | null;
     /** The reach of the lesson once every edit with a `send` is sent, and what that needs. An action that sends any edit needs this and its own `needs`. */
     reach: ReviewReach | null; needs: ReviewNeed[] } | null;
@@ -298,6 +298,10 @@ const read = (r: ReviewReach | null): ReviewNeed[] => (far(r) ? ["reviewed"] : [
 const advice = (s: { action: string; target?: string; note?: string } | undefined, target: ReviewTarget | null, edits: ReviewEdit[] = [], advised: ReviewReach | null = null) => (s ? {
   suggested: { action: s.action, reach: far(advised), needs: read(advised), edits: edits.length ? edits.map(({ label, value }) => ({ label, value: line(value, 200) })) : null, note: line(String(s.note ?? ""), 500) || null, target: s.action === "merge" && target?.id === s.target ? { id: target!.id, title: line(target!.title, 200) } : null },
 } : {});
+/** The advice in words, for an item without the button for it: two are never a button, and the others not on every item. */
+export const ADVICE: Record<string, string> = {
+  "tool-fix": "Fix it in code or config instead", keep: "Keep waiting", accept: "Accept", merge: "Merge", reject: "Reject", done: "Already done", issue: "Open an issue", task: "Make it a task", lesson: "Make it a lesson",
+};
 const WAITING = { word: "Waiting", role: "info" } as const;
 
 const question: Adapter<QuestionRecord> = {
@@ -548,7 +552,7 @@ export function reviewItem({ kind, record }: ReviewRecord): ReviewQueueItem {
   if (!actions.every((a) => isKnownAction(kind, a))) throw new Error(`unknown action for ${kind}`);
   return {
     id: `${kind}:${adapter.id(record)}`, kind, title: clean(title), askedBy: askedBy && { ...askedBy, ref: line(askedBy.ref, 200), label: line(askedBy.label, 200) }, where, ...base, risk: main?.risk ?? null, reach,
-    suggested: actions.some((a) => a.id === suggested?.action) ? suggested : null,
+    suggested: suggested && Object.hasOwn(ADVICE, suggested.action) ? suggested : null,
     effect: main?.effect ?? blocked ?? "Nothing can be chosen now.",
     decidable: actions.length > 0, leftover, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), changesAsked, actions,
   };

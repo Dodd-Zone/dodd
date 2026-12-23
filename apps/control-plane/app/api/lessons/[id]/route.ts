@@ -55,7 +55,7 @@ async function decide(req: Request, { params }: { params: Promise<{ id: string }
   try {
     if (body.action === "verify") return NextResponse.json(verifyLesson(WORKSPACE_ROOT, id), { headers });
     if (body.action === "approve") {
-      if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving a lesson change needs a click on the dashboard's Lessons page (Pending).", code: "browser-only" }, { status: 403, headers });
+      if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving a lesson change needs a click in the dashboard's Review.", code: "browser-only" }, { status: 403, headers });
       if (body.confirmed !== true) return NextResponse.json({ error: "Confirm that you reviewed the change.", code: "unconfirmed" }, { status: 400, headers });
       if (!digestOrNull(body.expectedCurrentDigest) || !digestOrNull(body.expectedApprovedDigest)) return NextResponse.json({ error: "expectedCurrentDigest and expectedApprovedDigest are required (a digest or null)", code: "bad-request" }, { status: 400, headers });
       const expectedApprovedDigest = body.expectedApprovedDigest as string | null;

@@ -483,8 +483,7 @@ It uses the same service as MCP and HTTP. Source text is displayed literally,
 without executing markup. Selecting a source preserves the active project; an
 unavailable source clears the preview and shows an error. Each source path (in
 the lists, the selected source and the knowledge-update review page) has buttons
-that copy its full path and show it in Explorer, as on the Lessons and Proposals
-pages. Machine-bound sources display their root ID and relative path.
+that copy its full path and show it in Explorer, as on the Proposals page. Machine-bound sources display their root ID and relative path.
 
 `dodd:improve` checks this knowledge as part of its review. For each project its
 sessions touched, and for every shared source, it searches for the facts the

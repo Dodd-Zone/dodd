@@ -220,7 +220,7 @@ async function main() {
       ["activation:check:AA/main", "Check AA/main, revision 1", "approved", "Revision 1 approved", group("check", "AA/main"), "me", "AA"],
       ["proposal:p-task", "Idea task", "task", `task ${taskMade.key ?? taskMade.id}`, { label: taskMade.key ?? taskMade.id, href: `/tasks?task=${taskMade.id}` }, null, null],
       ["proposal:p-issue", "Idea issue", "issue", "issue https://github.com/o/r/issues/1", { label: "Issue", href: "https://github.com/o/r/issues/1" }, null, null],
-      ["proposal:p-lesson", "Idea lesson", "lesson", "To the lesson candidates", { label: "Lesson candidates", href: "/library/lessons?tab=queue" }, null, null],
+      ["proposal:p-lesson", "Idea lesson", "lesson", "To the lesson candidates", { label: "Lesson candidates", href: "/review?kind=candidate" }, null, null],
       ["proposal:p-merge", "Idea merge", "merged", 'into "Idea task"', { label: "Idea task", href: "/library/proposals?idea=p-task" }, null, null],
       ["proposal:p-reject", "Idea reject", "rejected", "Not now", null, "me", null],
       ["proposal:p-done", "Idea done", "done", "#12", null, null, null],
