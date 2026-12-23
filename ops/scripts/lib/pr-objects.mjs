@@ -6,8 +6,8 @@
 import { spawnSync } from 'node:child_process';
 import { BINARY } from './leak-rules.mjs';
 
-/** Over any of these nothing is known about the commits. */
-export const READ_LIMITS = { files: 5000, commits: 5000, fileBytes: 10 << 20, totalBytes: 100 << 20, runMs: 120_000 };
+/** Over any of these nothing is known about the commits. `batchBytes` is no limit: it is how much content is in memory at a time. */
+export const READ_LIMITS = { files: 20_000, commits: 5000, fileBytes: 10 << 20, totalBytes: 300 << 20, batchBytes: 32 << 20, runMs: 120_000 };
 
 /** Something could not be read completely, so nothing is known: `code` says what (REASONS in council-scan.mjs, UNREAD in leak-scan.mjs), and there is no other text. */
 export class NotChecked extends Error {
@@ -110,10 +110,10 @@ function commitEntries(at, commits) {
 /**
  * What a branch adds: { files, objects }. files: every content that one of its <commits> gives a path, the same content of a path once,
  * under the newest commit that has it; then what only <changed> has (changedEntries of its head), such as an old version that a merge kept: those have no
- * `commit`. Deleted files have no content and are left out. objects: the contents of these files, of the commits and of <more>
- * (readObjects). Read a file with textOf and a commit with commitText.
+ * `commit`. Deleted files have no content and are left out; files with the same content stand together. objects: the contents of these files,
+ * then of the commits, to be read in this order (readObjects). Read a file with textOf and a commit with commitText.
  */
-export function readCommits(at, { commits, changed }, limits, more = []) {
+export function readCommits(at, { commits, changed }, limits) {
   if (commits.length > limits.commits) throw new NotChecked('limit');
   const seen = new Set();
   const versions = [...commitEntries(at, commits), ...changed].filter((e) => {
@@ -121,10 +121,10 @@ export function readCommits(at, { commits, changed }, limits, more = []) {
     return !seen.has(key) && seen.add(key);
   });
   if (versions.length > limits.files) throw new NotChecked('limit');
-  const files = versions.filter((e) => e.mode !== '000000');
+  const files = [...Map.groupBy(versions.filter((e) => e.mode !== '000000'), (e) => e.oid).values()].flat();
   // A submodule has only a commit id. The content of a symlink is the path it names.
   const blobs = files.filter((e) => e.mode !== '160000');
-  return { files, objects: readObjects(at, [...more, ...blobs.map((e) => e.oid), ...commits], limits) };
+  return { files, objects: readObjects(at, [...blobs.map((e) => e.oid), ...commits], limits) };
 }
 
 /** The bytes as text: UTF-16 when a byte order mark says so, else UTF-8 without NUL bytes (UTF-16 that has no mark). */
@@ -154,30 +154,55 @@ export function entryAt(at, commit, file) {
   return { mode: m[1], oid: m[2] };
 }
 
-/** The contents of <oids>: a Map of oid to Buffer. An object over `fileBytes`, or more than `totalBytes` together, is over the limit. */
-export function readObjects(at, oids, { fileBytes, totalBytes }) {
-  const ids = [...new Set(oids)];
+/** The contents of one batch of readObjects, [{ id, head, size }]: a Map of oid to Buffer, complete or not at all. */
+function readBatch(at, batch) {
+  const out = git(at, ['cat-file', '--batch'], { input: `${batch.map((o) => o.id).join('\n')}\n`, maxBuffer: batch.reduce((sum, o) => sum + o.size + 128, 1024) });
   const found = new Map();
-  if (!ids.length) return found;
-  const input = `${ids.join('\n')}\n`;
-  const heads = git(at, ['cat-file', '--batch-check'], { input }).toString('latin1').split('\n');
-  let total = 0;
-  const sizes = ids.map((id, i) => {
-    const m = /^([0-9a-f]{40}) (?:blob|commit) (\d+)$/.exec(heads[i] ?? '');
-    if (!m || m[1] !== id) throw new NotChecked('listing');
-    total += Number(m[2]);
-    if (Number(m[2]) > fileBytes || total > totalBytes) throw new NotChecked('limit');
-    return Number(m[2]);
-  });
-  const out = git(at, ['cat-file', '--batch'], { input, maxBuffer: total + ids.length * 128 + 1024 });
   let pos = 0;
-  ids.forEach((id, i) => {
+  for (const { id, head, size } of batch) {
     const start = out.indexOf(10, pos) + 1;
-    const end = start + sizes[i];
-    if (start === 0 || out.toString('latin1', pos, start - 1) !== heads[i] || out[end] !== 10) throw new NotChecked('listing');
+    const end = start + size;
+    if (start === 0 || out.toString('latin1', pos, start - 1) !== head || out[end] !== 10) throw new NotChecked('listing');
     found.set(id, out.subarray(start, end));
     pos = end + 1;
-  });
+  }
   if (pos !== out.length) throw new NotChecked('listing');
   return found;
+}
+
+/**
+ * The contents of <oids>: get(oid) returns a Buffer. An object over `fileBytes`, or more than `totalBytes` together, is over the limit, and that
+ * is known before any content is read. Only one batch of about `batchBytes` is in memory, so ask in the order of <oids> (one again right after
+ * itself is fine); an oid that is not in this batch or a later one is no content but an incomplete listing.
+ */
+export function readObjects(at, oids, { fileBytes, totalBytes, batchBytes }) {
+  const ids = [...new Set(oids)];
+  const heads = ids.length ? git(at, ['cat-file', '--batch-check'], { input: `${ids.join('\n')}\n` }).toString('latin1').split('\n') : [];
+  const batches = [];
+  let total = 0;
+  let room = 0;
+  ids.forEach((id, i) => {
+    const m = /^([0-9a-f]{40}) (?:blob|commit) (\d+)$/.exec(heads[i] ?? '');
+    if (!m || m[1] !== id) throw new NotChecked('listing');
+    const size = Number(m[2]);
+    total += size;
+    if (size > fileBytes || total > totalBytes) throw new NotChecked('limit');
+    if (!batches.length || size > room) {
+      batches.push([]);
+      room = batchBytes;
+    }
+    batches.at(-1).push({ id, head: heads[i], size });
+    room -= size;
+  });
+  let found = new Map();
+  return {
+    get(oid) {
+      while (!found.has(oid)) {
+        if (!batches.length) throw new NotChecked('listing');
+        found.clear(); // the last batch can go before the next one is read
+        found = readBatch(at, batches.shift());
+      }
+      return found.get(oid);
+    },
+  };
 }
