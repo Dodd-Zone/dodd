@@ -156,6 +156,11 @@ flow("health.broken", desktop, async ({ page, go }) => {
     await panel(page).getByText("The folder content/missions can't be read.").waitFor();
     await panel(page).getByText("This check could not run, so what is affected is not known.").waitFor();
     assert.ok(!(await page.content()).includes(root), "no full path");
+    // The closed panel has the page read again. Read after the folder is back, it would take the alert away before Retry is pressed.
+    let answered;
+    const retried = new Promise((resolve) => { answered = resolve; });
+    const isRead = (u) => u.searchParams.has("_rsc") && u.pathname === "/library/health";
+    await page.route(isRead, async (route) => { await retried; await route.continue(); });
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
 
@@ -163,6 +168,7 @@ flow("health.broken", desktop, async ({ page, go }) => {
     const looked = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/library/events");
     await alert(page).getByRole("button", { name: "Retry" }).press("Enter");
     assert.equal((await looked).status(), 204, "Retry looks at every file again");
+    answered();
     await alert(page).waitFor({ state: "detached" });
     assert.equal(await said(page, stopped[0]), "2 affected | Warning");
     await eventually(async () => assert.equal(await focused(page), "Checks", "focus goes on to the list"));
