@@ -213,15 +213,23 @@ export function loadWorkspaceConfig(workspaceRoot: string, filePath?: string): L
   const hit = cache.get(path);
   if (hit && stamp && hit.stamp === stamp) return hit.loaded;
 
+  const unread = (e: unknown): LoadedWorkspaceConfig => ({ path, exists: true, config: {}, error: `Cannot read ${path}: ${(e as Error).message}` });
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (e) {
+    // Not kept: once the file can be read again it has the same date and size.
+    return unread(e);
+  }
   let loaded: LoadedWorkspaceConfig;
   try {
-    const raw = parseYaml(readFileSync(path, "utf8")) ?? {};
+    const raw = parseYaml(text) ?? {};
     const result = WorkspaceConfigSchema.safeParse(raw);
     loaded = result.success
       ? { path, exists: true, config: result.data }
       : { path, exists: true, config: {}, error: `Invalid ${path}:\n${formatZodError(result.error)}` };
   } catch (e) {
-    loaded = { path, exists: true, config: {}, error: `Cannot read ${path}: ${(e as Error).message}` };
+    loaded = unread(e);
   }
   cache.set(path, { stamp, loaded });
   return loaded;
