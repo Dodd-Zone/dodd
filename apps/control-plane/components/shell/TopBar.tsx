@@ -2,8 +2,8 @@
 
 // The top bar and the destination tabs (component sheet 0009, parts 2 to 4; app/styles/dodd-topbar.css). One bar on
 // every page: the page's title with one line beside it, the trail above it on a nested page (Trail.tsx), "Search
-// everything" with Ctrl K (the palette) and Capture (the capture dialog). Under it, on Work, Knowledge, Activity and
-// System, that destination's pages as text tabs.
+// everything" with Ctrl K (the palette) and Capture (the capture dialog). Under it, on Review, Work, Knowledge, Activity
+// and System, that destination's pages as text tabs.
 //
 // The title and context line belong to the page: its PageHeading renders
 // PageTitle, which moves into the bar's slot with a portal once it has
@@ -154,13 +154,15 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
   return <div className="sr-only">{heading}</div>;
 }
 
-/** The destination's pages as tabs, under the top bar (Work, Knowledge, Activity, System). `address` is the pathname, with its query for a `?tab=` page. */
-export function DestinationTabs({ nav, address, badges, awaiting }: {
+/** The destination's pages as tabs, under the top bar (Review, Work, Knowledge, Activity, System). `address` is the pathname, with its query for a `?tab=` page. */
+export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }: {
   nav: NavDestination[];
   address: string;
   badges: Record<string, number | null>;
-  /** The tab whose count has not arrived yet: it keeps one digit's width, so the row does not move when it does. */
-  awaiting?: string;
+  /** The tab whose count may be more, because a part of it can't be read: "4+". */
+  atLeast?: string;
+  /** The tabs whose count has not arrived yet: they keep one digit's width, so the row does not move when it does. */
+  awaiting?: readonly string[];
 }) {
   const dest = nav.find((d) => d.id === activeDestinationId(nav, address));
   if (!dest || dest.children.length < 2) return null;
@@ -171,7 +173,7 @@ export function DestinationTabs({ nav, address, badges, awaiting }: {
       {dest.children.map((p) => {
         const n = badges[p.id];
         // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
-        const count = n != null && n > 0 ? (n > 99 ? "99+" : n) : p.id === awaiting ? "\u2007" : null;
+        const count = n != null && n > 0 ? (n > 99 ? "99+" : `${n}${p.id === atLeast ? "+" : ""}`) : awaiting.includes(p.id) ? "\u2007" : null;
         return (
           <Link key={p.id} href={p.href} data-page={p.id} aria-current={p.id === current ? "page" : undefined}>
             <span>{p.label}</span>

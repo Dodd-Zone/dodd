@@ -281,11 +281,11 @@ test("a failed source leaves the frame and the page whole", async () => {
   await sleep(500);
   const { page, problems, url, close } = await open(main, "phone");
   try {
-    await page.goto(url("/packs"));
+    await page.goto(url("/system?tab=versions"));
     const foot = await footOf(page);
     await eventually(async () => assert.match(await foot.textContent(), /^\? unread reports · \d+ active mission/), { timeout: 60_000 });
     await eventually(async () => assert.match((await counters(page)).phoneTab, /^\d/), { timeout: 30_000 });
-    assert.equal(await page.locator("main").getByText("fx-notes").first().isVisible(), true, "the page is there");
+    await page.locator("main").getByRole("link", { name: "Notes fixture pack" }).waitFor({ timeout: 60_000 }); // the page is there
     assert.equal(await page.locator(".dodd-phone-tabs").isVisible(), true);
     assert.deepEqual(problems, []);
   } finally {

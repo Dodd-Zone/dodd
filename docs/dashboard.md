@@ -90,14 +90,16 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   Next steps, Project context and Health (`/library/<section>`). The old Knowledge
   tab (`/library/knowledge`) is the second half of Health now and redirects there.
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
-- **System**: Jobs (`/system`), Dodd status (`/status`), Packs (`/packs`, every
-  installed pack; a pack's pages are under it) and Providers (`/system?tab=providers`).
+- **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
+  every installed pack) and Providers (`/system?tab=providers`). A pack's own pages
+  (`/packs/<pack>/<page>`) mark System too.
 - The rail follows the address: a mission's page marks Work, whatever project it
   belongs to. Old addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to
-  Feed (its `?days=` and `?area=` become `?since=` and `?type=`).
+  Feed (its `?days=` and `?area=` become `?since=` and `?type=`), `/status` and `/packs` to
+  Versions and updates.
 - An address that moves is one row in `lib/redirects.mjs`. A row can wait for a page
-  file: `/tasks/<id>` opens `/tasks?task=<id>` until that page exists, and `/status`
-  opens `/system?tab=versions` once its own page is deleted. The pages of the redesign
+  file: `/tasks/<id>` opens `/tasks?task=<id>` until that page exists, and `/pulse`
+  opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
 - `display.pages` hides workspace pages from the tabs and More
   ([configuration.md](configuration.md)); their addresses still work.
@@ -117,9 +119,9 @@ with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
 destination's name and the h1 stays in the page for screen readers. A title or line that does not fit
 is cut and shows its whole text as a tooltip. At 1024px and below search shows its icon and Ctrl K.
 
-**Tabs.** Under the title on Work, Knowledge, Activity and System: the
+**Tabs.** Under the title on Review, Work, Knowledge, Activity and System: the
 destination's pages as links, the current one underlined in emerald. Inbound and Dodd
-status show their counts. Review and a project bring their own tabs in the same place and look (`.dodd-tabs`).
+status show their counts. Review has two of the same kind, Waiting (with its count) and History. A project brings its own tabs in the same place and look (`.dodd-tabs`).
 
 **Trail.** A page inside another one (a project, a roadmap, a pack's page, Task settings, a lesson change, a knowledge
 update) gives `PageHeading` its `trail`, the pages above it, outermost first. They stand as links over the title
@@ -789,7 +791,7 @@ its type, title, project and how long ago its file changed. A session without a 
 mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
 where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
 when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
-destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is Dodd status.
+destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is System > Versions and updates.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
@@ -1132,91 +1134,57 @@ of the conversation itself is shown as written.
 - **Not tracked:** Codex sessions are not linked to tasks or session logs, and
   are not in Untracked or Needs you.
 
-### Dodd status `/status`
+### Versions and updates `/system?tab=versions`
 
-(The heading is the shared page heading, with one line saying what the page holds.)
-
-This install itself, System's Dodd status tab (with a count while a release of
-the core or a pack is waiting). It was the Library Health page's Install tab;
-`/library/health?tab=install` redirects here, as `?tab=next` and `?tab=knowledge`
-do to their Library tabs. It shows:
-- this core's version and instance, how far it is behind `origin/main` (as of the
-  last fetch; the page never fetches), a newer release tag, and a branch or local
-  edits that would stop `upgrade.mjs`. In the versions layout (the core runs from
-  a release folder, `versions/dodd-core@<version>`) the folder is detached at its
-  tag and fetches only tags, so the page checks that instead: no `origin/main`
-  row, and a warning only for a branch, a HEAD off `v<version>` (the peeled tag)
-  or local edits;
-- the workspace migrations not yet done, with the command for each
-  (`migrate.mjs --json`);
-- **Keyboard:** the "Single-key shortcuts" switch, which turns `n`, `1`-`6`, `j`, `k` and the other
-  single-key shortcuts off in this browser (stored in the browser as `dodd.shortcuts`, not in the
-  workspace; see "Keyboard" below). It is on until switched off;
-- modules skipped because their `requires.core` does not fit this core;
-- **Versions:** one table (Q96), headed "Core or pack", for the core and every pack (a line under
-  the heading says when the newest releases were checked, or that none were): a pack by its id
-  (the stable name Packs uses; its checkout folder, `dodd-acme` also when it runs
-  from `versions/dodd-acme@<version>`, is the detail line, so two checkouts on one
-  branch name are told apart), with one line on why its state is what it is, the
-  installed version, the newest release (what the last release check found for that
-  repo: "Not checked yet" until one has, "Check failed" when its fetch failed, never the
-  installed version standing in), the state (Running, Update waiting, Off, Not compatible,
-  Cannot run, Held), whether it sits on a release tag (prod takes only releases; one
-  phrase for it on Status, Packs and a pack's About: "not at a release tag", or "not a
-  release checkout" for a folder with no release data), and for a
-  contract pack its "Turn off" / "Turn on". Packs held or outside their
-  `requires.core` are listed under the table. The button switches a
-  contract pack for this machine (`packOverrides` in `.dodd/machine.yaml`,
-  docs/modules-and-packs.md, "Private override"). A pack that is off keeps its
-  settings, caches and history, and its pages leave System > Packs and
-  the phone's More list at once; the pack's own page (`/packs/<pack>`) says it is
-  turned off and points back here, instead of "not found". What else the switch
-  reaches, which rows have one, and the guard: docs/modules-and-packs.md, "Private
-  override". Its message (what it restarted or skipped, and what waits for the next
-  start) shows under the button after the click;
-- **Waiting for a release:** for the core and each pack, what its release branch
-  (`stage`, else the remote's default branch) has that the newest release tag
-  lacks, as the last `release-check` run found it: "Dodd core: 2 merged PRs on
-  stage since v0.27.0", "release 0.28.0 prepared on stage" between
-  `release.mjs --prepare` and `--finish`, or "nothing waiting". Each row opens in
-  place to list the PRs (number and title, from the merge commit; a direct commit
-  by its subject), the branch tip and the GitHub compare page. The job fetches the
-  branch into a private ref (`refs/dodd/release-check/<branch>`), so a release
-  folder gains no `origin/*` branch, and the page reads only the job's
-  `release-check.json`. It is informational: it adds nothing to the badge, Needs
-  you or the version dots, which say what this install needs. A branch the job
-  could not fetch shows grey with the error;
-- **The version dots** state each checkout's health. Green: the last release
-  check is under about two days old and fetched cleanly, it found no newer
-  release, and the checkout sits on a release tag on `main` with no local commits
-  or uncommitted changes. Amber: a newer release, a missing, failed or stale
-  check, or a checkout off its tag or dirty. Red: the last update or CLI upgrade
-  failed or rolled back for that repo and nothing later superseded it. The meta
-  line says why. Staging is not held to the tag, branch or dirty rules;
-- **Updates:** when `release-check` last fetched the release tags and branches, the last
-  one-click update, and the last CLI upgrade completion. Each row opens in place
-  (click, Enter or Space) to show every field its status file has: state,
-  versions before and after, times, error, blockers, the attempt and parent
-  attempt, the log path and the superseded note; a path or URL copies in one
-  click (a URL also opens in a new tab). A failure or block shows as a notice on
-  the row, open or not. **Check for releases** on the release-check row runs the
-  `release-check` job through the same trigger as Run now (allowed while
-  scheduled jobs are paused, as Run now is; the page says they are paused). It
-  shows "Checking..." from the job's run-state, so a run started on System >
-  Jobs or by the scheduler shows too, polls while it runs, and refreshes the
-  page's data when it ends; a failed run shows its error on the row. "Job
-  details" opens the job on System > Jobs. These are separate:
-  successful code installation does not prove that the dashboard restarted.
-  A newer independent successful CLI receipt matching the currently installed
-  core/pack revisions makes an older blocked/failed update historical, retaining
-  its error and log without an attention badge. A nested CLI run never hides its
-  outer updater's restart failure; an in-progress updater is never superseded.
-  The rule is `updateOutcome` in `ops/scripts/lib/update-receipts.mjs`, which
-  compares the folders on their real paths (a junction names the same release
-  folder). Readers outside the dashboard get the same answer from
-  `node ops/scripts/update-status.mjs --ws <workspace> [--json]` (read-only;
-  `--core <checkout>` checks another install's core); the health widget uses it
-  (docs/widget.md).
+The core and every pack in one list, with what an update needs from you above it. It has a count while a release of the core or a
+pack is waiting. It replaced Dodd status (`/status`) and Packs (`/packs`); those addresses, `/packs/<pack>` and
+`/library/health?tab=install` lead here with their query. Opening it only reads files of this PC.
+- **A row** is the core or a pack, by the name that it gives itself (`label` in its `dodd.pack.yaml`, else its id; the address always has
+  the id): the installed version, the newest release, one state, and its pages and jobs. The newest
+  release is what the last release check found for that repository. It says "Not checked yet" until one has, and "Check failed" when it
+  could not be reached; the installed version never stands in for it. The state is Up to date, Update ready, Update failed, Not a release,
+  Changed here, Not checked yet, Check failed, Check is old, Not checked, Off, Held, Not compatible or Unavailable, and the line under the
+  row says why. Up to date means: a check under about two days old, no newer release, and a checkout on its release tag without local
+  changes. A development checkout of the core says only that; its branch, commits and changes are in its panel. A failed update marks the
+  rows that it named, and a failed restart none. The rule for a checkout is `versionHealth` (`lib/version-tone.ts`), the row `versionRows` (`lib/version-rows.ts`). Staging is
+  not held to the tag, branch or local changes.
+- **An open row** (`?pack=<id>`, `core` for the core) shows today's panel beside the list. The core's has its version, release tag, branch and
+  instance, and the commands of the update and the full check. In the versions layout (the core runs from a release folder,
+  `versions/dodd-core@<version>`) there is no branch. A pack's has a summary (version, modules, jobs on, pages), its pages with Open
+  page, its folder and release, and one block for each module: jobs, config values and the names of its secrets. Secrets are never
+  checked here, since a pack's scripts load their own env files.
+- **The switch** on a row turns a contract pack on or off on this machine (`packOverrides` in `.dodd/machine.yaml`). A pack that is off keeps
+  its settings, caches and history, and its pages leave the menu at once. What came of the press (services restarted, missed runs
+  that are not caught up, what waits for the next start) stands on the row until a newer read of the page says something else.
+  "Not known" beside the switch means that the answer got lost: the page is read again, and the switch shows what it found. Which packs have a switch and what it reaches:
+  [modules-and-packs.md](modules-and-packs.md), "Private override".
+- **Update now** above the list is the one update of the core and every pack, so no row has a button of its own. When another window has
+  started an update or a restart already, a press follows that one and starts nothing. See below. **Restart** restarts the dashboard after a question.
+- **Check for releases** runs the `release-check` job through the same trigger as Run now, also while scheduled jobs are paused. A run
+  started on Jobs or by the schedule shows here too, and the page is read again when it ends.
+- **Above the rows:** a release that waits, an update that runs, a failed or blocked update with Retry restart and Clear message, a failed
+  command-line upgrade, a check that failed, never finished or could not reach a repository, and parts of packs that are not loaded.
+  When going back after a failed update did not finish, it says how to finish it (`upgrade.mjs --recover`).
+- **What can't be read is named** above the rows, with Retry: the settings, a pack's folder, `.dodd/machine.yaml`, `dodd.packs.lock.json`,
+  the run store, the record of the migrations, the last update, upgrade or check, a pack's `package.json` or its git. Only a file that was
+  never written counts as empty; the rest of the page stays (`lib/data/version-sources.ts`).
+- **Migrations waiting:** the workspace migrations not yet done, with the command for each (`migrate.mjs --json`).
+- **Waiting for a release:** for the core and each pack, what its release branch (`stage`, else the remote's default branch) has that the
+  newest release tag lacks, as the last `release-check` run found it. A line opens to the merged PRs, the branch tip and the compare page.
+  The job fetches the branch into a private ref (`refs/dodd/release-check/<branch>`), so a release folder gains no `origin/*` branch. It is
+  informational and adds nothing to the count or to Needs you.
+- **Update history:** the last one-click update, the last command-line upgrade and the last release check. A line opens to every field its
+  status file has. An update still at work after ten minutes reads "Did not finish". Code that installed does not prove that the dashboard
+  restarted, so the two are separate. A newer independent successful command-line upgrade that matches the installed revisions makes an
+  older blocked or failed update history. A nested run never hides its outer updater's restart failure, and an update at work is never
+  superseded. The rule is `updateOutcome` in `ops/scripts/lib/update-receipts.mjs`, which compares the folders on their real paths.
+  Readers outside the dashboard get the same answer from `node ops/scripts/update-status.mjs --ws <workspace> [--json]` (read-only;
+  `--core <checkout>` checks another install's core); the health widget uses it (docs/widget.md).
+- **Notes on packs:** a pack that the shared lock names and this machine does not have, a page that is off because its optional pack
+  is missing, or an "off" that is still remembered for a pack that is gone. The last one is left out while the settings or a pack's
+  folder can't be read, since an installed pack would look the same.
+- **Keyboard:** the "Single-key shortcuts" switch turns `n`, `1`-`7`, `j`, `k` and the other single-key shortcuts off in this browser (stored
+  there as `dodd.shortcuts`, not in the workspace; see "Keyboard" below).
 
 CLI completions write `<state>/updates/cli-status.json` and an immutable dated
 JSON receipt plus log under `<state>/upgrades/`, including before/after revisions,
@@ -1255,33 +1223,23 @@ Earlier failures remain visible as history after a qualifying successful run.
 `doctor.mjs` is the full check ([maintenance.md](maintenance.md),
 "Checking an install").
 
-### Packs `/packs/<pack>`
+### Pages of a pack `/packs/<pack>/<page>`
 
-System's Packs tab (`/packs`, Q95) is a register of every installed pack (a
-checkout outside the core that holds module roots, [modules-and-packs.md](modules-and-packs.md),
-"A pack"): version, state (Running, Off, Not compatible, Unavailable), pages, jobs
-on and release. `?pack=<id>` opens the pack's About as the inspector. Each pack has:
-- **About** (the inspector, and `/packs/<pack>`): a summary strip (version, modules,
-  how many of its jobs are on, pages), its pages with Open page, the checkout (the
-  folder wraps and has a copy button; the release), and one block per module: its
-  jobs (schedule, on or off, Open in Jobs), its config values, and the secrets it
-  names. Secrets are listed by name only and not checked here, since a pack's
-  scripts load their own env files. Turning a pack off or on lives on Dodd status.
-- **Its pages** (`/packs/<pack>/<page>`), declared in `contributes.pages`, in the
-  host frame every pack page shares: the trail to Packs, the pack and its version, and
-  About and its pages as one switch. Each shows the module sources it lists, drawn
-  as on System, or the snapshot the pack wrote. An unknown pack or page answers 404
-  with a page of its own that points to Packs and Dodd status.
-  A source a page lists is shown only there. On a phone a pack page has Back to
-  Packs, and a table of records is a list of cards, as on Inbound. A snapshot
-  that failed, one not yet produced, and a page none of whose sources is installed
-  each use the state kit's error or empty block. A pack that is off or unusable
-  shows the same blocks instead of "not found".
+A pack declares its pages in `contributes.pages`. Each stands in the host frame every pack
+page shares: the trail to Versions and updates, the pack and its version, and About (its
+record there) and its pages as one switch. Each shows the module sources it lists, drawn
+as on System, or the snapshot the pack wrote. An unknown pack or page answers 404
+with a page of its own that points to Versions and updates.
+A source a page lists is shown only there. On a phone a pack page has a way back to
+Versions and updates, and a table of records is a list of cards, as on Inbound. A snapshot
+that failed, one not yet produced, and a page none of whose sources is installed
+each use the state kit's error or empty block. A pack that is off or unusable
+shows the same blocks instead of "not found".
 
 On a phone, More lists every pack page.
 
 ### Activation `/review/activation`
-Review's Activation tab (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook
+A page of its own under Review (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook
 checks, project app code) waits here for your approval, and the approved revision stays in effect
 meanwhile ([activation.md](activation.md)).
 Register and inspector (the register + inspector v2, `components/register`): the groups that wait on the
@@ -1305,48 +1263,57 @@ On a desktop the page fills the window: the register scrolls on its own and the 
 tall as the space under the tabs, so its footer with the box and the approval is always in view.
 
 ### Review `/review`
-The page uses the shared page frame (frames 0160 for the layout with the rows of 0165, 0163;
-phone 0165, 0130): a heading row (on a phone, the top bar), the tabs **Needs decision**,
-**Activation** (`/review/activation`) and **History** with counts. Under the tabs a filter by kind (`?kind=notice|update|lesson|activation|inbound`)
-shows each kind that has items with its count. The list is a register under a column header:
-the kind as a tag (Notice for the two paused items, Knowledge update, Lesson, Activation,
-Inbound), the record key and title, a status chip, where it applies and a short time that never
-wraps ("35m", "5h", "Dec 14"); the whole row opens the item. On a phone each row is a card. What
-could not be read is a partial block above the list, and an empty list is an empty block. A
-History row opens its receipt in the inspector (`?item=`): the outcome, where and when, and
-**Open the review page**; it has no action. There is no owner-question inspector and no Later
-queue yet.
+Everything that waits for the owner's decision is in one list, and each item is decided in the panel beside it.
+Two tabs: **Waiting**, with its count, and **History** (`?tab=history`).
 
-Two lists, read-only. **Needs decision** holds, in this order: one item "Lessons
-paused on this machine" when lessons are held back with no approval (however many
-there are; it links to the Lessons page, where "Approve current lessons" is the way
-back); one item "Activation paused on this machine" while there is no usable approval
-state for skills, checks and apps (second, after the lessons one; it links to
-`/review/activation`). Each paused item has a visible action, **Review initial setup** (or
-**Review and approve again** when the approval state is damaged), and while activation is paused
-the Activation tab reads **Setup** (or **Paused**) instead of a count of 0; knowledge updates that are interrupted, then blocked (their base changed),
-then pending ones, newest first; then lesson changes waiting for approval; then one item per
-skill, Stop-hook check or project app waiting for approval (`/review/activation`); then
-decision requests from Inbound providers (for example a pull request awaiting your
-review), newest first. A decision request is the same item as its Inbound row: its
-list key is `inbound:<source>:<row key>`, it links to that source's Inbound tab, and
-archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
-activity. A provider's routine rows, with no `decision` marker, appear in Inbound only.
-Review reads the provider's rows the way the Inbound page does, waiting at most 8 seconds
-for the feed. A source that fails, or a feed that does not answer in time, is named above
-the list, and the page shows the decision requests the caches already hold.
+**Waiting** (frame 0037, phone 0039) lists questions, lesson candidates, lesson changes, knowledge updates,
+activation, ideas and Inbound requests, the one that waits longest on top. A row has the kind, what is asked, what the
+main choice does, the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
+(`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). Three groups under the queue are for
+information and are not counted: **Can't be decided yet** (the row says why), **Held back** (lesson candidates over the
+weekly limit) and **Owner actions of roadmaps** (they lead to the task or the roadmap). While lessons or activation have
+no approved set, an alert says that they are paused and leads to `/review/lessons` or `/review/activation`. A store that
+can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+").
+
+**The panel** (`?item=<kind>:<id>`, frames 0037 to 0040) has two tabs. **Summary** shows the text, the fields that
+change, the files, the evidence and, closed, the revision details. **Compare files** (`?pane=compare&file=2`) shows each
+file before and after. The Decision bar stays at the bottom: each choice says what it does, or what it still needs. On a
+phone the item is a page of its own, with Back.
+
+- The panel offers what the item's `actions` say and nothing else; it knows no kind. `apps/control-plane/lib/review-decision.ts` turns
+  the actions into choices, and `scripts/review-page.selftest.ts` holds every kind to it.
+- A decision goes to the item and the revision that were on the screen. If the item was changed while it was open, nothing
+  is written: the new text is shown, what was typed stays, and **Review it** comes before the choices. If it was
+  decided elsewhere, the panel says when, and that nothing was written again.
+- An activation group is approved with the digests of the texts that were shown. A file that can't be shown (it isn't
+  text, or it is too large) blocks the approval, and the panel says so.
+- A lesson change shows the fields that change and both versions of the file. Approval covers the fields; agents read the text
+  from the file, so a change of the text alone doesn't wait in Review ([lessons.md](lessons.md), "What needs approval").
+- An issue on GitHub is posted in two steps: **Open an issue** shows the exact title and text with the result of the leak
+  scan, and only then asks. After a finding the button is **Post anyway**.
+- After a decision the next item of the same filter opens by itself, but not while you type elsewhere. When nothing is left,
+  the panel says "Queue clear". The confirmation says what happened: when a part of it didn't come true (the memory file
+  stayed as it was, the copy for agents couldn't be updated), it says so and the next item waits for **Next**.
+- An item that goes away while it is open is "decided" only when it was decided on this page or a store says so after the
+  item was read. The lessons store keeps nothing of an approved removal, so a link to one says that nothing records it.
+- After an error nothing that was typed is lost, and leaving asks first, also while the answer is on its way. When no answer comes, nothing is sent twice: **Check again** reads what
+  became of it.
+- Opening and reading an item writes nothing.
+
 **History** holds the latest 20 applied, declined or unavailable updates (an unavailable one
 gives the engine's reason), the owner's approvals of skills, checks and apps (receipts; the
 first approval of a whole set stays on the activation page), and sets that were applied and then changed ("Changed
 since applied": applying again is impossible, so there is nothing to decide). Each
-row opens its receipt in the inspector, which links to its own review page; each status is a word with a glyph (Pending:
-not attempted, Blocked: base changed, Interrupted: needs reconciling, Applied, and
-the lesson words). Nothing is applied from the list. A source that could not be read
-in full, or a listing cut at 500 or at the engine's read limit, is named above the
-list, so an empty list is never taken for "nothing waiting".
+row opens its receipt in the inspector (`?item=`): the outcome, where and when, and **Open the review page**; it has no
+action. What could not be read is named above the list.
 
-`GET /api/review/queue` gives the list the next Review page is built on (no page uses it
-yet): questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
+A decision request of Inbound is the same item as its Inbound row: its id is `inbound:<source>/<row key>`, and
+archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
+activity. A provider's routine rows, with no `decision` marker, appear in Inbound only.
+Review waits at most 8 seconds for the feed. A source that fails, or a feed that does not answer in time, is named above
+the list, and the page shows the decision requests the caches already hold.
+
+`GET /api/review/queue` gives the list of the page: questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
 from sessions and Inbound requests in one list, oldest first, an item without a date last.
 Each item says what is asked, who asked, its project and what the main choice does, and
 carries the calls that decide it: routes that exist, bound to the digest, revision or answer
@@ -1460,8 +1427,10 @@ reads only the store of its kind. It also only reads. `status` says what became 
     out, for example `[U+202E]`, except a joiner inside a word that needs it or inside an emoji.
     For a lesson candidate it is the lesson that Accept writes. It is null for activation and
     Inbound, whose own pages show the content;
-  - `files`: for a knowledge update, each file it writes: `path`, and from `line` on the text it
-    was proposed on (`before`) and the `proposed` one. `holds` says which of them the file has now,
+  - `changes`: for a lesson change, the fields that differ from the approved lesson, with `before` and `after`; `remark` says what approval covers;
+  - `files`: each file that approving writes or delivers. Of a knowledge update: `path`, and from `line` on the text it
+    was proposed on (`before`) and the `proposed` one. Of a lesson, skill, check or app: the approved text and the one that waits, `null` where there is no such file, and
+    `fault` when a text can't be shown. `holds` says which of them the file has now,
     `other`, or `unknown` when a file of the update isn't available any more; `cut` that the change is longer than Review shows; `note` what changes when the
     two texts can't show it, such as blank lines. When the update isn't the one
     in the list any more, the answer is `unread`;
@@ -1878,9 +1847,9 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 3 | `tasks.crud` | Quick add with tokens, edit, status, comment, the four views, the inspector |
 | 4 | `tasks.from-today-roadmap` | A task from Today or a roadmap chip is the same inspector |
 | 5 | `today.decide` | Long answer options, answering, undo |
-| 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, the counts |
+| 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, and the item gone from the queue |
 | 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
-| 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), pack page, Dodd status |
+| 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), a pack in Versions |
 | 9 | `projects.hub` | Every hub tab |
 | 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
 | 11 | `library`, `library.own-change`, `library.day` | The Library pages, an item beside the list; its own changes without a reload; days in the workspace's zone |
@@ -1900,6 +1869,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
 | 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
 | 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
+| 38 | `review.list` and the other `review.*` of that file | The Review queue and its panel: every kind read and decided, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -2102,6 +2072,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /projects/:key/settings`, `PUT /projects/:key/settings` | One settings form for a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
+| `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |
 | `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
 | `POST /review/ask-for-changes` | Keeps the owner's note with a lesson candidate, an idea or a knowledge update that waits; it decides nothing (Review, above). Only from the dashboard's own page. |
 | `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` (Ties, above). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |
