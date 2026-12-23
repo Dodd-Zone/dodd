@@ -173,9 +173,9 @@ export interface TagCount {
 // ---------- Jobs ----------
 // Discover <module>/jobs/*/config.yaml with the scheduler's own
 // parser and schema; return { jobId: { name, label, color, ...config } }.
-export function loadJobsConfig(): JobsConfig {
-  // Same sources as the scheduler (core modules, workspace moduleRoots, legacy folder).
-  const { jobs, errors } = discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
+// Same sources as the scheduler (core modules, workspace moduleRoots, legacy folder).
+export const jobDefinitions = () => discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
+export function loadJobsConfig({ jobs, errors } = jobDefinitions()): JobsConfig {
   const out: JobsConfig = {};
   for (const cfg of jobs) {
     out[cfg.name] = {
