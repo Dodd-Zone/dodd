@@ -14,7 +14,7 @@ export interface ListedMission {
   project?: string;
   /** Its checkpoints. `total` is 0 for a mission without any. */
   progress: ReturnType<typeof progressOf>;
-  /** ISO time of the latest change of its README, its sessions and its tasks. */
+  /** ISO time (lib/mission-activity.ts). */
   lastActivity: string;
 }
 export interface MissionsView {

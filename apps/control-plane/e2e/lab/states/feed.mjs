@@ -1,9 +1,7 @@
 // P26, the Feed: one event of each kind and 120 older ones, frame 0057.
-import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { NOW } from "../open.mjs";
 
-const app = path.resolve(import.meta.dirname, "..", "..", "..");
 const NEWEST = "Duplicate refund on retry";
 const config = ({ put }) => put("dodd.config.yaml", "moduleRoots: []\n");
 const log = ({ put }, events) => put(".dodd/activity/2026-12.jsonl", events.map((event) => `${JSON.stringify({ kind: "task.edited", ref: "T-0001", detail: "notes", actor: "claude", via: "mcp", ...event })}\n`).join(""));
@@ -11,11 +9,9 @@ const receipt = ({ put }) => put(".dodd/updates/history/a.json", "{");
 
 export const P26 = {
   url: "/activity",
-  // The fixture is a program of its own. It gets the same made-up computer as the dashboard, so its clock stands at NOW too.
-  write: ({ root, ws }) => {
+  write: ({ root, run }) => {
     const claude = path.join(root, "homes", "claude");
-    const { status, stderr } = spawnSync(process.execPath, ["--require", path.join(import.meta.dirname, "..", "computer.cjs"), "--import", "tsx", path.join(app, "e2e", "fixtures", "feed.ts"), ws, claude, "0"], { cwd: app, encoding: "utf8", windowsHide: true, env: { ...process.env, DODD_LAB_NOW: new Date(NOW).toISOString() } });
-    if (status) throw new Error(`the events could not be written: ${stderr}`);
+    run("feed.ts", claude, "0");
     return { env: { CLAUDE_CONFIG_DIR: claude } };
   },
   states: {

@@ -29,7 +29,7 @@ export const P05 = {
     unreadable: { change: ({ block }) => block("content/tasks"), expect: ["Tasks can't be read", "Retry"] },
     "old-data": {
       once: true,
-      act: async ({ page, block }) => { block("content/tasks"); await page.getByText("Tasks can't be read now").waitFor(); },
+      act: async ({ page, block, listening }) => { await listening(); block("content/tasks"); await page.getByText("Tasks can't be read now").waitFor(); },
       expect: ["Tasks can't be read now. These are the ones from before.", "Audit idempotency key TTL in webhook worker"],
     },
     "unknown-record": { url: "/tasks?task=T-9999", expect: "T-9999" },
