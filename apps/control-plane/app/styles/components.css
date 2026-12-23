@@ -193,7 +193,7 @@
 .badge, .sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag,
 .kn-tag, .jtag, .tk-chip, .tk-token, .ss-tag, .rm-pill, .rm-you,
 .rm-live-pill, .rm-pr-badge, .rm-tag, .inv-status, .inv-ticket, .tc-kind, .act-area,
-.tk-tag, .tk-pill, .sd-toolchip, .td-now-tag, .td-kind, .td-cont-state, .mr-status, .c-tag {
+.tk-tag, .tk-pill, .sd-toolchip, .mr-status, .c-tag {
   --c: var(--fg-2);
   --t: var(--surface-2);
   display: inline-flex;
