@@ -587,10 +587,16 @@ the same check, and no MCP tool does it. It closes an open proposal for good wit
 it, a related set as a whole, also when a file changed since or is gone. `expected` is the
 digest it was shown with (`nextDigest`, or a set's `revisionSetDigest`); the reason is at most
 800 characters, and a longer one is refused. It writes only the private receipt: `status:
-"declined"`, `digest`, `declinedAt`, `decidedBy: "me"` and `reason`. An interrupted update is
-finished first, and declining twice gives the first decision back. An apply and a decline at
-the same moment both create that receipt, so only the first counts. `getUpdate` and the lists
-then say `status: "declined"` with `declined: { at, reason, by }`, which agents read too. A
+"declined"`, `digest`, `declinedAt`, `decidedBy: "me"` and `reason`. Declining twice gives the
+first decision back. An apply and a decline at the same moment both create that receipt, so
+only the first counts. `getUpdate` and the lists then say `status: "declined"` with `declined:
+{ at, reason, by }`, which agents read too, also when a file of the update is gone: its
+`currentDigest` is then `""`.
+
+An interrupted update is finished first: a set is reconciled, and a single file is applied
+again. When Apply can't finish a single file any more, because it holds neither the old nor the
+new text, is gone or can't be used here, the decline closes it, under Apply's own lock. The
+receipt then has `applyBegun: true`, and `declined.warning` says that part of it may be written. A
 Dodd up to 0.65.0 can't read such a receipt: it shows the update as unavailable and never
 applies it.
 
@@ -598,8 +604,8 @@ applies it.
 note with an update that nobody decided, and decides nothing. It is one JSON line in
 `.dodd/knowledge-updates/<id>.changes-asked.jsonl`; the last one counts and the earlier ones stay.
 An agent reads it as `changesAsked: { note, at }` in `knowledge_update_get` and
-`knowledge_update_list` and answers with a new proposal, because a stored one never changes; the
-user then declines the old one. An older Dodd doesn't read that file.
+`knowledge_update_list` and answers once, with a new proposal, because a stored one never changes; the
+user then declines the old one. A line that can't be read is skipped, and the others still count. An older Dodd doesn't read that file.
 
 What this does not stop: a local process that forges the browser headers, a
 script that drives a browser already on the page, and a script that imports

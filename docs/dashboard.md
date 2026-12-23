@@ -1236,8 +1236,8 @@ state it shows. `count` is the items that can be
 decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
 (`ownerActions`) and the paused notices are given beside the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
-least": a store or an Inbound source that can't be read, a damaged question, candidate, idea
-or knowledge update, an undecided knowledge update whose project was renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
+least": a store or an Inbound source that can't be read, a module that can't be read in full, a damaged question, candidate, idea
+or knowledge update, an undecided knowledge update whose project was renamed or removed, an interrupted one of several files when one of them can't be read, damaged requests for checks and restores, and knowledge updates beyond
 what one read takes. A roadmap that can't be read in full is named without `partial`, because
 owner actions aren't counted; so are the projects' settings (`source: "project"`), without
 which items show no project. A skill or app folder that is a link can't be approved; it is
@@ -1270,13 +1270,20 @@ restore and a decision on an idea from a session get `decided` the second time.
 **Decline** closes a knowledge update for good without applying it
 ([project-context.md](project-context.md)). It is offered for an open one, and it is the only
 choice when a file changed since it was proposed, when a change is longer than Review shows, or
-when a file isn't available any more. An interrupted update is finished first.
+when a file isn't available any more, is larger than 1 MiB now or can't be changed here. An
+interrupted update is finished first. Only an interrupted update of one file that Apply can't
+finish any more, because the file holds neither the old nor the new text or is out of reach, is
+offered Decline too, and its `effect` says that part of it may be written.
 
 **Reject several** is `POST /api/review/reject-several` with `{ items: [{ id, expected }], reason }`:
 1 to 50 lesson candidates and ideas (`rejectTogether` on the item), each with the `expected` of its
 own Reject. It is as many single decisions as items. The answer names the ones that are `done` and
 the `refused` ones, each with `reason` (`changed`, `decided` or `error`) and a sentence in
-`message`; those stay as they are, and none undoes another.
+`message`; those stay as they are, and none undoes another. `done` means that the item is stored
+with this reason and as the owner's decision: one that was rejected before in another way is
+`decided`, and the very same request sent again is `done` again. `outcomeFailed` names the ones of
+`done` whose tracked outcome couldn't be written; the same request writes it later. When a list
+stays locked, the rest isn't tried: each is `refused` with `error` and "Try again".
 
 **Ask for changes** (`ask-changes`, with `needs: ["note"]`) is `POST /api/review/ask-for-changes`
 with `{ id: "<kind>:<id>", expected, note }` and answers `{ id, changesAsked: { note, at } }`. It
@@ -1284,8 +1291,8 @@ decides nothing: the item waits, counts and keeps its `expected` as before, and 
 `changesAsked`. A second note replaces the first; the store keeps both. Once the item is a new
 version `changesAsked` is null again. It is offered only where an agent reads the note:
 
-- a lesson candidate and an idea: `lessons.mjs queue` and `proposals.mjs list` / `show` print it, and
-  `dodd:improve` and `dodd:maintain` act on it;
+- a lesson candidate, a held back one too, and an idea: `lessons.mjs queue` and `proposals.mjs list` /
+  `show` print it, and `dodd:improve` and `dodd:maintain` act on it, once;
 - a knowledge update that isn't interrupted and whose files are there: `knowledge_update_get` and
   `knowledge_update_list` give it, and the agent answers with a new proposal;
 - not a question (**Another answer** reaches the asker), a lesson change, activation or an Inbound

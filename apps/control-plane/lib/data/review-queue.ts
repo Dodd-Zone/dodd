@@ -280,6 +280,8 @@ async function inboundRequests(): Promise<{ records: InboundRecord[]; unread: Re
   try {
     const feed = await withDeadline("Inbound feed", buildInboundFeed(), INBOUND_WAIT_MS);
     const records = new Map<string, InboundRecord>();
+    // The sources of a module whose file is damaged aren't in `tabs` at all.
+    if (feed.problems.length) unread.push({ source: "inbound", reason: "Not every module can be read in full, so requests may be missing." });
     for (const { id, label } of feed.tabs) {
       const source = feed.sources[id];
       if (source?.error) unread.push({ source: "inbound", reason: `${label} can't be read.` });

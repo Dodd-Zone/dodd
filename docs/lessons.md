@@ -687,7 +687,9 @@ doesn't have them.
   `changesAskedOf(kind, item)`: it gives the note only while the item is still that version. When
   the candidate's source is edited, the revision reads as new, with the note in its history.
   Agents get the note from `lessons.mjs queue` and `proposals.mjs list` / `show`, which print it
-  with the item while it waits; `dodd:improve` and `dodd:maintain` read those and answer it.
+  with the item while it waits, a held-back one's too; `dodd:improve` and `dodd:maintain` read those
+  and answer it once. Merging another idea into one keeps its note when the note was about
+  the current version.
 
 **Needs you** shows:
 - the number of candidates waiting;
@@ -1138,7 +1140,7 @@ node ops/scripts/lessons.mjs match               # the session-start set
 node ops/scripts/lessons.mjs stats --days 14     # injections per lesson; which never fired
 node ops/scripts/lessons.mjs verify <id>         # last_verified = today
 node ops/scripts/lessons.mjs intake              # what lessons-intake does, once
-node ops/scripts/lessons.mjs queue [--all|--held]  # --held: candidates the weekly budget holds back
+node ops/scripts/lessons.mjs queue [--all|--held]  # pending ones, and held-back ones with a note of yours; --held: all the weekly budget holds back
 node ops/scripts/lessons.mjs admit <cid>         # offer a held-back candidate now, over the budget
 node ops/scripts/lessons.mjs accept <cid> [--id x] [--summary s] [--severity s] [--prompt "a,b"] [--portable]
 node ops/scripts/lessons.mjs accept <cid> --draft-file edits.json  # any draft field: triggers.input, detail, guard

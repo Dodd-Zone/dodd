@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -464,12 +465,13 @@ async function main() {
   });
   await check("Reject several names a rejection whose tracked outcome couldn't be written; the same request writes it later", async () => {
     const clean = snapshot(), call = { path: "/api/review/reject-several", body: { items: ["candidate:c-new", "proposal:p-1"].map(shown), reason: "No." } };
+    fs.rmSync(at("content/outcomes"), { recursive: true, force: true });
     put("content/outcomes", "a file where the folder belongs");
     const failed = await send(call);
     assert.deepEqual([failed.body.done, failed.body.outcomeFailed, stored("candidate:c-new").status], [["candidate:c-new", "proposal:p-1"], ["candidate:c-new"], "rejected"]);
     fs.rmSync(at("content/outcomes"));
     const again = await send(call);
-    assert.deepEqual([again.body.done, again.body.outcomeFailed, [...snapshot().keys()].filter((f) => f.startsWith("content/outcomes/")).length], [["candidate:c-new", "proposal:p-1"], [], 1]);
+    assert.deepEqual([again.body.done, again.body.outcomeFailed, [...snapshot().keys()].filter((f) => /^content\/outcomes\/.*\.md$/.test(f))], [["candidate:c-new", "proposal:p-1"], [], [`content/outcomes/lesson/${stored("candidate:c-new").rejectionOutcome?.id}.md`]]);
     restore(clean);
   });
   await check("Reject several waits once for a list that stays locked: the rest isn't tried, and every one is named with \"Try again\"", async () => {
@@ -1014,6 +1016,94 @@ async function main() {
       recheckContributions();
     }
     recheckContributions(); // else the damaged module files may count for two more seconds
+  });
+  await check("a module file that can't be read is named, because its requests aren't listed; once it is repaired they are back", async () => {
+    const { recheckContributions } = await import("../lib/data/contributions");
+    const clean = snapshot(), inbound = async () => { recheckContributions(); const q = await loadReviewQueue(); return [q.items.filter((i) => i.kind === "inbound").map((i) => i.id), q.unread, q.partial]; };
+    assert.deepEqual(await inbound(), [["inbound:feed/deploy-1"], [], false]);
+    put("mods/feed/dodd.module.yaml", "name: [");
+    assert.deepEqual(await inbound(), [[], [{ source: "inbound", reason: "Not every module can be read in full, so requests may be missing." }], true]);
+    restore(clean);
+    assert.deepEqual(await inbound(), [["inbound:feed/deploy-1"], [], false]);
+  });
+  await check("what an item and its actions read: missing, damaged and not allowed are told apart, nothing is written, and once it is fine again all is as before", async () => {
+    const { rejectSeveral } = await import("../lib/review-decisions");
+    const clean = snapshot(), record = `.dodd/knowledge-updates/${proposed.id}.json`, note = "Name the file.";
+    /** As without the rights: a file can't be opened, and nothing in a folder can be looked at. */
+    const denied = async <T>(rel: string, run: () => Promise<T>): Promise<T> => {
+      const { openSync, readFileSync, readdirSync, writeFileSync, statSync, lstatSync, existsSync } = fs, kept = { openSync, readFileSync, readdirSync, writeFileSync, statSync, lstatSync, existsSync };
+      const target = path.resolve(at(rel));
+      const refused = (file: unknown) => { const p = path.resolve(String(file)); return p.startsWith(target + path.sep) ? "inside" : p === target ? "itself" : null; };
+      for (const op of Object.keys(kept) as (keyof typeof kept)[]) {
+        (fs as Record<string, unknown>)[op] = (file: unknown, ...rest: unknown[]) => {
+          const why = typeof file === "number" ? null : refused(file);
+          if (!why || (why === "itself" && /stat|exists/.test(op))) return (kept[op] as (...a: unknown[]) => unknown)(file, ...rest);
+          if (op === "existsSync") return false;
+          throw Object.assign(new Error(`EACCES: permission denied, ${op} '${String(file)}'`), { code: "EACCES" });
+        };
+      }
+      syncBuiltinESMExports();
+      try { return await run(); } finally { Object.assign(fs, kept); syncBuiltinESMExports(); }
+    };
+    const see = async (id: string) => { const v = await loadReviewItem(id); return v.status === "unread" ? v.reason : v.status; };
+    const update = `update:AA/${proposed.id}`, CANT = "can't be read.";
+    const sources: [string, string, string, string | null][] = [
+      ["candidate:c-new", ".dodd/lessons/queue.json", `The lesson candidates ${CANT}`, "{"], ["proposal:p-1", ".dodd/proposals/queue.json", `The ideas from sessions ${CANT}`, "{"], [update, record, `1 knowledge update ${CANT}`, "{"],
+      ["candidate:c-new", ".dodd/lessons", `The lesson candidates ${CANT}`, null], ["proposal:p-1", ".dodd/proposals", `The ideas from sessions ${CANT}`, null], [update, ".dodd/knowledge-updates", `The knowledge updates ${CANT}`, null],
+    ];
+    for (const [id, rel, reason, damaged] of sources) {
+      const ask = reviewRequest(byId(id).actions.find((a) => a.id === "ask-changes")!, { note });
+      const states: [string, string, (run: () => Promise<void>) => Promise<void>][] = [["not allowed", reason, (run) => denied(rel, run)]];
+      if (damaged) states.push(["damaged", reason, (run) => { put(rel, damaged); return run(); }], ["missing", "unknown", (run) => { fs.rmSync(at(rel)); return run(); }]);
+      for (const [state, expected, broken] of states) {
+        const what = `${rel} ${state}`, answers: unknown[] = [];
+        await broken(async () => {
+          assert.equal(await see(id), expected, what);
+          if (id === update) {
+            for (const call of [ask, reviewRequest(byId(id).actions.find((a) => a.id === "decline")!)]) {
+              const r = await send(call);
+              assert.ok(r.status >= 400, `${what}: ${JSON.stringify(r)}`);
+              answers.push(r);
+            }
+            return;
+          }
+          // Without the folder's rights the lock can't be made, which looks like a locked list: a short wait is enough here.
+          const r = rejectSeveral({ items: [shown(id)], reason: "No." }, { waitMs: 30 });
+          assert.deepEqual([r.done, r.refused.map((x) => x.reason)], [[], [state === "missing" ? "changed" : "error"]], what);
+          answers.push(r);
+          if (!damaged) return;
+          const asked = await send(ask);
+          assert.deepEqual([asked.status, asked.body.reason], state === "missing" ? [409, "changed"] : [500, undefined], `${what}: ${JSON.stringify(asked)}`);
+          answers.push(asked);
+        });
+        assert.doesNotMatch(JSON.stringify(answers), /\.dodd|[A-Za-z]:[\\/]|EACCES/, what);
+        assert.deepEqual(changed(clean, snapshot()), state === "not allowed" ? [] : [rel], `${what}: nothing is written`);
+        assert.ok(state === "not allowed" || (state === "missing" ? !fs.existsSync(at(rel)) : read(rel) === damaged), `${what}: it stays as it is`);
+        restore(clean);
+        assert.equal(await see(id), "waiting", `${rel} is fine again`);
+      }
+    }
+    // The file that an update changes: it can be declined whatever became of it, and the item says what that is.
+    const file = "content/projects/aa/a-new.md", word = async () => (await full(update)).item.state.word;
+    assert.equal(await denied(file, word), "A file can't be changed here");
+    assert.equal(await denied("content/projects/aa", () => see(update)), "The knowledge updates can't be read.", "their sources are looked up in this folder");
+    fs.rmSync(at(file));
+    assert.equal(await word(), "A file isn't available");
+    fs.mkdirSync(at(file)); // a folder where the file belongs
+    assert.equal(await word(), "A file can't be changed here");
+    fs.rmdirSync(at(file));
+    restore(clean);
+    // A lesson that can't be read is no merge target, and none that waits; the questions and the lessons' approvals are named.
+    const target = "content/vault/lessons/alpha/README.md", targets = async () => (await full("candidate:c-new")).mergeTargets.map((t) => t.id);
+    assert.ok((await targets()).includes("alpha") && !(await denied(target, targets)).includes("alpha"));
+    for (const [id, rel, says] of [
+      ["lesson:beta", "content/vault/lessons/beta/README.md", /^The lessons and their approvals can't be read\.$/], ["lesson:beta", ".dodd/lessons/activations.json", /^Lessons are paused on this machine\./],
+      [`question:${byJob.id}`, `.dodd/decisions/${byJob.id}.json`, /can't be shown: its file can't be read\.$/], [`question:${byJob.id}`, ".dodd/decisions", /^The questions can't be read\.$/],
+    ] as [string, string, RegExp][]) {
+      assert.match(await denied(rel, () => see(id)), says, rel);
+      assert.equal(await see(id), "waiting", `${rel} is fine again`);
+    }
+    assert.deepEqual(changed(clean, snapshot()), []);
   });
   await check("damaged settings of the projects are named, and so are the knowledge updates, which need them; every other item is still there", async () => {
     const clean = snapshot();

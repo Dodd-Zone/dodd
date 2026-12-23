@@ -9,7 +9,7 @@
 //   export --portable --out <dir>           copy portable lessons for another workspace
 // Queue (what the dashboard's Lessons page shows)
 //   intake [--memory <dir>]                 what the lessons-intake job does, once
-//   queue [--held|--all]                    pending candidates (--held: the ones held back by the weekly budget; --all: everything)
+//   queue [--held|--all]                    pending candidates, and held back ones the user asks to change (--held: all the weekly budget holds back; --all: everything)
 //   admit <cid>                             offer a held-back candidate now, over the weekly budget
 //   accept <cid> [--id x] [--title t] [--summary s] [--category c] [--severity s] [--prompt "a,b"] [--portable]
 //          [--draft-file <edits.json>]           edits as JSON (triggers.tools/input, detail, guard, ...)
