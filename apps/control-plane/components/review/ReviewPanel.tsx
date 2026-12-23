@@ -215,10 +215,11 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const waitsOn = Boolean(sent?.read) && current && !opened.decided;
   useEffect(() => {
     if (!announced) return;
-    const at = document.activeElement, typing = at?.matches("input, textarea") && !at.closest(".dodd-panel");
+    // The bar has the focus after a decision. Whoever has gone on to another place stays there: "Next" is there for them. The page itself is no
+    // such place: a browser that gives a pressed button no focus leaves it there.
+    const at = document.activeElement, elsewhere = at && at !== document.body && !at.closest(".rq-bar");
     if (left.length) {
-      // Nobody loses the field they are typing in: "Next" is there for them.
-      if (!typing) next();
+      if (!elsewhere) next();
     } else if (waitsOn) {
       setAnnounced(false);
       decisions.set(id, null);

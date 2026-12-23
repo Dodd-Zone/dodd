@@ -48,6 +48,12 @@ export function Compare({ files, after }: { files: readonly ReviewFile[]; after:
   );
 }
 
+/** Shows the files. The name that was pressed goes out of view with its tab, so the focus goes to the tab that shows now. */
+function openFile(pressed: HTMLElement, at: number) {
+  pressed.closest(".dodd-panel")?.querySelector<HTMLElement>("[role='tab'][aria-selected='false']")?.focus();
+  setPart("file", at ? String(at + 1) : null);
+  setPart("pane", "compare");
+}
 /** The files by name, each a button that opens it beside its other version. `words`: of one that wasn't there before, of one that isn't after, and of any other. */
 export function Files({ files, words: [added, removed, changed], level }: { files: readonly ReviewFile[]; words: readonly [string, string, string]; level: 2 | 3 }) {
   if (!files.length) return null;
@@ -56,7 +62,7 @@ export function Files({ files, words: [added, removed, changed], level }: { file
       <ul className="rq-list">
         {files.map((f, i) => (
           <li key={f.path}>
-            <Button variant="quiet" onClick={() => { setPart("file", i ? String(i + 1) : null); setPart("pane", "compare"); }}>{f.path}</Button> <span>{f.fault ? "can't be shown" : f.before === null ? added : f.proposed === null ? removed : changed}</span>
+            <Button variant="quiet" onClick={(e) => openFile(e.currentTarget, i)}>{f.path}</Button> <span>{f.fault ? "can't be shown" : f.before === null ? added : f.proposed === null ? removed : changed}</span>
           </li>
         ))}
       </ul>

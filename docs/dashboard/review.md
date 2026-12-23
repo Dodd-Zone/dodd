@@ -1,6 +1,6 @@
 # Review: the History tab
 
-Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces the paragraph "**History** holds the latest 20" there, and adds to what it says of `GET /api/review/history` and `loadReviewHistoryItem`.
+Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces the paragraph "**History** holds the latest 20" there, and adds to what it says of `GET /api/review/history` and `loadReviewHistoryItem`. Of the Waiting tab it changes one sentence: after a decision the next item opens by itself only while the focus is still in the decision bar. Whoever has gone on to another place presses **Next**.
 
 **History** (`/review?tab=history`, frame 0038) lists everything that was decided, of every kind, newest first: what became of it, its kind and title, who decided where the store says so, when, and the project. Search, **Kind** and **Project** narrow it and stand in the address like those of Waiting. The page reads the newest 2,000 decisions; where there are more, a line says so. A store that can't be read is named above the list, and the other rows stay.
 

@@ -499,6 +499,31 @@ flow("review.fail", both, async ({ page, phone, go }) => {
 });
 
 // The whole dashboard is away, not only the answer: the page and the note stay, and the decision goes through once it is back.
+flow("review.focus", desktop, async ({ page, go }) => {
+  // The name of a file goes out of view with the Summary.
+  const change = (await queue()).items.find((i) => i.kind === "update" && i.decidable);
+  await go(at(change.id));
+  await button(page, "Decline").waitFor();
+  await settled(page);
+  await panel(page).locator(".dodd-panel-section").filter({ has: page.getByRole("heading", { name: /^Files/ }) }).getByRole("button").first().press("Enter");
+  await eventually(() => assert.equal(query(page).get("pane"), "compare"));
+  const tab = panel(page).getByRole("tab", { name: /Compare files/ });
+  await eventually(async () => assert.deepEqual([await tab.getAttribute("aria-selected"), await tab.evaluate((e) => e === document.activeElement)], ["true", true], "the focus is on the tab that shows"));
+
+  // Whoever has left the decision isn't pulled to the next item.
+  const ids = [2, 1].map((i) => addQuestion(ws, `sloe${i}`, `Sloe, part ${3 - i}?`, { hours: i }));
+  await go(url("?q=sloe"));
+  await openRow(page, "Sloe, part 1");
+  await press(page, "Yes");
+  await said(page).waitFor();
+  const menu = page.locator('nav a[href="/projects"]').first();
+  await menu.focus();
+  await page.waitForTimeout(2600); // longer than the words stand
+  assert.deepEqual([query(page).get("item"), await menu.evaluate((e) => e === document.activeElement)], [ids[0], true]);
+  await button(page, "Next · 1 waiting").click();
+  await opened(page, ids[1], "Sloe, part 2");
+});
+
 flow("review.away", desktop, async ({ page, go }) => {
   const id = addIdea(ws, "p-nut-c", "Nut idea");
   await go(at(id));

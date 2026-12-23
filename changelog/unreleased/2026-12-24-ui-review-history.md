@@ -10,4 +10,6 @@ summary: "The History tab of Review lists everything that was decided, and opens
 - A row opens the decision: what was asked, the answer or the reason, what it led to, and the files before and after where they are still kept.
 - "Propose restore" at an applied knowledge update makes an update that puts its files back. It waits in Review like any other.
 - An item that was decided elsewhere has a link to its decision.
+- After a decision the next item no longer opens by itself when you have already gone on to another place on the page.
+- With the keyboard, opening a file from the Summary takes you to "Compare files".
 - Links to a knowledge update, an activation or an Inbound item that Dodd sent before this version still lead to it.
