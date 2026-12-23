@@ -119,21 +119,18 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
   const at = (column: string) => columns.findIndex((c) => c.id === column);
   const place = (column: string) => `${textOr(columns[at(column)]?.label, 'Untitled')}, column ${at(column) + 1} of ${columns.length}`;
 
-  // The lifted card is gone, such as deleted elsewhere.
-  if (held && !cardOf(held.id)) setHeld(null);
-
   const cancel = (words = true) => {
     const card = cardOf(held?.id);
     if (card && words) setSaid(`${nameOf(card)} stays in ${place(card.column)}`);
     setHeld(null);
   };
-  const drop = ({ id: cardId, to, by }: Held) => {
-    const card = cardOf(cardId);
-    if (!card || !to || to === card.column) return cancel(by === 'keys');
+  const drop = () => {
+    const card = cardOf(held?.id);
     setHeld(null);
+    if (!card || !held?.to || held.to === card.column) return cancel(held?.by === 'keys');
     reveal.current = card.id;
-    setSaid(`${nameOf(card)} is in ${place(to)}`);
-    onMove?.(card.id, to);
+    setSaid(`${nameOf(card)} is in ${place(held.to)}`);
+    onMove?.(card.id, held.to);
   };
 
   // ---- Keys. A press without a pointer lifts and drops: Space, Enter, and the click that a screen reader sends in their place.
@@ -141,7 +138,7 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
     const handle = (e.target as Element).closest("[data-part='handle']");
     const card = cardOf(handle?.closest<HTMLElement>(CARD)?.dataset.card);
     if (!handle || !card || e.detail !== 0) return;
-    if (held) return drop(held);
+    if (held) return drop();
     setHeld({ id: card.id, to: card.column, by: 'keys' });
     setSaid(`${nameOf(card)} is lifted. It is in ${place(card.column)}`);
   };
@@ -164,18 +161,16 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
   };
 
   // ---- The pointer. A mouse takes the card anywhere, a finger only by the handle: elsewhere it scrolls.
-  // Moves and the release can come faster than the board is drawn, so what they need stands here and not in `held`.
-  const press = useRef<{ card: string; pointer: number; x: number; y: number; left: number; top: number; width: number; now: { x: number; y: number }; lifted?: { to: string | null } } | null>(null);
+  const press = useRef<{ card: string; x: number; y: number; left: number; top: number; width: number; now: { x: number; y: number } } | null>(null);
   const dragged = useRef(false);
   const onPointerDown = (e: PointerEvent) => {
     const el = (e.target as Element).closest<HTMLElement>(CARD);
     const card = cardOf(el?.dataset.card);
-    if (press.current?.lifted) return; // a second finger
     dragged.current = false;
     if (!movable || !el || !card || textOf(card.fixed) || e.button !== 0 || held) return;
     if (e.pointerType !== 'mouse' && !(e.target as Element).closest("[data-part='handle']")) return;
     const box = el.getBoundingClientRect();
-    press.current = { card: card.id, pointer: e.pointerId, x: e.clientX, y: e.clientY, left: box.left, top: box.top, width: box.width, now: { x: e.clientX, y: e.clientY } };
+    press.current = { card: card.id, x: e.clientX, y: e.clientY, left: box.left, top: box.top, width: box.width, now: { x: e.clientX, y: e.clientY } };
   };
   const columnAt = (x: number, y: number) => {
     const board = scroller.current!.getBoundingClientRect();
@@ -188,35 +183,25 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
     const p = press.current;
     if (p && ghost.current) ghost.current.style.transform = `translate(${p.left + p.now.x - p.x}px, ${p.top + p.now.y - p.y}px)`;
   };
-  /** Marks the column that the card is over now. */
-  const over = () => {
-    const p = press.current!;
-    const to = columnAt(p.now.x, p.now.y);
-    if (p.lifted?.to === to) return;
-    p.lifted = { to };
-    setHeld({ id: p.card, to, by: 'pointer' });
-  };
   const onPointerMove = (e: PointerEvent) => {
     const p = press.current;
-    if (p?.pointer !== e.pointerId) return;
-    if (!e.buttons) return onPointerEnd(e); // it was let go where the board can't hear it
+    if (!p) return;
     p.now = { x: e.clientX, y: e.clientY };
-    if (!p.lifted) {
-      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < SLOP) return;
+    const lifted = held?.by === 'pointer';
+    if (!lifted && Math.hypot(e.clientX - p.x, e.clientY - p.y) < SLOP) return;
+    const to = columnAt(e.clientX, e.clientY);
+    if (!lifted) {
       dragged.current = true;
       scroller.current!.setPointerCapture(e.pointerId);
     }
-    over();
+    if (!lifted || held.to !== to) setHeld({ id: p.card, to, by: 'pointer' });
     follow();
   };
   const onPointerEnd = (e: PointerEvent) => {
-    const p = press.current;
-    if (p?.pointer !== e.pointerId) return;
-    // A finger belongs to the handle until the board takes it over. That the handle has lost it is no end.
-    if (e.type === 'lostpointercapture' && e.target !== scroller.current) return;
+    if (!press.current) return;
     press.current = null;
-    if (!p.lifted) return;
-    if (e.type === 'pointerup') drop({ id: p.card, to: columnAt(e.clientX, e.clientY), by: 'pointer' });
+    if (held?.by !== 'pointer') return;
+    if (e.type === 'pointerup') drop();
     else cancel(false);
   };
 
@@ -225,8 +210,8 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
     if (ghost.current && !ghost.current.matches(':popover-open')) ghost.current.showPopover();
     follow();
   }, [dragging]);
-  const latest = useRef({ over, cancel });
-  useLayoutEffect(() => { latest.current = { over, cancel }; });
+  const latest = useRef({ columnAt, cancel });
+  useLayoutEffect(() => { latest.current = { columnAt, cancel }; });
   useEffect(() => {
     if (!dragging) return;
     // Escape is for the card, not for what is open beside the board.
@@ -246,7 +231,9 @@ export function Board({ label, columns, cards, onMove, as, headingLevel: level =
       const was = el.scrollLeft;
       if (p.now.x > box.right - EDGE) el.scrollLeft += STEP;
       else if (p.now.x < box.left + EDGE) el.scrollLeft -= STEP;
-      if (el.scrollLeft !== was) latest.current.over();
+      if (el.scrollLeft === was) return;
+      const to = latest.current.columnAt(p.now.x, p.now.y);
+      setHeld((now) => (now && now.to !== to ? { ...now, to } : now));
     };
     frame = requestAnimationFrame(scroll);
     window.addEventListener('keydown', onEscape, true);
