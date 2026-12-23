@@ -93,8 +93,8 @@ const same = (dir: string) => real(dir).toLowerCase();
 /** Whether two paths lead to one folder. */
 export const sameFolder = (a: string, b: string): boolean => same(a) === same(b);
 
-/** Whom a source that can't be read concerns: the core and every pack, every pack, those that aren't off or held, only what stands under the list, or the pack in a folder. */
-export type Concerns = "all" | "packs" | "running" | "list" | { dir: string };
+/** Whom a source that can't be read concerns: the core and every pack, the core, every pack, those that aren't off or held, only what stands under the list, or the pack in a folder. */
+export type Concerns = "all" | "core" | "packs" | "running" | "list" | { dir: string };
 export interface UnreadSource extends PageError {
   of: Concerns;
 }

@@ -55,7 +55,7 @@ import {
   triageNote,
   askDecision,
   getDecision,
-  listDecisions,
+  readDecisions,
   markDelivered,
   taskResolver,
   deliverTaskAnswer,
@@ -578,7 +578,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     "decision_list",
     {
       title: "List questions in Dodd",
-      description: "Questions waiting for the user (default), or answered ones too, optionally only those a given task, job or session asked. Also completes delivery of saved task answers; delivery_problems lists any that cannot reach their task.",
+      description: "Questions waiting for the user (default), or answered ones too, optionally only those a given task, job or session asked. not_read names questions whose files can't be read. Also completes delivery of saved task answers; delivery_problems lists any that cannot reach their task.",
       inputSchema: {
         include_answered: z.boolean().optional(),
         asked_by_ref: z.string().optional().describe("Only questions this task id, job name or session id asked."),
@@ -588,11 +588,13 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     (a) =>
       guard(() => {
         const problems = deliverPending(() => deliverPendingTaskAnswers(ws));
-        const qs = listDecisions(ws.stateDir, {
+        const { decisions: qs, unread } = readDecisions(ws.stateDir, {
           ...(a.include_answered ? {} : { open: true }),
           ...(a.asked_by_ref ? { asked_by: { ref: a.asked_by_ref } } : {}),
         });
-        return ok({ total: qs.length, decisions: qs.slice(0, 50), ...(problems.length ? { delivery_problems: problems } : {}) });
+        // Not in `total`: a question that couldn't be read may be waiting too.
+        const not_read = unread.map(({ id, reason }) => ({ id, reason }));
+        return ok({ total: qs.length, decisions: qs.slice(0, 50), ...(not_read.length ? { not_read } : {}), ...(problems.length ? { delivery_problems: problems } : {}) });
       }),
   );
 
@@ -644,7 +646,11 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       const text = buildBrief({
         tasks: read("tasks", () => store().list()),
         projectOf: projectOrStored(() => store().settings()),
-        decisions: read("decisions", () => listDecisions(ws.stateDir, { open: true })),
+        decisions: read("decisions", () => {
+          const found = readDecisions(ws.stateDir, { open: true });
+          if (found.unread.length) unread.push("decisions");
+          return found.decisions;
+        }),
         missions: read("missions", () => activeMissions(ws.contentDir)),
         jobs: null,
         paused: null,

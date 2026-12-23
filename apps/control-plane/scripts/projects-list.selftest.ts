@@ -38,7 +38,7 @@ test("the Projects list", async () => {
 
   const plain = draw();
   assert.deepEqual([plain.keys, plain.count], [["ATLAS", "HELIX", "PULSE", "CORAL"], "4 of 6"], "by what waits, then by the last change");
-  for (const words of ["Payments platform", "What Payments platform is for", "9 open", "1 overdue", "0 due today", "2 decisions", "1h ago", "Needs attention"]) assert.ok(plain.rows[0]!.includes(words), words);
+  for (const words of ["Payments platform", "What Payments platform is for", "9 open", "1 overdue", "0 due today", "2 waiting", "1h ago", "Needs attention"]) assert.ok(plain.rows[0]!.includes(words), words);
   assert.ok(plain.rows.every((row) => row.match(/<a /g)?.length === 1), "one row is one link");
   assert.doesNotMatch(plain.html, /dodd-alert/, "nothing is wrong, nothing is said");
 
@@ -48,7 +48,10 @@ test("the Projects list", async () => {
   assert.ok(draw("status=paused").rows[0]!.includes("Paused"));
   assert.deepEqual([draw("q=helix").keys, draw("q=identity").keys, draw("q=metrics+for").keys], [["HELIX"], ["HELIX"], ["PULSE"]], "the key, the name and the description");
   const unread = draw("", { rows: [project("ATLAS", "Payments platform", 0, 1, { decisions: null, state: "Unknown" })] });
-  for (const words of ["– decisions", "Unknown"]) assert.ok(unread.rows[0]!.includes(words), words);
+  for (const words of ["– waiting", "Unknown"]) assert.ok(unread.rows[0]!.includes(words), words);
+  // Read in part: the number says so, as the project's page does.
+  const some = draw("", { rows: [project("ATLAS", "Payments platform", 0, 1, { decisions: 3, atLeast: true, state: "Needs attention" })] });
+  assert.ok(some.rows[0]!.includes("3+ waiting"), some.rows[0]);
 
   const strays = draw("", { labels: [{ label: "OLD", open: 3 }, { label: "side project", open: 1 }] }).html;
   assert.match(strays, /4 tasks use project labels that are not projects: OLD, side project</);

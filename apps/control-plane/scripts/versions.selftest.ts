@@ -35,6 +35,8 @@ test("the state of the core", () => {
     [{ newerRelease: "0.66.0" }, "waiting", "Update ready", null],
     [{ atTag: null }, "attention", "Not a release", /release/i],
     [{ uncommitted: 2 }, "attention", "Changed here", /2/],
+    // `git status` gave no answer: never "Up to date".
+    [{ uncommitted: null }, "unknown", "Not known", /local changes could not be checked/i],
     [{ lastCheck: null }, "unknown", "Not checked yet", null],
     [{ lastCheck: check([repo("dodd-core", "0.65.0", { fetchError: "offline" })]) }, "attention", "Check failed", /./],
     [{ lastCheck: check([repo("dodd-core", "0.65.0")], 60 * 24 * 10) }, "attention", "Check is old", /./],

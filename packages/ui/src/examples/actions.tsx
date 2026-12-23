@@ -69,6 +69,7 @@ const links: Example[] = [
   link('external', { href: 'https://example.com/atlas', label: 'Repository on GitHub', kind: 'external' }),
   link('open full page', { href: '#full-page', label: 'Open full page', kind: 'page' }),
   link('filter', { href: '#unread', label: 'Unread reports', kind: 'filter', count: 6 }),
+  link('filter that is set', { href: '#all', label: 'Unread reports', kind: 'filter', count: 6, current: true }),
   link('filter without a count', { href: '#missions', label: 'Active missions', kind: 'filter' }),
   link('more', { href: '#quieter', label: 'and 4 quieter projects', kind: 'more' }),
   link('refused address', { href: 'javascript:alert(1)', label: 'Not a safe address' }),

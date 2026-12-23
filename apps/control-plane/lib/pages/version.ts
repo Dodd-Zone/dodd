@@ -40,10 +40,11 @@ export interface VersionRecord {
   modules: VersionModule[];
 }
 
-const counted = (n: number) => (n ? `${n} local change${n === 1 ? "" : "s"}` : "no local changes");
+/** Null: nobody could count them. */
+const counted = (n: number | null) => (n === null ? "local changes not known" : n ? `${n} local change${n === 1 ? "" : "s"}` : "no local changes");
 const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 /** "At v1.4.2, no local changes". */
-const releaseText = ({ atTag, uncommitted }: { atTag: string | null; uncommitted: number }) => (atTag ? `At v${atTag}, ${counted(uncommitted)}` : `${sentence(releaseTagText({ atTag }))}${uncommitted ? `, ${counted(uncommitted)}` : ""}`);
+const releaseText = ({ atTag, uncommitted }: { atTag: string | null; uncommitted: number | null }) => (atTag ? `At v${atTag}, ${counted(uncommitted)}` : `${sentence(releaseTagText({ atTag }))}${uncommitted === 0 ? "" : `, ${counted(uncommitted)}`}`);
 const newest = (row: VersionRow): Detail => ({ label: "Newest release", value: row.newest ?? row.newestNote ?? ([NOT_CHECKED, CHECK_FAILED].includes(row.state.label) ? row.state.label : "Not known") });
 
 export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] {
@@ -52,7 +53,7 @@ export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] 
   return [
     { label: "Installed", value: s.version ?? "Not known" },
     newest(row),
-    { label: "Release", value: s.staging ? "The development copy" : releaseText({ atTag: s.atTag, uncommitted: s.uncommitted ?? 0 }) },
+    { label: "Release", value: s.staging ? "The development copy" : releaseText({ atTag: s.atTag, uncommitted: s.uncommitted }) },
     ...(s.layout === "versions" ? [] : [{ label: "Branch", value: `${s.branch ?? "None (detached)"}${s.behind == null ? ", no origin/main: releases arrive as bundles" : ""}` }, { label: "Commits", value: commits || null }]),
     { label: "Instance", value: s.instance?.name ? `${s.instance.name}${s.instance.kind ? ` (${s.instance.kind})` : ""}` : null },
   ];
@@ -73,7 +74,7 @@ export const loadVersion = recordLoader<VersionRecord>("This version", async (id
   const none = { description: null, why: null, words: [], dir: null, packId: null, pages: [], jobs: [], modules: [] };
   /** Only what concerns this one: that another pack can't be read is on the page. */
   const concerning = (its: (of: UnreadSource["of"]) => boolean) => unread.filter(({ of }) => of === "all" || its(of)).map(({ name, reason }) => ({ name, reason }));
-  if (dir === null) return { ...none, row, kind: "core", release: coreRelease(row, s), partial: concerning(() => false) };
+  if (dir === null) return { ...none, row, kind: "core", release: coreRelease(row, s), partial: concerning((of) => of === "core") };
 
   const { state, pack, release, faults } = packAt(dir);
   const stopped = state && state.state !== "active" ? state : null;

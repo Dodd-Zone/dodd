@@ -8,7 +8,7 @@ export interface TextLinkProps extends TextLinkOptions, Omit<ComponentPropsWithR
 }
 
 /** Text link: inline, external, "Open full page", a ready-made filter, or "more". Style it with `text-link.css`. */
-export function TextLink({ href, label, kind, count, className, as, ...rest }: TextLinkProps): ReactElement {
+export function TextLink({ href, label, kind, count, current, className, as, ...rest }: TextLinkProps): ReactElement {
   const inApp = kind !== 'external' && isSafeHref(href);
-  return toReact(textLinkTree({ href, label, kind, count, className }), { parts: { root: rest }, as: inApp ? as : undefined });
+  return toReact(textLinkTree({ href, label, kind, count, current, className }), { parts: { root: rest }, as: inApp ? as : undefined });
 }

@@ -160,6 +160,8 @@ test("the release of the core: a release folder, a checkout and the development 
   assert.deepEqual([checkout.Branch, checkout.Commits, checkout.Instance], ["main", "2 not on origin/main, 1 behind it", "desk (personal)"]);
   assert.match(checkout.Release!, /3 local changes$/);
   assert.equal(said({ staging: true }).Release, "The development copy");
+  assert.equal(said({ uncommitted: null }).Release, "At v0.65.0, local changes not known", "never \"no local changes\"");
+  assert.equal(said({ atTag: null, uncommitted: null }).Release, "Not at a release tag, local changes not known");
 });
 
 test("two packs with one name: each address opens its own folder", async () => {
