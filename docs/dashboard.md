@@ -119,9 +119,9 @@ with the destination (Work, Knowledge); any other page (`/projects/ATLAS`,
 destination's name and the h1 stays in the page for screen readers. A title or line that does not fit
 is cut and shows its whole text as a tooltip. At 1024px and below search shows its icon and Ctrl K.
 
-**Tabs.** Under the title on Work, Knowledge, Activity and System: the
+**Tabs.** Under the title on Review, Work, Knowledge, Activity and System: the
 destination's pages as links, the current one underlined in emerald. Inbound and Dodd
-status show their counts. Review and a project bring their own tabs in the same place and look (`.dodd-tabs`).
+status show their counts. Review has two of the same kind, Waiting (with its count) and History. A project brings its own tabs in the same place and look (`.dodd-tabs`).
 
 **Trail.** A page inside another one (a project, a roadmap, a pack's page, Task settings, a lesson change, a knowledge
 update) gives `PageHeading` its `trail`, the pages above it, outermost first. They stand as links over the title
@@ -1239,7 +1239,7 @@ shows the same blocks instead of "not found".
 On a phone, More lists every pack page.
 
 ### Activation `/review/activation`
-Review's Activation tab (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook
+A page of its own under Review (frames 0166, phone 0167). What Dodd delivers (workspace skills, Stop-hook
 checks, project app code) waits here for your approval, and the approved revision stays in effect
 meanwhile ([activation.md](activation.md)).
 Register and inspector (the register + inspector v2, `components/register`): the groups that wait on the
@@ -1263,48 +1263,57 @@ On a desktop the page fills the window: the register scrolls on its own and the 
 tall as the space under the tabs, so its footer with the box and the approval is always in view.
 
 ### Review `/review`
-The page uses the shared page frame (frames 0160 for the layout with the rows of 0165, 0163;
-phone 0165, 0130): a heading row (on a phone, the top bar), the tabs **Needs decision**,
-**Activation** (`/review/activation`) and **History** with counts. Under the tabs a filter by kind (`?kind=notice|update|lesson|activation|inbound`)
-shows each kind that has items with its count. The list is a register under a column header:
-the kind as a tag (Notice for the two paused items, Knowledge update, Lesson, Activation,
-Inbound), the record key and title, a status chip, where it applies and a short time that never
-wraps ("35m", "5h", "Dec 14"); the whole row opens the item. On a phone each row is a card. What
-could not be read is a partial block above the list, and an empty list is an empty block. A
-History row opens its receipt in the inspector (`?item=`): the outcome, where and when, and
-**Open the review page**; it has no action. There is no owner-question inspector and no Later
-queue yet.
+Everything that waits for the owner's decision is in one list, and each item is decided in the panel beside it.
+Two tabs: **Waiting**, with its count, and **History** (`?tab=history`).
 
-Two lists, read-only. **Needs decision** holds, in this order: one item "Lessons
-paused on this machine" when lessons are held back with no approval (however many
-there are; it links to the Lessons page, where "Approve current lessons" is the way
-back); one item "Activation paused on this machine" while there is no usable approval
-state for skills, checks and apps (second, after the lessons one; it links to
-`/review/activation`). Each paused item has a visible action, **Review initial setup** (or
-**Review and approve again** when the approval state is damaged), and while activation is paused
-the Activation tab reads **Setup** (or **Paused**) instead of a count of 0; knowledge updates that are interrupted, then blocked (their base changed),
-then pending ones, newest first; then lesson changes waiting for approval; then one item per
-skill, Stop-hook check or project app waiting for approval (`/review/activation`); then
-decision requests from Inbound providers (for example a pull request awaiting your
-review), newest first. A decision request is the same item as its Inbound row: its
-list key is `inbound:<source>:<row key>`, it links to that source's Inbound tab, and
-archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
-activity. A provider's routine rows, with no `decision` marker, appear in Inbound only.
-Review reads the provider's rows the way the Inbound page does, waiting at most 8 seconds
-for the feed. A source that fails, or a feed that does not answer in time, is named above
-the list, and the page shows the decision requests the caches already hold.
+**Waiting** (frame 0037, phone 0039) lists questions, lesson candidates, lesson changes, knowledge updates,
+activation, ideas and Inbound requests, the one that waits longest on top. A row has the kind, what is asked, what the
+main choice does, the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
+(`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). Three groups under the queue are for
+information and are not counted: **Can't be decided yet** (the row says why), **Held back** (lesson candidates over the
+weekly limit) and **Owner actions of roadmaps** (they lead to the task or the roadmap). While lessons or activation have
+no approved set, an alert says that they are paused and leads to `/review/lessons` or `/review/activation`. A store that
+can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+").
+
+**The panel** (`?item=<kind>:<id>`, frames 0037 to 0040) has two tabs. **Summary** shows the text, the fields that
+change, the files, the evidence and, closed, the revision details. **Compare files** (`?pane=compare&file=2`) shows each
+file before and after. The Decision bar stays at the bottom: each choice says what it does, or what it still needs. On a
+phone the item is a page of its own, with Back.
+
+- The panel offers what the item's `actions` say and nothing else; it knows no kind. `apps/control-plane/lib/review-decision.ts` turns
+  the actions into choices, and `scripts/review-page.selftest.ts` holds every kind to it.
+- A decision goes to the item and the revision that were on the screen. If the item was changed while it was open, nothing
+  is written: the new text is shown, what was typed stays, and **Review it** comes before the choices. If it was
+  decided elsewhere, the panel says when, and that nothing was written again.
+- An activation group is approved with the digests of the texts that were shown. A file that can't be shown (it isn't
+  text, or it is too large) blocks the approval, and the panel says so.
+- A lesson change shows the fields that change and both versions of the file. Approval covers the fields; agents read the text
+  from the file, so a change of the text alone doesn't wait in Review ([lessons.md](lessons.md), "What needs approval").
+- An issue on GitHub is posted in two steps: **Open an issue** shows the exact title and text with the result of the leak
+  scan, and only then asks. After a finding the button is **Post anyway**.
+- After a decision the next item of the same filter opens by itself, but not while you type elsewhere. When nothing is left,
+  the panel says "Queue clear". The confirmation says what happened: when a part of it didn't come true (the memory file
+  stayed as it was, the copy for agents couldn't be updated), it says so and the next item waits for **Next**.
+- An item that goes away while it is open is "decided" only when it was decided on this page or a store says so after the
+  item was read. The lessons store keeps nothing of an approved removal, so a link to one says that nothing records it.
+- After an error nothing that was typed is lost, and leaving asks first, also while the answer is on its way. When no answer comes, nothing is sent twice: **Check again** reads what
+  became of it.
+- Opening and reading an item writes nothing.
+
 **History** holds the latest 20 applied, declined or unavailable updates (an unavailable one
 gives the engine's reason), the owner's approvals of skills, checks and apps (receipts; the
 first approval of a whole set stays on the activation page), and sets that were applied and then changed ("Changed
 since applied": applying again is impossible, so there is nothing to decide). Each
-row opens its receipt in the inspector, which links to its own review page; each status is a word with a glyph (Pending:
-not attempted, Blocked: base changed, Interrupted: needs reconciling, Applied, and
-the lesson words). Nothing is applied from the list. A source that could not be read
-in full, or a listing cut at 500 or at the engine's read limit, is named above the
-list, so an empty list is never taken for "nothing waiting".
+row opens its receipt in the inspector (`?item=`): the outcome, where and when, and **Open the review page**; it has no
+action. What could not be read is named above the list.
 
-`GET /api/review/queue` gives the list the next Review page is built on (no page uses it
-yet): questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
+A decision request of Inbound is the same item as its Inbound row: its id is `inbound:<source>/<row key>`, and
+archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
+activity. A provider's routine rows, with no `decision` marker, appear in Inbound only.
+Review waits at most 8 seconds for the feed. A source that fails, or a feed that does not answer in time, is named above
+the list, and the page shows the decision requests the caches already hold.
+
+`GET /api/review/queue` gives the list of the page: questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
 from sessions and Inbound requests in one list, oldest first, an item without a date last.
 Each item says what is asked, who asked, its project and what the main choice does, and
 carries the calls that decide it: routes that exist, bound to the digest, revision or answer
@@ -1418,8 +1427,10 @@ reads only the store of its kind. It also only reads. `status` says what became 
     out, for example `[U+202E]`, except a joiner inside a word that needs it or inside an emoji.
     For a lesson candidate it is the lesson that Accept writes. It is null for activation and
     Inbound, whose own pages show the content;
-  - `files`: for a knowledge update, each file it writes: `path`, and from `line` on the text it
-    was proposed on (`before`) and the `proposed` one. `holds` says which of them the file has now,
+  - `changes`: for a lesson change, the fields that differ from the approved lesson, with `before` and `after`; `remark` says what approval covers;
+  - `files`: each file that approving writes or delivers. Of a knowledge update: `path`, and from `line` on the text it
+    was proposed on (`before`) and the `proposed` one. Of a lesson, skill, check or app: the approved text and the one that waits, `null` where there is no such file, and
+    `fault` when a text can't be shown. `holds` says which of them the file has now,
     `other`, or `unknown` when a file of the update isn't available any more; `cut` that the change is longer than Review shows; `note` what changes when the
     two texts can't show it, such as blank lines. When the update isn't the one
     in the list any more, the answer is `unread`;
@@ -1628,9 +1639,16 @@ sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ign
 **Feed** (`/activity`, Activity's second tab, on the page kit): what changed, newest first, and who did it. It only reads.
 The rows stand under their day (Today, Yesterday, "19 Dec", in the workspace's time zone). A row is the clock time, the
 type, one sentence and who (Me, Agent, Job, or the name the record has); all of it is one link to the record. A failed job
-run has a red cross and the word "failed".
+run has a red cross and the word "failed". The mouse on the time, or the keyboard on the row, shows the exact time, which
+is also the description of the row's link.
+- What comes again and again is one row for each six hours of the clock (the rules are under "Rows" below):
+  "sync failed 41 times since 10:00: exit 1", "sync ran 284 times since 10:00", "12 sessions started in owner/repo since 10:00".
+  Several failures lead to the job, one alone to its run. Sessions without a title have no page to lead to.
+  A search, or "Type: Session", shows each session.
 - The sentence follows the row's `event`, so it doesn't change with what became of the record later. An event this version
   doesn't know shows the entry's title.
+- A task has its project key and a mission, a task and a note the title that their own pages show now; one that is gone keeps the
+  name its line has. A state is the word of the settings or, for a mission, its id as words ("moved to On hold").
 - A record that is gone has no link, nor has a row whose note's file name belongs to a newer note. A note that left the
   Inbox leads to its place there (`/inbox?status=processed|archived&note=`). Every link stays on this dashboard.
 - `?q=` (the search), `?type=` (task, mission, roadmap, review, inbox, session, job, release; several with commas),
@@ -1638,7 +1656,8 @@ run has a red cross and the word "failed".
 - `?limit=` is what **Show more** raises, by 50 up to 500. After that the page says to search or filter for older events.
 - `?since=24h|7d|30d|90d` has no control. The page says the range ("The last 7 days"), with a Clear of its own.
 - `?days=` and `?area=`, the names of v0.50 to v0.60, move to `?since=` and `?type=` (`decision` is `review` now).
-- The server filters, so a new choice is read again; without an answer the rows from before stay, with Retry. "N of M" stands
+- The server filters, so a new choice is read again. The rows from before stay until then, and "Searching…" stands beside the
+  first day; without an answer they stay, with Retry. "N of M" stands
   in the toolbar only when all events are on the page. A source that can't be read (damaged, or not allowed) is
   named above the rows, and the others stay; a missing one is empty.
 - New lines of the activity log and installed updates appear by themselves (`GET /api/feed/events`), job runs and sessions with the next
@@ -1655,7 +1674,7 @@ load. A store that can't be read is named in `unread`.
 - **What happened.** `event` is the log line's kind (`task.created`, `decision.withdrawn`), and for what is read from
   other stores `job.ran`, `job.degraded`, `job.skipped`, `job.failed`, `session.started` or `release.installed`. A
   change of a task's status into a closed one is `task.closed`, out of one `task.reopened`. `ref` is the record, as its
-  store names it, or `null`. `change` is `{from, to}` for a status, `{fields}` for an edit (a note's: `name`, `title`,
+  store names it, or `null` (also for several sessions). `change` is `{from, to}` for a status (its ids; `detail` has the words: "Doing -> On hold"), `{fields}` for an edit (a note's: `name`, `title`,
   `text`, `property:<name>`), else `null`. A job's error keeps only the last name of each path.
 - **Only what is known.** A row says less rather than guess. The log's lines store what tells: the categories of a
   task's two statuses, and the note's `captured` time. A note's row has a `ref` only while the note of that name has
@@ -1668,13 +1687,33 @@ load. A store that can't be read is named in `unread`.
     and no `href`, and a rename leaves `change` `null`.
 - **Who.** `me` is only what the dashboard's own page sent: such a line carries `via: "page"`. An MCP tool call is
   `agent`, a job's run or script is `job`. A script, the command line, a call of the API without the page, an
-  installed update and every line written before this can't show it are `null`.
+  installed update and every line written before this can't show it are `null`. That goes for older answers, too: their
+  line says "dashboard" for the page and for a script that called the same address, and the question doesn't say who.
 - **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
   question that was withdrawn (`decision.withdrawn`), a job switched off (`job.disabled`; an older Dodd shows both
   as plain lines) and a roadmap step that changed its status (`roadmap.step`). Job runs,
   agents' sessions and installed releases are read from the stores that keep them.
-- **Rows.** A burst of edits to one task is one row (15 minutes from the first). Clean scheduled runs of a job fold
-  by six hours of the clock. The log is read a month at a time, and a month again only after its file changed.
+- **Names.** `title` is what the record is called now: "ATLAS-7 Its title" for a task, the title of a mission or a note.
+  A record that is gone keeps the log's. A comment is plain words without markdown's marks, cut at a word with "…" (a long
+  address inside it); one that an older version cut at 140 characters gets the sign, too. One that is only a picture says its
+  description, or "a picture". `?q=` finds a task, a mission and a session also by their id ("T-0001").
+- **Titles of sessions.** From the agents' own files (as in Sessions, and also for the short ones that its list leaves out),
+  else from the session's own log. `href` is the session's page, without a transcript the page of its log in the Library,
+  and `null` without both.
+- **Rows.** A burst of edits to one task is one row (15 minutes from the first). Three things fold by six hours of the
+  clock (UTC). Such a row stands at the time of its last event, its `detail` begins with "since 10:00", and its `id` stays
+  while it grows (of sessions from the second on: one alone is its own row). It counts its whole span, also what lies before the range that was asked for.
+  - Clean scheduled runs of a job: `ran 284 times`.
+  - Runs of a job that failed, were skipped or ran degraded, each with the same first line of the error as it is
+    stored, word for word: `failed 41 times`, `since 10:00: exit 1`. Where that line is empty or ends with ":", the next one
+    that says something belongs to it ("Command failed: disk full"). Another error is a row of its own, also when only the
+    folder of a path is another, which the row doesn't show. Runs that ended another way between the
+    first and the last of them keep their own row, and are counted here: `failed 41 of 120 times`. Without "of" nothing else
+    happened to the job in that time. `href` is the job; one run alone keeps its own.
+  - Starts of sessions without a title: `12 sessions started in owner/repo`, with the repository, `whoLabel` and `project`
+    only where all have the same. `ref` and `href` are `null`. Not with `?q=` or `?type=session`.
+
+  The log is read a month at a time, and a month again only after its file changed.
 
 
 ## Capture
@@ -1810,7 +1849,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 3 | `tasks.crud` | Quick add with tokens, edit, status, comment, the four views, the inspector |
 | 4 | `tasks.from-today-roadmap` | A task from Today or a roadmap chip is the same inspector |
 | 5 | `today.decide` | Long answer options, answering, undo |
-| 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, the counts |
+| 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, and the item gone from the queue |
 | 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
 | 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), a pack in Versions |
 | 9 | `projects.hub` | Every hub tab |
@@ -1832,6 +1871,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
 | 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
 | 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
+| 38 | `review.list` and the other `review.*` of that file | The Review queue and its panel: every kind read and decided, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -2034,6 +2074,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /projects/:key/settings`, `PUT /projects/:key/settings` | One settings form for a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
+| `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |
 | `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
 | `POST /review/ask-for-changes` | Keeps the owner's note with a lesson candidate, an idea or a knowledge update that waits; it decides nothing (Review, above). Only from the dashboard's own page. |
 | `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` (Ties, above). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |

@@ -63,7 +63,7 @@ test("what the Feed page says", async (t) => {
     await next(); store.update(id, { due: "2026-12-31", body: "More." });
     await next(); store.update(id, { status: "doing" });
     await next(); store.linkSession(id, "c1a0de00-0000-4000-8000-000000000001", { harness: "codex" });
-    await next(); tasks.addComment(store, at.contentDir, at.stateDir, id, { text: "Looks good: ship it.", author: { kind: "agent", name: "codex" } });
+    await next(); tasks.addComment(store, at.contentDir, at.stateDir, id, { text: "**Looks good:** ship it,\n\n- and mind the `retry` guard.", author: { kind: "agent", name: "codex" } });
     await next(); tasks.addComment(store, at.contentDir, at.stateDir, id, { text: "Yes", author: { kind: "me" } } as never);
     await next(); store.update(id, { status: "done" });
     await next(); store.create({ title: "Without anything" });
@@ -71,10 +71,10 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual((await says("type=task")), [
       `ATLAS-1 "Duplicate refund on retry" created | ${href}`,
       `ATLAS-1 "Duplicate refund on retry" changed: due date, notes | ${href}`,
-      `ATLAS-1 "Duplicate refund on retry" moved to doing | ${href}`,
-      `${id} "Duplicate refund on retry" linked to a session | ${href}`,
-      `codex commented on ${id} "Duplicate refund on retry": Looks good: ship it. | ${href}`,
-      `Comment on ${id} "Duplicate refund on retry": Yes | ${href}`,
+      `ATLAS-1 "Duplicate refund on retry" moved to Doing | ${href}`,
+      `ATLAS-1 "Duplicate refund on retry" linked to a session | ${href}`,
+      `codex commented on ATLAS-1 "Duplicate refund on retry": Looks good: ship it, and mind the retry guard. | ${href}`,
+      `Comment on ATLAS-1 "Duplicate refund on retry": Yes | ${href}`,
       `ATLAS-1 "Duplicate refund on retry" closed | ${href}`,
       'T-0002 "Without anything" created | /tasks?task=T-0002',
     ]);
@@ -130,15 +130,15 @@ test("what the Feed page says", async (t) => {
     assert.ok((await says("type=review")).includes(`Answered "Freeze when?": Friday | ${history(answered!.id)}`));
 
     updateRoadmapStep({ ...at, slug: "plan", streamId: "core", stepId: "S-1", status: "in-progress" });
-    tasks.recordActivity(at.stateDir, { kind: "mission.status", ref: "2026-12-01-refunds", title: "Refund flow cleanup", detail: "draft -> active" });
-    assert.deepEqual(await says("type=roadmap"), ['Step "Retry payouts" moved to in-progress | /roadmaps/plan#stream-core']);
-    assert.deepEqual(await says("type=mission"), ['"Refund flow cleanup" moved to active | /missions/2026-12-01-refunds']);
+    tasks.recordActivity(at.stateDir, { kind: "mission.status", ref: "2026-12-01-refunds", title: "2026-12-01-refunds", detail: "active -> on-hold" });
+    assert.deepEqual(await says("type=roadmap"), ['Step "Retry payouts" moved to In progress | /roadmaps/plan#stream-core']);
+    assert.deepEqual(await says("type=mission"), ['"Refund flow cleanup" moved to On hold | /missions/2026-12-01-refunds']);
     fs.renameSync(path.join(ws, "content/missions/2026-12-01-refunds"), path.join(ws, "content/gone"));
-    assert.deepEqual(await says("type=mission"), ['"Refund flow cleanup" moved to active | -']);
+    assert.deepEqual(await says("type=mission"), ['"2026-12-01-refunds" moved to On hold | -'], "one that is gone keeps the name of its line");
     fs.renameSync(path.join(ws, "content/gone"), path.join(ws, "content/missions/2026-12-01-refunds"));
     // The roadmap's page writes a stream's anchor without dots.
     tasks.recordActivity(at.stateDir, { kind: "roadmap.step", ref: "plan#core.v2", title: "Newer", detail: "todo -> done", href: "/roadmaps/plan#stream-core.v2" });
-    assert.ok((await says("type=roadmap")).includes('Step "Newer" moved to done | /roadmaps/plan#stream-core-v2'));
+    assert.ok((await says("type=roadmap")).includes('Step "Newer" moved to Done | /roadmaps/plan#stream-core-v2'));
   });
 
   /** A row as the feed's data gives it, with only what the test names. */
@@ -154,7 +154,7 @@ test("what the Feed page says", async (t) => {
       ["task.created", "T-0007 Retry payouts", { detail: "Atlas: phase 2" }, 'T-0007 "Retry payouts" created'],
       ["task.edited", "T-0007 Retry payouts", { detail: "due, notes", change: { fields: ["due", "notes"] } }, 'T-0007 "Retry payouts" changed: due date, notes'],
       ["task.edited", "T-0007 Retry payouts", {}, 'T-0007 "Retry payouts" changed'],
-      ["task.status", "T-0007 Retry payouts", { change: { from: "todo", to: "doing" } }, 'T-0007 "Retry payouts" moved to doing'],
+      ["task.status", "T-0007 Retry payouts", { detail: "To do -> Doing", change: { from: "todo", to: "doing" } }, 'T-0007 "Retry payouts" moved to Doing'],
       ["task.status", "T-0007 Retry payouts", {}, 'T-0007 "Retry payouts" changed its status'],
       ["task.closed", "T-0007 Retry payouts", { change: { from: "todo", to: "done" } }, 'T-0007 "Retry payouts" closed'],
       ["task.reopened", "T-0007 Retry payouts", { change: { from: "done", to: "todo" } }, 'T-0007 "Retry payouts" reopened'],
@@ -165,7 +165,7 @@ test("what the Feed page says", async (t) => {
       ["task.deleted", "T-0007 Retry payouts", { detail: "moved to the trash" }, 'T-0007 "Retry payouts" moved to the trash'],
       ["task.restored", "T-0007 Retry payouts", {}, 'T-0007 "Retry payouts" restored from the trash'],
       ["tasks.settings", "Task settings saved", { detail: "statuses" }, "Task settings saved: statuses"],
-      ["mission.status", "Refunds", { change: { from: "draft", to: "active" } }, '"Refunds" moved to active'],
+      ["mission.status", "Refunds", { detail: "Draft -> On hold", change: { from: "draft", to: "on-hold" } }, '"Refunds" moved to On hold'],
       ["mission.status", "Refunds", {}, '"Refunds" changed its status'],
       ["roadmap.step", "Retry payouts", { change: { from: "todo", to: "done" } }, 'Step "Retry payouts" moved to done'],
       ["decision.asked", "Freeze when?", { detail: "by job digest" }, 'Asked "Freeze when?"'],
@@ -197,15 +197,20 @@ test("what the Feed page says", async (t) => {
       ["session.started", "Session c1a0de00 started (codex) in atlas", { ref: S }, "Session c1a0de00 started in atlas"],
       ["session.started", "Session c1a0de00 started (codex) in atlas", {}, "Session c1a0de00 started in atlas"],
       ["session.started", "Session planning", {}, '"Session planning" started'],
+      ["session.started", "12 sessions started in acme/atlas", { detail: "since 10:00" }, "12 sessions started in acme/atlas since 10:00"],
+      ["session.started", "12 sessions started and none ended", { ref: S }, '"12 sessions started and none ended" started'],
       ["session.dismissed", "session c1a0de00 dismissed", { ref: S, detail: "a test" }, "Session c1a0de00 dismissed: a test"],
+      ["session.dismissed", "Retry payouts", { ref: S }, '"Retry payouts" dismissed'],
       ["session.dismissed", "session c1a0de00 dismissed", {}, "A session dismissed"],
       ["job.ran", "Daily brief ran", {}, "Daily brief ran"],
       ["job.ran", "Daily brief ran", { detail: "manual" }, "Daily brief ran by hand"],
       ["job.ran", "Daily brief ran", { detail: "catchup" }, "Daily brief ran late, to catch up"],
-      ["job.ran", "Daily brief ran 6 times", { detail: "since 02:05 PM" }, "Daily brief ran 6 times since 14:05"],
-      ["job.ran", "Daily brief ran 2 times", { detail: "since 12:30 AM" }, "Daily brief ran 2 times since 00:30"],
-      ["job.ran", "Daily brief ran 2 times", { detail: "since 06:00" }, "Daily brief ran 2 times since 06:00"],
-      ["job.degraded", "Daily brief ran degraded", { detail: "manual" }, "Daily brief ran degraded"],
+      ["job.ran", "Daily brief ran 6 times", { detail: "since 14:05" }, "Daily brief ran 6 times since 14:05"],
+      ["job.degraded", "Daily brief ran degraded", {}, "Daily brief ran degraded"],
+      ["job.degraded", "Daily brief ran degraded 3 of 9 times", { detail: "since 06:00: 1 source left out" }, "Daily brief ran degraded 3 of 9 times since 06:00: 1 source left out"],
+      ["job.skipped", "Backup skipped 5 times", { detail: "since 06:00: paused" }, "Backup skipped 5 times since 06:00: paused"],
+      ["job.failed", "Backup failed 41 times", { detail: "since 10:00: exit 1" }, "Backup failed 41 times since 10:00: exit 1"],
+      ["job.failed", "Backup failed 2 of 4 times", { detail: "since 10:00" }, "Backup failed 2 of 4 times since 10:00"],
       ["job.skipped", "Backup skipped", { detail: "paused" }, "Backup skipped: paused"],
       ["job.failed", "Backup failed", { detail: "exit 1" }, "Backup failed: exit 1"],
       ["job.failed", "Backup failed", {}, "Backup failed"],
@@ -223,6 +228,7 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual([...new Set(cases.map(([event]) => event))].sort(), Object.keys(SENTENCES).sort());
     for (const event of ["task.later", "constructor", "job.run"]) assert.equal(say(event, "ATLAS-7 Its own words", { detail: "todo -> done" }), "ATLAS-7 Its own words");
     assert.deepEqual(sentence(made("job.failed", "Backup failed", { detail: "exit 1" })).map((p) => p.as), ["key", undefined, "failed", undefined]);
+    assert.deepEqual(sentence(made("job.failed", "Backup failed 41 of 90 times", { detail: "since 10:00: exit 1" })).map((p) => p.text), ["Backup", " ", "failed 41 of 90 times", " since 10:00: exit 1"]);
     for (const event of Object.keys(SENTENCES)) assert.doesNotMatch(say(event, "Bare"), /undefined|null/, event);
 
     // A new kind of line in the code that writes the log needs a sentence here.
