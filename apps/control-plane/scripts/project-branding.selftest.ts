@@ -1,7 +1,6 @@
 // Self-test (contract I4, U1; G3): a project's branding resolves per field. A logo that is missing, linked,
 // oversized or not an image, and a font the dashboard does not ship, fall back alone and are listed; the
-// accent is a custom property on the project's content region and nowhere else; each Settings section sends
-// only what changed, with null for a cleared optional field.
+// accent is a custom property on the project's content region and nowhere else.
 // Run: node --import tsx scripts/project-branding.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,7 +8,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOGO_MAX_BYTES, readProjectLogo, resolveBranding, sniffImage } from "../lib/project-branding";
-import { SECTION_KEYS, settingsPatch, settingsValues, type SettingsValues } from "../lib/project-settings";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-branding-")));
 const dir = path.join(root, "project");
@@ -101,24 +99,6 @@ check("U1: the accent is set in one place, on the project's content region, and 
   assert.deepEqual(assigned, ["lib/project-branding.ts"]);
   const frame = fs.readFileSync(path.join(app, "components/projects/ProjectPage.tsx"), "utf8");
   assert.match(frame, /className="dodd-page dodd-project"[^>]*style=\{\{ \.\.\.branding\.vars/);
-});
-
-const base: SettingsValues = { name: "Atlas", kind: "software", purpose: "Reliability.", status: "active", accent: "#f3b15d", logo: "assets/logo.svg", fontDisplay: "Inter", fontBody: "", fontMono: "", defaultTab: "" };
-check("each section sends only what changed, with null for a cleared optional field", () => {
-  assert.deepEqual(settingsPatch("identity", base, base), {});
-  assert.deepEqual(settingsPatch("identity", { ...base, name: " Atlas 2 ", kind: "", purpose: "Reliability. " }, base), { name: "Atlas 2", kind: null });
-  assert.deepEqual(settingsPatch("lifecycle", { ...base, status: "paused" }, base), { status: "paused" });
-  assert.deepEqual(settingsPatch("branding", { ...base, accent: "", fontDisplay: "", fontMono: "monospace" }, base), { branding: { accent: null, fonts: { display: null, mono: "monospace" } } });
-  assert.deepEqual(settingsPatch("branding", { ...base, logo: "assets/new.png" }, base), { branding: { logo: "assets/new.png" } });
-  assert.deepEqual(settingsPatch("landing", { ...base, defaultTab: "report" }, base), { ui: { defaultTab: "report" } });
-  assert.deepEqual(settingsPatch("landing", { ...base, defaultTab: "" }, { ...base, defaultTab: "report" }), { ui: { defaultTab: null } });
-  assert.deepEqual(settingsPatch("identity", { ...base, status: "archived", accent: "#000000" }, base), {}, "another section's edits are not sent");
-  for (const section of Object.keys(SECTION_KEYS) as (keyof typeof SECTION_KEYS)[]) assert.ok(SECTION_KEYS[section].length);
-});
-
-check("settingsValues reads a manifest, leaving an invalid font as empty", () => {
-  const v = settingsValues({ version: 1, key: "ATL", name: "Atlas", branding: { fonts: { display: "Inter", body: { x: 1 } } }, ui: { defaultTab: "report" } } as never);
-  assert.deepEqual([v.name, v.status, v.fontDisplay, v.fontBody, v.defaultTab, v.accent], ["Atlas", "active", "Inter", "", "report", ""]);
 });
 
 fs.rmSync(root, { recursive: true, force: true });

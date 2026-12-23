@@ -1056,7 +1056,7 @@ async function main() {
     };
     assert.deepEqual(await offered(), [["activation-paused"], []]);
     assert.deepEqual(await offered("EACCES"), [[], ["The set of skills, checks and apps to approve can't be read."]]);
-    assert.deepEqual(await offered("ENOENT"), [["activation-paused"], []]);
+    for (const none of ["ENOENT", "ENOTDIR"]) assert.deepEqual(await offered(none), [["activation-paused"], []], none);
     restore(clean);
   });
   await check("each broken store is named, without a path; the others are still listed", async () => {
@@ -1104,7 +1104,8 @@ async function main() {
     ] as [() => void, string, string][]) {
       act();
       const q = await loadReviewQueue();
-      assert.deepEqual([q.unread, q.partial], [[{ source: "update", reason }], true]);
+      // A project that isn't there any more: no other project's page may count it as its own.
+      assert.deepEqual([q.unread, q.partial], [[{ source: "update", reason, ...(act === renameProject ? { elsewhere: true } : {}) }], true]);
       assert.deepEqual(q.items.map((i) => i.id), gone(id));
       restore(clean);
     }

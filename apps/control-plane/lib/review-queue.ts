@@ -43,7 +43,8 @@ export interface ReviewQueue {
   unread: ReviewUnread[];
 }
 /** `project`: the projects' settings; then items have no project, and none is missing. */
-export interface ReviewUnread { source: ReviewKind | "roadmap" | "project"; reason: string }
+/** `elsewhere`: what is missing belongs to no project that is there. */
+export interface ReviewUnread { source: ReviewKind | "roadmap" | "project"; reason: string; elsewhere?: boolean }
 export interface ReviewOwnerAction {
   /** "owner:<roadmap>:<its place there>". */
   id: string;

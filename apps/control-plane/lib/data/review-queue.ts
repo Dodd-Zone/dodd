@@ -315,12 +315,12 @@ function changedAt(file: string): string | null {
   }
 }
 
-/** A folder that isn't there is empty. One that can't be opened would look the same in the set, so that set isn't offered. */
+/** A folder that isn't there is empty, also where a file has its name. One that can't be opened would look the same in the set, so that set isn't offered. */
 function mustOpen(dir: string): void {
   try {
     fs.readdirSync(dir);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    if (!["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
   }
 }
 

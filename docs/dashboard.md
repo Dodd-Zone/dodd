@@ -484,24 +484,27 @@ states, its filters and its side panel itself. The address is in `useSearchParam
 `useProjectPage()` gives the time of the page, who works on the project and what waits in it, and `refresh`. What is typed in a
 tab is guarded with `useLeaveGuard(what, "tab")`; `["tab", "item"]` when it belongs to one record of the tab.
 
-**Settings (`?tab=settings`, frame `0119`; `?tab=configuration` leads there).** The metadata editor for a project with a `project.yaml`, and under it
-**App access** (`#access`, [project-hub.md](project-hub.md#app-access)), where `?tab=access` leads. The editor holds
-identity (display name, kind, purpose), lifecycle (status), branding and the landing tab. Each section
-saves on its own with `PUT /api/projects/<KEY>` and sends only what changed; a clear sends `null`. A save
-that finds the file changed since the page loaded says so beside the section and writes nothing, as does a
-manifest elsewhere that is not valid (it is named). The key and the repositories are shown, not edited here;
-an old name stays as an alias. A project with no `project.yaml` shows what it needs instead of a form.
+**Settings (`?tab=settings`, frame `0053`; `?tab=configuration` leads there).** One column of sections with one Save for all of
+them, for every kind of project: identity (key, name, description, one more name), lifecycle (the status, and what it
+does), branding (logo and colour) and presentation (the tab it opens with; the widgets are only shown). What is
+changed says so at its field and in the Save bar ("2 unsaved changes: description, default tab"), and leaving asks first. A project that is only
+in the task settings has the fields that they can store, and **Remove project**: it goes out of the task settings, and its tasks go to
+the project that is chosen, or to none. What is only shown: the project's folder and its repositories with Copy path, and what is wrong with a
+folder ("folder missing"). `logo` is a picture of the owner's device; Dodd names its file. **App access** (`#pj-access`,
+[project-hub.md](project-hub.md#app-access)), where `?tab=access` leads, saves each press by itself. `kind` and `fonts` are changed in `project.yaml`.
 
-**One settings form** (`GET` and `PUT /api/projects/<KEY>/settings`; no page uses it yet) is the same for a
+**The form** (`GET` and `PUT /api/projects/<KEY>/settings`) is the same for a
 project with a `project.yaml` (`kind: "file"`) and one that is only in the task settings (`kind: "settings"`).
 It gives `revision`, `values` (name, description, status, color, aliases, defaultTab), `editable` (what this kind
-can store, "logo" included), `logo`, `folder`, `repositories` (the `repos` of `project.yaml`, with the folder
+can store, "logo" included), `logo` (without `href` when it can't be shown), `folder`, `repositories` (the `repos` of `project.yaml`, with the folder
 `.dodd/machine.yaml` binds and `missing` when it is not on this PC) and `unread`. A save sends
 `{ ifRevision, patch, logo }`: only changed values, `null` or an empty text to clear an optional one, and `logo`
 as `{ type, data }` (base64, the limits below) or `null` to name none. It is one result: everything is stored or
 nothing. The image is written under a name made of its bytes, never over another file, then `project.yaml`; a
 settings entry is changed in place, so comments stay. A value the kind can't store, a removed alias and a name
-another project has are refused (422 `issues`), a changed project is 409 `reason: "changed"`, a held lock 503.
+another project has are refused (422 `issues`, shown at their fields), a changed project is 409 `reason: "changed"`, a held lock 503.
+After a 409 the page reads the project again: a change of other fields stays and the save goes out once more; one of the same field is
+named in the Save bar, and only a second press replaces it.
 While a `project.yaml` that can't be read may own a settings entry, the entry is shown with `editable: []` and
 the file named in `unread`. While any project file or the settings file can't be read, names and aliases can't change
 (another project may be in it), and `unread` names the file. A save that would make another project disappear is
@@ -518,7 +521,7 @@ only through `<img>`, served by `GET /api/projects/<KEY>/assets/logo` with `Cont
 sandbox; default-src 'none'`, `nosniff` and `Cross-Origin-Resource-Policy: same-origin`, so an SVG opened
 directly cannot run script. `fonts.display|body|mono` may name a font the dashboard ships (Space Grotesk,
 Inter, JetBrains Mono) or a generic family; anything else falls back. A field that cannot be used falls
-back alone and is listed on the Settings tab; branding never fails a page.
+back alone and Settings says so under Branding; branding never fails a page.
 
 ### Lists and their records: the page kit
 
@@ -2203,7 +2206,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
-| `GET /projects/:key/settings`, `PUT /projects/:key/settings` | One settings form for a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
+| `GET /projects/:key/settings`, `PUT /projects/:key/settings` | The settings form of a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |
