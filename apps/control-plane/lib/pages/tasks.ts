@@ -4,14 +4,13 @@
 
 import { DEFAULT_SETTINGS } from "@dodd/tasks";
 import { labelChoices, projectChoices, taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
-import { taskChipsFor } from "@/lib/data/task-chips";
 import { tasksRedirect } from "@/lib/old-addresses";
 import { pageLoader } from "./page-view";
 import { matching } from "./list-spec";
 import { taskFields, type TasksView } from "./task-fields";
 
 const { statuses, priorities } = DEFAULT_SETTINGS;
-const blank: TasksView = { rows: [], today: "", timeZone: "UTC", statuses, priorities, projects: [], labels: [], chips: {}, problems: [] };
+const blank: TasksView = { rows: [], today: "", timeZone: "UTC", statuses, priorities, projects: [], labels: [], problems: [] };
 
 /** Where an address from before this page leads now, or null when it is one of this page. */
 export const tasksAddress = (query: URLSearchParams) => tasksRedirect(query, taskStore().settings().statuses);
@@ -29,7 +28,6 @@ export const loadTasksPage = pageLoader("Tasks", blank, () => {
     priorities: settings.priorities,
     projects: projectChoices(rows),
     labels: labelChoices(rows),
-    chips: taskChipsFor(rows),
     problems: [
       ...(identityError ? [{ text: "Some project files can't be read", name: "content/projects", reason: identityError }] : []),
       ...(error && error !== identityError ? [{ text: "The task settings can't be read. The built-in statuses are used, so a status of your own for finished tasks counts as open, and numbers can be too high. Correct content/tasks/settings.yaml.", name: "content/tasks/settings.yaml", reason: error }] : []),
