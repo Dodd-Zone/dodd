@@ -615,8 +615,8 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
 - A success goes after 6 seconds, with an action after 10, but never while the pointer or focus is on one. An error stays until it is closed.
 - An inline alert stands above the rows of a **partial** read; the host keeps showing them. Name what is missing in `sources`; without them the alert says that it is not known.
-- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away: pass `focusAfter`, such as a ref to
-  the list with `tabIndex={-1}`, or focus is lost with the button. `takeFocus` is for an error in the place of a whole page.
+- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away, and the focus goes to the nearest thing around
+  it that is still there. Pass `focusAfter`, such as a ref to the list with `tabIndex={-1}`, where another place is better. `takeFocus` is for an error in the place of a whole page.
 - **Freshness line** takes the time of the last refresh that worked, so leave it as it is when one fails, and say that in an alert. The host moves `now` on. A time that can't be read is
   "Update time unknown", never fresh. While `refreshing`, data that is already old still says so.
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
