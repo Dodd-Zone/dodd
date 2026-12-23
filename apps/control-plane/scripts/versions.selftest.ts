@@ -64,7 +64,9 @@ test("a restart that failed marks no row, and an update only those that it named
 test("a development copy says so in one sentence", () => {
   const row = core({ layout: "single", atTag: null, branch: "feat/x", ahead: 3, uncommitted: 2, lastCheck: null });
   assert.deepEqual([row.state.label, row.reasons], ["Not a release", ["A development copy, not a release"]]);
-  assert.deepEqual(core({ layout: "single", atTag: null, branch: "feat/x", newerRelease: "0.66.0" }).reasons, ["A development copy, not a release", "0.66.0 is out"], "what the check found stays");
+  const behind = core({ layout: "single", atTag: null, branch: "feat/x", newerRelease: "0.66.0" });
+  assert.deepEqual([behind.state.label, behind.reasons], ["Update ready", ["A development copy, not a release"]]);
+  assert.deepEqual(core({ layout: "single", atTag: null, branch: "feat/x", lastCheck: check([repo("dodd-core", "0.65.0", { fetchError: "offline" })]) }).reasons.length, 2, "what the check found stays");
 });
 
 test("a last check that can't be read is not \"not checked yet\"", () => {

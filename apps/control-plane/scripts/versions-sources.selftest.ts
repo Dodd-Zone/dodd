@@ -60,6 +60,7 @@ async function main() {
     put(".dodd/cache/updates/release-check.json", { checkedAt: at, repos: [checked("core", "dodd-core"), checked("pack", GIT)] });
     put(".dodd/updates/status.json", { state: "updated", at, startedAt: at, attempt: "fixture-1", log: "updates/fixture-1.log", what: [`${GIT} 0.9.0 -> 1.0.0`] });
     put(".dodd/migrations.json", {});
+    put("content/README.md", "# Made-up workspace\n");
 
     registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
     const { loadVersionsPage } = await import("../lib/pages/versions");
@@ -132,7 +133,7 @@ async function main() {
     close = () => getJobsService().close();
     const good = shape(first);
     assert.deepEqual(first.partial, [], "nothing is broken yet");
-    assert.deepEqual(first.rows.map((r) => r.id), ["core", CONTRACT_PACK_ID, GIT, "fx-off"]);
+    assert.deepEqual(first.rows.map((r) => r.id), ["core", GIT, CONTRACT_PACK_ID, "fx-off"]);
     assert.match(row(first, CONTRACT_PACK_ID)!.facts ?? "", /\d+ of \d+ jobs? on/);
     assert.deepEqual([row(first, GIT)?.state.label, row(first, "fx-off")?.state.label, history(first, "update"), history(first, "check")], ["Up to date", "Off", "Done", "Done"], JSON.stringify(first.rows));
 

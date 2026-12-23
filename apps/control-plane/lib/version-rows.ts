@@ -65,16 +65,14 @@ function laterThan(a: string, b: string): boolean {
 
 /** The one state of a checkout that runs, and every reason that it is not "Up to date". */
 export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "state" | "reasons"> {
-  const { tone, reasons } = versionHealth(f, now);
+  // The branch, the commits and the changes of a development checkout of the core are in its panel. What the release check says stays.
+  const copy = f.name === CORE_ID && f.layout !== "versions" && !f.staging && !f.atTag;
+  const { tone, reasons: found } = versionHealth(copy ? { ...f, staging: true } : f, now);
+  const reasons = copy ? ["a development copy, not a release", ...found.filter((r) => f.check || r !== "releases not checked yet")] : found;
   const is = (kind: StatusName, label: string, said?: string) => ({ state: { kind, label }, reasons: reasons.filter((r) => r !== said).map(sentence) });
   if (tone === "danger") return is("failed", "Update failed");
   if (f.newerRelease) return is("waiting", "Update ready", `${f.newerRelease} is out`);
-  if (!f.staging && !f.atTag) {
-    const here = is("attention", "Not a release");
-    if (f.name !== CORE_ID || f.layout === "versions") return here;
-    // The branch, the commits and the changes of a development checkout are in its panel. What the release check says stays.
-    return { ...here, reasons: ["A development copy, not a release", ...versionHealth({ ...f, staging: true }, now).reasons.filter((r) => f.check || r !== "releases not checked yet").map(sentence)] };
-  }
+  if (!f.staging && !f.atTag) return is("attention", "Not a release");
   if (!f.staging && (f.uncommitted || f.ahead || (f.branch !== undefined && (f.layout === "versions" ? f.branch : f.branch !== "main")))) return is("attention", "Changed here");
   if (!f.check?.found) return is("unknown", NOT_CHECKED, "releases not checked yet");
   if (f.check.fetchError) return is("attention", CHECK_FAILED);

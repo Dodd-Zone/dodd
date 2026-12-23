@@ -335,7 +335,7 @@ flow("versions.question", { server: "empty" }, async ({ page, phone, go }) => {
     await dialog(page).waitFor({ state: "detached" });
     assert.equal(page.url(), url(), "the page stays");
   } else {
-    for (const [from, name] of [["/activity", "another page"], ["/system", "another tab of the same page"]]) {
+    for (const [from, name] of [["/packs/worktrees/trees", "another page"], ["/system", "another tab of the same page"]]) {
       await go(dashboard.base + from);
       await page.evaluate(() => { globalThis.marked = true; });
       await page.locator('a[href="/system?tab=versions"]').first().click();
@@ -392,13 +392,13 @@ flow("versions.switch", desktop, async ({ page, go }) => {
   await it.press("Space");
   await page.getByText("The registry of this PC is locked.").first().waitFor();
   assert.equal(await it.isChecked(), false, "a switch that failed stays where it was");
-  await row(page, "worktrees").getByText("Not changed").waitFor();
+  await row(page, "worktrees").getByText("Not changed", { exact: true }).waitFor();
   // Something broke on the way: nobody knows if it was written, and the page is read again.
   answer = { http: 500, json: { error: "The dashboard stopped." } };
   writeOff(ws, "notes");
   await it.press("Space");
   await page.getByText("The dashboard stopped. It is not known if the pack was turned on.").first().waitFor();
-  await row(page, "worktrees").getByText("Not known").waitFor();
+  await row(page, "worktrees").getByText("Not known", { exact: true }).waitFor();
   await eventually(async () => assert.equal(await it.isChecked(), true, "the switch shows what was read after that"));
   assert.deepEqual(calls, ['POST /api/packs/worktrees/enabled {"enabled":false}', 'POST /api/packs/worktrees/enabled {"enabled":true}', 'POST /api/packs/worktrees/enabled {"enabled":true}']);
 });
