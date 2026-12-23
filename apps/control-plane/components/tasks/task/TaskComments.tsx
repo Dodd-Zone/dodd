@@ -49,7 +49,11 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
   const [, lookAgain] = useState(0);
   // The answer never came: it was written if it is in the list, and is typed text again if not.
   useEffect(() => {
-    if (!out.text || sending.has(task.id) || !comments) return;
+    if (!out.text || sending.has(task.id)) return;
+    if (!comments) {
+      if (error) putBack(out.text); // refused, and the list can't say otherwise
+      return;
+    }
     const wait = out.tab === tabId() ? 0 : out.since + LOST_MS - Date.now();
     if (wait > 0) {
       const later = setTimeout(() => lookAgain((n) => n + 1), wait);
