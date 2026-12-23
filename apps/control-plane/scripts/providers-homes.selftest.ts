@@ -1,3 +1,4 @@
+// @selftest react-server
 // What Providers (/system?tab=providers) says of the agent tools' homes: the state of each, its short name and folder, what is wrong in
 // the owner's list, the counts and the newest time, and that no full path leaves the server. Made-up homes under the temp folder only.
 //   node --conditions=react-server --import tsx scripts/providers-homes.selftest.ts

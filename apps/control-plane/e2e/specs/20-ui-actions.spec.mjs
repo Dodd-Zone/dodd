@@ -1,11 +1,16 @@
 // The action components of @dodd/ui in a real browser: pointer, keyboard, focus, layout. No dashboard is involved:
 // the page is built from the package's own examples (packages/ui/src/examples) and served from a fake origin.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import axe from "axe-core";
 import playwright from "playwright-core";
 import { launchBrowser } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
+import { codeBlockTree } from "../../../../packages/ui/src/code-block/tree.ts";
+import { copyButtonTree } from "../../../../packages/ui/src/copy/tree.ts";
+import { toHtml } from "../../../../packages/ui/src/markup.ts";
+import { rowListHtml } from "../../../../packages/ui/src/row/tree.ts";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -36,6 +41,7 @@ function check(name, body, { view = "desktop", cases = false, clipboard = "works
       await ctx.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: "text/html", body: html }));
       const page = await ctx.newPage();
       page.setDefaultTimeout(10_000);
+      page.setDefaultNavigationTimeout(45_000); // a slow machine may need longer to load a page
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -295,6 +301,66 @@ describe("Text link", { concurrency: true }, () => {
   });
 });
 
+describe("Link button", { concurrency: true }, () => {
+  for (const view of ["desktop", "phone"]) {
+    check(`has the box of a Button with the same words, variant and size (${view})`, async ({ ex }) => {
+      for (const name of ["primary", "secondary", "quiet", "44px", "icon", "long-label"]) {
+        const example = ex("link-button", `beside-a-button-${name}`);
+        const measure = (control) => control.evaluate((el) => {
+          const [outer, label] = [el, el.querySelector("[data-part=label]")].map((e) => e.getBoundingClientRect());
+          const s = getComputedStyle(el);
+          return [outer.width, outer.height, label.x - outer.x, label.y - outer.y, label.width, label.height, s.color, s.backgroundColor, s.font, s.textAlign, s.textDecorationLine];
+        });
+        const [button, link] = [await measure(example.getByRole("button")), await measure(example.getByRole("link"))];
+        assert.deepEqual(link, button, name);
+        if (view === "phone" && name !== "long-label") assert.equal(link[1], 44, name);
+        if (view === "phone" && name === "long-label") assert.ok(link[1] > 44 && link[0] <= 360, `${link[0]} x ${link[1]}`);
+      }
+    }, { view });
+  }
+
+  check("Enter follows it, Space does not, Ctrl and middle click open a new tab, and the ring is the button's", async ({ page, ex }) => {
+    const link = ex("link-button", "secondary").getByRole("link", { name: "Open", exact: true });
+    await tabTo(page, link);
+    const ring = await link.evaluate((el) => { const s = getComputedStyle(el); return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset]; });
+    assert.deepEqual(ring, ["solid", "2px", rgb("emerald"), "2px"]);
+    await page.keyboard.press("Space");
+    assert.equal(new URL(page.url()).hash, "");
+    for (const press of [{ modifiers: ["ControlOrMeta"] }, { button: "middle" }]) {
+      const [tab] = await Promise.all([page.context().waitForEvent("page"), link.click(press)]);
+      await tab.close(); // that it came is the proof; it loads the whole examples page again, which can take longer than a test has
+      assert.equal(new URL(page.url()).hash, "", "this tab stays");
+    }
+    await link.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(new URL(page.url()).hash, "#open");
+  });
+
+  check("an external link says that it opens a new tab; a refused address cannot be followed", async ({ page, ex }) => {
+    const external = ex("link-button", "external").getByRole("link", { name: "Repository, opens in a new tab", exact: true });
+    assert.equal(await external.locator("svg").count(), 1);
+    assert.equal(await external.getAttribute("target"), "_blank");
+    await ex("link-button", "external-longer-name").getByRole("link", { name: "Open the NOVA board, opens in a new tab", exact: true }).waitFor();
+    const refused = ex("link-button", "refused-address").locator("a");
+    assert.equal(await refused.getAttribute("href"), null);
+    assert.equal(await ex("link-button", "refused-address").getByRole("link").count(), 0);
+    assert.equal(await style(refused, "color"), rgb("text-muted"));
+    assert.equal(await style(refused, "cursor"), "not-allowed");
+    await refused.click();
+    assert.equal(page.url(), `${ORIGIN}/`);
+  });
+
+  check("forced colours keep an edge around every link button", async ({ ex }) => {
+    const edge = async (name) => { const a = ex("link-button", name).locator("a"); return [await style(a, "borderTopWidth"), await style(a, "borderTopStyle"), await style(a, "borderTopColor")]; };
+    for (const name of ["primary", "secondary", "quiet", "refused-address"]) {
+      const [width, line, colour] = await edge(name);
+      assert.deepEqual([width, line], ["1px", "solid"], name);
+      assert.notEqual(colour, "rgba(0, 0, 0, 0)", name);
+    }
+    assert.notEqual((await edge("refused-address"))[2], (await edge("quiet"))[2]);
+  }, { forcedColors: "active" });
+});
+
 const FILE = "~/work/atlas-studio/content/projects/atlas/project.yaml";
 const said = (locator, text) => eventually(async () => assert.equal(await locator.getByRole("status").textContent(), text), { timeout: 8000 });
 
@@ -330,6 +396,9 @@ describe("Copy button", { concurrency: true }, () => {
       const copy = near.getByRole("button", { name: "Copy name" });
       const beside = [near.getByRole("switch"), copy, near.getByRole("button", { name: "More actions" })];
       await copy.scrollIntoViewIfNeeded();
+      // "Copied" stands for 2 seconds of the page's clock, which moves by hand: a slow machine cannot measure too late.
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 60_000);
       const places = async () => Promise.all(beside.map(box));
       const before = await places();
       await copy.click();
@@ -338,6 +407,7 @@ describe("Copy button", { concurrency: true }, () => {
       assert.deepEqual(await places(), before, "while it says Copied");
       const said = await box(words);
       assert.ok(said.x >= 0 && said.x + said.width <= await page.evaluate(() => innerWidth) && said.y >= before[1].y + before[1].height, "the words stand under it, inside the window");
+      await page.clock.runFor(2000);
       await words.waitFor({ state: "detached" });
       assert.deepEqual(await places(), before, "after it");
       const refused = ex("copy-button", "clipboard-refused");
@@ -350,6 +420,82 @@ describe("Copy button", { concurrency: true }, () => {
       assert.ok(plain.every((b) => b.width === idle.width && b.height === idle.height), JSON.stringify(plain));
     }, { view });
   }
+
+  /** A list of three job rows as the plain form draws it, each with a copy button among its actions, in the state given. */
+  const threeRows = (...states) => rowListHtml({ label: "Jobs", rows: states.map((state, i) => ({ title: `ATLAS nightly job ${i + 1}`, status: "On", actions: copyButtonTree({ value: "atlas-nightly", label: "Copy name", state }) })) });
+
+  for (const view of ["desktop", "phone"]) {
+    check(`the plain form's words of one row stand above the next row and the next list (${view})`, async ({ page }) => {
+      // One row says them at a time: one in the middle, then the last one, whose words hang over the next list.
+      for (const states of [["idle", "copied", "idle"], ["idle", "idle", "failed"]]) {
+        await page.locator("main").evaluate((main, added) => main.insertAdjacentHTML("afterbegin", `<div id="lists">${added}</div>`), threeRows(...states) + threeRows("idle", "idle", "idle"));
+        const said = page.locator("#lists [data-part=result]");
+        await inWindow(page, said);
+        // The words let presses through, so a hit test sees them only while they take presses.
+        const onTop = await said.evaluate((el) => {
+          el.style.pointerEvents = "auto";
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        });
+        assert.ok(onTop, `covered: ${states.join(", ")}`);
+        await page.locator("#lists").evaluate((el) => el.remove());
+      }
+    }, { view });
+  }
+
+  check("at 360px the plain form's words stay in the window at its right edge, and the page does not scroll sideways", async ({ page, ex }) => {
+    // The plain forms alone reach the window's edges: other examples are not made for a page without its padding.
+    await page.addStyleTag({ content: "main > [data-component=plain] { margin-inline: -16px; }" });
+    await page.locator("main > [data-component=plain]").evaluate((plain, added) => plain.insertAdjacentHTML("afterbegin", added), toHtml(codeBlockTree({ code: "pnpm build" }, (value, label) => copyButtonTree({ value, label, state: "failed" }))));
+    const example = ex("plain", "copy-button-words-end-at-the-button");
+    const [button, words] = [await box(example.locator("button")), await box(example.locator("[data-part=result]"))];
+    assert.equal(button.x + button.width, 360, "the button stands at the edge");
+    assert.ok(words.x >= 0 && words.x + words.width <= 360, JSON.stringify(words));
+    const code = await box(page.locator("[data-component=plain] > .dodd-code [data-part=result]"));
+    assert.ok(code.x >= 0 && code.x + code.width <= 360, `code block: ${JSON.stringify(code)}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    // Without the attribute the same words would leave the window.
+    await example.locator(".dodd-copy").evaluate((el) => el.removeAttribute("data-align"));
+    const without = await box(example.locator("[data-part=result]"));
+    assert.ok(without.x + without.width > 360, JSON.stringify(without));
+  }, { view: "phone" });
+
+  const TOOLTIP_CSS = readFileSync(new URL("../../../../packages/ui/src/tooltip/tooltip.css", import.meta.url), "utf8");
+  for (const [order, last] of [["as the page ships them", ""], ["tooltip.css after copy.css", TOOLTIP_CSS]]) {
+    check(`one Escape is the panel's while the words stand (${order})`, async ({ page, ex, events }) => {
+      if (last) await page.addStyleTag({ content: last });
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 60_000);
+      await watchEscape(page);
+      const example = ex("copy-button", "in-a-panel");
+      const button = example.getByRole("button", { name: "Copy ID", exact: true });
+      await button.click();
+      await said(example, "Copied");
+      await page.mouse.move(1, 1);
+      await button.hover();
+      assert.equal(await example.locator("[data-part=tip]:visible").count(), 0);
+      await page.keyboard.press("Escape");
+      await page.clock.runFor(1);
+      await eventually(async () => assert.deepEqual(await events(), ["copied", "panel closes", "escape free"]));
+    });
+  }
+
+  check("a tooltip that came back before the clipboard answered gives way to the words, and takes no Escape", async ({ page, ex, events }) => {
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    await watchEscape(page);
+    const example = ex("copy-button", "in-a-panel");
+    const button = example.getByRole("button", { name: "Copy ID", exact: true });
+    await button.click();
+    await page.mouse.move(1, 1);
+    await button.hover();
+    await example.locator("[data-part=tip]").waitFor();
+    await page.clock.runFor(4000);
+    await said(example, "Copy failed");
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await eventually(async () => assert.deepEqual(await events(), ["failed", "panel closes", "escape free"]));
+  }, { clipboard: "never answers" });
 });
 
 describe("The browser's own clipboard", { concurrency: true }, () => {
@@ -497,6 +643,26 @@ describe("Path", { concurrency: true }, () => {
         const [outer, tail] = [await box(part("control")), await box(part("tail"))];
         assert.ok(outer.width <= 280 && tail.x + tail.width <= outer.x + outer.width, "the end of the name is inside");
       }
+    }, { view });
+  }
+
+  for (const view of ["desktop", "phone"]) {
+    check(`keeps its width and height while it says what happened (${view})`, async ({ page, ex }) => {
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 60_000);
+      const boxes = async (example) => Promise.all([example.locator(".dodd-path"), example.locator("[data-part=control]")].map(async (l) => { const b = await box(l); return [b.width, b.height]; }));
+      for (const [name, result, shown] of [["file", "copied", 2000], ["clipboard-refused", "failed", 5000]]) {
+        const example = ex("path", name);
+        const before = await boxes(example);
+        await example.getByRole("button").click();
+        await example.locator(`[data-result=${result}]`).waitFor();
+        assert.deepEqual(await boxes(example), before, `while it says ${result}`);
+        await page.clock.runFor(shown);
+        await example.locator("[data-result]").waitFor({ state: "detached" });
+        assert.deepEqual(await boxes(example), before, `after ${result}`);
+      }
+      const [idle, ...said] = await Promise.all(["file", "copied", "copy-failed"].map((name) => boxes(ex("plain", `path-${name}`))));
+      assert.deepEqual(said, [idle, idle], "the plain form");
     }, { view });
   }
 

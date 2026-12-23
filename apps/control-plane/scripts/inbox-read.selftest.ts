@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: what the Inbox page reads (lib/data/inbox.ts, lib/pages/inbox.ts), over a made-up workspace.
 //   - a note that waits has the title, the text and the order that readNotes of @dodd/tasks gives it, and its source;
 //   - processed and archived notes keep the address they had, unless another note has it now;

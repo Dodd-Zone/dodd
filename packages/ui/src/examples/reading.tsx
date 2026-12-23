@@ -42,6 +42,7 @@ const EVERYTHING = `<h1>${LONG}</h1><h2>Every kind of block</h2>
 <h3>Lists</h3>
 <ol><li>First<ul><li>Below it</li><li>Another</li></ul></li><li><p>With a paragraph</p><p>and one more</p></li></ol>
 <ul><li><input type="checkbox" disabled="" checked="" aria-label="Done"> Written</li><li><input type="checkbox" disabled="" aria-label="Open"> Reviewed</li></ul>
+<ul><li><p><input type="checkbox" disabled="" aria-label="Open"> With space around it</p></li><li><p>Not a box</p></li></ul>
 <blockquote><p>Retry only what is safe to repeat.</p><p>Everything else waits for a person.</p></blockquote>
 <hr>
 <table><thead><tr><th>Service</th><th>Path of its settings</th><th>Owner</th><th align="right">Attempts</th></tr></thead><tbody><tr><td>Payouts</td><td><code>${LONG}</code></td><td>Payments</td><td align="right">3</td></tr></tbody></table>
@@ -68,6 +69,9 @@ export const LOOKALIKES = [
     `${lead}<p title="><table onfocus=doddEvents.push('ran') autofocus tabindex=0 x">t</p>`,
     `${lead}<img src="//other.example.com/lead.png" alt="Lead">`,
   ]),
+  '<img srcset="//sec\ufeffond.example.com/a.png 2x" alt="Second">',
+  '<img srcset="https://examples.test,b.example.com/b.png 2x" alt="With a comma">',
+  '<img srcset="a.png (, 1x), //c.example.com/c.png 2x" alt="After brackets">',
   `<img alt=a\u00a0src=x><img title=a\u00a0b="><img src="//other.example.com/space.png" alt="Space">`,
   ...['textarea', 'title', 'style', 'xmp', 'noscript'].map((name) => `<${name}><b a=" </${name}><p title="><pre onfocus=doddEvents.push('ran') autofocus tabindex=0 x">t</p><img src="//other.example.com/${name}.png" alt="${name}">`),
   '<svg><style><img src="//other.example.com/svg.png" alt="In a drawing"></style></svg>',
@@ -93,11 +97,13 @@ function Live(): ReactElement {
 const documents: Example[] = [
   doc('with details and its source', { html: asCleanHtml(POLICY), fields: FIELDS, source: { path: 'content/missions/2026-12-17-atlas/README.md', href: '#source-readme' } }),
   text('every kind of block', EVERYTHING),
+  doc('below the title of a page', { html: asCleanHtml('<h1>Retry policy</h1><p>What it covers.</p><h2>Limits</h2><p>Three attempts.</p>'), headingLevel: 2 }),
   text('pictures from other websites', PICTURES),
   text('text after placeholders', PLACEHOLDERS + AFTER),
   text('empty', ' \n'),
-  doc('long and missing details', { html: asCleanHtml('<p>A short text.</p>'), fields: [{ name: LONG, value: LONG }, { name: ' ', value: null }, { name: 'attempts', value: 0 }], source: { path: LONG } }),
-  text('right to left', `<h2>${ARABIC}</h2><p>${ARABIC}</p><ul><li>${ARABIC}</li></ul>`),
+  doc('could not be read', { html: null, source: { path: 'content/missions/2026-12-17-atlas/README.md' } }),
+  doc('long and missing details', { html: asCleanHtml('<p>A short text.</p>'), fields: [{ name: LONG, value: LONG }, { name: ' ', value: null }, { name: 'attempts', value: 0 }, { name: 'tags', value: ['payments', 'retries'] }, { name: 'watchers', value: [] }, { name: 'reviewed', value: false }, { name: 'due', value: new Date('2026-12-24') }], source: { path: LONG } }),
+  text('right to left', `<h2>${ARABIC}</h2><p>${ARABIC}</p><ul><li>${ARABIC}</li><li><input type="checkbox" disabled="" aria-label="Open"> ${ARABIC}</li></ul>`),
   { component: 'Document', name: 'live', frame: 'ex-full', node: <Live /> },
 ];
 
@@ -127,6 +133,7 @@ const codes: Example[] = [
   code('one line', { code: 'dodd doctor --ws .' }),
   code('long lines and a long name', { code: `${LONG} ${LONG} ${LONG}\n\n\t<script>alert(1)</script> &amp; ${ARABIC}\r\nlast`, name: LONG }),
   code('more than a hundred lines', { code: Array.from({ length: 101 }, (_, i) => `line ${i + 1}`).join('\n'), name: 'long.txt' }),
+  { component: 'Code block', name: 'cut at a set height', frame: 'ex-read', node: <div className="ex-code-panel"><CodeBlock code={Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n')} name="cut.txt" /></div> },
   code('without numbers', { code: RETRY, name: 'retry.ts', numbers: false }),
   code('empty', { code: '', name: 'notes.txt' }),
   code('could not be read', { code: null, name: 'services/payments/retry.ts' }),

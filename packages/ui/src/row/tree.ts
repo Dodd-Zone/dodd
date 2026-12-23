@@ -81,8 +81,8 @@ export interface RowListOptions {
 const inside = (content: Plain): readonly El[] | string => (typeof content === 'object' && content !== null ? [content] : textOf(content));
 const flag = (name: string, on: unknown): Attrs => (on ? [[name, '']] : []);
 
-/** One record. Parts: lead, key, main, title, name, read-only, note, progress, meta, cell, status, fault, actions. */
-export function rowTree({ title, href, recordKey, lead, note, progress, meta, status, actions, selected = false, readOnly = false, fault, className }: RowOptions): El {
+/** One record. Parts: lead, key, main, title, name, read-only, note, progress, meta, cell, status, fault, actions. `barTip` is what React puts after the bar. */
+export function rowTree({ title, href, recordKey, lead, note, progress, meta, status, actions, selected = false, readOnly = false, fault, className }: RowOptions, barTip?: El): El {
   if (meta && meta.length > MOST_CELLS) throw new Error(`a row has at most ${MOST_CELLS} metadata entries, not ${meta.length}`);
   const link = isSafeHref(href) && href !== '';
   const broken = textOf(fault);
@@ -110,7 +110,7 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
       ...(broken
         ? [part('fault', statusTree('failed', { label: broken }))]
         : [
-            ...(progress ? [part('progress', progressTree(progress))] : []),
+            ...(progress ? [el('span', [['data-part', 'progress']], [progressTree(progress), ...(barTip ? [barTip] : [])])] : []),
             ...(meta?.length ? [el('span', [['data-part', 'meta']], meta.map((cell) => part('cell', cell)))] : []),
             ...(state ? [part('status', statusTree(state.kind, { label: state.label }))] : []),
           ]),
@@ -145,5 +145,5 @@ export function rowListTree({ label, layout = {}, className }: RowListOptions, r
 
 /** A list of rows as plain HTML for the View Kit; pair it with row.css, key.css, status.css, progress.css and focus.css. */
 export function rowListHtml({ rows, ...list }: RowListOptions & { rows: readonly RowOptions[] }): string {
-  return toHtml(rowListTree(list, rows.map(rowTree)));
+  return toHtml(rowListTree(list, rows.map((row) => rowTree(row))));
 }
