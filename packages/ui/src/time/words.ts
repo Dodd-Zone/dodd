@@ -4,7 +4,7 @@
  * `relative` "3h ago", "in 3 days"; `ago` the same for what has happened, never "in …"; `due` "Today", "3 days overdue", "2h overdue"; `agenda` "Tomorrow", "Wed 23 Dec"; `date` "24 Dec";
  * `clock` "tomorrow 03:00", "28 Dec 08:00", and "in 18 min" for what is less than an hour ahead; `waited` "waited 2 days".
  */
-export const TIME_FORMATS = ['relative', 'ago', 'due', 'agenda', 'date', 'clock', 'waited'] as const;
+export const TIME_FORMATS = ['relative', 'ago', 'due', 'agenda', 'date', 'clock', 'time', 'waited'] as const;
 export type TimeFormat = (typeof TIME_FORMATS)[number];
 
 export interface TimeInput {
@@ -164,6 +164,8 @@ export function timeWords({ value, now, timeZone, format = 'relative' }: TimeInp
   } else if (format === 'clock') {
     const soon = minutes !== undefined && minutes > 0 && minutes < 60;
     text = soon ? `in ${minutes} min` : [nearDay(distance) ?? date(then.day, today.day), then.clock].filter(Boolean).join(' ');
+  } else if (format === 'time') {
+    text = then.clock ?? date(then.day, today.day);
   } else if (format === 'waited') {
     const passed = minutes === undefined ? undefined : hours(Math.max(1, -minutes), distance);
     [text, tone] = [`waited ${passed ?? (distance < 0 ? count(-distance, 'day') : 'less than a day')}`, 'muted'];
