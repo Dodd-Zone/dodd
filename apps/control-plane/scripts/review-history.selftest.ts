@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,6 +76,8 @@ async function main() {
   put("mods/feed/dodd.module.yaml", "name: feed\ncontributes:\n  inbound:\n    - { id: feed, label: The feed, reader: rows-file, renderer: github, cache: feed.json }\n");
   put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
 
+  // As Next does: in the server's React, next/navigation is the server's too.
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   const { loadReviewHistory, loadReviewHistoryItem } = await import("../lib/data/review-history");
   const { loadDecidedItem, loadHistoryPage } = await import("../lib/pages/review-history");
   const { keyed, readKey } = await import("../lib/review-history");
@@ -253,11 +255,12 @@ async function main() {
     restore(clean);
   });
 
-  await check("every decision has a name of its own in an address: the last one of an item its id alone, an earlier one its time, too", () => alone(async () => {
+  await check("every decision has a name of its own in an address: the last one of an item its id alone, an earlier one its time, too", async () => {
+    const clean = snapshot();
     skill("one", "Third.");
     approve("skill:claude/one");
     const page = await loadHistoryPage(), id = "activation:skill:claude/one", [last, first] = page.rows.filter((r) => r.id === id);
-    assert.deepEqual([page.error, page.partial, page.of, new Set(page.rows.map((r) => r.key)).size], [null, [], null, page.rows.length]);
+    assert.deepEqual([page.error, page.partial, page.of, new Set(page.rows.map((r) => r.key)).size], [undefined, [], null, page.rows.length]);
     assert.deepEqual([last!.key, first!.key], [id, `${id}@${first!.decidedAt}`]);
     assert.deepEqual([(await loadDecidedItem(last!.key)).row.detail, (await loadDecidedItem(first!.key)).row.detail], ["Revision 3 approved", "Revision 2 approved"]);
     const [file, ...more] = (await loadDecidedItem(last!.key)).files;
@@ -266,14 +269,17 @@ async function main() {
     assert.deepEqual(undated.map((r) => readKey(r.key)), [{ id }, { id, decidedAt: null }]);
     assert.deepEqual(readKey("activation:skill:claude/a@b"), { id: "activation:skill:claude/a@b" });
     const none = await loadDecidedItem("question:Q-nothing");
-    assert.deepEqual([none.missing, none.error], [true, null]);
-  }));
+    assert.deepEqual([none.missing, none.error], [true, undefined]);
+    restore(clean);
+  });
 
-  await check("a decision that a damaged store may hold isn't called unknown, and the page names the store", () => alone(async () => {
+  await check("a decision that a damaged store may hold isn't called unknown, and the page names the store", async () => {
+    const clean = snapshot();
     put(".dodd/proposals/queue.json", "{");
     const [page, item, other] = [await loadHistoryPage(), await loadDecidedItem("proposal:p-task"), await loadDecidedItem("question:Q-nothing")];
-    assert.deepEqual([page.partial.map((p) => p.name), page.error, item.missing, Boolean(item.error), other.missing], [["Ideas"], null, undefined, true, true]);
-  }));
+    assert.deepEqual([page.partial.map((p) => p.name), page.error, item.missing, Boolean(item.error), other.missing], [["Ideas"], undefined, undefined, true, true]);
+    restore(clean);
+  });
 
   await check("a shareable outcome stands in only where the private record is gone, once, and says less", async () => {
     const clean = snapshot();
@@ -306,7 +312,7 @@ async function main() {
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
       "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackTitle", "getFeedback", "readFeedback"],
-      "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem"],
+      "@dodd/ui/document/html": ["CleanHtml"], "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory", "loadReviewHistoryItem"],
     };
     for (const rel of ["lib/review-history.ts", "lib/feedback-view.ts", "lib/data/review-history.ts", "lib/pages/review-history.ts", "app/api/review/history/route.ts", "app/api/review/history/record/route.ts"]) {
       const text = fs.readFileSync(path.join(APP, rel), "utf8");
@@ -615,7 +621,7 @@ async function main() {
 
   await check("a kept report says all that it said while it waited; keeping, damage, a refused access and a deleted folder are seen at once", () => alone(async () => {
     const opened = (await loadReviewHistoryItem(`feedback:${keptReport}`))!;
-    assert.deepEqual([opened.facts, opened.texts], [[{ label: "Kind", value: "Something is missing", href: null }], [
+    assert.deepEqual([opened.facts, opened.texts], [[{ label: "Kind", value: "Missing", href: null }], [
       { label: "What happened", value: "The filter is missing\nOn the phone.", code: false }, { label: "What was expected", value: "It is there.", code: false }, { label: "Technical details", value: "made-up-details", code: true },
     ]]);
     const listed = async () => { const q = await loadReviewHistory({ kind: ["feedback"] }); return [q.rows.map((r) => r.id).sort(), q.unread.map((u) => u.reason)]; };

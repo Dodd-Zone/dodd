@@ -178,7 +178,7 @@ async function main() {
     const READS: Record<string, string[]> = {
       "node:crypto": ["randomUUID"], "node:fs": ["default"], "node:path": ["default"], "next/server": ["NextResponse"],
       "@dodd/tasks": ["Decision", "Task", "answerPreconditionOf", "findSessionLogs", "projectResolver", "readDecisions", "shownQuestionDigest", "taskResolver"],
-      "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackDigest", "feedbackTitle", "getFeedback", "readFeedback"], "@/lib/feedback-words": ["FEEDBACK_KIND_NAMES"],
+      "@dodd/tasks/feedback": ["FeedbackReport", "dashboardAddress", "feedbackDigest", "feedbackTitle", "getFeedback", "readFeedback"], "@/lib/feedback-words": ["FEEDBACK_KIND_NAMES"], "@/lib/feedback-view": ["feedbackView"],
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
@@ -206,7 +206,7 @@ async function main() {
       for (const [m, name] of code.matchAll(/\bstore\s*(?:\.\s*(\w+)|\[)/g)) if (!["settings", "list"].includes(name)) found.push(m);
       return found;
     };
-    for (const rel of ["lib/review-paused.ts", "lib/unseen.ts", "lib/review-queue.ts", "lib/data/review-queue.ts", "lib/data/review-item.ts", "app/api/review/queue/route.ts", "app/api/review/item/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
+    for (const rel of ["lib/feedback-view.ts", "lib/review-paused.ts", "lib/unseen.ts", "lib/review-queue.ts", "lib/data/review-queue.ts", "lib/data/review-item.ts", "app/api/review/queue/route.ts", "app/api/review/item/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
     for (const bad of [
       'import * as lessons from "@dodd/lessons";', 'import lessons from "@dodd/lessons";', 'import lessons, { readQueue } from "@dodd/lessons";', 'import {\n  readQueue,\n  rejectCandidate as readAll,\n} from "@dodd/lessons";',
       'export * from "@dodd/lessons";', 'export { acceptCandidate } from "@dodd/lessons";', 'import { triggerJobByName } from "@/lib/jobs";', 'import { getJobsService } from "@/lib/jobs";', 'import { spawnSync } from "node:child_process";',

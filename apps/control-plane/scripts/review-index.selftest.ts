@@ -480,10 +480,10 @@ check("the count is wired from the server signals to the rail badge, partial or 
   assert.ok(railNav.includes("counts={waiting}"), "the rail gets both");
   const phoneTabs = shell.match(/<PhoneTabs\b[\s\S]*?\/>/)?.[0] ?? "";
   assert.ok(phoneTabs.includes("waiting={waiting}"), "and so do the phone tabs");
-  assert.match(read("app/review/page.tsx"), /await getReviewIndex\(\)/);
+  assert.match(read("app/review/page.tsx"), /<ReviewHistory view=\{loadHistoryPage\(\)\} \/> : <ReviewQueue view=\{loadReviewPage\(\)\} \/>/, "each tab has its own reader");
   const data = read("lib/data/review.ts");
   assert.ok(data.includes("createReviewReader({ workspaceRoot: WORKSPACE_ROOT })"), "the dashboard binds the reader to this workspace");
-  assert.ok(data.includes("reader.get(true)"), "the Review page reads fresh");
+  assert.ok(data.includes("reader.get(true)"), "a page that asks reads fresh");
   assert.ok(data.includes("withDeadline(\"Inbound feed\", buildInboundFeed(), INBOUND_WAIT_MS)"), "the page never waits on the Inbound feed without a bound");
   // The read is one listAllUpdates call: listUpdates per project took about 18 s on a real workspace and blocks the process.
   const loader = read("lib/review-reader.ts");
