@@ -20,7 +20,7 @@ export const P16 = {
     loading: { hold: "Payouts, refunds and bank connectors", expect: "Loading projects", never: "Payments platform" },
     empty: { write: config, expect: "No projects yet" },
     "no-match": { url: "/projects?q=nothing-like-it", expect: ["No projects match these filters", "Clear filters"] },
-    "source-unreadable": { change: ({ block }) => block(".dodd/decisions"), expect: ["Some of this page can't be read: Decisions", "– decisions"] },
+    "source-unreadable": { change: ({ block }) => block(".dodd/decisions"), expect: ["Some of this page can't be read: Decisions", "– waiting"] },
     unreadable: { change: twin, expect: ["Projects can't be read", "Retry"], never: "Payments platform" },
     "old-data": {
       once: true,
