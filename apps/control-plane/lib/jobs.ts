@@ -63,6 +63,12 @@ export function oneJobDetail(name: string): JobDetail | null {
   return jobDetail(getJobsService(), name);
 }
 
+/** One run of a job, also an old one that `recent` no longer holds; null when this job has none with that number. */
+export function oneRun(name: string, id: string) {
+  const run = /^\d{1,15}$/.test(id) ? getJobsService().store.getRun(Number(id)) : null;
+  return run?.jobName === name ? run : null;
+}
+
 // --- control passthroughs (the write side; back the /api/jobs/[name]/* routes) ---
 
 /** Manually trigger a job by name. Spends tokens for runner: claude jobs; the
