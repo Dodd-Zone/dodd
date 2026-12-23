@@ -129,6 +129,30 @@ async function main() {
     }
   });
 
+  // The store asks whether the folder exists, and is told no when it may not look. Windows has no chmod, and root may look everywhere.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    await check("a tasks folder that can't be reached is unknown, not 0; only one that isn't there is empty", async () => {
+      (await import("../lib/content-watch")).closeContentWatchers();
+      const mode = fs.statSync(at("content")).mode & 0o777;
+      fs.chmodSync(at("content"), 0);
+      try {
+        const c = await counts();
+        assert.deepEqual([c.total.open.now, c.total.overdue.now, c.total.dueToday.now, c.flow], [null, null, null, null]);
+        assert.ok(c.unread.some((u) => u.source === "tasks"));
+      } finally {
+        fs.chmodSync(at("content"), mode);
+      }
+      fs.renameSync(at("content/tasks"), at("content/tasks-away"));
+      try {
+        const c = await counts();
+        assert.deepEqual([c.total.open.now, c.total.overdue.now], [0, 0]);
+        assert.ok(!c.unread.some((u) => u.source === "tasks"));
+      } finally {
+        fs.renameSync(at("content/tasks-away"), at("content/tasks"));
+      }
+    });
+  }
+
   await check("a damaged approval record is named, and one that isn't there is not", async () => {
     const { activationsFile } = await import("@dodd/lessons");
     const { stateFile } = await import("@dodd/activation");

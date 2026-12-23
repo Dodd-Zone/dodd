@@ -1,5 +1,5 @@
 // Self-test: the weekly plan on Tasks (components/tasks/WeekPlan.tsx), rendered to
-// static markup from buildWorkPlan, the plan Today summarises (owner decision 31):
+// static markup from buildWorkPlan, the week plan (owner decision 31):
 //   - Overdue first, then Today and each later day, then Later, then No dates;
 //   - every open task is in exactly one column: waiting and blocked ones (dated or not) in
 //     "Waiting or blocked" with their status, so the columns add up to the "N open" heading;

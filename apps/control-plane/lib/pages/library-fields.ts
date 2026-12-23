@@ -30,8 +30,10 @@ export function libraryFields(view?: LibraryPage & { asOf?: string }, hits?: Tex
   const kinds = each(rows.map((d) => d.kind));
   const now = Date.parse(view?.asOf ?? "");
   const updated = pick<ListedDocument>("Updated", AGES, (d) => Object.keys(AGES).filter((age) => d.at >= now - parseInt(age, 10) * DAY));
+  const known = (d: ListedDocument) => [d.title, d.id, typeLabel(d.kind), d.project, ...(d.tags ?? [])];
   return {
-    q: search("Search the library", (d) => [d.title, d.id, typeLabel(d.kind), d.project, ...(d.tags ?? []), hits?.ids.has(d.id) ? hits.term : null]),
+    // What stands in the title first, then what else the row says, then what the server finds in the texts a moment later: under the rest.
+    q: search("Search the library", (d) => [...known(d), hits?.ids.has(d.id) ? hits.term : null], (d) => [d.title], known),
     type: several("Type", kinds.map((k) => ({ value: typeOf(k), label: typeLabel(k) })).sort((a, b) => a.label.localeCompare(b.label)), (d) => typeOf(d.kind)),
     project: choose("Project", [...each(rows.map((d) => d.project)), NONE], (d) => d.project ?? NONE, "No project"),
     updated: { ...updated, options: updated.options.map((o) => (o.value === ALL ? { ...o, label: "Any" } : o)) },

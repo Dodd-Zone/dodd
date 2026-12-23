@@ -1,7 +1,7 @@
 // @selftest react-server
 // Self-test: provider attention lists and task chips, through a fixture pack in a
 // temporary workspace (an invented "fixture" feed; no real workspace is read).
-//   - attention may return several items, each with its own key: Today lists up to
+//   - attention may return several items, each with its own key: the list holds up to
 //     ATTENTION_SHOWN with their reasons and one "N more" row that links to the pack
 //     page listing the source and carries the most severe hidden severity;
 //   - a list item without a key, or a repeated key, is a failed check, not a crash;
@@ -71,7 +71,7 @@ async function main() {
 
     const rows = await attentionNow();
     const listed = rows.filter((r) => r.id.startsWith("fixture:items:"));
-    assert.equal(listed.length, ATTENTION_SHOWN, `Today lists ${ATTENTION_SHOWN} of 25`);
+    assert.equal(listed.length, ATTENTION_SHOWN, `${ATTENTION_SHOWN} of 25 are listed`);
     assert.ok(listed.some((r) => r.title === "Item 24" && r.severity === "critical") && listed.some((r) => r.title === "Item 23"), "the most severe items are among those listed");
     assert.ok(listed.every((r) => r.reason.startsWith("Reason ")), "each row keeps its reason");
     const more = rows.find((r) => r.id === "fixture:items#more");
@@ -104,7 +104,7 @@ async function main() {
     fs.writeFileSync(path.join(workspace, ".dodd/machine.yaml"), "version: 1\npackOverrides:\n  fixture-pack: { enabled: false }\n");
     now += 3000;
     assert.ok(!contributions().providers.fixture, "disabled: provider not loaded");
-    assert.deepEqual(await attentionNow(), [], "disabled: no Today rows");
+    assert.deepEqual(await attentionNow(), [], "disabled: no rows");
     assert.deepEqual(taskChipsFor(tasks), {}, "disabled: no task chips");
     console.log("Provider extensions: attention lists with a capped 'more' row, task chips, refusals and the pack gate passed");
   } finally {
