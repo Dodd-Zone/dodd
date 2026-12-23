@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isPermanentError, judgeGroup, parseCommitLines, queueEntries } from './council-gate.mjs';
-import { MAP_TEXT, world } from './fixtures/council-pr-world.mjs';
+import { HEAVY as HEAVY_JOBS, MAP_TEXT, world } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -214,7 +214,8 @@ const attested = (jobs, o = {}) => cliState({ canned: { ...prWorld(9, sha('2'), 
 const heavy = (name, conclusion) => ({ [name]: conclusion });
 for (const [name, jobs, re] of [
   ['a heavy job skipped', heavy('checks-scripts', 'skipped'), /#12 heavy jobs are not attested: .*checks-scripts: skipped/],
-  ['a heavy job cancelled', heavy('dashboard-e2e', 'cancelled'), /dashboard-e2e: cancelled/],
+  ['a heavy job cancelled', heavy('dashboard-e2e (3)', 'cancelled'), /dashboard-e2e \(3\): cancelled/],
+  ['one part of the browser job missing from the run', heavy('dashboard-e2e (4)', null), /dashboard-e2e \(4\): missing/],
   ['a heavy job failed', heavy('checks (26)', 'failure'), /checks \(26\): failure/],
   ['a heavy job missing from the run', heavy('checks-dashboard', null), /checks-dashboard: missing/],
 ]) {
@@ -229,12 +230,13 @@ put(attested({ 'ci-summary': 'failure', 'macos': 'failure' }));
 r = gate();
 check('CLI: only the heavy jobs of the BASE ci.yml are attested (a failed ci-summary or always-run job is not this check)', r.status === 0, r);
 // a head that drops a heavy job from its own ci.yml: the expectation is the base's, so the run is missing it
-put(attested({ 'dashboard-e2e': null }, { headCi: ciText.replace(/\n  dashboard-e2e:[\s\S]*?\n  ci-summary:/, '\n  ci-summary:') }));
+const NO_E2E = Object.fromEntries([1, 2, 3, 4].map((n) => [`dashboard-e2e (${n})`, null]));
+put(attested(NO_E2E, { headCi: ciText.replace(/\n  dashboard-e2e:[\s\S]*?\n  ci-summary:/, '\n  ci-summary:') }));
 r = gate();
-check('CLI: a head ci.yml that drops a heavy job does not drop it from the expectation', r.status === 1 && /dashboard-e2e: missing/.test(r.stdout), r);
+check('CLI: a head ci.yml that drops a heavy job does not drop it from the expectation', r.status === 1 && /dashboard-e2e \(1\): missing/.test(r.stdout), r);
 // which run counts: the newest ci.yml run of THIS pull request on the head (a re-run), never another workflow's run, an unfinished one,
 // or one that belongs to another pull request, another base branch or a fork (they can be green on the very same commit)
-const SKIP = { 'checks (26)': 'skipped', 'checks-scripts': 'skipped', 'checks-dashboard': 'skipped', 'dashboard-e2e': 'skipped' };
+const SKIP = Object.fromEntries(HEAVY_JOBS.map((name) => [name, 'skipped']));
 const own = (extra = {}) => ({ jobs: SKIP, ...extra }); // the PR's own run, its heavy jobs skipped
 const prRef = (number, ref = 'stage', head = sha('1')) => ({ number, head: { sha: head }, base: { ref } });
 const withRuns = (runs, o = {}) => attested({}, { runs, ...o });
@@ -352,7 +354,7 @@ put(withRuns([{ head_repository: { full_name: 'fork/r' }, pull_requests: [prRef(
 r = gate();
 check('CLI: a run whose head repository is a fork does not attest even if it lists this pull request', r.status === 1 && /no .*ci\.yml run for pull request #12/.test(r.stdout), r);
 // a re-run: the run is at attempt 2, so the jobs must be those of attempt 2
-const jobRecs = (id, attempt, over = {}) => ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e', 'ci-summary'].map((name) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion: 'success', ...over }));
+const jobRecs = (id, attempt, over = {}) => [...HEAVY_JOBS, 'ci-summary'].map((name) => ({ name, run_id: id, run_attempt: attempt, status: 'completed', conclusion: 'success', ...over }));
 put(withRuns([{ id: 5012, run_attempt: 2, jobRecords: jobRecs(5012, 1) }]));
 r = gate();
 check('CLI: jobs of an earlier attempt do not attest a run that was re-run (attempt 2)', r.status === 1 && /not all of its attempt 2/.test(r.stdout), r);
@@ -374,7 +376,7 @@ put(cliState({ prs: { 12: { ...w12.pr, headSeq: [sha('1'), sha('7')] }, 9: w9.pr
 r = gate();
 check('CLI: a head that moves between the gate and the classifier fails the PR (the classifier read another commit)', r.status === 1 && /#12 heavy jobs are not attested: the classifier read 7777777, not the head 1111111/.test(r.stdout), r);
 // not every group: nothing to attest (a docs-only PR's heavy jobs are skipped by design)
-put(attested({ 'checks (26)': 'skipped', 'checks-scripts': 'skipped', 'checks-dashboard': 'skipped', 'dashboard-e2e': 'skipped' }, { files: [{ filename: 'docs/a.md', status: 'modified' }] }));
+put(attested(SKIP, { files: [{ filename: 'docs/a.md', status: 'modified' }] }));
 r = gate();
 check('CLI: a docs-only PR (not every group) is not attested: its skipped heavy jobs are fine', r.status === 0, r);
 put(attested({ 'checks-scripts': 'skipped' }, { files: [{ filename: 'ops/scripts/x.mjs', status: 'modified' }] }));

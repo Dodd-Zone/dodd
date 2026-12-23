@@ -9,6 +9,9 @@
 //     job that tests it, not by any job in the file), and `CI_GROUPS` is never overridden;
 //   - the job with the id `ci-summary` has no other display name, and no other job can display as `ci-summary`
 //     (a required check is matched by that name);
+//   - the only matrix jobs are `checks` and `dashboard-e2e`; the second one's matrix is exactly the parts of ci-summary.mjs,
+//     with fail-fast off, and its suite step takes `--shard ${{ matrix.shard }}/<parts>` and no `--only`, so no part of the
+//     specs can be left out;
 //   - every job is in `ci-summary.needs`, and `ci-summary` runs with exactly `if: always()`
 //     (anything stricter is skipped when a job fails, and a skipped required check reports success);
 //   - every group named in a gate (job- or step-level) is a declared group, and every declared
@@ -33,7 +36,7 @@
 // skips it only while every needed job is skipped and no `!cancelled()` or `always()` sits between,
 // which a later edit upstream can break without touching this job; the cost of the explicit `if:`
 // is one line, and the lint can then check the job on its own.
-import { MATRIX_JOB, matrixNodes } from '../ci-summary.mjs';
+import { E2E_JOB, E2E_SHARDS, MATRIX_JOB, matrixNodes } from '../ci-summary.mjs';
 
 const SUMMARY = 'ci-summary';
 const GATE_CONTAINS = String.raw`contains\(needs\.changes\.outputs\.groups,\s*'([a-z][a-z0-9-]*)'\)`;
@@ -103,6 +106,18 @@ export function parseGate(raw) {
   return { gate: true, groups, code, cancelled, success };
 }
 
+/** The problems of the browser job's matrix: together its parts must be the whole suite. */
+function shardProblems(job) {
+  const problems = [];
+  if (JSON.stringify(job.strategy.matrix) !== JSON.stringify({ shard: E2E_SHARDS })) problems.push(`job "${E2E_JOB}" must have the matrix shard: [${E2E_SHARDS.join(', ')}] and nothing else`);
+  if (job.strategy['fail-fast'] !== false) problems.push(`job "${E2E_JOB}" must set fail-fast: false, so that every part reports`);
+  const want = `--shard \${{ matrix.shard }}/${E2E_SHARDS.length}`;
+  const suite = (Array.isArray(job.steps) ? job.steps : []).filter((s) => String(s?.run ?? '').includes('e2e/run.mjs'));
+  const run = suite.length === 1 && suite[0].if === undefined ? `${suite[0].run.trim()} ` : '';
+  if (!run.includes(` ${want} `) || run.split('--shard').length !== 2 || /--(only|list)\b/.test(run)) problems.push(`job "${E2E_JOB}" must run e2e/run.mjs in one step without if:, with "${want}" and without --only or --list`);
+  return problems;
+}
+
 export function lintWorkflow(text, map, yaml) {
   const problems = [];
   const doc = yaml.parse(text);
@@ -138,7 +153,10 @@ export function lintWorkflow(text, map, yaml) {
     else if (shown.trim().toLowerCase() === SUMMARY) problems.push(`job "${name}" displays as "${SUMMARY}", the name of the required check`);
     // the check names this job produces: a matrix job shows as "<name> (<leg>)" for each leg (the legs of the `checks` job: ci-summary.mjs)
     let checkNames = [shown];
-    if (job.strategy?.matrix !== undefined) {
+    if (name === E2E_JOB && job.strategy?.matrix !== undefined) {
+      problems.push(...shardProblems(job));
+      checkNames = E2E_SHARDS.map((n) => `${shown} (${n})`);
+    } else if (job.strategy?.matrix !== undefined) {
       if (name !== MATRIX_JOB) problems.push(`job "${name}" is a matrix the lint cannot expand, so its check names are unknown`);
       else checkNames = [...new Set(['pull_request', 'push'].flatMap((ev) => matrixNodes(ev)))].map((n) => `${shown} (${n})`);
     }

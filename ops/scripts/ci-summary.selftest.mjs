@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Self-test for ci-summary.mjs, the required `ci-summary` job of ci.yml: red when a needed
 // job failed or was cancelled, when any job of the run is not success or skipped, and when a
-// leg of the `checks` matrix the run must have is missing, cancelled or skipped (GitHub can
-// report the matrix as success without it). gh is a stub (DODD_GH_BIN); nothing reaches GitHub.
+// leg of the `checks` matrix, or a dashboard job the selected groups call for (every part of
+// `dashboard-e2e`), is missing, cancelled or skipped (GitHub can report a matrix as success without it). gh is a stub (DODD_GH_BIN); nothing reaches GitHub.
 //
 //   node ops/scripts/ci-summary.selftest.mjs
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { RETRY_WAITS_MS, isTemporary, judgeRun, matrixNodes, runJobs } from './ci-summary.mjs';
+import { RETRY_WAITS_MS, expectedJobs, isTemporary, judgeRun, matrixNodes, runJobs } from './ci-summary.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -41,6 +41,23 @@ check('no code selected (docs-only, a train landing): no leg is required and a s
 check('a needed job that failed fails', judgeRun({ needs: { ...needsOk, 'checks-scripts': { result: 'failure' } }, event: 'push', code: 'true', jobs: J() }).join() === 'checks-scripts failure');
 check('a needed job that was cancelled fails', judgeRun({ needs: { ...needsOk, 'leak-scan': { result: 'cancelled' } }, event: 'push', code: 'true', jobs: J() }).join() === 'leak-scan cancelled');
 check('any job of the run that failed fails, even one outside needs', /"extra" is failure/.test(judgeRun({ needs: needsOk, event: 'push', code: 'true', jobs: J({ name: 'extra', status: 'completed', conclusion: 'failure' }) }).join()));
+const PARTS = [1, 2, 3, 4].map((n) => `dashboard-e2e (${n})`);
+check('the dashboard group calls for the build job and every part of the browser job, the scripts group for the other job',
+  expectedJobs('dashboard').join() === ['checks-dashboard', ...PARTS].join() && expectedJobs('scripts').join() === 'checks-dashboard-scripts' &&
+  expectedJobs('packages hooks').length === 0 && expectedJobs('none').length === 0 && expectedJobs(undefined).length === 0);
+const BOARD = ['checks-dashboard', 'checks-dashboard-scripts', ...PARTS];
+const board = (jobs = J(...BOARD.map(ok))) => judgeRun({ needs: needsOk, event: 'pull_request', code: 'true', groups: 'packages scripts dashboard', jobs });
+check('every dashboard job and part succeeded: passes', board().length === 0, board());
+for (const name of BOARD) {
+  const what = `job "${name}"`;
+  check(`${name} missing: fails`, board(without(J(...BOARD.map(ok)), name)).join() === `${what} is missing`);
+  for (const conclusion of ['failure', 'cancelled', 'skipped', '']) {
+    check(`${name} ${conclusion || 'without a conclusion'}: fails`, board(swap(J(...BOARD.map(ok)), name, conclusion)).some((p) => p.includes(`${what} is`)));
+  }
+}
+check('a skipped matrix job (GitHub lists it once, not expanded): every part is missing',
+  board([...J(ok('checks-dashboard'), ok('checks-dashboard-scripts')), { name: 'dashboard-e2e', status: 'completed', conclusion: 'skipped' }]).length === 4);
+check('the group not selected: its jobs may be skipped', judgeRun({ needs: needsOk, event: 'pull_request', code: 'true', groups: 'hooks', jobs: J({ name: 'dashboard-e2e', status: 'completed', conclusion: 'skipped' }) }).length === 0);
 check('skipped jobs count as passed (macos, the changelog check outside a PR)', judgeRun({ needs: { ...needsOk, macos: { result: 'skipped' } }, event: 'pull_request', code: 'true', jobs: [...without(J(), 'checks (24)'), { name: 'macos', status: 'completed', conclusion: 'skipped' }] }).length === 0);
 
 // --- ci.yml wires it: the job runs this script with the run's own ids and needs every other job
@@ -49,7 +66,7 @@ const jobNames = [...ciText.matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]).filt
 const summary = (ciText.split('\n  ci-summary:\n')[1] ?? '').split(/\n  [\w-]+:\n/)[0];
 const needsList = (/needs: \[([^\]]*)\]/.exec(summary)?.[1] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 check('ci.yml: ci-summary needs every other job (a new job must be added to its needs)', jobNames.filter((n) => n !== 'ci-summary').every((n) => needsList.includes(n)) && !needsList.includes('ci-summary'), { jobNames, needsList });
-check('ci.yml: ci-summary runs ci-summary.mjs with needs, event, code, repo and run id, and may read actions', ['NEEDS: ${{ toJSON(needs) }}', 'EVENT: ${{ github.event_name }}', 'CODE: ${{ needs.changes.outputs.code }}', 'RUN_ID: ${{ github.run_id }}', 'node ops/scripts/ci-summary.mjs', 'actions: read', 'if: ${{ always() }}'].every((t) => summary.includes(t)), summary);
+check('ci.yml: ci-summary runs ci-summary.mjs with needs, event, code, repo and run id, and may read actions', ['NEEDS: ${{ toJSON(needs) }}', 'EVENT: ${{ github.event_name }}', 'CODE: ${{ needs.changes.outputs.code }}', 'GROUPS: ${{ needs.changes.outputs.groups }}', 'RUN_ID: ${{ github.run_id }}', 'node ops/scripts/ci-summary.mjs', 'actions: read', 'if: ${{ always() }}'].every((t) => summary.includes(t)), summary);
 check('ci.yml: ci-summary runs the script from the base checkout (merge group base, PR base, else the sha), with a head-copy fallback only when the base has none', summary.includes('ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}') && summary.includes("if: ${{ hashFiles('ops/scripts/ci-summary.mjs') == '' }}") && summary.includes('path: head-copy') && !/RUN_ATTEMPT/.test(summary), summary);
 check('ci.yml: ci-summary has no "- run:" line (release.mjs and ci-local replay those)', !/^\s*- run:/m.test(summary));
 
@@ -79,7 +96,7 @@ const cli = (e) => spawnSync(process.execPath, [path.join(HERE, 'ci-summary.mjs'
 put(J());
 check('runJobs reads name, status and conclusion', runJobs('o/r', '42', env()).find((j) => j.name === 'checks (24)')?.conclusion === 'success');
 let r = cli(env());
-check('CLI: everything passed: exit 0', r.status === 0 && /every expected matrix leg succeeded/.test(r.stdout), r);
+check('CLI: everything passed: exit 0', r.status === 0 && /every expected matrix leg and job succeeded/.test(r.stdout), r);
 put(swap(J(), 'checks (24)', 'cancelled'));
 r = cli(env());
 check('CLI: a cancelled matrix leg: exit 1 naming it', r.status === 1 && /checks \(24\)/.test(r.stderr), r);

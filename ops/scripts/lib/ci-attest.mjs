@@ -8,7 +8,7 @@
 // Everything is read through the GitHub API (contents at a commit, the runs and jobs of the head), never from a checkout of the PR.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MATRIX_JOB, matrixNodes } from '../ci-summary.mjs';
+import { E2E_JOB, E2E_SHARDS, MATRIX_JOB, matrixNodes } from '../ci-summary.mjs';
 import { ghApi } from './council.mjs';
 import { yamlLib } from './migrations.mjs';
 import { MAP_FILE, contentsText, mapFromContents } from './path-map.mjs';
@@ -64,8 +64,9 @@ export function heavyJobNames({ repo, baseSha, env = process.env, load, yaml = l
     const shown = job?.name === undefined ? id : String(job.name);
     if (/\$\{\{/.test(shown)) throw new Error(`the base's job "${id}" has a computed name, so its check name is unknown`);
     if (job?.strategy?.matrix) {
-      if (id !== MATRIX_JOB) throw new Error(`the base's job "${id}" is a matrix this attestation does not know`);
-      names.push(...matrixNodes('pull_request').map((n) => `${shown} (${n})`));
+      const legs = id === MATRIX_JOB ? matrixNodes('pull_request') : id === E2E_JOB ? E2E_SHARDS : null;
+      if (!legs) throw new Error(`the base's job "${id}" is a matrix this attestation does not know`);
+      names.push(...legs.map((n) => `${shown} (${n})`));
     } else names.push(shown);
   }
   if (!names.length) throw new Error(`the base's ${CI_FILE} has no heavy job`);
