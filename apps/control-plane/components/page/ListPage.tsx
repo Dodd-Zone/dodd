@@ -65,7 +65,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** An event stream that says when to read again. */
   events?: string;
   /** What else the page has to say above its rows: an InlineAlert, or several. */
-  notes?: (view: V) => ReactNode;
+  notes?: (view: PageView<V>) => ReactNode;
   /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". */
   none?: string;
   /** The button under it that makes the first record. */

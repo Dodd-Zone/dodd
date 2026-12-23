@@ -60,11 +60,6 @@
       "count": 17
     }
   },
-  "apps/control-plane/app/missions/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/packs/[pack]/[page]/page.tsx": {
     "dodd/legacy-class": {
       "count": 8
@@ -457,27 +452,6 @@
   "apps/control-plane/components/library/health-sections.tsx": {
     "dodd/legacy-class": {
       "count": 14
-    }
-  },
-  "apps/control-plane/components/missions/MissionInspector.tsx": {
-    "dodd/legacy-class": {
-      "count": 26
-    }
-  },
-  "apps/control-plane/components/missions/MissionRegister.tsx": {
-    "dodd/legacy-class": {
-      "count": 18
-    }
-  },
-  "apps/control-plane/components/missions/MissionsView.tsx": {
-    "dodd/legacy-class": {
-      "count": 19
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 1
     }
   },
   "apps/control-plane/components/primitives/Combobox.tsx": {

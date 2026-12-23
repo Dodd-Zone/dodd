@@ -12,6 +12,7 @@ import { InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHea
 import { leave } from "@/components/shell/leave-guard";
 import { usePhoneBack } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
+import type { RecordView } from "@/lib/pages/record-view";
 import { useDetailParam } from "@/lib/use-detail-param";
 import { ListContext, RecordContext, useChangeOf } from "./record-context";
 import { useRecord, type ReadRecord } from "./use-record";
@@ -36,7 +37,7 @@ export interface RecordKind<T extends object, R = never> {
   /** What saves a new title, or nothing for a record that keeps its own: `(task) => (task.owner === "me" ? (title, before) => renameTask(task, title, before) : undefined)`. `before`: the title that stood there when the editing began. Where another one stands there by now, refuse. */
   rename?: (record: T) => ((title: string, before: string) => Promise<unknown>) | undefined;
   /** PanelSections, each with `{...at}`, the level of its heading. A control in them changes the record with useChange(), and a form is a useDraft() with a <DraftBar>. */
-  sections: (record: T, at: { level: 2 | 3 }) => ReactNode;
+  sections: (record: RecordView<T>, at: { level: 2 | 3 }) => ReactNode;
 }
 
 /**

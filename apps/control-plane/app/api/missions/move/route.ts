@@ -24,16 +24,16 @@ function pinDates(data: Record<string, unknown>): void {
 
 // Change a mission's lifecycle status. Missions are flat (content/missions/<slug>/);
 // status lives in README frontmatter, so a status change is a frontmatter edit — the
-// folder never moves. `fromStatus` is accepted for the client's confirm UX but the
-// current status is read authoritatively from frontmatter.
+// folder never moves. The current status is read from the file; `fromStatus`, when given,
+// is the one the owner saw: where another one stands there by now, nothing is changed.
 export async function POST(req: Request) {
-  let body: { slug?: string; toStatus?: string } = {};
+  let body: { slug?: string; fromStatus?: string | null; toStatus?: string } = {};
   try {
     body = (await req.json()) || {};
   } catch {
     body = {};
   }
-  const { slug, toStatus } = body;
+  const { slug, toStatus, fromStatus: seen } = body;
   const folder = `missions/${slug}`;
   const noun = "mission";
   if (!slug || !toStatus) {
@@ -63,6 +63,9 @@ export async function POST(req: Request) {
   const fromStatus = (parsed.data.status as string) || null;
   if (fromStatus === toStatus) {
     return NextResponse.json({ error: `${noun} is already ${toStatus}` }, { status: 400 });
+  }
+  if (seen && seen !== (fromStatus ?? "draft")) {
+    return NextResponse.json({ error: `it was changed elsewhere and is ${fromStatus ?? "draft"} now` }, { status: 409 });
   }
 
   parsed.data.status = toStatus;

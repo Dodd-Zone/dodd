@@ -38,15 +38,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
   await filters.waitFor();
   assert.match(await filters.innerText(), /Decision/);
 
-  await go("/missions");
-  const status = page.getByRole("group", { name: "Status" });
-  assert.equal(await status.count(), 0);
-  await filters.click();
-  await status.getByRole("button", { name: /^Draft/ }).click();
-  await filters.click();
-  await filters.click();
-  assert.match(await status.locator('[aria-pressed="true"]').innerText(), /^Draft/);
-
   await go("/sessions");
   await filters.waitFor();
   assert.equal(await page.getByRole("group", { name: "Which sessions" }).count(), 0);
@@ -113,7 +104,6 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
   for (const url of [
     "/?task=T-0003",
     "/tasks?task=T-0003",
-    "/missions?mission=2026-12-03-orbit-release-train",
     "/sessions?id=c1a0de00-0000-4000-8000-000000000004",
   ]) {
     await go(url);

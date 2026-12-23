@@ -62,3 +62,46 @@ main > .dodd-record { --panel-padding: var(--frame-px); padding: 0 0 var(--dodd-
 /* The Save bar of a page without a record. */
 .dodd-draft-bar { position: sticky; z-index: 3; }
 @media (min-width: 761px) { .dodd-draft-bar { bottom: 0; } }
+
+/* ---- Rows in a panel: one frame around all of them, not a card for each, and what a wide list has in columns stands in one line where there is room ---- */
+.dodd-panel-section .dodd-rows { overflow: clip; border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-panel-section .dodd-disclosure .dodd-rows { border-width: 0; border-radius: 0; background: none; }
+@container (max-width: 750px) {
+  .dodd-panel-section .dodd-rows > .dodd-row { margin-top: 0; padding: var(--dodd-space-sm) var(--dodd-space-md); border-width: var(--dodd-border-width) 0 0; border-radius: 0; background: none; }
+  .dodd-panel-section .dodd-rows > .dodd-row:first-child { border-top-width: 0; }
+  /* A step: its mark, its title and the key of its task, in every width. */
+  .dodd-panel-section .dodd-rows > .dodd-row:has(> [data-part='lead']) { flex-wrap: nowrap; }
+  .dodd-panel-section .dodd-rows > .dodd-row:has(> [data-part='lead']) > [data-part='main'] { flex: 1 1 0; }
+  .dodd-panel-section .dodd-rows > .dodd-row:has(> [data-part='lead']) > [data-part='meta'] { flex: none; }
+}
+/* The columns of a task: owner, due and status. */
+@container (420px <= width <= 750px) {
+  .dodd-panel-section .dodd-rows > .dodd-row { flex-wrap: nowrap; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='main'] { flex: 1 1 0; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='key'] { flex: none; min-width: var(--key-width, 0); }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='meta'] { flex: none; flex-wrap: nowrap; gap: var(--dodd-space-sm); overflow-x: visible; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='meta'] > [data-part='cell']:nth-child(1) { display: flex; min-width: 56px; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='meta'] > [data-part='cell']:nth-child(2) { display: flex; min-width: 88px; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='meta'] > [data-part='cell']:nth-child(n)::before { content: none; }
+  .dodd-panel-section .dodd-rows > .dodd-row > [data-part='status'] { flex: none; min-width: 72px; }
+}
+.dodd-panel-section .dodd-row > [data-part='lead'] > .dodd-status > [data-part='label'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dodd-rows-waiting .dodd-time { color: var(--dodd-color-amber); }
+
+/* A fold with rows: they fill it, and the way to all of it stands under them. */
+.dodd-stream { --disclosure-height: var(--dodd-size-row-min); --disclosure-padding: 0; --row-min-height: calc(var(--dodd-size-control) + var(--dodd-space-sm)); overflow: clip; }
+/* A step without a task is as much a step as one that leads somewhere. */
+.dodd-panel-section .dodd-stream .dodd-row > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text); font-weight: var(--dodd-type-body-weight); }
+.dodd-stream > [data-part='content'] > .dodd-link { display: flex; align-items: center; min-height: var(--dodd-size-control); padding-inline: var(--dodd-space-md); border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-none { margin: 0; color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+
+/* ---- Linked records (LinkedRecords.tsx): what it is on the left, the record on the right ---- */
+.dodd-linked { display: grid; margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.dodd-linked > div { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); min-height: var(--dodd-size-control); }
+.dodd-linked dt { flex: none; }
+.dodd-linked dd { min-width: 0; margin: 0; overflow-wrap: anywhere; text-align: end; }
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-stream { --row-min-height: var(--dodd-size-control-phone); }
+  .dodd-linked > div, .dodd-linked .dodd-link, .dodd-stream > [data-part='content'] > .dodd-link { min-height: var(--dodd-size-control-phone); }
+  .dodd-linked .dodd-link { display: inline-flex; align-items: center; justify-content: flex-end; min-width: var(--dodd-size-control-phone); }
+}

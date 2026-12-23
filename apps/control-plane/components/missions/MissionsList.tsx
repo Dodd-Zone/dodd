@@ -1,0 +1,55 @@
+"use client";
+
+// The Missions list (frame 0044): which bodies of work are active, and how far along each one is. A row opens the mission beside the list.
+// What can be filtered is lib/pages/mission-fields.ts. Pinned by scripts/missions.selftest.ts and e2e/specs/36-missions-list.spec.mjs.
+
+import Link from "next/link";
+import { MissionRow, ROW_LAYOUTS } from "@dodd/ui";
+import { ListPage } from "@/components/page/ListPage";
+import { useRecordPanel } from "@/components/page/RecordPanel";
+import type { Loading } from "@/components/page/use-page-view";
+import { TiesContext, TiesNote, useTies } from "@/components/page/use-ties";
+import { missionFields, statusMark, type MissionsView } from "@/lib/pages/mission-fields";
+import { MISSION } from "./MissionPanel";
+
+/** On a phone the status stands beside the key: what waits and who works comes later than the row, and then still has room on its line. */
+const COLUMNS = { ...ROW_LAYOUTS.mission, statusFirst: true };
+/** While no mission has a project there is no column for it. */
+const WITHOUT_KEYS = { ...ROW_LAYOUTS.mission, key: undefined };
+/** What the page names itself when it can't read it, and what hides nothing of a mission. */
+const NAMED = ["tasks", "mission", "roadmap", "inbound", "project"];
+
+const anyProject = (view?: MissionsView) => !view || view.rows.some((m) => m.project);
+
+export function MissionsList({ view }: { view?: Loading<MissionsView> }) {
+  const mission = useRecordPanel(MISSION);
+  const ties = useTies();
+  return (
+    <TiesContext.Provider value={ties.now}>
+      <ListPage<MissionsView>
+        view={view}
+        noun={["mission", "missions"]}
+        layout={(read) => (anyProject(read) ? COLUMNS : WITHOUT_KEYS)}
+        fields={missionFields}
+        events="/api/missions/events"
+        skeleton={{ rows: 12 }}
+        notes={({ asOf }) => <TiesNote ties={ties} asOf={asOf} named={NAMED} />}
+        row={(m, clock, read) => {
+          const tie = ties.now?.missions[m.slug];
+          const agent = tie?.working[0];
+          return (
+            <MissionRow
+              key={m.slug} as={Link} {...clock} {...mission.link(m.slug)} recordKey={anyProject(read) ? (m.project ?? null) : undefined} title={m.title}
+              className={m.progress.total ? undefined : "dodd-row-unplanned"} progress={m.progress} lastActivity={m.lastActivity} status={statusMark(m.status)}
+              waiting={{ count: tie?.waiting.length ?? 0 }}
+              // The row only says that one works; how long is in the panel.
+              session={agent && { startedAt: clock.now, href: agent.href }}
+            />
+          );
+        }}
+        record={mission.record}
+        panel={mission.panel}
+      />
+    </TiesContext.Provider>
+  );
+}

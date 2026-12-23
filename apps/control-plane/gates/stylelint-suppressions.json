@@ -71,11 +71,6 @@
       "count": 32
     }
   },
-  "apps/control-plane/app/styles/missions.css": {
-    "selector-disallowed-list": {
-      "count": 106
-    }
-  },
   "apps/control-plane/app/styles/packs.css": {
     "selector-disallowed-list": {
       "count": 49
@@ -119,7 +114,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 148
+      "count": 156
     }
   },
   "apps/control-plane/app/styles/sessions.css": {

@@ -6,8 +6,10 @@ import { eventually } from "./page.mjs";
 
 /** The widths a page must work at (RD-26, check 5). */
 export const WIDTHS = [360, 390, 768, 1024, 1440, 1920, 2560];
-const LINKS = ".dodd-page .dodd-row a[data-part='title']";
-export const rows = (page) => page.locator(".dodd-page .dodd-row");
+/** Not those of a record beside it. */
+const ROWS = ".dodd-page > [data-part='list'] .dodd-row";
+const LINKS = `${ROWS} a[data-part='title']`;
+export const rows = (page) => page.locator(ROWS);
 export const links = (page) => page.locator(LINKS);
 /** "12 of 14", also where the count is not drawn (a phone). */
 export const count = async (page) => (await page.locator(".dodd-page .dodd-toolbar [data-part='live']").textContent()).replace(/ shown$/, "");
