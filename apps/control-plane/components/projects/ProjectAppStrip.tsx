@@ -1,6 +1,6 @@
 // The strip above a project app (frame 0122 H8; on a phone the one-line "Grants (N)" of 0126): which app this is, what it is allowed to do right now
-// (each capability a word and a glyph, never colour alone), a link to review that on the Access tab, and
-// the way back to the native Overview. Server-safe; it reads the same capability list as the Access tab.
+// (each capability a word and a glyph, never colour alone), a link to review that under App access, and
+// the way back to the native Overview. Server-safe; it reads the same capability list as App access.
 
 import Link from "next/link";
 import { accessRows } from "@/lib/project-access";
@@ -12,7 +12,7 @@ export function ProjectAppStrip({ projectKey, projectName, access }: { projectKe
   return (
     <>
     <p className="pj-strip-compact" role="region" aria-label="Access granted to this app">
-      <span>Grants ({rows.length})</span> · <Link href={`/projects/${projectKey}?tab=access`}>Review access</Link> · <Link href={`/projects/${projectKey}?tab=overview`}>Native Overview</Link>
+      <span>Grants ({rows.length})</span> · <Link href={`/projects/${projectKey}?tab=settings#access`}>Review access</Link> · <Link href={`/projects/${projectKey}?tab=overview`}>Native Overview</Link>
     </p>
     <div className="pj-strip" role="region" aria-label="Access granted to this app">
       <span className="pj-strip-name">Custom workspace · {label} <small>{projectName ? `Project-scoped to ${projectName} (${projectKey})` : "runs in the host, isolated"} · Opening performs no writes</small></span>
@@ -22,7 +22,7 @@ export function ProjectAppStrip({ projectKey, projectName, access }: { projectKe
         )) : <li>No access granted</li>}
       </ul>
       <span className="pj-strip-links">
-        <Link href={`/projects/${projectKey}?tab=access`}>Review access</Link>
+        <Link href={`/projects/${projectKey}?tab=settings#access`}>Review access</Link>
         <Link href={`/projects/${projectKey}?tab=overview`}>Native Overview</Link>
       </span>
     </div>

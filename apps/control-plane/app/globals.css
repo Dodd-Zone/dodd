@@ -61,6 +61,7 @@
 @import "@dodd/ui/compare-files.css";
 @import "@dodd/ui/applied-confirmation.css";
 @import "@dodd/ui/decision-bar.css";
+@import "@dodd/ui/value-widget.css";
 @import "@dodd/ui/working-now.css";
 @import "./styles/tokens.css";
 @import "./styles/primitives.css";
@@ -80,6 +81,7 @@
 @import "./styles/dodd-feedback.css";
 @import "./styles/dodd-review.css";
 @import "./styles/dodd-missions.css";
+@import "./styles/dodd-project.css";
 @import "./styles/dodd-jobs.css";
 @import "./styles/register.css";
 @import "./styles/review.css";

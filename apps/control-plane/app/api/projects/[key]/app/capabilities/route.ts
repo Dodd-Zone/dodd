@@ -1,6 +1,6 @@
 // GET /api/projects/:key/app/capabilities: each capability the approved app declares or the
 // grant names, with its state and the reason it is off; the app's artifact and the grant
-// store revision for the Access tab. Reads only. docs/project-hub.md.
+// store revision for App access. Reads only. docs/project-hub.md.
 import { NextResponse } from "next/server";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { capabilitiesResponse } from "@/lib/project-app-api";
