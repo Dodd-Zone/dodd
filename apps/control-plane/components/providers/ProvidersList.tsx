@@ -92,7 +92,7 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
           toolbar={TOOLBAR}
           groups={{
             of: (home) => home.agent,
-            head: (id, rows) => ({ label: SESSION_AGENTS.find((a) => a.id === id)?.label, count: rows.length, level: 2, ref: id === SESSION_AGENTS[0]!.id ? first : undefined }),
+            head: (id, _, found) => ({ label: SESSION_AGENTS.find((a) => a.id === id)?.label, count: found.length, level: 2, ref: id === SESSION_AGENTS[0]!.id ? first : undefined }),
           }}
           notes={(read) => <SettingsAlerts skipped={read.skipped} settingsUnread={read.settingsUnread} focusAfter={first} />}
           row={(home, clock) => (
@@ -101,7 +101,7 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
               meta={[
                 <Tag key="reads" label="Sessions" />,
                 sessionsFound(home.sessions),
-                home.sessions === 0 ? "never" : <Time key="last" value={home.last} {...clock} format="ago" exact={false} />,
+                home.sessions === 0 ? "never" : <Time key="last" value={home.last} {...clock} format="ago" exact="row" />,
               ]}
             />
           )}

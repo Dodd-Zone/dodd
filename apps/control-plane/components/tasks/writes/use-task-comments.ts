@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addTaskComment, listTaskComments, type TaskComment } from "@/lib/tasks-client";
-import { useTyped } from "@/lib/typed-text";
+import { afterSending, useTyped } from "@/lib/typed-text";
 
 const POLL_MS = 20_000;
 
@@ -39,7 +39,7 @@ export function useTaskComments(taskId: string) {
     try {
       const c = await addTaskComment(taskId, v);
       setComments((cs) => [...(cs ?? []), c]);
-      setText((now) => (now === typed ? "" : now)); // what was typed since is another comment
+      setText(afterSending(typed, "")); // what was typed since is another comment
       setTimeout(() => endRef.current?.scrollIntoView({ block: "nearest" }), 0);
     } catch (e) {
       setError(`Not saved: ${(e as Error).message}. Your text is still here.`);
