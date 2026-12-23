@@ -102,7 +102,7 @@ flow("review.list", both, async ({ page, phone, go }) => {
 
 flow("review.address", desktop, async ({ page, go }) => {
   const q = await queue(), of = (fits) => q.items.filter((i) => i.decidable && fits(i)).length;
-  for (const [address, n] of [["?kind=lesson", of((i) => i.kind === "lesson")], ["?kind=lesson,question", of((i) => ["lesson", "question"].includes(i.kind))], ["?project=ORBIT", of((i) => i.project === "ORBIT")], ["?q=port", of((i) => /port/i.test(`${i.title} ${i.effect} ${i.askedBy?.label} ${i.project}`))], ["?kind=nonsense", 14]]) {
+  for (const [address, n] of [["?kind=lesson", of((i) => i.kind === "lesson")], ["?kind=lesson,question", of((i) => ["lesson", "question"].includes(i.kind))], ["?project=ORBIT", of((i) => i.project === "ORBIT")], ["?q=port", of((i) => /port/i.test(`${i.title} ${i.effect} ${i.askedBy?.label} ${i.project}`))], ["?kind=nonsense", 0]]) {
     await go(url(address));
     await eventually(async () => assert.equal(await count(page), `${n} of 14`, address));
   }
