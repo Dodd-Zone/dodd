@@ -1,14 +1,14 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { askConfirm } from "@/components/shell/AppDialog";
+import { askDiscard } from "@/components/shell/AppDialog";
 import { keepNoteDraft, noteDraft } from "@/lib/note-draft";
 
 /** Whether the editor of the note `id` may close: at once when nothing is typed in it, else the owner is asked, and "yes" throws the text away. */
 export async function mayDiscard(id: string): Promise<boolean> {
   const draft = noteDraft(id);
   if (!draft) return true;
-  const yes = await askConfirm(`"${draft.doc.title}" has text that is not saved. It can't be brought back.`, { title: "Discard what you typed?", confirmLabel: "Discard", cancelLabel: "Keep editing" });
+  const yes = await askDiscard(`"${draft.doc.title}" has text that is not saved. It can't be brought back.`);
   if (yes) keepNoteDraft(id, null);
   return yes;
 }

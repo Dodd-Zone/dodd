@@ -272,9 +272,9 @@ async function main() {
   const { waitingWords } = await import("../lib/pages/words");
   const { doneThisWeek } = await import("../lib/pages/project");
   await check("what waits, in words; nothing where the items are not the ones that were counted", () => {
-    const items = [{ kind: "question" }, { kind: "candidate" }, { kind: "lesson" }, { kind: "feedback" }] as const;
-    assert.equal(waitingWords(items, 4), "1 question · 2 lessons · 1 feedback");
-    assert.deepEqual([waitingWords(items, 5), waitingWords(items, null), waitingWords([], 0)], ["", "", ""]);
+    const items = [{ kind: "question" }, { kind: "candidate" }, { kind: "lesson" }, { kind: "feedback" }, { kind: "owner" }] as const;
+    assert.equal(waitingWords(items, 5), "1 question · 2 lessons · 1 feedback · 1 action");
+    assert.deepEqual([waitingWords(items, 6), waitingWords(items, null), waitingWords([], 0)], ["", "", ""]);
   });
   await check("done this week: today and the six days before it, against the seven before", () => {
     const flow = Array.from({ length: 14 }, (_, i) => ({ day: `2026-01-${i + 1}`, opened: 0, closed: 9, done: i < 7 ? 1 : 2 }));

@@ -157,7 +157,7 @@ export async function loadTies(): Promise<Ties> {
   // The one read that is awaited comes first. What follows is read in one go, so a task and the agent that names it
   // are of the same moment. The shared counter's read never waits for Inbound: a request of it has no project, task or
   // mission anyway.
-  let open: Awaited<ReturnType<typeof loadOpenItems>> = { items: [], foundIn: new Map(), unread: [] };
+  let open: Awaited<ReturnType<typeof loadOpenItems>> = { items: [], ownerActions: [], foundIn: new Map(), unread: [] };
   try {
     open = await loadOpenItems();
     unread.push(...open.unread);
@@ -227,7 +227,7 @@ export async function loadTies(): Promise<Ties> {
     return rows;
   });
 
-  return buildTies({ items: open.items, foundIn: open.foundIn, tasks: listed ?? [], projectKey, missions, homes, steps: new Map([...steps.byTask].map(([task, uses]) => [task, uses.map((step) => step.key)])), repos, presence, unread });
+  return buildTies({ items: open.items, ownerActions: open.ownerActions, foundIn: open.foundIn, tasks: listed ?? [], projectKey, missions, homes, steps: new Map([...steps.byTask].map(([task, uses]) => [task, uses.map((step) => step.key)])), repos, presence, unread });
 }
 
 /** One task's part of it, for the task's own panel: the steps that use it, and the agents that work on it. `tasks`: every one, as an agent
@@ -249,6 +249,6 @@ export function tiesOfTask(id: string, tasks: readonly Task[], unread: TieUnread
     unread.push({ source: "presence", reason: "The working agents can't be read." });
   }
   // The task is its own one place here, so the answer holds only what is on it.
-  const nothing = { items: [], foundIn: new Map(), projectKey: () => null, missions: new Set<string>(), homes: new Map(), repos: new Map(), unread: [] };
+  const nothing = { items: [], ownerActions: [], foundIn: new Map(), projectKey: () => null, missions: new Set<string>(), homes: new Map(), repos: new Map(), unread: [] };
   return { steps, working: buildTies({ ...nothing, tasks, steps: new Map([[id, [id]]]), presence }).steps[id]?.working ?? [] };
 }

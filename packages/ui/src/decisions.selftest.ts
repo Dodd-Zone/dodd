@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup as render } from 'react-dom/server';
 import { decisionExamples } from './examples/decisions.tsx';
-import { AppliedConfirmation, DecisionBar, DECISION_STATES, PropertiesLine, PropertyChip, PROPERTY_STATES, type AppliedConfirmationProps, type DecisionBarProps, type DecisionChoice, type PropertyChipProps } from './index.ts';
+import { AppliedConfirmation, DecisionBar, DECISION_STATES, NOTHING_TYPED, PropertiesLine, PropertyChip, PROPERTY_STATES, type AppliedConfirmationProps, type DecisionBarProps, type DecisionChoice, type PropertyChipProps } from './index.ts';
 import { textInMarkup } from './markup-text.ts';
 
 let passed = 0;
@@ -75,6 +75,13 @@ test('Decision bar: each choice says what it does and what it still needs', () =
   assert.ok(!html.includes('data-blocked'), 'a tick can be made here');
   assert.ok(bar({ choices: [{ ...LESSON[1], needsNote: true }], note: { label: 'Why' } }).includes('First fill in “Why”'));
   assert.throws(() => bar({ choices: [{ ...LESSON[0], needs: ['seen'] }] }), /approve needs seen, which is not one of the checks/);
+});
+
+test('Decision bar: what the host kept stands in its fields, and counts as typed', () => {
+  const choices = [{ ...LESSON[1], needsNote: true }, { id: 'other', label: 'Answer', effect: 'Sends it', field: { label: 'Your answer' } }], note = { label: 'Why' };
+  const empty = bar({ choices, note, typed: NOTHING_TYPED }), kept = bar({ choices, note, typed: { note: 'Built already.', texts: { other: 'Port 4300' } } });
+  assert.ok(empty.includes('First fill in “Why”') && !empty.includes('Port 4300'));
+  assert.ok(!kept.includes('First fill in') && kept.includes('>Built already.</textarea>') && kept.includes('>Port 4300</textarea>'), kept);
 });
 
 test('Decision bar: choices are offered only while nothing is decided', () => {
