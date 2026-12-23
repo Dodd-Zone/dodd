@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentView } from "../lib/content-model-client";
-import { formOf, keepNoteDraft, noteDraft, onto, sameText, type NoteDraft } from "../lib/note-draft";
+import { displayTitle } from "../lib/format/display";
+import { formOf,keepNoteDraft, noteDraft, onto, sameText, type NoteDraft } from "../lib/note-draft";
 import type { ListedDocument } from "../lib/pages/library";
 import { libraryFields, libraryQuery } from "../lib/pages/library-fields";
 import { everything, matching } from "../lib/pages/list-spec";
@@ -44,6 +45,9 @@ test("the rows and the ready-made filters", () => {
   ]);
   assert.deepEqual(links(draw("", { counts: {}, active: undefined }).html).map((l) => l[1]), [undefined, undefined], "no number and no status, and none made up");
   assert.deepEqual(links(draw("item=inbox/n.md").html).map((l) => l[2]).at(-1), "/library?updated=7d&item=inbox%2Fn.md", "the open document stays");
+  // The one that is set is marked and takes only its own filters away.
+  const set = (query: string) => [...draw(query).html.matchAll(/<a [^>]*aria-current="true"[^>]*href="([^"]*)"|<a [^>]*href="([^"]*)"[^>]*aria-current="true"/g)].map((m) => (m[1] ?? m[2])!.replaceAll("&amp;", "&"));
+  assert.deepEqual(["", "type=report", "type=report&status=unread", "type=report&status=unread&updated=7d&q=health&item=inbox/n.md"].map(set), [[], [], ["/library"], ["/library?updated=7d&q=health&item=inbox%2Fn.md", "/library?type=report&status=unread&q=health&item=inbox%2Fn.md"]]);
   assert.match(draw("view=stale").html, /That view no longer exists; showing everything/);
   assert.match(draw("", { rows: [], counts: {} }).html, /No documents yet/);
   assert.match(draw("type=project").html, /No documents match these filters/);
@@ -69,11 +73,21 @@ test("search, filters and sort", () => {
     return matching(fields, { ...everything(fields), ...values } as never, ROWS).map((d) => ROWS.indexOf(d));
   };
   assert.deepEqual(found({ q: "payouts atlas" }), [2], "every word, wherever it stands");
-  assert.deepEqual(found({ q: "vendor" }, { term: "vendor", ids: new Set(["missions/b/README.md"]) }), [3, 4], "a document that has the words in its text");
+  assert.deepEqual(found({ q: "vendor" }, { term: "vendor", ids: new Set(["missions/b/README.md"]) }), [4, 3], "a document that has the words in its text comes after one that has them in its title");
   assert.deepEqual(found({ q: "vendors" }, { term: "vendor", ids: new Set(["missions/b/README.md"]) }), [], "an answer for other words is none for these");
-  assert.deepEqual([found({ updated: "7d" }), found({ updated: "90d" })], [[0, 1, 2], [0, 1, 2, 3]]);
+  // The title first, then what else the row says, then the texts: a later answer of the server moves no row that is there, in any order.
+  const audit = { term: "payouts", ids: new Set(["ops-runs/health/1.md", "missions/a/README.md"]) };
+  assert.deepEqual([found({ q: "payouts" }), found({ q: "payouts" }, audit), found({ q: "payouts", sort: "title" }, audit)], [[2], [2, 0], [2, 0]]);
+  assert.deepEqual([found({ q: "a" }), found({ q: "missions", sort: "title" }, { term: "missions", ids: new Set(["inbox/n.md"]) })], [[0, 1, 2, 3, 4], [2, 3, 4]]);
+  assert.deepEqual(found({ q: " " }), [0, 1, 2, 3, 4], "a space searches for nothing");
+  assert.deepEqual([found({ updated: "7d" }),found({ updated: "90d" })], [[0, 1, 2], [0, 1, 2, 3]]);
   assert.deepEqual([found({ status: "unread" }), found({ job: "health" }), found({ tag: "daily" })], [[0], [0, 1], [0]]);
   assert.deepEqual(found({ sort: "title" }), [2, 4, 0, 1, 3]);
+});
+
+test("a title that a job wrote with a number", () => {
+  const said = (title: string) => displayTitle({ title });
+  assert.deepEqual(["1 worktree(s) removable, 34 need attention", "Report: 3 file(s), 1 link(s)", "The file(s) of 2026"].map(said), ["1 worktree removable, 34 need attention", "3 files, 1 link", "The file(s) of 2026"]);
 });
 
 test("the addresses from before this page", () => {
