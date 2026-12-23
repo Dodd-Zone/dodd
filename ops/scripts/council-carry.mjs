@@ -27,6 +27,8 @@ import { waitAtMost } from './lib/gh.mjs';
 
 /** No new proof starts this long after the first one: the reporter's job ends after two minutes, and the queue comes first. */
 export const PROOF_WINDOW_MS = 40_000;
+/** How long the fetch of a proof may take. None is started with less time than that: one that is cut off deletes the local copy. */
+export const FETCH_MS = 40_000;
 
 /** The open pull requests into `stage` whose head is a two-parent commit (readRound). Throws when gh fails. */
 export const mergedHeads = (repo, env) => readRound(repo, env, { queue: false }).pulls;
@@ -82,7 +84,7 @@ export function cleanStageMerge({ dir, url, head, reviewed }) {
   }
   const STAGE = 'refs/carry/stage';
   try {
-    must(dir, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', url, `+refs/heads/${INTEGRATION_BRANCH}:${STAGE}`, `+${head}:refs/carry/head`], { timeoutMs: 40_000 });
+    must(dir, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', url, `+refs/heads/${INTEGRATION_BRANCH}:${STAGE}`, `+${head}:refs/carry/head`], { timeoutMs: FETCH_MS });
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
     throw e;
@@ -145,6 +147,7 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, pulls 
         continue;
       }
       settled = tip !== null && before.baseSha === baseSha && old.status.description === approval.description;
+      if (waitAtMost(FETCH_MS) < FETCH_MS) throw new Error('no time left in this run');
       const proof = prove({ dir, url, head, reviewed });
       if (!proof.ok) {
         row.reason = proof.why;

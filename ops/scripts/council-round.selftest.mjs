@@ -12,8 +12,8 @@ import { carryOnce } from './council-carry.mjs';
 import { judgeGroup } from './council-gate.mjs';
 import { RUN_MS, reportOnce, writeLastRun } from './council-queue-reporter.mjs';
 import { codeVersion, levelWith, openMemory, readRound } from './council-round.mjs';
-import { appEnv, councilConfig } from './lib/council.mjs';
-import { computeLevel } from './lib/council-pass.mjs';
+import { appEnv, baseCovered, councilConfig, councilStatusOf, prNow } from './lib/council.mjs';
+import { attestPr, computeLevel } from './lib/council-pass.mjs';
 import { endBy, runGh, waitAtMost } from './lib/gh.mjs';
 import { world as prWorld } from './fixtures/council-pr-world.mjs';
 
@@ -132,7 +132,7 @@ rejudged('the status on the group is gone', (st) => { st.statuses[group(12)] = [
 rejudged('the status on the group has another state', (st) => { st.statuses[group(12)][0].state = 'failure'; });
 rejudged('the status on the group has another text', (st) => { st.statuses[group(12)][0].description = 'merge group: something else'; });
 rejudged('the status on the group is from somebody else', (st) => { st.statuses[group(12)][0].creator = { login: 'council-app[bot]', id: 5002 }; });
-for (const [name, act] of [["GitHub's list of commits is behind the head", (st) => { st.prs[12].lastCommit = hex(98); }], ['more CI runs than the answer lists', (st) => { st.set = { 'mergeQueue.entries.nodes.1.pullRequest.commits.nodes.0.commit.checkSuites.totalCount': 40 }; }]]) {
+for (const [name, act] of [["GitHub's list of commits is behind the head", (st) => { st.prs[12].lastCommit = hex(98); }], ["GitHub's list of commits is empty", (st) => { st.set = { 'mergeQueue.entries.nodes.1.pullRequest.commits.nodes': [] }; }], ['more CI runs than the answer lists', (st) => { st.set = { 'mergeQueue.entries.nodes.1.pullRequest.commits.nodes.0.commit.checkSuites.totalCount': 40 }; }]]) {
   rejudged(name, act);
   r = report({ memory: open() });
   check(`... and in every run, since it is not certain: ${name}`, judged.join('|') === '12', judged);
@@ -215,7 +215,7 @@ const stopped = (name, act, env = {}) => {
 for (const field of ['ref', 'mergeQueue', Q, `${Q}.nodes`, `${Q}.pageInfo`, `${Q}.pageInfo.hasNextPage`, `${Q}.totalCount`, `${N}.baseCommit`, `${N}.headCommit`, `${N}.headCommit.status`, `${N}.pullRequest`,
   ...['number', 'state', 'headRefOid', 'baseRefName', 'baseRefOid', 'timelineItems', 'commits'].map((f) => `${N}.pullRequest.${f}`),
   ...['oid', 'status', 'status.context', 'status.context.state', 'status.context.description', 'status.context.creator', 'checkSuites', 'checkSuites.totalCount', 'checkSuites.nodes.0.updatedAt', 'checkSuites.nodes.0.status', 'checkSuites.nodes.0.conclusion'].map((f) => `${C}.${f}`),
-  P, `${P}.nodes`, `${P}.pageInfo`, `${P}.totalCount`, ...['number', 'headRefOid', 'baseRefOid', 'commits'].map((f) => `${P}.nodes.0.${f}`), ...['oid', 'status', 'parents', 'parents.nodes.0.status'].map((f) => `${M}.${f}`)]) stopped(`without ${field}`, (st) => { st.drop = [field]; });
+  P, `${P}.nodes`, `${P}.pageInfo`, `${P}.totalCount`, ...['number', 'headRefOid', 'baseRefOid', 'commits', 'commits.nodes'].map((f) => `${P}.nodes.0.${f}`), `${N}.pullRequest.commits.nodes`, C, M, ...['oid', 'status', 'parents', 'parents.nodes.0.status'].map((f) => `${M}.${f}`)]) stopped(`without ${field}`, (st) => { st.drop = [field]; });
 stopped('an entry that is null', (st) => { st.set = { [N]: null }; });
 stopped('a page that is cut', (st) => { st.set = { [`${Q}.totalCount`]: 4 }; });
 stopped('a page of pull requests that is cut', (st) => { st.set = { [`${P}.totalCount`]: 2 }; });
@@ -228,6 +228,11 @@ again();
 change((st) => { st.statuses[hex(12)][0].state = 'failure'; });
 r = report({ memory: open(), env: { ...base, STUB_FAIL: 'pulls/12' } });
 check('a lookup of the judge that fails: retry, nothing posted, and the group is judged again in the next run', r.res.failed === true && r.res.groups[1].outcome === 'retry' && posts().length === 3 && report({ memory: open() }).res.groups[1].state === 'failure', r.res);
+
+again();
+change((st) => { st.openPrs = [20, 30].map((n) => ({ number: n, head: hex(n), parents: [hex(n + 1), hex(n + 2)] })); st.set = { [`${P}.nodes.0.commits.nodes`]: [] }; });
+r = counted(() => readRound(REPO, appEnv(base, cfg)));
+check('an open pull request with an empty list of commits is passed over, and the others and the queue are read', r.res.pulls.map((p) => p.number).join() === '30' && r.res.open.join() === '20,30' && r.res.groups.length === 3, r.res);
 
 // --- pages
 put(world());
@@ -398,6 +403,14 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   change((st) => { delete st.lag; for (const s of st.statuses[group(11)]) delete s.hidden; });
   res = tryReport({ env: OTHER });
   check('another app, visible only in the next run: that run stops for good, before it posts again', res.code === 'wrong-token' && res.groups[0].outcome === 'error' && posts().length === 1, res);
+  // the way back: the token is right again, with the same configuration
+  res = tryReport();
+  check('... with the right token again, the next run posts', res.code === undefined && res.groups[0].outcome === 'posted' && posts().length === 2 && posts()[1].state === 'success', res);
+  late(0, { env: OTHER });
+  res = tryReport({ env: OTHER });
+  check('a stop at once, and the token is still wrong: the next run stops again', res.code === 'wrong-token' && posts().length === 2, res);
+  res = tryReport();
+  check('... and with the right token the next run posts', res.code === undefined && res.groups[0].outcome === 'posted' && posts().length === 3, res);
   late(LATE, { env: OTHER, memory: null });
   change((st) => { delete st.lag; for (const s of st.statuses[group(11)]) delete s.hidden; });
   res = tryReport({ env: OTHER, memory: null });
@@ -455,7 +468,7 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   const missing = () => get().queue.map((q) => q.pullRequest.number).filter((n) => !statusOn(n));
   const fresh = (st) => { put(st); fs.rmSync(memoryFile, { force: true }); fs.rmSync(last, { force: true }); t = Date.parse('2026-12-23T00:00:00Z'); };
   /** One run at the next full minute: { res, ms (how long it took), judged, carried (was carrying started?) }. */
-  const run = ({ slow = 15_000, hangs = [], ...over } = {}) => {
+  const run = ({ slow = 15_000, hangs = [], attest = () => ({ ok: true, why: '' }), ...over } = {}) => {
     t = Math.ceil((t + 1) / MINUTE) * MINUTE;
     const start = t;
     seen.length = 0;
@@ -467,7 +480,7 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
         const wait = hangs.includes(a.expected[0]) ? Infinity : slow;
         const ms = waitAtMost(wait);
         t += ms;
-        return ms < wait ? { ok: false, retry: true, settled: false, prs: [], summary: 'lookup failed (ETIMEDOUT)' } : judgeGroup({ ...a, attest: () => ({ ok: true, why: '' }) });
+        return ms < wait ? { ok: false, retry: true, settled: false, prs: [], summary: 'lookup failed (ETIMEDOUT)' } : judgeGroup({ ...a, attest });
       },
       ...over,
     });
@@ -498,11 +511,12 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   check('... and is done by the next run', one.judged === '15' && missing().length === 0, one);
 
   // a withdrawal behind six new groups
-  for (const [name, act] of [
+  for (const [name, act, attested] of [
     ['its PASS became a FIX', (st) => { st.statuses[hex(17)].unshift(pass(17, { state: 'failure' })); }],
     ['its PASS is gone', (st) => { st.statuses[hex(17)] = []; }],
     ['its PASS is from somebody else', (st) => { st.statuses[hex(17)][0].creator = { login: 'mallory', id: 777 }; }],
     ['it was closed', (st) => { st.prs[17].state = 'closed'; }],
+    ['it goes into another branch', (st) => { st.prs[17].base = 'main'; st.prs[17].moves = 1; st.canned[`repos/${REPO}/issues/17/timeline?per_page=100&page=1`] = [{ event: 'base_ref_changed', created_at: '2026-12-20T00:00:00Z' }]; }, true],
     ['it has another head, with a PASS', (st) => { st.prs[17].head = hex(99); st.statuses[hex(99)] = [pass(17)]; }],
     ['GitHub is still reading its new head', (st) => { st.prs[17].head = hex(99); st.prs[17].lastCommit = hex(17); }],
   ]) {
@@ -510,13 +524,77 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
     st.statuses[group(17)] = [{ context: 'dodd/council', state: 'success', description: 'merge group: council PASS on #17', creator: APP }];
     act(st);
     fresh(st);
-    one = run();
+    one = run(attested ? { attest: attestPr } : {});
     check(`a withdrawal behind six new groups is posted first: ${name}`, one.judged.startsWith('17,11') && posts()[0].state === 'failure' && statusOn(17).state === 'failure' && one.res.groups.map((g) => g.prs[0]).join() === '11,12,13,14,15,16,17', { one, posts: posts() });
   }
   const st = world(3);
   st.statuses[group(11)] = [{ context: 'dodd/council', state: 'success', description: 'merge group: council PASS on #11', creator: APP }];
   fresh(st);
   check('a success that still holds is looked at after the groups without a status', run().judged === '12,13,11');
+
+  // our success, and the memory gave it for other facts: before the groups without a status
+  for (const [name, act, want] of [
+    ['its CI runs again', (s) => { s.suites = { [hex(17)]: newRun({ databaseId: 2 }) }; }, '17,11,12,13,14'],
+    ['it went into another branch and back', (s) => { s.prs[17].moves = 2; }, '17,11,12,13,14'],
+    ['nothing (the check itself: it is not judged)', () => {}, '11,12,13,14,15'],
+  ]) {
+    fresh(world(7));
+    run();
+    run();
+    change((s) => { for (let n = 11; n < 17; n++) s.statuses[group(n)] = []; act(s); });
+    one = run();
+    check(`a success behind six groups without a status, and what changed is: ${name}`, one.judged === want, one);
+  }
+
+  // six pull requests in one group, each call takes one second
+  const six = (more = 0) => {
+    const s = world(6 + more);
+    for (const q of s.queue.slice(0, 6)) Object.assign(q, { baseCommit: { oid: B }, headCommit: { ...q.headCommit, oid: group(16) } });
+    return s;
+  };
+  const calls = (count, act) => (...args) => {
+    for (let i = 0; i < count; i++) {
+      const ms = waitAtMost(1_000);
+      t += ms;
+      if (ms < 1_000) throw new Error('ETIMEDOUT');
+    }
+    return act(...args);
+  };
+  const secondEach = { judge: (a) => { seen.push(a.expected.join()); return judgeGroup({ ...a, pr: calls(1, prNow), council: calls(1, councilStatusOf), covered: calls(1, baseCovered), attest: calls(7, () => ({ ok: true, why: '' })) }); } };
+  fresh(six());
+  one = run(secondEach);
+  check('a group of six pull requests, alone, gets its status in one run', one.res.groups.length === 1 && one.res.groups[0].outcome === 'posted' && one.res.groups[0].prs.length === 6 && one.ms >= 60_000 && one.ms <= RUN_MS, one);
+  fresh(six(1));
+  one = run(secondEach);
+  check('... while another group waits, it leaves time for that one', outcomes(one.res) === 'retry,posted' && one.ms <= RUN_MS, one);
+  one = run(secondEach);
+  check('... and is done in the next run', outcomes(one.res) === 'posted,unchanged' && one.ms <= RUN_MS, one);
+  fresh(world(1));
+  one = run({ hangs: [11] });
+  check('a group that is alone and hangs ends in time, and is a failure at once', one.res.groups[0].outcome === 'retry' && one.res.failed === true && one.ms <= RUN_MS, one);
+
+  // the record before approvals are carried, and the time that carrying needs
+  fresh(world(2));
+  let shown = null;
+  let atCarry = null;
+  run({ progress: (done) => { shown = outcomes(done); }, carry: () => { atCarry = shown; return []; } });
+  check('when approvals are carried, the record has every group as it ended', atCarry === 'posted,posted', atCarry);
+  shown = null;
+  run({ progress: (done) => { shown = outcomes(done); } });
+  check('... and a run that judged nothing writes only its end', shown === null, shown);
+  for (const [slow, want] of [[15_000, true], [15_500, false]]) {
+    fresh(world(4));
+    one = run({ slow });
+    check(`approvals are ${want ? '' : 'not '}carried with ${(RUN_MS - 4 * slow) / 1000} seconds left`, one.carried === want && one.res.failed === false && (one.res.carries[0]?.outcome === 'waiting') === !want, one);
+  }
+  put({ posts: [], queue: null, prs: { 7: { state: 'open', head: hex(0xc1) } }, statuses: { [hex(0xc2)]: [pass(7)] }, openPrs: [{ number: 7, head: hex(0xc1), parents: [hex(0xc2), hex(0xc3)] }], refs: { 'heads/stage': TIP } });
+  for (const [ms, want] of [[39_000, 0], [40_000, 1]]) {
+    let proofs = 0;
+    endBy(t + ms, () => t);
+    const [row] = carryOnce({ repo: REPO, env: appEnv(base, cfg), cfg, posters: new Set(['5001']), dir: carryDir, now: () => t, prove: () => { proofs++; return { ok: false, why: 'no' }; } });
+    endBy();
+    check(`with ${ms / 1000} seconds left, ${want ? 'the' : 'no'} proof of a carry is started`, proofs === want && row.outcome === (want ? 'refused' : 'retry'), row);
+  }
 
   // a run that is killed: what it did stays, and it doesn't look like one that ended
   const kill = (after) => {
@@ -593,7 +671,7 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   const ws = path.join(tmp, 'ws');
   const dir = path.join(ws, '.dodd', 'cache', 'council-queue-reporter');
   fs.mkdirSync(ws);
-  const run = (args = []) => counted(() => spawnSync(process.execPath, [path.join(HERE, 'council-queue-reporter.mjs'), '--repo', REPO, ...args], { encoding: 'utf8', env: { ...base, DODD_WORKSPACE_ROOT: ws } }));
+  const run = (args = [], env = {}) => counted(() => spawnSync(process.execPath, [path.join(HERE, 'council-queue-reporter.mjs'), '--repo', REPO, ...args], { encoding: 'utf8', env: { ...base, DODD_WORKSPACE_ROOT: ws, ...env } }));
   put(world(2));
   r = run(['--dry-run']);
   check('a dry run posts nothing and writes nothing', r.res.status === 0 && posts().length === 0 && !fs.existsSync(dir), r.res);
@@ -603,6 +681,16 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   check('the second run of the job starts gh once and exits 0', r.res.status === 0 && r.calls.join() === 'graphql' && posts().length === 2 && /unchanged success/.test(r.res.stdout) && names === 'last-run.json,queue-memory.json', { r, names });
   const written = JSON.parse(fs.readFileSync(path.join(dir, 'last-run.json'), 'utf8'));
   check('last-run.json has the fields it had, and says that the run ended', Object.keys(written).join() === 'at,repo,failed,error,fatal,groups,carries,small,unfinished' && written.unfinished === null, written);
+  // the stop, and the way back as the message names it: the right token, the same configuration, and last-run.json deleted
+  const other = { STUB_CREATOR: 'other-app[bot]', STUB_CREATOR_ID: '777' };
+  change((st) => { st.statuses[group(11)] = []; });
+  r = run([], other);
+  const stop = r.res.status;
+  r = run();
+  check('the command stops for the wrong app, and stays stopped with the right token', stop === 1 && r.res.status === 1 && r.calls.length === 0 && /not posting/.test(r.res.stderr) && posts().length === 3, r);
+  fs.rmSync(path.join(dir, 'last-run.json'));
+  r = run();
+  check('... until last-run.json is deleted: then it posts', r.res.status === 0 && posts().length === 4 && /posted success/.test(r.res.stdout), r);
   const kept = ['last-run.json', 'queue-memory.json'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
   check('neither file holds a token', kept.every((t) => !t.includes(TOKEN)));
   r = run(['--dry-run']);

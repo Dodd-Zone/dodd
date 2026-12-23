@@ -51,10 +51,11 @@ function statusOf(commit) {
   };
 }
 
-/** The commit at the head of a pull request, or null when GitHub's list of its commits is behind its head. */
+/** The commit at the head of a pull request, or null when GitHub's list of its commits is behind its head, or empty. */
 function headCommitOf(p) {
-  const commit = listOf(p.commits, 'commits of a pull request')[0]?.commit;
-  return given(commit?.oid, 'head commit of a pull request', 'string') === given(p.headRefOid, 'head of a pull request', 'string') ? commit : null;
+  const head = given(p.headRefOid, 'head of a pull request', 'string');
+  const [node] = listOf(p.commits, 'commits of a pull request');
+  return node && given(node.commit?.oid, 'head commit of a pull request', 'string') === head ? node.commit : null;
 }
 
 /** Everything about a queued pull request that its group's verdict depends on, or null when that is not certain (then it is judged in every run). */
@@ -223,6 +224,8 @@ export function openMemory({ file = null, owner, now = Date.now, warn = console.
       const e = data[kind][id];
       return e && e.key === key && e.at <= now() && now() - e.at < maxAge ? e.value : null;
     },
+    /** Is there an entry at all, for whatever facts? */
+    has: (kind, id) => Object.hasOwn(data[kind], id),
     keep(kind, id, key, value) {
       data[kind][id] = { key, at: now(), value };
       save();

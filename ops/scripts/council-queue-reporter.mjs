@@ -53,7 +53,7 @@ import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { replaceTokens } from '../../packages/core-lib/src/token-shapes.mjs';
-import { carryOnce } from './council-carry.mjs';
+import { FETCH_MS, carryOnce } from './council-carry.mjs';
 import { judgeGroup } from './council-gate.mjs';
 import { codeVersion, digest, levelWith, openMemory, readMemory, readRound, sameFacts } from './council-round.mjs';
 import { smallOnce } from './council-small.mjs';
@@ -71,11 +71,11 @@ export const RUN_MS = 105_000;
 /** Kept free at the end of a run: for the status of the group that was judged last, and of that for the post itself. */
 const POST_MS = 15_000;
 const LAST_MS = 7_000;
-/** A group is started only with this much time to judge it, and may take that long: one that hangs leaves time for the others. */
+/** A group is started only with this much time to judge it, and may take that long: one that hangs leaves time for the others. The last one may take all that is left. */
 const GROUP_MIN_MS = 20_000;
 const GROUP_MAX_MS = 45_000;
 /** Approvals are carried, and small changes looked at, only with this much time left and no group waiting. */
-const SPARE_MS = 30_000;
+const SPARE_MS = FETCH_MS + 5_000;
 /** A group that no run has reached for this long is a failure: the runs don't keep up. */
 const LATE_MS = 5 * 60_000;
 /** No small change is looked at this long after the start of a run. */
@@ -149,21 +149,24 @@ export class FatalError extends Error {
 }
 
 /**
- * Which group goes first. 0: our success stands on it, but by the listing the approval no longer holds (a pull request is closed, has another
- * head or no PASS); 1: our success, and the listing is not certain; 2: no status of ours, so the queue waits for it; 3: all others.
+ * Which group goes first. 0: our success stands on it, but by the listing the approval no longer holds (a pull request is closed, goes into
+ * another branch, has another head or no PASS); 1: our success, and the listing is not certain or shows something else than it was given for
+ * (<changed>); 2: no status of ours, so the queue waits for it; 3: all others.
  */
-function urgency(g, posters, botId) {
+function urgency(g, posters, botId, changed) {
   if (g.status?.creatorId !== botId) return 2;
   if (g.status.state !== 'success') return 3;
   if (!g.facts) return 1;
-  return g.facts.every((f) => f.state === 'open' && trustedCouncilPass(f.council, posters, f.number).ok) && g.facts.some((f) => f.head === g.merged) ? 3 : 0;
+  const holds = g.facts.every((f) => f.state === 'open' && f.base === INTEGRATION_BRANCH && trustedCouncilPass(f.council, posters, f.number).ok) && g.facts.some((f) => f.head === g.merged);
+  if (!holds) return 0;
+  return changed ? 1 : 3;
 }
 
 /**
  * One pass. Returns { groups: [{ head, prs, outcome, state, description, latencySec }], failed, carries, small }; outcome is
  * posted | unchanged | decided | landed (a failure not posted: the group commit is already in stage) | would-post (dry run) | retry (a transient failure, nothing posted) | error |
  * waiting (no time in this run; the next one goes on there). The rows are in queue order; the work is done by urgency, and what an earlier run
- * could not finish comes after the others of its kind. <progress> gets { failed, groups } whenever a group is about to be judged.
+ * could not finish comes after the others of its kind. <progress> gets { failed, groups } whenever a group is about to be judged, and after the last one.
  * `memory` (openMemory; none = everything is asked again) saves the work of a run in which nothing changed.
  * `carryDir` (the bare repository council-carry.mjs may use; none = no carrying) adds `carries`, its rows, and with cfg.smallChanges `small`, the rows of council-small.mjs.
  * Throws FatalError('wrong-token') when a status posted as the app was not created by the configured bot.
@@ -191,27 +194,32 @@ function pass({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = 
   const posters = trustedPosters(env, cfg);
   const out = round.groups.map((g) => ({ head: g.head, prs: g.prs, outcome: 'waiting', state: null, description: 'not finished in this run; the next one goes on here', latencySec: null }));
   let failed = false;
-  const order = round.groups.map((g, i) => ({ g, row: out[i], rank: urgency(g, posters, cfg.botId), tried: memory?.recall('tried', g.head, app) ?? 0 }));
-  for (const { g, row } of order.sort((a, b) => a.rank - b.rank || a.tried - b.tried)) {
+  const order = round.groups.map((g, i) => {
+    const key = digest([g.base, g.facts]);
+    const known = memory?.recall('groups', g.head, key);
+    // Judged before with exactly these facts, and the status the app has there is still the one from then: nothing to do.
+    const done = known && g.status?.creatorId === cfg.botId && g.status.state === known.status.state && g.status.description === known.status.description;
+    return { g, row: out[i], key, done: done ? known.row : null, rank: urgency(g, posters, cfg.botId, !known && memory?.has('groups', g.head)), tried: memory?.recall('tried', g.head, app) ?? 0 };
+  }).sort((a, b) => a.rank - b.rank || a.tried - b.tried);
+  const last = order.findLast(({ g, done }) => !done && !g.baseConflict)?.g;
+  for (const { g, row, key, done } of order) {
     if (g.baseConflict) {
       row.outcome = 'error';
       row.description = 'the queue entries of one group disagree on its base commit; nothing is posted';
       failed = true;
       continue;
     }
-    // Judged before with exactly these facts, and the status the app has there is still the one from then: nothing to do.
-    const key = digest([g.base, g.facts]);
-    const known = memory?.recall('groups', g.head, key);
-    if (known && g.status?.creatorId === cfg.botId && g.status.state === known.status.state && g.status.description === known.status.description) {
-      Object.assign(row, known.row);
+    if (done) {
+      Object.assign(row, done);
       continue;
     }
     if (left() < POST_MS + GROUP_MIN_MS) continue;
     progress({ failed, groups: out });
     memory?.keep('tried', g.head, app, now());
-    endBy(Math.min(now() + GROUP_MAX_MS, start + RUN_MS - POST_MS), now);
-    // The end of the run cut this one off, which says nothing about it: it waits, and doesn't lose its place.
-    const cutOff = () => left() <= POST_MS && (memory?.forget('tried', g.head), true);
+    const from = now();
+    endBy(Math.min(g === last ? Infinity : from + GROUP_MAX_MS, start + RUN_MS - POST_MS), now);
+    // The end of the run cut this one off before its time was over, which says nothing about it: it waits, and doesn't lose its place.
+    const cutOff = () => left() <= POST_MS && now() - from < GROUP_MAX_MS && (memory?.forget('tried', g.head), true);
     let verdict;
     try {
       verdict = judge({ repo, base: g.base, head: g.head, env: readEnv, posters, expected: g.prs, attest: (a) => attestPr({ ...a, tierOf: level }) });
@@ -244,6 +252,7 @@ function pass({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = 
       row.description = `the status was created by ${s.creator ?? 'nobody'} (id ${s.creatorId ?? 'none'}), not the configured council app bot ${cfg.botId}`;
       failed = true;
       memory?.forget('app', cfg.appId);
+      memory?.forget('unseen', g.head); // the stop is in last-run.json: once that is deleted, the next run posts with the token of then
       return new FatalError('wrong-token', `the token command's app is not the configured council app: ${row.description}. Fix DODD_COUNCIL_APP_TOKEN_CMD or DODD_COUNCIL_APP_BOT_ID; the reporter will not post again until the configuration changes or last-run.json is deleted`);
     };
     try {
@@ -317,6 +326,7 @@ function pass({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = 
       if (!['retry', 'error'].includes(row.outcome)) memory?.forget('tried', g.head);
     }
   }
+  if (last) progress({ failed, groups: out });
   endBy(start + RUN_MS, now);
   const spare = left() >= SPARE_MS && !out.some((row) => row.outcome === 'waiting');
   let carries = [];
