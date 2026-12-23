@@ -17,10 +17,11 @@ export interface OpenRecord<R> {
 }
 
 /**
- * The open record in its list. It is scrolled into view when it opens, and ↑/↓ (from a row, or from the title of its record, where Enter
+ * The open record in its list. It is scrolled into view once, when it opens, and ↑/↓ (from a row, or from the title of its record, where Enter
  * leads) and j/k (from anywhere but a field, where the owner has them on) go to the row before or after. Beside the list the record moves
  * along; without one only the focus moves.
- * `ids`: the records of the drawn rows, in their order.
+ * `ids`: the records of the drawn rows, in their order. Returns `stay()`: a filter or the search changes by hand, and from then on the
+ * place in the list is the reader's, also when the open record's row goes and comes back.
  */
 export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRecord<never> | undefined, ids: readonly string[]) {
   const id = record?.id ?? null;
@@ -28,8 +29,12 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   const drawn = at >= 0;
   const all = () => Array.from(list.current?.querySelectorAll<HTMLElement>(LINK) ?? []);
 
+  const seen = useRef({ id, done: false });
   useLayoutEffect(() => {
-    if (drawn) all()[at]?.closest(RECORD)?.scrollIntoView({ block: "nearest" });
+    if (seen.current.id !== id) seen.current = { id, done: false };
+    if (!drawn || seen.current.done) return;
+    seen.current.done = true;
+    all()[at]?.closest(RECORD)?.scrollIntoView({ block: "nearest" });
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
   // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
@@ -81,6 +86,7 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, [steps]);
+  return () => { seen.current.done = true; };
 }
 
 function dialogOpen() {
