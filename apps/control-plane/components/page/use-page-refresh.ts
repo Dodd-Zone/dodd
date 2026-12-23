@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { dateInZone } from "@/lib/zone-time";
-import { sameDashboard, useRefresh } from "./use-refresh";
+import { askDashboard, LOOK_MS, refreshWhenBack, useRefresh } from "./use-refresh";
 
 /** Changes that come together are one refresh. */
 const TOGETHER_MS = 150;
@@ -13,13 +13,14 @@ const TOGETHER_MS = 150;
  * Reads the page again when `events`, an event stream, says that something changed, and when it is back after it was lost, if the same
  * dashboard still answers. What the browser holds (focus, scroll, typed text) stays. `now` moves on by itself, for the times in the rows. `changed` says that this
  * page changed something itself: it is read again at once, and once more where Next dropped that, because the address or the page changed in the meantime.
+ * While the dashboard is away the page stays as it is, and catches up when it is back.
  * After midnight it is read again, too: what was due today is overdue then. `source`: what the page handed over, a new one for each reading.
  */
 export function usePageRefresh(asOf: string | undefined, events?: string, source?: unknown) {
   const router = useRouter();
   const query = useSearchParams().toString();
   const timeZone = useWorkspaceZone();
-  const [refreshing, refresh] = useRefresh();
+  const [refreshing, refresh, refreshNow] = useRefresh();
   const [tick, setTick] = useState(0);
   const [changes, setChanges] = useState(0);
   const asked = useRef(0);
@@ -28,8 +29,8 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
   const newest = useRef(source);
   useEffect(() => { newest.current = source; });
   const read = useRef(0);
-  const latest = useRef(refresh);
-  useEffect(() => { latest.current = refresh; });
+  const latest = useRef(refreshNow);
+  useEffect(() => { latest.current = refreshNow; });
   const here = useRef(false);
   /** A change of our own that this page has not read yet. */
   const own = useRef(false);
@@ -38,11 +39,11 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
     return () => {
       here.current = false;
       // The page that comes next, such as the list behind Back, may be drawn from before the change. In a turn of its own, as in lib/use-detail-param.ts.
-      if (own.current) setTimeout(() => router.refresh(), 0);
+      if (own.current) setTimeout(() => void refreshWhenBack(router), 0);
     };
   }, [router]);
   const changed = useCallback(() => {
-    if (!here.current) return router.refresh(); // the page that is there by now
+    if (!here.current) return void refreshWhenBack(router); // the page that is there by now
     own.current = true;
     setChanges((n) => n + 1);
   }, [router]);
@@ -76,11 +77,15 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
   useEffect(() => {
     if (changes === read.current) return;
     let dropped = false;
-    const soon = setTimeout(async () => {
+    const look = async () => {
       asked.current = changes;
       before.current = newest.current;
-      if (own.current || (await sameDashboard() && !dropped)) latest.current();
-    }, own.current ? 0 : TOGETHER_MS);
+      const answer = await askDashboard();
+      if (dropped) return;
+      if (answer === "same" || (answer === "other" && own.current)) latest.current();
+      else if (own.current) soon = setTimeout(look, LOOK_MS); // the event stream, which asks again for the others, is not on every page
+    };
+    let soon = setTimeout(look, own.current ? 0 : TOGETHER_MS);
     return () => {
       dropped = true;
       clearTimeout(soon);
