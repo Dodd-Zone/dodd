@@ -160,15 +160,28 @@ async function main() {
     sent.length = 0;
     await mount(() => useTaskComments("T-0001")).send();
     assert.equal(sent.length, 0);
-    const comments = mount(
-      () => useTaskComments("T-0001"),
-      (c) => {
-        if (!c.text) c.setText("  Hello.  ");
-      },
-    );
+    // What is typed is kept in the browser, and a server render never draws that: so the test hands over what the field would show.
+    const key = "dodd.typed:comment:T-0001";
+    const typed = () => JSON.parse(kept.get(key) ?? "null");
+    const comments = mount(() => useTaskComments("T-0001"));
+    comments.setText("  Hello.  ");
+    assert.equal(typed(), "  Hello.  ");
+    // Refused: the text is still there.
+    replies.push({ status: 500, body: { error: "no" } });
+    await comments.send("  Hello.  ");
+    assert.equal(typed(), "  Hello.  ");
     replies.push({ body: { id: "c1", text: "Hello.", at: "2027-01-01T00:00:00Z", author: { kind: "me" } } });
-    await comments.send();
-    assert.deepEqual(sent.map((s) => [s.method, s.url, s.body]), [["POST", "/api/tasks/T-0001/comments", { text: "Hello." }]]);
+    await comments.send("  Hello.  ");
+    const post = ["POST", "/api/tasks/T-0001/comments", { text: "Hello." }];
+    assert.deepEqual(sent.map((s) => [s.method, s.url, s.body]), [post, post]);
+    assert.equal(typed(), null, "sent, so nothing is kept");
+    // What is typed while a comment is on its way is another comment.
+    replies.push({ body: { id: "c2", text: "One.", at: "2027-01-01T00:00:00Z", author: { kind: "me" } } });
+    comments.setText("One.");
+    const out = comments.send("One.");
+    comments.setText("One. Two.");
+    await out;
+    assert.equal(typed(), "One. Two.");
   }
   assert.equal(replies.length, 0);
   console.log("task-panel-writes selftest passed");
