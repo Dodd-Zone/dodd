@@ -6,10 +6,10 @@ import { useDetailParam } from "@/lib/use-detail-param";
 
 /**
  * The record that a row opens beside its list, kept in the address under `param`. `link` is what the row needs: an address of its own, for a new
- * tab, and a press that stays on the page. After closing, focus is back on the row; where that is gone, on the list.
+ * tab, and a press that stays on the page. `parts`: see useDetailParam. After closing, focus is back on the row; where that is gone, on the list.
  */
-export function useOpenRecord(param: string) {
-  const { value: id, open, close } = useDetailParam(param, { shallow: true });
+export function useOpenRecord(param: string, parts?: readonly string[]) {
+  const { value: id, open, close } = useDetailParam(param, { shallow: true, parts });
   const path = usePathname();
   const query = useSearchParams();
   const was = useRef(id);
@@ -21,6 +21,7 @@ export function useOpenRecord(param: string) {
   const link = (to: string) => {
     const q = new URLSearchParams(query);
     q.set(param, to);
+    for (const part of parts ?? []) q.delete(part);
     return {
       href: `${path}?${q}`,
       selected: to === id,
