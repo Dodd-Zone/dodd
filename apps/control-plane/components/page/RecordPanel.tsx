@@ -135,7 +135,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const missing = kind.words?.missing;
   const header = record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
-  useRecordName(param && id, header.title);
+  useRecordName(id, header.title);
   const current = state === "ready";
   const close = panel?.onClose;
   const away = useRef(() => {});

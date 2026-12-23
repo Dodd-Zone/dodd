@@ -4,11 +4,13 @@ import "server-only";
 // its revision details and what it can be merged into. Like the list (lib/data/review-queue.ts) this file only reads,
 // and the same self-test pins it. Only the store of the asked kind is read.
 
+import fs from "node:fs";
+import path from "node:path";
 import { broadPrompts, currentLesson, entryProblem, lessonFromCandidate, lessonNames, LESSONS_DIR, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
 import { pendingGroups, sha256, type PendingGroup } from "@dodd/activation";
 import { readDecisions } from "@dodd/tasks";
 import { dashboardAddress, getFeedback } from "@dodd/tasks/feedback";
-import { STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { readArchive } from "@/lib/data/inbound-archive";
 import { getProposalsState } from "@/lib/data/proposals";
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
@@ -59,7 +61,7 @@ function waiting(item: ReviewQueueItem, p: Panel, { kind, record }: ReviewRecord
   const effect = (target: ReviewTarget) => actions({ ...record, target }).find((a) => a.id === "merge")?.effect;
   const text = (p.summary ?? []).flatMap((s) => (s?.trim() ? [visible(s.trim())] : [])).join("\n\n");
   return {
-    status: "waiting", item, summary: text || null, evidence: p.evidence ?? { references: [], sessions: [] },
+    status: "waiting", item, summary: text || null, evidence: p.evidence ?? { references: [], sessions: [], said: [] },
     facts: (p.facts ?? []).flatMap(({ label, value, href }) => (value ? [{ label, value: visible(value), href: href ?? null }] : [])),
     texts: (p.texts ?? []).flatMap(({ label, value, code }) => (value ? [{ label, value: visible(value), code: code ?? false }] : [])),
     changes: (p.changes ?? []).map((c) => ({ label: c.label, before: visible(c.before), after: visible(c.after) })), remark: p.remark ?? null,
@@ -128,15 +130,31 @@ const lessonFacts = (r: ActivationRecord): Record<string, string> => {
   };
 };
 
-/** Where a candidate or an idea was seen: its sessions, and any other file as a path. */
-function seenIn(sources: { path: string }[]): ReviewEvidence {
-  const references = new Map<string, { path: string }>(), sessions = new Map<string, ReviewEvidence["sessions"][number]>();
-  for (const { path } of sources) {
-    const s = sessionRef(path.replaceAll("\\", "/"));
+/** A file of the content folder that is there now, by the path that a source wrote. Any other path stays a text. */
+function reference(written: string): ReviewEvidence["references"][number] {
+  const rel = path.posix.normalize(written.replaceAll("\\", "/").replace(/^content\//, "").replace(/#.*$/, ""));
+  let there = false;
+  try {
+    if (/\.md$/i.test(rel) && !path.posix.isAbsolute(rel) && !/^(?:\.\.|[A-Za-z]:)/.test(rel)) {
+      // The Library opens no file that a link puts outside of the folder.
+      const file = fs.realpathSync(path.join(CONTENT_ROOT, rel));
+      there = file.startsWith(fs.realpathSync(CONTENT_ROOT) + path.sep) && fs.statSync(file).isFile();
+    }
+  } catch { /* gone, or it can't be opened: a link would lead nowhere */ }
+  return { path: visible(written), href: there ? `/library?${new URLSearchParams({ item: rel })}` : null };
+}
+/** One line of an idea's evidence that is a path, and not a sentence about something. */
+const isPath = (s: string) => /^(?!https?:)[^\s]+\/[^\s]+\.\w{1,8}(?:#\S*)?$/i.test(s.trim());
+
+/** Where a candidate or an idea was seen: its sessions, any other file as a path, and what its source `said` beside them. */
+function seenIn(sources: { path: string }[], said: string[] = []): ReviewEvidence {
+  const references = new Map<string, ReviewEvidence["references"][number]>(), sessions = new Map<string, ReviewEvidence["sessions"][number]>();
+  for (const { path: written } of sources) {
+    const s = sessionRef(written.replaceAll("\\", "/"));
     if (s) sessions.set(s.ref, { ref: s.ref, label: clean(s.label), href: s.href });
-    else references.set(path, { path: visible(path) });
+    else references.set(written, reference(written));
   }
-  return { references: [...references.values()], sessions: [...sessions.values()] };
+  return { references: [...references.values()], sessions: [...sessions.values()], said: said.map(visible) };
 }
 
 /** The update itself, because the list cuts its reason and has no text; null when it isn't what the item was made from any more. */
@@ -200,7 +218,7 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       const q = r.question;
       return {
         summary: [q.context], revision: [["Question", q.id], ["Asked", day(q.created)], ["Answers go to", `${q.asked_by.kind} ${r.askedBy.label}`], ["Shown as", r.shown]],
-        evidence: { references: (q.references ?? []).map((path) => ({ path: visible(String(path)) })), sessions: (q.sessions ?? []).map((id) => sessionOf(String(id))).map(({ ref, label, href }) => ({ ref, label: clean(label), href })) },
+        evidence: { said: [], references: (q.references ?? []).map((written) => reference(String(written))), sessions: (q.sessions ?? []).map((id) => sessionOf(String(id))).map(({ ref, label, href }) => ({ ref, label: clean(label), href })) },
       };
     }
     case "candidate": {
@@ -221,7 +239,7 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       return {
         summary: [now?.summary, text && splitFrontmatter(text)?.body],
         changes: current && approved ? Object.entries(facts).flatMap(([label, after]) => (before[label] === after ? [] : [{ label, before: before[label] ?? "", after }])) : [],
-        remark: current ? "Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here." : undefined,
+        remark: current ? `Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here. To have it changed first, edit ${LESSONS_DIR.replaceAll("\\", "/")}/${id}/README.md or ask an agent to: the new version then waits here.` : `To keep the lesson, put its file ${LESSONS_DIR.replaceAll("\\", "/")}/${id}/README.md back or ask an agent to: it then no longer waits here.`,
         files: r.review.kind === "too-large" || (text === null && kept === null) ? [] : [wholeFile(`${LESSONS_DIR}/${id}/README.md`.replaceAll("\\", "/"), kept, text, r.review.kind === "damaged")],
         revision: [
           ["Lesson", id], ["Changed", current && approved && list(changed)],
@@ -232,9 +250,10 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
     }
     case "update": return updatePanel(r);
     case "activation": {
-      const g = r.group, files = activationFiles(g), commands = (c: { label: string; command: string }[]) => c.map((x) => `${x.label}: ${x.command}`).join("; ");
+      const g = r.group, own = g.kind === "check" ? "its commands" : "its files", files = activationFiles(g), commands = (c: { label: string; command: string }[]) => c.map((x) => `${x.label}: ${x.command}`).join("; ");
       return files && {
-        files,
+        files, remark: g.state === "restore" ? `It returns exactly as it was. To have something else, edit ${own} or ask an agent to: the new version then waits here.`
+          : !g.current ? `To keep it, put ${own} back or ask an agent to.` : `To have it changed first, edit ${own} or ask an agent to: the new version then waits here.`,
         revision: [
           ["Name", g.group], ["Approved revision", g.approved?.revision], ["Last approved", day(g.approved?.approvedAt)], ["Returns to revision", g.restore?.toRevision],
           ...(["added", "changed", "removed"] as const).map((c): Fact => [`Files ${c}`, list(g.members?.filter((m) => m.change === c).map((m) => m.path))]),
@@ -244,10 +263,10 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
       };
     }
     case "proposal": {
-      const { item } = r, { summary, detail, evidence, layer } = item.draft, raised = 1 + (item.mentions?.length ?? 0);
+      const { item } = r, { summary, detail, layer } = item.draft, evidence = (item.draft.evidence ?? []).map(String), raised = 1 + (item.mentions?.length ?? 0);
       return {
-        summary: [summary, detail, evidence?.length ? `## Evidence\n\n${evidence.map((e) => `- ${e}`).join("\n")}` : null],
-        evidence: seenIn([item.source, ...(item.mentions ?? [])]),
+        summary: [summary, detail],
+        evidence: seenIn([item.source, ...(item.mentions ?? []), ...evidence.filter(isPath).map((e) => ({ path: e.trim() }))], evidence.filter((e) => !isPath(e))),
         revision: [["Idea", item.cid], ["Layer", layer], ["Raised", raised === 1 ? "once" : `${raised} times`], ["Open issue with the same idea", item.openIssue], ["Shown as", r.expected]],
         mergeTargets: () => { const { pending, sent } = getProposalsState(); return [...pending, ...sent].filter((i) => i.cid !== item.cid).map((i) => ({ id: i.cid, title: i.draft.title, expected: shownDigest("proposal-target", i) })); },
       };

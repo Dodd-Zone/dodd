@@ -406,6 +406,11 @@ async function main() {
     put(readme, "---\nproject: [\n---\n");
     closeContentWatchers();
     assert.ok((await counts()).unread.some((u) => u.source === "roadmap"), "a damaged one is named too");
+    // Only its own damage: it is read again when its files change, not at every request. The mission it names isn't watched, so then it is.
+    const { isRefused, loadRoadmaps } = await import("../lib/data/roadmaps"), each = () => { closeContentWatchers(); return isRefused(loadRoadmaps().find((r) => r.slug === "launch")!); };
+    assert.equal(each(), false);
+    put(readme, "---\nmission: 2030-01-01-orbit\nproject: [\n---\n");
+    assert.equal(each(), true);
     fs.rmSync(at("content/roadmaps"), { recursive: true });
     assert.deepEqual(await waiting(), [0, 0, 0]);
   });

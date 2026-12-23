@@ -101,7 +101,7 @@ export function askForChanges({ id, expected, note }: z.infer<typeof AskForChang
   return { id, changesAsked: ASK[kind](ref, expected, note)! };
 }
 
-const LOCKED = "It wasn't rejected, because something else is writing to the list. Try again.";
+const LOCKED = "It wasn't rejected. Something else is writing to the list, or it can't be written to. Try again.";
 /** As many single rejections as items, each with the reason. One that isn't as it was shown stays and is named; none undoes another.
  *  `done` means that the item is stored with this reason, by the owner, so the same request again changes nothing. A list that stays
  *  locked ends it: the wait blocks the dashboard, so the rest isn't tried. */
