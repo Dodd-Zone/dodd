@@ -46,7 +46,9 @@ export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> 
   const change = async (send: () => Promise<unknown>, words = record ? `“${record.title}” was not changed` : "The change was not saved"): Promise<boolean> => {
     const mine = ++last.current;
     set({ busy: true, error: null });
-    const failed = await send().then(() => null, (err: unknown) => (err instanceof Error && err.message) || "The change did not go through");
+    // A browser's own words for "no answer" are "Failed to fetch" and the like.
+    const why = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : err instanceof Error && err.message);
+    const failed = await send().then(() => null, (err: unknown) => why(err) || "The change did not go through");
     if (changed) changed();
     else router.refresh();
     await record?.read();
