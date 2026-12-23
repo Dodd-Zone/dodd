@@ -15,8 +15,9 @@ export interface OpenRecord<R> {
 }
 
 /**
- * The open record in its list. It is scrolled into view when it opens, and ↑/↓ (from a row) and j/k (from anywhere but a field, where the
- * owner has them on) go to the row before or after. Beside the list the record moves along; without one only the focus moves.
+ * The open record in its list. It is scrolled into view when it opens, and ↑/↓ (from a row, or from the title of its record, where Enter
+ * leads) and j/k (from anywhere but a field, where the owner has them on) go to the row before or after. Beside the list the record moves
+ * along; without one only the focus moves.
  * `ids`: the records of the drawn rows, in their order.
  */
 export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRecord<never> | undefined, ids: readonly string[]) {
@@ -48,7 +49,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     if (!arrow && e.key !== "j" && e.key !== "k") return;
     const here = document.activeElement;
     const inList = Boolean(here && list.current?.contains(here));
-    if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || (drawn && here === document.body)) : !singleKeyAllowed(e)) return;
+    const onTitle = Boolean(here?.matches("h2[tabindex='-1']") && here.closest(".dodd-page > [data-part='panel']"));
+    if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || (drawn && (onTitle || here === document.body))) : !singleKeyAllowed(e)) return;
     const links = all();
     const shown = links.filter((a) => !a.closest("details:not([open])"));
     const from = inList && here !== list.current ? here : links[at];
