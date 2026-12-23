@@ -76,7 +76,7 @@ list show, in order inside their destination ([dashboard.md](dashboard.md), "Rai
 - Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
   destinations Knowledge and Activity, which are always shown.
-- The destinations Today, Review, Projects, Work, Knowledge, Activity and System, and
+- The destinations Overview, Review, Projects, Work, Knowledge, Activity and System, and
   Missions under Work, are always there and are not listed here. The ids `overview`, `pulse`,
   `status`, `today`, `missions`, `projects`, `system` and `investigations` are still accepted in an older
   config and ignored.

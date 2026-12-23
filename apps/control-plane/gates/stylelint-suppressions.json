@@ -30,7 +30,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 18
+      "count": 15
     }
   },
   "apps/control-plane/app/styles/controls.css": {
@@ -121,20 +121,12 @@
   },
   "apps/control-plane/app/styles/tasks.css": {
     "selector-disallowed-list": {
-      "count": 376
+      "count": 368
     }
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
       "count": 35
-    }
-  },
-  "apps/control-plane/app/styles/today.css": {
-    "function-disallowed-list": {
-      "count": 1
-    },
-    "selector-disallowed-list": {
-      "count": 225
     }
   }
 }

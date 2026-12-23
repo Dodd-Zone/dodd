@@ -30,7 +30,7 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
                 <>
                   <Button variant="open" icon="refresh" onClick={() => window.location.reload()}>Try again</Button>
                   {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-                  <a href="/" className="c-btn c-btn--secondary">Reload from Today</a>
+                  <a href="/" className="c-btn c-btn--secondary">Reload from Overview</a>
                 </>
               }
             >

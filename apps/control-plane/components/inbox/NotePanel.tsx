@@ -5,14 +5,14 @@
 
 import Link from "next/link";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Button, CopyButton, Disclosure, Document, Field, InlineAlert, InlineConfirm, PanelSection, Tag, Textarea, TextField, TextLink, Time, usePanelForm, type StatusName } from "@dodd/ui";
+import { Button, CopyButton, Disclosure, Field, InlineAlert, InlineConfirm, PanelSection, Tag, Textarea, TextField, TextLink, Time, usePanelForm, type StatusName } from "@dodd/ui";
 import { DraftBar, RecordFooter } from "@/components/page/DraftBar";
 import { ListContext, RecordContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { agoValue, sourceLabel, type NoteStatus } from "@/lib/inbox-notes";
-import { watchPictures } from "@/lib/outside-pictures";
 import type { ListedNote, NoteRecord } from "@/lib/pages/inbox";
 import { restoreFromTrash } from "@/lib/tasks-client";
 import { afterSending } from "@/lib/typed-text";
@@ -71,11 +71,9 @@ function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; d
   const { values, set, save, dirty, moved, bar } = draft;
   const waits = note.status === "waiting" && !useContext(RecordContext)?.gone;
   const field = useRef<HTMLTextAreaElement>(null);
-  const read = useRef<HTMLElement>(null);
   // The focus goes into the text when somebody asked for it, not when a note with something typed is opened.
   useEffect(() => { if (editing) field.current?.focus(); }, [editing]);
   const open = waits && (editing || dirty);
-  useEffect(() => (read.current ? watchPictures(read.current) : undefined), [note.html, open]);
   const action = !waits ? undefined : !open ? <Button variant="quiet" onClick={() => setEditing(true)}>Edit</Button> : dirty ? undefined : <Button variant="quiet" onClick={() => setEditing(false)}>Close</Button>;
   return (
     <PanelSection title="Note" action={action} level={level} className="note-text">
@@ -92,7 +90,7 @@ function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; d
           <Field label="Text of the note" help="Markdown. The title above is changed by pressing it."><Textarea ref={field} rows={8} value={values.text} onChange={(e) => set("text", e.target.value)} /></Field>
           {moved.length ? <Disclosure label="The text as it is saved now" defaultOpen><pre className="dodd-task-saved">{note.body || "It is empty."}</pre></Disclosure> : null}
         </div>
-      ) : note.body ? <Document ref={read} html={note.html} headingLevel={level === 2 ? 3 : 4} /> : <p className="dodd-none">The title is the whole note.</p>}
+      ) : note.body ? <RenderedDocument html={note.html} headingLevel={level === 2 ? 3 : 4} /> : <p className="dodd-none">The title is the whole note.</p>}
       {waits ? <DraftBar bar={{ ...bar, onDiscard: () => { bar.onDiscard?.(); setEditing(false); } }} /> : null}
     </PanelSection>
   );
