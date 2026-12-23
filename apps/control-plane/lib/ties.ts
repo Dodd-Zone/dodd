@@ -139,7 +139,7 @@ export function buildTies(input: TiesInput): Ties {
 
   const byKey = new Map(tasks.flatMap((t) => (t.key ? [[t.key, t] as const] : [])));
   /** The task a session is on. One it names, by id or key, open or closed, is the answer, also when it leads to none;
-   *  only a session that names none is matched as "Today" does it, by worker session or worktree. */
+   *  only a session that names none is matched by worker session or worktree. */
   function on(p: TieRecord): { task: Task | null; named: boolean; branch: string | null } {
     const name = p.task?.trim().toUpperCase(), task = name ? byId.get(name) ?? byKey.get(name) : undefined;
     // As an open one: liveByTask takes no closed task, and its branch rule holds for a named one too. One record at

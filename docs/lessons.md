@@ -84,7 +84,7 @@ agent opens the file when the summary is not enough.
 | SessionStart (startup, resume, clear, compact) | Injects the `always` set, a count of active lessons, and the line naming this session for its log: `session_id: <id> with harness: <harness>` (one key for every harness; older logs used `claude_session`, `codex_session` or `antigravity_session`, which are still read). Warns when the workspace `CLAUDE.md` imports files from outside the project that Claude Code was never allowed to load. One line on lesson approval: the changes waiting, no baseline yet, or a damaged approval state ("Approving lesson changes"). | 2,500 chars |
 | UserPromptSubmit | Injects prompt matches | 1,500 chars |
 | PreToolUse, for Bash, PowerShell, Grep, WebFetch and MCP tools | Injects tool matches. Claude reads them on its next step, so a tool lesson prevents repeats, not the first hit; a prompt trigger can catch it earlier, and a `guard` stops the call itself. | 800 chars |
-| PreToolUse, for Edit, Write and MultiEdit (`tool --guards-only`) | Evaluates only `guard` lessons: a match asks or denies, with no lesson context. Plain lessons never fire on file edits, and a call no guard matches exits with no session state or log line. Both tool modes also run the built-in approval guard, which asks before a call that names the approval state or the approve route. | none |
+| PreToolUse, for Edit, Write and MultiEdit (`tool --guards-only`) | Evaluates only `guard` lessons: a match asks or denies, with no lesson context. Plain lessons never fire on file edits, and a call no guard matches exits with no session state or log line. Both tool modes also run the built-in approval guard, which blocks a call that names the approval state or the approve route and says what to do instead. | none |
 | Stop (the end of every turn) | **Log reminder.** In the workspace, when the session has made 20 or more tool calls and has no `summary.md` or `handoff.md` for its exact session ID, Claude continues once to offer `dodd:session-summary`, "now or later". Older matching logs count after a move or resume. If the event has no usable session ID, any log modified since the session started counts. The reminder re-arms only after 40 more tool calls with still no log, at most 3 times a session. **Self-check,** with `DODD_LESSONS_SELFCHECK=1`: a last message that claims done, fixed, verified or safe gets one self-check, naming the evidence for each claim, once a session. The reply to it is logged as `stop:self-check:corrected` (it softened, corrected or flagged a claim) or `stop:self-check:confirmed`, so `lessons.mjs stats` shows what the extra turn bought. | one continuation per reminder |
 | PreCompact, PostCompact, SessionStart (compact), Stop and SessionEnd (`checkpoint-hook.mjs`) | The pre-compaction checkpoint and the session facts ("The pre-compaction checkpoint", "Session facts"). Prints only the fixed PreCompact instruction and, after a compaction, one line naming the checkpoint. | — |
 
@@ -146,7 +146,7 @@ points at a worktree: `wt create`, or `git -C <base> worktree add ...` plus
 absolute `git -C` into the worktree. Antigravity (`agy-hook.mjs`) and Codex
 (`codex-hook.mjs`, its PreToolUse handler for `Bash`) run the same checks
 in-process with `lessons-hook.mjs`; in
-Codex, where a hook cannot ask, a release hold or an outward-text finding denies
+Codex, where a hook cannot ask, a merge that the release hold asks about is denied
 with its reason.
 
 - **Denied:** `switch`, `checkout` (including `checkout -- <file>`), `merge`,
@@ -202,7 +202,7 @@ with its reason.
   expand or a missing workspace allows the call, with a note on stderr. Commands
   without `git` or `gh` in them return at once.
 - **Outward text:** before a call posts text to Dodd-Zone/dodd (or a repo in
-  `DODD_OUTWARD_REPOS`), the guard leak-scans that text and **asks** (never denies)
+  `DODD_OUTWARD_REPOS`), the guard leak-scans that text and **denies** the call
   when it finds something. It reads `gh pr create|edit|comment|review|merge`,
   `gh issue create|edit|comment` and `gh release create|edit` (`--title`, `--body`,
   `--notes`, `--subject` and the `--body-file` / `--notes-file` / `-F` file),
@@ -498,8 +498,7 @@ It never writes a lesson. Decisions happen on the dashboard's **Review** page
 Both intake jobs retain valid entries from partially invalid sources and list
 source-specific errors in their logs and the review pages. `lessons-intake`
 treats invalid sources as a warning: it exits 0, prints a `warning: partial
-intake` line, and Today shows a notice naming how many session logs or reports could not be
-read, so one bad log does not mark the job broken. It exits nonzero only when the
+intake` line, so one bad log does not mark the job broken. It exits nonzero only when the
 run itself fails (no workspace, or the queue cannot be written).
 `proposals-intake` still exits nonzero for a partial run, since its errors also
 cover the GitHub issue lookup. Affected source portions remain retryable; missing summaries and
@@ -740,7 +739,7 @@ There is no CLI or MCP approve. `lessons.mjs approve [id]` writes nothing: it
 opens the lesson changes in Review in the browser (`dodd.mjs open --path`), starting the
 dashboard first if needed. `--print`, or `DODD_NO_BROWSER=1` in the environment,
 only prints the page. Self-tests and the CI runners set the variable; agent
-shells do not, so the tool guard asks before an agent runs `lessons.mjs approve`
+shells do not, so the tool guard blocks an agent's `lessons.mjs approve`
 without `--print` or `dodd.mjs open` without `--plan`, and session start tells
 agents to print the link and give it to the user. `lessons.mjs pending` lists
 what waits.
@@ -782,11 +781,40 @@ state was damaged: it keeps the damaged file beside the new one as
 While lessons are paused, the lessons-intake job still counts a `recurrence-of`
 for a lesson on disk.
 
-**The guard.** The tool hook asks the user before a call that reaches the
+**The guard.** The tool hook blocks an agent's call that reaches the
 approval state, posts to the lessons approve route, or opens the user's browser.
 It is a speed bump, not the boundary: with no approval state nothing is served,
-so getting past it can at worst pause lessons, or needs deliberate forging. It
-asks for:
+so getting past it can at worst pause lessons, or needs deliberate forging.
+
+**What it answers** (`plugins/dodd/hooks/guard-answers.mjs`). A block names what is
+protected and the right way to change it, quotes the words that stopped the call
+(`Stopped by: "..."`), and says that the call is not to be done in another way. When the
+name only stands in a text, the way is to write the file with Write or Edit and to read
+with Read or Grep. The user is asked only about these commands, each exactly in this form:
+
+| Command | What it does |
+| --- | --- |
+| `dodd packs lock --write --expected-plan <planId> ...` | writes the pack lock |
+| `dodd packs trust <owner>/<repo> --write --expected-plan <planId> ...` | trusts a pack source |
+| `dodd pack-grant tool\|task\|revoke-tool\|revoke-task ... --yes --confirm <planId>` | changes what a pack may do |
+| `node <core>/ops/scripts/state-backup.mjs restore <backup> --ws <workspace>` | restores a private backup with its approvals |
+| `gh pr merge <number> --repo <owner>/<name> --merge` | during a release hold: into `main`, or into `stage` by the session that prepares the release ("Merges during a release" in [tasks-and-mcp.md](tasks-and-mcp.md)) |
+
+`dodd` may also be `node <core>/ops/scripts/dodd.mjs`. Such a command stands alone in its
+call: no `cd` before it, no other command, redirect, variable, substitution or line break,
+and only options of the command itself (not `--core`). Several `pack-grant` commands may be
+joined with `&&`. Any other form is blocked, and the block says how to run it. The question
+shows the whole command, its folder and a short code of the call, so an answer that the
+harness remembers for the session does not fit another command. Codex can't ask, so there
+the command is blocked and the user runs it in a terminal.
+
+Two kinds of calls pass although they name something protected: the text of a message to
+another T3 thread (the message, task, prompt or title of T3's own tools; that thread's calls
+go through the guard themselves), and `node <core>/ops/scripts/commit-content.mjs --paths
+dodd.packs.lock.json` alone with at most a `--message`, which commits the lock as it is.
+A lesson with `guard: ask` still asks.
+
+It blocks:
 
 - a shell command (Bash, PowerShell), segment by segment (split at `;`, `&&`,
   `||`, `|` and new lines outside quotes, so `grep -E "a|b"` is one segment),
@@ -820,7 +848,7 @@ asks for:
   which `codex-hook.mjs` maps to Write or Edit) whose target is under
   `.dodd/lessons/`, resolved through `..`, symlinks
   and junctions, at any length, and case-insensitively on Windows and macOS; a
-  path that cannot be resolved asks. Only the target counts: a report or note
+  path that cannot be resolved is blocked. Only the target counts: a report or note
   that mentions the files is not stopped;
 - an MCP call with any single-line string argument, at any depth, that resolves
   there, or that names the approve route with an approve; and a browser tool
@@ -829,12 +857,12 @@ asks for:
 
 The same guard covers applying a knowledge update, which only the user does on
 the dashboard review page (docs/project-context.md, "Deliberate knowledge
-updates"). It asks for the same kinds of call against `.dodd/knowledge-updates/`
+updates"). It blocks the same kinds of call against `.dodd/knowledge-updates/`
 (short name `KNOWLE~1`), the apply code by name (`applyUpdate`,
 `applyRelatedUpdate`, `ownerClick`), `/api/knowledge-updates` together with
 `apply`, the old MCP tool `knowledge_apply_update` under any server prefix, and
 a browser tool on `/review/updates`, its old address `/library/project-context/updates`, or `/api/knowledge-updates`.
-A browser tool on `/review/lessons` asks as the Lessons pages do.
+A browser tool on `/review/lessons` is blocked as on the Lessons pages.
 
 It also covers protected activation ([activation.md](activation.md)): a path under
 `.dodd/activation/` (short name `ACTIVA~1`), the approve code by name (`approveGroup`,
@@ -848,7 +876,7 @@ A literal Bash source search can mention an approval route and the action
 together. This exception covers only chains of grep, head, ls and cd with
 literal arguments and optional stderr to the null device. Mixed commands,
 substitutions, other redirects and scripts retain the route check. Relative
-removal of the state folder after changing directories asks unless the
+removal of the state folder after changing directories is blocked unless the
 disposable-file rule below establishes a safe target. Standalone removal
 keeps the existing fail-closed behavior if approvals are lost.
 
@@ -863,16 +891,16 @@ The [dashboard test runner](dashboard.md#end-to-end-suite) can prepare
 example data without hand-editing state.
 
 **Commands that only read files or name something in a text** (owner decision Q82).
-In Claude Code's Bash, a protected name doesn't ask when the whole command has one of
-these shapes. Anything that doesn't fit exactly, or can't be read with certainty, asks
-as before, and every other check still runs. Codex and Antigravity ask as before: their
+In Claude Code's Bash, a protected name doesn't stop the call when the whole command has one of
+these shapes. Anything that doesn't fit exactly, or can't be read with certainty, is
+blocked, and every other check still runs. Codex and Antigravity have no such exception: their
 hooks name every shell Bash, PowerShell too.
 
 - **`dodd open` in the text** of a here-document with a quoted end word (`<<'EOF'`)
   that is saved with `cat >` or handed to Node, when no shell, package script or
   program given by its path stands in the same command.
 - **The grant source:** the command only reads `pack-grant-cli.ts`, its self-test or
-  `pack-grant.mjs`, and has no `yes` or `confirm`. Running one of them asks.
+  `pack-grant.mjs`, and has no `yes` or `confirm`. Running one of them is another matter (below).
 - **The folder `packages/activation`** in a list of packages or as its `package.json`,
   without an approve, a restore or its source.
 
@@ -880,30 +908,29 @@ For the last two, the command has at most 4000 characters. A variable counts whe
 first steps of a read set it to a plain value (`S=C:/notes; ...`).
 
 The guard also covers pack grants (owner decision Q58: agents don't grant themselves
-tools). It asks for the same kinds of call against the grant store
+tools). It blocks the same kinds of call against the grant store
 `.dodd/pack-grants.json` and its lock `.dodd/locks/pack-grants.lock` (globs and the
-short name `PACK-G~1` included), and before `dodd pack-grant` (or `pack-grant.mjs`,
+short name `PACK-G~1` included), and `dodd pack-grant` (or `pack-grant.mjs`,
 `pack-grant-cli.ts`) when the command has a word with `yes` or `confirm` in it, or
 is not literal in the sense below, so `--yes` could be built at run time. A
-preview and `list` don't ask. Through an MCP tool, a single-line argument that
-names `pack-grant` together with a yes or a confirm asks.
+preview and `list` pass, and the exact command of the table above asks. Through an MCP tool,
+a single-line argument that names `pack-grant` together with a yes or a confirm is blocked.
 
 It also covers the pack lock and the pack trust record: writing, moving or deleting
 `dodd.packs.lock.json` or `dodd.packs.trust.json`, and `dodd packs lock` or
 `dodd packs trust` with `--write`, in any order of their options (through an MCP
 tool: in a single-line argument). In a shell command, the preview, reading either
-file and `dodd packs untrust` don't ask; an MCP argument that is the path of either
-file asks. A question of the guard names every reason that applies, each once (after the
-first one, a file counts by its path as written), and says so when more may apply. The
+file and `dodd packs untrust` pass; an MCP argument that is the path of either
+file is blocked. A block names every reason that applies, each once, as far as they fit (after the
+first one, a file counts by its path as written). The
 guard answers in time on long commands: a call longer than 4000 characters that can't
-be checked within 5 seconds asks, or is refused when a lesson with `guard: deny` is
-meant for that tool. A long call that names the trust record asks about it
+be checked within 5 seconds is blocked. A long call that names the trust record names it
 first, a read included.
 
-**Disposable copies do not ask** (owner decision Q53). The state checks above ask
-only about the live workspace (`DODD_HOME`, else the workspace found from the
-session folder). A shell command on a temp or worktree copy runs unasked only in
-one fixed, literal shape; anything else asks as before:
+**Disposable copies are free** (owner decision Q53). The state checks above stop
+only what reaches the live workspace (`DODD_HOME`, else the workspace found from the
+session folder). A shell command on a temp or worktree copy passes only in
+one fixed, literal shape; anything else is blocked:
 
 - each segment (split at `&&`, `||`, `;` and new lines) runs one of `cd`, `rm`,
   `rmdir`, `mkdir`, `touch`, `cp`, `mv`, `ls`, `cat`, `echo`, `Remove-Item`,
@@ -920,12 +947,12 @@ one fixed, literal shape; anything else asks as before:
   workspace. A relative path needs a known folder: an absolute `cd` earlier in a
   chain joined only by `&&`, or Claude Code's session folder. Codex and
   Antigravity may run a call in another folder, so there only absolute paths
-  count. On Windows a path starting with `/` or `\` (MSYS, UNC) asks;
+  count. On Windows a path starting with `/` or `\` (MSYS, UNC) is blocked;
 - with `cp` or `mv` (which can move a link), the command has no other segment
   but `cd`. The approval and apply code by name (lessons, knowledge updates and
-  activation) always asks.
+  activation) is always blocked.
 
-`dodd pack-grant ... --yes` runs unasked only as one literal dispatcher call
+`dodd pack-grant ... --yes` passes without a question only as one literal dispatcher call
 (`dodd` or `node <core>/ops/scripts/dodd.mjs`) with exactly one `--ws <folder>`
 that passes the same path rule, no `--core` and no `--`. File edits and MCP arguments
 already resolve their target against the live workspace. Tests:
@@ -943,7 +970,7 @@ forging:
 - a script that imports the approval code, or a script written to a file and
   then run (the guard sees only the run command);
 - browser automation that reaches the Approve button by clicking through from
-  another page (only a navigation or script that names the lessons pages asks);
+  another page (only a navigation or script that names the lessons pages is blocked);
 - a Codex session whose Dodd hooks are not installed by `codex-sync` and trusted
   in `/hooks` (docs/codex.md, "The hooks piece"): it runs no tool hook, so its
   agent can edit `activations.json` or `.dodd/activation/` directly, and it reads

@@ -1,7 +1,7 @@
 # Worktrees (`dodd wt`)
 
 `dodd wt` (create, list, status, verify, land, cleanup, review tiers), the
-Stop-hook verify, the Worktrees page with Today rows and task chips are the
+Stop-hook verify, the Worktrees page and task chips are the
 **Worktrees pack** (`worktree-monitoring`, repository
 `Dodd-Zone/dodd-pack-worktree-monitoring`). Its `docs/worktrees.md` is the full
 reference: commands, profile keys, verify levels, review tiers, cleanup and its

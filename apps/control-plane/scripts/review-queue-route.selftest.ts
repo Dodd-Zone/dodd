@@ -202,7 +202,7 @@ async function main() {
       }).replace(/^import "server-only";$/m, "");
       // What is left must hold no import in another form, no call to the outside, and only reads of files and tasks.
       for (const [m] of code.matchAll(/\bimport\b|\brequire\b|\bfrom\s*["']|\bgetBuiltinModule\b|\bfetch\s*\(/g)) found.push(m);
-      for (const [m, name] of code.matchAll(/\bfs\s*(?:\.\s*(\w+)|\[)/g)) if (!["readFileSync", "readdirSync", "statSync"].includes(name)) found.push(m);
+      for (const [m, name] of code.matchAll(/\bfs\s*(?:\.\s*(\w+)|\[)/g)) if (!["readFileSync", "readdirSync", "statSync", "realpathSync"].includes(name)) found.push(m);
       for (const [m, name] of code.matchAll(/\bstore\s*(?:\.\s*(\w+)|\[)/g)) if (!["settings", "list"].includes(name)) found.push(m);
       return found;
     };
@@ -850,11 +850,13 @@ async function main() {
     assert.equal(p.summary, "Cache the brief.\n\nThe longer case.", "its evidence stands once, in the part of that name");
     assert.equal(fact(p, "Raised"), "3 times");
     // A file of the content folder that is there gets a link, also as a line of an idea's evidence; one outside of it, or gone, stays a text.
-    put("content/vault/notes/ports.md", "# Ports\n");
-    editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { draft: { ...x.draft, evidence: ["content/vault/notes/ports.md#why", "vault/notes/gone.md", "../outside.md", "content/../../outside.md", "See vault/notes/ports.md for more"] } }));
+    put("content/vault/notes/ports.md", "# Ports\n"); put("elsewhere/secret.md", "# Not for the Library\n");
+    fs.symlinkSync(at("elsewhere"), at("content/vault/way-out"), "junction");
+    editItem(".dodd/proposals/queue.json", "p-1", (x) => Object.assign(x, { draft: { ...x.draft, evidence: ["content/vault/notes/ports.md#why", "vault/notes/gone.md", "../outside.md", "content/../../outside.md", "vault/way-out/secret.md", "See vault/notes/ports.md for more"] } }));
     const linked = (await full("proposal:p-1")).evidence;
-    assert.deepEqual(linked.references.slice(1).map((r) => [r.path, r.href]), [["content/vault/notes/ports.md#why", "/library?item=vault%2Fnotes%2Fports.md"], ["vault/notes/gone.md", null], ["../outside.md", null], ["content/../../outside.md", null]]);
+    assert.deepEqual(linked.references.slice(1).map((r) => [r.path, r.href]), [["content/vault/notes/ports.md#why", "/library?item=vault%2Fnotes%2Fports.md"], ["vault/notes/gone.md", null], ["../outside.md", null], ["content/../../outside.md", null], ["vault/way-out/secret.md", null]]);
     assert.deepEqual(linked.said, ["See vault/notes/ports.md for more"]);
+    fs.unlinkSync(at("content/vault/way-out"));
     restore(clean);
   });
   await check("revision details: what a lesson change changes, the files of a skill, the command of a check, the files of an update", async () => {
@@ -870,6 +872,7 @@ async function main() {
     assert.deepEqual([gamma.changes, gamma.files.map((f) => f.before)], [[], [null]], "nothing of a new lesson was approved before");
     const one = await full("activation:skill:claude/one"), checks = await full("activation:check:AA/main"), two = await full("activation:skill:claude/two|restore");
     assert.deepEqual([fact(one, "Approved revision"), fact(one, "Files changed"), fact(checks, "Commands"), fact(two, "Returns to revision")], ["1", "SKILL.md", "verify: pnpm test", "1"]);
+    assert.deepEqual([one, checks, two].map((v) => v.remark), ["To have it changed first, edit its files or ask an agent to: the new version then waits here.", "To have it changed first, edit its commands or ask an agent to: the new version then waits here.", "It returns exactly as it was. To have something else, edit its files or ask an agent to: the new version then waits here."]);
     assert.equal(fact(await full(`update:BB/${set.id}`), "Files"), "projects/bb/b-one.md, projects/bb/b-two.md");
   });
   await check("the files of an activation: exactly the texts that its approval sends the digests of, and a text that can't be shown says so", async () => {
@@ -923,7 +926,9 @@ async function main() {
     assert.deepEqual(files(damaged), [["SKILL.md", null, text("one", "Second."), "The approved version can't be read, so all of it is shown as new.", null]]);
     restore(clean);
     fs.rmSync(at(folder), { recursive: true });
-    assert.deepEqual(files(await full(id)), [["SKILL.md", text("one", "First."), null, null, null]], "approving a removal shows what goes");
+    const goes = await full(id);
+    assert.deepEqual(files(goes), [["SKILL.md", text("one", "First."), null, null, null]], "approving a removal shows what goes");
+    assert.equal(goes.remark, "To keep it, put its files back or ask an agent to.");
     restore(clean);
   });
   await check("a decided item says so, with the time; an id nobody knows and a store that can't be read are told apart", async () => {

@@ -261,7 +261,7 @@
 .s-btn[data-variant="danger"]:hover { background: color-mix(in srgb, var(--danger) 16%, var(--danger-weak)); filter: none; }
 .s-btn:disabled { background: transparent; border: 1px dashed var(--line-strong); color: var(--fg-3); opacity: 0.45; cursor: not-allowed; filter: none; }
 .s-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Small: actions inside dense rows (Today's task rows and side panel), on --control-h. */
+/* Small: actions inside dense rows (task rows), on --control-h. */
 .s-btn[data-size="sm"] { min-height: var(--control-h); padding: 0 10px; gap: 6px; font-size: var(--text-meta); border-radius: var(--radius); }
 @media (max-width: 760px) { .s-btn, .s-btn[data-size="sm"] { min-height: 44px; } }
 

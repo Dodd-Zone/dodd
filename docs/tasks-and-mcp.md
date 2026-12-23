@@ -176,8 +176,8 @@ written; a patch that does not set `due` or `scheduled` still saves, and one tha
 **A broken file is one broken task.** A task file that cannot be read or parsed (a Git conflict in its frontmatter,
 an empty or cut-off file, blank lines before the opening `---`) shows as an open task named "Broken task file: <file>", with the reason in its notes and in `broken`.
 The other tasks load as usual. What it was due can't be known, so it comes first in every list, the brief says
-"Broken task files: 1 (T-0042)", Today lists it under Needs you, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
-A comment, and an answer sent from today's question form, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
+"Broken task files: 1 (T-0042)", Overview names it under its numbers, and `task_list` names it in `broken_files` whatever the filter. Dodd refuses to change it until the file is repaired by hand.
+A comment, and an answer to a question, go to their own files and are kept. The stand-in's `updated` is a word that no file matches,
 so an edit made from it is refused as changed (HTTP 409) once the file is repaired. An edit without `if_updated` has no such check: `task_update` then replaces what it names.
 Notes with a zero byte in them are refused, because the file would count as broken.
 A question from a task key that Dodd cannot match is refused while a broken file may be the one that carries the key.
@@ -230,7 +230,7 @@ priorities:                       # highest first
   task id is taken (the MCP tools, `task_get`), its key works too.
 - **Categories** say what a status means: `open` (to pick up; new tasks start in
   the first one), `active` (in progress), `waiting` (on someone else; keeps
-  `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Today, the board,
+  `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Overview, the board,
   the counts, the brief and "ready for an agent" (which also skips a task scheduled for a later day) use the category, never the
   status name. Keep at least one `open` and one `closed` status.
 - **The default project** (`defaultProject`, a key from `projects`) is where a
@@ -263,7 +263,7 @@ the same moment are both kept; when the lock stays taken, the add is refused as 
 
 `buildCounts()` (`@dodd/tasks/counts`) is the one counter for waiting, overdue, due today, open and failing jobs,
 in total and per project. It takes plain lists (tasks, waiting items with opening and closing times, job runs) and
-the owner's time zone, and reads nothing itself. The dashboard serves it as `GET /api/counts`; no page uses it yet.
+the owner's time zone, and reads nothing itself. The dashboard serves it as `GET /api/counts`, and Overview (`/`) shows it.
 
 **Each number** has `now`, `yesterday` and `days` (14 values, oldest first, today last). `now` is the current state,
 so it matches the Tasks list with the same filter. A day before today is the state at the end of that day in the
@@ -373,13 +373,14 @@ For questions that can wait for you. Each is one JSON file under
 - A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
   most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
   ignores both fields and still reads and answers the question.
-- Open questions show in Needs you, with one button per option. Those buttons
-  and the Roadmap page answer with the state they showed and a request id
+- Overview counts the open questions. The Roadmap page has a button per option for a question of its own; the
+  others are for Review, whose page doesn't list questions yet, so until it does they are answered with
+  `POST /api/decisions/<id>/answer`. A button answers with the state it showed and a request id
   (numbered answers, below): a double click is an exact retry, and a stale page
   or a second button gets 409 instead of replacing an answer.
 - Where the answer goes depends on who asked:
   - **a task**: the answer arrives as a comment on the task (numbered answers,
-    from Needs you and Roadmap), or is appended to its notes (older forms and
+    from a roadmap), or is appended to its notes (older forms and
     API clients that send only `{ choice }`);
   - **a Claude job**: the answer is added to its next run's prompt, and marked
     delivered only when that run succeeds;
@@ -843,9 +844,14 @@ append-only lines in `<workspace>/.dodd/notices/<YYYY-MM>.jsonl`
 - `DODD_NOTICES=0` turns delivery off. It needs the presence feed, so
   `DODD_PRESENCE=0` turns it off too.
 - **Merges during a release** (decision C-N3): with a `release.hold` in force
-  for a repo (no `release.done` after it), the git guard **asks** before an
+  for a repo (no `release.done` after it), the git guard checks an
   agent's `gh pr merge` on that repo (`--repo`/`-R`, or the repo of the directory
-  it runs in). It never denies. `wt land` prints a warning, and the release PR's
+  it runs in). It looks up with `gh` which branch the pull request goes into. Into `main` it
+  **asks** the user. Into `stage` it asks when the session holds the release, and
+  **denies** any other session: the pull request waits for `release.done`. Into another
+  branch the merge goes through, without `--auto` and `--admin`. All this needs
+  `gh pr merge <number> --repo <owner>/<name> --merge` alone in one call; any other form,
+  or a branch that can't be looked up, is denied with the right form. `wt land` prints a warning, and the release PR's
   checklist states the hold for merges made in the GitHub UI, which no hook sees.
 - **Cross-session messages** (decision C-N5): `wt land` lists the other
   sessions on the repo from the presence feed, so the agent may tell them with

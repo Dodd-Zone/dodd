@@ -8,6 +8,7 @@ import {
   ADVICE, ADAPTERS, buildReviewQueue, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
   type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewOwnerAction, type ReviewRecord,
 } from "../lib/review-queue";
+import { cutAtAddresses, safeExternalHref } from "../lib/safe-href";
 
 let passed = 0;
 const check = (name: string, fn: () => void) => { fn(); passed += 1; console.log(`  ok  ${name}`); };
@@ -77,12 +78,25 @@ check("every item: its id leads back to it, one main choice unless it can only b
   }
 });
 
+check("a web address in what a source said is a part of its own, and a Markdown link shows where it leads", () => {
+  for (const [text, parts] of [
+    ["It took 4 s.", ["It took 4 s."]],
+    ["See https://example.org/a?b=1#c, twice.", ["See ", "https://example.org/a?b=1#c", ", twice."]],
+    ["[the issue](https://example.org/1) says so", ["the issue (", "https://example.org/1", ") says so"]],
+    ["[https://example.org](https://example.net/x)", ["", "https://example.org", " (", "https://example.net/x", ")"]],
+    ["[run](javascript:alert(1)) and data:text/html,x", ["[run](javascript:alert(1)) and data:text/html,x"]],
+  ] as const) {
+    assert.deepEqual(cutAtAddresses(text), parts);
+    for (const address of cutAtAddresses(text).filter((_, i) => i % 2)) assert.equal(safeExternalHref(address), address);
+  }
+});
+
 check("the line under every title: a sentence with its subject, what is asked or what the main choice does, and none that contradicts the title", () => {
   const lineOf = (r: ReviewRecord) => { const { title, note } = reviewItem(r); return [title, note]; };
   const advised = (action: string) => ({ suggestion: { action, note: "", at: "" } });
   assert.deepEqual([
     question(), question({ options: ["A", "B", "C", "D", "E"], allow_other: false }), question({ options: [] }), question({ options: [], allow_other: false }),
-    candidate(), candidate(advised("reject")), candidate(advised("accept")), candidate({}, { exists: true }), candidate({}, { staging: true, held: true }),
+    candidate(), candidate(advised("reject")), candidate(advised("accept")), candidate({}, { exists: true }), candidate({}, { staging: true, held: true }), candidate({ suggestion: { action: "merge", target: "alpha", note: "", at: "" } }, { target: ALPHA }),
     lesson(), lesson({ kind: "removal", current: null, currentDigest: null }), lesson({ kind: "too-large" }),
     update("proposed", {}), update("conflict", { changedElsewhere: true }), update("interrupted", { set: true }), update("interrupted", { changedElsewhere: true }), update("proposed", { complete: false }),
     group("new", { approved: null }), group("removal", { current: null }), group("invalid", { current: { digest: null, problem: "binary-member", bytes: 1 } }),
@@ -96,8 +110,9 @@ check("the line under every title: a sentence with its subject, what is asked or
     ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
     ['Make "Check first" a lesson?', "The monthly review advises: Reject."],
     ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
-    ['Make "Check first" a lesson?', '"Merge" adds the source to a lesson you have, without a new lesson.'],
+    ['Add "Check first" to a lesson you have?', '"Merge" adds the source to a lesson you have, without a new lesson.'],
     ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
+    ['Make "Check first" a lesson?', 'The monthly review advises: Merge into "Alpha".'],
     ['Change the lesson "Alpha"?', "Agents get the lesson as it is shown here from now on."],
     ['Remove the lesson "Alpha"?', "Agents no longer get this lesson."],
     ['Approve the lesson "Alpha"?', "It is too large to approve: shorten the lesson file first."],
@@ -107,8 +122,8 @@ check("the line under every title: a sentence with its subject, what is asked or
     ["Can't be applied any more: \"New port\", for the knowledge of AA", "Applying it was interrupted, so part of it may be written. A file changed since this was proposed, so it can't be applied. Ask for a new proposal. \"Decline\" closes it for good."],
     ["Can't be applied here: \"New port\", for the knowledge of AA", "A change in it is longer than Review shows, so it can't be approved here. \"Decline\" closes it for good."],
     ["Start using the skill claude/one?", '"Approve revision" delivers exactly the files shown here, from now on, on this machine.'],
-    ["Stop using the skill claude/one?", '"Approve removal" stops delivering the group. The files it held are not touched.'],
-    ["Approve the skill claude/one?", "It can't be approved: a file isn't text: fix the group first."],
+    ["Stop using the skill claude/one?", "Agents no longer get this skill. The files it held are not touched."],
+    ["Approve the skill claude/one?", "It can't be approved: a file isn't text. Fix this first."],
     ['Build "Cache it"?', '"Make it a task" creates a task with the idea and its sources.'],
     ['Build "Cache it"?', "The monthly review advises: Already done."],
     ['Build "Cache it"?', "The monthly review advises: Open an issue."],

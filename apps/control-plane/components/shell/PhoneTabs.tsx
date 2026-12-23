@@ -2,8 +2,8 @@
 
 // The phone shell (760px and below; app/styles/dodd-phone.css shows it, dodd-rail.css hides the menu): a
 // tab bar fixed along the bottom, over the safe area (component sheet 0009,
-// frame 0039), and the More sheet: Today, Review with
-// its count, Capture, Work, More (Today, Work, Capture, More without Review). The tab and More model is lib/nav.ts
+// frame 0039), and the More sheet: Overview, Review with
+// its count, Capture, Work, More (Overview, Work, Capture, More without Review). The tab and More model is lib/nav.ts
 // (phoneTabs, moreSections), pinned by scripts/nav.selftest.ts.
 //
 // More (frame 0186) starts with the actions a phone would otherwise lose,

@@ -16,8 +16,9 @@ import type { Loading } from "@/components/page/use-page-view";
 import { NONE } from "@/lib/filter-params";
 import { choose, search, several, type ListFields } from "@/lib/pages/list-spec";
 import type { ReviewPage, ReviewRow } from "@/lib/pages/review";
+import { isGone } from "@/lib/review-decision";
 import { COUNTED, KIND_NAMES, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
-import { forgetTyped } from "@/lib/typed-text";
+import { forgetTyped, typedNames } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext, useDecisions, useFollow, type Decisions } from "./decisions";
 import { PausedNotice } from "./PausedNotice";
 import { REVIEW_ITEM, statusOf } from "./ReviewPanel";
@@ -66,15 +67,14 @@ function OwnerRow({ action }: { action: Extract<ReviewRow, { group: "owner" }>["
   );
 }
 
-/** What was typed for an item that doesn't wait any more goes, once the whole queue was read: nobody would find it again. Not for the item
- *  that is open, and not for a kind whose items a pause hides. */
-function ForgetTyped({ rows, paused, atLeast }: { rows: readonly ReviewRow[]; paused: readonly string[]; atLeast: boolean }) {
+/** What was typed for an item that is gone goes: nobody would find it again. An item that isn't in the list is only a guess, as the list can
+ *  be older than the item, or read in part, so its store is asked. Not for the item that is open. */
+function ForgetTyped({ rows }: { rows: readonly ReviewRow[] }) {
   const open = useSearchParams().get("item");
   useEffect(() => {
-    if (atLeast) return;
-    const waits = new Set([open, ...rows.map((r) => r.id)]);
-    forgetTyped("review:", (id) => waits.has(id) || paused.includes(id.slice(0, id.indexOf(":"))));
-  }, [rows, paused, atLeast, open]);
+    const listed = new Set([open, ...rows.map((r) => r.id)]);
+    for (const id of typedNames("review:")) if (!listed.has(id)) void isGone(id).then((gone) => { if (gone) forgetTyped(`review:${id}`); });
+  }, [rows, open]);
   return null;
 }
 
@@ -104,7 +104,7 @@ export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
             {notices.map((n) => <PausedNotice key={n.id} notice={n} focusAfter={focusAfter} />)}
             {several.notes(found)}
             {found.some((r) => r.group === "leftover") ? null : decline.notes}
-            <ForgetTyped rows={rows} paused={notices.map((n) => n.kind)} atLeast={atLeast} />
+            <ForgetTyped rows={rows} />
             {rows.length && !atLeast && !rows.some(counted) ? <EmptyState text="Nothing waits for you" /> : null}
           </>
         )}

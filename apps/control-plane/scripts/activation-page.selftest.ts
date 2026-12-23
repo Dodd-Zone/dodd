@@ -156,7 +156,7 @@ void (async () => {
     const gone = { ...base, state: "damaged" as const, current: null, members: [] };
     const a = view.approvalOf(gone);
     assert.equal(a.label, "Approve removal");
-    assert.ok(a.effect.startsWith("Stops delivering the group") && !a.effect.includes("Delivers exactly the files"), a.effect);
+    assert.ok(a.effect.startsWith("Agents no longer get this skill.") && !a.effect.includes("Delivers exactly the files"), a.effect);
     const present = view.approvalOf({ ...base, state: "damaged" });
     assert.ok(present.effect.startsWith("Replaces the damaged approval with exactly the files shown here"), present.effect);
   });

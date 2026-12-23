@@ -311,7 +311,8 @@ const askChanges = (id: string, expected: string, reader: string): ReviewAction 
 /** The effect of a choice where its button isn't in sight: '"Accept" writes the lesson.' An effect that has a subject already stays as it is. */
 const saying = (a: ReviewAction) => (/^(?!Agents\b|Its\b|This\b)[A-Z][a-z]+s\b/.test(a.effect) ? `${quote(a.label)} ${a.effect[0]!.toLowerCase()}${a.effect.slice(1)}` : a.effect);
 /** Advice that isn't what the title asks for stands under the title as advice, so that the two don't contradict each other. */
-const advises = (s: { action: string } | undefined, asked: string) => (s && s.action !== asked && Object.hasOwn(ADVICE, s.action) ? { note: `The monthly review advises: ${ADVICE[s.action]}.` } : {});
+const advises = (s: { action: string; target?: string } | undefined, asked: string, target: ReviewTarget | null) => (s && s.action !== asked && Object.hasOwn(ADVICE, s.action)
+  ? { note: `The monthly review advises: ${ADVICE[s.action]}${s.action === "merge" && target && target.id === s.target ? ` into ${quote(target.title)}` : ""}.` } : {});
 const aim = (t: ReviewTarget | null) => (t ? { target: { ...t, title: line(t.title, 200) } } : {});
 const far = (r: ReviewReach | null): ReviewReach | null => (r && (r.always || r.guard || r.prompts.length) ? { always: r.always, guard: r.guard, prompts: r.prompts.map((w) => line(w, 80)) } : null);
 const read = (r: ReviewReach | null): ReviewNeed[] => (far(r) ? ["reviewed"] : []);
@@ -367,7 +368,7 @@ export const isAnswer = (o: unknown): o is string => typeof o === "string" && o.
 const candidate: Adapter<CandidateRecord> = {
   id: (r) => r.item.cid,
   toItem: ({ item, held, exists, target, edits, advised, valid, always, guard, prompts, staging, askedBy, changesAsked }) => ({
-    title: `Make ${quote(item.draft.title)} a lesson?`, ...advises(item.suggestion, "accept"), askedBy, project: null, changesAsked,
+    title: exists ? `Add ${quote(item.draft.title)} to a lesson you have?` : `Make ${quote(item.draft.title)} a lesson?`, ...advises(item.suggestion, exists ? "merge" : "accept", target), askedBy, project: null, changesAsked,
     waitingSince: iso(held ? item.reopenedAt ?? item.created : item.admittedAt ?? item.reopenedAt ?? item.created),
     reach: far({ always, guard, prompts }), ...advice(item.suggestion, target, edits, advised),
     blocked: "It would change a memory file outside this staging copy.",
@@ -500,7 +501,7 @@ const activation: Adapter<ActivationRecord> = {
 const proposal: Adapter<ProposalRecord> = {
   id: (r) => r.item.cid,
   toItem: ({ item, target, askedBy, changesAsked }) => ({
-    title: `Build ${quote(item.draft.title)}?`, ...advises(item.suggestion, "task"), askedBy, changesAsked, project: null, waitingSince: iso(item.created), ...advice(item.suggestion, target),
+    title: `Build ${quote(item.draft.title)}?`, ...advises(item.suggestion, "task", target), askedBy, changesAsked, project: null, waitingSince: iso(item.created), ...advice(item.suggestion, target),
     state: item.supersededBy ? { word: "A newer draft exists", role: "warn" } : WAITING,
   }),
   actions: ({ item, expected, repo, work, target }) => {
