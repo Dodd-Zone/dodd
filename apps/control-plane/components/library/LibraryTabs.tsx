@@ -2,7 +2,7 @@
 // steps, Knowledge, Project context, Health) are separate routes under
 // /library, drawn as the Knowledge destination's tabs under the top bar
 // (lib/nav.ts, components/shell/TopBar.tsx). Dodd's own install status is
-// System > Dodd status (/status).
+// System > Versions and updates.
 
 import { PageHeading } from "@/components/ui/PageFrame";
 

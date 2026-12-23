@@ -73,13 +73,12 @@ release:
 
 **`display.pages`**: which of the workspace's pages the rail and the phone More
 list show, in order inside their destination ([dashboard.md](dashboard.md), "Rail").
-- Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work), `status` (Dodd status, under
-  System). Tasks always leads Work, followed by Missions, when listed.
+- Ids: `tasks`, `inbox`, `inbound` and `roadmaps` (under Work). Tasks always leads Work, followed by Missions, when listed.
 - `library` and `sessions` are accepted but change nothing: they are the
   destinations Knowledge and Activity, which are always shown.
 - The destinations Today, Review, Projects, Work, Knowledge, Activity and System, and
   Missions under Work, are always there and are not listed here. The ids `overview`, `pulse`,
-  `today`, `missions`, `projects`, `system` and `investigations` are still accepted in an older
+  `status`, `today`, `missions`, `projects`, `system` and `investigations` are still accepted in an older
   config and ignored.
 - The number keys 1-7 select the destinations; this list doesn't change them.
 - An unknown id shows a warning banner. An empty list shows every page.
@@ -173,7 +172,7 @@ request.
   `{"schema":"dodd.adapter-status/1","components":[{"name":"tunnel","state":"running","pid":1234,"port":null,"uptimeMs":60000,"detail":null}]}`.
   `name` and `state` are lower-case words; `running` and `ready` are healthy, `off` means
   switched off. Report the adapter's own parts only, with no secrets, tokens or public names.
-- Both the Status page and `dodd update` use the configured adapter. If its check
+- Both System > Versions and updates and `dodd update` use the configured adapter. If its check
   reports a missing or stale receipt after an upgrade, the updater waits for its
   optional `buildEntry` before starting the dashboard. It passes that Node
   script `--ws`, `--core` and `--port`. The build entry must stay inside the module.

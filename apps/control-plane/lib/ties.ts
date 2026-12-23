@@ -16,7 +16,16 @@ import { slugsNamedBy } from "@dodd/tasks/derive";
 import { liveByTask, type PresenceLike } from "@/lib/data/today-plan";
 import type { ReviewKind, ReviewQueueItem } from "@/lib/review-queue";
 
-export interface TieWaiting { id: string; kind: ReviewKind; title: string; href: string }
+export interface TieWaiting {
+  id: string;
+  kind: ReviewKind;
+  title: string;
+  href: string;
+  /** ISO time; null when the store doesn't say. */
+  since: string | null;
+  /** What asked, in words. `task`: it is a task, which gets the answer. */
+  askedBy: { label: string; task: boolean } | null;
+}
 export interface TieAgent {
   session: string;
   /** The harness the session runs in. */
@@ -51,13 +60,14 @@ export type TieRecord = PresenceLike & { harness?: string; parent?: string; repo
 
 export interface TiesInput {
   /** The Review list's items, oldest first. */
-  items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "decidable">[];
+  items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "waitingSince" | "decidable">[];
   /** By item id, the content paths the item was found in: a session may be logged in two missions. */
   foundIn: ReadonlyMap<string, readonly string[]>;
   tasks: readonly Task[];
   projectKey: (label: string | undefined) => string | null;
   /** The slugs of the missions there are. */
   missions: ReadonlySet<string>;
+  homes: ReturnType<typeof missionHomes>;
   /** By task id, the steps that use it, as Ties.steps keys them. */
   steps: ReadonlyMap<string, readonly string[]>;
   /** By repository ("owner/name", lower case), the keys of the projects that list it. */
@@ -66,6 +76,10 @@ export interface TiesInput {
   presence: readonly TieRecord[];
   unread: readonly TieUnread[];
 }
+
+/** By the key of a task project, the mission it is about: the mission of its tasks that name none themselves. */
+export const missionHomes = (projects: readonly { key: string; link?: string }[]): ReadonlyMap<string, string> =>
+  new Map(projects.flatMap((p) => { const slug = /^missions\/([^/]+)\/?$/.exec(p.link ?? "")?.[1]; return slug ? [[p.key, slug] as const] : []; }));
 
 const line = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 200 ? `${t.slice(0, 199)}…` : t; };
 
@@ -76,17 +90,18 @@ const startOf = (value: unknown) => {
 };
 
 export function buildTies(input: TiesInput): Ties {
-  const { projectKey, missions, steps, repos, presence } = input;
+  const { projectKey, missions, homes, steps, repos, presence } = input;
   const tasks = input.tasks.filter((t) => !t.broken);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const found = { projects: new Map<string, Tie>(), missions: new Map<string, Tie>(), steps: new Map<string, Tie>() };
   const missionsOf = (t: Task) => [...slugsNamedBy(t)].filter((s) => missions.has(s));
+  const placesOf = (t: Task) => { const own = missionsOf(t); return own.length ? own : [homes.get(t.project ?? "") ?? []].flat().filter((s) => missions.has(s)); };
 
   /** Puts one thing at each of its places, once each. */
   function place(projects: readonly (string | null)[], of: readonly Task[], folders: readonly string[], add: (tie: Tie) => void) {
     const keys = {
       projects: projects.filter((k): k is string => !!k),
-      missions: [...of.flatMap(missionsOf), ...folders.filter((f) => missions.has(f))],
+      missions: [...of.flatMap(placesOf), ...folders.filter((f) => missions.has(f))],
       steps: of.flatMap((t) => steps.get(t.id) ?? []),
     };
     for (const where of ["projects", "missions", "steps"] as const) {
@@ -112,7 +127,7 @@ export function buildTies(input: TiesInput): Ties {
 
   for (const item of input.items) {
     if (!item.decidable) continue;
-    const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}` };
+    const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}`, since: item.waitingSince, askedBy: item.askedBy && { label: item.askedBy.label, task: item.askedBy.kind === "task" } };
     const folders = (input.foundIn.get(item.id) ?? []).flatMap((file) => /^(?:content\/)?missions\/([^/]+)\//.exec(file)?.[1] ?? []);
     place([item.project], tasksOf(item.askedBy), folders, (tie) => tie.waiting.push(waiting));
   }

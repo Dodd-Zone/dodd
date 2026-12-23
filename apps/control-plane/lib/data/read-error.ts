@@ -1,0 +1,22 @@
+// Why a content file can't be read, in words for a page.
+
+export const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code;
+
+const ofSystem = (err: unknown) => /^E[A-Z]+$/.test(codeOf(err) ?? "");
+
+/** No path of this PC, which is in every message of the file system, and no words of the YAML parser. */
+export function why(err: unknown): string {
+  if (ofSystem(err)) return `the system says ${codeOf(err)}`;
+  const { code, linePos, message } = err as { code?: string; linePos?: { line: number }[]; message?: string };
+  const line = linePos?.[0]?.line;
+  const at = line ? ` (line ${line + 1})` : ""; // the parser starts after the first "---"
+  // "title: Idea: more". The message quotes the line below its first one.
+  if (code === "BLOCK_AS_IMPLICIT_KEY" && /: .*:(\s|$)/.test(message?.split("\n")[2] ?? "")) return `a text with a colon needs quotes${at}`;
+  return `the lines at the top of the file are not valid${at}`;
+}
+
+/** The same for a reason that a package gives as text: "EACCES: permission denied, open 'C:\\…'". */
+export const withoutPath = (reason: string) => reason.replace(/\b(E[A-Z]+): .*/s, "the system says $1");
+
+/** `file`: its place in content/. */
+export const cantRead = (file: string, err: unknown): string => `content/${file} can't be read: ${why(err)}. ${ofSystem(err) ? "Check" : "Correct"} the file, then retry.`;

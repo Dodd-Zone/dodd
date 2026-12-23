@@ -55,7 +55,7 @@
   },
   "apps/control-plane/app/styles/library-health.css": {
     "selector-disallowed-list": {
-      "count": 72
+      "count": 41
     }
   },
   "apps/control-plane/app/styles/library-lessons.css": {
@@ -73,19 +73,14 @@
       "count": 10
     }
   },
-  "apps/control-plane/app/styles/missions.css": {
-    "selector-disallowed-list": {
-      "count": 106
-    }
-  },
   "apps/control-plane/app/styles/packs.css": {
     "selector-disallowed-list": {
-      "count": 49
+      "count": 44
     }
   },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
-      "count": 9
+      "count": 8
     }
   },
   "apps/control-plane/app/styles/primitives.css": {
@@ -121,7 +116,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 148
+      "count": 156
     }
   },
   "apps/control-plane/app/styles/sessions.css": {
@@ -154,7 +149,7 @@
   },
   "apps/control-plane/app/styles/system.css": {
     "selector-disallowed-list": {
-      "count": 135
+      "count": 75
     }
   },
   "apps/control-plane/app/styles/tasks.css": {
