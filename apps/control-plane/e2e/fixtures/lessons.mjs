@@ -25,7 +25,8 @@ export function writeLesson(ws, id, title, { summary = `${title}. The reason is 
   const fields = { type: "lesson", id, title, summary, category: "action", status: "active", severity: "medium", triggers: {}, created: "2026-10-01", last_verified: "2026-12-01", sources: ["missions/2026-12-01-payouts/README.md"], ...more };
   put(lessonFile(ws, id), `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join("\n")}\n---\n\nThe whole story of ${id}.\n`);
 }
-const candidate = (cid, title, status) => ({ cid, status, created: new Date().toISOString(), why: "It came up twice.", source: { kind: "session", path: `missions/2026-12-01-payouts/sessions/${cid}/summary.md`, session: cid, date: "2026-12-20" }, draft: { title, summary: `${title}.`, triggers: {} }, evidence: [] });
+// One that says no `why`, as an older queue may have it: the page shows it all the same.
+const candidate = (cid, title, status) => ({ cid, status, created: new Date().toISOString(), why: cid === "c1" ? undefined : "It came up twice.", source: { kind: "session", path: `missions/2026-12-01-payouts/sessions/${cid}/summary.md`, session: cid, date: "2026-12-20" }, draft: { title, summary: `${title}.`, triggers: {} }, evidence: [] });
 
 /** `lessons`: the module @dodd/lessons, whose approval of these lessons is the start. */
 export function writeLessons(ws, lessons, now = Date.now()) {

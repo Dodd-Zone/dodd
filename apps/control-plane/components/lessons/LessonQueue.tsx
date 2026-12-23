@@ -123,7 +123,7 @@ function Queue({ data, error, suggested, candidate }: { data: LessonsState | nul
                 cid={chosen.cid}
                 source={candidateRef(chosen)}
                 sourceKind={chosen.source.kind}
-                why={inTimes(chosen.why)}
+                why={inTimes(chosen.why ?? "")}
                 reviewNotice={seenIn(chosen) > 1 ? `Seen in ${seenIn(chosen)} sessions: ${chosen.evidence?.map((e) => e.source.session ?? e.source.path).join(", ")}.` : chosen.supersededBy ? "A newer source revision is queued; compare it before deciding this older draft." : chosen.revises ? "New source revision; the previous review is preserved." : undefined}
                 draft={chosen.draft}
                 suggestedId={chosen.draft.id ?? slugify(chosen.draft.title)}
@@ -144,7 +144,7 @@ function Queue({ data, error, suggested, candidate }: { data: LessonsState | nul
         {(rows) => (
           <Stack gap={4}>
             {rows.slice(0, 20).map((c) => (
-              <HeldCandidate key={c.cid} cid={c.cid} title={c.draft.title} summary={c.draft.summary} why={inTimes(c.why)} source={candidateRef(c)} sourceKind={c.source.kind} seen={seenIn(c)} reopened={!!c.reopens} />
+              <HeldCandidate key={c.cid} cid={c.cid} title={c.draft.title} summary={c.draft.summary} why={inTimes(c.why ?? "")} source={candidateRef(c)} sourceKind={c.source.kind} seen={seenIn(c)} reopened={!!c.reopens} />
             ))}
             {rows.length > 20 ? <Text role="meta" tone="faint">and {rows.length - 20} more, offered in this order. `lessons.mjs queue --held` lists them all.</Text> : null}
           </Stack>

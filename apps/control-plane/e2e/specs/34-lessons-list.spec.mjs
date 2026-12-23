@@ -171,7 +171,7 @@ flow("lessons.address", desktop, async ({ page, go }) => {
     await eventually(() => assert.equal(page.url(), url(now), old));
     await expectCount(page);
   }
-  for (const old of ["?tab=queue", "?candidate=c2", "?suggested=none"]) {
+  for (const old of ["?tab=queue", "?candidate=c1", "?candidate=c2", "?suggested=none"]) {
     await go(url(old));
     await page.getByRole("list", { name: "Lesson candidates" }).getByText("Ask before a refund above the limit").waitFor();
     assert.equal(query(page), old);
