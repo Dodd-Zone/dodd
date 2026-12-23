@@ -6,6 +6,8 @@ import type { ResolvedRoadmap, RoadmapItemStatus } from "@dodd/roadmaps/types";
 
 export interface Checkpoint {
   id: string;
+  /** As Ties.steps keys it (lib/ties.ts): "<roadmap>/<stream>:<step>". */
+  tie?: string;
   title: string;
   status: RoadmapItemStatus;
   /** Waited on something, and everything it waited on is now closed. */
@@ -45,7 +47,7 @@ export function streamsByMission(roadmaps: readonly ResolvedRoadmap[]): Map<stri
     for (const s of r.streams) {
       const slug = missionSlugOf(s.mission) ?? (named.length === 1 ? named[0] : null);
       const steps = s.phases.flatMap((p) => p.items.map((it, i): Checkpoint => ({
-        id: `${p.id}:${it.id ?? it.step ?? i}`, title: it.title, status: it.effectiveStatus, ready: !!it.ready, drift: it.drift,
+        id: `${p.id}:${it.id ?? it.step ?? i}`, ...((it.id ?? it.step) ? { tie: `${r.slug}/${s.id}:${it.id ?? it.step}` } : {}), title: it.title, status: it.effectiveStatus, ready: !!it.ready, drift: it.drift,
         task: it.linkedTask && { id: it.linkedTask.id, key: it.linkedTask.key },
         ...(it.linkedTask || ["done", "dropped"].includes(it.effectiveStatus) ? {} : { owner: it.owner, due: it.due }),
         waitsOn: (it.blockers ?? []).filter((b) => !b.resolved).map((b) => b.title ?? (b.reason ? `${b.ref} (${b.reason})` : b.ref)),

@@ -19,6 +19,11 @@
 /* Why a change failed has a line of its own under the key and the button. */
 .dodd-record-header [data-part='line'] > [data-part='status']:has(> .dodd-status-error) { display: contents; }
 .dodd-status-error { flex: 1 0 100%; color: var(--dodd-color-coral); }
+/* Wider, the header is a grid with the status beside the title: the button keeps that cell, and the reason stands under the facts. */
+@container (width > 760px) {
+  .dodd-record-header [data-part='status']:has(> .dodd-status-error) > .dodd-status-button { grid-area: 1 / 3; margin-inline-start: var(--dodd-space-md); }
+  .dodd-record-header .dodd-status-error { grid-area: 3 / 1 / auto / 5; }
+}
 
 .dodd-ahead { display: grid; justify-items: start; gap: var(--dodd-space-sm); }
 .dodd-ahead > .dodd-progress { width: 100%; }
@@ -29,4 +34,46 @@
   .dodd-status-button { --input-height: var(--dodd-size-control-phone); }
   /* The agent comes later than its row: the link reaches over its line, and the row keeps its height. */
   .dodd-rows .dodd-row .dodd-working-now[href] { margin-block: calc((var(--dodd-type-meta-line) - var(--dodd-size-control-phone)) / 2); }
+}
+
+/* ---- The mission's own page (MissionPage.tsx, frame 0054): the work on the left, the README beside it where there is room ---- */
+.mp-notes:not(:empty) { padding: var(--dodd-space-lg) var(--frame-px) 0; }
+.mp-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.mp-columns > div, .mp-work > div { min-width: 0; scroll-margin-top: var(--dodd-space-md); }
+@media (min-width: 1241px) {
+  .mp-columns { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .dodd-record .mp-readme > .dodd-panel-section { margin-inline-start: 0; }
+}
+.mp-readme .dodd-document { max-width: 760px; padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+
+/* A stream's fold: its name and count, then its bar and the way to its roadmap, which lies over the header: no control may stand inside it. */
+.mp-stream { position: relative; min-width: 0; }
+.mp-stream > .dodd-disclosure > [data-part='header'] > [data-part='label'] { flex: 0 1 auto; }
+.mp-stream > .dodd-disclosure > [data-part='header'] > [data-part='detail'] { flex: 1 1 0; }
+.mp-head { display: flex; align-items: center; justify-content: flex-end; gap: var(--dodd-space-lg); }
+.mp-head > .dodd-progress { flex: 0 1 144px; min-width: 40px; }
+.mp-head .dodd-progress > [data-part='figure'] { display: none; }
+.mp-road-room, .mp-road > a { box-sizing: border-box; display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The font stands on the wrapper: an inline link takes it from there, and it is as wide as its room. */
+.mp-road-room, .mp-road { font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.mp-road-room { visibility: hidden; }
+.mp-road { position: absolute; top: 0; right: var(--dodd-space-lg); display: flex; align-items: center; min-height: var(--dodd-size-row-min); }
+.mp-open { display: inline-flex; color: var(--dodd-color-text-muted); }
+
+/* The link stands over the end of the header's first line, so the room for it stays on that line: a long name wraps beside it, not under it. */
+@media (min-width: 761px) {
+  .mp-stream > .dodd-disclosure > [data-part='header'] { flex-wrap: nowrap; }
+}
+
+@media (max-width: 760px) {
+  .mp-road-room, .mp-road > a { max-width: 120px; }
+  /* The header takes two lines here and the link stands at the end of the first: its room is kept, so the stream's name wraps before it. */
+  .mp-stream > .dodd-disclosure > [data-part='header'] { padding-inline-end: calc(120px + 2 * var(--dodd-space-lg)); }
+  .mp-road-room { display: none; }
+  .mp-stream .dodd-row [data-part='cell']:has(> .mp-open) { display: none; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .mp-road > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+  .mp-road > a > [data-part='label'] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mp-road { min-height: var(--dodd-size-control-phone); }
 }
