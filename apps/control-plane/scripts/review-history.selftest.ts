@@ -146,6 +146,7 @@ async function main() {
     const { POST } = await import(`../${path.relative(APP, dir).replaceAll("\\", "/")}/route`) as { POST: Handler };
     const r = await POST(new Request(`http://${HOST}${call.path}`, { method: "POST", headers: BROWSER, body: JSON.stringify(call.body) }), { params: Promise.resolve(params) });
     assert.equal(r.status, 200, `${call.path} ${JSON.stringify(call.body)}: ${await r.clone().text()}`);
+    return (await r.json()) as Record<string, unknown>;
   };
 
   // ---- decide what waits, on the routes the page calls
@@ -159,13 +160,20 @@ async function main() {
     ["proposal:p-task", "task"], ["proposal:p-merge", "merge"], ["proposal:p-issue", "issue"], ["proposal:p-lesson", "lesson"], ["proposal:p-reject", "reject"], ["proposal:p-done", "done"],
     ["inbound:feed/deploy-1", "archive"],
   ];
-  const inputs = { reviewed: true, confirm: true, reason: "Not now", note: "#12", text: "Later", target: "alpha" };
+  const inputs = { reviewed: true, confirm: true, reason: "Not now", note: "#12", text: "Later" };
+  /** What the owner chose to merge into, bound to the state it was shown in. */
+  const target = (id: string) => {
+    if (id === "candidate:c-merge") return { id: "alpha", expected: lessons.shownDigest("lesson-target", fs.readFileSync(at("content/vault/lessons/alpha/README.md"), "utf8")) };
+    const idea = lessons.readProposals(workspace).items.find((i) => i.cid === "p-task")!;
+    return { id: idea.cid, expected: lessons.shownDigest("proposal-target", idea) };
+  };
   for (const [id, chosen] of decisions) {
     const item = queue.items.find((i) => i.id === id);
     assert.ok(item, `${id} waits`);
     const action = item.actions.find((a) => (chosen ? a.id === chosen : a.primary))!;
     if (action.first) await send(action.first);
-    await send(reviewRequest(action, { ...inputs, target: id === "proposal:p-merge" ? "p-task" : inputs.target }));
+    const preview = action.preview && String((await send(action.preview)).expectedText);
+    await send(reviewRequest(action, { ...inputs, ...(action.needs.includes("target") ? { target: target(id) } : {}), ...(preview ? { preview } : {}) }));
   }
   await send({ path: "/api/inbound/archive", body: { source: "feed", key: "mail-1", archived: true, activityAt: DAY(9) } });
   tasks.answerDecision(stateDir, legacy.id, "No"); // a caller that sends no precondition
