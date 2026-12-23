@@ -1,0 +1,88 @@
+/* Overview (components/overview/Overview.tsx): four numbers, and under them two columns that fill the window. The parts are @dodd/ui's
+   and bring their own style. A list keeps the height of its rows and scrolls by itself in what the window has left. */
+main:has(> .dodd-overview) { overflow-y: auto; }
+.dodd-overview {
+  display: grid;
+  grid-template: auto minmax(min-content, 1fr) / minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--dodd-space-xl);
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: var(--frame-pt) var(--frame-px) 0;
+}
+.dodd-overview > [data-part='top'] { grid-column: 1 / -1; min-width: 0; }
+.dodd-overview [data-part='numbers'] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--dodd-space-xl); }
+/* The height a number has once its line is there, so nothing under it moves when it comes. */
+.dodd-overview [data-part='numbers'] > .dodd-metric { min-height: var(--_number, 102px); }
+.dodd-overview .dodd-alert { margin-block: var(--dodd-space-md); }
+.dodd-overview > :is([data-part='wide'], [data-part='narrow']) { display: flex; flex-direction: column; gap: var(--dodd-space-xl); min-width: 0; }
+.dodd-overview section { min-width: 0; }
+.dodd-overview .dodd-section-header { margin-block-end: var(--dodd-space-md); }
+
+/* The last list of each column takes what the window has left, and at least four rows or so: on a low window the page scrolls. */
+.dodd-overview :is([data-part='coming'], [data-part='done']) { display: flex; flex: 1 0 280px; flex-direction: column; }
+.dodd-overview [data-part='scroll'] { flex: 1 1 0; min-height: 0; contain: size; overflow-y: auto; }
+/* The way to the rest, only in one column. */
+.dodd-overview [data-part='scroll'] > .dodd-link { display: none; }
+
+/* The line under the projects, as high as a target on a phone. */
+.dodd-overview [data-part='projects'] > .dodd-link { display: flex; align-items: center; justify-content: space-between; min-height: var(--dodd-size-control-phone); padding-inline: var(--dodd-space-md); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); color: var(--dodd-color-text-secondary); }
+.dodd-overview .dodd-flow-chart { box-sizing: border-box; max-width: none; }
+
+/* What was finished: a line each also in the narrow column, where a Row list would draw cards. */
+.dodd-overview [data-part='done'] .dodd-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 0 var(--dodd-space-sm);
+  align-items: start;
+  min-height: 0;
+  margin: 0;
+  padding: calc(var(--dodd-space-xs) * 1.5) var(--dodd-space-md);
+  border-width: var(--dodd-border-width) 0 0;
+  border-radius: 0;
+  background: none;
+}
+.dodd-overview [data-part='done'] .dodd-row > [data-part] { grid-row: 1; align-items: center; min-height: var(--dodd-size-control); }
+.dodd-overview [data-part='done'] .dodd-row > [data-part='lead'] { grid-column: 1; order: 0; color: var(--dodd-color-emerald); }
+.dodd-overview [data-part='done'] .dodd-row > [data-part='key'] { grid-column: 2; order: 0; }
+.dodd-overview [data-part='done'] .dodd-row > [data-part='main'] { grid-column: 3; padding-block: calc((var(--dodd-size-control) - var(--dodd-type-row-title-line)) / 2); }
+.dodd-overview [data-part='done'] .dodd-row > [data-part='meta'] { grid-column: 4; margin: 0; padding: 0; }
+/* New since the page was last seen: a line under the check. An accent bar at the left edge is only for the selected row. */
+.dodd-overview .dodd-overview-new > [data-part='lead'] > svg { box-sizing: content-box; padding-block-end: var(--dodd-border-selected-bar); border-block-end: var(--dodd-border-selected-bar) solid var(--dodd-color-emerald); }
+@media (hover: hover) { .dodd-overview [data-part='done'] .dodd-row[data-link]:hover { background: var(--dodd-color-hover); } }
+
+/* In the top bar, once the page has not been read for a while. */
+.dodd-overview-late { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--dodd-space-sm); }
+
+/* Four numbers side by side with little room: the line has the whole width, and of the change only its number is drawn, as on a phone. */
+@media (1280px <= width <= 1500px) {
+  .dodd-overview [data-part='numbers'] { --_number: 118px; }
+  .dodd-overview .dodd-metric { grid-template-areas: 'label spark' 'figure spark' 'note note'; }
+  .dodd-overview .dodd-metric [data-part='since'] { display: none; }
+}
+/* With less room their names would break. */
+@media (width < 1280px) { .dodd-overview [data-part='numbers'] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1240px) {
+  .dodd-overview { grid-template: none / minmax(0, 1fr); min-height: 0; padding-block-end: var(--dodd-space-xxl); }
+  .dodd-overview [data-part='numbers'] { gap: var(--dodd-space-lg); }
+  .dodd-overview :is([data-part='coming'], [data-part='done']) { flex: none; }
+  .dodd-overview [data-part='scroll'] { flex: none; contain: none; overflow: visible; }
+  .dodd-overview [data-part='coming'] .dodd-row:nth-child(n + 21) { display: none; }
+  .dodd-overview [data-part='scroll'] > .dodd-link { display: flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}
+/* A phone: the numbers two by two, the projects, health, four entries of what was finished, then the rest. */
+@media (max-width: 760px) {
+  main:has(> .dodd-overview) { overflow: visible; }
+  .dodd-overview { display: flex; flex-direction: column; }
+  .dodd-overview > :is([data-part='wide'], [data-part='narrow']) { display: contents; }
+  .dodd-overview [data-part='numbers'] { --_number: 156px; gap: var(--dodd-space-md); }
+  .dodd-overview [data-part='health'] { order: 1; }
+  .dodd-overview [data-part='done'] { order: 2; }
+  .dodd-overview [data-part='coming'] { order: 3; }
+  .dodd-overview [data-part='flow'] { order: 4; }
+  .dodd-overview [data-part='done'] .dodd-row:nth-child(n + 5) { display: none; }
+  .dodd-overview [data-part='done'] .dodd-row > [data-part] { min-height: var(--dodd-size-control-phone); }
+  .dodd-overview [data-part='done'] .dodd-row > [data-part='main'] { padding-block: calc((var(--dodd-size-control-phone) - var(--dodd-type-row-title-line)) / 2); }
+  /* One line under the title. Retry is as large as a finger and takes the room for that outside, so the bar stays as high as it was. */
+  .dodd-overview-late { flex-wrap: nowrap; white-space: nowrap; }
+  .topbar p:has(.dodd-overview-late) { margin-block: calc((var(--dodd-type-meta-line) - var(--dodd-size-control-phone)) / 2); }
+}

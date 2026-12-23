@@ -4,7 +4,7 @@
 // receives the props to spread on it (id, aria-describedby, aria-invalid,
 // aria-required), so any input, select or textarea works:
 //
-//   <Field label="Task title" hint="Shown on Today" error={err} required>
+//   <Field label="Task title" hint="Shown on Tasks" error={err} required>
 //     {(p) => <input {...p} value={title} onChange={...} />}
 //   </Field>
 //

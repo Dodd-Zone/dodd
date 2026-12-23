@@ -9,6 +9,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { readme, writeRoadmaps } from "../fixtures/roadmaps.mjs";
 import { count, expectAccessible, expectCount, expectKeyboard, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-roadmaps-list-")));
@@ -86,18 +87,20 @@ flow("roadmaps.live", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await count(page), "14 of 14"));
 });
 
-// Until Review shows questions, a question of a roadmap is answered on Today: the list no longer has it.
-flow("roadmaps.question-on-today", { server: "rw", kinds: ["desktop"] }, async ({ page, go, write }) => {
-  const question = "Ship Orbit 2.8.1 on Friday or wait for the crash fix?";
+// A step with a question leads to Review, and no longer waits once it is answered there.
+flow("roadmaps.question", { server: "rw", kinds: ["desktop"] }, async ({ page, go, base }) => {
   const decide = page.getByRole("link", { name: "Decide in Review" });
   await go("/roadmaps/2026-q4-orbit-release");
-  await decide.first().waitFor();
-  await go("/");
-  const also = page.locator("details.td-also");
-  if ((await also.count()) && !(await also.evaluate((d) => d.open))) await also.locator("summary").click();
-  await write(() => page.locator(".td-need", { hasText: question }).getByRole("button", { name: /^Friday$/ }).click());
+  await decide.first().click();
+  await page.waitForURL("**/review?item=question*");
+  const id = new URL(page.url()).searchParams.get("item");
+  const bar = page.locator(".dodd-panel").getByRole("group", { name: "Decision" });
+  await bar.getByRole("button", { name: "Friday", exact: true }).waitFor();
+  await settled(page);
+  await bar.getByRole("button", { name: "Friday", exact: true }).click();
+  await eventually(async () => assert.equal((await (await fetch(`${base}/api/review/item?${new URLSearchParams({ id })}`)).json()).status, "decided"));
   const asked = page.waitForResponse((r) => r.url().includes("/api/ties?roadmap="));
   await go("/roadmaps/2026-q4-orbit-release");
   await asked;
-  assert.equal(await decide.count(), 0, "answered on Today, its step no longer waits");
+  assert.equal(await decide.count(), 0, "answered, its step no longer waits");
 });
