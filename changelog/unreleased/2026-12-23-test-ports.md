@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Dodd's own self-tests lose their port less often to a test that runs beside them."
+summary: "For people who work on Dodd: self-tests lose their port less often to a test that runs beside them."
 ---
 
 ## What changed

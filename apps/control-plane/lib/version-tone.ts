@@ -38,7 +38,8 @@ export interface VersionFacts {
   layout?: "versions" | "single";
   /** Local commits origin/main lacks; undefined when not known. */
   ahead?: number | null;
-  uncommitted: number;
+  /** Null: not known, which is not the same as none. */
+  uncommitted: number | null;
   /** The last release-check run: when, and this repo's fetch error. Null before the first. */
   check: { checkedAt: string; fetchError: string | null; found: boolean } | null;
   /** The last one-click update, when it failed or rolled back and nothing superseded it. */
@@ -87,7 +88,8 @@ export function versionHealth(f: VersionFacts, now: number = Date.now()): Versio
       if (f.branch) warn.push(`a release folder on branch ${f.branch}, not detached at its tag`);
     } else if (f.branch !== undefined && f.branch !== "main") warn.push(`on branch ${f.branch ?? "(detached)"}, not main`);
     if (f.ahead) warn.push(`${plural(f.ahead, "local commit")} not on origin/main`);
-    if (f.uncommitted) warn.push(plural(f.uncommitted, "uncommitted change"));
+    if (f.uncommitted === null) warn.push("local changes could not be checked");
+    else if (f.uncommitted) warn.push(plural(f.uncommitted, "uncommitted change"));
   }
 
   if (danger.length) return { tone: "danger", reasons: [...danger, ...warn] };

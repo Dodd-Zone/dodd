@@ -164,7 +164,7 @@ flow("jobs.address", desktop, async ({ page, go }) => {
   // Addresses from before this page: the same place, in one step.
   const old = [
     ["/pulse", ""], ["/pulse?job=content-review", "?job=content-review"], ["/system?tab=jobs", ""], ["/system?jstate=attention", "?status=failing"], ["/system?jstate=off&jrunner=claude", "?status=off&runner=agent"],
-    ["/system?jq=digest&jcat=Knowledge&jgroup=source", "?q=digest"],
+    ["/system?jq=digest&jcat=Knowledge&jgroup=source", "?q=digest+Knowledge"], ["/system?jstate=elsewhere", "?status=elsewhere"],
   ];
   for (const [from, to] of old) {
     await go(dashboard.base + from);
