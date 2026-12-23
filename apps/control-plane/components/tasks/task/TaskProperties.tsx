@@ -2,7 +2,7 @@
 
 // The properties under the title: status, owner, priority, due and project. On the owner's task each is a control that saves at once.
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { DatePicker, InlineAlert, PropertiesLine, PropertyChip, timeWords, type PropertyChipProps } from "@dodd/ui";
 import { categoryOfTask, isOpen } from "@dodd/tasks/derive";
 import { useChange } from "@/components/page/record-context";
@@ -45,17 +45,19 @@ function Property({ task, name, ...chip }: { task: Task; name: Name } & Omit<Pro
   );
 }
 
-function Due({ task, today }: { task: Task; today: string }) {
+function Due({ task, today, words }: { task: Task; today: string; words: (day: string) => string }) {
   const { now, choose, busy, next, problem } = useProperty(task, "due");
   const field = useRef<HTMLInputElement>(null);
-  /** A text that is no date stands in the field. It is not the task's, so leaving asks first. */
-  const [unread, setUnread] = useState(false);
-  useLeaveGuard(unread ? "due date" : null, "task");
-  useEffect(() => setUnread(false), [now]);
+  const shown = next ?? now;
+  /** The date that stood in the field when somebody began to type over it, for as long as the text is no date of the task. Leaving asks first then. */
+  const [over, setOver] = useState<string | null>(null);
+  useLeaveGuard(over !== null ? "due date" : null, "task");
+  const settle = () => { if (field.current?.validity.valid !== false) setOver(null); };
+  const other = over !== null && over !== shown;
   return (
-    <span className="dodd-task-due" onInput={() => setUnread(true)} onBlur={() => setTimeout(() => setUnread(field.current?.validity.valid === false))}>
-      <DatePicker ref={field} label="Due" value={next ?? now} today={today} overdue={!busy && isOpen(task) && now !== "" && now < today} aria-busy={busy || undefined} onValueChange={(to) => { setUnread(false); choose(to, now, ...(next === undefined ? [] : [next])); }} />
-      {problem ? <InlineAlert tone={problem.moved ? "warning" : "error"} text={problem.moved ? "Changed elsewhere: this is the date now" : problem.text} onRetry={problem.moved ? undefined : problem.retry} focusAfter={field} /> : null}
+    <span className="dodd-task-due" onInput={() => setOver((was) => was ?? shown)} onBlur={() => setTimeout(settle)} onKeyUp={(e) => { if (e.key === "Enter" || e.key === "Escape") settle(); }}>
+      <DatePicker ref={field} label="Due" value={over ?? shown} today={today} overdue={!busy && !other && isOpen(task) && now !== "" && now < today} aria-busy={busy || undefined} onValueChange={(to) => { setOver(null); choose(to, now, ...(next === undefined ? [] : [next])); }} />
+      {problem ? <InlineAlert tone={problem.moved ? "warning" : "error"} text={problem.moved ? "Changed elsewhere: this is the date now" : problem.text} onRetry={problem.moved ? undefined : problem.retry} focusAfter={field} /> : other ? <InlineAlert tone="warning" text={`Changed elsewhere: the date is now ${words(shown)}. Yours takes its place.`} /> : null}
     </span>
   );
 }
@@ -63,6 +65,7 @@ function Due({ task, today }: { task: Task; today: string }) {
 export function TaskProperties({ record: { task, statuses, priorities, projects, project, today, asOf }, fixed }: { record: Record; fixed: boolean }) {
   const timeZone = useWorkspaceZone() ?? "UTC";
   const { dirty } = useTaskDraft(task);
+  const words = (day: string) => (day ? timeWords({ value: day, format: "date", now: asOf, timeZone })?.text ?? day : "none");
   const priority = task.priority?.toUpperCase();
   if (fixed) {
     const status = { value: statuses.find((s) => s.id === task.status)?.label ?? task.status, kind: MARK[categoryOfTask(task)] };
@@ -71,7 +74,7 @@ export function TaskProperties({ record: { task, statuses, priorities, projects,
         {task.broken ? null : <PropertyChip label="Status" {...status} />}
         {task.broken ? null : <PropertyChip label="Owner" value={task.owner === "ai" ? "Agent" : "Me"} />}
         {priority ? <PropertyChip label="Priority" value={priority} mono /> : null}
-        {task.due ? <PropertyChip label="Due" value={`Due ${timeWords({ value: task.due, format: "date", now: asOf, timeZone })?.text ?? task.due}`} /> : null}
+        {task.due ? <PropertyChip label="Due" value={`Due ${words(task.due)}`} /> : null}
         {task.project ? <PropertyChip label="Project" value={project ?? task.project} mono={project !== null} /> : null}
       </PropertiesLine>
     );
@@ -84,7 +87,7 @@ export function TaskProperties({ record: { task, statuses, priorities, projects,
         options={[{ value: "me", label: "Me" }, { value: "ai", label: "Agent", ...(dirty ? { disabled: true, hint: "Save your changes first" } : {}), confirm: { question: "Give this task to an agent? Only agents can change it then.", confirmLabel: "Give it to an agent" } }]}
       />
       <Property task={task} name="priority" label="Priority" text={priority} options={[...priorities.map((p) => ({ value: p.id, label: priorityWords(p) })), { value: "", label: "No priority" }]} />
-      <Due task={task} today={today} />
+      <Due task={task} today={today} words={words} />
       <Property task={task} name="project" label="Project" options={[...projects.map((p) => ({ value: p.value, label: p.value })), { value: "", label: "No project" }]} />
     </PropertiesLine>
   );
