@@ -101,6 +101,13 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     if (!phone) return page.keyboard.press("r");
     fs.utimesSync(file, new Date(), new Date());
   };
+  // Now and then no reading followed "r", and nobody could say why: a failure tells which keys the page heard and what it asked for.
+  const seen = [];
+  await page.exposeFunction("__heard", (key) => seen.push(key));
+  await page.addInitScript(() => addEventListener("keydown", (e) => window.__heard(`${e.key} on ${e.target.tagName}${e.defaultPrevented ? ", already handled" : ""}`)));
+  const note = (r, what) => /library\/record|scope=web/.test(r.url()) && seen.push(`${what} ${new URL(r.url()).pathname}`);
+  page.on("request", (r) => note(r, "asked for")).on("response", (r) => note(r, r.status()));
+  const telling = (e) => { throw new Error(`${e.message}\n  ${seen.slice(-20).join("\n  ")}`); };
   // A file written by the test reaches the list a moment later.
   const open = (url, ready) =>
     eventually(
@@ -141,7 +148,7 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
 
     // A reading that fails after a change leaves the document; a first reading that fails says so.
     await page.route("**/api/library/record?*", (route) => route.fulfill({ status: 500, body: "{}" }));
-    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/library/record") && r.status() === 500), refresh(mission)]);
+    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/library/record") && r.status() === 500), refresh(mission)]).catch(telling);
     await settle(page);
     await panel.getByText("This document can't be read now. What you see is from before.").waitFor();
     await textIn(text, /Written on disk after the page was opened\./);
