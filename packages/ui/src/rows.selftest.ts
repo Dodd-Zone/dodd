@@ -85,7 +85,11 @@ test('Presets: they fill the slots of Row, always with the same columns', () => 
   const counts = { open: { count: 9, href: '#o' }, overdue: { count: 1, href: '#l' }, dueToday: none, decisions: { count: 1, href: '#d' } };
   assert.equal(words(render(createElement(TaskRow, { ...base, owner: 'me', due: '2026-12-19', priority: 'P1', status: 'Doing' }))), 'A-1|T|Me|3 days overdue|19 Dec 2026|P1|Doing');
   assert.equal(words(render(createElement(AgendaRow, { ...base, date: '2026-12-23', owner: 'agent', status: 'Running' }))), 'Tomorrow|23 Dec 2026|A-1|T|Agent|Running');
-  assert.equal(words(render(createElement(ProjectRow, { ...base, ...counts, description: 'About', lastActivity: '2026-12-21', status: 'On track' }))), 'A-1|T|About|9 open|1 overdue|0 due today|1 decision|yesterday|21 Dec 2026|On track');
+  assert.equal(words(render(createElement(ProjectRow, { ...base, ...counts, description: 'About', lastActivity: '2026-12-21', status: 'On track' }))), 'A-1|T|About|9 open|1 overdue|0 due today|1 waiting|yesterday|21 Dec 2026|On track');
+  // A number that was read in part says so; a dash stays a dash.
+  const short = (count: number | null) => words(render(createElement(ProjectRow, { ...base, ...counts, decisions: { count, atLeast: true }, status: 'Unknown' })));
+  assert.match(short(3), /\|3\+ waiting\|/);
+  assert.match(short(null), /\|– waiting\|/);
   assert.equal(words(render(createElement(MissionRow, { ...base, progress: { total: 8, done: 5 }, session: { startedAt: '2026-12-22T09:53:00Z' }, waiting: { count: 2 }, status: 'Active' }))), 'A-1|T|5 of 8|Checkpoints: 5 of 8 done, 3 to do|5 done · 3 to do|Agent working now · 12 min|2 waiting|Active');
   assert.equal(words(render(createElement(RoadmapRow, { ...base, progress: { total: 8, done: 5, running: 1 }, streams: 1, warning: 'Drifting: 3 steps', lastActivity: '2026-12-21', status: 'Complete' }))), 'A-1|T|5 of 8|Steps: 5 of 8 done, 1 running, 2 to do|5 done · 1 running · 2 to do|1 stream|Drifting: 3 steps|yesterday|21 Dec 2026|Complete');
   assert.equal(words(render(createElement(MissionRow, { ...base, progress: { total: 0 }, status: 'Active' }))), 'A-1|T|Active', 'no checkpoints: no bar');
