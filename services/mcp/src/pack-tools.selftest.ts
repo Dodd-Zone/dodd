@@ -19,6 +19,7 @@ import { moduleCandidates, moduleRootsOf } from "@dodd/core-lib/pack-commands";
 import { installedTaskSubject } from "@dodd/tasks/installed-actions";
 import { openInstalledTaskGrantStore } from "@dodd/tasks/installed-grants";
 import { DEFAULT_MCP_PORT } from "@dodd/core-lib/mcp-ports";
+import { freePort } from "../../../ops/scripts/lib/free-port.mjs";
 import { startLoopbackProxy } from "./loopback.ts";
 import { createDoddServer } from "./server.ts";
 
@@ -235,10 +236,7 @@ async function realBridge(upstream: string, env: Record<string, string>): Promis
     res.end(Buffer.from(await r.arrayBuffer()));
   });
   await new Promise<void>((ok) => front.listen(0, "127.0.0.1", ok));
-  const probe = net.createServer();
-  await new Promise<void>((ok) => probe.listen(0, "127.0.0.1", ok));
-  const port = (probe.address() as net.AddressInfo).port;
-  await new Promise<void>((ok) => probe.close(() => ok()));
+  const port = await freePort();
   const child = spawn(process.execPath, [join(CORE, "services", "mcp", "bin", "mcp-bridge.mjs")], {
     env: { ...env, DODD_MCP_BRIDGE_URL: `https://127.0.0.1:${(front.address() as net.AddressInfo).port}/mcp`, DODD_MCP_BRIDGE_TOKEN: "fixture-local",
       DODD_MCP_BRIDGE_HEADERS: JSON.stringify({ Authorization: "Bearer fixture-upstream" }), DODD_MCP_BRIDGE_PORT: String(port), NODE_EXTRA_CA_CERTS: cert },

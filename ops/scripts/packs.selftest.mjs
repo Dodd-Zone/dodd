@@ -151,3 +151,6 @@ try {
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;
+
+// `trust` and `untrust` have their own file. It counts for itself and sets the exit code when a check fails.
+await import('./pack-trust.selftest.mjs');
