@@ -20,7 +20,7 @@ const has = (key, value) => ({ type: "query", key, ...(value ? { value } : {}) }
 // The page files the rows ask for.
 const TASK = "tasks/[id]/page.tsx";
 const MISSION = "missions/[slug]/page.tsx";
-const LIBRARY_ITEM = "library/item/[...id]/page.tsx";
+const LIBRARY_ITEM = "(library)/library/item/[...id]/page.tsx";
 const REVIEW_ITEM = "review/[kind]/[...id]/page.tsx";
 const LESSONS = "review/lessons/page.tsx";
 const UPDATES = "review/updates/page.tsx";

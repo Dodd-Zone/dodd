@@ -12,7 +12,7 @@ import {
   OPS_RUNS_DIR, ROOT, VAULT_DIRS, VIEWS_CONFIG_FILE, WORKSPACE_ROOT, itemRoot,
 } from "./config";
 import {
-  walkMarkdown, extractDateFromName, normalizeDate, deriveCard, safeResolveItem,
+  walkMarkdown, extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleOf,
 } from "./fs-utils";
 import { discoverJobDefinitions } from "@dodd/jobs";
 import { externalModuleRoots } from "./pack-roots";
@@ -226,7 +226,7 @@ function scanReports(): Report[] {
       id,
       job,
       date,
-      title: (data.title as string) || card.h1 || path.basename(filePath, ".md"),
+      title: titleOf(data.title) || card.h1 || path.basename(filePath, ".md"),
       summary: (data.summary as string) || card.lead || "",
       metrics: data.metrics || null,
       reviewed: data.reviewed === true,
@@ -301,7 +301,7 @@ export function buildItem(
     // emitted key order is unchanged: id, kind, ...rest.
     ...classification,
     status,
-    title: (data.title as string) || card.h1 || path.basename(filePath, ".md").replace(/^README$/, classification.slug || classification.mission || "README"),
+    title: titleOf(data.title) || card.h1 || path.basename(filePath, ".md").replace(/^README$/, classification.slug || classification.mission || "README"),
     summary: (data.summary as string) || card.lead || "",
     metrics: data.metrics || null,
     reviewed: data.reviewed === true,

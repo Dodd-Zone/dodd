@@ -4,7 +4,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 158
+      "count": 140
     }
   },
   "apps/control-plane/app/projects/[key]/tabs/context/project-context.module.css": {
@@ -38,11 +38,6 @@
       "count": 40
     }
   },
-  "apps/control-plane/app/styles/dodd-library.css": {
-    "selector-disallowed-list": {
-      "count": 2
-    }
-  },
   "apps/control-plane/app/styles/inbound.css": {
     "selector-disallowed-list": {
       "count": 111
@@ -61,11 +56,6 @@
   "apps/control-plane/app/styles/library-register.css": {
     "selector-disallowed-list": {
       "count": 46
-    }
-  },
-  "apps/control-plane/app/styles/library.css": {
-    "selector-disallowed-list": {
-      "count": 9
     }
   },
   "apps/control-plane/app/styles/packs.css": {
@@ -89,11 +79,6 @@
     },
     "selector-disallowed-list": {
       "count": 34
-    }
-  },
-  "apps/control-plane/app/styles/reader-extras.css": {
-    "selector-disallowed-list": {
-      "count": 5
     }
   },
   "apps/control-plane/app/styles/register.css": {

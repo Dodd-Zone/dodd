@@ -1,113 +1,236 @@
 "use client";
 
-// The open document beside the Library list (a sheet at 1240px and below, a full page with Back on a phone): the reader of the page before
-// this one, until the Library has its new panel. Opening a document writes nothing. A document on the screen is read again in place when its
-// file changes: its text and the scroll position stay. A note is edited in the Inbox.
+// One document of the workspace (frame 0058): its header, its text and what is tied to it, the same beside the Library's list and on its own
+// page (/library/item/<its place>). It is only read here, except whether a report was read; everything else is changed where it is worked
+// with, and the header leads there. Opening a document writes nothing.
 
-import { useEffect, useRef, useState } from "react";
-import { InlineAlert } from "@dodd/ui";
-import { OldPanel } from "@/components/page/OldPanel";
-import type { RowClock } from "@/components/page/ListPage";
-import { showNotice } from "@/components/shell/AppDialog";
-import { useShellUI } from "@/components/shell/shell-context";
-import { markReportRead, renderItem } from "@/lib/api-client";
-import { ago } from "@/lib/format/display";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Disclosure, Document, InlineAlert, LinkButton, PanelSection, Path, refuseSecondPress, Row, RowList, Tag, TextLink, Time } from "@dodd/ui";
+import { LinkedRecords } from "@/components/page/LinkedRecords";
+import { ListContext, RecordContext, useChange } from "@/components/page/record-context";
+import { RecordPage } from "@/components/page/RecordPage";
+import type { RecordKind } from "@/components/page/RecordPanel";
+import type { Loading } from "@/components/page/use-page-view";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { markReportRead } from "@/lib/api-client";
+import type { DocumentRecord, OtherDocument } from "@/lib/pages/document";
 import type { ListedDocument } from "@/lib/pages/library";
-import { isUnread, placeOf, typeLabel } from "@/lib/pages/library-fields";
+import { homeOf, isUnread, itemHref, itemPage, placeOf, typeLabel } from "@/lib/pages/library-fields";
+import { statusMark } from "@/lib/pages/mission-fields";
+import { counted, firstNames } from "@/lib/pages/words";
 import { pageKeyAllowed } from "@/lib/shortcuts";
-import type { RenderResponse } from "@/lib/types";
-import { Reader } from "./Reader";
+import { LinkPreview } from "./LinkPreview";
 
-const GONE = "This document no longer exists. It was moved, renamed or deleted.";
+type At = { level: 2 | 3 };
 
-export interface DocumentPanelProps {
-  id: string;
-  /** What the list has under this address now. A document that is not listed, such as another file of a session, has none. */
-  row?: ListedDocument;
-  /** Why the list could not read the folder this document stands in. */
-  unread?: string;
-  now: RowClock["now"];
-  /** Another number: read it again. */
-  again: number;
-  onClose: () => void;
-  /** Another document, from a link in this one. */
-  onOpen: (id: string) => void;
-  /** This document has another address now. */
-  onMoved: (id: string) => void;
-  /** Read the list again, and with it this document. */
-  onChanged: () => void;
-  /** Look at the files again, also at those that could not be read. */
-  onReread: () => void;
+/** The sessions that are drawn before "Show all". */
+const FIRST_SESSIONS = 8;
+
+/** Opens another document from a link in the open one: in the same panel, or on its own page. */
+export const OpenDocument = createContext<((id: string) => void) | null>(null);
+
+/** The links to other documents, written in the text or beside it, open where this one stands, with a preview of each. */
+function Links({ html, children }: { html: string; children: ReactNode }) {
+  const around = useRef<HTMLDivElement>(null);
+  const open = useContext(OpenDocument);
+  useEffect(() => {
+    const at = around.current!;
+    const onClick = (e: MouseEvent) => {
+      const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href^='/library?item=']") : null;
+      if (!link || !open || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window
+      e.preventDefault();
+      refuseSecondPress(e);
+      open(new URL(link.href).searchParams.get("item")!);
+    };
+    at.addEventListener("click", onClick);
+    return () => at.removeEventListener("click", onClick);
+  }, [open]);
+  return (
+    <div ref={around} className="dodd-library-record">
+      {children}
+      <LinkPreview containerRef={around} html={html} />
+    </div>
+  );
 }
 
-/** Give it the `id` as its key: another document is another panel. */
-export function DocumentPanel({ id, row, unread, now, again, onClose, onOpen, onMoved, onChanged, onReread }: DocumentPanelProps) {
-  const { openCapture } = useShellUI();
-  const body = useRef<HTMLDivElement>(null);
-  const [doc, setDoc] = useState<RenderResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // It stood in the list and no longer does: it was deleted or moved, and is not asked for again.
-  const [listed, setListed] = useState(Boolean(row));
-  if (row && !listed) setListed(true);
-  const left = listed && !row;
-  const version = row?.at;
-  const [tries, setTries] = useState(0);
+/** Mark read or unread, also with the key m. The words change once it is in the file; a failed change says why. */
+function MarkRead({ id, reviewed }: { id: string; reviewed: boolean }) {
+  const { change, busy, error } = useChange();
+  const mark = () => { if (!busy) void change(() => markReportRead(id, !reviewed), "Could not change the read state"); };
+  const press = useRef(mark);
+  useEffect(() => { press.current = mark; });
   useEffect(() => {
-    if (left) return;
-    let here = true;
-    renderItem(id).then((d) => {
-      if (!here) return;
-      setDoc(d);
-      setError(null);
-    }, (e: Error) => here && setError(/HTTP \d+$/.exec(e.message)?.[0] ?? "The dashboard did not answer"));
-    return () => { here = false; };
-  }, [id, version, again, tries, left]);
-  // A document in a folder that can't be read is not listed and not found, and may be there all the same.
-  const gone = !unread && !row && (left || error === "HTTP 404");
-  const failed = unread ?? (gone ? null : error);
-
-  const report = row?.kind === "report" && !gone ? row : undefined;
-  useEffect(() => {
-    if (!report) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!pageKeyAllowed(e)) return; // m can be switched off
-      if (e.key !== "m") return;
+      if (e.key !== "m" || !pageKeyAllowed(e)) return; // m can be switched off
       e.preventDefault();
-      markReportRead(report.id, !report.reviewed).then(onChanged, (err: Error) => showNotice(err.message, { title: "Could not change the read state" }));
+      press.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [report, onChanged]);
-
+  }, []);
   return (
-    <OldPanel
-      title={row ? typeLabel(row.kind) : "Document"}
-      meta={row ? [row.kind === "report" ? (isUnread(row) ? "Unread" : "Read") : null, `changed ${ago(row.at, now)}`].filter(Boolean).join(" · ") : undefined}
-      open
-      onClose={onClose}
-      closeLabel="Back"
-    >
-      <div ref={body} tabIndex={-1} className="dodd-document dodd-focus">
-        {gone ? (
-          <InlineAlert tone="warning" text={GONE} sources={[{ name: placeOf(id), reason: "There is no file at this place" }]} />
-        ) : failed ? (
-          <InlineAlert
-            tone={doc ? "partial" : "error"} text={doc ? "This document can't be read now. This is its text from before." : unread ? "This document can't be read now" : "This document can't be read"}
-            sources={[{ name: placeOf(id), reason: failed }]} onRetry={() => { if (unread) onReread(); setTries(tries + 1); }} focusAfter={body}
-          />
-        ) : null}
-        {gone ? null : doc ? (
-          <Reader
-            item={row} render={doc} onOpen={onOpen} onReload={onChanged}
-            onStatusChanged={(to) => (to === id ? onChanged() : onMoved(to))}
-            onCaptureBroken={(slug) => openCapture({ presetSlug: slug })}
-          />
-        ) : failed ? null : (
-          <section id="reader">
-            <div className="placeholder" role="status">Loading…</div>
-          </section>
-        )}
-      </div>
-    </OldPanel>
+    <div className="dodd-library-action">
+      <Button variant="primary" busy={busy} busyLabel="Saving…" onClick={mark}>{reviewed ? "Mark unread" : "Mark read"}</Button>
+      {error && !busy ? <span role="alert" className="dodd-status-error">Could not change the read state: {error}</span> : null}
+    </div>
+  );
+}
+
+/** The one thing to do with it: mark a report, or go to the page where it is worked with. */
+function Action({ of }: { of: ListedDocument }) {
+  const gone = useContext(RecordContext)?.gone;
+  const home = homeOf(of);
+  if (gone) return null;
+  return of.kind === "report" ? <MarkRead id={of.id} reviewed={!isUnread(of)} /> : home ? <LinkButton as={Link} href={home.href} label={home.label} /> : null;
+}
+
+function Changed({ at, asOf = at }: { at: number; asOf?: string | number }) {
+  const { asOf: read } = useContext(ListContext);
+  const timeZone = useWorkspaceZone() ?? "UTC";
+  return <Time value={at} now={Math.max(at, new Date(read ?? asOf).getTime())} timeZone={timeZone} format="ago" />;
+}
+
+const headerOf = (d: ListedDocument, asOf?: string) => ({
+  title: d.title, recordKey: d.project,
+  status: d.status && (d.kind === "mission" ? statusMark(d.status) : d.status),
+  facts: [
+    <Tag key="type" label={typeLabel(d.kind)} kind="kind" />,
+    d.kind === "report" ? <span key="read" className="dodd-library-read" data-unread={isUnread(d) || undefined}>{isUnread(d) ? "Unread" : "Read"}</span> : null,
+    <Changed key="at" at={d.at} asOf={asOf} />,
+  ],
+  aside: <Action of={d} />,
+  details: <Path path={placeOf(d.id)} />,
+});
+
+const quoted = (list: OtherDocument[]) => firstNames(list.map((d) => `“${d.title}”`));
+
+/** Another document by its title. One that nothing has the name of says so, and is no link. */
+function Other({ of: { id, title, date }, before }: { of: OtherDocument; before?: string }) {
+  return (
+    <li>
+      <span>{before ? `${before}: ` : ""}{id ? <TextLink href={itemHref(id)} label={title} /> : title}</span>
+      {id ? (date ? <code>{date}</code> : null) : <span>No document has this name</span>}
+    </li>
+  );
+}
+
+function Fold({ label, list }: { label: string; list: OtherDocument[] }) {
+  return list.length ? (
+    <Disclosure label={label} count={list.length}><ul className="dodd-task-links">{list.map((d) => <Other key={d.id ?? `? ${d.title}`} of={d} />)}</ul></Disclosure>
+  ) : null;
+}
+
+function Text({ record: { html, fields, replacedBy }, level }: { record: DocumentRecord } & At) {
+  const newer = replacedBy.filter((d) => d.id);
+  return (
+    <div className="dodd-panel-section">
+      {replacedBy.length ? (
+        <InlineAlert
+          tone="warning" text={`Replaced by ${quoted(replacedBy)}. What stands here may be out of date.`}
+          action={newer.length ? <>{newer.map((d) => <TextLink key={d.id} kind="more" href={itemHref(d.id!)} label={newer.length > 1 ? `Open “${d.title}”` : "Open the newer one"} />)}</> : undefined}
+        />
+      ) : null}
+      <Document html={html} headingLevel={level} fields={fields} />
+    </div>
+  );
+}
+
+/** What a mission's sessions did, the newest first. */
+function Sessions({ list, ...at }: { list: NonNullable<DocumentRecord["sessions"]> } & At) {
+  const [all, setAll] = useState(false);
+  return (
+    <PanelSection title="Sessions" count={list.length} {...at}>
+      {list.length ? (
+        <RowList label="Sessions">
+          {list.slice(0, all ? undefined : FIRST_SESSIONS).map((s) => (
+            <Row key={s.id} href={itemHref(s.id!)} title={s.title} note={s.summary || null} meta={[s.files ? `+ ${counted(s.files, "file")}` : null, s.date ?? null]} />
+          ))}
+        </RowList>
+      ) : <p className="dodd-none">No session of this mission was logged yet.</p>}
+      {!all && list.length > FIRST_SESSIONS ? <div><Button variant="quiet" onClick={() => setAll(true)}>Show all {list.length}</Button></div> : null}
+    </PanelSection>
+  );
+}
+
+function Session({ of: { older, newer, files }, ...at }: { of: NonNullable<DocumentRecord["session"]> } & At) {
+  return older || newer || files.length ? (
+    <PanelSection title="This session" {...at}>
+      <ul className="dodd-task-links">
+        {older ? <Other of={older} before="Older session" /> : null}
+        {newer ? <Other of={newer} before="Newer session" /> : null}
+        {files.map((f) => <Other key={f.id} of={f} before="File" />)}
+      </ul>
+    </PanelSection>
+  ) : null;
+}
+
+function Ties({ record: { sources, citedBy, linksTo, linkedFrom, replaces }, ...at }: { record: DocumentRecord } & At) {
+  if (![sources, citedBy, linksTo, linkedFrom, replaces].some((list) => list.length)) return null;
+  return (
+    <PanelSection title="Links and sources" {...at}>
+      {sources.length ? (
+        <Disclosure label="Sources" count={sources.length}>
+          <ul className="dodd-task-links">
+            {sources.map(({ label, itemId, href, lines, note, problem }, i) => (
+              <li key={i}>
+                <span>{itemId ? <TextLink href={itemHref(itemId)} label={label} /> : href ? <TextLink kind="external" href={href} label={label} /> : label}{lines ? ` · lines ${lines}` : ""}{note ? ` · ${note}` : ""}</span>
+                {problem ? <span data-part="problem">{problem}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      ) : null}
+      <Fold label="Cited by" list={citedBy} />
+      <Fold label="Links to" list={linksTo} />
+      <Fold label="Linked from" list={linkedFrom} />
+      <Fold label="Replaces" list={replaces} />
+    </PanelSection>
+  );
+}
+
+const missionHref = (slug: string) => `/missions?mission=${encodeURIComponent(slug)}`;
+const GONE = "This document no longer exists. It was moved, renamed or deleted.";
+
+export const DOCUMENT: RecordKind<DocumentRecord, ListedDocument> = {
+  noun: "document",
+  param: "item",
+  from: "/api/library/record",
+  all: { href: "/library", label: "All documents" },
+  page: itemPage,
+  words: { missing: GONE, gone: `${GONE} What you see is from before.` },
+  of: (row) => row.id,
+  known: (row) => headerOf(row),
+  header: (record) => headerOf(record, record.asOf),
+  sections: (record, at) => (
+    <Links html={record.html}>
+      <Text record={record} {...at} />
+      {record.sessions ? <Sessions list={record.sessions} {...at} /> : null}
+      {record.session ? <Session of={record.session} {...at} /> : null}
+      <LinkedRecords
+        {...at}
+        links={[
+          { what: "Mission", label: record.mission?.title ?? "", href: record.mission && missionHref(record.mission.slug) },
+          { what: "Project", label: record.project ?? "", href: record.project && `/projects/${encodeURIComponent(record.project)}` },
+          { what: "Job", label: record.job ?? "", href: record.job && `/system?job=${encodeURIComponent(record.job)}` },
+          ...(record.tags ?? []).map((tag) => ({ what: "Tag", label: tag, href: `/library?tag=${encodeURIComponent(tag)}` })),
+        ]}
+      />
+      <Ties record={record} {...at} />
+    </Links>
+  ),
+};
+
+export function DocumentPage({ id, view }: { id: string; view: Loading<DocumentRecord> }) {
+  const router = useRouter();
+  const open = useRef((to: string) => router.push(itemPage(to)));
+  return (
+    <OpenDocument.Provider value={open.current}>
+      <RecordPage
+        kind={DOCUMENT} id={id} view={view} events="/api/library/events"
+        trail={(record) => [{ href: "/library", label: "Library" }, ...(record?.mission ? [{ href: missionHref(record.mission.slug), label: record.mission.title }] : [])]}
+      />
+    </OpenDocument.Provider>
   );
 }

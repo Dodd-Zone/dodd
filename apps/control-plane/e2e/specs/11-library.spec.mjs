@@ -46,7 +46,7 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
   await go("/library?type=learning");
   await page.locator(".dodd-page .dodd-row a", { hasText: "Export checksums are computed twice" }).first().click();
   await page.waitForURL(/item=/);
-  await page.locator(".c-inspector").waitFor({ state: "visible" });
+  await page.locator(".dodd-panel").waitFor({ state: "visible" });
   assert.ok(decodeURIComponent(page.url()).includes(ITEM), "the URL names the item");
   await page.goBack();
   await page.waitForURL((u) => !u.search.includes("item="));
@@ -78,35 +78,23 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
   const edit = (change) => fs.writeFileSync(mission, change(fs.readFileSync(mission, "utf8")));
   const at = (id) => `/library?item=${encodeURIComponent(id)}`;
 
-  const badge = page.locator(".reader-toolbar .status-badge");
-  const field = (name) => page.locator(".meta-field", { has: page.locator(`dt:text-is("${name}")`) }).locator("dd");
+  const panel = page.locator(".dodd-panel");
+  const header = panel.locator(".dodd-record-header");
+  const text = panel.locator(".dodd-document > [data-part='text']");
+  const button = (name) => panel.getByRole("button", { name, exact: true });
   const row = (id) => page.locator(".dodd-page .dodd-row", { has: page.locator(`a[href*="${encodeURIComponent(id)}"]`) });
   const textIn = (locator, part) => eventually(async () => assert.match((await locator.textContent({ timeout: 1000 })) ?? "", part));
 
-  // Without a reload: a mark on the window survives, and the document never gives way to a placeholder.
+  // Without a reload: a mark on the window survives, and the document never leaves the screen.
   const watch = () =>
     page.evaluate(() => {
-      window.__placeholders = [];
-      new MutationObserver(() => {
-        const p = document.querySelector("#reader > .placeholder");
-        if (p) window.__placeholders.push(p.textContent);
-      }).observe(document.querySelector(".c-inspector-body"), { childList: true, subtree: true });
+      window.__gone = 0;
+      new MutationObserver(() => { if (!document.querySelector(".dodd-panel .dodd-document")) window.__gone += 1; }).observe(document.body, { childList: true, subtree: true });
     });
-  const stayed = async () => assert.deepEqual(await page.evaluate(() => window.__placeholders), [], "the document stayed on the screen, on the same page");
+  const stayed = async () => assert.equal(await page.evaluate(() => window.__gone), 0, "the document stayed on the screen, on the same page");
   const historyLength = () => page.evaluate(() => history.length);
   const scrolled = () =>
-    page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll(".app, .c-inspector, .c-inspector *")].map((e) => e.scrollTop).filter(Boolean)].map(Math.round));
-  const details = async () => {
-    const toggle = page.locator(".meta-toggle");
-    if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  };
-  // Events rather than clicks, so that choosing a status does not move what is scrolled.
-  const choose = async (status) => {
-    await page.locator("#status-changer").dispatchEvent("click");
-    await page.locator(`.status-menu button[data-status="${status}"]`).dispatchEvent("click");
-    await page.getByRole("alertdialog").waitFor({ state: "visible" });
-  };
-  const confirm = (status) => page.getByRole("button", { name: `Make it ${status}` }).dispatchEvent("click");
+    page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll(".app, .dodd-panel, .dodd-panel *")].map((e) => e.scrollTop).filter(Boolean)].map(Math.round));
   // On a phone the document covers the page and its menu; there a change of the file does it.
   const refresh = async (file) => {
     if (!phone) return page.keyboard.press("r");
@@ -126,68 +114,55 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     put(report, `---\ntitle: Own change report ${kind}\ndate: 2099-01-01\nreviewed: false\n---\n\n# Own change report\n\nThe first text of the report.\n`);
     put(mission, `---\ntype: mission\nstatus: active\ncreated: "2099-01-02"\n---\n\n# Mission: Own change ${kind}\n\n${LONG_BODY}\n`);
 
-    // A status change shows in the head and the list; the details are those of the new reading.
-    await open(`${at(missionId)}&status=complete`, page.locator("#status-changer"));
+    // A status that was changed elsewhere shows in the header and in the list. It is not changed here: the header leads to the mission.
+    await open(`${at(missionId)}&status=complete`, panel.getByRole("link", { name: "Open mission" }));
     assert.equal(await row(missionId).count(), 0, "it is not complete yet");
-    await textIn(badge, /active/);
-    await page.locator("#reader .markdown p", { hasText: "Paragraph 30." }).evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await textIn(header, /Active/);
+    await text.locator("p", { hasText: "Paragraph 30." }).evaluate((e) => e.scrollIntoView({ block: "center" }));
     const place = await scrolled();
     assert.ok(place.some((n) => n > 0), "the document is scrolled");
     const steps = await historyLength();
     await watch();
-    await choose("complete");
-    edit((t) => t.replace("status: active", "status: active\nread_again: seen after the change")); // only a new reading shows it
-    await confirm("complete");
-    await textIn(badge, /complete/);
-    await textIn(field("read again"), /seen after the change/);
+    edit((t) => t.replace("status: active", "status: complete"));
+    await textIn(header, /Complete/);
     await eventually(async () => assert.equal(await row(missionId).count(), 1, "the list has it among the complete ones"));
-    assert.match(fs.readFileSync(mission, "utf8"), /status: complete/, "the change was saved");
     assert.equal(await historyLength(), steps, "no extra step for Back");
     assert.deepEqual(await scrolled(), place, "the scroll position stays");
     await stayed();
-
-    // A change the server refuses says why, and the badge shows what the file says.
-    await choose("on-hold");
-    edit((t) => t.replace("status: complete", "status: on-hold"));
-    await confirm("on-hold");
-    const notice = page.getByRole("dialog", { name: "Move failed" });
-    await textIn(notice, /mission is already on-hold/);
-    await notice.getByRole("button", { name: "OK" }).click();
-    await textIn(badge, /on-hold/);
 
     // The page's own refresh reads the open document again.
     edit((t) => t.replace("Paragraph 31.", "Written on disk after the page was opened.\n\nParagraph 31."));
     const before = await scrolled();
     await refresh(mission);
-    await page.locator("#reader .markdown", { hasText: "Written on disk after the page was opened." }).waitFor({ state: "visible" });
-    await textIn(badge, /on-hold/);
+    await textIn(text, /Written on disk after the page was opened\./);
     if (!phone) assert.deepEqual(await scrolled(), before, "the scroll position stays"); // the phone's menu takes the focus
     await stayed();
 
     // A reading that fails after a change leaves the document; a first reading that fails says so.
-    await page.route("**/api/items/render?*", (route) => route.fulfill({ status: 500, body: "{}" }));
-    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/items/render") && r.status() === 500), refresh(mission)]);
+    await page.route("**/api/library/record?*", (route) => route.fulfill({ status: 500, body: "{}" }));
+    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/library/record") && r.status() === 500), refresh(mission)]);
     await settle(page);
-    await page.locator("#reader .markdown", { hasText: "Written on disk after the page was opened." }).waitFor({ state: "visible" });
-    await page.getByText("This document can't be read now. This is its text from before.").waitFor();
+    await panel.getByText("This document can't be read now. What you see is from before.").waitFor();
+    await textIn(text, /Written on disk after the page was opened\./);
     await stayed();
     await go(at(reportId));
-    await page.getByText("This document can't be read", { exact: true }).waitFor({ state: "visible" });
-    await page.unroute("**/api/items/render?*");
+    await panel.getByText("This document can't be read now", { exact: true }).waitFor({ state: "visible" });
+    await page.unroute("**/api/library/record?*");
 
-    // "Mark read" changes the button and the details, and "m" changes both back.
-    await open(at(reportId), page.locator("#toggle-read"));
-    await textIn(page.locator("#toggle-read"), /Mark read/);
-    await details();
-    await textIn(field("reviewed"), /no/);
+    // "Mark read" changes the button, the header and the file, and "m" changes them back.
+    await open(at(reportId), button("Mark read"));
+    const reviewed = (now) => eventually(() => assert.match(fs.readFileSync(report, "utf8"), new RegExp(`^reviewed: ${now}$`, "m")));
+    await textIn(header, /Unread/);
     await watch();
-    await page.locator("#toggle-read").click();
-    await textIn(page.locator("#toggle-read"), /Mark unread/);
-    await textIn(field("reviewed"), /yes/);
+    await button("Mark read").click();
+    await button("Mark unread").waitFor();
+    await textIn(header.locator(".dodd-library-read"), /^Read$/);
+    await reviewed(true);
     if (!phone) {
       await page.keyboard.press("m");
-      await textIn(page.locator("#toggle-read"), /Mark read/);
-      await textIn(field("reviewed"), /no/);
+      await button("Mark read").waitFor();
+      await textIn(header.locator(".dodd-library-read"), /^Unread$/);
+      await reviewed(false);
     }
     await stayed();
 
@@ -196,8 +171,8 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
       await Promise.all([page.waitForResponse((r) => r.url().includes("/api/search?")), page.getByRole("searchbox", { name: "Search the library" }).fill(`Own change report ${kind}`)]);
       const unread = row(reportId).getByRole("img", { name: "Unread" });
       await unread.waitFor();
-      await page.locator("#toggle-read").click();
-      await textIn(page.locator("#toggle-read"), /Mark unread/);
+      await button("Mark read").click();
+      await button("Mark unread").waitFor();
       await unread.waitFor({ state: "detached" });
     }
   } finally {

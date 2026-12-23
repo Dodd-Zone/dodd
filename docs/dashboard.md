@@ -852,15 +852,26 @@ destination's tabs (Library, Lessons, Proposals, Health); Dodd's own install is 
 - **Old addresses:** `?view=` and `?kind=` become the filters that show the same. A view that no filter can say, such as
   Today or Stale watch, shows everything and says so. `?layout=feed` is the list itself.
 
-**The document** has these tools: a status picker for missions (it edits the `status:` frontmatter in place); Copy path;
-Mark read for reports (or `m`). A note that waits is only read here; **Open in the Inbox** leads to where it is edited, processed and deleted.
+**The document** is the same beside the list and on its own page, `/library/item/<id>` (Open full page). Any file of the
+workspace's content opens there, also one the list doesn't have, such as another file of a session.
 
-Its details fold holds properties, links out and linked from. Hovering a `[[wiki-link]]` shows a preview. A broken link
-offers to create the missing item.
+- **Its header** has the title, type, age and place, which a press copies. A report says whether it was read, with **Mark
+  read** or **Mark unread** (or `m`); a failure says why. Everything else is changed where it is worked with, and the
+  header leads there: Open mission, Open in Inbox, Open in Lessons, Open roadmap, Open the task.
+- **Above the text** a line says what replaced it (`superseded_by:` there or `supersedes:` in the newer one). What else its
+  header holds is in the fold Details.
+- **Under the text:** a mission's sessions, the newest first; for a file of a session, the sessions before and after it and its
+  other files; the mission, project, job and tags; and in folds the sources, what cites it, the links out, what links it and
+  what it replaces.
+- **Links** to other documents open in the same place, and Back returns. Hover or focus shows a preview. Links and pictures
+  that count from the document's own folder work as well (`GET /api/library/picture`: a picture by its bytes, at most 10 MB). One
+  that leads nowhere is plain text that says so.
+
 A `[[name]]` matches an item's path, slug, file name, title, session or mission
 folder, or one of its frontmatter `aliases:`. When several items match, the one
 whose own slug, file name or title it is wins, then one that lists it as an alias,
 then the most recently changed.
+
 - **Sources:** an item with `sources:` in its frontmatter shows them, each opening
   its item. One that is missing, out of range or changed since it was cited is
   marked ([lessons.md](lessons.md), "Source citations").
@@ -2096,7 +2107,7 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /items?view&kind&job&status&tag&q` | List items with counts. |
-| `GET /items/render?id=` | Rendered item. |
+| `GET /items/render?id=` | Rendered item with its links, for the editor of a note. |
 | `GET /items/preview?id=` | Hover card. |
 | `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
@@ -2108,6 +2119,8 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /health/problem?id=` | One of them, for its panel. |
 | `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
 | `GET /views` | The views of `views.yaml`. |
+| `GET /library/record?id=` | One document as its panel and its page show it. |
+| `GET /library/picture?id=` | A picture that lies beside a document. |
 | `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
 | `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
 
