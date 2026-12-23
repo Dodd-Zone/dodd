@@ -115,6 +115,14 @@ flow("task.looks", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual([await button(page, "Edit").count(), await button(page, "Delete").count(), await panel(page).getByRole("combobox").count(), await panel(page).getByRole("checkbox").evaluateAll((all) => all.every((e) => e.disabled))], [0, 0, 0, true]);
   await panel(page).getByText(/Agent working now/).first().waitFor();
   assert.ok(await comment(page).isEditable());
+  assert.equal(await button(page, "Copy launch command").count(), 0);
+
+  // One with a brief that no agent has begun can be handed to one.
+  const key = "ORBIT-71", task = { key, title: "Compare delivery times by region", owner: "ai", project: "ORBIT", priority: "p3", due: 14 };
+  writeTask(ws, numbers[key], { ...task, body: "## Brief\n\nCompare them.\n" });
+  await go(url(`?task=${id(key)}`));
+  await button(page, "Copy launch command").waitFor();
+  writeTask(ws, numbers[key], { ...task, body: `Notes of ${key}.\n` });
 });
 
 // What is set in the panel shows at once in its row, its group and the counts; two quick changes both arrive; a failure is never "Saved".

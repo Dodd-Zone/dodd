@@ -4,7 +4,8 @@
 // place; an agent's can only be read here, and answered in its comments.
 
 import Link from "next/link";
-import { WorkingNow } from "@dodd/ui";
+import { CopyButton, WorkingNow } from "@dodd/ui";
+import { isReadyForAgent } from "@dodd/tasks/derive";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
 import { RecordPage } from "@/components/page/RecordPage";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -12,7 +13,7 @@ import type { Loading } from "@/components/page/use-page-view";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
-import { restoreFromTrash, type Task } from "@/lib/tasks-client";
+import { launchCommand, restoreFromTrash, type Task } from "@/lib/tasks-client";
 import { ChangedElsewhere, changeTask } from "./change-task";
 import { TaskComments } from "./TaskComments";
 import { FixedNotes, TaskNotes } from "./TaskNotes";
@@ -24,7 +25,7 @@ const isFixed = (task: Task) => task.owner === "ai" || Boolean(task.broken);
 
 function Below({ record }: { record: RecordView<TaskRecord> }) {
   const timeZone = useWorkspaceZone() ?? "UTC";
-  const { task, working, asOf } = record;
+  const { task, working, today, asOf } = record;
   const fixed = isFixed(task);
   // An agent can have begun after the task was read.
   const now = Math.max(...[asOf, ...working.map((w) => w.startedAt)].map((t) => Date.parse(t ?? "") || 0));
@@ -32,6 +33,8 @@ function Below({ record }: { record: RecordView<TaskRecord> }) {
     <div className="dodd-task-head">
       <TaskProperties record={record} fixed={fixed} />
       {fixed && !task.broken ? <p className="dodd-none">Agent task · read-only. Write a comment to say something about it.</p> : null}
+      {/* "Tasks ready for an agent" in Needs you leads here. */}
+      {!task.broken && !working.length && isReadyForAgent(task, today) ? <CopyButton value={launchCommand(task)} label="Copy launch command" words /> : null}
       {working.map((w) => <WorkingNow key={w.session} as={Link} now={now} timeZone={timeZone} startedAt={w.startedAt ?? now} href={w.href} />)}
     </div>
   );
