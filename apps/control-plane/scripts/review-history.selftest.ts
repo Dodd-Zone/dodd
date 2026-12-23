@@ -528,7 +528,7 @@ async function main() {
     assert.equal((await click("a")).status, 200, "a missing file is normal");
   }));
 
-  await check("a restore is offered only where a file still holds the applied text, and pressing it makes an update that waits", () => alone(async () => {
+  await check("a restore is offered only where a file differs from its old text, and pressing it makes an update that waits", () => alone(async () => {
     const offerOf = async (id: string) => (await loadReviewHistoryItem(id))!.restore;
     assert.equal(await offerOf(`update:AA/${back.id}`), null, "its file holds the old text again");
     const before = snapshot();
@@ -740,7 +740,7 @@ async function main() {
     assert.deepEqual([routed.rows.length, routed.total > 2, routed.all, routed.next !== null], [2, true, whole.length, true]);
   });
 
-  await check("a wrong cursor, limit or kind is 400; the route stops at 100, the loader at 500", async () => {
+  await check("a wrong cursor, limit or kind is 400; the route stops at 100, the loader at 2,000", async () => {
     const cursor = (value: unknown) => Buffer.from(encodeURIComponent(JSON.stringify(value))).toString("base64url");
     for (const query of ["?before=x", `?before=${cursor(["yesterday", "question:a"])}`, `?before=${cursor([null, "nothing"])}`, `?before=${cursor({})}`, "?limit=0", "?limit=101", "?limit=ten", "?limit=-1", "?kind=notice"]) {
       const r = await get(query);
