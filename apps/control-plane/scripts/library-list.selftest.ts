@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentView } from "../lib/content-model-client";
 import { displayTitle } from "../lib/format/display";
-import { formOf,keepNoteDraft, noteDraft, onto, sameText, type NoteDraft } from "../lib/note-draft";
+import { formOf, keepNoteDraft, noteDraft, onto, sameText, type NoteDraft } from "../lib/note-draft";
 import type { ListedDocument } from "../lib/pages/library";
 import { libraryFields, libraryQuery } from "../lib/pages/library-fields";
 import { everything, matching } from "../lib/pages/list-spec";
@@ -80,14 +80,22 @@ test("search, filters and sort", () => {
   assert.deepEqual([found({ q: "payouts" }), found({ q: "payouts" }, audit), found({ q: "payouts", sort: "title" }, audit)], [[2], [2, 0], [2, 0]]);
   assert.deepEqual([found({ q: "a" }), found({ q: "missions", sort: "title" }, { term: "missions", ids: new Set(["inbox/n.md"]) })], [[0, 1, 2, 3, 4], [2, 3, 4]]);
   assert.deepEqual(found({ q: " " }), [0, 1, 2, 3, 4], "a space searches for nothing");
-  assert.deepEqual([found({ updated: "7d" }),found({ updated: "90d" })], [[0, 1, 2], [0, 1, 2, 3]]);
+  assert.deepEqual([found({ updated: "7d" }), found({ updated: "90d" })], [[0, 1, 2], [0, 1, 2, 3]]);
   assert.deepEqual([found({ status: "unread" }), found({ job: "health" }), found({ tag: "daily" })], [[0], [0, 1], [0]]);
   assert.deepEqual(found({ sort: "title" }), [2, 4, 0, 1, 3]);
 });
 
 test("a title that a job wrote with a number", () => {
   const said = (title: string) => displayTitle({ title });
-  assert.deepEqual(["1 worktree(s) removable, 34 need attention", "Report: 3 file(s), 1 link(s)", "The file(s) of 2026"].map(said), ["1 worktree removable, 34 need attention", "3 files, 1 link", "The file(s) of 2026"]);
+  for (const [written, title] of [
+    ["1 worktree(s) removable, 34 need attention", "1 worktree removable, 34 need attention"],
+    ["Report: 3 file(s), 1 link(s)", "3 files, 1 link"],
+    ["1 stale worktree(s), 3 open item(s) need attention", "1 stale worktree, 3 open items need attention"],
+    ["1 health-check item(s), 2 open-link item(s)", "1 health-check item, 2 open-link items"],
+    ["2 reports and 1 old item(s)", "2 reports and 1 old item"],
+    ["0.1 file(s), 1,234 file(s), 21 file(s), 0 file(s)", "0.1 files, 1,234 files, 21 files, 0 files"],
+    ["The file(s) of 2026", "The file(s) of 2026"],
+  ] as const) assert.equal(said(written), title);
 });
 
 test("the addresses from before this page", () => {
