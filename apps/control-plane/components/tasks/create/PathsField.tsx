@@ -3,7 +3,7 @@
 // Several files and folders by their paths. The picker adds one at a time and is then empty again.
 
 import { useRef, useState } from "react";
-import { Field, IconButton, PathPicker } from "@dodd/ui";
+import { Button, Field, PathPicker } from "@dodd/ui";
 import { listFolder, type FsListing } from "@/lib/tasks-client";
 
 export function PathsField({ label, help, error, value, onChange }: { label: string; help?: string; error?: string; value: readonly string[]; onChange: (paths: string[]) => void }) {
@@ -35,7 +35,7 @@ export function PathsField({ label, help, error, value, onChange }: { label: str
           {value.map((path) => (
             <li key={path}>
               <code>{path}</code>
-              <IconButton icon="close" label={`Remove ${path}`} onClick={() => { onChange(value.filter((p) => p !== path)); picker.current?.focus(); }} />
+              <Button variant="quiet" icon="x" label={`Remove ${path}`} onClick={() => { onChange(value.filter((p) => p !== path)); picker.current?.focus(); }} />
             </li>
           ))}
         </ul>

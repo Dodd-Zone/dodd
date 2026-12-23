@@ -1,12 +1,15 @@
 // GET  /api/tasks — tasks, filtered: ?status=todo,doing &owner=ai &project= &label= &q= &open=1
 // POST /api/tasks — create: { title, status?, owner?, project?, labels?, priority?,
-//                   due?, scheduled?, estimate?, jira?, waiting_on?, links?, source?, body? }
+//                   due?, scheduled?, estimate?, jira?, waiting_on?, links?, refs?, source?, body?,
+//                   step?: "<roadmap>/<stream>:<step>", written into the roadmap once the task is there }.
+//                   `stepError` in the answer: the task was made, the step not linked.
 //
 // Writes land on disk before the response (see @dodd/tasks). Validation
 // errors come back as 400 { error, issues: [{ field, message }] }.
 
 import { NextResponse } from "next/server";
 import { TaskValidationError, compareTasks, isOpen, type Task } from "@dodd/tasks";
+import { giveStep, isFreeStep } from "@/lib/data/free-steps";
 import { labelChoices, projectChoices, taskStore } from "@/lib/data/tasks";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
@@ -43,12 +46,22 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "body must be JSON" }, { status: 400 });
   }
-  const { body: text, ...fields } = body;
+  const { body: text, step, ...fields } = body;
   try {
+    if (step !== undefined && (typeof step !== "string" || !isFreeStep(step))) throw new TaskValidationError([{ field: "step", message: "This step is not free any more. Choose another one, or none." }]);
     const task = taskStore().create(fields, typeof text === "string" ? text : "");
     invalidateLinkCache(); // a new wiki-link target
     log.info("task created", { id: task.id });
-    return NextResponse.json(task, { status: 201 });
+    let stepError: string | undefined;
+    if (step !== undefined) {
+      try {
+        giveStep(step as string, task.key ?? task.id);
+      } catch (e) {
+        stepError = (e as Error).message; // the task stands: a second try would make another one
+        log.error("step not linked", { id: task.id, error: stepError });
+      }
+    }
+    return NextResponse.json({ ...task, ...(stepError ? { stepError } : {}) }, { status: 201 });
   } catch (e) {
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     log.error("task create failed", { error: (e as Error).message });

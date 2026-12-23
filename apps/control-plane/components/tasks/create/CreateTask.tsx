@@ -6,11 +6,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Combobox, DatePicker, Dialog, Field, FormRow, FormSection, InlineAlert, InlineConfirm, Select, Textarea, TextField } from "@dodd/ui";
-import { categoryOfTask } from "@dodd/tasks/derive";
 import { toast } from "@/components/shell/ToastHost";
 import type { TaskLinks } from "@/lib/pages/new-task";
 import type { PageView } from "@/lib/pages/page-view";
-import { MARK, priorityWords, type TasksView } from "@/lib/pages/task-fields";
+import { priorityWords, type TasksView } from "@/lib/pages/task-fields";
 import { ApiError, createTask, type Task } from "@/lib/tasks-client";
 import { afterSending, useTyped } from "@/lib/typed-text";
 import { fieldsOf, listOf, NEW_TASK, problemsOf, type FieldName, type NewTask } from "./new-task";
@@ -73,17 +72,16 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
     setRefused((n) => n + 1);
   };
 
-  const create = async (event: FormEvent) => {
+  const create = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (sending.current) return;
     if (!form.title.trim()) return refuse({ title: "Give the task a title." });
     // A text that is no date says so at its field, and the form does not hear of it.
-    if (!event.currentTarget.querySelectorAll || !(event.currentTarget as HTMLFormElement).checkValidity()) return refuse({});
+    if (!event.currentTarget.checkValidity()) return refuse({});
     sending.current = true;
     setBusy(true);
     setFailed(null);
     setWrong({});
-    let why: string;
     try {
       const task = await createTask(fieldsOf(form, usual));
       setForm(afterSending(form, NEW_TASK));
@@ -100,11 +98,14 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
       return;
     } catch (err) {
       const { fields: at, rest } = problemsOf(err instanceof ApiError ? err.issues : []);
-      if (shown.current && Object.keys(at).length) refuse(at);
-      why = err instanceof TypeError ? "The dashboard did not answer, so it is not known whether the task was made. Look in the list before you try again."
-        : rest.length ? `The task was not made: ${rest.join("; ")}` : Object.keys(at).length ? "" : `The task was not made: ${(err as Error).message}`;
-      if (shown.current) setFailed(why || null);
-      else toast(`${why || `“${form.title.trim()}” was not made: ${Object.values(at).join("; ")}`} What you typed is still in Create task.`, { tone: "error" });
+      const known = Object.values(at), name = `“${form.title.trim()}”`;
+      if (!shown.current) {
+        toast(err instanceof TypeError ? `The dashboard did not answer, so it is not known whether ${name} was made.` : `${name} was not made: ${[...known, ...rest].join("; ") || (err as Error).message}`, { tone: "error" });
+        return;
+      }
+      if (known.length) refuse(at);
+      if (err instanceof TypeError) setFailed("The dashboard did not answer, so it is not known whether the task was made. Look in the list before you try again.");
+      else if (rest.length || !known.length) setFailed(`The task was not made: ${rest.join("; ") || (err as Error).message}`);
     } finally {
       sending.current = false;
       setBusy(false);
@@ -153,7 +154,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
         <FormSection title="Properties" level={3}>
           <FormRow>
             <Field label="Status" error={wrong.status}>
-              <Select value={status} onValueChange={set("status")} disabled={busy} options={view.statuses.map((s) => ({ value: s.id, label: s.label, status: MARK[categoryOfTask({ status: s.id })] }))} />
+              <Select value={status} onValueChange={set("status")} disabled={busy} options={view.statuses.map((s) => ({ value: s.id, label: s.label }))} />
             </Field>
             <Field label="Priority" error={wrong.priority}>
               <Select value={form.priority} onValueChange={set("priority")} disabled={busy} options={[{ value: "", label: "No priority" }, ...view.priorities.map((p) => ({ value: p.id, label: priorityWords(p) }))]} />

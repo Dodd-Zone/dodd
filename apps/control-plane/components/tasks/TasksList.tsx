@@ -4,7 +4,7 @@
 // ?view=board draws the found tasks as today's board instead. What can be filtered is lib/pages/task-fields.ts.
 // Pinned by scripts/tasks-list.selftest.ts and e2e/specs/30-tasks-list.spec.mjs.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps } from "@dodd/ui";
 import { categoryOfTask, isOpen, type TaskCategory } from "@dodd/tasks/derive";
@@ -19,7 +19,7 @@ import { counted, firstNames } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
 import { dateInZone } from "@/lib/zone-time";
 import { BoardView } from "./board/BoardView";
-import { QuickAdd } from "./QuickAdd";
+import { CreateTask } from "./create/CreateTask";
 import { TASK } from "./task/TaskPanel";
 
 const SHAPE = { view: one(["list", "board"], "list"), group: one([...TASK_GROUPS, NONE]) };
@@ -59,8 +59,15 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
   const query = useSearchParams();
   const task = useRecordPanel(TASK);
   const [adding, setAdding] = useState(false);
-  const line = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (adding) line.current?.querySelector("input")?.focus(); }, [adding]);
+  // An address that asks for the dialog, such as the command of the palette, opens it once.
+  const asked = query.has("create");
+  useEffect(() => {
+    if (!asked) return;
+    setAdding(true);
+    const at = new URL(window.location.href);
+    at.searchParams.delete("create");
+    window.history.replaceState(null, "", at);
+  }, [asked]);
 
   const shape = readFilters(SHAPE, query);
   const board = shape.view === "board";
@@ -110,7 +117,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       draw={board ? (tasks, { today, ...read }) => <BoardView tasks={tasks} today={today} meta={read} group={group} selected={task.record.id} onOpen={task.go} onChanged={refresh} /> : undefined}
       toolbar={{
         view: board ? views : <span data-part="wide">{views}</span>,
-        action: <Button variant="primary" icon="plus" aria-expanded={adding} onClick={() => setAdding(!adding)}>Create task</Button>,
+        action: <Button variant="primary" icon="plus" aria-haspopup="dialog" onClick={() => setAdding(true)}>Create task</Button>,
         more: (
           <span data-part="middle">
             <Menu
@@ -132,11 +139,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
         <>
           <Unreadable view={read} board={board} query={query} />
           {read.problems.map(({ text, ...source }) => <InlineAlert key={text} tone="partial" text={text} sources={[source]} />)}
-          {adding ? (
-            <div ref={line} data-part="create">
-              <QuickAdd projects={read.projects} labels={read.labels} onCreated={(t) => { refresh(); task.go(t.id); }} />
-            </div>
-          ) : null}
+          <CreateTask open={adding} view={read} project={query.get("project")} onClose={() => setAdding(false)} onCreated={(t) => { setAdding(false); refresh(); task.go(t.id); }} />
         </>
       )}
       panel={task.panel}

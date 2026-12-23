@@ -12,6 +12,17 @@
 .dodd-task-form { display: grid; gap: var(--dodd-space-md); min-width: 0; }
 .dodd-task-saved { max-height: 320px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dodd-color-text-secondary); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 
+/* Create task, over @dodd/ui's Dialog. */
+.dodd-create-task { --dialog-width: 680px; --form-section-padding: var(--dodd-space-md); }
+.dodd-create-task > [data-part='box'] > [data-part='body'] { scroll-padding-block: var(--dodd-space-lg); }
+.dodd-create-task .dodd-task-form { gap: var(--dodd-space-lg); padding-top: var(--dodd-space-sm); }
+.dodd-create-task textarea { resize: vertical; }
+.dodd-create-task [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
+.dodd-paths-field { display: grid; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-paths-field > ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.dodd-paths-field > ul > li { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-sm); min-width: 0; }
+.dodd-paths-field > ul code { min-width: 0; overflow-wrap: anywhere; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+
 /* As in frame 0035: what is done is out of the way. */
 .dodd-task-checklist .dodd-choice { color: var(--dodd-color-text); }
 .dodd-task-checklist .dodd-choice:has(:checked) { color: var(--dodd-color-text-muted); }
@@ -46,4 +57,6 @@
   .dodd-task-links > li, .dodd-task-links .dodd-link { min-height: var(--dodd-size-control-phone); }
   .dodd-task-links .dodd-link { display: inline-flex; align-items: center; }
   .dodd-task-checklist .dodd-choice { min-height: var(--dodd-size-control-phone); }
+  .dodd-create-task button { min-height: var(--dodd-size-control-phone); }
+  .dodd-paths-field > ul button { min-width: var(--dodd-size-control-phone); }
 }
