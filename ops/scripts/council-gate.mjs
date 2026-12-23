@@ -16,7 +16,7 @@
 //     tested is the head that was reviewed: a push after the PASS fails the group), and
 //   - that head has `dodd/council` = success created by the council app's bot (its id; an app that
 //     is not configured trusts nobody), and bound to THIS PR into `stage`
-//     (its description ends "pr=<n> base=stage@<sha>"), and
+//     (its description ends "pr=<n> base=stage@<sha>"): a PASS, or exactly the text of a small change (council-small.mjs), and
 //   - the base commit of that verdict is part of the history the entry merged onto (the entry's
 //     first parent), so a PASS given against anything else does not count, and
 //   - when the base classifier (the installed code over the base commit's map) selects EVERY group for the PR, every heavy job of the
@@ -78,7 +78,7 @@ export const isPermanentError = (e) => /\bHTTP (404|422)\b/.test(String(e?.messa
 /**
  * Judge a group. `expected` (optional): the PR numbers the merge queue lists for this group; the group's own
  * merge commits must name exactly these (a subject says "Merge pull request #n", which nothing signs).
- * Returns { ok, retry, prs: [{ number, head, problem, transient }], summary }: ok when every
+ * Returns { ok, retry, prs: [{ number, head, problem, transient, small }], summary }: ok when every
  * entry passes; retry when a lookup failed (nothing is known: do not post a verdict on it).
  */
 export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env), commits, pr = prNow, council = councilStatusOf, covered = baseCovered, attest = attestPr, expected }) {
@@ -91,6 +91,7 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
   }
   const prs = entries.map(({ number, first, second }) => {
     let step = 'pr';
+    let small = false;
     try {
       const p = pr(repo, number, env);
       let problem = null;
@@ -99,6 +100,7 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
       else {
         step = 'council';
         const t = trustedCouncilPass(council(repo, p.head, env), posters, number);
+        small = t.small === true;
         step = 'base';
         if (!t.ok) problem = `${t.reason} (head ${p.head.slice(0, 7)})`;
         else if (!covered(repo, t.binding.baseSha, first, env)) problem = `its council PASS was given against ${t.binding.baseSha.slice(0, 7)}, which is not in the history it merged onto (head ${p.head.slice(0, 7)})`;
@@ -110,15 +112,17 @@ export function judgeGroup({ repo, base, head, env, posters = trustedPosters(env
           if (!a.ok) problem = `heavy jobs are not attested: ${a.why} (head ${p.head.slice(0, 7)})`;
         }
       }
-      return { number, head: p.head, problem, transient: false };
+      return { number, head: p.head, problem, transient: false, small };
     } catch (e) {
       return { number, head: null, problem: `lookup failed (${e.message})`, transient: !((isPermanentError(e) || e.permanent === true) && step !== 'council') };
     }
   });
   const bad = prs.filter((p) => p.problem);
   const ok = prs.length > 0 && bad.length === 0 && problems.length === 0;
+  const names = (list) => list.map((p) => `#${p.number}`).join(', ');
+  const small = prs.filter((p) => p.small);
   const summary = ok
-    ? `council PASS on ${prs.map((p) => `#${p.number}`).join(', ')}`
+    ? `council PASS on ${names(prs)}${small.length ? ` (no review needed: ${names(small)})` : ''}`
     : `not passed: ${[...problems, ...(prs.length ? [] : ['no pull request merge found in the group']), ...bad.map((p) => `#${p.number} ${p.problem}`)].join('; ')}`;
   return { ok, retry: prs.some((p) => p.transient), prs, summary };
 }

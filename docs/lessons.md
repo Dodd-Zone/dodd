@@ -751,7 +751,7 @@ asks for:
   `-b`, `--message`, `--body`, `--title`, `--notes`, `echo`, `printf`, and
   their `"$(cat <<'EOF' ...)"` form; other here-docs stay, since they run), when a segment names a path under `.dodd/lessons` (either
   slash, or a glob such as `.dodd/*` or `.dodd/les*`; the folder may also be a
-  glob such as `.dod?` or `.d*`, or its short name `DODD~1`), `activations.json` or
+  glob that can spell it, such as `.dod?` or `.d*`, or its short name `DODD~1`), `activations.json` or
   `activations*`, the short name `ACTIVA~1`, or the approval code by name
   (`approveLesson`, `approveCurrentLessons`, `createBaseline`, the lessons
   `activation.mjs` (not `ops/scripts/activation.mjs`), `baseline-git.mjs`), unless that segment only reads (`ls`, `cat`, `grep`,
@@ -819,7 +819,24 @@ For a queue, a direct file read avoids executing an inline interpreter.
 The [dashboard test runner](dashboard.md#end-to-end-suite) can prepare
 example data without hand-editing state.
 
-It also covers pack grants (owner decision Q58: agents don't grant themselves
+**Commands that only read files or name something in a text** (owner decision Q82).
+In Claude Code's Bash, a protected name doesn't ask when the whole command has one of
+these shapes. Anything that doesn't fit exactly, or can't be read with certainty, asks
+as before, and every other check still runs. Codex and Antigravity ask as before: their
+hooks name every shell Bash, PowerShell too.
+
+- **`dodd open` in the text** of a here-document with a quoted end word (`<<'EOF'`)
+  that is saved with `cat >` or handed to Node, when no shell, package script or
+  program given by its path stands in the same command.
+- **The grant source:** the command only reads `pack-grant-cli.ts`, its self-test or
+  `pack-grant.mjs`, and has no `yes` or `confirm`. Running one of them asks.
+- **The folder `packages/activation`** in a list of packages or as its `package.json`,
+  without an approve, a restore or its source.
+
+For the last two, the command has at most 4000 characters. A variable counts when the
+first steps of a read set it to a plain value (`S=C:/notes; ...`).
+
+The guard also covers pack grants (owner decision Q58: agents don't grant themselves
 tools). It asks for the same kinds of call against the grant store
 `.dodd/pack-grants.json` and its lock `.dodd/locks/pack-grants.lock` (globs and the
 short name `PACK-G~1` included), and before `dodd pack-grant` (or `pack-grant.mjs`,

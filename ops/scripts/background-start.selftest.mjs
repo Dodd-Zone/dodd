@@ -308,7 +308,8 @@ const adapterFixture = `import fs from 'node:fs'; import path from 'node:path'; 
   if (mode === 'fail') { console.error('the fixture build is missing'); process.exit(3); }
   const start = (...a) => spawn(process.execPath, a, { cwd: ws, env: { ...process.env, DODD_HOME: ws, FIXTURE_PORT: port }, stdio: 'inherit', windowsHide: true });
   const helper = start('-e', 'setInterval(() => {}, 1000)');
-  if (mode === 'hang') setInterval(() => {}, 1000);
+  // Said only now: the line about the mode can be in the log before the helper exists.
+  if (mode === 'hang') { console.log('helper up'); setInterval(() => {}, 1000); }
   else {
     fs.rmSync(request, { force: true });
     fs.writeFileSync(owner, String(process.pid));
@@ -474,7 +475,7 @@ async function adapter() {
   check('a start that fails returns its code and its own last lines', r.status === 3 && /the fixture build is missing/.test(r.output) && !/fixture dashboard up/.test(r.output) && !fs.existsSync(backgroundFile(ws)), r);
   write(path.join(ws, 'mode'), 'hang');
   const late = run('start', '-d', '--timeout', '15', ...at);
-  await until(() => /mode hang/.test(logText(ws)));
+  await until(() => /helper up/.test(logText(ws)));
   const hung = tree(ws);
   r = await late;
   check('a start that does not answer in time fails and leaves nothing running', r.status === 1 && /no answer on .* within 15 s/.test(r.output) && hung.rows.length >= 4 && await gone(hung.rows) && !fs.existsSync(backgroundFile(ws)), { ...r, rows: hung?.rows.length });
