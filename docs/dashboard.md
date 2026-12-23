@@ -395,15 +395,18 @@ closes a dialog, `1`-`9` go to a page.
 The list of missions, built with the page kit (frame `0044`, `components/missions/MissionsList.tsx`). An old
 `/missions?view=map` link shows the same list.
 
-**List.** One row per mission: its project's key, title, checkpoints (done of all, a bar for the rest), when something of it last
-changed (its README, a session's log or one of its tasks), whether an agent works on it now, how many decisions wait on you,
-and its status. The search matches the title, the folder's name and the project; the filters are Project and
+**List.** One row per mission: its project's key, title, checkpoints (done of all, a bar for the rest), its last activity, whether an
+agent works on it now, how many decisions wait on you, and its status. The search matches the title, the folder's name and the project; the filters are Project and
 Status (Active unless you choose another), the orders last activity, progress and title. All of it is in the address:
 `q`, `project` (keys, or `none`), `status` (`draft`, `active`, `on-hold`, `complete`, a word of your own, `all`), `sort`.
 A mission whose README can't be read has no status, so it is named above the list instead of standing in it.
+**Last activity** is the same here, on the project's page and in the project's own last change (`lib/mission-activity.ts`): the latest
+of the mission's tasks (`updated`), its session logs and its own days. A log counts with the time of its file, but no later than the
+day in its folder's name; the mission itself in the same way with the latest of `updated`, `date`, `started`, `created` and the day in its
+folder's name. So a copy, a fresh checkout or an edit of many files at once makes nothing look new, and neither does a change of status.
 
 **A mission** opens beside the list (`/missions?mission=<slug>`):
-- **Status** is a button with every status of the content model. After a confirmation the README is changed, and the panel, the
+- **Status** is a button with every status of the content model. After a confirmation that line of the README is changed and no other, and the panel, the
   row and the counts show the new one. A failed change says why beside the button and keeps the old one; when somebody else has changed
   it meanwhile, nothing is replaced (`POST /api/missions/move` answers 409 when `fromStatus` is another one by now).
 - **Waiting on me** and **Agent working now** come from `GET /api/ties`, which the browser reads after the page (`useTies`).
@@ -427,7 +430,7 @@ A mission whose README can't be read has no status, so it is named above the lis
 
 Projects is a destination of its own. `/projects` lists the projects on the page kit: one row per project with its key,
 name and purpose, its open, overdue and due-today tasks, the decisions waiting on you, its last change (the latest of
-its tasks, missions and sessions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
+its tasks and of what happened in its missions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
 that project; one that can't be read is a dash. **Needs attention**: a decision waits for you or a task is overdue.
 **On track**: a task is due today, or something changed today or yesterday. **Quiet**: everything else. **Unknown**: something that can't be read could change the answer. A paused or
 archived project shows that word. The rule is `projectState` in `lib/pages/projects.ts`. Under **Sort: Attention** a
@@ -551,6 +554,10 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
   edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
   is the title that stood there when the editing began, for the route to refuse when it is another one by now.
+- **While the dashboard is away the page stays**, with what was typed: Next would load the whole page anew and end on the browser's own error.
+  So a change is never followed by `router.refresh()` itself. Outside of `useChange()` it is `refreshWhenBack(router)` (`components/page/use-refresh.ts`),
+  which asks for the dashboard first and reads the page again as soon as it answers. A new version of the dashboard loads the whole page, so that waits
+  while a form holds typed text (`useLeaveGuard()`). `refreshWhenBack(router, true)` is for a press of Refresh: there the browser asks.
 - **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
   so that it can call `useChange()`.
 - **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.
@@ -566,7 +573,8 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
   A filter named `project` shows the names of the projects beside their keys. The `title` (or `name`) of the open row is what the browser's tab says, also after a new reading and for a row that the filters leave out; a record panel says the title of its `header`. The page needs a `<RecordTitle />`.
   A link with a value that a filter doesn't have finds nothing, and the list says which.
-- **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
+- **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} sources={[…]} />` in the page's `notes` (it names a source that
+  can't be read only when it is one of `sources`: those that can belong to a record of this page), `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
 - **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
 - **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page. The tabs of a project don't: each is a page of its own.
@@ -1806,6 +1814,9 @@ are at the top of the file.
 - **Add a state** in `e2e/lab/states/<page>.mjs`: `url`, `change` (what to change in the files), `act` (what to do on the
   page), `expect` and `never` (what it has to show, and what not). A state that can't be shown yet is a text that says what it
   waits for. `hold: "<words>"` keeps the page loading from there on, `cut` ends the answer there.
+  An `act` that changes a file while the page is open waits for `listening()` first, and says `once: true`.
+  A fixture that is a program of its own is started with `run("<file>", ...)`: it gets the same clock, and counted ids.
+- **It stays in its workspace.** The dashboard of a state refuses to run a job, to update and to restart, also with `open`.
 - **Add a page:** copy `states/projects.mjs`, say something about every state of its row, and enter it in `PAGES` in `e2e/lab/rows.mjs`.
 - **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
   `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.

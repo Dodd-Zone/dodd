@@ -8,6 +8,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Button } from "@/components/ui/Button";
 import { showToast } from "@/components/ui/Toast";
 import { KIND_WORD, nextGrant, type AccessRow } from "@/lib/project-access";
@@ -37,7 +38,7 @@ export function ProjectAccessForm({ projectKey, artifact, revision, rows, canGra
       if (res.ok) {
         setTicked(new Set());
         showToast(done);
-        router.refresh();
+        void refreshWhenBack(router);
       } else if (res.status === 409) {
         setProblem({ stale: true, text: "The app or its grants changed since this page loaded, so nothing was changed. Reload to see what it asks for now." });
       } else {
@@ -85,7 +86,7 @@ export function ProjectAccessForm({ projectKey, artifact, revision, rows, canGra
         {problem ? (
           <p className="pj-problem pj-problem--panel" role="alert">
             {problem.text}
-            {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); router.refresh(); }}>Reload</button></> : null}
+            {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); void refreshWhenBack(router, true); }}>Reload</button></> : null}
           </p>
         ) : null}
       </section>

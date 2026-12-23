@@ -6,12 +6,14 @@
 
 import { createContext, useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { InlineAlert } from "@dodd/ui";
+import { firstNames } from "@/lib/pages/words";
+import { KIND_NAMES } from "@/lib/review-queue";
 import type { Ties } from "@/lib/ties";
 
 /** What a source is called on the page. */
 const SOURCES: Record<string, string> = {
-  presence: "Working agents", review: "Review", question: "Questions", candidate: "Lessons to approve", lesson: "Lessons", activation: "Skills and checks to approve",
-  proposal: "Ideas from sessions", update: "Knowledge updates", inbound: "Inbound", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
+  ...Object.fromEntries(Object.entries(KIND_NAMES).map(([kind, [, many]]) => [kind, many])),
+  presence: "Agents", review: "What waits for you", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
 };
 
 /** An agent begins and ends without a file of the page changing. */
@@ -51,8 +53,8 @@ export function useTies(query = ""): TiesRead {
   return { ...kept, read };
 }
 
-/** `asOf`: when the page was read; the ties are read with it. `named`: the sources that the page itself names when it can't read them. */
-export function TiesNote({ ties: { now, error, reading, read }, asOf, named = [], focusAfter }: { ties: TiesRead; asOf: string; named?: readonly string[]; focusAfter?: RefObject<HTMLElement | null> }) {
+/** `asOf`: when the page was read; the ties are read with it. `sources`: those that can say something of this page and that it doesn't name itself. Of any other one there is nothing to tell here. */
+export function TiesNote({ ties: { now, error, reading, read }, asOf, sources, focusAfter }: { ties: TiesRead; asOf: string; sources: readonly string[]; focusAfter?: RefObject<HTMLElement | null> }) {
   useEffect(() => {
     read();
     const ifSeen = () => { if (document.visibilityState === "visible") read(); };
@@ -61,7 +63,7 @@ export function TiesNote({ ties: { now, error, reading, read }, asOf, named = []
     return () => { clearInterval(clock); document.removeEventListener("visibilitychange", ifSeen); };
   }, [read, asOf]);
   const retry = { onRetry: read, retrying: reading, focusAfter };
-  if (error) return <InlineAlert tone="error" text={`What waits for you and which agents work can't be read${now ? " now. What you see of it is from before." : ""}`} sources={[{ name: "Waiting and working", reason: error }]} {...retry} />;
-  const lost = now?.unread.filter((u) => !named.includes(u.source)) ?? [];
-  return lost.length ? <InlineAlert tone="partial" text="More may wait for you, or be worked on, than the rows say" sources={lost.map((u) => ({ name: SOURCES[u.source] ?? u.source, reason: u.reason }))} {...retry} /> : null;
+  if (error) return <InlineAlert tone="error" text={`Some of this page can't be read: What waits for you, Agents${now ? ". What you see of them is from before." : ""}`} sources={[{ name: "What waits for you, Agents", reason: error }]} {...retry} />;
+  const lost = (now?.unread ?? []).filter((u) => sources.includes(u.source)).map((u) => ({ name: SOURCES[u.source] ?? u.source, reason: u.reason }));
+  return lost.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(lost.map((u) => u.name))])}`} sources={lost} {...retry} /> : null;
 }
