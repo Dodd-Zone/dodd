@@ -1,7 +1,9 @@
 // @selftest react-server
 // Self-test: what the Feed page says (lib/pages/feed-words.ts) and where a row leads (lib/pages/feed.ts), on a made-up workspace.
 //   - each change is made by the code that really makes it, so that a new wording in the log is noticed here;
-//   - a record that is gone has no link; a question leads to where it is now;
+//   - every event there is has a sentence, which claims no more than the event says; an unknown one is said in the entry's own words;
+//   - a record that is gone, or that the Inbox can't show, has no link; a question is found by its id and leads to where it is now;
+//   - a source that is missing is empty; one that is damaged or not allowed is named, and read again once it is fine;
 //   - "Who: Me" without a row knows since when Dodd has recorded it, and says no date when it does not;
 //   - what the address holds, old names included.
 // In a browser: e2e/specs/33-feed.spec.mjs. Run: node --conditions=react-server --import tsx scripts/feed-page.selftest.ts
@@ -35,7 +37,7 @@ test("what the Feed page says", async (t) => {
   const tasks = await import("@dodd/tasks");
   const { updateRoadmapStep } = await import("@dodd/roadmaps");
   const { loadFeedPage } = await import("../lib/pages/feed");
-  const { plain, readFeedAddress, sentence } = await import("../lib/pages/feed-words");
+  const { plain, readFeedAddress, sentence, SENTENCES } = await import("../lib/pages/feed-words");
   const { renamedQuery } = await import("../lib/old-addresses");
   const at = { contentDir: path.join(ws, "content"), stateDir: path.join(ws, ".dodd") };
   const store = tasks.openTaskStore(at);
@@ -84,17 +86,35 @@ test("what the Feed page says", async (t) => {
     await next(); const archived = tasks.archiveNote(at.contentDir, gone.id, { reason: "duplicate" });
     const notes = await says("type=inbox");
     assert.deepEqual(notes.map((s) => s.split(" | ")[0]), ['Note captured "Talking points"', 'Note changed "Talking points": content', 'Note "Talking points" became T-0002', 'Note captured "Not needed"', 'Note archived "Not needed": duplicate']);
-    assert.deepEqual([notes[0]!.split(" | ")[1], notes[4]!.split(" | ")[1]], ["-", `/inbox?note=${encodeURIComponent(archived)}`]);
+    const result = `/inbox?status=processed&note=${encodeURIComponent(note.id)}`;
+    assert.deepEqual(notes.map((s) => s.split(" | ")[1]), ["-", "-", result, "-", "-"], "the Inbox shows what a note became; one that was only archived it can't show");
+    assert.ok(fs.existsSync(path.join(at.contentDir, archived)));
+
+    // The day's file name is free again once a note was archived. The rows of the old note must not open the new one.
+    const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
+    await next(); tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
+    await next(); const second = tasks.captureNote(at.contentDir, "Todo: buy milk", "capture");
+    assert.equal(second.id, first.id);
+    await next(); tasks.updateNote(at.contentDir, second.id, { fields: { colour: "red" } });
+    const again = (await says("type=inbox")).slice(5);
+    const open2 = `/inbox?note=${encodeURIComponent(second.id)}`;
+    assert.deepEqual(again.map((s) => s.split(" | ")[1]), ["-", "-", open2, open2], again.join("\n"));
+    assert.ok(again[3]!.startsWith('Note changed "Todo"') && again[3]!.includes("colour"), `a changed property is no second capture: ${again[3]}`);
+    fs.rmSync(path.join(at.contentDir, second.id));
 
     const ask = (question: string) => tasks.askDecision(at.stateDir, { question, options: ["Friday", "Monday"], asked_by: { kind: "session", ref: "someone" } });
-    const [open, answered, withdrawn] = [ask("Ship on which day?"), ask("Freeze when?"), ask("Still needed?")];
+    const [open, answered, withdrawn, same] = [ask("Ship on which day?"), ask("Freeze when?"), ask("Still needed?"), ask("Freeze when?")];
     await next(); tasks.answerDecision(at.stateDir, answered!.id, "Friday");
     await next(); tasks.withdrawDecision(at.stateDir, withdrawn!.id, "decided elsewhere");
     const asked = await says("type=review");
     const history = (id: string) => `/review?tab=history&item=question%3A${id}`;
-    for (const row of [`Asked "Ship on which day?" | /?question=${open!.id}`, `Asked "Freeze when?" | ${history(answered!.id)}`, `Answered "Freeze when?": Friday | ${history(answered!.id)}`, `Withdrew "Still needed?": decided elsewhere | ${history(withdrawn!.id)}`]) {
+    for (const row of [`Asked "Ship on which day?" | /?question=${open!.id}`, `Asked "Freeze when?" | ${history(answered!.id)}`, `Asked "Freeze when?" | /?question=${same!.id}`, `Answered "Freeze when?": Friday | ${history(answered!.id)}`, `Withdrew "Still needed?": decided elsewhere | ${history(withdrawn!.id)}`]) {
       assert.ok(asked.includes(row), `${row}\nis not in\n${asked.join("\n")}`);
     }
+
+    // What became of a question since does not change what its older rows say.
+    tasks.withdrawDecision(at.stateDir, answered!.id, "not any more");
+    assert.ok((await says("type=review")).includes(`Answered "Freeze when?": Friday | ${history(answered!.id)}`));
 
     updateRoadmapStep({ ...at, slug: "plan", streamId: "core", stepId: "S-1", status: "in-progress" });
     tasks.recordActivity(at.stateDir, { kind: "mission.status", ref: "2026-12-01-refunds", title: "Refund flow cleanup", detail: "draft -> active" });
@@ -102,37 +122,120 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual(await says("type=mission"), ['"Refund flow cleanup" moved to active | /missions/2026-12-01-refunds']);
     fs.renameSync(path.join(ws, "content/missions/2026-12-01-refunds"), path.join(ws, "content/gone"));
     assert.deepEqual(await says("type=mission"), ['"Refund flow cleanup" moved to active | -']);
+    fs.renameSync(path.join(ws, "content/gone"), path.join(ws, "content/missions/2026-12-01-refunds"));
+    // The roadmap's page writes a stream's anchor without dots.
+    tasks.recordActivity(at.stateDir, { kind: "roadmap.step", ref: "plan#core.v2", title: "Newer", detail: "todo -> done", href: "/roadmaps/plan#stream-core.v2" });
+    assert.ok((await says("type=roadmap")).includes('Step "Newer" moved to done | /roadmaps/plan#stream-core-v2'));
   });
 
-  await t.test("jobs, releases, sessions and decisions, by the rows of the feed's data", () => {
-    const row = (type: FeedRow["type"], title: string, detail: string | null = null, href: string | null = null) => sentence({ id: "x", at: "", type, title, detail, who: null, whoLabel: null, project: null, href });
-    const item = (key: string) => `/review?tab=history&item=${encodeURIComponent(key)}`;
-    const cases: [ReturnType<typeof row>, string][] = [
-      [row("job", "Daily brief ran"), "Daily brief ran"],
-      [row("job", "Daily brief ran", "manual"), "Daily brief ran by hand"],
-      [row("job", "Daily brief ran 6 times", "since 02:05 PM"), "Daily brief ran 6 times since 14:05"],
-      [row("job", "Daily brief ran 2 times", "since 12:30 AM"), "Daily brief ran 2 times since 00:30"],
-      [row("job", "Daily brief ran 2 times", "since 06:00"), "Daily brief ran 2 times since 06:00"],
-      [row("job", "Backup failed", "exit 1"), "Backup failed: exit 1"],
-      [row("job", "Backup skipped", "paused"), "Backup skipped: paused"],
-      [row("job", "Backup switched off"), "Backup switched off"],
-      [row("job", "Backup: schedule changed", "0 3 * * * (UTC)"), "Backup: schedule changed: 0 3 * * * (UTC)"],
-      [row("job", "Scheduled jobs paused"), "Scheduled jobs paused"],
-      [row("release", "Installed core 0.61.0", "core 0.60.0 -> 0.61.0"), "core 0.61.0 installed"],
-      [row("release", "Installed 2 pack releases", "one 1.0.0 -> 1.1.0, two new -> 2.0.0"), "Installed 2 pack releases: one 1.0.0 to 1.1.0, two new to 2.0.0"],
-      [row("session", "Retry payouts"), '"Retry payouts" started'],
-      [row("session", "Session c1a0de00"), "Session c1a0de00 started"],
-      [row("session", "Session c1a0de00 started (codex) in atlas"), "Session c1a0de00 started in atlas"],
-      [row("session", "session c1a0de00 dismissed", "a test"), "Session c1a0de00 dismissed: a test"],
-      [row("review", "Confirm signatures", "approved", item("lesson:confirm-signatures")), 'Approved lesson "Confirm signatures"'],
-      [row("review", "ORBIT retry policy", "applied", item("update:ORBIT/u1")), 'Applied knowledge update "ORBIT retry policy"'],
-      [row("review", "Weekly digest", "issue", item("proposal:p-1")), 'Sent proposal "Weekly digest" as an issue'],
-      [row("review", "Freeze when?", "Friday", item("question:Q-1")), 'Closed the question "Freeze when?": Friday'],
-      [row("review", "A shareable outcome was not written", "failed"), "A shareable outcome was not written: failed"],
-      [row("task", "T-0003", "dodd: answer to Q-1 (revision 1): Friday"), "dodd commented on T-0003: answer to Q-1 (revision 1): Friday"],
+  /** A row as the feed's data gives it, with only what the test names. */
+  const made = (event: string, title: string, rest: Partial<FeedRow> = {}): FeedRow =>
+    ({ id: "x", at: "", type: "task", title, detail: null, who: null, whoLabel: null, project: null, href: null, event, ref: null, change: null, ...rest });
+  const say = (...row: Parameters<typeof made>) => plain(sentence(made(...row)));
+
+  await t.test("every event has its sentence", () => {
+    const S = "c1a0de00-0000-4000-8000-000000000001";
+    const cases: [string, string, Partial<FeedRow>, string][] = [
+      ["task.created", "ATLAS-7 Retry payouts", {}, 'ATLAS-7 "Retry payouts" created'],
+      ["task.created", "ATLAS-7 Retry payouts", { detail: "notes" }, 'ATLAS-7 "Retry payouts" created'],
+      ["task.created", "T-0007 Retry payouts", { detail: "Atlas: phase 2" }, 'T-0007 "Retry payouts" created'],
+      ["task.edited", "T-0007 Retry payouts", { detail: "due, notes", change: { fields: ["due", "notes"] } }, 'T-0007 "Retry payouts" changed: due date, notes'],
+      ["task.edited", "T-0007 Retry payouts", {}, 'T-0007 "Retry payouts" changed'],
+      ["task.status", "T-0007 Retry payouts", { change: { from: "todo", to: "doing" } }, 'T-0007 "Retry payouts" moved to doing'],
+      ["task.status", "T-0007 Retry payouts", {}, 'T-0007 "Retry payouts" changed its status'],
+      ["task.closed", "T-0007 Retry payouts", { change: { from: "todo", to: "done" } }, 'T-0007 "Retry payouts" closed'],
+      ["task.reopened", "T-0007 Retry payouts", { change: { from: "done", to: "todo" } }, 'T-0007 "Retry payouts" reopened'],
+      ["task.comment", "T-0007 Retry payouts", { detail: "me: -> done" }, 'Comment on T-0007 "Retry payouts": -> done'],
+      ["task.comment", "T-0007", { detail: "dodd: answer to Q-1 (revision 1): Friday" }, "dodd commented on T-0007: answer to Q-1 (revision 1): Friday"],
+      ["task.comment", "T-0007 Retry payouts", {}, 'Comment on T-0007 "Retry payouts"'],
+      ["task.session", "T-0007 Retry payouts", { detail: "session c1a0de00 linked" }, 'T-0007 "Retry payouts" linked to a session'],
+      ["task.deleted", "T-0007 Retry payouts", { detail: "moved to the trash" }, 'T-0007 "Retry payouts" moved to the trash'],
+      ["task.restored", "T-0007 Retry payouts", {}, 'T-0007 "Retry payouts" restored from the trash'],
+      ["tasks.settings", "Task settings saved", { detail: "statuses" }, "Task settings saved: statuses"],
+      ["mission.status", "Refunds", { change: { from: "draft", to: "active" } }, '"Refunds" moved to active'],
+      ["mission.status", "Refunds", {}, '"Refunds" changed its status'],
+      ["roadmap.step", "Retry payouts", { change: { from: "todo", to: "done" } }, 'Step "Retry payouts" moved to done'],
+      ["decision.asked", "Freeze when?", { detail: "by job digest" }, 'Asked "Freeze when?"'],
+      ["decision.answered", "Freeze when?", { detail: "Friday" }, 'Answered "Freeze when?": Friday'],
+      ["decision.withdrawn", "Freeze when?", { detail: "decided elsewhere" }, 'Withdrew "Freeze when?": decided elsewhere'],
+      ["decision.closed", "Freeze when?", { detail: "Friday" }, 'Question "Freeze when?" closed'],
+      ["review.approved", "Confirm signatures", { detail: "approved", ref: "lesson:confirm" }, 'Approved lesson "Confirm signatures"'],
+      ["review.applied", "Retry policy", { ref: "update:ATLAS/u1" }, 'Applied knowledge update "Retry policy"'],
+      ["review.rejected", "Retry policy", { ref: "proposal:p-1" }, 'Rejected proposal "Retry policy"'],
+      ["review.merged", "Confirm signatures", { ref: "candidate:c-1" }, 'Merged suggested lesson "Confirm signatures"'],
+      ["review.done", "Turn it on", { ref: "activation:a-1" }, 'Marked "Turn it on" as done'],
+      ["review.task", "Weekly digest", { ref: "proposal:p-1" }, 'Made a task from proposal "Weekly digest"'],
+      ["review.lesson", "Weekly digest", { ref: "candidate:c-1" }, 'Made a lesson from suggested lesson "Weekly digest"'],
+      ["review.issue", "Weekly digest", { ref: "proposal:p-1" }, 'Sent proposal "Weekly digest" as an issue'],
+      ["review.approved", "Confirm signatures", {}, 'Approved "Confirm signatures"'],
+      ["outcome.unpublished", "A shareable outcome was not written", { detail: "failed" }, "A shareable outcome was not written: failed"],
+      ["inbox.captured", "Todo", { detail: "capture" }, 'Note captured "Todo"'],
+      ["inbox.edited", "Todo", { detail: "colour", change: { fields: ["name", "text", "property:colour"] } }, 'Note changed "Todo": file name, text, colour'],
+      ["inbox.edited", "Todo", { detail: "colour" }, 'Note changed "Todo"'],
+      ["inbox.triaged", "Todo", { detail: "became T-0002, T-0003" }, 'Note "Todo" became T-0002, T-0003'],
+      ["inbox.triaged", "Todo", {}, 'Note "Todo" processed'],
+      ["inbox.archived", "Todo", { detail: "duplicate" }, 'Note archived "Todo": duplicate'],
+      ["inbox.archived", "Todo", {}, 'Note archived "Todo"'],
+      ["inbox.deleted", "Todo", { detail: "moved to the trash" }, 'Note "Todo" moved to the trash'],
+      ["inbox.restored", "Todo", { detail: "restored from the trash" }, 'Note "Todo" restored from the trash'],
+      ["session.started", "Retry payouts", { ref: S }, '"Retry payouts" started'],
+      ["session.started", "Session c1a0de00", { ref: S }, "Session c1a0de00 started"],
+      ["session.started", "Session c1a0de00 started (codex) in atlas", { ref: S }, "Session c1a0de00 started in atlas"],
+      ["session.started", "Session c1a0de00 started (codex) in atlas", {}, "Session c1a0de00 started in atlas"],
+      ["session.started", "Session planning", {}, '"Session planning" started'],
+      ["session.dismissed", "session c1a0de00 dismissed", { ref: S, detail: "a test" }, "Session c1a0de00 dismissed: a test"],
+      ["session.dismissed", "session c1a0de00 dismissed", {}, "A session dismissed"],
+      ["job.ran", "Daily brief ran", {}, "Daily brief ran"],
+      ["job.ran", "Daily brief ran", { detail: "manual" }, "Daily brief ran by hand"],
+      ["job.ran", "Daily brief ran", { detail: "catchup" }, "Daily brief ran late, to catch up"],
+      ["job.ran", "Daily brief ran 6 times", { detail: "since 02:05 PM" }, "Daily brief ran 6 times since 14:05"],
+      ["job.ran", "Daily brief ran 2 times", { detail: "since 12:30 AM" }, "Daily brief ran 2 times since 00:30"],
+      ["job.ran", "Daily brief ran 2 times", { detail: "since 06:00" }, "Daily brief ran 2 times since 06:00"],
+      ["job.degraded", "Daily brief ran degraded", { detail: "manual" }, "Daily brief ran degraded"],
+      ["job.skipped", "Backup skipped", { detail: "paused" }, "Backup skipped: paused"],
+      ["job.failed", "Backup failed", { detail: "exit 1" }, "Backup failed: exit 1"],
+      ["job.failed", "Backup failed", {}, "Backup failed"],
+      ["job.enabled", "Backup switched on", {}, "Backup switched on"],
+      ["job.enabled", "Backup switched off", {}, "Backup switched off"],
+      ["job.disabled", "Backup switched off", {}, "Backup switched off"],
+      ["job.note", "Backup: note set", { detail: "Mind the disk" }, "Backup: note set: Mind the disk"],
+      ["job.schedule", "Backup: schedule changed", { detail: "0 3 * * * (UTC)" }, "Backup: schedule changed: 0 3 * * * (UTC)"],
+      ["jobs.paused", "Scheduled jobs paused", {}, "Scheduled jobs paused"],
+      ["jobs.resumed", "Scheduled jobs resumed", {}, "Scheduled jobs resumed"],
+      ["release.installed", "Installed core 0.61.0", { detail: "core 0.60.0 -> 0.61.0" }, "core 0.61.0 installed"],
+      ["release.installed", "Installed 2 pack releases", { detail: "one 1.0.0 -> 1.1.0, two new -> 2.0.0" }, "Installed 2 pack releases: one 1.0.0 to 1.1.0, two new to 2.0.0"],
     ];
-    for (const [parts, words] of cases) assert.equal(plain(parts), words);
-    assert.deepEqual(row("job", "Backup failed", "exit 1").map((p) => p.as), ["key", undefined, "failed", undefined]);
+    for (const [event, title, rest, words] of cases) assert.equal(say(event, title, rest), words);
+    assert.deepEqual([...new Set(cases.map(([event]) => event))].sort(), Object.keys(SENTENCES).sort());
+    for (const event of ["task.later", "constructor", "job.run"]) assert.equal(say(event, "ATLAS-7 Its own words", { detail: "todo -> done" }), "ATLAS-7 Its own words: todo -> done");
+    assert.deepEqual(sentence(made("job.failed", "Backup failed", { detail: "exit 1" })).map((p) => p.as), ["key", undefined, "failed", undefined]);
+    for (const event of Object.keys(SENTENCES)) assert.doesNotMatch(say(event, "Bare"), /undefined|null/, event);
+
+    // A new kind of line in the code that writes the log needs a sentence here.
+    const repo = path.join(import.meta.dirname, "../../..");
+    const areas = new Set(Object.keys(SENTENCES).map((event) => event.split(".")[0]));
+    const written = ["packages", "apps/control-plane/app", "apps/control-plane/lib", "services", "plugins"].flatMap((dir) =>
+      (fs.readdirSync(path.join(repo, dir), { recursive: true }) as string[])
+        .filter((f) => /\.(ts|mjs|js)$/.test(f) && !/node_modules|selftest|fixture|\bdist\b/.test(f))
+        .map((f) => fs.readFileSync(path.join(repo, dir, f), "utf8"))
+        .filter((text) => text.includes("recordActivity("))
+        .flatMap((text) => [...text.matchAll(/\bkind: ?["'`]([a-z]+)\.([a-z]+)["'`]/g)].filter((m) => areas.has(m[1])).map((m) => `${m[1]}.${m[2]}`)));
+    assert.ok(written.length > 10, `${written.length} kinds found`);
+    assert.deepEqual([...new Set(written)].filter((event) => !Object.hasOwn(SENTENCES, event)), []);
+  });
+
+  await t.test("a line of the log can't lead elsewhere, nor say a path", async () => {
+    for (const href of ["javascript:alert(1)", "https://example.com/x", "//example.com/x", "/\\example.com"]) {
+      for (const kind of ["task.deleted", "roadmap.step", "outcome.unpublished", "tasks.settings", "job.note", "review.later"]) tasks.recordActivity(at.stateDir, { kind, ref: "gone", title: "Faraway", detail: "x", href });
+    }
+    const hrefs = (await load("q=Faraway")).rows.map((r) => r.href);
+    assert.equal(hrefs.length, 24);
+    assert.ok(hrefs.every((href) => href === null || /^\/(tasks\/settings|system)/.test(href)), JSON.stringify(hrefs));
+    // The whole error stays in the job's panel.
+    const { feedRunRows } = tasks;
+    const [failed] = feedRunRows([{ id: 1, job: "backup", name: "Backup", status: "failed", trigger: "cron", at: "2026-12-20T03:00:00.000Z", error: "ENOENT: no such file, open '/srv/made up/atlas/notes.md'\n    at /srv/made/up.js:1" }]);
+    const words = plain(sentence({ ...made("", ""), ...failed! }));
+    assert.equal(words, "Backup failed: ENOENT: no such file, open 'notes.md'");
   });
 
   await t.test("who: an empty Me knows since when it is recorded", async () => {
@@ -149,5 +252,76 @@ test("what the Feed page says", async (t) => {
     assert.deepEqual(values, { q: "refund", type: ["job", "task"], project: ["ATLAS", "none"], who: ["me"], since: "", limit: "50" });
     assert.equal((await load("project=GONE&type=all")).read, JSON.stringify(readFeedAddress(["ATLAS"], "")));
     for (const [old, now] of [["days=1", "since=24h"], ["days=30&area=decision", "since=30d&type=review"], ["area=task&q=x", "q=x&type=task"]]) assert.equal(renamedQuery("/activity", old!), now);
+  });
+
+  await t.test("a source that can't be read is named, the others stay", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "needs file modes that count" : false }, async () => {
+    put(".dodd/updates/history/a.json", JSON.stringify({ schema: 1, source: "updater", attempt: "a1", state: "updated", startedAt: "2026-12-20T08:00:00.000Z", at: "2026-12-20T08:01:00.000Z", what: ["core 0.1.0 -> 0.2.0"] }));
+    put("content/tasks/settings.yaml", "projects: []\n");
+    const note = tasks.captureNote(at.contentDir, "Still here", "capture");
+    const asked = tasks.askDecision(at.stateDir, { question: "Last one?", options: ["Yes", "No"], asked_by: { kind: "session", ref: "someone" } });
+    const file = (dir: string, starts: string) => `${dir}/${fs.readdirSync(path.join(ws, dir)).find((f) => f.startsWith(starts))}`;
+    const view = async () => {
+      const { error, partial, rows, projects } = await loadFeedPage("limit=500");
+      assert.equal(error, undefined);
+      return { partial: (partial ?? []).map((p) => p.name), reasons: (partial ?? []).map((p) => p.reason).join(" "), rows: JSON.stringify([projects, rows]), count: rows.length };
+    };
+    const base = await view();
+    assert.deepEqual(base.partial, []);
+    const triaged = `content/inbox/triaged/${fs.readdirSync(path.join(at.contentDir, "inbox/triaged"))[0]}`;
+    /** Its name in the alert, a file and what damages it, the folders above it, and what of it only the page looks at. */
+    const sources: [string, string, string | null, string[]][] = [
+      ["Tasks", file("content/tasks", "T-0002"), "---\ntitle: [\n---\n", ["content/tasks"]],
+      ["Task settings", "content/tasks/settings.yaml", "projects: [\n", []],
+      ["Projects", "content/projects/atlas/project.yaml", "version: [\n", ["content/projects", "content/projects/atlas"]],
+      ["Missions", "content/missions/2026-12-01-refunds/README.md", "---\ntitle: [\n---\n", ["content/missions", "content/missions/2026-12-01-refunds"]],
+      ["Roadmaps", "content/roadmaps/plan/README.md", null, ["content/roadmaps"]],
+      ["Questions", `.dodd/decisions/${asked.id}.json`, "{", [".dodd/decisions"]],
+      ["Inbox", `content/${note.id}`, "---\ncaptured: [\n---\n", ["content/inbox", triaged]],
+      ["Activity log", file(".dodd/activity", "20"), "not a line\n", [".dodd/activity"]],
+      ["Releases", ".dodd/updates/history/a.json", "{", [".dodd/updates/history"]],
+    ];
+    const wrong: string[] = [];
+    for (const [name, rel, damaged, folders] of sources) {
+      const full = path.join(ws, rel);
+      const named = async (what: string) => {
+        const got = await view();
+        // What was read before and has not changed since is still true: then nothing is missing.
+        if (!got.partial.includes(name) && got.rows !== base.rows) wrong.push(`${name}, ${what}: not named (${got.partial})`);
+        if (got.reasons.includes(ws)) wrong.push(`${name}, ${what}: ${got.reasons}`);
+        if (!got.count) wrong.push(`${name}, ${what}: no rows`);
+      };
+      const fine = async (what: string) => {
+        if ((await view()).rows !== base.rows) wrong.push(`${name}, ${what}: not as before once it is fine again`);
+      };
+      fs.renameSync(full, `${full}.kept`);
+      const gone = await view();
+      if (gone.partial.length) wrong.push(`${name}, missing: ${gone.partial} named`);
+      fs.renameSync(`${full}.kept`, full);
+      if (damaged !== null) {
+        const bytes = fs.readFileSync(full);
+        fs.writeFileSync(full, damaged);
+        await named("damaged");
+        fs.writeFileSync(full, bytes);
+        await fine("damaged");
+      }
+      for (const [target, mode] of [...(damaged === null ? [] : [[rel, 0o000]]), ...folders.flatMap((f) => [[f, 0o000], [f, 0o444]])] as [string, number][]) {
+        const place = path.join(ws, target);
+        const before = fs.statSync(place).mode;
+        fs.chmodSync(place, mode);
+        try {
+          await named(`${target} with mode ${mode.toString(8)}`);
+        } finally {
+          fs.chmodSync(place, before);
+        }
+        await fine(`${target} with mode ${mode.toString(8)}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+
+    // The Project filter's list is not known then: a chosen project must not turn into all of them.
+    const rel = path.join(ws, "content/projects/atlas/project.yaml");
+    fs.chmodSync(rel, 0);
+    assert.deepEqual(JSON.parse((await loadFeedPage("project=ATLAS")).read).project, ["ATLAS"]);
+    fs.chmodSync(rel, 0o644);
   });
 });

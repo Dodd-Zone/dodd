@@ -1357,15 +1357,20 @@ closes the detail; a name with no job shows "Job not found".
 
 **Feed** (`/activity`, Activity's second tab, on the page kit): what changed, newest first, and who did it. It only reads.
 The rows stand under their day (Today, Yesterday, "19 Dec", in the workspace's time zone). A row is the clock time, the
-type, one sentence and who (Me, Agent, Job, or the name the record has); all of it is one link to the record. A record
-that is gone has no link. A failed job run has a red cross and the word "failed".
+type, one sentence and who (Me, Agent, Job, or the name the record has); all of it is one link to the record. A failed job
+run has a red cross and the word "failed".
+- The sentence follows the row's `event`, so it doesn't change with what became of the record later. An event this version
+  doesn't know is said in the entry's own words.
+- A record that is gone has no link. A note that became tasks leads to its result in the Inbox; one that was only archived
+  has no link, nor has a row whose note's file name belongs to a newer note. Every link stays on this dashboard.
 - `?q=` (the search), `?type=` (task, mission, roadmap, review, inbox, session, job, release; several with commas),
   `?project=` (keys; `none` is "No project") and `?who=me|agent|job` are the toolbar. Clear takes them away.
 - `?limit=` is what **Show more** raises, by 50 up to 500. After that the page says to search or filter for older events.
 - `?since=24h|7d|30d|90d` has no control. The page says the range ("The last 7 days"), with a Clear of its own.
 - `?days=` and `?area=`, the names of v0.50 to v0.60, move to `?since=` and `?type=` (`decision` is `review` now).
 - The server filters, so a new choice is read again; without an answer the rows from before stay, with Retry. "N of M" stands
-  in the toolbar only when all events are on the page. A source that can't be read is named above the rows.
+  in the toolbar only when all events are on the page. A source that can't be read (damaged, or not allowed) is
+  named above the rows, and the others stay; a missing one is empty.
 - New lines of the activity log and installed updates appear by themselves (`GET /api/feed/events`), job runs and sessions with the next
   read. They don't move the row under the pointer or with the focus, or what is being read further down.
 - An empty "Who: Me" says since when Dodd records who did something.

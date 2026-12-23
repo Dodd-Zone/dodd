@@ -1,6 +1,5 @@
-// What the Feed says and what its address holds. A row of the feed's data has a title and a detail, and not which kind of change it
-// was, so the sentence is made from their fixed forms (packages/tasks/src/feed.ts and the writers of the activity log). Where two
-// kinds look the same, it says only what is true for both. Pure; pinned by scripts/feed-page.selftest.ts.
+// What the Feed says and what its address holds. A row is worded by its `event` (packages/tasks/src/feed.ts), never by the look of its
+// texts or by what became of the record since. Pure; pinned by scripts/feed-page.selftest.ts.
 
 import type { FeedRow, FeedType, FeedWho } from "@dodd/tasks";
 import { many, one, projectFilter, readFilters, text, type FilterSource } from "@/lib/filter-params";
@@ -33,105 +32,109 @@ export const filtersOf = (read: string) => JSON.stringify({ ...(JSON.parse(read 
 
 /** A piece of a sentence: a key or a job's name (`key`), or the word of a failed run. */
 export interface Part { text: string; as?: "key" | "failed" }
-/** What the question of a row became, where its own record says it. */
-export type QuestionEnd = "asked" | "answered" | "withdrawn";
+type Say = string | Part;
 
-const KEY = /^[A-Z][A-Z0-9]*-\d+$/;
 const FIELDS: Record<string, string> = {
-  title: "title", notes: "notes", status: "status", owner: "owner", project: "project", labels: "labels", priority: "priority", due: "due date", scheduled: "planned day", estimate: "estimate",
-  jira: "Jira key", waiting_on: "what it waits for", sessions: "sessions", links: "links", refs: "references", source: "source", repo: "repository", branch: "branch", worktree: "worktree", pr: "pull request", worker: "worker",
-};
-const REVIEWED: Record<string, readonly [before: string, after?: string]> = {
-  approved: ["Approved"], applied: ["Applied"], rejected: ["Rejected"], merged: ["Merged"], done: ["Marked", "as done"],
-  task: ["Made a task from"], lesson: ["Made a lesson from"], issue: ["Sent", "as an issue"],
+  due: "due date", scheduled: "planned day", jira: "Jira key", waiting_on: "what it waits for", refs: "references", repo: "repository", pr: "pull request",
 };
 const REVIEW_KINDS: Record<string, string> = { lesson: "lesson", candidate: "suggested lesson", proposal: "proposal", update: "knowledge update" };
 
 const quoted = (words: string) => `"${words}"`;
 const after = (words: string | null | undefined) => (words ? `: ${words}` : "");
-const moved = (detail: string | null) => / -> (.+)$/.exec(detail ?? "")?.[1];
-const key = (value: string): Part => ({ text: value, as: "key" });
-const param = (href: string | null, name: string) => new URL(href ?? "/", "http://x").searchParams.get(name) ?? "";
-
-function task({ title, detail }: FeedRow): (string | Part)[] {
-  if (title === "Task settings saved") return [title, after(detail)];
-  const [, id, name] = /^(\S+)(?: (.*))?$/.exec(title) ?? [];
-  if (!id || !KEY.test(id)) return [quoted(title), " changed"];
-  const record = [key(id), ...(name ? [` ${quoted(name)}`] : [])];
-  const to = /^\S+ -> (\S+)$/.exec(detail ?? "")?.[1];
-  if (to) return [...record, to === "done" ? " closed" : ` moved to ${to}`];
-  if (detail === "moved to the trash" || detail === "restored from the trash") return [...record, ` ${detail}`];
-  if (/^session \S+ (linked|is the worker)/.test(detail ?? "")) return [...record, " linked to a session"];
-  const comment = /^([^:]{1,60}): (.+)$/.exec(detail ?? "");
-  if (comment) return [comment[1] === "me" ? "Comment on " : `${comment[1]} commented on `, ...record, `: ${comment[2]}`];
-  const fields = (detail ?? "").split(", ");
-  if (fields.every((f) => Object.hasOwn(FIELDS, f))) return [...record, ` changed: ${fields.map((f) => FIELDS[f]).join(", ")}`];
-  return [...record, " created"];
+const key = (text: string): Part => ({ text, as: "key" });
+const movedTo = ({ change }: FeedRow) => (change && "to" in change ? ` moved to ${change.to}` : " changed its status");
+/** A property of a note is "property:<its name>". */
+const fields = ({ change }: FeedRow, names: Record<string, string>) => after(change && "fields" in change ? change.fields.map((f) => (Object.hasOwn(names, f) ? names[f] : f.replace(/^property:/, ""))).join(", ") : null);
+/** "ATLAS-7 Its title", as the task store names a task. */
+function task({ title }: FeedRow): Say[] {
+  const [, id, name] = /^([A-Z][A-Z0-9]*-\d+)(?: (.*))?$/.exec(title) ?? [];
+  return id ? [key(id), ...(name ? [` ${quoted(name)}`] : [])] : [quoted(title)];
 }
-
-function review({ title, detail, href }: FeedRow, end?: QuestionEnd): string[] {
-  const item = param(href, "item");
-  const kind = item.slice(0, item.indexOf(":"));
-  if (end === "asked" || href === "/review") return [`Asked ${quoted(title)}`];
-  if (kind === "question") return [`${end === "answered" ? "Answered" : end === "withdrawn" ? "Withdrew" : "Closed the question"} ${quoted(title)}${after(detail)}`];
-  const [before, last] = (Object.hasOwn(REVIEWED, detail ?? "") && REVIEWED[detail!]) || [];
-  if (!before) return [title, after(detail)];
-  return [[before, REVIEW_KINDS[kind], quoted(title), last].filter(Boolean).join(" ")];
-}
-
-function inbox({ title, detail, href }: FeedRow): (string | Part)[] {
-  const became = /^became (.+)$/.exec(detail ?? "")?.[1];
-  if (became) return [`Note ${quoted(title)} became `, ...became.split(", ").flatMap((id, i) => [...(i ? [", "] : []), key(id)])];
-  if (detail === "moved to the trash" || detail === "restored from the trash") return [`Note ${quoted(title)} ${detail}`];
-  if (param(href, "note").startsWith("inbox/triaged/")) return [`Note archived ${quoted(title)}${after(detail)}`];
-  if (/(^|, )(title|content|project|renamed from .+)(,|$)/.test(detail ?? "")) return [`Note changed ${quoted(title)}${after(detail)}`];
-  return [`Note captured ${quoted(title)}`];
-}
-
-function session({ title, detail }: FeedRow): string[] {
-  const dismissed = /^session (\S+) dismissed$/.exec(title);
-  if (dismissed) return [`Session ${dismissed[1]} dismissed${after(detail)}`];
-  const logged = /^(Session \S+ started) \([\w-]+\)(.*)$/.exec(title);
-  if (logged) return [`${logged[1]}${logged[2]}`];
-  return [/^Session \S{8}$/.test(title) ? `${title} started` : `${quoted(title)} started`];
-}
-
-function job({ title, detail }: FeedRow): (string | Part)[] {
-  const run = /^(.*) (ran degraded|ran \d+ times|ran|skipped|failed)$/.exec(title);
-  if (!run) {
-    const set = /^(.*?)(: (?:note|schedule) .*| switched (?:on|off))$/.exec(title);
-    return set ? [key(set[1]!), set[2]!, after(detail)] : [title, after(detail)];
-  }
-  const name = key(run[1]!);
-  const word = run[2]!;
-  if (word === "failed") return [name, " ", { text: detail ? "failed:" : "failed", as: "failed" }, detail ? ` ${detail}` : ""];
-  if (word === "skipped") return [name, " skipped", after(detail)];
-  if (/times$/.test(word)) return [name, ` ${word}${detail ? ` ${clock24(detail)}` : ""}`];
-  return [name, ` ${word}${detail === "manual" ? " by hand" : detail === "catchup" ? " late, to catch up" : ""}`];
+const ofTask = (says: string | ((row: FeedRow) => string)) => (row: FeedRow): Say[] => [...task(row), typeof says === "string" ? says : says(row)];
+const ofNote = (before: string, last: (row: FeedRow) => string = () => "") => (row: FeedRow): Say[] => [`Note ${before}${quoted(row.title)}${last(row)}`];
+const ofReview = (before: string, last = "") => ({ title, ref }: FeedRow): Say[] => {
+  const kind = ref?.slice(0, ref.indexOf(":")) ?? "";
+  return [[before, Object.hasOwn(REVIEW_KINDS, kind) ? REVIEW_KINDS[kind] : "", quoted(title), last].filter(Boolean).join(" ")];
+};
+/** The title of a job's row is its name and one of these words. */
+function ofJob(words: RegExp, says: (row: FeedRow, word: string) => Say[]) {
+  return (row: FeedRow): Say[] => {
+    const word = words.exec(row.title)?.[0] ?? "";
+    return [key(word ? row.title.slice(0, -word.length) : row.title), ...says(row, word)];
+  };
 }
 /** "since 02:00 PM", as the server's language writes it, is "since 14:00". */
 const clock24 = (words: string) => words.replace(/(\d{2}):(\d{2})\s?([AP])M/i, (_, h: string, m: string, half: string) => `${String((Number(h) % 12) + (half.toUpperCase() === "P" ? 12 : 0)).padStart(2, "0")}:${m}`);
+const TRIGGERS: Record<string, string> = { manual: " by hand", catchup: " late, to catch up" };
+const plainly = ({ title, detail }: FeedRow): Say[] => [title, after(detail)];
 
-function release({ title, detail }: FeedRow): (string | Part)[] {
-  const what = /^Installed (\S+ \S+)$/.exec(title)?.[1];
-  const others = detail?.includes(", ") ? after(detail.replaceAll(" -> ", " to ")) : "";
-  return what ? [key(what), " installed", others] : [title, others];
-}
+/** The sentence of each event. One that is not here, from a later version, is said in the entry's own words. */
+export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
+  "task.created": ofTask(" created"),
+  "task.edited": ofTask((row) => ` changed${fields(row, FIELDS)}`),
+  "task.status": ofTask(movedTo),
+  "task.closed": ofTask(" closed"),
+  "task.reopened": ofTask(" reopened"),
+  "task.session": ofTask(" linked to a session"),
+  "task.deleted": ofTask(" moved to the trash"),
+  "task.restored": ofTask(" restored from the trash"),
+  "task.comment": (row) => {
+    const [, by, words] = /^([^:]+): (.*)$/.exec(row.detail ?? "") ?? [];
+    return [by && by !== "me" ? `${by} commented on ` : "Comment on ", ...task(row), after(words ?? row.detail)];
+  },
+  "tasks.settings": plainly,
+  "mission.status": (row) => [`${quoted(row.title)}${movedTo(row)}`],
+  "roadmap.step": (row) => [`Step ${quoted(row.title)}${movedTo(row)}`],
+  "decision.asked": ({ title }) => [`Asked ${quoted(title)}`],
+  "decision.answered": ({ title, detail }) => [`Answered ${quoted(title)}${after(detail)}`],
+  // An old line that doesn't say whether it was answered or withdrawn: so neither does the sentence, nor its detail.
+  "decision.closed": ({ title }) => [`Question ${quoted(title)} closed`],
+  "decision.withdrawn": ({ title, detail }) => [`Withdrew ${quoted(title)}${after(detail)}`],
+  "review.approved": ofReview("Approved"),
+  "review.applied": ofReview("Applied"),
+  "review.rejected": ofReview("Rejected"),
+  "review.merged": ofReview("Merged"),
+  "review.done": ofReview("Marked", "as done"),
+  "review.task": ofReview("Made a task from"),
+  "review.lesson": ofReview("Made a lesson from"),
+  "review.issue": ofReview("Sent", "as an issue"),
+  "outcome.unpublished": plainly,
+  "inbox.captured": ofNote("captured "),
+  "inbox.edited": ofNote("changed ", (row) => fields(row, { name: "file name" })),
+  "inbox.archived": ofNote("archived ", ({ detail }) => after(detail)),
+  "inbox.deleted": ofNote("", () => " moved to the trash"),
+  "inbox.restored": ofNote("", () => " restored from the trash"),
+  "inbox.triaged": ({ title, detail }) => {
+    const tasks = /^became (.+)$/.exec(detail ?? "")?.[1]?.split(", ") ?? [];
+    return tasks.length ? [`Note ${quoted(title)} became `, ...tasks.flatMap((id, i) => [...(i ? [", "] : []), key(id)])] : [`Note ${quoted(title)} processed`];
+  },
+  // A session without a name of its own, and the log's line of a start, begin with its number.
+  "session.started": ({ title, ref }) => {
+    const number = ref ? `Session ${ref.slice(0, 8)}` : /^Session [\da-f]{8}(?= started \(|$)/.exec(title)?.[0];
+    return [number && title.startsWith(number) ? `${number} started${/ started \([\w-]+\)( in .+)$/.exec(title)?.[1] ?? ""}` : `${quoted(title)} started`];
+  },
+  "session.dismissed": ({ ref, detail }) => [`${ref ? `Session ${ref.slice(0, 8)}` : "A session"} dismissed${after(detail)}`],
+  "job.ran": ofJob(/ ran(?: \d+ times)?$/, ({ detail }, word) => [`${word || " ran"}${Object.hasOwn(TRIGGERS, detail ?? "") ? TRIGGERS[detail!] : detail?.startsWith("since ") ? ` ${clock24(detail)}` : ""}`]),
+  "job.degraded": ofJob(/ ran degraded$/, () => [" ran degraded"]),
+  "job.skipped": ofJob(/ skipped$/, ({ detail }) => [" skipped", after(detail)]),
+  "job.failed": ofJob(/ failed$/, ({ detail }) => [" ", { text: detail ? "failed:" : "failed", as: "failed" }, detail ? ` ${detail}` : ""]),
+  // An older Dodd wrote "enabled" for both: the entry's words say which.
+  "job.enabled": ofJob(/ switched (?:on|off)$/, ({ detail }, word) => [word, after(detail)]),
+  "job.disabled": ofJob(/ switched off$/, ({ detail }) => [" switched off", after(detail)]),
+  "job.note": ofJob(/: note (?:set|cleared)$/, ({ detail }, word) => [word, after(detail)]),
+  "job.schedule": ofJob(/: schedule (?:changed|back to the default)$/, ({ detail }, word) => [word, after(detail)]),
+  "jobs.paused": plainly,
+  "jobs.resumed": plainly,
+  "release.installed": ({ title, detail }) => {
+    const what = /^Installed (\S+ \S+)$/.exec(title)?.[1];
+    const others = detail?.includes(", ") ? after(detail.replaceAll(" -> ", " to ")) : "";
+    return what ? [key(what), " installed", others] : [title, others];
+  },
+};
 
 /** What happened, in one plain sentence. */
-export function sentence(row: FeedRow, end?: QuestionEnd): Part[] {
-  const { type, title, detail } = row;
-  const said = (() => {
-    switch (type) {
-      case "task": return task(row);
-      case "review": return review(row, end);
-      case "inbox": return inbox(row);
-      case "session": return session(row);
-      case "job": return job(row);
-      case "release": return release(row);
-      default: return [`${type === "roadmap" ? "Step " : ""}${quoted(title)} ${moved(detail) ? `moved to ${moved(detail)}` : "changed"}`];
-    }
-  })();
-  return said.map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text);
+export function sentence(row: FeedRow): Part[] {
+  const say = Object.hasOwn(SENTENCES, row.event) ? SENTENCES[row.event]! : plainly;
+  return say(row).map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text);
 }
 export const plain = (parts: readonly Part[]) => parts.map((p) => p.text).join("");
