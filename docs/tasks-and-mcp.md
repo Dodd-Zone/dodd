@@ -314,7 +314,7 @@ task settings can't tell another closed status that means "not done" from one th
 opened (`created`) and closed (`done_at`, else `updated`) per day.
 
 **`GET /api/counts`** reads the sources and answers with these numbers, with `Cache-Control: no-store`. Waiting is what
-the Review list can decide, plus what was closed where the store keeps both times (an expired lesson candidate waited
+the Review list counts (what can be decided there, and the owner's actions of roadmaps, whose past isn't known), plus what was closed where the store keeps both times (an expired lesson candidate waited
 until it expired and is not a decision); lesson changes, activation, Inbound and rejected feedback reports keep nothing closed, so waiting always
 has `pastPartial: true`. The waiting items are read again when a file they come from changes, and at least every 30
 seconds, because not every such file is watched; a result with a source that couldn't be read is not kept. A new read

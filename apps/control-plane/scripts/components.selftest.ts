@@ -15,7 +15,7 @@
 //   - PhoneTabs: Overview, Review, Capture, Work, More with aria-current on the
 //     current destination and More marked as opening a dialog;
 //   - RailNav: the mark, seven destinations without key boxes or page rows, expanded and collapsed, the
-//     owner at the foot; MoreSheet (0186): Search and Refresh, the sections,
+//     owner at the foot; MoreSheet (0186): Search, Refresh and Feedback, the sections,
 //     installed packs, Task settings, then the counts and owner;
 //   - DestinationTabs: a destination's pages as links, the current one marked;
 //   - kit v0.53: StatusTag (tone, glyph, word; the tone of a status word),
@@ -182,7 +182,7 @@ check("PhoneTabs: five tabs, current destination marked, More opens a dialog", (
 
 
 const OWNER = { name: "D. Chen", initials: "dc", instance: "atlas-studio" };
-const rail = (props: Partial<Parameters<typeof RailNav>[0]> = {}) => html(h(RailNav, { nav: resolveNav().destinations, current: "today", owner: OWNER, onCollapse: () => {}, ...props }));
+const rail = (props: Partial<Parameters<typeof RailNav>[0]> = {}) => html(h(RailNav, { nav: resolveNav().destinations, current: "today", owner: OWNER, onCollapse: () => {}, onFeedback: () => {}, ...props }));
 
 check("a Review count is read as a sentence, on the phone tab and in the menu, and absent at zero", () => {
   const nav = resolveNav().destinations;
@@ -244,8 +244,10 @@ check("RailNav collapsed: every entry keeps its name, with a tooltip; the owner 
   assert.match(m, /data-state="collapsed"/);
   const labels = ["Overview", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
   assert.deepEqual([...m.matchAll(/<span data-part="label">([^<]+)<\/span>/g)].map((x) => x[1]), labels);
-  assert.deepEqual([...m.matchAll(/class="dodd-tip"[^>]*>([^<]+)</g)].map((x) => x[1]), [...labels, "Expand sidebar", "D. Chen · Instance: atlas-studio"]);
+  assert.deepEqual([...m.matchAll(/class="dodd-tip"[^>]*>([^<]+)</g)].map((x) => x[1]), [...labels, "Expand sidebar", "Feedback", "D. Chen · Instance: atlas-studio"]);
   assert.match(m, /<svg class="dodd-mark" width="24"/);
+  assert.match(m, /class="dodd-button dodd-rail-feedback"[^>]*data-content="icon"[\s\S]*?aria-label="Feedback"/);
+  assert.match(rail(), /class="dodd-button dodd-rail-feedback"[^>]*data-content="text"[\s\S]*?>Feedback</);
   assert.match(m, /role="img" aria-label="D\. Chen, Instance: atlas-studio">DC</);
   assert.match(m, /aria-expanded="false"/);
   // Three digits would cover the icon at 64px; the name keeps the number.
@@ -290,21 +292,22 @@ check("DestinationTabs: the destination's pages as links, the current one marked
 });
 
 const more = (packs: { id: string; label: string; pages: { id: string; label: string; href: string }[] }[], counts = { unreadReports: 2, activeMissions: 1 }) =>
-  html(h(MoreSheet, { sections: moreSections(resolveNav().destinations), current: "work", currentPage: "tasks", badges: {}, packs, owner: "D. Chen", date: "Dec 14, 2026", counts, tasks: true, onClose: () => {}, onSearch: () => {}, onRefresh: () => {} }));
+  html(h(MoreSheet, { sections: moreSections(resolveNav().destinations), current: "work", currentPage: "tasks", badges: {}, packs, owner: "D. Chen", date: "Dec 14, 2026", counts, tasks: true, onClose: () => {}, onSearch: () => {}, onRefresh: () => {}, onFeedback: () => {} }));
 
-check("MoreSheet (0186): a labelled modal dialog: Search and Refresh, the sections, Task settings, the counts and owner at the foot", () => {
+check("MoreSheet (0186): a labelled modal dialog: Search, Refresh and Feedback, the sections, Task settings, the counts and owner at the foot", () => {
   const m = more([]);
   assert.match(m, /role="dialog" aria-modal="true" aria-labelledby="phone-more-title"/);
   assert.match(m, /<h2 id="phone-more-title">More<\/h2>/);
   const firstRows = [...m.matchAll(/class="phone-more-row"[^>]*>(?:<svg[\s\S]*?<\/svg>)<span>([^<]+)<\/span>/g)].map((x) => x[1]).slice(0, 2);
   assert.deepEqual(firstRows, ["Search, jump or run a command", "Refresh this page"]);
+  assert.match(m, /class="dodd-button dodd-more-feedback"[\s\S]*?aria-haspopup="dialog"[\s\S]*?>Feedback</);
   assert.deepEqual([...m.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((x) => x[1]), ["Projects", "Knowledge", "Activity", "System", "Work"]);
   for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
   assert.match(m, /href="\/system\?tab=versions"/);
   assert.doesNotMatch(m, /href="\/tasks"|href="\/missions"/, "Work's pages are its chip row, not More");
   assert.match(m, /class="phone-more-foot"><span>2 unread reports · 1 active mission<\/span>[\s\S]*?D\. Chen · Owner · Dec 14, 2026/);
   assert.match(more([], { unreadReports: null, activeMissions: 3 }), /\? unread reports · 3 active missions</, "a count that could not be read is ?");
-  assert.doesNotMatch(html(h(MoreSheet, { sections: [], current: "", currentPage: "", badges: {}, packs: [], owner: "o", date: "", counts: { unreadReports: 0, activeMissions: 0 }, tasks: false, onClose: () => {}, onSearch: () => {}, onRefresh: () => {} })), /Task settings/, "no Tasks page: no Task settings row");
+  assert.doesNotMatch(html(h(MoreSheet, { sections: [], current: "", currentPage: "", badges: {}, packs: [], owner: "o", date: "", counts: { unreadReports: 0, activeMissions: 0 }, tasks: false, onClose: () => {}, onSearch: () => {}, onRefresh: () => {}, onFeedback: () => {} })), /Task settings/, "no Tasks page: no Task settings row");
 });
 
 check("MoreSheet: installed packs only when there are some, one row per pack page with the pack id", () => {

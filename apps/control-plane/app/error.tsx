@@ -8,11 +8,15 @@
 // A layout that throws is caught by global-error.tsx instead.
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { FocusFrame, RetryRouteButton } from "@/components/shell/ErrorFrame";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
 import { ERROR_TITLES, SITE_TITLE } from "@/lib/page-titles";
+import { recordError } from "@/lib/page-errors";
 
 export default function RouteError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  // React hands an error caught here to nobody else, and a report's technical details should name it.
+  useEffect(() => recordError(error), [error]);
   return (
     <div className="st-page">
       <title>{`${ERROR_TITLES.page} · ${SITE_TITLE}`}</title>

@@ -11,12 +11,15 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
 import { configureContentView, type ContentView } from "@/lib/content-model-client";
 import { Palette } from "@/components/shell/Palette";
 import { CaptureModal } from "@/components/shell/CaptureModal";
 import { AppDialogHost } from "@/components/shell/AppDialog";
+import { FeedbackDialog } from "@/components/shell/FeedbackDialog";
+import { installPageErrors } from "@/lib/page-errors";
 import { ProcessModal } from "@/components/shell/ProcessModal";
 import { PhoneTabs } from "@/components/shell/PhoneTabs";
 import { RailNav, type RailOwner } from "@/components/shell/RailNav";
@@ -27,6 +30,9 @@ import { NAVIGATING_EVENT, navigating } from "@/components/shell/navigating";
 import { ToastHost } from "@/components/shell/ToastHost";
 import { railCookie } from "@/lib/rail-cookie";
 import { singleKeyAllowed } from "@/lib/shortcuts";
+
+// As early as this code runs, so that a report's technical details can name what failed (lib/page-errors.ts).
+installPageErrors();
 
 /** A navigation that never lands (an error page that keeps the path) stops showing as pending. */
 const PENDING_GIVE_UP_MS = 15_000;
@@ -112,7 +118,7 @@ function ShellInner({
   const pathname = usePathname();
   const query = useSearchParams().toString();
   const router = useRouter();
-  const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh } = useShellUI();
+  const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh, feedbackFrom, openFeedback, closeFeedback } = useShellUI();
   // The page a click is taking you to, until it arrives. The nav pill moves
   // and a bar runs at the top at once: in dev mode even the loading screen
   // (components/shell/PageLoading.tsx) takes a server round trip, and a click looked ignored.
@@ -221,7 +227,7 @@ function ShellInner({
 
   // Server-rendered data: re-running the server render is the refresh.
   function refresh() {
-    router.refresh();
+    void refreshWhenBack(router, true);
     fireRefresh();
   }
 
@@ -236,6 +242,7 @@ function ShellInner({
         counts={waiting}
         owner={owner}
         collapsed={collapsed}
+        onFeedback={openFeedback}
         onCollapse={(next) => {
           setCollapsed(next);
           document.cookie = railCookie(next);
@@ -251,11 +258,12 @@ function ShellInner({
       </div>
 
       {/* ============== PHONE TAB BAR (760px and below) ============== */}
-      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={arrived} waiting={waiting} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} />
+      <PhoneTabs nav={nav} current={current} currentPage={currentPage} badges={badges} owner={owner.name} date={date} counts={arrived} waiting={waiting} packs={packs} onCapture={openCapture} onSearch={openPalette} onRefresh={refresh} onFeedback={openFeedback} />
 
       {/* ============== MODALS (contract hooks) ============== */}
       <Palette nav={pages} />
       <CaptureModal />
+      <FeedbackDialog from={feedbackFrom} nav={nav} onClose={closeFeedback} />
       <ProcessModal />
       <AppDialogHost />
       <ToastHost />

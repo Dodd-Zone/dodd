@@ -168,7 +168,7 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
   const by: Record<Exclude<ProposalItem["status"], "pending">, { detail: string | null; target: ReviewHistoryRow["target"] }> = {
     issue: { detail: ref ? `issue ${ref}` : null, target: url ? { label: "Issue", href: url } : null },
     task: { detail: ref ? `task ${found?.label ?? ref}` : null, target: to },
-    lesson: { detail: "To the lesson candidates", target: { label: "Lesson candidates", href: "/library/lessons?tab=queue" } },
+    lesson: { detail: "To the lesson candidates", target: { label: "Lesson candidates", href: "/review?kind=candidate" } },
     merged: { detail: merged ? `into "${merged}"` : null, target: ref ? { label: merged, href: `/library/proposals?${new URLSearchParams({ idea: ref })}` } : null },
     rejected: { detail: outcome.note ?? null, target: null },
     done: { detail: outcome.note || ref || null, target: to ?? (url ? { label: "Where it is built", href: url } : null) },

@@ -97,6 +97,7 @@ const RENAMES = {
   "/library/lessons": { tab: { to: "status", values: { lessons: null, recurring: "recurring" } }, suggested: null },
   "/system": {
     tab: { to: "tab", values: { jobs: null } },
+    status: { to: "status", values: { failed: "failing" } },
     jstate: { to: "status", values: { attention: "failing", elsewhere: null } },
     jrunner: { to: "runner", values: { claude: "agent", node: "script" } },
     jq: { to: "q" },

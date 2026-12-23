@@ -5,15 +5,10 @@
 // Browser tests: e2e/specs/31-page-kit-record.spec.mjs.
 
 import { useEffect } from "react";
-import { askConfirm } from "@/components/shell/AppDialog";
+import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
+import { guards, holding, kept, type Guard } from "./not-saved";
 
-interface Guard {
-  what: string;
-  /** An address where the form still stands: only a filter or a tab changed. */
-  stays: (to: URL) => boolean;
-  freeUntil: number;
-}
 interface NavigateEventLike extends Event {
   navigationType: string;
   destination: { url: string; key: string };
@@ -21,9 +16,7 @@ interface NavigateEventLike extends Event {
 /** After a yes the way is free: going back takes a moment, and comes by here again. */
 const FREE_MS = 3000;
 
-const guards = new Set<Guard>();
 let asking = false;
-const holding = (to?: URL) => [...guards].filter((g) => performance.now() > g.freeUntil && !(to && g.stays(to)));
 const navigation = () => (window as unknown as { navigation?: NavigationLike & EventTarget }).navigation;
 
 /** Does `go`, but asks first while something typed would be lost. `to`: where it leads, if it is an address. */
@@ -32,7 +25,7 @@ export function leave(go: () => void, to?: URL): void {
   if (!held.length) return go();
   if (asking) return;
   asking = true;
-  void askConfirm(`Not saved: ${held.map((g) => g.what).join(", ")}.`, { title: "Leave without saving?", confirmLabel: "Discard changes", cancelLabel: "Keep editing" }).then((yes) => {
+  void askDiscard(`Not saved: ${held.map((g) => g.what).join(", ")}.`, { title: "Leave without saving?", confirmLabel: "Discard changes" }).then((yes) => {
     asking = false;
     if (!yes) return;
     for (const g of held) g.freeUntil = performance.now() + FREE_MS;
@@ -67,6 +60,16 @@ function onNavigate(event: Event) {
 
 function onUnload(e: BeforeUnloadEvent) {
   if (holding().length) e.preventDefault();
+}
+
+/** While `typed`, a text stands in the page that its record keeps (useTyped): leaving asks nothing, but no other build is loaded under somebody's hands. */
+export function useKeptText(typed: boolean) {
+  useEffect(() => {
+    if (!typed) return;
+    const form = {};
+    kept.add(form);
+    return () => { kept.delete(form); };
+  }, [typed]);
 }
 
 /** While `what` names something that is not saved ("name, notes"), leaving asks. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */

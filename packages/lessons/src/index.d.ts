@@ -35,7 +35,7 @@ export interface Lesson {
   pending?: "change" | "removal";
 }
 
-/** A lesson change waiting for approval on the Lessons page (Pending). */
+/** A lesson change waiting for approval in Review. */
 export interface PendingApproval {
   id: string;
   /** new: not injected until approved; change: the approved fields are served; removal: still served; damaged: withheld */

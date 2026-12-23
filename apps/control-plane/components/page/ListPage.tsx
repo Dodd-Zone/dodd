@@ -11,6 +11,7 @@ import {
   Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
 } from "@dodd/ui";
+import { useRecordName } from "@/components/shell/RecordTitle";
 import { useProjectNames, useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { asChips, everything, hides, isSet, matching, notThere, wordsOf, type ListFields, type ListValues } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
@@ -40,13 +41,14 @@ type RowOf<V extends { rows: unknown[] }> = V["rows"][number];
  * `head` gets every row of the group, also those the filters hide, so its progress does not change with them, and the ones that are found.
  * Where it gives a `count`, the header says how many are found: what stands under it, drawn already or not.
  * `order`: the groups that have a place of their own; the others come after them, as their rows do. `keep`: the name under which this
- * browser keeps which groups are closed. `within`: the group a group lies in, for lists of two levels; its groups must come one after the other.
+ * browser keeps which groups are closed. `folded`: the ones that begin closed, as long as no search and no filter is set. `within`: the group a group lies in, for lists of two levels; its groups must come one after the other.
  */
 export interface ListGroups<R> {
   of: (row: R) => string;
   head: (id: string, rows: R[], found: R[]) => Omit<GroupHeaderProps, "children">;
   order?: readonly string[];
   keep?: string;
+  folded?: readonly string[];
   within?: Pick<ListGroups<R>, "of" | "head" | "keep">;
 }
 
@@ -138,7 +140,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
   const inOrder = [...grouped].sort(([a], [b]) => place(a) - place(b));
   const opened = record?.id ? found.find((r) => record.of(r) === record.id) : undefined;
-  const { isOpen: unfolded, fold } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined);
+  const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
+  const { isOpen: unfolded, fold } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined, groups?.folded, changed.length > 0);
   const within = groups?.within;
   const outer = useGroupFolds(within?.keep, opened && within?.of(opened), record?.id ?? undefined);
   const outerOf = (id: string) => within?.of(grouped.get(id)![0]!) ?? "";
@@ -153,6 +156,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
+  // Also of one that the filters leave out, such as a finished task from a link.
+  const called = (opened ?? (record?.id ? good?.rows.find((r) => record.of(r) === record.id) : undefined)) as { title?: unknown; name?: unknown } | undefined;
+  useRecordName(record?.id, called?.title ?? called?.name);
   const enter = usePanelEntry(list, record?.id);
   const chosen = useToolbarInView(list, record?.id, values); // before the open row comes into view
   const set = (patch: ListValues) => {
@@ -166,7 +172,6 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const host = useMemo(() => ({ list, rows: good?.rows ?? [], found: inRow, asOf: good?.asOf, changed: again }), [list, good, again, foundIds]); // eslint-disable-line react-hooks/exhaustive-deps -- `inRow` by its ids
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
-  const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
   const wrong = changed.flatMap(([name, field]) => notThere(field, values[name]!) ?? []);
   const first: ListValues = Object.fromEntries(changed.map(([name]) => [name, ""]));
   const control = (kind: "filter" | "sort") => free.filter(([, field]) => field.kind === kind).map(([name, field]) => {

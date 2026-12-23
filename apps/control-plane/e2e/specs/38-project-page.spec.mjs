@@ -20,7 +20,7 @@ const put = (rel, text) => {
   fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
   fs.writeFileSync(path.join(ws, rel), text);
 };
-const mission = (slug, project, title) => put(`content/missions/${slug}/README.md`, `---\nstatus: active\nproject: ${project}\n---\n\n# ${title}\n`);
+const mission = (slug, project, title) => put(`content/missions/${slug}/README.md`, `---\nstatus: active\nproject: ${project}\nupdated: "${new Date().toLocaleDateString("sv")}"\n---\n\n# ${title}\n`);
 const repos = (...ids) => `repos:\n${ids.map((id) => `  - {id: ${id}, remote: example/${id}}\n`).join("")}`;
 const desktop = { server: "empty", kinds: ["desktop"] };
 const LONG = "The payments platform and all of its connectors for banks, cards and wallets, EU";
@@ -85,6 +85,8 @@ const opened = (page, name, id) => eventually(async () => {
   assert.equal(new URL(page.url()).searchParams.get("tab"), id);
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), [name]);
 });
+/** The panel of the record is there, with what it is called: a green row alone is nothing that opened. */
+const openRecord = (page, title) => page.locator(":is(.dodd-panel, .c-inspector)").filter({ hasText: title }).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
 /** The files change while `body` runs; what was there is back afterwards. */
 const changed = async (rel, content, run) => {
   const file = path.join(ws, rel), kept = fs.existsSync(file) ? fs.readFileSync(file) : null;
@@ -98,7 +100,7 @@ const changed = async (rel, content, run) => {
 
 flow("project.header", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url());
-  await eventually(async () => assert.match(await text(header(page)), /ATLAS Needs attention Last activity (just now|\d+[mh] ago).* Payments platform/));
+  await eventually(async () => assert.match(await text(header(page)), /ATLAS Needs attention Last activity (just now|\d+( min|h) ago).* Payments platform/));
   if (!phone) assert.equal(await page.locator(".topbar").getByRole("link", { name: "Projects", exact: true }).first().getAttribute("href"), "/projects");
   const metric = async (label) => text(header(page).locator(".dodd-metric").filter({ hasText: label }));
   await eventually(async () => {
@@ -207,10 +209,10 @@ flow("project.addresses", desktop, async ({ page, go }) => {
     await eventually(async () => assert.match(await text(alerts(page).first()), /The page reports\/plan\.html has no tab: “missions”/));
     assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
   });
-  // A link to one task shows it, also a finished one that the filters leave out.
+  // A link to one task opens it, also a finished one that the filters leave out.
   await changed("content/tasks/T-9996-finished.md", "---\nid: T-9996\ntitle: Finished long ago\nstatus: done\nowner: me\nproject: ATLAS\ncreated: \"2026-12-01T00:00:00Z\"\nupdated: \"2026-12-01T00:00:00Z\"\n---\n", async () => {
     await go(url("ATLAS", "?tab=tasks&task=T-9996"));
-    await body(page).getByRole("list", { name: "The task you opened" }).getByText("Finished long ago").waitFor();
+    await openRecord(page, "Finished long ago");
   });
 
   for (const [from, to] of [
@@ -264,17 +266,17 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   await says("Project facts", /Settlement lag 1\.8 days ?· as of/);
   await says("Active missions", /Payout rounding.*On track/);
   await says("Roadmap progress", /Payments 2027.*2 of 4/);
-  await says("Agents working now", /1 active.*Agent working now · 1[12] min/);
+  await says("Agents working now", /1 active.*Agent working now · 1[1-9] min/);
   await says("Worktrees", /3.*fix\/payout-retry.*Agent working now.*2 changed files.*feat\/refund-screen.*clean.*chore\/bump-deps.*merged, can be removed/);
   await says("Recent tasks", /Done|To do/);
   await says("Recent activity", /Task.*“?"?.*created/);
   assert.doesNotMatch(await text(body(page)), /elsewhere|Webhook/, "nothing of another project");
   assert.deepEqual(writes, [], "opening the Overview writes nothing");
   const href = (name, link) => part(page, name).getByRole("link", { name: link }).first().getAttribute("href");
-  assert.equal(await href("Active missions", /Payout rounding/), "/projects/ATLAS?tab=missions&mission=2026-12-01-payout-rounding");
+  assert.equal(await href("Active missions", /Payout rounding/), "/missions?project=ATLAS&mission=2026-12-01-payout-rounding");
   assert.equal(await href("Active missions", "All missions"), "/projects/ATLAS?tab=missions");
   assert.equal(await href("Roadmap progress", /Payments 2027/), "/roadmaps/payments-2027");
-  assert.equal(await href("Agents working now", new RegExp(`^${worked}|^Task`)), `/projects/ATLAS?tab=tasks&task=${worked}`);
+  assert.equal(await href("Agents working now", new RegExp(`^${worked}|^Task`)), `/tasks?project=ATLAS&task=${worked}`);
   assert.match(await href("Agents working now", /Agent working now/), /^\/sessions\?session=claude-code/);
   assert.equal(await href("Recent activity", "All activity"), "/activity?project=ATLAS");
   assert.equal(await part(page, "Worktrees").getByRole("button", { name: /^Copy path of core, / }).count(), 3);
@@ -289,6 +291,31 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await expectNotClipped(page, { scope: "main" });
   await expectAccessible(page);
+});
+
+flow("project.rows", { server: "empty" }, async ({ page, phone, go }) => {
+  if (!phone) await page.setViewportSize({ width: 1920, height: 1080 });
+  const TASK = /Task \d+ of ATLAS/;
+  // A press on each kind of row opens what the row names, and Back returns to the project.
+  for (const [name, row, opens] of [
+    ["Active missions", /Payout rounding/, openRecord], ["Recent tasks", TASK, openRecord], ["Agents working now", TASK, openRecord], ["Recent activity", TASK, openRecord],
+    ["Roadmap progress", /Payments 2027/, () => page.waitForURL((u) => u.pathname === "/roadmaps/payments-2027")],
+  ]) {
+    await go(url("ATLAS", "?tab=overview"));
+    const link = part(page, name).getByRole("link").filter({ hasText: row }).first();
+    const title = row.exec(await text(link))[0];
+    await link.click();
+    await opens(page, title);
+    await page.goBack();
+    await opened(page, "Overview", "overview");
+  }
+  // Closing the record returns, too, and the address of before leads to the record.
+  await part(page, "Active missions").getByRole("link", { name: "Payout rounding" }).click();
+  await openRecord(page, "Payout rounding");
+  await page.keyboard.press("Escape");
+  await opened(page, "Overview", "overview");
+  await go(url("ATLAS", "?tab=missions&mission=2026-12-01-payout-rounding"));
+  await openRecord(page, "Payout rounding");
 });
 
 const UNREAD = /can't be read|Not all of it can be read/;

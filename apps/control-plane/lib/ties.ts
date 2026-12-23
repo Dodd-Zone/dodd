@@ -14,11 +14,11 @@
 import type { Task } from "@dodd/tasks";
 import { slugsNamedBy } from "@dodd/tasks/derive";
 import { liveByTask, type PresenceLike } from "@/lib/data/today-plan";
-import type { ReviewKind, ReviewQueueItem } from "@/lib/review-queue";
+import { isCounted, type ReviewOwnerAction, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
 
 export interface TieWaiting {
   id: string;
-  kind: ReviewKind;
+  kind: WaitingKind;
   title: string;
   href: string;
   /** ISO time; null when the store doesn't say. */
@@ -37,7 +37,7 @@ export interface TieAgent {
   startedAt: string | null;
 }
 export interface Tie {
-  /** Only what can be decided now, oldest first: its length is the count. */
+  /** What the shared counter counts (waitingOf), oldest first, then the owner's actions of roadmaps: its length is the count. */
   waiting: TieWaiting[];
   working: TieAgent[];
 }
@@ -60,7 +60,8 @@ export type TieRecord = PresenceLike & { harness?: string; parent?: string; repo
 
 export interface TiesInput {
   /** The Review list's items, oldest first. */
-  items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "waitingSince" | "decidable">[];
+  items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "waitingSince" | "decidable" | "leftover">[];
+  ownerActions: readonly ReviewOwnerAction[];
   /** By item id, the content paths the item was found in: a session may be logged in two missions. */
   foundIn: ReadonlyMap<string, readonly string[]>;
   tasks: readonly Task[];
@@ -126,10 +127,14 @@ export function buildTies(input: TiesInput): Ties {
   }
 
   for (const item of input.items) {
-    if (!item.decidable) continue;
+    if (!isCounted(item)) continue;
     const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}`, since: item.waitingSince, askedBy: item.askedBy && { label: item.askedBy.label, task: item.askedBy.kind === "task" } };
     const folders = (input.foundIn.get(item.id) ?? []).flatMap((file) => /^(?:content\/)?missions\/([^/]+)\//.exec(file)?.[1] ?? []);
     place([item.project], tasksOf(item.askedBy), folders, (tie) => tie.waiting.push(waiting));
+  }
+  for (const { id, title, project, roadmap, task } of input.ownerActions) {
+    const waiting: TieWaiting = { id, kind: "owner", title, href: task?.href ?? roadmap.href, since: null, askedBy: { label: roadmap.title, task: false } };
+    place([project], task ? tasksOf({ kind: "task", ref: task.key, label: task.title, href: task.href }) : [], [], (tie) => tie.waiting.push(waiting));
   }
 
   const byKey = new Map(tasks.flatMap((t) => (t.key ? [[t.key, t] as const] : [])));

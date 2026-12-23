@@ -10,6 +10,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { MergePicker } from "@/components/library/MergeTargets";
 import { SourcePath, type SourcePathProps } from "@/components/library/SourcePath";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
@@ -120,14 +121,14 @@ export function ProposalCard(p: ProposalCardProps) {
           : action === "task"
             ? `Task ${ref} created.`
             : action === "lesson"
-              ? "Queued on the Lessons page."
+              ? "It waits in Review now, as a lesson candidate."
               : action === "merge"
                 ? "Merged."
                 : action === "done"
                   ? "Marked done."
                   : "Rejected.",
       );
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (e) {
       setState("error");
       setMessage((e as Error).message);

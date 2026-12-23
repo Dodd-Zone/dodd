@@ -16,8 +16,8 @@ import { MISSION } from "./MissionPanel";
 const COLUMNS = { ...ROW_LAYOUTS.mission, statusFirst: true };
 /** While no mission has a project there is no column for it. */
 const WITHOUT_KEYS = { ...ROW_LAYOUTS.mission, key: undefined };
-/** What the page names itself when it can't read it, and what hides nothing of a mission. */
-const NAMED = ["tasks", "mission", "roadmap", "inbound", "project"];
+/** Where the agents and the decisions of a mission come from. The page's own read names its tasks, missions and roadmaps. */
+const TIED = ["presence", "review", "question", "candidate", "proposal"];
 
 const anyProject = (view?: MissionsView) => !view || view.rows.some((m) => m.project);
 
@@ -33,7 +33,7 @@ export function MissionsList({ view }: { view?: Loading<MissionsView> }) {
         fields={missionFields}
         events="/api/missions/events"
         skeleton={{ rows: 12 }}
-        notes={({ asOf }, { focusAfter }) => <TiesNote ties={ties} asOf={asOf} named={NAMED} focusAfter={focusAfter} />}
+        notes={({ asOf }, { focusAfter }) => <TiesNote ties={ties} asOf={asOf} sources={TIED} focusAfter={focusAfter} />}
         row={(m, clock, read) => {
           const tie = ties.now?.missions[m.slug];
           const agent = tie?.working[0];

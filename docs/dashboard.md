@@ -321,15 +321,18 @@ two, then the projects, health, four entries of "Since yesterday", what comes up
 The list of missions, built with the page kit (frame `0044`, `components/missions/MissionsList.tsx`). An old
 `/missions?view=map` link shows the same list.
 
-**List.** One row per mission: its project's key, title, checkpoints (done of all, a bar for the rest), when something of it last
-changed (its README, a session's log or one of its tasks), whether an agent works on it now, how many decisions wait on you,
-and its status. The search matches the title, the folder's name and the project; the filters are Project and
+**List.** One row per mission: its project's key, title, checkpoints (done of all, a bar for the rest), its last activity, whether an
+agent works on it now, how many decisions wait on you, and its status. The search matches the title, the folder's name and the project; the filters are Project and
 Status (Active unless you choose another), the orders last activity, progress and title. All of it is in the address:
 `q`, `project` (keys, or `none`), `status` (`draft`, `active`, `on-hold`, `complete`, a word of your own, `all`), `sort`.
 A mission whose README can't be read has no status, so it is named above the list instead of standing in it.
+**Last activity** is the same here, on the project's page and in the project's own last change (`lib/mission-activity.ts`): the latest
+of the mission's tasks (`updated`), its session logs and its own days. A log counts with the time of its file, but no later than the
+day in its folder's name; the mission itself in the same way with the latest of `updated`, `date`, `started`, `created` and the day in its
+folder's name. So a copy, a fresh checkout or an edit of many files at once makes nothing look new, and neither does a change of status.
 
 **A mission** opens beside the list (`/missions?mission=<slug>`):
-- **Status** is a button with every status of the content model. After a confirmation the README is changed, and the panel, the
+- **Status** is a button with every status of the content model. After a confirmation that line of the README is changed and no other, and the panel, the
   row and the counts show the new one. A failed change says why beside the button and keeps the old one; when somebody else has changed
   it meanwhile, nothing is replaced (`POST /api/missions/move` answers 409 when `fromStatus` is another one by now).
 - **Waiting on me** and **Agent working now** come from `GET /api/ties`, which the browser reads after the page (`useTies`).
@@ -353,7 +356,7 @@ A mission whose README can't be read has no status, so it is named above the lis
 
 Projects is a destination of its own. `/projects` lists the projects on the page kit: one row per project with its key,
 name and purpose, its open, overdue and due-today tasks, the decisions waiting on you, its last change (the latest of
-its tasks, missions and sessions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
+its tasks and of what happened in its missions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
 that project; one that can't be read is a dash. **Needs attention**: a decision waits for you or a task is overdue.
 **On track**: a task is due today, or something changed today or yesterday. **Quiet**: everything else. **Unknown**: something that can't be read could change the answer. A paused or
 archived project shows that word. The rule is `projectState` in `lib/pages/projects.ts`. Under **Sort: Attention** a
@@ -477,6 +480,10 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
   edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
   is the title that stood there when the editing began, for the route to refuse when it is another one by now.
+- **While the dashboard is away the page stays**, with what was typed: Next would load the whole page anew and end on the browser's own error.
+  So a change is never followed by `router.refresh()` itself. Outside of `useChange()` it is `refreshWhenBack(router)` (`components/page/use-refresh.ts`),
+  which asks for the dashboard first and reads the page again as soon as it answers. A new version of the dashboard loads the whole page, so that waits
+  while a form holds typed text (`useLeaveGuard()`). `refreshWhenBack(router, true)` is for a press of Refresh: there the browser asks.
 - **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
   so that it can call `useChange()`.
 - **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.
@@ -486,13 +493,16 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   (`if_updated` for a task, `expected` elsewhere). Without that a save replaces what another window or an agent wrote, and nobody sees it.
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
-  window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+  window. Such a question is `askDiscard()` (`components/shell/AppDialog.tsx`): **Keep editing** is its main button. A text that is kept by
+  its record (`useTyped` in `lib/typed-text.ts`), such as the note of a decision, needs no question; `useKeptText` keeps another build from being loaded while it stands in the page. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
-  A filter named `project` shows the names of the projects beside their keys.
+  Groups that are for information only can be folded at first (`groups.folded`, with `keep`); a search or a filter opens them.
+  A filter named `project` shows the names of the projects beside their keys. The `title` (or `name`) of the open row is what the browser's tab says, also after a new reading and for a row that the filters leave out; a record panel says the title of its `header`. The page needs a `<RecordTitle />`.
   A link with a value that a filter doesn't have finds nothing, and the list says which.
-- **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
+- **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} sources={[…]} />` in the page's `notes` (it names a source that
+  can't be read only when it is one of `sources`: those that can belong to a record of this page), `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
 - **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
 - **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page. The tabs of a project don't: each is a page of its own.
@@ -508,7 +518,7 @@ The list (frame `0061`, `components/roadmaps/RoadmapsList.tsx`) is built with th
 `status`, `project`). A row is one link: the project's key, the title, the steps (done of total, a
 bar by status), the streams, a warning when steps disagree with their tasks, when it was updated
 and the status. The project's column and filter appear once a roadmap has a project. The list
-reads again by itself when a roadmap file changes, and names a roadmap whose file can't be read.
+reads again by itself when a roadmap file changes, and names a roadmap whose file or folder can't be read.
 
 What waits on you is not on the list: a roadmap's own page
 shows all of its own. It is owner actions plus open questions asked by the roadmap's
@@ -859,21 +869,21 @@ issues behind the other checks. A file that isn't there is no fault.
 title, how it is delivered, its deliveries in 14 days, its recurrences, and when a session last got it. `q`, `status`
 (`waiting`, `recurring`, `working`, `unused`, `inactive`), `category` and `lesson`, the open one, are in the address.
 - **The open lesson** stands beside the list above 1240px, in a sheet below that, and on a full page with Back on a
-  phone: the summary, how sessions get it, each recurrence with the session log that names it, the proposed escalation,
-  its file and its `sources:` (copy, show in Explorer). **Verified** sets `last_verified` to today. **Escalate** applies a
-  proposed rung 4 or 5, asks first, and is approved at once; a lesson with a change that waits for approval has
-  **Review** in place of Escalate. Neither button is there while the lesson's file is missing, not valid or can't be read.
+  phone: its summary and the text of its file, how sessions get it, its numbers with every recurrence (the newest first, each a
+  link to the session log that names it), why it should be made stronger, and its file and `sources:`, each with a button that
+  copies the path from the workspace's folder. **Mark verified** sets `last_verified` to today. **Give it to every session**
+  (rung 4) and **Ask before matching tool calls** (rung 5) apply a proposed escalation: each asks first, and is approved at
+  once. While a change of the lesson waits for approval, a line with **Review** says so in its place. No button is there while
+  the lesson's file is missing, not valid or can't be read. `GET /api/lesson?id=` answers with one lesson for the panel.
 - **What can't be read** is named above the rows: a lesson file that is not valid, the log of the deliveries
   (`.dodd/lessons/fired.jsonl`) or the queue. The numbers that come from it are "–", and the lesson's state is "Unknown".
   While lessons are paused, a line says so and every lesson waits for approval. Opening the page writes nothing.
-- **Candidates** (`?tab=queue`, linked above the list with their number): queued by the lessons-intake job. Edit each one, then Accept,
-  Merge into a lesson, or Reject. Each shows where it came from (copy the full
-  path, or show it in Explorer), its detail, and a suggestion when `dodd:improve`
-  left one: **Use the suggested draft** fills the fields. `?suggested=<action>`
-  filters by the suggested action. Below them, **Held back (n)** lists the new
-  candidates the weekly budget did not offer yet (at most 5 are offered in any
-  7 days), in the order they will be offered, each with **Admit now**; a
-  candidate seen in several sessions says so ([lessons.md](lessons.md), "The queue").
+- **What waits** is decided in Review and only linked above the list, with its number: the lesson candidates
+  (`/review?kind=candidate`) and the changes of lessons (`/review?kind=lesson`). A single one opens at once. The old
+  addresses of the queue (`?tab=queue`, `?candidate=<id>`) lead there. A candidate isn't edited on the page any more: Accept writes
+  its own wording, "Ask for changes" sends a note, and `lessons.mjs accept` takes other texts (`--use-suggestion`: the advised ones).
+- **What the last intake could not read** is named above the list, file by file, with the reason
+  ([lessons.md](lessons.md), "The queue").
 - **Lesson approval** moved to Review in v0.53 (Q84): `/review/lessons` (frames 0161 and
   0129); `/library/lessons?tab=pending` redirects there, and a line above the Lessons list links there. The waiting changes are a narrow
   list; the selected one (`?lesson=<id>`, else the first) sits beside it (on a phone it opens on
@@ -1219,9 +1229,12 @@ Two tabs: **Waiting**, with its count, and **History** (`?tab=history`).
 **Waiting** (frame 0037, phone 0039) lists questions, lesson candidates, lesson changes, knowledge updates,
 activation, ideas, Inbound requests and the feedback reports of agents, the one that waits longest on top. A row has the kind, what is asked, what the
 main choice does, the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
-(`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). Three groups under the queue are for
-information and are not counted: **Can't be decided yet** (the row says why), **Held back** (lesson candidates over the
-weekly limit) and **Owner actions of roadmaps** (they lead to the task or the roadmap). While lessons or activation have
+(`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). An Inbound request says where it is
+("acme/orbit#17"). Under the queue stand the **Owner actions of roadmaps** (Kind: Owner action). They are counted and found like the rest, at the project
+of their task or else of their roadmap, and lead there, as they are done there. Three groups are for
+information and are not counted: **Can't be applied** (a knowledge update whose file has changed or gone, or that is too large or can't be read
+here: it can be declined, and often sent back with a note), **Can't be decided yet** (the row says why) and **Held back** (lesson candidates over the
+weekly limit), which is folded at first. While lessons or activation have
 no approved set, an alert says that they are paused and leads to `/review/lessons` or `/review/activation`. A store that
 can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+").
 
@@ -1249,7 +1262,7 @@ phone the item is a page of its own, with Back.
   stayed as it was, the copy for agents couldn't be updated), it says so and the next item waits for **Next**.
 - An item that goes away while it is open is "decided" only when it was decided on this page or a store says so after the
   item was read. The lessons store keeps nothing of an approved removal, and a rejected feedback report is deleted, so a link to one says that nothing records it.
-- After an error nothing that was typed is lost, and leaving asks first, also while the answer is on its way. When no answer comes, nothing is sent twice: **Check again** reads what
+- What was typed is kept in this browser with its item, through an error, another item, another page and a reload, until the item is decided. Leaving asks nothing. When no answer comes, nothing is sent twice: **Check again** reads what
   became of it.
 - Opening and reading an item writes nothing.
 
@@ -1271,14 +1284,15 @@ from sessions, Inbound requests and the feedback reports of agents that wait, in
 Each item says what is asked, who asked, its project and what the main choice does, and
 carries the calls that decide it: routes that exist, bound to the digest, revision or answer
 state it shows. `count` is the items that can be
-decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
-(`ownerActions`) and the paused notices are given beside the list and never counted.
+decided now and the owner's actions of roadmaps (`ownerActions`, beside the list). It leaves out an update that can't be applied
+any more (`leftover`), and the menu, the tab, the project pages and `GET /api/counts` take it from the same function
+(`waitingOf` in `apps/control-plane/lib/review-queue.ts`). Candidates over the weekly limit (`held`) and the paused notices are given beside
+the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
 least": a store or an Inbound source that can't be read, a module that doesn't load as it should, a damaged question, candidate, idea, feedback report
 or knowledge update, an undecided knowledge update whose project was renamed or removed, an interrupted one of several files when one of them can't be read, damaged requests for checks and restores, and knowledge updates beyond
-what one read takes. A roadmap that can't be read in full is named without `partial`, because
-owner actions aren't counted; so are the projects' settings (`source: "project"`), without
-which items show no project. A skill or app folder that is a link can't be approved; it is
+what one read takes, and a roadmap that can't be read in full. The projects' settings (`source: "project"`) are named without `partial`: without
+them items show no project, and none is missing. A skill or app folder that is a link can't be approved; it is
 neither listed nor named here.
 
 Reading the list decides nothing. The readers it shares with other pages write as they do
@@ -1451,8 +1465,8 @@ and roadmap step, for the pages that show it in their rows (Missions). `?project
 `{ waiting, working }`; steps are keyed `<roadmap>/<stream id>:<step id>` (a step's id is its
 own within its stream only), and a key without anything is left out, as is a step without an id.
 
-- `waiting` holds the items of the list above that can be decided now, oldest first, so a
-  project's number is the list filtered by that project. Each has `since` and `askedBy`
+- `waiting` holds what the list above counts, oldest first and then the owner's actions of roadmaps (`kind: "owner"`,
+  at the places of their task, or at their roadmap's project), so a project's number is the list filtered by that project. Each has `since` and `askedBy`
   (`label`, and `task` when a task asked and gets the answer).
 - An item is at its own project; at the missions and steps of the task that asked, or, for one
   found in a session's log, of the tasks that name that session (`sessions`,
@@ -1535,7 +1549,9 @@ next run and its last ten runs.
   page says so and **Retry** reads them again.
 - **The open job** (`?job=<name>`; beside the rows above 1240px, a sheet below that, a full page with Back on a phone; a name
   with no job shows "Job not found"):
-  - what the job does: the summary, then the full `description`;
+  - the run that a link names (`?job=<name>&run=<id>`, as in Activity > Feed), however old: when, outcome, error and the
+    end of its log. It goes from the address when another job is opened or the job is closed;
+  - what the job does: one sentence, and the full `description` in a fold;
   - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
     when you leave the field. The page keeps what you type here and in Change schedule for each job until it is saved or
     cancelled: when the list is read again, filtered or shown at another width, while another job is open, and when the
@@ -1543,13 +1559,13 @@ next run and its last ten runs.
   - "Needs attention" for a late, failed or degraded switched-on job: the failure
     streak, the error and the blocked tools;
   - facts as label and value rows: schedule, next run, source, runner, last success,
-    30 days (completed, failed, interrupted, refused, missed and skipped runs counted
-    separately; [jobs.md](jobs.md), "Run outcomes");
+    30 days (completed, failed and interrupted runs add up to the number of runs; refused, missed
+    and skipped ones are named apart as not started; [jobs.md](jobs.md), "Run outcomes");
   - the last run, and the **run history**: the last 20 runs, newest first (when,
     trigger, outcome, duration, cost for Claude), each with its own log on demand
     (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
-    recorded for one of those runs);
-  - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
+    recorded for a run of this job, of any age);
+  - a footer with the switch "Runs by itself" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
     its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
@@ -1576,7 +1592,7 @@ where a tool keeps its data. The page only reads, and opening it writes nothing.
 - **Folders are shown short**: `~/…` inside your home folder, from the workspace when it reads only homes of its own, else the last
   three parts. Full paths never reach the browser.
 
-**Feedback reports** (`/api/feedback`; the dialog and the list come with the redesign): what the
+**Feedback reports** (`/api/feedback`; the dialog is below, the list comes with the redesign): what the
 user or an agent writes down as wrong or missing in Dodd. Each report is one folder,
 `.dodd/feedback/<id>/`, with `report.json` and, if the user added one, the picture. **Nothing is
 sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ignores the folder.
@@ -1594,6 +1610,24 @@ sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ign
   (the MCP tool `feedback_report`) waits until `POST /api/feedback/<id> { action: "keep" | "reject",
   expected: <digest> }`; reject deletes it for good. At most 20 wait at a time. The one that waits is an item of
   [Review](#review-review), where it is read and kept or rejected.
+
+**The Feedback dialog** opens from the menu's footer, from More on a phone and from the palette.
+It asks for the kind, what happened and what was expected, shows the page and record it was opened from
+as a row that can be taken off, takes one picture that the user chooses or pastes (Dodd never takes one) and shows
+the technical details as text that can be changed or emptied. "Keep in workspace" (or Ctrl+Enter) saves
+the report; nothing is sent.
+- What was typed stays when the dialog is closed (Escape, Back, the cross, a press beside it) and the
+  texts also survive a reload and are the same in another tab (the browser's `localStorage`), until the
+  report is kept or "Cancel" gives them up; "Cancel" asks first. The picture stays until the page is
+  reloaded. A save that fails says why and keeps everything.
+- The technical details start as Dodd's version, the system (`Windows 11, Node 26`), the page's name,
+  the packs and the page's last errors. They never hold a token, a folder, a person's name or the name of
+  a task or project: `GET /api/feedback/context` names a pack only when it is in the public catalog and
+  counts the others, and an error is one line made of known words: the time, then either a method, the
+  route of the API with `:id` for every part a caller names, and the status (500 and more, or "no
+  answer"), or the kind of an error. No message and no query. The last 10 are held in memory until a reload.
+- The record is the address without a typed search (`?q=`). It is a field of its own, not a part of the
+  technical details.
 
 **Feed** (`/activity`, Activity's second tab, on the page kit): what changed, newest first, and who did it. It only reads.
 The rows stand under their day (Today, Yesterday, "19 Dec", in the workspace's time zone). A row is the clock time, the
@@ -1714,6 +1748,9 @@ are at the top of the file.
 - **Add a state** in `e2e/lab/states/<page>.mjs`: `url`, `change` (what to change in the files), `act` (what to do on the
   page), `expect` and `never` (what it has to show, and what not). A state that can't be shown yet is a text that says what it
   waits for. `hold: "<words>"` keeps the page loading from there on, `cut` ends the answer there.
+  An `act` that changes a file while the page is open waits for `listening()` first, and says `once: true`.
+  A fixture that is a program of its own is started with `run("<file>", ...)`: it gets the same clock, and counted ids.
+- **It stays in its workspace.** The dashboard of a state refuses to run a job, to update and to restart, also with `open`.
 - **Add a page:** copy `states/projects.mjs`, say something about every state of its row, and enter it in `PAGES` in `e2e/lab/rows.mjs`.
 - **In CI** only `e2e/fixtures/lab.selftest.mjs` (the list is whole, the files are the same on every run) and
   `e2e/specs/40-lab.spec.mjs` run: each page's usual state, that no other state's words are on it, and one state twice.
@@ -1891,7 +1928,7 @@ fidelity to the design.
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
 then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
-("T-0008 · Work · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
@@ -1949,7 +1986,7 @@ notice; newest first within a severity.
 | `tasks:ready-for-agent` | notice | Owner `ai`, a status in the `open` category, with a `## Brief`. |
 | `sessions:untracked` | notice | Untracked interactive sessions in the last 7 days. |
 | `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the recurring lessons. |
-| `lessons:candidates` | notice | Lesson candidates waiting on the Lessons page. |
+| `lessons:candidates` | notice | Lesson candidates waiting in Review. |
 | `lessons:approvals` | notice | Lesson changes waiting for approval. Opens Review > Lessons. |
 | `lessons:errors` | notice | Lesson files that do not validate (left out of the hooks). |
 | `reports:today` | notice | Unread reports dated today. |
@@ -2070,6 +2107,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
 | `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
+| `GET /lesson?id=` | One lesson in full, for its panel: its text, numbers, recurrences and sources. Not under `/lessons/`, where every name is a lesson's. |
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |
 | `GET /activity?days&kinds&limit` | Activity events. |
 | `GET /brief[?format=json]` | The short brief that the MCP `dodd_brief` returns, at most 3000 characters (the MCP server passes it on unchanged). Sections shrink in turn instead of the end being cut; sources the dashboard could not read are named as unknown. |

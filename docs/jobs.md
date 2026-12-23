@@ -430,8 +430,14 @@ The scheduler reads job definitions once, when the dashboard starts
 - **No restart** for `dodd.config.yaml` `jobs.<name>.enabled`, `cron` and
   `category`, `group` or `scheduler.paused` (re-read every 30 seconds), for a `prompt.md`
   (read at each run), or for dashboard pages (hot reload).
-- System > Jobs shows edited definitions at once even when the scheduler does not
-  run them yet, so check `jobs plan` or the boot log rather than the page.
+- System > Jobs lists the definitions that are on the disk now, but the state of a job
+  (schedule, on or off) comes from the ones the scheduler read at its start. The page's data
+  says which jobs wait for a restart (`restart` in `apps/control-plane/lib/pages/jobs.ts`):
+  `changed` when the job's `config.yaml` is another one since the start, `added` when the job
+  wasn't there then or couldn't be used. Until then the scheduler runs a changed job as it was,
+  and doesn't run an added one. A job that was removed leaves the list at once and isn't run
+  any more. When another process runs the jobs, both come from what this dashboard read when it
+  first needed the jobs.
 
 ### Proving a change left the jobs alone
 

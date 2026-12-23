@@ -22,7 +22,7 @@ import { loadReviewQueue } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { getJobsService } from "@/lib/jobs";
 import { buildReviewIndex, isOpen, type ReviewInput } from "@/lib/review-index";
-import type { ReviewQueueItem } from "@/lib/review-queue";
+import { waitingOf, type ReviewOwnerAction, type ReviewQueueItem } from "@/lib/review-queue";
 import { readReviewInput, reviewStamp, UPDATE_LIMIT } from "@/lib/review-reader";
 
 const DAY_MS = 86_400_000;
@@ -85,7 +85,7 @@ function readJobs(now: Date): CountsInput["jobs"] {
 // ---- waiting
 
 /** The queue's open items as the read found them; `foundIn`: the content paths of an item's sources, by item id. */
-interface OpenItems { items: ReviewQueueItem[]; foundIn: ReadonlyMap<string, string[]>; unread: CountsUnread[] }
+interface OpenItems { items: ReviewQueueItem[]; ownerActions: ReviewOwnerAction[]; foundIn: ReadonlyMap<string, string[]>; unread: CountsUnread[] }
 
 /** `failed`: a whole source, a task file or a mission's sessions couldn't be read, so the next call reads again. */
 interface Waiting { source: CountsInput["waiting"]; open: OpenItems; failed: boolean }
@@ -129,6 +129,9 @@ function waitingStamp() {
   // A feedback report is a folder of its own, and keeping it changes the file inside.
   const feedback = join(STATE_ROOT, "feedback");
   stored.push(feedback, ...entries(feedback).map((dir) => join(dir, "report.json")));
+  // Their owner actions. A file they read from elsewhere shows after MAX_AGE_MS.
+  const roadmaps = join(CONTENT_ROOT, "roadmaps");
+  stored.push(roadmaps, ...entries(roadmaps).flatMap((dir) => [dir, ...entries(dir), ...entries(join(dir, "streams"))]));
   const times = [tasks, ...entries(tasks), join(WORKSPACE_ROOT, "dodd.config.yaml"), ...folders, ...stored].map(mtime);
   let inbound = "";
   try {
@@ -203,17 +206,17 @@ async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
     await turn();
     const foundIn = new Map<string, string[]>();
     const queue = await loadReviewQueue({ inbound: "cached", shared, itemsOnly: true, storeFailed: () => { failed = true; }, onSource: (id, file) => foundIn.set(id, [...(foundIn.get(id) ?? []), file.replaceAll("\\", "/")]) });
-    const open = queue.items.filter((i) => i.decidable).map((i): CountWaiting => ({ kind: i.kind, project: i.project, opened: i.waitingSince }));
+    const open: CountWaiting[] = waitingOf(queue);
     unread.push(...queue.unread);
     await turn();
     const closed = closedWaiting(shared, now, unread);
     await turn();
     const shut = shutSessions();
     // Lesson changes, activation, Inbound and rejected feedback reports keep nothing of what is closed.
-    return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, open: { items: queue.items, foundIn, unread: [...queue.unread, ...shut] }, failed: failed || shared.failed || closed.failed || shut.length > 0 };
+    return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, open: { items: queue.items, ownerActions: queue.ownerActions, foundIn, unread: [...queue.unread, ...shut] }, failed: failed || shared.failed || closed.failed || shut.length > 0 };
   } catch {
     const reason = "What waits for you can't be read.";
-    return { source: { items: null, unread: [{ source: "waiting", reason }] }, open: { items: [], foundIn: new Map(), unread: [{ source: "review", reason }] }, failed: true };
+    return { source: { items: null, unread: [{ source: "waiting", reason }] }, open: { items: [], ownerActions: [], foundIn: new Map(), unread: [{ source: "review", reason }] }, failed: true };
   }
 }
 

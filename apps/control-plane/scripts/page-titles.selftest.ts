@@ -116,6 +116,16 @@ check("a repeated key names the first record, as the page opens it", () => {
   assert.equal(fullTitle("/tasks", titleQueryOf(params)), "A · Work · Tasks · Week · Dodd");
 });
 
+check("the open record is called by its title once the page has read it", () => {
+  const named = { id: "T-0008", title: "Retry failed payouts" };
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, named), "Retry failed payouts · Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0009" }, named), "T-0009 · Work · Tasks · Dodd", "the title of another record is not used");
+  assert.equal(fullTitle("/tasks", {}, named), "Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " Call the bank  about\n the card " }), "Call the bank about the card · Work · Tasks · Dodd", "one space, as the browser has it");
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " " }), "T-0008 · Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: "🚲".repeat(50) }), `${"🚲".repeat(39)}… · Work · Tasks · Dodd`, "no half sign at the cut");
+});
+
 check("a title names a record only while it is open (Overview, Tasks, Missions, Sessions)", () => {
   // The client keeps the title from the live address (RecordTitle), so opening then closing is these two titles.
   for (const [path, param, id] of [["/", "task", "T-0008"], ["/tasks", "task", "T-0008"], ["/missions", "mission", "m1"], ["/sessions", "id", "c1a0de00-0000"], ["/sessions/codex", "id", "c1a0de00-0000"]] as const) {
@@ -168,7 +178,7 @@ check("every PAGE_TITLES entry is a page that exists and the titles are distinct
 });
 
 check("the pages that open records by shallow routing keep their tab title in step", () => {
-  for (const file of ["app/tasks/page.tsx", "app/missions/page.tsx", "components/sessions/SessionsView.tsx"]) {
+  for (const file of ["app/tasks/page.tsx", "app/missions/page.tsx", "app/system/page.tsx", "components/sessions/SessionsView.tsx"]) {
     assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle \/>/, file);
   }
   assert.match(fs.readFileSync(path.join(APP, "missions", "page.tsx"), "utf8"), /pageMeta\("\/missions", await searchParams\)/, "a direct load of /missions?mission=");

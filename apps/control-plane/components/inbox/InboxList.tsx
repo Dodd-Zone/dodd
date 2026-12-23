@@ -3,11 +3,12 @@
 // The Inbox list (frame 0041, phone 0042): which notes wait for you, and what became of the others. A row opens the note beside the list.
 // Pinned by scripts/inbox.selftest.ts and e2e/specs/32-inbox-list.spec.mjs.
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Row, Tag, Time, type StatusName } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import { useOpenRecord } from "@/components/page/use-open-record";
-import { useRefresh } from "@/components/page/use-refresh";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import type { Loading } from "@/components/page/use-page-view";
 import { agoValue, sourceLabel, type NoteStatus } from "@/lib/inbox-notes";
 import type { InboxPage, ListedNote } from "@/lib/pages/inbox";
@@ -29,7 +30,7 @@ const FIELDS: ListFields<ListedNote> = {
 const unreadable = (partial: PageError[], id: string) => partial.some((p) => (p.item ? p.name === id.split("/").at(-1) : p.name !== "Tasks"));
 
 export function InboxList({ view }: { view?: Loading<InboxPage> }) {
-  const [, refresh] = useRefresh();
+  const router = useRouter();
   const { id, open, close, link } = useOpenRecord("note");
   const [typed, setTyped] = useState<Record<string, TypedNote | null>>({});
   return (
@@ -59,7 +60,7 @@ export function InboxList({ view }: { view?: Loading<InboxPage> }) {
           note={rows.find((n) => n.id === id) ?? rows.find((n) => n.file === id)}
           unreadable={unreadable(partial, id)}
           typed={typed[id] ?? undefined} onTyped={(t) => setTyped((all) => ({ ...all, [id]: t }))}
-          onClose={close} onChanged={refresh}
+          onClose={close} onChanged={() => void refreshWhenBack(router)}
         />
       ) : undefined}
     />

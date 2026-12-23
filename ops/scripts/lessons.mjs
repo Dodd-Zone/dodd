@@ -7,7 +7,7 @@
 //   stats [--days 14]                       injections per lesson, from fired.jsonl
 //   verify <id>                             set last_verified to today
 //   export --portable --out <dir>           copy portable lessons for another workspace
-// Queue (what the dashboard's Lessons page shows)
+// Queue (the lesson candidates that the dashboard's Review shows)
 //   intake [--memory <dir>]                 what the lessons-intake job does, once
 //   queue [--held|--all]                    pending candidates, and held back ones the user asks to change (--held: all the weekly budget holds back; --all: everything)
 //   admit <cid>                             offer a held-back candidate now, over the weekly budget
@@ -18,11 +18,11 @@
 //   reject <cid>
 //   suggest <cid> --action <accept|merge|reject|tool-fix|keep> [--target <lesson-id>] --note <why> [--by <who>]
 //   suggest <cid> --clear
-//   suggest --file <suggestions.json> [--by <who>]   [{ cid, action, target?, note, draft? }]: advice shown on the Lessons page
+//   suggest --file <suggestions.json> [--by <who>]   [{ cid, action, target?, note, draft? }]: advice shown in Review
 //   escalations                             recurring lessons and the proposed next rung
 //   escalate <lesson-id> <4|5>              4: always on, 5: guard (ask)
 //   pending                                 lesson changes waiting for approval (read-only)
-//   approve [id] [--print]                  open the dashboard's Lessons page, Pending tab, where the
+//   approve [id] [--print]                  open the lesson changes in the dashboard's Review, where the
 //                                           user approves; writes nothing (--print: only print the URL;
 //                                           DODD_NO_BROWSER=1: print it too, never open a browser or
 //                                           start a dashboard. Tests and agent shells set it.)
@@ -130,7 +130,7 @@ const run = (fn) => {
 /** After a CLI write: say the change waits for a dashboard click, when it does. */
 function pendingNote(id) {
   if (readActivationState(ws).status !== "ok") return;
-  if (pendingApprovals(ws).some((p) => p.id === id)) console.log(`${id}: waiting for approval on the dashboard (Lessons, Pending tab); until then ${"the last approved version is used, or nothing for a new lesson"}. lessons.mjs approve --print gives the link.`);
+  if (pendingApprovals(ws).some((p) => p.id === id)) console.log(`${id}: waiting for approval on the dashboard (Review); until then ${"the last approved version is used, or nothing for a new lesson"}. lessons.mjs approve --print gives the link.`);
 }
 
 const commands = {
@@ -323,7 +323,7 @@ const commands = {
 
   pending() {
     const state = readActivationState(ws);
-    if (state.status === "none") return console.log("lessons are paused on this machine: no lesson is injected until the user approves the current set once on the dashboard (Lessons > Pending, \"Approve current lessons\"); lessons.mjs approve --print gives the link");
+    if (state.status === "none") return console.log("lessons are paused on this machine: no lesson is injected until the user approves the current set once on the dashboard (Review, \"Approve current lessons\"); lessons.mjs approve --print gives the link");
     if (state.status === "corrupt") fail(`the lesson approval state is damaged (${state.error}): no lesson is injected; keep .dodd/lessons/activations.json for review`);
     const rows = pendingApprovals(ws);
     for (const p of rows) console.log(`${p.id}  ${p.kind}${p.changed.length ? `  (${p.changed.join(", ")})` : ""}${p.errors.length ? "  [does not validate]" : ""}`);
@@ -405,8 +405,8 @@ const commands = {
       if (!m) fail(`no feedback/reference memory "${what}" in ${memDir} (or it was moved already)`);
       item = run(() => addCandidate(ws, { source: { kind: "memory", path: `memory: ${path.basename(m.file)}`, memFile: m.file }, draft: memoryToDraft(m), why: "" }));
     } else fail(`unknown migrate kind "${kind}" (ki, gotcha, memory)`, 2);
-    if (item.status === "deferred") console.log(`queued ${item.cid}: "${item.draft.title}". The weekly budget is used up, so it is held back (Lessons page, Held back). Offer it now with: lessons.mjs admit ${item.cid}`);
-    else console.log(`queued ${item.cid}: "${item.draft.title}". Review it on the dashboard's Lessons page (edit the summary and triggers), or: lessons.mjs accept ${item.cid}`);
+    if (item.status === "deferred") console.log(`queued ${item.cid}: "${item.draft.title}". The weekly budget is used up, so it is held back (Review, Held back). Offer it now with: lessons.mjs admit ${item.cid}`);
+    else console.log(`queued ${item.cid}: "${item.draft.title}". Decide it in the dashboard's Review, or: lessons.mjs accept ${item.cid} (with --summary or --prompt for other texts)`);
   },
 
   // Session facts (packages/lessons/src/facts.mjs): what sessions did, from the hooks'
