@@ -660,7 +660,7 @@ const hit = (kind, words) => ({ kind, words });
 /** The words of the first pattern that `text` matches, or "". */
 const found = (patterns, text) => {
   const re = patterns.find((p) => p.test(text));
-  return !re ? "" : re instanceof RegExp ? wordsAt(text, re) : shown(re.exec(text));
+  return !re ? "" : re instanceof RegExp ? wordsAt(text, re) : shown(re.exec(text)) || "?";
 };
 /** The protected state that shell text names, in the order of the table. */
 function* shellState(text) {
@@ -1075,8 +1075,8 @@ function* approvalReasons(call, textOnly = false) {
   }
 }
 
-/** The end of a path, which names the protected file. */
-const pathWords = (file) => shown(String(file).slice(-88));
+/** The end of a path, which names the protected file. Never empty: where the words say that something was found, "" would let it pass. */
+const pathWords = (file) => shown(String(file).trim().slice(-88)) || "?";
 /** The path a file tool writes. */
 const filePath = (args) => args.file_path ?? args.notebook_path;
 /** Is this call longer than LAST_MAX: a command, the path of a file tool, or all the arguments of an MCP call? */

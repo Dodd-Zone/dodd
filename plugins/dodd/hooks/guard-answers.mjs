@@ -127,8 +127,8 @@ const PLAN = /^[0-9a-f]{12,64}$/;
  * its value (true: none). An option not listed, a needed one that is missing, or one given twice is no exact command.
  */
 const COMMANDS = [
-  { kind: "lock", program: "dodd", words: ["packs", "lock"], options: { "--write": true, "--expected-plan": PLAN, "--json": true, "--ws": PLACE, "--adopt": /^[A-Za-z0-9][\w.-]*@[0-9a-f]{12,64}$/, "--remove": ID }, need: ["--write", "--expected-plan"], many: ["--adopt", "--remove"] },
-  { kind: "trust", program: "dodd", words: ["packs", "trust", /^[A-Za-z0-9][\w.-]*\/[\w.-]+$/], options: { "--write": true, "--expected-plan": PLAN, "--json": true, "--ws": PLACE, "--url": /^(?:https|ssh):\/\/[\w./:@-]+$/ }, need: ["--write", "--expected-plan"] },
+  { kind: "lock", program: "dodd", words: ["packs", "lock"], options: { "--write": true, "--expected-plan": PLAN, "--json": true, "--ws": PLACE, "--adopt": /^[A-Za-z0-9][\w.-]*@[0-9a-f]{8,64}$/, "--remove": ID }, need: ["--write", "--expected-plan"], many: ["--adopt", "--remove"] },
+  { kind: "trust", program: "dodd", words: ["packs", "trust", /^[A-Za-z0-9][\w.-]*\/[\w.-]+$/], options: { "--write": true, "--expected-plan": PLAN, "--json": true, "--ws": PLACE, "--url": /^(?:(?:https|ssh):\/\/[\w./:@-]+|git@[\w.-]+:[\w.-]+\/[\w.-]+)$/ }, need: ["--write", "--expected-plan"] },
   { kind: "grant", program: "dodd", words: ["pack-grant", "task", ID], options: { "--projects": /^[A-Z][A-Z0-9]*(?:,[A-Z][A-Z0-9]*)*$/, "--yes": true, "--confirm": PLAN, "--json": true, "--ws": PLACE }, need: ["--projects", "--yes", "--confirm"] },
   { kind: "grant", program: "dodd", words: ["pack-grant", "revoke-task", ID], options: { "--yes": true, "--confirm": PLAN, "--json": true, "--ws": PLACE }, need: ["--yes", "--confirm"] },
   { kind: "grant", program: "dodd", words: ["pack-grant", /^(?:tool|revoke-tool)$/, ID, ID], options: { "--yes": true, "--confirm": PLAN, "--json": true, "--ws": PLACE }, need: ["--yes", "--confirm"] },

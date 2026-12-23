@@ -971,7 +971,7 @@ forging:
 - a script that imports the approval code, or a script written to a file and
   then run (the guard sees only the run command);
 - browser automation that reaches the Approve button by clicking through from
-  another page (only a navigation or script that names the lessons pages asks);
+  another page (only a navigation or script that names the lessons pages is blocked);
 - a Codex session whose Dodd hooks are not installed by `codex-sync` and trusted
   in `/hooks` (docs/codex.md, "The hooks piece"): it runs no tool hook, so its
   agent can edit `activations.json` or `.dodd/activation/` directly, and it reads

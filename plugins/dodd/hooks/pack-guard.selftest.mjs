@@ -151,6 +151,13 @@ try {
   check("blocks a file edit of dodd.packs.trust.json", trust.decision === "deny" && saysOf(trust.reason) === "trust", JSON.stringify(trust));
   check("blocks an Edit of it by a relative path", blocks("Edit", { file_path: "./content/../dodd.packs.trust.json", old_string: "a", new_string: "b" }, true));
   check("blocks an MCP call naming the trust record", saysOf(decide("mcp__filesystem__move_file", { source: "new.json", destination: trustFile }).reason) === "trust");
+  // The words that a block quotes come from the end of the path, and they are there even when that end is blank.
+  for (const [name, file, kind] of [["the trust record", "dodd.packs.trust.json", "trust"], ["the lock", "dodd.packs.lock.json", "lock"], ["the registry", ".dodd/machine.yaml", "registry"]]) {
+    for (const tail of ["/", `/${" ".repeat(100)}`, `/${" ".repeat(5000)}`]) {
+      const r = decide("mcp__filesystem__move_file", { source: "new.json", destination: file + tail });
+      check(`blocks an MCP call naming ${name} with ${tail.length} more characters`, r.decision === "deny" && saysOf(r.reason) === kind && !/Stopped by: ""/.test(r.reason), JSON.stringify(r));
+    }
+  }
   for (const command of [`dodd packs trust acme/pack --write ${PLAN}`, `dodd packs --ws . trust ${PLAN} acme/pack --write`]) {
     check("blocks an MCP shell recording trust", saysOf(decide("mcp__shell__run", { command }).reason) === "trust", command);
   }

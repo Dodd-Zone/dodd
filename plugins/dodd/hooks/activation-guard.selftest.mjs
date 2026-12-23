@@ -1,5 +1,5 @@
 // The lessons hook's built-in guard covers protected activation (K1-K4 of the G+H
-// contract), and session start says what waits. It asks before an agent's normal tools
+// contract), and session start says what waits. It blocks an agent's normal tools before they
 // reach .dodd/activation, the approve code, the approve route, the Review page in a
 // browser, or a state-backup restore; reading and requesting a restore stay free.
 // Temp workspaces only; nothing opens a browser.

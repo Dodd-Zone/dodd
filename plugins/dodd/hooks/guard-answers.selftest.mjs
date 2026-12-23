@@ -42,10 +42,10 @@ try {
   const EXACT = {
     lock: [
       `dodd packs lock --write --expected-plan ${LONG_PLAN}`,
-      `node ops/scripts/dodd.mjs packs lock --write --expected-plan ${PLAN} --adopt acme@${PLAN} --adopt other@${PLAN} --remove old --ws .`,
+      `node ops/scripts/dodd.mjs packs lock --write --expected-plan ${PLAN} --adopt acme@${PLAN} --adopt other@${PLAN.slice(0, 8)} --remove old --ws .`,
       `dodd packs lock --ws "C:/My files/ws" --json --expected-plan ${PLAN} --write`,
     ],
-    trust: [`dodd packs trust acme/pack --write --expected-plan ${PLAN}`, `dodd packs trust acme/pack --url https://example.test/acme/pack.git --write --expected-plan ${PLAN} --ws .`],
+    trust: [`dodd packs trust acme/pack --write --expected-plan ${PLAN}`, `dodd packs trust acme/pack --url https://example.test/acme/pack.git --write --expected-plan ${PLAN} --ws .`, `dodd packs trust acme/pack --url git@github.com:acme/pack.git --write --expected-plan ${PLAN}`],
     grant: [
       `dodd pack-grant tool acme read --yes --confirm ${PLAN}`,
       `node ops/scripts/dodd.mjs pack-grant task acme --projects ALPHA,BETA --yes --confirm ${PLAN} --ws .`,
