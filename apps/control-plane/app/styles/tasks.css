@@ -520,5 +520,3 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
   .tk-narrow-only { display: inline; }
   .tk-wide-only { display: none; }
 }
-
-/* Today's quick add line, under the toolbar until Create task has its dialog (RD-29). */

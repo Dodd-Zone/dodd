@@ -12,7 +12,7 @@ import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { fieldsOf, NEW_TASK, problemsOf } from "../components/tasks/create/new-task";
+import { fieldsOf, NEW_TASK, problemsOf, projectOf } from "../components/tasks/create/new-task";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-create-")));
 process.env.DODD_HOME = root;
@@ -109,6 +109,18 @@ test("a new task and its step", async () => {
   // A name that two steps share is no address.
   put(STREAM, "stream: main\ntitle: Main\nphases:\n  - id: \"1\"\n    title: Work\n    items:\n      - { step: 1, title: One }\n      - { step: 2, title: Two }\n  - id: \"2\"\n    title: More\n    items:\n      - { step: 1, title: Another }\n");
   assert.deepEqual((await links()).steps.map((s) => s.title), ["Two"]);
+});
+
+test("with a default project the form shows the project that the file gets", async () => {
+  workspace();
+  put("content/tasks/settings.yaml", "projects:\n  - { key: ATLAS, name: Atlas }\n  - { key: NOVA, name: Nova }\ndefaultProject: ATLAS\n");
+  const usual = { project: "NOVA", byDefault: "ATLAS", status: "todo" }; // the list is filtered by NOVA
+  for (const project of [null, "", "NOVA"]) {
+    const form = { ...NEW_TASK, title: "New", project };
+    const made = await post(fieldsOf(form, usual));
+    const text = fs.readFileSync(at(`content/tasks/${files().find((name) => name.startsWith(made.id))}`), "utf8");
+    assert.equal(/^project: (.*)$/m.exec(text)?.[1], projectOf(form, usual), String(project));
+  }
 });
 
 test("with damaged task settings the task keeps what was typed, and what only they know is refused at its field", async () => {
