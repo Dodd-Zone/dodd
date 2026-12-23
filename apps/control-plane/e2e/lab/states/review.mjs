@@ -70,7 +70,7 @@ export const P02 = {
     one: { write: seed("stores"), change: ({ ws }) => { addQuestion(ws, "only", "The only question?"); }, expect: "The only question?" },
     many: { change: ({ ws }) => { for (let i = 1; i <= 120; i++) addIdea(ws, `p-many-${i}`, `Idea ${i} of many`, { hours: 100 + i }); }, expect: "Show 50 more" },
     "change-fails": "the same as decision-fails",
-    offline: "waits for a repair in the page kit: when a change gets no answer because the dashboard is away, the page goes over to the browser's own error page",
+    offline: { url: QUESTION, act: async ({ page, ctx }) => { await bar(page).waitFor(); await ctx.setOffline(true); await press(page, "Port 4200"); }, expect: "No answer came, so it is not known whether this was applied" },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };
@@ -116,7 +116,7 @@ export const P03 = {
     "reject-several": later,
     loading: { before: (page) => page.route(reads, () => {}), expect: (page) => page.locator(".dodd-panel [aria-busy=true], .dodd-panel[aria-busy=true]"), never: choice("Port 4200") },
     empty: "not on this page: it is about one item", "no-match": "not on this page: it is about one item",
-    "source-unreadable": "the same as the state of P02 with this name, with an item open",
+    "source-unreadable": "not on this page: it is about one item, and the list says what it can't read (P02)",
     unreadable: { before: (page) => page.route(reads, (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })), expect: ["This item can't be read", "Retry"], never: choice("Port 4200") },
     "old-data": {
       once: true, url: at("candidate:c-port"),
