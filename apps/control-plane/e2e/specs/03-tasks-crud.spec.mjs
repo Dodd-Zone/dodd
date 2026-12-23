@@ -19,7 +19,8 @@ flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone,
   await dialog.getByRole("combobox", { name: "Priority" }).click();
   await page.getByRole("option", { name: /P1/ }).click();
   await dialog.getByRole("combobox", { name: "Labels" }).fill("e2e");
-  await dialog.getByRole("combobox", { name: "Labels" }).press("Enter");
+  await dialog.getByRole("combobox", { name: "Labels" }).last().press("Enter"); // a phone types it in a sheet
+  if (phone) await page.getByRole("button", { name: "Done", exact: true }).press("Enter");
   await dialog.getByRole("textbox", { name: "Notes" }).press("Control+Enter");
   const inspector = page.locator(DETAIL).last();
   await inspector.getByText(title).first().waitFor();

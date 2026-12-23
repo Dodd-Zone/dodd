@@ -465,7 +465,8 @@ flow("tasks.create", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await page.getByRole("option", { name: /Taken already/ }).count(), 0);
   await page.getByRole("option", { name: /Ask the bank/ }).click();
   await box("Labels").fill("money");
-  await box("Labels").press("Enter");
+  await box("Labels").last().press("Enter"); // a phone types it in a sheet
+  if (phone) await page.getByRole("button", { name: "Done", exact: true }).press("Enter");
 
   // Refused: nothing is lost, and it says why.
   await page.route(isNew, (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));

@@ -12,6 +12,7 @@ const filled = async (page) => {
   await text(page, "Notes").fill("## Brief\n\nWhich hours does it answer in, and how often may we ask?");
 };
 const then = (more) => async ({ page }) => { await filled(page); await more(page); };
+const typed = (page) => dialog(page).getByText("Which hours does it answer in");
 const holds = (page) => dialog(page).getByRole("button", { name: "Discard", exact: true });
 const answer = (status, json) => (page) => page.route((u) => u.pathname === "/api/tasks", (route) => route.fulfill({ status, json }));
 
@@ -20,7 +21,7 @@ export const P07 = {
   write: ({ ws, root }) => { writeTasks(ws); writeAround(ws, path.join(root, "home", "claude_config_dir")); },
   states: {
     default: { act: ({ page }) => dialog(page).waitFor(), expect: ["Linked to", "Steps that are still to do"] },
-    filled: { act: then(async () => {}), expect: (page) => dialog(page).getByRole("button", { name: "Create task", exact: true }) },
+    filled: { act: then(async () => {}), expect: typed },
     "wrong-input": { act: async ({ page }) => { await dialog(page).waitFor(); await submit(page); }, expect: "Give the task a title." },
     "save-fails": { act: then(async (page) => { await answer(500, { error: "The task's file couldn't be written (EACCES)" })(page); await submit(page); }), expect: "The task was not created" },
     "discard-asked": { act: then((page) => dialog(page).getByRole("button", { name: "Cancel", exact: true }).press("Enter")), expect: [holds, "Keep editing"] },
@@ -30,20 +31,20 @@ export const P07 = {
         await page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" }).click();
         await dialog(page).waitFor();
       }),
-      expect: (page) => dialog(page).getByText("Which hours does it answer in"),
+      expect: typed,
     },
     "source-unreadable": { change: ({ block }) => block("content/roadmaps"), act: then(async () => {}), expect: "Some missions or roadmaps can't be read" },
-    long: { act: then((page) => text(page, "Title").fill(`${"A title that goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(4)}`)), expect: "Linked to" },
-    loading: "only the two lists wait, and say so when they are opened",
-    empty: "the state default",
-    "no-match": "a dialog has no filters",
-    unreadable: "it reads no file of its own",
-    "old-data": "it is read each time it opens",
-    "unknown-record": "it shows no record",
-    one: "it shows no record",
-    many: "it shows no record",
-    "change-fails": "the state save-fails",
+    long: { act: then((page) => text(page, "Title").fill(`${"A title that goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(4)}`)), expect: (page) => dialog(page).locator("input[value*='without-a-place-to-break']") },
+    loading: "not on this page: only the two lists wait, and say so when they are opened",
+    empty: "the same as default",
+    "no-match": "not on this page: a dialog has no filters",
+    unreadable: "not on this page: it reads no file of its own",
+    "old-data": "not on this page: it is read each time it opens",
+    "unknown-record": "not on this page: it shows no record",
+    one: "not on this page: it shows no record",
+    many: "not on this page: it shows no record",
+    "change-fails": "the same as save-fails",
     offline: "waits for a word on a lost connection in the page kit (RD-27)",
-    "read-only": "only the owner opens it",
+    "read-only": "not on this page: only the owner opens it",
   },
 };
