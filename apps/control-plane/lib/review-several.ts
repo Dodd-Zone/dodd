@@ -48,6 +48,11 @@ export async function rejectChosen(chosen: readonly Chosen[], reason: string): P
 }
 
 const NOTHING = { target: null, posting: null };
+/** How many of the chosen the list doesn't show: a filter hides them, or they are gone. */
+export const notAmong = (chosen: readonly Chosen[], items: readonly ReviewQueueItem[]) => {
+  const seen = new Set(items.map((i) => i.id));
+  return chosen.filter((c) => !seen.has(c.id)).length;
+};
 /** The updates of a list that can only be closed. */
 export const closable = (items: readonly ReviewQueueItem[]) => items.filter((i) => i.leftover && i.actions.some((a) => a.id === "decline"));
 /** Declines each of them, one after the other. Without an answer the rest isn't sent. */

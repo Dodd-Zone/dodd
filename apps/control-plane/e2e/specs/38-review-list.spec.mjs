@@ -8,7 +8,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { addCandidate, addFeedback, addIdea, addQuestion, editQueue, fileOf, put, writeLesson, writeSkill } from "../fixtures/review.mjs";
+import { addCandidate, addFeedback, ago, addIdea, addQuestion, editQueue, fileOf, put, writeLesson, writeSkill } from "../fixtures/review.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -142,6 +142,7 @@ flow("review.leftover", desktop, async ({ page, go }) => {
   assert.equal(await bar(page).locator("[data-variant='primary']").count(), 0, "closing it is offered, not advised");
   await press(page, "Decline");
   await said(page).filter({ hasText: "Closes it for good" }).waitFor();
+  await button(page, "Next · 1 left to close").waitFor(); // it isn't counted, so it doesn't "wait"
   await opened(page, second.id, "Can't be applied any more");
   assert.equal(await count(page), `${waiting} of ${waiting}`, "it was never counted");
   await press(page, "Decline");
@@ -304,6 +305,80 @@ flow("review.typed", desktop, async ({ page, go }) => {
   await go(at(other));
   await panel(page).getByText(/^It was decided/).waitFor();
   await eventually(async () => assert.deepEqual(await typedFor(page), []));
+});
+
+flow("review.words", both, async ({ page, phone, go, shot }) => {
+  const n = phone ? "hazel" : "alder", at_ = ago(1);
+  const cid = `c-${n}`, lesson = addCandidate(ws, cid, `Look at the ${n} twice`, { suggestion: { action: "accept", note: "Say it shorter.", at: at_, draft: { title: `Look at the ${n}`, summary: `Look at the ${n}, always.` } } });
+  const idea = addIdea(ws, `p-${n}`, `Move the ${n}`), gone = addIdea(ws, `p-${n}-2`, `Drop the ${n}`);
+  editQueue(ws, "idea", (all) => { all.find((i) => i.cid === `p-${n}`).draft.evidence = ["vault/lessons/quote-paths/README.md", "missions/gone/README.md", "Two people asked for it.", "[The report](https://example.org/report) has the numbers."]; });
+
+  // Both wordings can be read before one of them is taken.
+  await go(at(lesson));
+  await heading(page).filter({ hasText: `Look at the ${n} twice` }).waitFor();
+  for (const words of [`Look at the ${n} twice, always.`, `Look at the ${n}, always.`]) await panel(page).getByText(words, { exact: true }).first().waitFor();
+  await button(page, "Accept").waitFor();
+  await settled(page);
+  await shot("words-lesson");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  await press(page, "Accept as suggested");
+  // The lesson keeps the name that the page shows, which comes from the first title.
+  await eventually(() => assert.match(fs.readFileSync(fileOf(ws, `content/vault/lessons/look-at-the-${n}-twice/README.md`), "utf8"), new RegExp(`title: Look at the ${n}\\n`)));
+  assert.equal(kept("candidate", cid)[0], "accepted");
+
+  // One part "Evidence": a path is a link only where a page shows the file.
+  await go(at(idea));
+  const evidence = panel(page).locator(".dodd-panel-section").filter({ hasText: "Two people asked for it." });
+  await evidence.waitFor();
+  assert.equal(await panel(page).getByRole("heading", { name: /^Evidence/ }).count(), 1);
+  assert.equal(await evidence.getByRole("link", { name: "vault/lessons/quote-paths/README.md" }).getAttribute("href"), "/library?item=vault%2Flessons%2Fquote-paths%2FREADME.md");
+  await evidence.getByText("missions/gone/README.md").first().waitFor();
+  assert.equal(await evidence.getByRole("link", { name: "missions/gone/README.md" }).count(), 0);
+  assert.equal(await evidence.getByRole("link", { name: /^https:\/\/example\.org\/report/ }).getAttribute("href"), "https://example.org/report");
+
+  // What was typed for an item that is gone goes with it; what was erased again isn't kept.
+  await noteOf(page).fill("Later.");
+  await eventually(async () => assert.deepEqual(await typedFor(page), [`dodd.typed:review:${idea}`]));
+  await noteOf(page).fill("");
+  await eventually(async () => assert.deepEqual(await typedFor(page), []));
+  await go(at(gone));
+  await noteOf(page).fill("Not needed.");
+  await eventually(async () => assert.equal((await typedFor(page)).length, 1));
+  editQueue(ws, "idea", (all) => { all.splice(all.findIndex((i) => i.cid === `p-${n}-2`), 1); });
+  await go(url());
+  await rows(page).first().waitFor();
+  await eventually(async () => assert.deepEqual(await typedFor(page), []));
+});
+
+// The list doesn't follow its files, so an open one is older than what arrives after it.
+flow("review.typed-elsewhere", desktop, async ({ page, ctx, go }) => {
+  for (const [id, title] of [["cedar01", "Cedar, the one?"], ["cedar02", "Cedar, the other?"]]) addQuestion(ws, id, title, { hours: 3 });
+  await go(url("?q=cedar"));
+  await row(page, "Cedar, the other").waitFor();
+  const late = addIdea(ws, "p-cedar", "Plant the cedar"), tab = await ctx.newPage();
+  await tab.goto(at(late));
+  await noteOf(tab).fill("Not before spring.");
+  await eventually(async () => assert.deepEqual(await typedFor(page), [`dodd.typed:review:${late}`]));
+  const asked = () => page.waitForResponse((r) => { const u = new URL(r.url()); return u.pathname === "/api/review/item" && u.searchParams.get("id") === late; }).then((r) => r.finished());
+
+  // It isn't in the list of the first tab, and still waits.
+  let answer = asked();
+  await openRow(page, "Cedar, the one");
+  await answer;
+  await settled(page);
+  assert.deepEqual([(await typedFor(page)).length, await noteOf(tab).inputValue()], [1, "Not before spring."]);
+  // Its store can't be asked: that says nothing about it.
+  await page.route((u) => u.pathname === "/api/review/item" && u.searchParams.get("id") === late, (route) => route.fulfill({ json: { status: "unread", id: late, reason: "x" } }), { times: 1 });
+  answer = asked();
+  await openRow(page, "Cedar, the other");
+  await answer;
+  await settled(page);
+  assert.equal((await typedFor(page)).length, 1);
+  await tab.close();
+  editQueue(ws, "idea", (all) => { all.splice(all.findIndex((i) => i.cid === "p-cedar"), 1); });
+  await openRow(page, "Cedar, the one");
+  await eventually(async () => assert.deepEqual(await typedFor(page), [], "gone, so its note goes, too"));
 });
 
 flow("review.late", desktop, async ({ page, go }) => {
@@ -518,9 +593,12 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   await go(at(keep));
   await panel(page).getByText("<b>As it is</b>").waitFor();
   await panel(page).getByText(long).first().waitFor();
-  assert.deepEqual([await panel(page).locator(".rq-by").innerText(), await panel(page).getByText("Technical details").count()], ['Asked by agent "codex"', 1]);
+  assert.deepEqual([await panel(page).locator(".rq-by").innerText(), await panel(page).getByText("Technical details").count()], ['Reported by agent "codex"', 1]);
   await expectNotClipped(page);
-  assert.equal(await panel(page).getByRole("link", { name: "/tasks?task=T-0001" }).getAttribute("href"), "/tasks?task=T-0001");
+  const seenAt = panel(page).getByRole("link", { name: "/tasks?task=T-0001" });
+  assert.equal(await seenAt.getAttribute("href"), "/tasks?task=T-0001");
+  if (phone) assert.ok((await seenAt.boundingBox()).height >= 44, "a finger can hit the address");
+  assert.equal(await bar(page).locator("[data-variant='destructive']").innerText(), "Reject", "it deletes the report");
   await press(page, "Keep");
   await said(page).filter({ hasText: "Nothing is sent." }).waitFor();
   await eventually(async () => assert.equal((await stored(keep)).status, "decided"));
@@ -636,6 +714,7 @@ flow("review.page", both, async ({ page, phone, go, shot }) => {
     if (!item) continue; // decided by a flow before
     await go(pageOf(item.id));
     await heading(page).filter({ hasText: item.title.slice(0, 40) }).waitFor();
+    await eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `the browser's tab says “${item.title}”: ${await page.title()}`));
     await button(page, item.actions[0].label).waitFor();
     if (["update", "activation", "lesson"].includes(kind)) {
       await panel(page).getByRole("tab", { name: /Compare files/ }).press("Enter");
@@ -729,6 +808,7 @@ flow("review.several", both, async ({ page, phone, go, shot }) => {
   await expectAccessible(page);
   if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row a" });
   assert.deepEqual(writes(), [], "choosing writes nothing");
+  assert.equal(await page.locator(".dodd-page .dodd-toolbar").evaluate((e) => getComputedStyle(e).position), "sticky", "the reason stays in view, however far down the rows are");
   // A row still opens: what is chosen can be read first, and stays chosen.
   if (!phone) {
     await openRow(page, `The ${n} idea`);

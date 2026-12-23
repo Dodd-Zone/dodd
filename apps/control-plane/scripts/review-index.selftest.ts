@@ -185,7 +185,7 @@ check("the result lists every source file it concerns, so a cache can watch them
 
 check("the list: the title is the link, the word has a glyph, an empty list says so", () => {
   const { needs } = buildReviewIndex(mixed);
-  const out = renderToStaticMarkup(h(ReviewList, { items: needs, empty: "Nothing.", label: "Needs decision", now: new Date("2026-12-10T12:00:00Z") }));
+  const out = renderToStaticMarkup(h(ReviewList, { items: needs, empty: "Nothing.", label: "Needs decision", now: new Date("2026-12-10T12:00:00Z"), timeZone: "UTC" }));
   assert.match(out, /<a class="rv-row-title" href="\/review\/updates\?project=ATL&amp;proposalId=a-int">Reason a-int<\/a>/);
   // D27: the status is a kit tag with the short word; the sentence moves to the detail line (and the tag's title).
   assert.match(out, /<span class="c-tag rv-status" data-tone="blocked" data-role="danger" title="Interrupted: needs reconciling"><span class="c-tag-glyph" aria-hidden="true">■<\/span><span class="c-tag-word">Interrupted<\/span><\/span>/);
@@ -216,8 +216,12 @@ check("the list: the title is the link, the word has a glyph, an empty list says
   const now = new Date("2026-12-10T12:00:00Z");
   assert.equal(shortWhen("2026-12-10T11:25:00Z", now), "35m");
   assert.equal(shortWhen("2026-12-10T07:00:00Z", now), "5h");
-  assert.equal(shortWhen("2026-11-30T07:00:00Z", now), "Nov 30");
-  assert.equal(shortWhen("2025-11-30T07:00:00Z", now), "2025-11-30");
+  assert.equal(shortWhen("2026-11-30T07:00:00Z", now, "UTC"), "Nov 30");
+  assert.equal(shortWhen("2025-11-30T07:00:00Z", now, "UTC"), "2025-11-30");
+  // The day of the workspace's zone: 22:30 UTC is the next day in Yerevan, and 02:00 UTC the day before in New York.
+  assert.equal(shortWhen("2026-11-30T22:30:00Z", now, "Asia/Yerevan"), "Dec 1");
+  assert.equal(shortWhen("2026-12-02T02:00:00Z", now, "America/New_York"), "Dec 1");
+  assert.equal(shortWhen("2025-12-31T21:00:00Z", now, "Asia/Yerevan"), "Jan 1", "the year is that of the zone, too");
   assert.match(renderToStaticMarkup(h(ReviewList, { items: [], empty: "Nothing is waiting for a decision.", label: "x" })), /Nothing is waiting for a decision\./);
 });
 
