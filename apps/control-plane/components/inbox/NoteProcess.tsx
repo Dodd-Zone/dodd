@@ -41,7 +41,7 @@ function Preview({ note, process: { form, title, project } }: { note: NoteRecord
   return (
     <div className="note-preview">
       <dl className="dodd-linked">{facts.map(([what, is]) => <div key={what}><dt>{what}</dt><dd>{is}</dd></div>)}</dl>
-      <p className="dodd-none">{form.kind === TASK ? "The note leaves the waiting ones. It stays in the Inbox under Processed, with a link to the task." : "The text of the note moves into the new item. The note is then no longer in the Inbox."}</p>
+      <p className="dodd-none">{form.kind === TASK ? "The note leaves the waiting ones. It stays in the Inbox under Processed, with a link to the task." : "The note leaves the waiting ones. Its title, text and properties go into the new item, and it stays in the Inbox under Processed, with a link to it."}</p>
     </div>
   );
 }

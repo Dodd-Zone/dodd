@@ -13,11 +13,12 @@ import { safeResolveItem } from "@/lib/fs-utils";
  *  before the move) at the new id: [[old-name]], [[inbox/old]], [[inbox/old.md]],
  *  [[Old title]] when the title changed too, and markdown links to the old
  *  path. A link that had no label keeps showing what it showed. Returns the
- *  ids of the documents that were rewritten. */
+ *  ids of the documents that were rewritten, and of those that could not be:
+ *  the move has happened by now, so one of them doesn't stop the others. */
 export function relinkDocuments(
   sourceIds: string[],
   move: { oldId: string; newId: string; oldTitle?: string; newTitle?: string },
-): string[] {
+): { changed: string[]; failed: string[] } {
   const oldBase = move.oldId.replace(/\.md$/i, "");
   const newBase = move.newId.replace(/\.md$/i, "");
   const idForms = new Set([move.oldId, oldBase].map((s) => s.toLowerCase()));
@@ -25,14 +26,15 @@ export function relinkDocuments(
   const moved = move.oldId !== move.newId;
   const names = new Set(moved ? [...idForms, path.posix.basename(oldBase).toLowerCase()] : []);
   if (move.oldTitle && move.oldTitle !== move.newTitle) names.add(move.oldTitle.toLowerCase().trim());
-  if (!names.size) return [];
+  if (!names.size) return { changed: [], failed: [] };
   const root = path.resolve(CONTENT_ROOT) + path.sep;
   const changed: string[] = [];
+  const failed: string[] = [];
 
-  for (const id of sourceIds) {
-    if (id === move.oldId || id === move.newId) continue;
+  const relink = (id: string) => {
+    if (id === move.oldId || id === move.newId) return;
     const file = safeResolveItem(id);
-    if (!file || !path.resolve(file).startsWith(root) || !/\.md$/i.test(file) || !fs.existsSync(file)) continue;
+    if (!file || !path.resolve(file).startsWith(root) || !/\.md$/i.test(file) || !fs.existsSync(file)) return;
     const raw = fs.readFileSync(file, "utf8");
     const dir = path.posix.dirname(id);
     let next = raw.replace(/\[\[([^\]|\n]+?)(\|[^\]\n]+)?\]\]/g, (whole, target: string, label?: string) => {
@@ -53,6 +55,13 @@ export function relinkDocuments(
       writeFileAtomic(file, next);
       changed.push(id);
     }
+  };
+  for (const id of sourceIds) {
+    try {
+      relink(id);
+    } catch {
+      failed.push(id);
+    }
   }
-  return changed;
+  return { changed, failed };
 }

@@ -74,6 +74,14 @@ test("the Inbox is read once and as it is", async () => {
   put(".trash/inbox/2026-12-01-thrown.md", note({ title: "Thrown away" }));
   put(".trash/inbox/2026-12-01-damaged.md", "---\ntitle: [\n---\n");
   assert.deepEqual([(await loadNote("inbox/2026-12-01-thrown.md")).trashed, (await loadNote("inbox/triaged/2026-12/2026-12-01-thrown.md")).trashed, (await loadNote("inbox/2026-12-01-damaged.md")).trashed], ["Thrown away", "Thrown away", "2026-12-01-damaged.md"]);
+  // One that was filed as another kind is processed, and names its document as long as that is there.
+  put("vault/learnings/ledgers/README.md", "# Ledgers\n");
+  put("inbox/triaged/2026-12/2026-12-03-filed.md", note({ title: "Filed", captured: "2026-12-03T08:00:00Z", triaged: "2026-12-03T09:00:00Z", triaged_from: "inbox/2026-12-03-filed.md", filed_as: "vault/learnings/ledgers/README.md", filed_kind: "learning" }, "How ledgers work"));
+  const filed = await loadNote("inbox/2026-12-03-filed.md");
+  assert.deepEqual([filed.status, filed.filed, filed.filedGone, filed.body], ["processed", { id: "vault/learnings/ledgers/README.md", kind: "learning" }, undefined, "How ledgers work"]);
+  fs.rmSync(path.join(content, "vault"), { recursive: true });
+  assert.equal((await loadNote("inbox/2026-12-03-filed.md")).filedGone, true);
+  fs.rmSync(path.join(content, "inbox/triaged/2026-12/2026-12-03-filed.md"));
   // The text of one that has left is in the list as far as the search looks, and whole in its panel.
   put("inbox/triaged/2026-12/2026-12-04-long.md", note({ title: "Long", captured: "2026-12-04T08:00:00Z", triaged: "2026-12-04T09:00:00Z", triaged_from: "inbox/2026-12-04-long.md" }, "word ".repeat(600)));
   const listed = (await loadInboxPage()).rows.find((n) => n.title === "Long")!;

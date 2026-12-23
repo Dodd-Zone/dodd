@@ -62,17 +62,34 @@ flow("typed.capture", { server: "rw" }, async ({ page, phone, go }) => {
 flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
   const note = await (await page.request.post(`${base}/api/inbox`, { headers: { Origin: base }, data: { text: `A note to process ${Date.now() % 100000}`, source: "capture" } })).json();
   assert.ok(note.id, JSON.stringify(note));
-  await go(`/library?item=${encodeURIComponent(note.id)}`);
-  await page.locator(".dodd-panel").getByRole("link", { name: "Open in Inbox" }).press("Enter");
-  await page.waitForURL((u) => u.pathname === "/inbox" && u.searchParams.get("note") === note.id);
   const title = page.locator(".dodd-panel").getByLabel("Title", { exact: true });
-  await settle(page);
-  await title.fill("A better title");
-  await settled(page);
-  await page.getByRole("button", { name: "Close panel" }).click();
-  await page.waitForURL((u) => u.pathname === "/library"); // closing leads back to where the note was opened from
-  await go(`/inbox?note=${encodeURIComponent(note.id)}`);
-  await eventually(async () => assert.equal(await title.inputValue(), "A better title"));
+  // The placeholder of the page has the open note, too. The panel that comes with the list is a new one, and refuses a press right after.
+  const drawn = async () => {
+    await page.locator(".dodd-row[data-selected]").waitFor();
+    await settle(page);
+  };
+  const fromLibrary = async () => {
+    await go(`/library?item=${encodeURIComponent(note.id)}`);
+    await page.locator(".dodd-panel").getByRole("link", { name: "Open in Inbox" }).press("Enter");
+    await page.waitForURL((u) => u.pathname === "/inbox" && u.searchParams.get("note") === note.id);
+    await drawn();
+  };
+  const at = (path) => page.waitForURL((u) => u.pathname === path);
+  // Each way out of the form, and the text is there again. Closing leads back to where the note was opened from.
+  const ways = {
+    "the ✕": async () => { await settled(page); await page.getByRole("button", { name: "Close panel" }).click(); await at("/library"); },
+    Back: async () => { await page.goBack(); await at("/library"); },
+    "the menu": async () => { await page.locator('.dodd-rail a[data-page="projects"]').click(); await at("/projects"); },
+    "loading again": () => page.reload(),
+  };
+  for (const [way, leave] of Object.entries(ways)) {
+    await fromLibrary();
+    await title.fill(`Typed before ${way}`);
+    await leave();
+    await go(`/inbox?note=${encodeURIComponent(note.id)}`);
+    await drawn();
+    await eventually(async () => assert.equal(await title.inputValue(), `Typed before ${way}`));
+  }
 });
 
 // Typed again while the first one is on its way: the reply doesn't take the second one away. The answer is held back until it stands there.

@@ -234,6 +234,23 @@ test("what is typed about a note stays with it, and so does the answer", async (
   await waiting("/api/inbox/triage").answer({ error: "The file is locked" }, 500);
   assert.match(text(), /Could not create it: The file is locked/);
 
+  // It was made, but the note could not be taken out: both are said, and what is typed stays for the next try.
+  await type("Title", "Title for b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0101", title: "Title for b" }], warning: "The note is still in the Inbox, because it could not be moved (EPERM)." });
+  assert.match(document.body.textContent!, /“Note b” became a task\. The note is still in the Inbox, because it could not be moved \(EPERM\)/);
+  assert.equal(value("Title"), "Title for b");
+
+  // Somebody else made a task of the note a moment before: this title is in no task, so it stays.
+  await type("Title", "Mine for b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0102", title: "Theirs" }], repeated: true });
+  assert.match(document.body.textContent!, /“Note b” had already become a task\. Nothing was created again, and your title is not in it\./);
+  assert.equal(value("Title"), "Mine for b");
+  await show("b", { status: "processed", became: [{ id: "T-0102", title: "Theirs", gone: false }] });
+  assert.match(text(), /Typed and not saved[\s\S]*Mine for b/);
+  await show("b");
+
   // The note goes away while something is typed about it: the words can be copied, and nothing is offered.
   await type("Title", "Half a senten");
   await show("b", {}, true);
@@ -261,7 +278,8 @@ test("what is typed about a note stays with it, and so does the answer", async (
   await waiting("/api/inbox/note").answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Written by an agent meanwhile", mtime: 7 });
   const saved = waiting("/api/inbox/note");
   assert.deepEqual(saved.body, { id: "inbox/c.md", ifMtime: 7, body: "Text c, longer" });
-  await saved.answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Text c, longer", mtime: 9 });
+  await saved.answer({ id: "inbox/c.md", name: "c", title: "Note c", fields: { title: "Note c" }, body: "Text c, longer", mtime: 9, notRelinked: ["missions/x/README.md"] });
+  assert.match(document.body.textContent!, /“Note c” is saved, but a link to it could not be changed in missions\/x\/README\.md/);
   await show("c", { body: "Text c, longer", text: "Text c, longer" });
   assert.ok(!field("Text of the note"), "saved, and read again");
 

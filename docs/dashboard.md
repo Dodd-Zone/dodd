@@ -921,12 +921,13 @@ the text) and `note`, the open one, are in the address. The list reads again by 
 processed, archived or deleted (`GET /api/inbox/events`), and no note opens by itself.
 
 - **What is listed:** the notes in `content/inbox/`, and the ones in `inbox/triaged/`: *processed* became one or more
-  tasks, *archived* did not. A note filed as another kind is no longer a note and is in no list.
+  tasks or an item of another kind, *archived* became nothing. A note that was filed as another kind before 0.66 has no
+  file any more and is in no list.
 - **A note that can't be read** (a hand-written title with an unquoted colon, say) is named above the rows with the
   reason; the others still show. An Inbox that can't be read at all is an error with **Retry**, never an empty list.
 - **The open note** (`?note=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page with
-  Back on a phone. Its address stays the same after it was processed or archived. A link to a note that was filed as
-  another kind or deleted for good says so, one to a note in the trash offers **Restore from trash**, and one to a note
+  Back on a phone. Its address stays the same after it was processed or archived. A link to a note that has no file any
+  more says so, one to a note in the trash offers **Restore from trash**, and one to a note
   that can't be read says why. Opening a note changes nothing.
 - **What you type** about a note (its text, the title of the task, the reason) stays in this browser until it is sent or
   thrown away: also when another note is open, the list changes, the window gets another width, or the page is loaded
@@ -937,12 +938,15 @@ processed, archived or deleted (`GET /api/inbox/events`), and no note opens by i
 - **Process** makes a task (**Title** and **Project**) or another kind of item (its domain and file name). **Preview**
   shows what would be made; nothing is written before **Create** (`POST /api/inbox/triage`, `POST /api/items/move-inbox`).
   The panel then says what was made, with a link to it. Pressing it in a second tab returns the task the note already
-  became and creates nothing more. **Process** at a note in the Library leads here, too.
+  became and creates nothing more. Another kind of item gets the title, the text and the properties of the note, and the
+  note itself stays under *processed*. Where it can't be taken out of the Inbox, because another program holds the file,
+  say, a message says so, and Create task can be pressed again without making a second one. **Process** at a note in the
+  Library leads here, too.
 - **Archive** moves the note to `inbox/triaged/`, with a reason if you give one (`POST /api/inbox/archive`). **Undo** in the
   message takes it back, and so does **Move back to the Inbox** at the archived note, on any later day (`POST
   /api/inbox/restore`).
 - **Delete** asks first, then moves a waiting or an archived note to the trash. **Undo** in the message takes it back; so
-  does Tasks, Settings, Trash. A processed note is the record of its tasks and can't be deleted here.
+  does Tasks, Settings, Trash. A processed note is the record of what it became and can't be deleted here.
 
 The number at the tab Inbox says how many notes wait.
 
@@ -2072,7 +2076,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /items/render?id=` | Rendered item. |
 | `GET /items/preview?id=` | Hover card. |
 | `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
-| `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
+| `POST /items/move-inbox` | Turn an inbox note into a typed item: `{id, toKind, toSlug?, toDomain?}`. Its title, text and properties go along, and the note moves to `inbox/triaged/` (`archivedAs`) with `filed_as` and `filed_kind`. A note that can't be read is refused (409) and stays. `warning` in the answer: the item was made, but the note is still in the inbox. |
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
 | `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |

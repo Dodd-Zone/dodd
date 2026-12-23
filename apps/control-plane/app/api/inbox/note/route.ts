@@ -3,13 +3,16 @@
 // DELETE /api/inbox/note?id=inbox/<name>.md — move it to the trash
 // PATCH /api/inbox/note — { id, ifMtime?, name?, title?, body?, fields? }
 //                          edit it (a new name renames the file). 409 when
-//                          the note changed since ifMtime was read.
+//                          the note changed since ifMtime was read. Answers the
+//                          note, `relinked`, and in `notRelinked` the documents
+//                          whose links to it could not be changed: it is saved all the same.
 
 import { NextResponse } from "next/server";
 import {
   InboxNoteConflictError,
   InboxNoteInvalidError,
   InboxNoteNotFoundError,
+  StoreBusyError,
   readNote,
   trashNote,
   updateNote,
@@ -25,6 +28,7 @@ const log = makeLogger("inbox");
 function errorResponse(e: unknown) {
   if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
   if (e instanceof InboxNoteConflictError) return NextResponse.json({ error: "The note changed since you opened it. Reopen it and edit again." }, { status: 409 });
+  if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
   if (e instanceof InboxNoteInvalidError) return NextResponse.json({ error: e.message }, { status: 400 });
   throw e;
 }
@@ -76,12 +80,10 @@ export async function PATCH(req: Request) {
     const linkedFrom = getBacklinks(id).map((b) => b.id);
     const before = readNote(CONTENT_ROOT, id);
     const note = updateNote(CONTENT_ROOT, id, patch, ifMtime);
-    const relinked = linkedFrom.length
-      ? relinkDocuments(linkedFrom, { oldId: id, newId: note.id, oldTitle: before.title, newTitle: note.title })
-      : [];
+    const { changed: relinked, failed: notRelinked } = relinkDocuments(linkedFrom, { oldId: id, newId: note.id, oldTitle: before.title, newTitle: note.title });
     invalidateLinkCache();
-    log.info("edited", { id, now: note.id, relinked: relinked.length });
-    return NextResponse.json({ ...note, relinked });
+    log.info("edited", { id, now: note.id, relinked: relinked.length, ...(notRelinked.length ? { notRelinked } : {}) });
+    return NextResponse.json({ ...note, relinked, ...(notRelinked.length ? { notRelinked } : {}) });
   } catch (e) {
     return errorResponse(e);
   }

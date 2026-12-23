@@ -13,13 +13,10 @@ import { kindLabel } from "@/lib/kind-meta";
 import type { NoteRecord } from "@/lib/pages/inbox";
 import { deleteInboxNote, restoreFromTrash } from "@/lib/tasks-client";
 import { useDetailParam } from "@/lib/use-detail-param";
-import { nameOf, TASK, type ProcessForm } from "./note-forms";
+import { TASK, type ProcessForm } from "./note-forms";
 
 export type NoteAction = "create" | "archive" | "delete" | "back";
 const NO_REASON = "Archived from the Inbox without creating a task";
-
-/** Notes that became something else than a task. Their file is gone, and only this page still knows what they became. */
-export const filed = new Map<string, { what: string; href: string }>();
 
 /** Where a kind can be filed, and what is chosen of that. */
 export function domainOf({ kind, domain }: ProcessForm): { domains?: string[]; domain?: string } {
@@ -51,17 +48,32 @@ export function useNoteActions(note: NoteRecord) {
 
     async create(form: ProcessForm, title: string, project: string) {
       let made = { what: "a task", href: "/tasks" };
+      let warning: string | undefined;
+      let another = false;
       const done = await run("create", "was not processed", async () => {
         if (form.kind === TASK) {
-          const { tasks } = await triageInboxNote(note.file, { title, ...(project ? { project } : {}) });
+          const { tasks, warning: stays, repeated } = await triageInboxNote(note.file, { title, ...(project ? { project } : {}) });
+          warning = stays;
+          another = Boolean(repeated && tasks[0]?.title !== title);
           if (tasks[0]) made = { ...made, href: `/tasks?task=${encodeURIComponent(tasks[0].id)}` };
           return;
         }
-        const { id } = await moveInbox({ id: note.file, toKind: form.kind, toSlug: form.slug.trim() || undefined, toDomain: domainOf(form).domain });
+        const { id, warning: stays } = await moveInbox({ id: note.file, toKind: form.kind, toSlug: form.slug.trim() || undefined, toDomain: domainOf(form).domain });
+        warning = stays;
         made = { what: kindLabel(form.kind), href: `/library?item=${encodeURIComponent(id)}` };
-        filed.set(nameOf(note), made);
       });
-      if (done && !here.current) toast(`${name} became ${made.what}`, { action: { label: "Open", onSelect: () => router.push(made.href) } });
+      const action = { label: "Open", onSelect: () => router.push(made.href) };
+      // It is made, and the note still waits: what is typed stays for the next try.
+      if (done && warning) {
+        toast(`${name} became ${made.what}. ${warning}`, { tone: "error", action });
+        return false;
+      }
+      // Somebody else was first, with another title: what is typed here is in no task, and stays where it can be copied.
+      if (done && another) {
+        toast(`${name} had already become ${made.what}. Nothing was created again, and your title is not in it.`, { tone: "error", action });
+        return false;
+      }
+      if (done && !here.current) toast(`${name} became ${made.what}`, { action });
       return done;
     },
 

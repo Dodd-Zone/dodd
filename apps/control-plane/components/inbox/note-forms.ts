@@ -4,6 +4,7 @@
 // the note's address and the time it was captured, so a later note with the same name never gets it.
 
 import { useDraft } from "@/components/page/use-draft";
+import { toast } from "@/components/shell/ToastHost";
 import { ChangedElsewhere } from "@/components/tasks/task/change-task";
 import { getInboxNote, saveInboxNote, type InboxNoteDoc, type InboxNoteSave } from "@/lib/api-client";
 import { shownTitle } from "@/lib/inbox-notes";
@@ -25,11 +26,18 @@ export const nameOf = ({ id, captured }: Pick<NoteRecord, "id" | "captured">) =>
 export const useProcessForm = (note: NoteRecord) => useTyped<ProcessForm>(`note-process:${nameOf(note)}`, NO_FORM);
 export const useReason = (note: NoteRecord) => useTyped(`note-archive:${nameOf(note)}`, "");
 
+/** A new title or file name is saved, but some documents still have the old link. */
+export function sayNotRelinked({ title, notRelinked }: InboxNoteDoc & { notRelinked?: string[] }): void {
+  if (notRelinked?.length) toast(`“${title}” is saved, but a link to it could not be changed in ${notRelinked.join(", ")}`, { tone: "error" });
+}
+
 /** Saves over what the owner saw, and refuses where the file says something else by now. A change of anything else in it stays. */
 async function saveOver(id: string, seen: (now: InboxNoteDoc) => boolean, to: Pick<InboxNoteSave, "title" | "body">): Promise<InboxNoteDoc> {
   const now = await getInboxNote(id);
   if (!seen(now)) throw new ChangedElsewhere();
-  return saveInboxNote({ id, ifMtime: now.mtime, ...to });
+  const saved = await saveInboxNote({ id, ifMtime: now.mtime, ...to });
+  sayNotRelinked(saved);
+  return saved;
 }
 
 /** A note without a title of its own is called by the first line of its text. */

@@ -14,11 +14,12 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { agoValue, sourceLabel, type NoteStatus } from "@/lib/inbox-notes";
 import type { ListedNote, NoteRecord } from "@/lib/pages/inbox";
+import { kindLabel } from "@/lib/kind-meta";
 import { restoreFromTrash } from "@/lib/tasks-client";
 import { afterSending } from "@/lib/typed-text";
 import { NO_FORM, nameOf, renameNote, useNoteDraft, useProcessForm, useReason } from "./note-forms";
 import { CreateButton, NoteProcess, useProcess, type Process } from "./NoteProcess";
-import { filed, useNoteActions, type NoteActions } from "./use-note-actions";
+import { useNoteActions, type NoteActions } from "./use-note-actions";
 
 type At = { level: 2 | 3 };
 type Draft = ReturnType<typeof useNoteDraft>;
@@ -51,11 +52,15 @@ function Captured({ note }: { note: ListedNote }) {
 /** What became of a note that has left the Inbox. */
 function Result({ note, level }: { note: NoteRecord } & At) {
   const clock = useClock();
-  const item = filed.get(nameOf(note));
+  const { filed } = note;
   const processed = note.status === "processed";
   return (
     <PanelSection title={processed ? "Result" : "Archived"} level={level}>
-      {item ? <p className="note-line">Filed as {item.what} · <TextLink as={Link} href={item.href} label="Open it" /></p> : null}
+      {filed ? (
+        <p className="note-line">
+          {note.filedGone ? `Filed as ${kindLabel(filed.kind)}, which has been moved or deleted since.` : <>Filed as {kindLabel(filed.kind)} · <TextLink as={Link} href={`/library?item=${encodeURIComponent(filed.id)}`} label="Open it" /></>}
+        </p>
+      ) : null}
       {note.became.map((t) => (
         <p key={t.id} className="note-line">
           {t.gone ? `It became the task ${t.id}, which has been deleted since.` : <>Task created{t.title ? `: ${t.title}` : ""} · <TextLink as={Link} href={`/tasks?task=${encodeURIComponent(t.id)}`} label={`Open ${t.key ?? t.id}`} /></>}
@@ -69,7 +74,8 @@ function Result({ note, level }: { note: NoteRecord } & At) {
 
 function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; draft: Draft; editing: boolean; setEditing: (on: boolean) => void } & At) {
   const { values, set, save, dirty, moved, bar } = draft;
-  const waits = note.status === "waiting" && !useContext(RecordContext)?.gone;
+  const { gone = false } = useContext(RecordContext) ?? {};
+  const waits = note.status === "waiting" && !gone;
   const field = useRef<HTMLTextAreaElement>(null);
   // The focus goes into the text when somebody asked for it, not when a note with something typed is opened.
   useEffect(() => { if (editing) field.current?.focus(); }, [editing]);
@@ -100,7 +106,7 @@ function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; d
 function Archive({ reason, setReason, button, failed, level }: { reason: string; setReason: (to: string) => void; button: ReactNode; failed: NoteActions["failed"] } & At) {
   return (
     <PanelSection title="Archive" level={level}>
-      <Field label="Reason"><TextField placeholder="Why it needs no action" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      <Field label="Reason"><TextField placeholder="Why it needs no action" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       {button ? <div className="note-buttons">{button}</div> : null}
       {button && failed?.action === "archive" ? <InlineAlert tone="error" text={`${FAILED.archive}: ${failed.why}`} /> : null}
     </PanelSection>
@@ -200,8 +206,6 @@ export const NOTE: RecordKind<NoteRecord, ListedNote> = {
     gone: "This note is no longer in the Inbox. What you see is from before.",
   },
   restore: (id) => restoreFromTrash("note", `inbox/${id.split("/").at(-1)}`),
-  // One that was filed here as another kind has no file any more, which is what was asked for.
-  follow: (was, now) => (now.missing && filed.has(nameOf(was)) ? { ...was, status: "processed", asOf: now.asOf } : now),
   of: (row) => row.id,
   known: headerOf,
   header: headerOf,

@@ -488,7 +488,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
         runAct(() => {
           const inputs = a.tasks.map(({ body, ...fields }) => ({ fields, body }));
           const r = triageNote(store(), ws.contentDir, a.note_id.trim(), inputs, a.reason);
-          return ok({ note: r.note, archived_as: r.archivedAs, tasks: r.tasks.map(summary), ...(r.repeated ? { repeated: true } : {}) });
+          return ok({ note: r.note, archived_as: r.archivedAs, tasks: r.tasks.map(summary), ...(r.repeated ? { repeated: true } : {}), ...(r.warning ? { warning: r.warning } : {}) });
         }),
       ),
   );

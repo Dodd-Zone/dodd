@@ -2,7 +2,7 @@
 
 import { stampInZone, zoneLabel } from "@/lib/zone-time";
 
-/** `processed` became one or more tasks; `archived` left the Inbox without one. */
+/** `processed` became one or more tasks, or an item of another kind; `archived` left the Inbox and became nothing. */
 export type NoteStatus = "waiting" | "processed" | "archived";
 
 /** As long as a title may be (@dodd/tasks, updateNote and the title of a task). */
