@@ -8,6 +8,7 @@
 // Run: node --conditions=react-server --import tsx scripts/task-create.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -19,6 +20,7 @@ delete process.env.DODD_TRUSTED_HOSTS;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const at = (file: string) => path.join(root, file);
 const put = (file: string, text: string) => { fs.mkdirSync(path.dirname(at(file)), { recursive: true }); fs.writeFileSync(at(file), text); };
+registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 const STREAM = "content/roadmaps/year/streams/main.yaml";
 function workspace() {
   for (const part of ["content", ".dodd"]) fs.rmSync(at(part), { recursive: true, force: true });
