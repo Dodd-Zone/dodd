@@ -1303,6 +1303,42 @@ what one read takes. A roadmap that can't be read in full is named without `part
 owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
 neither listed nor named here. Reading the list decides and writes nothing.
 
+**Ties.** `GET /api/ties` says what waits for you and which agents work, per project, mission
+and roadmap step, for the next pages (no page uses it yet). `?project=<key>`,
+`?mission=<slug>` or `?roadmap=<slug>` gives that part of the full answer:
+`{ projects, missions, steps, partial, unread }`, each of the first three a map of
+`{ waiting, working }`; steps are keyed `<roadmap>/<stream id>:<step id>` (a step's id is its
+own within its stream only), and a key without anything is left out, as is a step without an id.
+
+- `waiting` holds the items of the list above that can be decided now, oldest first, so a
+  project's number is the list filtered by that project.
+- An item is at its own project; at the missions and steps of the task that asked, or, for one
+  found in a session's log, of the tasks that name that session (`sessions`,
+  `worker.session`; none when those are of different missions); and at the mission in whose
+  folder it was found (for a session's question, each mission that holds a log of it).
+- A task is at the missions it names (`[[<slug>]]`, or `project: <slug>`) and at the steps that
+  use it.
+- `working` holds the sessions working now (the last 10 minutes). One that names a task
+  (`presence_set` `task`, its id or key) is at that task, open or closed, and at no place when
+  the name leads to none. Otherwise it is on the task "Today" would show it on. Either way it
+  takes that task's project, missions and steps. A session without a task is at the projects
+  whose `project.yaml` (an older Worktrees profile too) lists the repository of its checkout,
+  else nowhere. An older profile may write a remote as `owner/name` or as a GitHub address; a
+  newer file takes `owner/name` only. A child session (`presence_set` `parent`) is left out
+  while its parent works on the same task.
+
+The read never waits for Inbound, whose requests are at none of these places; a tab that isn't
+loaded is named in `unread`, and `partial` is then true. So is any other source that can't be
+read: damaged, or not allowed. Only a path that isn't there counts as empty. A damaged approval
+record is named too, and so is a project file with a value of the wrong kind.
+
+The waiting items come from the read the shared counter keeps (`GET /api/counts`): read again
+when a file it came from changes, at most 30 seconds old, and never kept when a store failed.
+A new session log is no such change, so it can take 30 seconds to put a question at its
+mission. A roadmap's steps are kept until a file of it or a task file changes, and not at all
+while it can't be read whole. Which sessions work is read on every request, from the records
+written in the last 10 minutes and their parents.
+
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
 dashboard while it runs. It is kept until something it depends on changes: the
@@ -1787,6 +1823,7 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
+| `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` (Ties, above). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
