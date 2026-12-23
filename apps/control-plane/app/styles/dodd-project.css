@@ -1,0 +1,47 @@
+/* A project's page (components/projects/ProjectPage.tsx): the header from edge to edge with the tabs at its lower edge, and the open tab
+   under it. The header is @dodd/ui's Record header. Built on the @dodd/ui tokens. */
+main > .dodd-project { padding: 0 0 var(--dodd-space-xxl); }
+/* The fonts that the project chose (lib/project-branding.ts), else the dashboard's own. */
+.dodd-project {
+  --record-header-inline: var(--frame-px);
+  --dodd-type-page-title-family: var(--font-display);
+  --dodd-type-section-title-family: var(--font-display);
+  --dodd-type-row-title-family: var(--font-sans);
+  --dodd-type-meta-family: var(--font-sans);
+  --dodd-type-mono-family: var(--font-mono);
+}
+.dodd-project > [data-part='tab'] { padding: var(--frame-pt) var(--frame-px) 0; }
+.dodd-project > [data-part='tab'] > .dodd-alert:first-child { margin-top: 0; }
+
+/* The project's logo stands before its key. */
+.dodd-project[data-logo] > .dodd-record-header .dodd-key::before { content: ''; display: inline-block; width: var(--dodd-type-page-title-line); height: var(--dodd-type-page-title-line); margin-inline-end: var(--dodd-space-sm); background: var(--project-logo) center / contain no-repeat; vertical-align: middle; }
+
+/* ---- The tabs: in line with the title, on the header's own line ---- */
+main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; border-bottom-width: 0; }
+
+/* ---- The numbers: two beside each other on a phone ---- */
+.dodd-project > .dodd-record-header [data-part='metrics'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (width > 760px) { .dodd-project > .dodd-record-header [data-part='metrics'] { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* ---- The repositories ---- */
+.dodd-project [data-part='repos'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); }
+.dodd-project [data-part='repo'] { display: inline-flex; align-items: center; gap: var(--dodd-space-sm); box-sizing: border-box; min-width: 0; min-height: var(--dodd-size-control); padding-inline: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-project [data-part='repo'] > svg { flex: none; }
+.dodd-project [data-part='repo-id'] { min-width: 0; overflow-wrap: anywhere; color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-project [data-part='repo'][data-state='missing'] [data-part='repo-state'] { color: var(--dodd-color-amber); }
+@media (min-width: 1025px) { .dodd-project > .dodd-record-header [data-part='repos'] { justify-content: flex-end; } }
+
+/* ---- A list tab with an open record: the rules of dodd-page.css and dodd-record.css, one level further in ---- */
+@media (min-width: 1241px) {
+  .dodd-project .dodd-page[data-panel] { grid-template-columns: minmax(0, 1fr) 560px; }
+  .dodd-project > [data-part='tab']:has(> .dodd-page[data-panel]) { padding-inline-end: 0; }
+}
+@media (min-width: 761px) and (max-width: 1240px) {
+  /* The sheet covers the window; a container around it would hold it inside. */
+  .canvas:has(> main > .dodd-project > [data-part='tab'] > .dodd-page[data-panel]) { container-type: normal; }
+}
+@media (max-width: 760px) {
+  /* The record is the page. */
+  .dodd-project:has(> [data-part='tab'] > .dodd-page > [data-part='panel'] > .dodd-panel) > .dodd-record-header { display: none; }
+  .dodd-project > [data-part='tab']:has(> .dodd-page > [data-part='panel'] > .dodd-panel) { padding: 0; }
+}

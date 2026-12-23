@@ -34,7 +34,6 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/library/lessons": "Knowledge · Lessons",
   "/library/proposals": "Knowledge · Proposals",
   "/library/next": "Knowledge · Next steps",
-  "/library/project-context": "Knowledge · Project context",
   "/library/health": "Knowledge · Health",
   "/sessions": "Activity · Sessions",
   "/activity": "Activity · Feed",
@@ -43,11 +42,12 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/packs": "System · Packs",
 };
 
-/** The title of a missing page, and of a missing pack page or roadmap. */
+/** The title of a missing page, and of a missing pack page, roadmap or project. */
 export const NOT_FOUND_TITLES = {
   page: "Page not found",
   packPage: "Pack page not found",
   roadmap: "Roadmap not found",
+  project: "Project not found",
 } as const;
 
 /** The title of the error boundaries (app/error.tsx, app/global-error.tsx). */

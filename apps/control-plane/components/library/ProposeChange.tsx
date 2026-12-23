@@ -6,6 +6,7 @@
 // scripts/source-reader.selftest.ts can render it.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useLeaveGuard } from "@/components/shell/leave-guard";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { proposeBody } from "@/lib/source-proposals";
@@ -46,6 +47,7 @@ export function ProposeChange({ project, sourceId, digest, text, openCount }: { 
   const [message, setMessage] = useState("");
   const router = useRouter();
   const changed = draft !== text;
+  useLeaveGuard(!busy && (changed || reason) ? "the proposed change" : null, "tab");
   async function submit() {
     if (!changed || !reason.trim() || busy) return;
     setBusy(true); setMessage("");

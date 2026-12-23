@@ -1,7 +1,6 @@
 import Link from "next/link";
 import type { ProjectUpdateSummary, SourceDescriptor } from "@dodd/project-context";
-import { WORKSPACE_ROOT } from "@/lib/config";
-import { loadProjectInspector, READ_PART, type InspectorSetup, type ReadView } from "@/lib/project-context-inspector";
+import { READ_PART, type InspectorSetup, type ReadView } from "@/lib/project-context-inspector";
 import { renderMarkdown } from "@/lib/markdown";
 import { contentRef } from "@/lib/data/source-paths";
 import { SourcePath } from "@/components/library/SourcePath";
@@ -14,9 +13,9 @@ import { ErrorBlock } from "@/components/ui/StateBlocks";
 import { ReturnFocus } from "./ReturnFocus";
 import styles from "./project-context.module.css";
 import { WordToggle } from "./WordToggle";
-import { pageMeta } from "@/lib/page-titles";
-
-export const dynamic = "force-dynamic";
+import type { PageView } from "@/lib/pages/page-view";
+import type { TabProject } from "@/lib/pages/project-tab";
+import type { ContextView } from ".";
 
 const day = (iso?: string) => iso?.slice(0, 10) ?? "";
 // HTML drops a <pre>'s first newline and turns CRLF into LF; match that, or hydration fails.
@@ -72,16 +71,9 @@ function SourceChange({ project, source, rv, proposals, formattedHref }: { proje
   </>;
 }
 
-export default async function ProjectContextPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const params = await searchParams;
-  const one = (name: string) => { const value = params[name]; return Array.isArray(value) ? value[0] : value; };
-  const project = one("project") ?? "";
-  const query = one("q") ?? "";
-  const wholeWord = one("word") === "1";
-  const view = one("view") === "raw" ? "raw" as const : "formatted" as const;
-  const data = loadProjectInspector(WORKSPACE_ROOT, { project, query, wholeWord, sourceId: one("sourceId"), view, offset: Number(one("offset") ?? 0), all: one("all") === "1" });
-  const key = data.project?.key ?? project;
-  const sourceLink = (sourceId?: string, extra: Record<string, string> = {}) => `/library/project-context?${new URLSearchParams({ project: key, ...(query ? { q: query } : {}), ...(query && wholeWord ? { word: "1" } : {}), ...(sourceId ? { sourceId } : {}), ...extra })}`;
+/** The project's knowledge: its purpose, its sources, what a search finds in them, and the changes that were proposed. */
+export function ContextTab({ project: { key }, view: { data, query, wholeWord } }: { project: TabProject; view: PageView<ContextView> }) {
+  const sourceLink = (sourceId?: string, extra: Record<string, string> = {}) => `/projects/${encodeURIComponent(key)}?${new URLSearchParams({ tab: "context", ...(query ? { q: query } : {}), ...(query && wholeWord ? { word: "1" } : {}), ...(sourceId ? { item: sourceId } : {}), ...extra })}`;
   const readId = data.read?.source.id;
   const rv = data.readView;
   const count = (n: number) => n.toLocaleString("en-US");
@@ -94,19 +86,16 @@ export default async function ProjectContextPage({ searchParams }: { searchParam
     <span>{u.reason}</span><SourcePath {...contentRef(u.path)} />
   </li>;
 
-  return <section aria-label="Project context inspector" className={`jv-page ${styles.page}`} data-reading={data.read ? "" : undefined}>
+  return <section aria-label="Project context inspector" className={styles.page} data-reading={data.read ? "" : undefined}>
     <ReturnFocus sourceId={readId ?? null} />
-    <header className={styles.lead}><p>{data.project ? <><b>{data.project.name}</b> <span className={styles.meta}>{data.project.key}</span> · </> : null}Inspect the knowledge available for the project you choose.</p></header>
     <form method="get" className={`${styles.form} ${styles.picker}`}>
-      <label>Project<select name="project" defaultValue={key} required><option value="">Choose a project</option>{data.projects.map((p) => <option key={p.key} value={p.key}>{p.name} ({p.key})</option>)}</select></label>
+      <input type="hidden" name="tab" value="context" />
       <div className={styles.searchField}><label htmlFor="project-context-q">Focus on a question</label>
-        <input id="project-context-q" name="q" defaultValue={query} maxLength={500} placeholder="Optional search within this project" />
-        <WordToggle checked={wholeWord} className={styles.wordToggle} />
+        <input key={query} id="project-context-q" name="q" defaultValue={query} maxLength={500} placeholder="Optional search within this project" />
+        <WordToggle key={String(wholeWord)} checked={wholeWord} className={styles.wordToggle} />
       </div>
-      <button type="submit">Inspect context</button>
+      <button type="submit">Search the context</button>
     </form>
-    {data.error && <p role="alert" className={styles.notice}>{data.error}</p>}
-    {!data.project && !data.error && <section className={styles.card}><h2>{data.projects.length ? "Choose where to work" : "No registered projects"}</h2><p>{data.projects.length ? "Select a project to see its purpose, sources and shared references. Nothing is selected automatically." : "Register a project in Tasks settings. Project knowledge configuration is optional and can be added later."}</p></section>}
     {data.project && !data.error && <>
       <section className={`${styles.card} ${styles.overview}`}>
         <h2>{data.project.name}</h2>
@@ -183,5 +172,3 @@ export default async function ProjectContextPage({ searchParams }: { searchParam
     </>}
   </section>;
 }
-
-export const metadata = pageMeta("/library/project-context");

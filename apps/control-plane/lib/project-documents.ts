@@ -18,7 +18,7 @@ import { kitAssets } from "@dodd/view-kit";
 export const REPORT_MAX_BYTES = 1024 * 1024;
 export const KIT_CSS_MAX_BYTES = 64 * 1024;
 /** Tab ids a project file can never take. */
-export const RESERVED_TABS = new Set(["overview", "settings", "access", "app", "tasks"]);
+export const RESERVED_TABS = new Set(["overview", "tasks", "missions", "roadmaps", "context", "settings", "configuration", "access", "app"]);
 const TAB_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 export interface Mount {

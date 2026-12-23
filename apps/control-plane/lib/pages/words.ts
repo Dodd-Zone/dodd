@@ -8,3 +8,12 @@ export function firstNames(names: readonly string[], most = 3): string {
 
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** The id in the address of a record's own page. Next hands it over as it stands there: "%20" for a space. */
+export function idOf(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part; // not an encoding: the record is then missing under this name
+  }
+}
