@@ -90,7 +90,7 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 | **Key** | `value` (missing: "–") | `--key-width` | none |
 | **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
 | **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
-| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as` | `--working-now-gap` | `glyph`, `label` |
+| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as`, `of` | `--working-now-gap` | `glyph`, `label` |
 | **Risk mark** (React only) | `risk` (`public`, `outside`) | `--risk-mark-gap` | `label` |
 | **Time** | `value`, `now`, `timeZone`, `format`, `exact` | `--time-height` | `control`, `text`, `exact`, `tip` |
 
@@ -495,12 +495,12 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | --- | --- | --- | --- |
 | **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `tags`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `tags`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
-| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
+| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as`, `of` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions` (reads "2 waiting"; with its `atLeast`, "2+ waiting"), `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
 | **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `urgent` (a larger label, and the count as a Count badge: what needs the owner; also needs `count-badge.css`), `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
-| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 4, or 3 beside a `sort`: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
+| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 4, or 3 beside a `sort`: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `countUnseen`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
 | **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
 | **EmptyState** (also `emptyStateHtml`) | `text`, `action` (one Button or Text link; its words in the plain form) | `--empty-padding` | `text`, `action` |
 | **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |
@@ -616,8 +616,8 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
 - A success goes after 6 seconds, with an action after 10, but never while the pointer or focus is on one. An error stays until it is closed.
 - An inline alert stands above the rows of a **partial** read; the host keeps showing them. Name what is missing in `sources`; without them the alert says that it is not known.
-- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away: pass `focusAfter`, such as a ref to
-  the list with `tabIndex={-1}`, or focus is lost with the button. `takeFocus` is for an error in the place of a whole page.
+- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away, and the focus goes to the nearest thing around
+  it that is still there. Pass `focusAfter`, such as a ref to the list with `tabIndex={-1}`, where another place is better. The page does not scroll in either case. `takeFocus` is for an error in the place of a whole page.
 - **Freshness line** takes the time of the last refresh that worked, so leave it as it is when one fails, and say that in an alert. The host moves `now` on. A time that can't be read is
   "Update time unknown", never fresh. While `refreshing`, data that is already old still says so.
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.
