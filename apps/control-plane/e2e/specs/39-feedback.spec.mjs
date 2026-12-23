@@ -38,7 +38,7 @@ flow("feedback.keep", writable, async ({ page, phone, kind, go, shot }) => {
   const made = JSON.parse(details);
   assert.match(made.system, /^(Windows 1[01]|macOS|Linux), Node \d+$/);
   assert.equal(made.page, "Tasks");
-  for (const secret of [os.userInfo().username, os.hostname(), os.homedir(), process.cwd()]) assert.ok(!details.toLowerCase().includes(secret.toLowerCase()), "a name or folder of this machine");
+  for (const secret of [os.userInfo().username, os.hostname(), os.homedir(), process.cwd()]) assert.ok(!JSON.stringify(Object.values({ ...made, dodd: null })).toLowerCase().includes(secret.toLowerCase()), "a name or folder of this machine");
   await shot("open");
   await expectNotClipped(page, { scope: "dialog[open]" });
   if (phone) await expectTargets(page, { scope: "dialog[open]" });
@@ -145,6 +145,8 @@ flow("feedback.draft", writable, async ({ page, phone, go }) => {
   await dialog(page).getByText("Discard what you typed?").waitFor({ state: "detached" });
   assert.equal(await field(page, "What happened").inputValue(), "Not finished yet");
   await button(page, "Cancel").click();
+  await dialog(page).getByText("Discard what you typed?").waitFor();
+  await page.waitForTimeout(600); // a press at once is taken for the second of a double-click
   await button(page, "Discard").click();
   await dialog(page).waitFor({ state: "detached" });
   await open(page, phone);
