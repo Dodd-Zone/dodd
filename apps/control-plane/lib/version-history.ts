@@ -63,7 +63,7 @@ export const atWork = (last: Status | null, now: number): AtWork | null => (last
 export function workInWords({ kind, what }: AtWork, names: Record<string, string> = {}): string {
   if (kind === "restart") return "The dashboard is restarting. This page loads again when it is back.";
   if (kind === "either") return "An update or a restart has just started. This page loads again when the dashboard is back.";
-  const list = what.map((w) => inWords(w).replace(/^\S+/, (repo) => names[repo] ?? repo)).join(", ");
+  const list = what.map((w) => inWords(w).replace(/^\S+/, (repo) => names[repo] ?? (repo === "core" ? "Dodd core" : repo))).join(", ");
   return `An update is running${list ? `: ${list}` : ""}. The dashboard restarts, and this page loads again when it is back.`;
 }
 
@@ -178,28 +178,43 @@ export function noteInWords({ pack, message, stale }: InstallStatus["packNotes"]
   return detail ? [lead, detail] : [lead];
 }
 
+const RECOVER = "node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes";
+/** Why a run failed: as the end of the alert's sentence where it reads as one, and what the updater said beyond that for the fold. */
+function whyFailed(error: string | null | undefined, name: string): { lead: string; end: string; sources?: AlertSource[] } {
+  const { lead, detail } = plainProblem(error ?? "", "");
+  return { lead, end: lead ? `: ${lead.replace(/\.$/, "")}.` : ".", sources: detail ? [{ name, reason: detail }] : undefined };
+}
+
 /** What is wrong with this install, above the rows. `told`: the packs whose own row says why they do not run. An update that waits or runs is not here: its alert has the page's own button. */
 export function installAlerts(s: InstallStatus, told: string[] = []): PageAlert[] {
   const problems = s.packProblems.filter((p) => !told.includes(p.module));
   const out: PageAlert[] = [];
   const last = s.lastUpdateSuperseded || s.staging ? null : s.lastUpdate;
   const run = last && kindOf(last) === "restart" ? "restart" : "update";
+  const why = whyFailed(last?.error, run === "restart" ? "Restart" : "Update");
   if (last?.state === "blocked") {
     out.push({
       key: "blocked", tone: "warning", clear: true,
-      text: `The last ${run} was blocked, so nothing was stopped or changed. ${last.error ? `${last.error} ` : ""}Close what blocks it, then ${run} again.`,
-      sources: last.blockers?.map((b) => ({ name: b, reason: "uses the folders that the update replaces" })),
+      text: `The last ${run} was blocked, so nothing was stopped or changed. ${why.lead ? `${why.lead} ` : ""}Close what blocks it, then ${run} again.`,
+      sources: [...(last.blockers ?? []).map((b) => ({ name: b, reason: "uses the folders that the update replaces" })), ...(why.sources ?? [])],
     });
   } else if (last?.state === "rollback-incomplete") {
     out.push({
       key: "failed", tone: "error", clear: true,
-      text: "The last update failed. The release from before is back, but files that changed since the update began were left alone. Restore them, then run node ops/scripts/upgrade.mjs --recover --ws <workspace> --yes in the folder of the core. With --keep-changes they stay as they are.",
-      sources: last.error ? [{ name: "Update", reason: last.error }] : undefined,
+      text: "The last update failed. The version from before is back, but files that changed since the update began were left alone. Decide if you restore or keep them; the command for each is under Details.",
+      sources: [
+        ...(last.error ? [{ name: "Update", reason: last.error }] : []),
+        { name: "After you restored them", reason: `run ${RECOVER} in the folder of the core` },
+        { name: "To keep them as they are", reason: `run ${RECOVER} --keep-changes in the folder of the core` },
+      ],
     });
   } else if (last && UPDATE[last.state]?.kind === "failed") {
-    out.push({ key: "failed", tone: "error", clear: true, text: `The last ${run} failed: ${last.error || UPDATE[last.state]!.label}`, retry: last.state === "failed" || last.upgradeState === "updated" ? "restart" : undefined });
+    out.push({ key: "failed", tone: "error", clear: true, text: `The last ${run} failed${why.end} ${last.state === "rolled-back" ? "The version from before is back." : why.sources ? "Read the details, then retry the restart." : "Retry the restart."} The log is under Update history.`, sources: why.sources, retry: last.state === "failed" || last.upgradeState === "updated" ? "restart" : undefined });
   }
-  if (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) out.push({ key: "command-line", tone: "error", text: `The last command-line upgrade failed: ${s.lastCliUpgrade.error || "its log has the output"}` });
+  if (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) {
+    const { end, sources } = whyFailed(s.lastCliUpgrade.error, "Upgrade");
+    out.push({ key: "command-line", tone: "error", text: `The last command-line upgrade failed${end} The log is under Update history.`, sources });
+  }
   const unreachable = s.lastCheck?.repos.filter((r) => r.fetchError) ?? [];
   if (unreachable.length) out.push({ key: "check", tone: "warning", text: "The last release check could not reach every release. The versions below may be older than what is out.", sources: unreachable.map((r) => ({ name: r.name, reason: r.fetchError })) });
   if (problems.length) out.push({ key: "packs", tone: "warning", text: problems.length < 3 ? problems.map(problemInWords).join(" ") : `${problems.length} parts of packs are not loaded.`, sources: problems.map((p) => ({ name: p.module, reason: p.message })) });

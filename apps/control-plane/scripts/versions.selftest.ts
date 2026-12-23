@@ -13,7 +13,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { InstallStatus, MigrationRow, PackRelease, ReleaseCheckRepo } from "../lib/data/install";
 import type { PackStateRow } from "../lib/pack-state";
 import type { VersionsPage } from "../lib/pages/versions";
-import { atWork, historyRows, installAlerts, inWords, noteInWords, waitingMigrations, workInWords } from "../lib/version-history";
+import { atWork, historyRows, installAlerts, inWords, noteInWords, waitingMigrations, workInWords, type WaitingMigration } from "../lib/version-history";
 import { shownState, stillSo } from "../lib/pack-row";
 import { releaseTagText, versionRows, waitingUpdates } from "../lib/version-rows";
 
@@ -160,7 +160,7 @@ test("what is at work", () => {
   assert.deepEqual([at("starting", 11), at("updated", 1), atWork(null, NOW)], [null, null, null], "too old, over, and gone because another window cleared the message");
   assert.equal(at("stopping", 1, { what: [] })!.kind, "restart");
   assert.equal(at("preparing", 1, { what: undefined })!.kind, "either");
-  assert.equal(workInWords(at("upgrading", 1)!, { "tree-repo": "Tree keeper" }), "An update is running: core 0.64.0 to 0.65.0, Tree keeper 1.0.0 to 1.1.0. The dashboard restarts, and this page loads again when it is back.");
+  assert.equal(workInWords(at("upgrading", 1)!, { "tree-repo": "Tree keeper" }), "An update is running: Dodd core 0.64.0 to 0.65.0, Tree keeper 1.0.0 to 1.1.0. The dashboard restarts, and this page loads again when it is back.");
   assert.match(workInWords({ kind: "restart", what: [] }), /^The dashboard is restarting\./);
   assert.match(workInWords({ kind: "either", what: [] }), /^An update or a restart has just started\./);
   assert.deepEqual(historyRows(install({ lastUpdate: lastUpdate("stopping", 1, { what: [] }) }), NOW)[0]!.state, { kind: "running", label: "Restarting" });
@@ -190,8 +190,19 @@ test("the alerts", () => {
   assert.equal(installAlerts(install({ lastUpdate: lastUpdate("failed", 60) }))[0]!.retry, "restart");
   assert.match(installAlerts(install({ lastUpdate: lastUpdate("failed", 60, { what: [], error: "The port is taken" }) }))[0]!.text, /^The last restart failed: The port is taken/, "a restart is not called an update");
   const [half] = installAlerts(install({ lastUpdate: lastUpdate("rollback-incomplete", 60, { error: "2 files changed since" }) }));
-  assert.match(half!.text, /files that changed since the update began were left alone.*upgrade\.mjs --recover --ws <workspace> --yes/);
-  assert.deepEqual([half!.retry, half!.sources], [undefined, [{ name: "Update", reason: "2 files changed since" }]]);
+  assert.match(half!.text, /files that changed since the update began were left alone.*the command for each is under Details\.$/);
+  assert.doesNotMatch(half!.text, /upgrade\.mjs|--/, "the commands are in the fold");
+  assert.equal(half!.retry, undefined);
+  assert.deepEqual(half!.sources![0], { name: "Update", reason: "2 files changed since" });
+  assert.match(half!.sources![1]!.reason!, /upgrade\.mjs --recover --ws <workspace> --yes in/);
+  assert.match(half!.sources![2]!.reason!, /upgrade\.mjs --recover --ws <workspace> --yes --keep-changes in/);
+  const text = (state: string, error: string | null, over: object = {}) => installAlerts(install({ lastUpdate: lastUpdate(state, 60, { error, ...over }) }))[0]!;
+  assert.equal(text("rolled-back", "The build failed.").text, "The last update failed: The build failed. The version from before is back. The log is under Update history.");
+  assert.equal(text("failed", null).text, "The last update failed. Retry the restart. The log is under Update history.");
+  const tool = "the new release did not start: exit 1; run node ops/scripts/upgrade.mjs --recover";
+  assert.deepEqual([text("failed", tool).text, text("failed", tool).sources], ["The last update failed. Read the details, then retry the restart. The log is under Update history.", [{ name: "Update", reason: tool }]], "a tool's own words are in the fold");
+  const upgrade = (error: string | null) => installAlerts(install({ lastCliUpgrade: { state: "failed", error } as unknown as InstallStatus["lastCliUpgrade"] }))[0]!;
+  assert.deepEqual([upgrade(tool).text, upgrade(tool).sources![0]!.reason], ["The last command-line upgrade failed. The log is under Update history.", tool]);
   assert.deepEqual(keys({ lastCheck: check([repo("tools", "1.0.0", { fetchError: "offline" })]), packProblems: [{ module: "m", message: "needs core 0.66" }] }), ["check", "packs"]);
   assert.deepEqual(installAlerts(install({ packProblems: [{ module: "maps", message: "needs core 0.66" }] }), ["maps"]), [], "the row of the pack says it");
   const problems = (...messages: string[]) => installAlerts(install({ packProblems: messages.map((message, n) => ({ module: `m${n}`, message })) }))[0]!;
@@ -214,10 +225,10 @@ test("the list as it is drawn", async () => {
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
   const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
-  const draw = (s: InstallStatus | null, states: PackStateRow[], query = "tab=versions") => {
+  const draw = (s: InstallStatus | null, states: PackStateRow[], query = "tab=versions", migrations: WaitingMigration[] = []) => {
     const view = {
       rows: versionRows(s, states, [], {}, NOW), about: {}, core: [], packsRead: true, checkedAt: null, checkUnread: false, partial: [], counts: {}, asOf: new Date(NOW).toISOString(),
-      install: s && { staging: s.staging, running: null, alerts: installAlerts(s), migrations: [], migrated: 3, unreleased: [], noneUnreleased: "Nothing", history: historyRows(s, NOW), packNotes: [] },
+      install: s && { staging: s.staging, running: null, alerts: installAlerts(s), migrations, migrated: 3, unreleased: [], noneUnreleased: "Nothing", history: historyRows(s, NOW), packNotes: [] },
     } satisfies VersionsPage & object;
     return renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: "/system" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(VersionsList, { view })))));
   };
@@ -230,6 +241,10 @@ test("the list as it is drawn", async () => {
   assert.equal(html.match(/role="switch"/g)?.length, 3, "a switch for each pack and one for the shortcuts, none for the core");
   assert.ok(html.includes('href="/system?tab=versions&amp;pack=backups"'), "a row is a link that keeps the tab");
   assert.match(html, /None\. This workspace has every change that this core expects \(3 done\)/);
+
+  const waits = draw(two, [], "tab=versions", waitingMigrations([{ id: "0021-example", title: "Example", state: "consent", detail: "Moves the settings of one job." }]));
+  assert.match(waits, /0021-example.*Needs your yes.*Moves the settings of one job\..*migrate\.mjs --apply 0021-example.*Copy: the command for 0021-example/s);
+  assert.doesNotMatch(waits, /None\. This workspace has every change/);
 
   const staging = draw({ ...two, staging: true }, [pack("backups")]);
   assert.match(staging, /This is the staging dashboard/);

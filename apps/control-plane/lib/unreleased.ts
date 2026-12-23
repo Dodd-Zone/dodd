@@ -11,8 +11,6 @@
 import type { InstallStatus, ReleaseCheckRepo } from "@/lib/data/install";
 import type { FoldRow } from "./version-history";
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-
 function rowFor(r: ReleaseCheckRepo, checkedAt: string): FoldRow {
   const label = r.kind === "core" || r.name === "dodd-core" ? "Dodd core" : r.name;
   const checked = { label: "Checked", at: checkedAt };
@@ -20,20 +18,17 @@ function rowFor(r: ReleaseCheckRepo, checkedAt: string): FoldRow {
   if (!u) {
     return {
       key: r.name,
-      title: `${label}: release branch not read`,
+      title: `${label}: what waits is not known`,
       state: { kind: "unknown", label: "Not known" },
       fields: [{ label: "Error", value: r.unreleasedError || "The release check recorded no branch" }, checked],
     };
   }
-  const since = u.base ? `since v${u.base}` : "with no release yet";
   const lines = u.changes.map((c) => (c.pr != null ? `#${c.pr} ${c.title}` : `${c.sha.slice(0, 7)} ${c.title}`));
   const more = u.count > u.changes.length ? [`and ${u.count - u.changes.length} more`] : [];
-  const allPrs = u.changes.length > 0 && u.changes.every((c) => c.pr != null) && !more.length;
-  const what = plural(u.count, allPrs ? "merged PR" : "change");
   const finish = u.prepared ? `merge the release PR into main, then release.mjs ${u.prepared} --finish` : "";
   return {
     key: r.name,
-    title: u.prepared ? `${label}: release ${u.prepared} prepared on ${u.branch}` : u.count ? `${label}: ${what} on ${u.branch} ${since}` : `${label}: nothing waiting on ${u.branch}`,
+    title: u.prepared ? `${label}: release ${u.prepared} is prepared` : `${label}: ${u.count === 0 ? "nothing waits" : u.count === 1 ? "1 change waits" : `${u.count} changes wait`} for a release`,
     state: u.prepared ? { kind: "waiting", label: "Prepared" } : u.count ? { kind: "waiting", label: "Waiting" } : { kind: "done", label: "Released" },
     fields: [
       { label: "Branch", value: u.branch },
@@ -57,6 +52,6 @@ export function unreleasedRows(check: InstallStatus["lastCheck"]): FoldRow[] {
 /** What stands there when it has no rows. */
 export function unreleasedEmptyText(check: InstallStatus["lastCheck"]): string {
   return check
-    ? "The last release check did not look at the release branches, because an older core ran it. Check for releases does."
-    : "Not checked yet. Check for releases also looks at the release branch of the core and of each pack.";
+    ? "The last release check did not look for changes that wait, because an older core ran it. Check for releases does."
+    : "Not checked yet. Check for releases also looks for changes to the core and to each pack that no release has yet.";
 }

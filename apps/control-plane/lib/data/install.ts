@@ -340,18 +340,6 @@ export async function getInstallStatus(): Promise<InstallStatus> {
   };
 }
 
-/** What needs a person: migrations waiting, packs that do not fit, a newer release. */
-export function installAttentionCount(s: InstallStatus): number {
-  return (
-    s.migrations.filter((m) => m.state === "pending" || m.state === "consent" || m.state === "manual" || m.state === "error").length +
-    s.packProblems.length +
-    (s.newerRelease ? 1 : 0) +
-    s.packs.filter((p) => p.newerRelease).length +
-    (s.migrationsError ? 1 : 0) +
-    ((s.lastUpdate && !s.lastUpdateSuperseded && ["failed", "rolled-back", "rollback-incomplete", "blocked"].includes(s.lastUpdate.state)) || (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) ? 1 : 0)
-  );
-}
-
 /** Releases waiting for this install, from local tags only (release-check fetches
  *  them): what Needs you shows. Cheap: no migrate.mjs run. Staging gets none. */
 export async function releasesWaiting(): Promise<{ name: string; from: string; to: string }[]> {

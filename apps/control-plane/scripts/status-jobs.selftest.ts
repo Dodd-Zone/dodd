@@ -172,34 +172,35 @@ const branch = (over: Partial<UnreleasedOnBranch> = {}): UnreleasedOnBranch => (
 });
 const lastCheck = (repos: ReleaseCheckRepo[]) => ({ checkedAt, errors: [], repos });
 
-check("unreleased: merged PRs on stage, core first and named as such, with the titles", () => {
+check("unreleased: what waits in plain words, core first and named as such, with the titles of the changes", () => {
   const rows = unreleasedRows(lastCheck([rb("dodd-core", { unreleased: branch() }), rb("dodd-acme", { latest: "0.8.0", unreleased: branch({ base: "0.8.0", count: 1, changes: [{ sha: "031604d", pr: 22, title: "teamcity-connect: an empty stale lock" }] }) })]));
-  assert.deepEqual(rows.map((r) => r.title), ["Dodd core: 2 merged PRs on stage since v0.27.0", "dodd-acme: 1 merged PR on stage since v0.8.0"]);
+  assert.deepEqual(rows.map((r) => r.title), ["Dodd core: 2 changes wait for a release", "dodd-acme: 1 change waits for a release"]);
   assert.deepEqual(rows[0].state, { kind: "waiting", label: "Waiting" });
   const fields = Object.fromEntries(rows[0].fields.map((f) => [f.label, f]));
   assert.deepEqual(fields.Changes.list, ["#110 Widget and Dodd status: no false alarms", "#108 Release from a detached tag"]);
+  assert.deepEqual([fields.Branch.value, fields.Since.value], ["stage", "v0.27.0"], "the branch and the release are in the fold");
   assert.equal(fields.Compare.value, "https://github.com/org/repo/compare/v0.27.0...stage");
   assert.equal(fields.Compare.copy, true);
 });
 check("unreleased: nothing waiting is done, and says so", () => {
   const [row] = unreleasedRows(lastCheck([rb("dodd-core", { unreleased: branch({ count: 0, changes: [] }) })]));
-  assert.equal(row.title, "Dodd core: nothing waiting on stage");
+  assert.equal(row.title, "Dodd core: nothing waits for a release");
   assert.deepEqual(row.state, { kind: "done", label: "Released" });
 });
 check("unreleased: a prepared release says what finishes it", () => {
   const [row] = unreleasedRows(lastCheck([rb("dodd-core", { unreleased: branch({ prepared: "0.28.0" }) })]));
-  assert.equal(row.title, "Dodd core: release 0.28.0 prepared on stage");
+  assert.equal(row.title, "Dodd core: release 0.28.0 is prepared");
   assert.equal(row.fields.find((f) => f.label === "Prepared")!.value, "0.28.0: merge the release PR into main, then release.mjs 0.28.0 --finish");
   assert.deepEqual(row.state, { kind: "waiting", label: "Prepared" });
 });
-check("unreleased: direct commits and a capped list say changes, with the rest counted", () => {
+check("unreleased: a direct commit has its short id, and the rest of a capped list is counted", () => {
   const [row] = unreleasedRows(lastCheck([rb("dodd-core", { unreleased: branch({ count: 3, changes: [{ sha: "abcdef1234", pr: null, title: "Docs straight on stage" }] }) })]));
-  assert.equal(row.title, "Dodd core: 3 changes on stage since v0.27.0");
+  assert.equal(row.title, "Dodd core: 3 changes wait for a release");
   assert.deepEqual(row.fields.find((f) => f.label === "Changes")!.list, ["abcdef1 Docs straight on stage", "and 2 more"]);
 });
 check("unreleased: a branch that could not be read is not known, with the error", () => {
   const [row] = unreleasedRows(lastCheck([rb("dodd-acme", { unreleased: null, unreleasedError: "Could not read from remote repository." })]));
-  assert.equal(row.title, "dodd-acme: release branch not read");
+  assert.equal(row.title, "dodd-acme: what waits is not known");
   assert.equal(row.fields[0].value, "Could not read from remote repository.");
   assert.deepEqual(row.state, { kind: "unknown", label: "Not known" });
 });

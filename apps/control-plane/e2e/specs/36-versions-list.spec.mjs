@@ -84,6 +84,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   const on = async (name) => page.getByRole("switch", { name: `Pack ${name}` }).isChecked();
   assert.deepEqual([await on("backups"), await on("notes")], [true, false]);
   for (const heading of ["Migrations waiting", "Waiting for a release", "Update history", "Keyboard"]) await page.getByRole("heading", { name: heading }).waitFor();
+  await page.locator(".dodd-versions summary").filter({ hasText: "Dodd core: 1 change waits for a release" }).waitFor();
   assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer in the list");
   await expectAccessible(page);
 
@@ -181,7 +182,7 @@ flow("versions.states", desktop, async ({ page, go }) => {
   const again = async (status) => { writeUpdate(ws, status); await go(url()); };
   try {
     await again({ state: "rolled-back", error: "The build of the dashboard failed" });
-    await alert(page, "The last update failed: The build of the dashboard failed").waitFor();
+    await alert(page, "The last update failed: The build of the dashboard failed. The version from before is back. The log is under Update history.").waitFor();
     await button(page, "Clear message").waitFor();
     assert.match(await said(page, "Dodd core"), /Update failed/);
     await expectAccessible(page);
@@ -201,6 +202,9 @@ flow("versions.states", desktop, async ({ page, go }) => {
     assert.equal(await page.getByText("Update failed").count(), 0, "a restart that failed marks no row");
     await again({ state: "rollback-incomplete", error: "1 file changed since" });
     await alert(page, "files that changed since the update began were left alone").waitFor();
+    assert.equal(await page.getByText(/upgrade\.mjs --recover/).filter({ visible: true }).count(), 0, "a command is not in the sentence");
+    await alert(page, "were left alone").getByText("Details").click();
+    await alert(page, "were left alone").getByText(/upgrade\.mjs --recover --ws <workspace> --yes --keep-changes/).waitFor();
     assert.match(await said(page, "backups"), /Update failed/);
     writeUpdate(ws, null);
 
@@ -292,7 +296,7 @@ flow("versions.running", desktop, async ({ page, go }) => {
   writeUpdate(ws, { state: "upgrading", at: ago(0) });
   try {
     await go(url());
-    await alert(page, "An update is running: core 0.63.0 to 0.64.0, backups 1.4.0 to 1.4.2.").waitFor();
+    await alert(page, "An update is running: Dodd core 0.63.0 to 0.64.0, backups 1.4.0 to 1.4.2.").waitFor();
     await mark(page);
     writeUpdate(ws, null);
     status = { state: "updated", at: new Date().toISOString() };
