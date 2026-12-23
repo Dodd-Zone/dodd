@@ -10,11 +10,12 @@ import { ProjectAccessForm } from "@/components/projects/ProjectAccessForm";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
 import { accessRows } from "@/lib/project-access";
 import type { ViewCapabilitiesResult } from "@/lib/project-app-api";
+import { pausedLine } from "@/lib/review-paused";
 
 /** Why an app has nothing to grant, in words; the link after it goes to the review that can change that. */
 const WHY: Record<string, string> = {
-  none: "Project apps are paused on this machine until the current set is approved.",
-  corrupt: "The activation state is damaged, so no project app runs.",
+  none: pausedLine("activation", false),
+  corrupt: pausedLine("activation", true),
   unapproved: "This app has not been approved, so it does not run and cannot be granted anything.",
   damaged: "The approved copy of this app is damaged, so it does not run.",
   invalid: "The approved view.yaml is not valid, so the app does not run and cannot be granted anything",

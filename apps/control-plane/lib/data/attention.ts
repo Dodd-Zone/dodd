@@ -13,6 +13,7 @@ import type { Decision, Task } from "@dodd/tasks";
 import { answerPreconditionOf } from "@dodd/tasks/decisions";
 import { isDueToday, isOpen, isOverdue, isReadyForAgent, localDate } from "@dodd/tasks/derive";
 import type { AttentionAction } from "@/components/shell/AttentionActions";
+import { pausedWords } from "@/lib/review-paused";
 
 export type { AttentionAction };
 
@@ -266,8 +267,8 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
       items.push({
         id: "lessons:paused",
         severity: "attention",
-        title: n < 0 ? "Lessons are paused: the approval state is damaged" : `Lessons are paused: approve the current ${n} lesson${n === 1 ? "" : "s"} once`,
-        reason: "no lesson is injected on this machine until you approve the current set in Review",
+        title: pausedWords("lesson", n < 0).title,
+        reason: n < 0 ? "the record of approved lessons is damaged or can't be read; agents get none until you approve the current set" : `approve the current ${n} lesson${n === 1 ? "" : "s"} once; agents get none before that`,
         href: "/review/lessons",
         source: "lessons",
       });

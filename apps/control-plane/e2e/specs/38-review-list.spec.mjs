@@ -626,6 +626,215 @@ flow("review.window", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(Math.round((await panel(page).boundingBox()).width), 760));
 });
 
+flow("review.page", both, async ({ page, phone, go, shot }) => {
+  const q = await queue(), writes = watchWrites(page), n = phone ? "a" : "b";
+  const pageOf = (id, more = "") => `${dashboard.base}/review/${id.slice(0, id.indexOf(":"))}/${encodeURIComponent(id.slice(id.indexOf(":") + 1))}${more}`;
+  const whatWaits = page.locator(".dodd-record").getByRole("link", { name: "What waits" });
+  for (const kind of ["question", "candidate", "lesson", "update", "activation", "proposal", "inbound", "feedback"]) {
+    const item = q.items.find((i) => i.kind === kind && i.decidable && !i.leftover);
+    if (!item) continue; // decided by a flow before
+    await go(pageOf(item.id));
+    await heading(page).filter({ hasText: item.title.slice(0, 40) }).waitFor();
+    await button(page, item.actions[0].label).waitFor();
+    if (["update", "activation", "lesson"].includes(kind)) {
+      await panel(page).getByRole("tab", { name: /Compare files/ }).press("Enter");
+      await eventually(() => assert.equal(query(page).get("pane"), "compare"));
+    }
+    await shot(`page-${kind}`);
+    await expectNotClipped(page);
+    await expectAccessible(page);
+    if (phone) await expectTargets(page, { scope: ".dodd-record" });
+  }
+
+  // From the panel, with an id that holds what an address uses itself, and back to the same filter.
+  const cid = `log:missions/fern/summary.md#draft-${n}`, id = addCandidate(ws, cid, `Fern ${n} lesson`);
+  await go(url("?q=fern&kind=candidate"));
+  await openRow(page, `Fern ${n} lesson`);
+  await noteOf(page).fill("Known already.");
+  if (phone) await go(pageOf(id, "?q=fern&kind=candidate"));
+  else {
+    await settled(page); // the panel refuses a press in its first half second
+    await panel(page).getByRole("link", { name: "Open full page" }).click();
+  }
+  await page.waitForURL(pageOf(id, "?q=fern&kind=candidate"));
+  await page.locator(".dodd-record").waitFor();
+  assert.equal(await noteOf(page).inputValue(), "Known already.", "the note is the same one");
+  // It can be read again there, and changed while it is open.
+  editQueue(ws, "candidate", (all) => { all.find((i) => i.cid === cid).draft.summary = "Another summary of the fern."; });
+  await press(page, "Reject");
+  await bar(page).getByText("review the new revision").waitFor();
+  await panel(page).getByText("Another summary of the fern.").first().waitFor();
+  await press(page, "Review it");
+  assert.equal(await noteOf(page).inputValue(), "Known already.");
+  const before = parseInt(await menu(page, phone), 10);
+  await press(page, "Reject");
+  await said(page).filter({ hasText: "Keeps it as rejected" }).waitFor();
+  assert.equal(await bar(page).getByText("Queue clear").count(), 0, "nobody looked at what else waits");
+  await eventually(async () => assert.equal(parseInt(await menu(page, phone), 10), before - 1, "the menu follows"));
+  assert.equal(writes().length, 2, "opening writes nothing");
+  await whatWaits.click();
+  await page.waitForURL(url("?q=fern&kind=candidate"));
+  await page.getByText("No items match these filters").waitFor();
+  assert.equal(await row(page, `Fern ${n}`).count(), 0, "the list knows it, too");
+
+  // Decided, never there, and gone while it is open.
+  await go(pageOf(id));
+  await panel(page).getByText(/^It was decided/).waitFor();
+  await whatWaits.waitFor();
+  assert.deepEqual(await typedFor(page), []);
+  await go(pageOf("question:Q-neverasked"));
+  await panel(page).getByText("Nothing waits under this address. It never did, or nothing records what became of it.").waitFor();
+  await whatWaits.waitFor();
+  const gone = addCandidate(ws, `c-moss-${n}`, "Moss lesson");
+  await go(pageOf(gone));
+  await button(page, "Accept").waitFor();
+  editQueue(ws, "candidate", (all) => all.splice(all.findIndex((i) => i.cid === `c-moss-${n}`), 1));
+  await press(page, "Accept");
+  await panel(page).getByText("This item doesn't wait any more, and nothing records a decision about it.").waitFor();
+  await whatWaits.waitFor();
+  // A kind that isn't one: the page for an address that leads nowhere (its loading screen was sent before, so the status is 200).
+  await page.goto(`${dashboard.base}/review/nonsense/x`);
+  await page.getByRole("heading", { name: /not found/i }).first().waitFor();
+});
+
+const box = (page, title) => page.getByRole("checkbox", { name: new RegExp(`^Choose .*${title}`) });
+const reasonOf = (page) => page.getByRole("textbox", { name: "Reason", exact: true });
+const rejectAll = (page, n) => page.getByRole("button", { name: n ? `Reject ${n}` : "Reject", exact: true });
+const started = (page) => page.getByRole("button", { name: "Select", exact: true });
+const alertOf = (page, text) => page.locator(".dodd-page > [data-part='list'] .dodd-alert").filter({ hasText: text });
+/** What the store keeps of an item: how it was decided, and why. */
+const kept = (which, cid) => { const i = JSON.parse(fs.readFileSync(fileOf(ws, which === "idea" ? ".dodd/proposals/queue.json" : ".dodd/lessons/queue.json"), "utf8")).items.find((x) => x.cid === cid); return [i.status, i.decisionNote ?? i.outcome?.note]; };
+
+flow("review.several", both, async ({ page, phone, go, shot }) => {
+  const n = phone ? "pear" : "plum", writes = watchWrites(page);
+  addCandidate(ws, `c-${n}`, `The ${n} lesson`);
+  addIdea(ws, `p-${n}`, `The ${n} idea`);
+  addIdea(ws, `p-${n}-2`, `The ${n} other`);
+  addQuestion(ws, n, `Which ${n} question?`);
+  await go(url(`?q=${n}`));
+  await started(page).click();
+  await box(page, "lesson").waitFor();
+  assert.equal(await page.getByRole("checkbox").count(), 3, "a question is decided by itself");
+  assert.equal(await rejectAll(page).getAttribute("aria-disabled"), "true");
+  await box(page, "lesson").check();
+  await box(page, "idea").check();
+  assert.equal(await rejectAll(page, 2).getAttribute("aria-disabled"), "true", "it needs a reason");
+  const listAt = () => rows(page).first().evaluate((e) => Math.round(e.getBoundingClientRect().top)), before = await listAt();
+  await reasonOf(page).fill("Not this year.");
+  if (!phone) assert.equal(await listAt(), before, "typing doesn't move the list");
+  await settled(page);
+  await shot("several");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row a" });
+  assert.deepEqual(writes(), [], "choosing writes nothing");
+  // A row still opens: what is chosen can be read first, and stays chosen.
+  if (!phone) {
+    await openRow(page, `The ${n} idea`);
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    assert.equal(await box(page, "idea").isChecked(), true);
+  }
+  await settled(page);
+  await rejectAll(page, 2).dblclick();
+  await page.getByText("Rejected 2 items").first().waitFor();
+  await started(page).waitFor();
+  assert.deepEqual([kept("candidate", `c-${n}`), kept("idea", `p-${n}`), kept("idea", `p-${n}-2`)[0]], [["rejected", "Not this year."], ["rejected", "Not this year."], "pending"]);
+  assert.deepEqual(writes(), ["POST /api/review/reject-several"], "a double press sends once");
+  await eventually(async () => assert.equal(await rows(page).count(), 2, "the two that were left out"));
+  await started(page).click();
+  assert.equal(await reasonOf(page).inputValue(), "", "the reason went with them");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await page.getByRole("checkbox").count(), 0);
+});
+
+flow("review.several-part", desktop, async ({ page, go }) => {
+  for (const name of ["one", "two", "three"]) addIdea(ws, `p-sloe-${name}`, `Sloe ${name}`);
+  const route = "/api/review/reject-several", still = () => reasonOf(page).inputValue();
+  await go(url("?q=sloe"));
+  await started(page).click();
+  for (const name of ["one", "two", "three"]) await box(page, name).check();
+  await reasonOf(page).fill("Too much.");
+  // No answer: nobody knows, everything stays as it was, and it can be sent again.
+  await page.route((u) => u.pathname === route, (r) => r.abort());
+  await rejectAll(page, 3).click();
+  await alertOf(page, "3 of 3 didn't go through as asked").waitFor();
+  assert.equal(await still(), "Too much.");
+  await page.unrouteAll();
+  // One was changed since it was chosen, and the server never hears of another: the third goes through, and each of the two is named with its reason.
+  // The route takes only a request that the page itself sent, so its answer is left as it is.
+  editQueue(ws, "idea", (all) => { all.find((i) => i.cid === "p-sloe-two").draft.summary = "Another summary."; });
+  await page.route((u) => u.pathname === route, (r) => {
+    const { items, reason } = r.request().postDataJSON();
+    return r.continue({ postData: JSON.stringify({ items: items.filter((i) => i.id !== "proposal:p-sloe-three"), reason }) });
+  });
+  await rejectAll(page, 3).click();
+  await alertOf(page, "2 of 3 didn't go through as asked").waitFor();
+  assert.deepEqual([kept("idea", "p-sloe-one"), kept("idea", "p-sloe-two")[0], kept("idea", "p-sloe-three")[0]], [["rejected", "Too much."], "pending", "pending"]);
+  await page.getByText("The answer doesn't say what became of it.").first().waitFor({ state: "attached" });
+  assert.deepEqual([await still(), await box(page, "two").isChecked(), await box(page, "three").isChecked()], ["Too much.", false, true], "what changed is read again before it is chosen again");
+  await page.unrouteAll();
+  await rejectAll(page, 1).click();
+  await started(page).waitFor();
+  assert.deepEqual([kept("idea", "p-sloe-three"), kept("idea", "p-sloe-two")[0]], [["rejected", "Too much."], "pending"]);
+});
+
+flow("review.leftover-all", desktop, async ({ page, go }) => {
+  const added = spawnSync(process.execPath, ["--import", "tsx", path.join(APP, "e2e", "fixtures", "review.mjs"), ws, "leftovers"], { cwd: APP, encoding: "utf8", windowsHide: true });
+  assert.equal(added.status, 0, added.stderr);
+  const left = async () => (await queue()).items.filter((i) => i.leftover);
+  const all = (await left()).filter((i) => i.title.includes("Leftover of")), writes = watchWrites(page);
+  assert.equal(all.length, 3);
+  await go(url("?q=leftover+of"));
+  await page.getByRole("button", { name: "Decline all 3", exact: true }).click();
+  await page.getByText("Decline all 3? This closes them for good, and nothing more of them is written.").waitFor();
+  assert.deepEqual(writes(), [], "the first press only asks");
+  // One fails: the others are done, and it is named.
+  let first = true;
+  await page.route((u) => u.pathname === "/api/knowledge-updates", (r) => (first ? (first = false, r.fulfill({ status: 500, json: { error: "The file is locked" } })) : r.fallback()));
+  await settled(page);
+  await page.getByRole("button", { name: "Decline 3", exact: true }).dblclick();
+  await alertOf(page, "The file is locked.").waitFor();
+  assert.equal(writes().length, 3);
+  await eventually(async () => assert.deepEqual((await left()).filter((i) => i.title.includes("Leftover of")).map((i) => i.id), [all[0].id]));
+  await eventually(async () => assert.equal(await rows(page).count(), 1));
+  assert.equal(await page.getByRole("button", { name: /^Decline all/ }).count(), 0, "a single one is declined in its panel");
+});
+
+flow("review.paused", both, async ({ page, go, shot }) => {
+  const state = [".dodd/lessons/activations.json", ".dodd/activation/state.json"].map((rel) => fileOf(small, rel));
+  for (const file of state) fs.rmSync(file, { force: true });
+  await go(`${quiet.base}/review`);
+  const approve = page.getByRole("button", { name: "Approve current set" });
+  for (const [title, name, change] of [
+    ["Lessons are paused on this machine", "Title of quote-paths", () => writeLesson(small, "quote-paths", { summary: `Another summary, ${Date.now()}.` })],
+    ["Activation is paused on this machine", "claude/release", () => writeSkill(small, "release", `Changed at ${Date.now()}.`)],
+  ]) {
+    const notice = alertOf(page, title), set = page.getByRole("region", { name: `What would be approved: ${title}` });
+    await notice.waitFor();
+    assert.equal(await approve.count(), 0, "nothing can be approved before it was shown");
+    await notice.getByRole("button", { name: "Look at the set" }).click();
+    await set.getByText(name).waitFor();
+    assert.equal(await approve.getAttribute("aria-disabled"), "true");
+    await set.getByRole("checkbox", { name: "I reviewed this set" }).check();
+    await settled(page);
+    await shot(`paused-${title.split(" ")[0]}`);
+    await expectNotClipped(page);
+    await expectAccessible(page);
+    // It changes meanwhile: nothing is approved, and the new set has to be read.
+    change();
+    await approve.click();
+    await alertOf(page, /changed|moved/i).last().waitFor();
+    await eventually(async () => assert.equal(await set.getByRole("checkbox").isChecked(), false));
+    await set.getByRole("checkbox").check();
+    await approve.click();
+    await page.getByText(/Approved the \d+ shown/).first().waitFor();
+    await notice.waitFor({ state: "detached" });
+  }
+  for (const file of state) assert.ok(fs.existsSync(file));
+});
+
 flow("review.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, shot }) => {
   for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 844 });

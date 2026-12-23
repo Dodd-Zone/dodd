@@ -187,7 +187,7 @@ flow("lessons.address", desktop, async ({ page, go }) => {
   assert.equal(new URL(page.url()).pathname, "/review");
   await rows(page).filter({ hasText: "Ask before a refund above the limit" }).waitFor();
   assert.equal(await rows(page).count(), 2, "only the candidates");
-  for (const old of [url("?candidate=c2"), url("?tab=queue&candidate=c2"), `${dashboard.base}/review/candidate/c2`]) {
+  for (const old of [url("?candidate=c2"), url("?tab=queue&candidate=c2")]) {
     await go(old);
     assert.equal(new URL(page.url()).searchParams.get("item"), "candidate:c2", old);
     await page.locator(".dodd-panel").getByRole("heading", { name: "Name the bank in every alert" }).waitFor();
@@ -347,10 +347,10 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
 
       fs.writeFileSync(approvals, "{");
       await go(url());
-      await page.getByText("Lessons are paused: the approvals on this machine can't be read").waitFor();
+      await page.getByText("Lessons are paused on this machine. The record of approved lessons is damaged or can't be read").waitFor();
       fs.rmSync(approvals);
       await go(url());
-      await page.getByText("Lessons are paused: no session gets one until you approve them").waitFor();
+      await page.getByText("Lessons are paused on this machine. No lesson is approved here yet").waitFor();
       await page.getByText(`can't be read: Deliveries, Candidates and recurrences, ${PRS}`).waitFor();
       assert.deepEqual(await heads(page), ["Waiting for approval · 10"], "all but the one whose file is not valid now");
       await expectAccessible(page);

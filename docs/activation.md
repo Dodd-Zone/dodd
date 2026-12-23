@@ -165,7 +165,7 @@ approve code, the approve route, the Review page in a browser, or `state-backup 
 
 After the upgrade, on every machine: skill links in attached harness homes are removed by the
 next sync, the Stop-hook verify runs nothing, and no project app is served, until you click
-**Approve current set** once on `/review/activation`. `doctor` reports this; nothing approves
+**Approve current set** once, in Review at the notice that says so, or on `/review/activation`. `doctor` reports this; nothing approves
 by itself (`migrate --apply --yes`, an upgrade, sync and doctor write no approval). Lessons are not affected. Sessions started inside the workspace keep
 loading their skills natively throughout. Losing `.dodd/activation` in any way pauses these
 kinds again. A rollback to 0.51 ignores the store and links homes to the working folders again.

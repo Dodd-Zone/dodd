@@ -188,8 +188,9 @@ async function main() {
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"],
       "@/lib/review-reader": ["ReviewSources", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
-      "@/lib/activation-view": ["KIND_WORD", "STATE_WORD", "approvalOf", "groupName"],
-      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAction", "ReviewAskedBy", "ReviewEdit", "ReviewEvidence", "ReviewFile", "ReviewItemView", "UpdateRecord", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewReach", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions", "updateWaits"],
+      "@/lib/activation-view": ["KIND_WORD", "PROBLEM_WORD", "STATE_WORD", "approvalOf", "groupName"], "@/lib/pages/words": ["counted"],
+      "@/lib/review-paused": ["PausedKind", "pausedLine", "pausedWords"], "@/lib/unseen": ["visible"],
+      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAction", "ReviewAskedBy", "ReviewEdit", "ReviewEvidence", "ReviewFile", "ReviewItemView", "UpdateRecord", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewReach", "ReviewRecord", "ReviewSet", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions", "updateWaits"],
     };
     const problems = (text: string): string[] => {
       const found: string[] = [];
@@ -205,7 +206,7 @@ async function main() {
       for (const [m, name] of code.matchAll(/\bstore\s*(?:\.\s*(\w+)|\[)/g)) if (!["settings", "list"].includes(name)) found.push(m);
       return found;
     };
-    for (const rel of ["lib/review-queue.ts", "lib/data/review-queue.ts", "lib/data/review-item.ts", "app/api/review/queue/route.ts", "app/api/review/item/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
+    for (const rel of ["lib/review-paused.ts", "lib/unseen.ts", "lib/review-queue.ts", "lib/data/review-queue.ts", "lib/data/review-item.ts", "app/api/review/queue/route.ts", "app/api/review/item/route.ts"]) assert.deepEqual(problems(fs.readFileSync(path.join(APP, rel), "utf8")), [], rel);
     for (const bad of [
       'import * as lessons from "@dodd/lessons";', 'import lessons from "@dodd/lessons";', 'import lessons, { readQueue } from "@dodd/lessons";', 'import {\n  readQueue,\n  rejectCandidate as readAll,\n} from "@dodd/lessons";',
       'export * from "@dodd/lessons";', 'export { acceptCandidate } from "@dodd/lessons";', 'import { triggerJobByName } from "@/lib/jobs";', 'import { getJobsService } from "@/lib/jobs";', 'import { spawnSync } from "node:child_process";',
@@ -1035,6 +1036,9 @@ async function main() {
     assert.ok(!q.items.some((i) => i.kind === "lesson" || i.kind === "activation"));
     assert.equal(q.count, queue.count - 5);
     assert.equal(q.partial, false);
+    // What is shown is what is approved: the same groups, a check with its commands.
+    for (const n of q.notices) assert.deepEqual(n.set.approve.map((a) => a.id).sort(), Object.keys((n.actions[0]!.call as { body: { expected: object } }).body.expected).sort(), n.id);
+    for (const n of q.notices) for (const a of n.set.approve) assert.equal(a.commands.length > 0, a.kind === "Check", a.id);
     for (const n of q.notices) { const r = await send(reviewRequest(n.actions[0], { confirm: true })); assert.equal(r.status, 200, `${n.id}: ${JSON.stringify(r.body)}`); }
     assert.deepEqual((await loadReviewQueue()).notices, []);
     restore(clean);

@@ -50,6 +50,8 @@ export interface ListGroups<R> {
   keep?: string;
   folded?: readonly string[];
   within?: Pick<ListGroups<R>, "of" | "head" | "keep">;
+  /** What stands between the header of a group and its rows: what is done to all that are found of it. */
+  top?: (id: string, found: R[]) => ReactNode;
 }
 
 type Toolbar = Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
@@ -198,7 +200,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     const all = grouped.get(id)!;
     const head = headOf(groups!, id, all);
     const folds = groups!.keep ? { open: unfolded(id), onOpenChange: folding(all.length, (open) => fold(id, open)) } : {};
-    return <GroupHeader key={id} {...head} {...folds}>{rowList(String(head.label), rows)}</GroupHeader>;
+    return <GroupHeader key={id} {...head} {...folds}>{groups!.top?.(id, all)}{rowList(String(head.label), rows)}</GroupHeader>;
   };
   const partial = good?.partial ?? [];
   const retry = () => {

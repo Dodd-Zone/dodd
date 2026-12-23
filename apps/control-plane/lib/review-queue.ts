@@ -16,6 +16,7 @@ import type { ResolvedRoadmap, RoadmapSummary } from "@dodd/roadmaps/types";
 import { countsAsWaiting } from "@dodd/roadmaps/waiting";
 import type { ReviewRole } from "@/lib/review-state";
 import { isOpen, LESSON_WORD, updateWord } from "@/lib/review-index";
+import type { PausedKind } from "@/lib/review-paused";
 import { approvalOf, groupName, KIND_WORD, STATE_WORD } from "@/lib/activation-view";
 
 /** What an effect promises and the answer may take back: the confirmation then doesn't repeat it (lib/review-decision.ts). */
@@ -55,11 +56,21 @@ export interface ReviewOwnerAction {
 }
 export interface ReviewNotice {
   id: "lessons-paused" | "activation-paused";
-  kind: "lesson" | "activation";
+  kind: PausedKind;
   title: string;
+  /** What is wrong. */
+  why: string;
   effect: string;
   state: { word: string; role: ReviewRole };
+  /** What `actions` approve: the same reading, whose digests are in the request. It is read before anything can be approved. */
+  set: ReviewSet;
   actions: ReviewAction[];
+}
+/** The set that is approved at once. `remark`: which texts these are. `waiting`: what isn't in it, and why. */
+export interface ReviewSet {
+  remark: string;
+  approve: { id: string; kind: string; name: string; note: string; commands: { label: string; command: string }[] }[];
+  waiting: { name: string; reason: string }[];
 }
 /** One field of a candidate's draft that the advice to accept it changes; `value` is the advised one. The list cuts it. */
 export interface ReviewEdit {
