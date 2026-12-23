@@ -65,6 +65,34 @@ const changed = async (rel, content, run) => {
   try { await run(); } finally { put(rel, kept); }
 };
 
+/**
+ * What the page reads from now on arrives only when it is let in. The first reading has a new task of `key` in its numbers, so `letIn` can wait
+ * until it stands on the page, and knows nothing of what is saved after this.
+ */
+const holdReadings = async (page, key) => {
+  const waiting = [], numbers = page.locator(".dodd-project > .dodd-record-header .dodd-metric").filter({ hasText: "Open" });
+  let free = false;
+  await page.route((url) => url.pathname.startsWith("/projects/") && url.searchParams.has("_rsc"), async (route) => {
+    if (route.request().headers()["next-router-prefetch"]) return route.continue();
+    try {
+      const response = await route.fetch();
+      if (!free) await new Promise((go) => waiting.push(go));
+      await route.fulfill({ response });
+    } catch { /* the page was closed meanwhile */ }
+  });
+  const before = await text(numbers), task = `T-7${key.length}${key.charCodeAt(0)}`;
+  // Again until it is heard: the page may only just have begun to listen.
+  await eventually(async () => {
+    put(`content/tasks/${task}-meanwhile.md`, `---\nid: ${task}\ntitle: Made at ${Date.now()}\nstatus: todo\nowner: me\nproject: ${key}\n---\n`);
+    await new Promise((go) => setTimeout(go, 400));
+    assert.ok(waiting.length, "the page reads again");
+  });
+  return {
+    letIn: async () => { waiting.shift()(); await eventually(async () => assert.notEqual(await text(numbers), before)); },
+    end: () => { free = true; waiting.splice(0).forEach((go) => go()); },
+  };
+};
+
 flow("settings.save", { server: "empty" }, async ({ page, phone, go }) => {
   const [key, file] = phone ? ["PULSE", "content/projects/pulse/project.yaml"] : ["NOVA", NOVA];
   await go(url(key));
@@ -155,9 +183,13 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
 
   // What is typed while a save is on its way is a next change, also where something else is stored than was sent.
   const other = form(page).getByLabel(/^Add another name/);
-  let answer;
-  const held = new Promise((resolve) => { answer = resolve; });
-  await page.route("**/api/projects/ORBIT/settings", async (route) => { await held; await route.continue(); });
+  const holdSave = async () => {
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route("**/api/projects/ORBIT/settings", async (route) => { await held; await route.continue(); });
+    return answer;
+  };
+  let answer = await holdSave();
   await other.fill("First name");
   await press(page, "Save changes");
   await says(bar(page), /Saving/);
@@ -167,6 +199,36 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   await says(bar(page), /1 unsaved change: other name/);
   await press(page, "Save changes");
   await eventually(async () => assert.match(read(ORBIT), /First name[\s\S]*Second name/));
+
+  // Typed into while another field is saved, and changed by somebody else before that is done: it is said as well, and not replaced.
+  await says(bar(page), /Saved/);
+  answer = await holdSave();
+  await other.fill("Third name");
+  await press(page, "Save changes");
+  await says(bar(page), /Saving/);
+  await about.fill("Typed meanwhile");
+  put(ORBIT, read(ORBIT).replace("My next words", "Newer words of an agent"));
+  answer();
+  await says(bar(page), /The description is now “Newer words of an agent”/);
+  assert.equal(await about.inputValue(), "Typed meanwhile");
+  assert.match(read(ORBIT), /Newer words of an agent[\s\S]*Third name/);
+});
+
+flow("settings.late-reading", desktop, async ({ page, go }) => {
+  // The page was read before the save, and that arrives after it: what was saved stays in its field.
+  await go(url("KITE"));
+  const about = form(page).getByLabel("Description"), readings = await holdReadings(page, "KITE");
+  await about.fill("Saved in the meantime");
+  await press(page, "Save changes");
+  await says(bar(page), /Saved/);
+  await readings.letIn();
+  assert.equal(await about.inputValue(), "Saved in the meantime");
+  readings.end();
+  // A later change of the file still arrives.
+  const file = "content/projects/kite/project.yaml";
+  put(file, read(file).replace("Saved in the meantime", "Changed after it"));
+  await holdReadings(page, "KITE").then((again) => again.end());
+  await eventually(async () => assert.equal(await about.inputValue(), "Changed after it"));
 });
 
 flow("settings.logo", desktop, async ({ page, go }) => {
@@ -278,10 +340,20 @@ flow("settings.access", desktop, async ({ page, go, shot }) => {
   await row.getByRole("button", { name: "Grant selected capabilities", exact: true }).press("Enter");
   await says(row, /Granted Revoke/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views.map((v) => [v.project, v.actions, v.feeds]), [["ATLAS", ["task.get"], []]]);
+  await go(url("ATLAS", "#pj-access"));
+  const readings = await holdReadings(page, "ATLAS");
   await row.getByRole("button", { name: "Revoke access: Read project tasks" }).press("Enter");
   await row.getByRole("button", { name: "Revoke access", exact: true }).press("Enter");
   await says(row, /Not granted/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views, []);
+  // The page was read before that, and it arrives now: the row doesn't go back to "Granted", and the next question stays open.
+  await grant.press("Enter");
+  await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
+  await readings.letIn();
+  assert.match(await text(row), /Not granted.*Grant “Read project tasks” to Atlas workspace\?/);
+  readings.end();
+  await page.keyboard.press("Escape");
+  await says(row, /Not granted Grant selected capabilities$/);
 
   // Granted in another tab while the question is open: the question goes, and doesn't turn into the one of Revoke.
   await grant.press("Enter");

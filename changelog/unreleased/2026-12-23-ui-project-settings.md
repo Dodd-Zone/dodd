@@ -9,7 +9,8 @@ and repositories with Copy path, and one Save bar that names what is unsaved. A 
 has the same form and can be removed there; its tasks go where you say. The logo is picked with Browse. The status says what it does before you save it.
 What can't be saved says why at its field, and a field that changed elsewhere meanwhile is never replaced unseen.
 App access is part of the page: each thing the app asks for has its own Grant or Revoke, with one question, in plain words.
-Typed text also stays when the project's file is gone for a moment.
+Typed text also stays when the project's file is gone for a moment, and what was saved doesn't go back for a moment when an older
+reading of the page arrives after it.
 
 Kind and fonts are no longer in the form; `project.yaml` keeps them.
 

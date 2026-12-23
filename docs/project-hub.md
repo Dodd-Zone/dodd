@@ -103,7 +103,7 @@ owner granted it and, for feeds and triggers, this machine configures it for the
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/projects/<KEY>/app/capabilities` | Each capability with `state` (`on` or `off`) and the reason it is off (`not-registered`, `not-declared`, `not-granted`, `not-configured`); the app's status and artifact; the grant store's `revision`; `earlier`, a selection made for another revision. Reads only. |
+| `GET /api/projects/<KEY>/app/capabilities` | Each capability with `state` (`on` or `off`) and the reason it is off (`not-registered`, `not-declared`, `not-granted`, `not-configured`); the app's status and artifact; the grant store's `revision`; `readAt`, the time from before it was read; `earlier`, a selection made for another revision. Reads only. |
 | `POST /api/projects/<KEY>/app/grants` | `{ actions, saves, feeds, triggers, artifact, ifRevision, confirmed: true }`. An owner click only (403 `browser-only`). 409 `stale` when the artifact or store revision is not what the page showed, or the app is not approved; 422 `invalid` for a name `view.yaml` does not declare. What is sent is the grant: revoking is a smaller set, and an empty set removes the entry. |
 
 The lessons-hook guard asks before an agent's tools write `project-grants.json`, post to the grant
