@@ -4,11 +4,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/projects/[key]/tabs/context/project-context.module.css": {
-    "coloured-edge": {
-      "count": 2
-    }
-  },
   "apps/control-plane/app/styles/inbound.css": {
     "coloured-edge": {
       "count": 6

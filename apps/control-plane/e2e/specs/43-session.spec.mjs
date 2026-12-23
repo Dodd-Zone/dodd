@@ -30,8 +30,8 @@ const url = (words = "") => `${main.base}/sessions${words}`;
 const transcript = (page) => panel(page).locator(".dodd-transcript");
 const messages = (page) => panel(page).locator(".dodd-transcript [data-part='messages']");
 const details = (page) => panel(page).locator(".dodd-session-details");
-const fold = (page) => panel(page).getByRole("button", { name: "Session details" });
-const unfold = async (page) => { if ((await fold(page).getAttribute("aria-expanded")) !== "true") await fold(page).press("Enter"); };
+const fold = (page) => panel(page).locator(".dodd-session-fold summary").filter({ hasText: "Session details" });
+const unfold = async (page) => { if (!(await fold(page).evaluate((summary) => summary.parentElement.open))) await fold(page).press("Enter"); };
 const link = (page, name) => panel(page).getByRole("link", { name });
 const said = async (part) => (await part.innerText()).replace(/\s+/g, " ").trim();
 const open = async (page, go, words) => {
@@ -85,12 +85,12 @@ flow("session.search", { server: "empty" }, async ({ page, go }) => {
   const search = panel(page).getByRole("searchbox", { name: "Search this session" });
   const count = panel(page).locator(".dodd-transcript [data-part='count']");
   assert.equal(await search.inputValue(), "timeout", "what the list was searched for");
-  await eventually(async () => assert.equal(await count.innerText(), "timeout · 1 of 4"));
+  await eventually(async () => assert.equal(await said(count), "timeout · 1 of 4"));
   await search.press("Enter");
   await search.press("Enter");
-  await eventually(async () => assert.match(await count.innerText(), /^timeout · [23] of 4$/));
+  await eventually(async () => assert.match(await said(count), /^timeout · [23] of 4$/));
   await search.fill("permission");
-  await eventually(async () => assert.match(await count.innerText(), /^permission · 1 of \d$/));
+  await eventually(async () => assert.match(await said(count), /^permission · 1 of \d$/));
   assert.match(query(page), /^\?q=timeout&/, "the list keeps its words");
   // The words stand in a refused call, so its fold is open.
   await panel(page).getByText("you haven't granted it yet").waitFor();

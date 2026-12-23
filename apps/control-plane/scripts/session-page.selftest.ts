@@ -193,6 +193,8 @@ test("the open session", async (t) => {
 
   await t.test("a transcript that this user may not open is no missing one", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async () => {
     const { retry } = files(homes);
+    // Read before, it is only read again once it was written to.
+    fs.utimesSync(retry, new Date(), new Date());
     fs.chmodSync(retry, 0);
     const s = await load(RETRY);
     fs.chmodSync(retry, 0o644);

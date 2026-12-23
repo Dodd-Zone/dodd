@@ -7,11 +7,6 @@
       "count": 116
     }
   },
-  "apps/control-plane/app/projects/[key]/tabs/context/project-context.module.css": {
-    "selector-disallowed-list": {
-      "count": 3
-    }
-  },
   "apps/control-plane/app/styles/atlas.css": {
     "selector-disallowed-list": {
       "count": 43
@@ -136,12 +131,12 @@
   },
   "apps/control-plane/app/styles/system.css": {
     "selector-disallowed-list": {
-      "count": 75
+      "count": 23
     }
   },
   "apps/control-plane/app/styles/tasks.css": {
     "selector-disallowed-list": {
-      "count": 368
+      "count": 356
     }
   },
   "apps/control-plane/app/styles/text.css": {

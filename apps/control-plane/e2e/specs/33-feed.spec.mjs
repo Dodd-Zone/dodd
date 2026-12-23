@@ -144,8 +144,13 @@ flow("feed.records", desktop, async ({ page, go }) => {
 flow("feed.address", desktop, async ({ page, go }) => {
   const reads = [];
   page.on("request", (r) => { if (r.url().includes("_rsc=") && new URL(r.url()).pathname === "/activity") reads.push(r.url()); });
+  await page.clock.install();
   await go(url());
-  await search(page).pressSequentially("nova", { delay: 60 });
+  await total(page, 50);
+  await page.clock.pauseAt(Date.now() + 60_000); // stands still, so a slow machine makes no pause between two letters
+  await search(page).pressSequentially("nova");
+  assert.deepEqual([query(page), reads], ["?q=nova", []], "nothing is read while somebody types");
+  await page.clock.resume();
   await total(page, 43);
   assert.equal(reads.length, 1, "it reads once, when typing pauses");
   assert.deepEqual([query(page), await search(page).inputValue(), await focused(page)], ["?q=nova", "nova", "Search the feed"]);

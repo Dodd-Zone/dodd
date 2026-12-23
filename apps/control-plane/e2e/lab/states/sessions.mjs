@@ -30,7 +30,7 @@ export const P25 = {
     },
     // The transcript, the details beside it, and on a phone their fold.
     open: { url: `/sessions?session=${RETRY}`, expect: [NEWEST, "The worker hits a hard request timeout", "Session details", `Subagent: ${SUBAGENTS[0]}`] },
-    "open-details": { url: `/sessions?session=${RETRY}`, act: async ({ page }) => { await page.locator(".dodd-transcript").waitFor(); const fold = page.getByRole("button", { name: "Session details" }); if (await fold.count()) await fold.press("Enter"); }, expect: ["Where it ran", "Claude Code · atlas-api", "Payouts reliability", "Payments 2027", "Open in the Library"] },
+    "open-details": { url: `/sessions?session=${RETRY}`, act: async ({ page }) => { await page.locator(".dodd-transcript").waitFor(); const fold = page.locator(".dodd-session-fold summary").first(); if (await fold.count()) await fold.press("Enter"); }, expect: ["Where it ran", "Claude Code · atlas-api", "Payouts reliability", "Payments 2027", "Open in the Library"] },
     "open-tools": { url: `/sessions?session=${RETRY}`, act: async ({ page }) => page.getByRole("button", { name: /1 failed/ }).press("Enter"), expect: ["1 of 18 tests failed", "Refused"] },
     "open-subagent": { url: `/sessions?session=${SUBAGENT}`, expect: [SUBAGENTS[0], "Main agent", "Done"] },
     "words-in-transcript": { url: `/sessions?q=timeout&session=${RETRY}`, expect: [/timeout · 1 of 4/, (page) => page.locator(".dodd-transcript mark")] },
