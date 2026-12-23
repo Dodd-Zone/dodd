@@ -12,7 +12,7 @@ import { jobIsLate } from "@/lib/job-health";
 import type { Decision, Task } from "@dodd/tasks";
 import { answerPreconditionOf } from "@dodd/tasks/decisions";
 import { isDueToday, isOpen, isOverdue, isReadyForAgent, localDate } from "@dodd/tasks/derive";
-import type { AttentionAction } from "@/components/shell/AttentionActions";
+import type { AttentionAction } from "@/lib/attention-actions";
 
 export type { AttentionAction };
 
@@ -424,7 +424,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
   });
 }
 
-/** Rows one provider rule may put on Today; the rest are counted in one "more" row. */
+/** Rows one provider rule may put into what needs you; the rest are counted in one "more" row. */
 export const ATTENTION_SHOWN = 20;
 
 /** Where every item of a source is listed: the pack page that shows it, else its Inbound tab. */
@@ -457,7 +457,7 @@ function applyRule(rule: AttentionRule, inbound: InboundFeed | null): AttentionI
           // "#" is outside the key alphabet, so no provider item can take this id.
           id: `${rule.key}#more`, source, severity,
           title: `${hidden.length} more from ${source}`,
-          reason: `Today lists the first ${ATTENTION_SHOWN}; the rest are on the source's page.`,
+          reason: `Only the first ${ATTENTION_SHOWN} are listed; the rest are on the source's page.`,
           href: sourceHref(source),
         }];
       } catch {

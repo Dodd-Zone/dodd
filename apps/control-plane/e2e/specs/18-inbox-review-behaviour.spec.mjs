@@ -1,9 +1,8 @@
 // Case 18, inbox and review behaviour. V60-14: a capture never clears, and never saves again, text typed after it was
 // sent (the save is held back, as on a slow tunnel); a failed save gives the note back. V60-15: Inbound's archive says what it does, warns that a decision request leaves
 // Review too, and Undo puts it back in both. V60-26: before the first approval Review says that activation is paused,
-// and the notice has a visible way in. V60-55: the Review link under Needs you names its own list and count.
+// and the notice has a visible way in.
 import assert from "node:assert/strict";
-import { count } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -138,19 +137,3 @@ flow("review.first-run", { server: "empty" }, async ({ page, go }) => {
   await notice.getByRole("link", { name: "Look at the set" }).click();
   await page.waitForURL(/\/review\/activation/);
 });
-
-for (const server of ["empty", "ro"]) {
-  flow(`today.review-link.${server}`, { server }, async ({ page, go }) => {
-    await go("/review");
-    await page.locator(".dodd-page").waitFor();
-    const needs = await eventually(async () => Number(/^\d+ of (\d+)$/.exec(await count(page))[1]));
-    await go("/");
-    const section = page.locator("#td-need");
-    const link = section.getByRole("link", { name: /^Review changes and requests/ });
-    assert.equal(await section.locator("header").getByRole("link").count(), 0, "a queue link still sits in the Needs you header, beside its count");
-    const text = await link.innerText();
-    assert.equal(Number(/\((\d+)\+?\)/.exec(text)?.[1]), needs, `the link says "${text}" but Review lists ${needs}`);
-    await link.click();
-    await page.waitForURL(/\/review$/);
-  });
-}

@@ -19,7 +19,7 @@
   },
   "apps/control-plane/app/styles/capture.css": {
     "selector-disallowed-list": {
-      "count": 33
+      "count": 37
     }
   },
   "apps/control-plane/app/styles/components.css": {
@@ -30,7 +30,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 18
+      "count": 16
     }
   },
   "apps/control-plane/app/styles/controls.css": {
@@ -50,7 +50,7 @@
   },
   "apps/control-plane/app/styles/inbox-editor.css": {
     "selector-disallowed-list": {
-      "count": 52
+      "count": 84
     }
   },
   "apps/control-plane/app/styles/library-lessons.css": {
@@ -141,20 +141,12 @@
   },
   "apps/control-plane/app/styles/tasks.css": {
     "selector-disallowed-list": {
-      "count": 376
+      "count": 368
     }
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
       "count": 35
-    }
-  },
-  "apps/control-plane/app/styles/today.css": {
-    "function-disallowed-list": {
-      "count": 1
-    },
-    "selector-disallowed-list": {
-      "count": 225
     }
   }
 }

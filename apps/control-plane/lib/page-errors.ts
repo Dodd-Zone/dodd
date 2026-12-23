@@ -15,12 +15,12 @@ export const ROUTES: readonly string[] = [
   "inbound/archive", "inbox", "inbox/archive", "inbox/events", "inbox/note", "inbox/record", "inbox/restore", "inbox/triage", "install/history", "install/update", "items", "items/create",
   "items/link", "items/move-inbox", "items/preview", "items/render", "jobs", "jobs/[name]", "jobs/[name]/enabled", "jobs/[name]/log", "jobs/[name]/note",
   "jobs/[name]/schedule", "jobs/[name]/trigger", "jobs/facts", "jobs/outside", "jobs/pause", "knowledge-updates", "lesson", "lessons", "lessons/[id]", "lessons/candidates",
-  "library/events", "missions/events", "missions/move", "missions/record", "packs/[id]/enabled",
+  "library/events", "missions/events", "missions/move", "missions/record", "overview/events", "packs/[id]/enabled",
   "project-context", "projects/[key]", "projects/[key]/app/actions", "projects/[key]/app/capabilities", "projects/[key]/app/grants",
   "projects/[key]/assets/logo", "projects/[key]/documents/[tab]", "projects/[key]/feeds", "projects/[key]/settings", "projects/[key]/worktrees", "proposals", "pulse",
   "reports", "reports/read", "reports/render", "review/ask-for-changes", "review/history", "review/item", "review/queue", "review/record",
   "review/reject-several", "roadmaps", "roadmaps/events", "roadmaps/pr-status", "search", "sessions", "sessions/[id]/track",
-  "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/projects", "tasks/record", "tasks/settings",
+  "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/links", "tasks/projects", "tasks/record", "tasks/settings",
   "tasks/trash", "ties", "views", "workspace-config",
 ];
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
