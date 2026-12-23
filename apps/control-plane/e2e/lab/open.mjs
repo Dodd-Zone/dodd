@@ -15,6 +15,8 @@ export const DIST = ".next-e2e";
 export const NOW = Date.parse("2026-12-22T14:00:00Z");
 const PHONE = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const phone = { isMobile: true, hasTouch: true, userAgent: PHONE };
+/** For a browser that draws the same page the same way each time: it paints whole pieces, one after the other, without the graphics card. */
+export const STEADY = ["--disable-gpu", "--disable-partial-raster", "--num-raster-threads=1", "--disable-checker-imaging", "--disable-threaded-animation", "--disable-threaded-scrolling", "--run-all-compositor-stages-before-draw", "--disable-skia-runtime-opts", "--force-color-profile=srgb"];
 /** The widths of the acceptance list (section 1, b), each as the device that has it. */
 export const SIZES = {
   1920: { viewport: { width: 1920, height: 1080 } }, 2560: { viewport: { width: 2560, height: 1440 } },
@@ -74,6 +76,17 @@ export function writeState(page, spec, root) {
   return { kit, env };
 }
 
+/** What a page's answer says to the script in the browser: rows of "id:value", in as many pieces as the server liked. */
+const rowsOf = (html) => [...html.matchAll(/self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g)].map((m) => JSON.parse(m[1])[1]).join("").split("\n");
+const ofMenu = (row) => row.includes('"unreadReports"');
+/** The answer up to `end`, with the counts of the menu: they are read beside the page, ready a moment before it or a moment after it. */
+function before(html, end) {
+  let head = html.slice(0, end);
+  while (rowsOf(head).at(-1)) head = head.slice(0, head.lastIndexOf("<script")); // half a row
+  const counts = rowsOf(head).some(ofMenu) ? undefined : rowsOf(html).find(ofMenu);
+  return counts ? `${head}<script nonce="${/nonce="([^"]+)"/.exec(html)?.[1]}">self.__next_f.push(${JSON.stringify([1, `${counts}\n`]).replaceAll("<", "\\u003c")})</script>` : head;
+}
+
 /**
  * Stands before a dashboard and lets everything through, but keeps a page's answer from the piece on that holds `words`: the page is still
  * loading, for as long as somebody looks. With `cut` the connection ends there instead.
@@ -86,21 +99,14 @@ async function holding(base, words, cut) {
       response.writeHead(answer.statusCode, answer.headers);
       if (!isPage) return answer.pipe(response);
       let text = "";
-      let sent = 0;
-      let held = false;
       answer.setEncoding("utf8");
-      answer.on("data", (piece) => {
-        if (held) return;
-        text += piece;
-        const found = text.indexOf(words, sent);
-        held = found >= 0;
-        // Whole elements only: the words may stand half in this piece and half in the next.
-        const to = held ? Math.max(text.lastIndexOf("<script", found), text.lastIndexOf("<div hidden", found)) : text.lastIndexOf("</script>") + "</script>".length;
-        if (to > sent) response.write(text.slice(sent, to));
-        sent = Math.max(sent, to);
-        if (held && cut) response.end();
+      answer.on("data", (piece) => { text += piece; });
+      answer.on("end", () => {
+        const found = text.indexOf(words);
+        if (found < 0) return response.end(text);
+        response.write(before(text, Math.max(text.lastIndexOf("<script", found), text.lastIndexOf("<div hidden", found))));
+        if (cut) response.end();
       });
-      answer.on("end", () => { if (!held) response.end(text.slice(sent)); });
     });
     ask.on("error", () => response.destroy());
     request.pipe(ask);
@@ -120,8 +126,8 @@ const loseRefresh = (page, words) => page.route((url) => url.searchParams.has("_
 const find = (page, what) => (typeof what === "function" ? what(page) : page.getByText(what)).filter({ visible: true }).first();
 
 /** Fails unless the page shows everything the state promises, and nothing it rules out. */
-async function expectShown(page, { expect, never = [] }, small) {
-  for (const what of [(small && expect.phone) || expect.wide || expect].flat()) {
+async function expectShown(page, { expect, never = [] }) {
+  for (const what of [expect].flat()) {
     await find(page, what).waitFor({ timeout: 10_000 }).catch(async () => {
       const says = await page.locator("main").first().innerText({ timeout: 1000 }).catch(() => "nothing that can be read");
       throw new Error(`the page does not show ${typeof what === "function" ? what : JSON.stringify(what instanceof RegExp ? String(what) : what)}. It says: ${says.replace(/\s+/g, " ").slice(0, 300)}`);
@@ -131,11 +137,25 @@ async function expectShown(page, { expect, never = [] }, small) {
 }
 
 /** Does the page show this state now? For a look at a page that is known to be in another one. */
-export async function shows(page, { expect, never = [] }, small) {
-  for (const what of [(small && expect.phone) || expect.wide || expect].flat()) if (!(await find(page, what).count())) return false;
+export async function shows(page, { expect, never = [] }) {
+  for (const what of [expect].flat()) if (!(await find(page, what).count())) return false;
   for (const what of [never].flat()) if (await find(page, what).count()) return false;
   return true;
 }
+
+/** A page that is held never says that it has loaded: it is ready when React has taken it over and nothing in it changes for half a second. */
+const still = async (page) => {
+  await page.waitForFunction(() => Object.keys(document.querySelector("nav a[href]") ?? {}).some((key) => key.startsWith("__reactFiber")));
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    for (let same = 0, last = ""; same < 10; ) {
+      const now = document.body.innerHTML;
+      same = now === last ? same + 1 : 0;
+      last = now;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+};
 
 /** The window as high as all there is to scroll, so that a picture shows the whole page. Under an open dialog or menu it stays as it is. */
 async function unroll(page) {
@@ -188,15 +208,13 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       page.setDefaultTimeout(15_000);
       const problems = [];
       page.on("pageerror", (e) => problems.push(e.message));
-      const small = width < 600;
       try {
         await spec.before?.(page);
         await page.goto(url, { waitUntil: spec.hold ? "commit" : "load", timeout: 45_000 });
         if (!spec.hold) await settle(page);
-        await spec.act?.({ ...kit, page, small, ctx, atNow, eventually, loseRefresh: (words) => loseRefresh(page, words) });
-        await expectShown(page, spec, small);
-        if (!spec.hold) await settle(page);
-        await page.evaluate(() => document.fonts.ready);
+        await spec.act?.({ ...kit, page, ctx, atNow, eventually, loseRefresh: (words) => loseRefresh(page, words) });
+        await expectShown(page, spec);
+        await (spec.hold ? still(page) : settle(page));
       } catch (e) {
         throw new Error(`${row} ${name} at ${width}px: ${e.message.split("\n")[0]}${problems.length ? ` (in the browser: ${problems[0]})` : ""}`);
       }
@@ -208,7 +226,7 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       await unroll(page);
       await page.mouse.move(0, 0);
       const png = await page.screenshot({ animations: "disabled", caret: "hide" });
-      await expectShown(page, spec, width < 600).catch((e) => { throw new Error(`${row} ${name} at ${width}px, after its picture: ${e.message}`); });
+      await expectShown(page, spec).catch((e) => { throw new Error(`${row} ${name} at ${width}px, after its picture: ${e.message}`); });
       await page.context().close();
       return png;
     };

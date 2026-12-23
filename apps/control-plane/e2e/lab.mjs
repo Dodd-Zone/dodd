@@ -19,7 +19,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import playwright from "playwright-core";
 import { buildDashboardAsync, dashboardEnv, launchBrowser } from "../../../ops/scripts/lib/dashboard-harness.mjs";
-import { APP, DIST, openState, SIZES } from "./lab/open.mjs";
+import { APP, DIST, openState, SIZES, STEADY } from "./lab/open.mjs";
 import { find, LAB } from "./lab/rows.mjs";
 
 const { values, positionals: [command, ...words] } = parseArgs({
@@ -60,7 +60,7 @@ if (!values["skip-build"]) {
   }
 }
 
-const browser = await launchBrowser(playwright, values.browser);
+const browser = await launchBrowser(playwright, values.browser, STEADY);
 const jobs = chosen.flatMap((row) => row.names.map((name) => ({ row, name, spec: row.states[name].spec })));
 const running = new Set();
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.on(signal, async () => { for (const state of running) await state.close(); await browser.close(); process.exit(code); });

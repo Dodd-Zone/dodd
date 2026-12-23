@@ -13,8 +13,9 @@ export const P05 = {
     "settings-ignored": { change: ({ put }) => put("content/tasks/settings.yaml", "projects: [\n"), expect: "The task settings can't be read. The built-in statuses are used" },
     "filter-chip": { url: "/tasks?due=overdue", expect: ["Due: overdue", "Audit idempotency key TTL in webhook worker"], never: "Rotate staging gateway signing secret" },
     "filter-sheet": {
-      act: async ({ page, small }) => (small ? page.getByRole("button", { name: "Filters", exact: true }) : page.getByRole("button", { name: /^Owner/ })).click(),
-      expect: { wide: (page) => page.getByRole("option", { name: "Agent", exact: true }), phone: (page) => page.getByRole("radio", { name: "Agent", exact: true }).locator("..") },
+      // In a narrow page the filters stand behind one button, as choices that are all to be seen.
+      act: async ({ page }) => { const one = page.getByRole("button", { name: "Filters", exact: true }); await ((await one.isVisible()) ? one : page.getByRole("button", { name: /^Owner/ })).click(); },
+      expect: (page) => page.getByRole("option", { name: "Agent", exact: true }).or(page.getByRole("radio", { name: "Agent", exact: true }).locator("..")),
     },
     loading: { hold: "Audit idempotency key", expect: "Loading tasks", never: "Audit idempotency key" },
     empty: { write: config, expect: ["No tasks yet", "Create task"] },
