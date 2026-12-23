@@ -9,4 +9,5 @@ summary: "The start page is Overview: what waits, what is late, what comes up, h
 - The page follows changes by itself and says so when it could not be read for 5 minutes. A source that can't be read is named above the numbers, with Retry; the other parts stay. A number that may be too low has a "+" and says why.
 - The page only shows and links. Questions are answered on Review, the plan for the day is on Tasks, and past sessions are on Sessions.
 - Cards of packs (`contributes.overview`, and `today: true` of a package page) are no longer drawn on the start page. The packs' own pages and Inbound tabs stay.
+- A record that is opened from another page, such as a task from Overview, gets the focus, as from its own list.
 - An open task has its address on Tasks: `/?task=T-1` leads to `/tasks?task=T-1`, and `/today` to the start page.

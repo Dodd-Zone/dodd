@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 import { eventually, settle } from "../lib/page.mjs";
 
@@ -42,11 +43,11 @@ flow("Add project validation and color selection", {}, async ({ page, go }) => {
 
 flow("Owner options use their visible names", {}, async ({ page, go }) => {
   await go("/tasks?task=T-0008");
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  const group = page.getByRole("radiogroup", { name: "Who does it" });
-  for (const name of ["Me", "AI"]) {
-    assert.equal(await group.getByRole("radio", { name, exact: true }).count(), 1);
-  }
+  const owner = page.locator(".dodd-panel").getByRole("combobox", { name: "Owner", exact: true });
+  await owner.waitFor();
+  await settled(page);
+  await owner.click();
+  assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Me", "Agent"]);
 });
 
 flow("Search announces settled results outside the listbox", { kinds: ["desktop"] }, async ({ page, go }) => {

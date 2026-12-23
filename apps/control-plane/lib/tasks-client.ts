@@ -33,9 +33,11 @@ export function getTask(id: string): Promise<Task> {
   return send<Task>(`/api/tasks/${encodeURIComponent(id)}`, { method: "GET" });
 }
 
-/** What a session needs for its resume command: its agent and the folder to `cd` to (as on the Sessions page). */
+/** A session of a task: its title and where it ran, and for its resume command the agent and the folder to `cd` to (as on the Sessions page). */
 export interface TaskSessionInfo {
   agent: SessionAgentId;
+  title?: string;
+  where?: string;
   cwd?: string;
   cwdExists?: boolean;
 }

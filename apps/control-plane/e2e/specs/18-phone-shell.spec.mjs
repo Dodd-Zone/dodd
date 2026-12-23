@@ -88,7 +88,6 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
   const inSheet = () => page.evaluate(() => [...document.querySelectorAll('[aria-modal="true"]')].pop()?.contains(document.activeElement) ?? false);
   for (const url of [
     "/?task=T-0003",
-    "/tasks?task=T-0003",
     "/sessions?id=c1a0de00-0000-4000-8000-000000000004",
   ]) {
     await go(url);
@@ -122,7 +121,7 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
     assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert");
   });
   // Widening the window with the sheet open puts the record beside the list: nothing stays inert.
-  await go("/tasks?task=T-0003");
+  await go("/sessions?id=c1a0de00-0000-4000-8000-000000000004");
   await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
   assert.ok((await page.locator("[inert]").count()) > 0, "the open sheet marks the page behind it inert");
   await page.setViewportSize({ width: 1440, height: 900 });

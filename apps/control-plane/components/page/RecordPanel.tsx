@@ -6,9 +6,9 @@
 // Styles: app/styles/dodd-record.css. Example: app/page-kit-record.
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { Button, InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
 import { leave } from "@/components/shell/leave-guard";
 import { useRecordName } from "@/components/shell/RecordTitle";
 import { usePhoneBack } from "@/components/shell/TopBar";
@@ -28,6 +28,8 @@ export interface RecordKind<T extends object, R = never> {
   parts?: readonly string[];
   /** In place of the words for one that was never there (`missing`), and for one that has gone while it was open (`gone`). */
   words?: { missing: string | ((id: string) => string); gone?: string };
+  /** Takes one back out of the trash. Its loader then says `trashed`. */
+  restore?: (id: string) => Promise<unknown>;
   /** What a new reading leaves of the last one. */
   follow?: Follow<T>;
   /** The route that reads one, made with recordRoute(). */
@@ -47,6 +49,9 @@ export interface RecordKind<T extends object, R = never> {
   sections: (record: RecordView<T>, at: { level: 2 | 3 }) => ReactNode;
 }
 
+/** Whether a page was loaded or reached inside the app doesn't change while it is shown: React draws the first with the server's answer. */
+const never = () => () => {};
+
 /**
  * The open record of a list page: `record` and `panel` go into the ListPage, `link(id)` into every row.
  * The kind is one object outside the component.
@@ -55,8 +60,10 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
   const { value: id, open, close } = useDetailParam(kind.param, { shallow: true, parts: kind.parts });
   const path = usePathname();
   const query = useSearchParams();
-  // The focus stays where it is for a record that was in the address from the start, and while the keys move through the list.
-  const [stepped, setStepped] = useState(Boolean(id));
+  // The focus stays where it is for a record in the address that the browser loaded, and while the keys move through the list. A link
+  // of another page, such as a row of Overview, asked for its record: the focus goes to it.
+  const inApp = useSyncExternalStore(never, () => true, () => false);
+  const [stepped, setStepped] = useState(Boolean(id) && !inApp);
   const show = (next: string, byKey: boolean) => {
     // The live address: `id` comes a moment later, and then Down and Up in a row would end on the wrong record.
     if (new URL(window.location.href).searchParams.get(kind.param) === next) return;
@@ -118,7 +125,8 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   known?: RecordHeaderProps;
   panel?: Pick<Extract<Parameters<typeof SidePanel>[0], { onClose: () => void }>, "list" | "takeFocus" | "onClose" | "as" | "fullPage">;
 }) {
-  const { record, state, gone, error, reading, read: again } = read;
+  const { record, state, gone, trashed, error, reading, read: again } = read;
+  const router = useRouter();
   const [footer, setFooter] = useState<HTMLElement | null>(null);
   const sections = useRef<HTMLDivElement>(null);
   const param = panel ? kind.param : undefined;
@@ -128,8 +136,13 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const title = typeof header.title === "string" ? header.title : id;
   useRecordName(param && id, header.title);
   const current = state === "ready";
-  const context = useMemo(() => ({ id, title, param, read: again, current, footer }), [id, title, param, again, current, footer]);
+  const close = panel?.onClose;
+  const away = useRef(() => {});
+  useEffect(() => { away.current = close ?? (() => router.push(kind.all.href)); });
+  const inTrash = trashed !== undefined;
+  const context = useMemo(() => ({ id, title, param, read: again, current, trashed: inTrash, leave: () => away.current(), footer }), [id, title, param, again, current, inTrash, footer]);
   const renaming = useChangeOf(context);
+  const restoring = useChangeOf(context);
   const rename = record ? kind.rename?.(record) : undefined;
   const [renamed, setRenamed] = useState<string | null>(null);
   // The field of the package keeps the title it began with to itself. Each editing has a field of its own, which takes the focus at once.
@@ -159,7 +172,8 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: said && (other === null ? `Could not save the title: ${said}` : `The title is now “${other}”. Press Enter again to replace it.`) } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
-        message={state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? kind.words?.gone ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
+        message={inTrash ? `${gone ? `This ${noun}` : `“${trashed}”`} is in the trash.${gone ? " What you see is from before." : ""}${restoring.error ? ` It could not be restored: ${restoring.error}` : ""}` : state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? kind.words?.gone ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
+        action={inTrash && kind.restore ? <Button icon="restore" busy={restoring.busy} onClick={() => void restoring.change(() => kind.restore!(id), `“${trashed}” was not restored`)}>Restore from trash</Button> : undefined}
         sources={error && [error]}
         footer={<div ref={setFooter} data-part="slot" />}
       >

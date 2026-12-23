@@ -35,11 +35,11 @@ export const P01 = {
       act: async ({ page, eventually }) => {
         await page.locator("[data-part='coming'] .dodd-row").filter({ hasText: LAST }).locator("a[data-part='title']").click();
         await page.waitForURL("**/tasks?task=T-*");
-        const task = page.locator(".c-inspector, [role=dialog]").first();
+        const task = page.locator(".dodd-panel");
         await task.waitFor();
         if (page.viewportSize().width < 700) await eventually(async () => { if (!(await task.evaluate((e) => e.contains(document.activeElement)))) throw new Error("the focus is not in the task"); });
       },
-      expect: (page) => page.locator(".c-inspector, [role=dialog]").filter({ hasText: LAST }),
+      expect: (page) => page.locator(".dodd-panel").filter({ hasText: LAST }),
     },
     late: "the same as offline: without a good read for five minutes the top bar says so",
     loading: { hold: NEXT, expect: ["Loading projects", "Loading what comes up"], never: NEXT },

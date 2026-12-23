@@ -97,7 +97,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   Feed (its `?days=` and `?area=` become `?since=` and `?type=`), `/status` and `/packs` to
   Versions and updates.
 - An address that moves is one row in `lib/redirects.mjs`. A row can wait for a page
-  file: `/tasks/<id>` opens `/tasks?task=<id>` until that page exists, and `/pulse`
+  file: `/missions/<slug>` opens `/missions?mission=<slug>` until that page exists, and `/pulse`
   opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
 - `display.pages` hides workspace pages from the tabs and More
@@ -477,7 +477,8 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - **The kit does the rest:** the address and Back, the open row, ↑/↓ (which replace the history entry), focus and scroll,
   and loading, missing, failed and partly read. The record is read again whenever its list is.
 - **A change** goes through `useChange()`: `await change(() => moveMission(…))`. Afterwards the record, its row and the
-  counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
+  counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. What takes the record
+  away closes it with `useContext(RecordContext).leave()`, on its own page to the list. A title that can be
   edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
   is the title that stood there when the editing began, for the route to refuse when it is another one by now.
 - **While the dashboard is away the page stays**, with what was typed: Next would load the whole page anew and end on the browser's own error.
@@ -491,10 +492,13 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   what was read, `names` what the bar calls each field, `changed` only the fields that were changed. **Every page passes `from`
   on**, which is what stood in those fields when somebody began to type, and its route refuses when something else stands there by now
   (`if_updated` for a task, `expected` elsewhere). Without that a save replaces what another window or an agent wrote, and nobody sees it.
+- `useDraft(…, { keep: "task:T-0004" })` keeps what is typed in the browser until it is saved or discarded, for what is long to type. Leaving
+  then asks nothing.
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Such a question is `askDiscard()` (`components/shell/AppDialog.tsx`): **Keep editing** is its main button. A text that is kept by
   its record (`useTyped` in `lib/typed-text.ts`), such as the note of a decision, needs no question; `useKeptText` keeps another build from being loaded while it stands in the page. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+- **The trash**: a loader that finds the record there returns `{ trashed: title }`, and the kind's `restore(id)` takes it out again.
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
@@ -627,27 +631,26 @@ URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left o
 away. Addresses from before (`scope=`, `show=`, `unfiled=1`, `view=today`, `view=week`, `owner=ai`) lead to these, with
 the workspace's own statuses (`lib/old-addresses.ts`), and the list shows as many tasks as the count beside the link says.
 
-**The task inspector** (the shared Inspector, `components/ui/Inspector.tsx`): the title and
-the key, id and status under it; the fields, notes, comments and facts in the body; Edit
-or Done, Delete and the save state in the footer. Each session recorded on the task shows
-its id (a link to Sessions) and, when its transcript is on this machine, its agent and a
-copy-only resume command (`claude --resume <id>`, `codex resume <id>` or
-`agy --resume <id>`, the harness's own session id), with the `cd "<folder>"; ` in front that
-the Sessions page copies (`--resume` finds a session by its folder); when that folder is gone the button
-says "Folder gone" and copies nothing. The button copies text and says
-"Copied"; it never starts anything. A session whose transcript is not found shows no
-command (`GET /api/tasks/:id/sessions` answers each session's agent and folder). A
-roadmap opens the same task inspector as a sheet over its page (`TaskDetail` with
-`overlay`), with `?task=` in its address. A task id that does not exist, or is not a
-valid id, shows "Task not found" instead of loading forever.
+**An open task** (`components/tasks/task/`, read by `lib/pages/task.ts`) is the same beside the list and on its own page, `/tasks/<id>`:
+the title and the properties under it, notes and brief, checklist, linked records, sessions, comments, references and details.
 
-**The task panel**: status and priority menus come from the task settings. The
-Project field finds a project by name or key; when nothing matches it offers
-"Add project", which opens the new-project dialog (name, key suggested from the
-name, description, the content folder it is about, color). Labels are chips with
-an x: typing offers the labels in use, and Enter or a comma adds the text as a
-new one. The trash button deletes the task after a confirmation (it moves to the
-trash). Long project names and labels end in an ellipsis; hover shows them whole.
+- **The owner's task** is changed in place. The title, a property and a tick of the checklist save at once; Edit opens a form with the notes
+  and, under More fields, the smaller ones (labels, do it on, estimate, waiting on, Jira, repository, branch, worktree, pull request, links,
+  files), with one Save. What is typed there or into a comment stays in this browser until it is sent or discarded, so another task, Back
+  and a reload don't lose it. If the task becomes an agent's meanwhile, the panel shows the text as "Typed and not saved", to copy or
+  discard; with something unsaved it can't be given to an agent here.
+- **Changes** (`change-task.ts`) go out one after another, each over the version that the one before left. When somebody else has changed
+  the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so.
+- **An agent's task** can only be read, here and on the board; `PATCH` and `DELETE` refuse it with 403. Comments are open on every
+  task. Giving a task to an agent asks first, as only agents can change it then.
+- **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash, as does
+  a panel whose task went there while it was open.
+- The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place and
+  no item has a link or code in it.
+- Missing, damaged and unreadable are told apart for every source: comments, roadmaps, missions, working agents, settings, the file itself.
+
+A roadmap still opens the task inspector from before (`TaskDetail` with `overlay`) as a sheet over its page, with `?task=` in
+its address: read mode with resume commands of its sessions, Edit or Done, and Delete in the footer.
 
 **References** are files and folders on this machine the task is about. "Add files or folders" opens the path picker: places to start from (the workspace,
 the org folder around it, the repos beside the org folder, the core), a folder's

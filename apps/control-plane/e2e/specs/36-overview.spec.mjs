@@ -194,16 +194,16 @@ flow("overview.follows", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await value(page, "Due today"), "5"));
 });
 
-// Back returns to the row that was opened. On a phone the task opened from here has the focus inside it, every time.
+// Back returns to the row that was opened. The task opened from here has the focus inside it: on a phone ten times of ten.
 flow("overview.opens", { server: "empty" }, async ({ page, phone, go }) => {
   await open(page, go);
   const row = rowsOf(page, "coming").filter({ hasText: "Update the invoice footer" }).locator("a[data-part='title']");
   for (let i = 1; i <= (phone ? 10 : 1); i++) {
     await (phone ? row.tap() : row.press("Enter"));
     await page.waitForURL("**/tasks?task=T-*");
-    const panel = page.locator(".c-inspector, [role=dialog]").first();
-    await panel.waitFor();
-    if (phone) await eventually(async () => assert.ok(await panel.evaluate((e) => e.contains(document.activeElement)), `time ${i}: the focus is in the task`));
+    const panel = page.locator(".dodd-panel");
+    await panel.getByRole("heading").filter({ hasText: "Update the invoice footer" }).waitFor();
+    await eventually(async () => assert.ok(await panel.evaluate((e) => e.contains(document.activeElement)), `time ${i}: the focus is in the task`));
     await page.goBack();
     await page.waitForURL(`${base.full}/`);
     await eventually(async () => assert.equal(await focused(page), "Update the invoice footer"));

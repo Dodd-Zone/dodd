@@ -2,7 +2,6 @@
 // Pure, for the server and the browser; every date is read against the workspace's day and zone that the loader sent.
 // Pinned by scripts/tasks-list.selftest.ts, and for the links of the week plan by scripts/today.selftest.ts.
 
-import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 import { addDays, categoryOfTask, CLOSE_DAYS, compareTasks, isOpen, isReadyForAgent, isScheduledNow, type TaskCategory } from "@dodd/tasks/derive";
 import { projectKeyOfChoices } from "@dodd/tasks/selectors";
 import type { StatusName } from "@dodd/ui";
@@ -21,13 +20,15 @@ export interface TasksView {
   priorities: TaskPriorityDef[];
   projects: ProjectChoice[];
   labels: string[];
-  /** Chips that installed packages add to a task's panel, by task id. */
-  chips: Record<string, DashboardTaskChip[]>;
   /** What of the task settings and the project files is not used: `text` says what that means for the page, `reason` what is wrong. */
   problems: { text: string; name: string; reason: string }[];
 }
 
-const MARK: Record<TaskCategory, StatusName> = { open: "todo", active: "running", waiting: "waiting", blocked: "blocked", closed: "done" };
+/** The mark of a status, by what it means. */
+export const MARK: Record<TaskCategory, StatusName> = { open: "todo", active: "running", waiting: "waiting", blocked: "blocked", closed: "done" };
+
+/** A priority in its row is "P1"; its name in the settings may begin with the same letters: "p1 (urgent)". */
+export const priorityWords = ({ id, label }: TaskPriorityDef): string => (label.startsWith(id) ? id.toUpperCase() + label.slice(id.length) : label);
 
 /** What a row says about the state of a task. One that is not started is overdue once its day has passed; one that waits keeps saying so. */
 export function stateOf(t: Task, statuses: readonly TaskStatusDef[], today: string): { kind: StatusName; label: string } {
