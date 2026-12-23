@@ -13,7 +13,7 @@ import { toHtml } from "../../../../packages/ui/src/markup.ts";
 import { rowListHtml } from "../../../../packages/ui/src/row/tree.ts";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { openExamples, ORIGIN } from "../lib/open-examples.mjs";
+import { openExamples, ORIGIN, reports } from "../lib/open-examples.mjs";
 import { eventually } from "../lib/page.mjs";
 
 const SECTIONS = ["button", "copy-button", "text-link", "link-button", "inline-confirm", "menu", "tooltip", "path", "row"];
@@ -59,7 +59,7 @@ function check(name, body, { view = "desktop", cases = false, whole = false, cli
       }, clipboard);
       const ex = await openExamples(page, { cases, sections: whole || cases ? undefined : SECTIONS });
       const host = (action, value) => page.evaluate(([a, v]) => globalThis.doddHost[a](v), [action, value]);
-      await body({ page, ex, host, events: () => page.evaluate(() => globalThis.doddEvents), copied: () => page.evaluate(() => globalThis.doddCopied) });
+      await body({ page, ex, host, events: () => reports(page), copied: () => page.evaluate(() => globalThis.doddCopied) });
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
@@ -525,6 +525,13 @@ describe("In a clickable row", { concurrency: true }, () => {
     await page.keyboard.press("Enter");
     assert.deepEqual((await events()).slice(3), ["row click", "row key"], "text without a press belongs to the row");
   }, { cases: true });
+});
+
+describe("The reports of the examples", { concurrency: true }, () => {
+  check("one that comes a moment after the screen has changed is read too", async ({ page, events }) => {
+    await page.evaluate(() => requestAnimationFrame(() => setTimeout(() => globalThis.doddEvents.push("late"))));
+    assert.deepEqual(await events(), ["late"]);
+  });
 });
 
 describe("Refs", { concurrency: true }, () => {
