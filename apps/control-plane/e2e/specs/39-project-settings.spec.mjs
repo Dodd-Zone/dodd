@@ -139,6 +139,18 @@ flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
   await expectNotClipped(page, { scope: "main" });
   if (phone) await expectTargets(page, { scope: ".dodd-project-settings" });
   await expectAccessible(page);
+
+  // Settings is no tab to open with. A file that names it from before is shown as it is, with what the project does.
+  await changed("content/projects/zephyr/project.yaml", `${yaml("ZEPHYR")}ui:\n  defaultTab: settings\n`, async () => {
+    await go(url("ZEPHYR"));
+    const first = form(page).getByRole("combobox", { name: /^Default tab/ });
+    await says(first, /^Settings \(the project opens with Overview\)$/);
+    await expectNotClipped(page, { scope: "main" });
+    await first.press("Enter");
+    await page.getByRole("option", { name: "Context", exact: true }).waitFor();
+    assert.equal(await page.getByRole("option", { name: "Settings", exact: true }).count(), 0);
+    await page.keyboard.press("Escape");
+  });
 });
 
 flow("settings.refused", desktop, async ({ page, go }) => {
@@ -409,4 +421,17 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await page.getByText("Side project was removed, 2 tasks moved to The other one").waitFor();
   assert.doesNotMatch(read("content/tasks/settings.yaml"), /SIDE/);
   for (const n of [1, 2]) assert.match(read(`content/tasks/T-800${n}-side.md`), /project: OTHER/);
+
+  // It is done, and the answer is lost: the message says only what is known, and where to look.
+  await go(url("OTHER"));
+  await remove.getByRole("combobox", { name: "Its 2 tasks go to" }).click();
+  await page.getByRole("option", { name: /^ZEPHYR / }).click();
+  await page.route("**/api/tasks/settings", async (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await remove.getByRole("button", { name: "Remove project" }).click();
+  await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+  await page.getByText("The other one was removed. It is not known whether all of its 2 tasks moved to Docs site: look in Tasks for what is still under The other one or OTHER.").waitFor();
 });
