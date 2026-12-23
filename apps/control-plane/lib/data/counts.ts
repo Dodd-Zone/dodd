@@ -39,8 +39,18 @@ export async function loadCounts(now = new Date()): Promise<Counts> {
 /** The time before which nothing counted can have ended: the days shown, and two more. */
 const windowStart = (now: Date) => new Date(now.getTime() - (COUNT_DAYS + 2) * DAY_MS).toISOString();
 
+/** The store takes a tasks folder it may not look at for none, which would count as 0. Only a missing one is empty. */
+export function tasksOpen(): void {
+  try {
+    readdirSync(join(CONTENT_ROOT, "tasks"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
 function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
   try {
+    tasksOpen();
     const store = taskStore(), settings = store.settings();
     return { tasks: { items: store.list() }, projects: settings.projects.map((p) => p.key), projectOf: projectResolver(settings) };
   } catch {
