@@ -59,9 +59,12 @@
 @import "@dodd/ui/combobox.css";
 @import "@dodd/ui/date-picker.css";
 @import "@dodd/ui/path-picker.css";
+@import "@dodd/ui/time-picker.css";
+@import "@dodd/ui/schedule-editor.css";
 @import "@dodd/ui/properties.css";
 @import "@dodd/ui/local-tabs.css";
 @import "@dodd/ui/copy.css";
+@import "@dodd/ui/log.css";
 @import "@dodd/ui/path.css";
 @import "@dodd/ui/code-block.css";
 @import "@dodd/ui/document.css";
@@ -100,6 +103,7 @@
 @import "./styles/overview.css";
 @import "./styles/projects.css";
 @import "./styles/dodd-roadmap.css";
+@import "./styles/dodd-sessions.css";
 @import "./styles/system.css";
 @import "./styles/library.css";
 @import "./styles/inbound.css";
@@ -548,56 +552,17 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 }
 
 /* ---------- Sessions (/sessions) ---------- */
-.sessions-shell { display: flex; flex-direction: column; gap: var(--space-5); height: 100%; min-height: 0; box-sizing: border-box; }
-.sessions-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex-shrink: 0; }
-.sessions-toolbar input[type="search"] {
-  flex: 1; min-width: 240px; max-width: 460px;
-  background: var(--field-ground); border: 1px solid var(--line-strong); color: var(--fg);
-  border-radius: var(--radius-full); padding: 7px 14px; font-size: 13px; font-family: inherit;
-}
-.sessions-toolbar input[type="search"]::placeholder { color: var(--fg-3); }
-.sessions-toolbar input[type="search"]:focus { outline: none; border-color: var(--accent); }
-.sessions-toolbar select, .sessions-toolbar .sel {
-  flex-shrink: 0; background: var(--field-ground); border: 1px solid var(--line-strong); color: var(--fg);
-  border-radius: var(--radius-full); padding: 7px 12px; font-size: 13px; font-family: inherit;
-}
-.sessions-count { margin-left: auto; font-size: 12px; color: var(--fg-3); }
 
-/* The list takes the full width until a session is selected (issue #7: the
-   empty detail pane used to hold four fifths of the screen). List and detail
-   are two tiles. */
-.sessions-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--tile-gap); flex: 1; min-height: 0; }
+/* Also the sessions of a mission in the Library's reader (components/library/Reader.tsx). */
 .sessions-list { overflow-y: auto; background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); min-height: 0; }
 
-.sessions-empty, .sessions-detail-empty {
+.sessions-detail-empty {
   padding: 40px 24px; text-align: center; color: var(--fg-3); font-size: 13px;
 }
 .sessions-detail-empty p { margin: 6px 0; }
 .sessions-detail-empty .hint { font-size: 12px; color: var(--fg-3); }
 
-/* Tracking panel above a session's detail (components/sessions/SessionTracking). */
-.ss-track {
-  margin: 16px 18px 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-tile);
-  display: flex; flex-direction: column; gap: 10px; font-size: 13px; background: var(--surface-2);
-}
-.ss-track[data-state="untracked"] { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
-.ss-track-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ss-track-row a.pill { text-decoration: none; }
-.ss-track-label { font-size: 12px; font-weight: 500; color: var(--fg-3); font-family: var(--font-mono); }
-.ss-track[data-state="untracked"] .ss-track-label { color: var(--warn); }
-.ss-track-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ss-track-actions select, .ss-track-actions .sel, .ss-track-actions input {
-  font: inherit; font-size: 13px; color: var(--fg); background: var(--surface-0); border: 1px solid var(--line-strong);
-  border-radius: var(--radius); padding: 5px 10px; min-width: 0; flex: 1 1 220px; max-width: 460px;
-}
-.ss-track-error { color: var(--danger); font-size: 12px; }
-
-.sessions-bucket {
-  padding: 10px 14px 6px; font-size: 12px;
-  color: var(--fg-3); font-weight: 500; background: var(--surface-1);
-  border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1;
-  font-family: var(--font-mono);
-}
+/* A pill that says something is wrong. */
 .pill.danger { color: var(--danger); }
 .pill.warn { color: var(--warn); }
 
@@ -630,7 +595,7 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .page-empty .hint { font-size: 13px; color: var(--fg-soft); margin: 4px 0; }
 
 /* An open dropdown keeps the accent edge in hosts that restyle the trigger. */
-:is(.capture-body, .ss-track-actions, .tk-field, .tk-filters, .sessions-toolbar, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
+:is(.capture-body, .tk-field, .tk-filters, .list-toolbar) .sel[data-open] { border-color: var(--accent); }
 
 /* The staging dashboard (ops/scripts/staging.mjs start): a small badge on the
    accent edge at the top, so it is never mistaken for prod. It ends above every page

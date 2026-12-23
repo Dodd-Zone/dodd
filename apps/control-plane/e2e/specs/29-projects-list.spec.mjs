@@ -7,8 +7,9 @@ import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { manifest, writeLabels, writeProjects, yaml } from "../fixtures/projects.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, expectCount, expectKeyboard, expectWidths, links, openList, rows } from "../lib/list-page.mjs";
-import { eventually } from "../lib/page.mjs";
+import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-projects-list-")));
@@ -119,9 +120,16 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
 
 flow("projects.widths", desktop, async ({ page, go }) => {
   const clean = writeLabels(ws, ["OLD", "OLD", "MISC", "a-label-that-somebody-typed-in-full-a-long-time-ago", "2026-01-01-notes"]);
+  fs.writeFileSync(manifest(ws, "KITE"), yaml("KITE").replace(/purpose: .*/, `purpose: ${"Self-service for partners, with everything that belongs to it. ".repeat(8).trim()}`));
   try {
     await go(url("?status=all"));
     await page.getByText("5 tasks use project labels that are not projects").waitFor();
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      const [high, line, all] = await rows(page).filter({ hasText: "Partner portal" }).locator("[data-part='note']").evaluate((e) => [e.clientHeight, parseFloat(getComputedStyle(e).lineHeight), e.scrollHeight]);
+      assert.ok(high <= 2 * line + 1 && all > high, `a long description takes two lines at ${width}px: ${[high, line, all]}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     // Three have their link in the alert, and every one has it in the fold.
     await page.locator("summary").filter({ hasText: "4 labels" }).click();
     const fold = page.locator(".dodd-page .dodd-disclosure li");
@@ -135,6 +143,7 @@ flow("projects.widths", desktop, async ({ page, go }) => {
     }
   } finally {
     clean();
+    fs.writeFileSync(manifest(ws, "KITE"), yaml("KITE"));
   }
 });
 
@@ -199,4 +208,133 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
   fs.rmSync(path.dirname(twin), { recursive: true });
   await retry(page);
   assert.deepEqual(await expectCount(page), [10, 12]);
+});
+
+const dialog = (page) => page.getByRole("dialog", { name: "Add project" });
+const field = (page, name) => dialog(page).getByRole("textbox", { name: new RegExp(`^${name}`) });
+const wrong = (page) => dialog(page).locator("[aria-invalid='true']");
+const press = (page, name) => dialog(page).getByRole("button", { name, exact: true }).press("Enter");
+const openDialog = async (page) => {
+  await page.locator(".dodd-toolbar").getByRole("button", { name: "Add project" }).click();
+  await dialog(page).waitFor();
+};
+
+// The button is there before the page is: the dialog opens as soon as the page has come, and not later over a page that was left meanwhile.
+flow("projects.add-early", desktop, async ({ page, go }) => {
+  const isPage = (u) => u.pathname === "/projects";
+  const opener = page.locator(".dodd-toolbar").getByRole("button", { name: "Add project" });
+  const early = async () => {
+    let answer;
+    const gate = new Promise((done) => { answer = done; });
+    await page.route(isPage, async (route) => {
+      const { rsc, "next-router-prefetch": ahead } = route.request().headers();
+      if (rsc && !ahead) await gate;
+      await route.continue().catch(() => {});
+    });
+    await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+    await opener.click();
+    assert.equal(await dialog(page).count(), 0);
+    return async () => { answer(); await page.unroute(isPage); };
+  };
+  await go(`${dashboard.base}/roadmaps`);
+  const arrive = await early();
+  await arrive();
+  await dialog(page).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog(page).waitFor({ state: "detached" });
+
+  await go(`${dashboard.base}/roadmaps`);
+  const late = await early();
+  await page.getByRole("link", { name: "Knowledge", exact: true }).first().click();
+  await page.waitForURL("**/library");
+  await late();
+  await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+  await page.waitForURL("**/projects");
+  await eventually(async () => assert.deepEqual(await expectCount(page), [10, 12]));
+  assert.equal(await dialog(page).count(), 0, "a press on a page that was left opens nothing later");
+});
+
+// The last one here: it writes the task settings, which the others don't have.
+flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
+  const settings = path.join(ws, "content", "tasks", "settings.yaml");
+  try {
+    await go(url());
+    assert.deepEqual(await expectCount(page), [10, 12]);
+    await openDialog(page);
+    await eventually(async () => assert.equal(await field(page, "Name").evaluate((e) => e === document.activeElement), true, "the name has the focus"));
+    await expectAccessible(page);
+    await expectNotClipped(page);
+    if (phone) await expectTargets(page, { scope: ".dodd-add-project" });
+
+    // What is wrong stands at its field, and the first one has the focus.
+    await press(page, "Add project");
+    assert.equal(await wrong(page).count(), 2);
+    await eventually(async () => assert.equal(await field(page, "Name").evaluate((e) => e === document.activeElement), true));
+    await field(page, "Name").fill("Sample ledger");
+    assert.equal(await field(page, "Key").inputValue(), "SL");
+    assert.equal(await wrong(page).count(), 0, "the suggested key is no mistake any more, either");
+    await field(page, "Key").fill("kite");
+    assert.equal(await field(page, "Key").inputValue(), "KITE");
+    await dialog(page).getByText("Another project has this key.").waitFor();
+    await press(page, "Add project");
+    await eventually(async () => assert.equal(await field(page, "Key").evaluate((e) => e === document.activeElement), true));
+    await field(page, "Key").fill("SLX");
+    await field(page, "Description").fill("Half a sentence");
+
+    // Closed, and after a reload, it is all still there. Cancel asks before it throws it away.
+    await page.keyboard.press("Escape");
+    await dialog(page).waitFor({ state: "detached" });
+    await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Add project", "the focus is where it came from"));
+    await page.reload();
+    await settle(page);
+    await openDialog(page);
+    assert.deepEqual([await field(page, "Name").inputValue(), await field(page, "Key").inputValue(), await field(page, "Description").inputValue()], ["Sample ledger", "SLX", "Half a sentence"]);
+    await press(page, "Cancel");
+    await press(page, "Keep editing");
+    assert.equal(await field(page, "Name").inputValue(), "Sample ledger");
+
+    if (!phone) {
+      const folder = dialog(page).getByRole("combobox", { name: /^Folder/ });
+      await folder.fill(path.join(ws, "not-there"));
+      await folder.press("Enter");
+      await dialog(page).getByText("This path no longer exists").waitFor();
+      const file = path.join(ws, "a-file.txt");
+      fs.writeFileSync(file, "made up\n");
+      await folder.fill(file);
+      await folder.press("Enter");
+      await dialog(page).getByText("This is a file. Choose a folder.").waitFor();
+      fs.rmSync(file);
+      await folder.fill(ws);
+      await page.getByRole("option", { name: /^Use “/ }).waitFor();
+      await folder.press("Enter");
+      await eventually(async () => assert.equal(await folder.inputValue(), ws));
+      await dialog(page).getByText("This path no longer exists").waitFor({ state: "detached" });
+    }
+
+    // No answer, and a name that is taken: the text stays.
+    await page.route("**/api/tasks/projects", (route) => route.abort());
+    await press(page, "Add project");
+    await dialog(page).getByText("The dashboard did not answer, so it is not known whether the project was added.").waitFor();
+    await page.unroute("**/api/tasks/projects");
+    await field(page, "Name").fill("Payments platform");
+    await press(page, "Add project");
+    await dialog(page).getByText("Payments platform already names the project ATLAS").waitFor();
+    assert.equal(fs.existsSync(settings), false, "nothing is written");
+    await field(page, "Name").fill("Sample ledger");
+    await press(page, "Add project");
+    await page.waitForURL("**/projects/SLX?tab=settings");
+    await page.getByRole("heading", { name: "Sample ledger" }).waitFor();
+    await eventually(() => assert.match(fs.readFileSync(settings, "utf8"), /key: SLX/));
+    if (!phone) assert.ok(fs.readFileSync(settings, "utf8").includes("dir:"), "the folder is kept");
+    await page.goBack();
+    await eventually(async () => assert.deepEqual(await expectCount(page), [11, 13]));
+    await openDialog(page);
+    assert.equal(await field(page, "Name").inputValue(), "", "the next one starts empty");
+    await field(page, "Name").fill("Not this one");
+    await field(page, "Name").fill("");
+    await press(page, "Cancel");
+    await dialog(page).waitFor({ state: "detached" }); // nothing is typed, so nothing is asked
+  } finally {
+    fs.rmSync(settings, { force: true });
+  }
 });

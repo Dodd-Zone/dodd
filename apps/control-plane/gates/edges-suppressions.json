@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/app/projects/[key]/tabs/context/project-context.module.css": {
-    "coloured-edge": {
-      "count": 2
-    }
-  },
   "apps/control-plane/app/styles/inbound.css": {
     "coloured-edge": {
       "count": 6
@@ -22,11 +17,6 @@
   "apps/control-plane/app/styles/review.css": {
     "coloured-edge": {
       "count": 6
-    }
-  },
-  "apps/control-plane/app/styles/sessions.css": {
-    "coloured-edge": {
-      "count": 4
     }
   },
   "apps/control-plane/app/styles/surfaces.css": {

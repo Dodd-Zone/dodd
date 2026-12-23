@@ -2,7 +2,7 @@
 
 // The panel's form under the title: fields, references, the agent note, checklist and notes.
 
-import { ProjectModal } from "@/components/tasks/ProjectModal";
+import { AddProject } from "@/components/projects/AddProject";
 import { TaskAiNote } from "@/components/tasks/panel/TaskAiNote";
 import { TaskChecklist } from "@/components/tasks/panel/TaskChecklist";
 import { TaskFields } from "@/components/tasks/panel/TaskFields";
@@ -43,8 +43,8 @@ export function TaskEditForm({ wiring, notes, saves, notesConflict, projects, la
       <TaskNotes task={task} notes={notes} saves={saves} notesConflict={notesConflict} />
 
       {newProject !== null ? (
-        <ProjectModal
-          initialName={newProject}
+        <AddProject
+          name={newProject}
           takenKeys={projects.filter((p) => p.group === "project").map((p) => p.value)}
           onClose={() => setNewProject(null)}
           onCreated={(p) => {

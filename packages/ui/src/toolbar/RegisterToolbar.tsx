@@ -5,8 +5,8 @@ import { Field } from '../field/Field.tsx';
 import { refuseSecondPress } from '../second-press.ts';
 import { countOf, NO_TEXT, textOr } from '../text.ts';
 
-/** More filters than this do not fit one line, and nobody uses them. */
-export const MOST_FILTERS = 3;
+/** More filters than this, the order counted as one, do not fit one line, and nobody uses them. */
+export const MOST_CONTROLS = 4;
 
 export interface ToolbarFilter {
   id: string;
@@ -31,7 +31,7 @@ export interface RegisterToolbarProps {
   label: string;
   /** A Search field. */
   search?: ReactNode;
-  /** At most three. */
+  /** At most four, or three beside a `sort`. */
   filters?: readonly ToolbarFilter[];
   /** Only where the list can be sorted. */
   sort?: ReactNode;
@@ -63,7 +63,8 @@ const isShown = (e: Element | null | undefined): e is HTMLElement => e instanceo
  * Style it with `toolbar.css`, `button.css`, `field.css`, `focus.css` and the CSS of what it holds.
  */
 export function RegisterToolbar({ label, search, filters = [], sort, active, onClear, shown, total, view, action, more, onSelect, selection, variant = 'flat', className }: RegisterToolbarProps): ReactElement {
-  if (filters.length > MOST_FILTERS) throw new Error(`RegisterToolbar: at most ${MOST_FILTERS} filters, not ${filters.length}`);
+  const controls = filters.length + (sort ? 1 : 0);
+  if (controls > MOST_CONTROLS) throw new Error(`RegisterToolbar: at most ${MOST_CONTROLS} filters, the order counted as one, not ${controls}`);
   const id = useId();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);

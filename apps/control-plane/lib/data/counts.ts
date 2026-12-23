@@ -20,7 +20,7 @@ import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
-import { getJobsService } from "@/lib/jobs";
+import { runningService } from "@/lib/jobs";
 import { buildReviewIndex, isOpen, type ReviewInput } from "@/lib/review-index";
 import { waitingOf, type ReviewOwnerAction, type ReviewQueueItem } from "@/lib/review-queue";
 import { readReviewInput, reviewStamp, UPDATE_LIMIT } from "@/lib/review-reader";
@@ -61,7 +61,7 @@ function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
 
 function readJobs(now: Date): CountsInput["jobs"] {
   try {
-    const service = getJobsService();
+    const service = runningService();
     // Which jobs are on stands in this file, so without it nobody knows which of them count.
     if (workspaceConfigError(service)) return { items: null, unread: [{ source: "jobs", reason: "dodd.config.yaml can't be used, so it isn't known which jobs are on or failing. Correct the file, then retry." }] };
     const runs = new Map<string, CountJob["runs"][number][]>();

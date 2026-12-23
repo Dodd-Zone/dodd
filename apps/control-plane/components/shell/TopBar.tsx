@@ -142,6 +142,8 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
         </Link>
       ) : null}
       {inPage ? <span data-part="place">{dest?.label}</span> : <h1 ref={titleRef}>{shown}</h1>}
+      {/* Under a record that lies over the list the line isn't seen, but goes on working: PageUpdated reads the page again every minute. */}
+      {sub && over ? <div hidden>{sub}</div> : null}
       {sub && !over ? (
         <p ref={subRef}>
           <span>{sub}</span>
