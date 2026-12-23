@@ -1,5 +1,6 @@
-// POST /api/decisions/:id/answer — { choice, note?, expected?, request_id? }.
-// With expected + request_id the answer is a numbered claim: a task that asked
+// POST /api/decisions/:id/answer — { choice, note?, expected?, request_id?, shown? }.
+// `shown` (with the two before it) also binds the answer to the question's text and
+// options as they were shown: a changed question is 409 with reason "changed". With expected + request_id the answer is a numbered claim: a task that asked
 // gets it as a comment record, a job at its next run, a session when it reads
 // it. Without them (older forms and API clients) the legacy path appends a
 // task's answer to its notes.
@@ -15,7 +16,7 @@ const log = makeLogger("decisions");
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  let body: { choice?: unknown; note?: unknown; expected?: unknown; request_id?: unknown } = {};
+  let body: { choice?: unknown; note?: unknown; expected?: unknown; request_id?: unknown; shown?: unknown } = {};
   try {
     body = ((await req.json()) ?? {}) as typeof body;
   } catch {

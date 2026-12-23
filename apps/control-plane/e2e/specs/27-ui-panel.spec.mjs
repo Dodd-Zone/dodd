@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
-import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { LARGE } from "../lib/device.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("side-panel", "record-header", "local-tabs", "section-header", "inline-confirm");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
@@ -23,8 +25,6 @@ const settled = (page) => page.clock.runFor(600);
 const inView = (live) => live.locator(".ex-list-of").evaluate((e) => e.scrollIntoView({ block: "center" }));
 const set = (page, next) => page.evaluate((n) => globalThis.doddPanel(n), next);
 const WINDOW = { page: { width: 700, height: 900 }, sheet: { width: 1024, height: 900 }, panel: { width: 1920, height: 1080 } };
-/** The type of the page at twice its size, as with a browser's text-only zoom. */
-const LARGE = `:root { ${Object.entries(cssVariables).filter(([name]) => /^--dodd-type-.*-(size|line)$/.test(name)).map(([name, value]) => `${name}: ${parseFloat(value) * 2}px;`).join(" ")} }`;
 
 const parts = (ex) => {
   const live = ex("side-panel", "beside-a-list-live");

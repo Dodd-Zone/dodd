@@ -8,18 +8,21 @@ import { NextResponse } from "next/server";
 import { DecisionConflictError, DecisionFilesystemError, DecisionNotFoundError, DecisionPartialWriteError, DecisionStateError, StoreBusyError, TaskConflictError, TaskValidationError, deliverTaskAnswer, type Decision } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { makeLogger } from "@/lib/logger";
+import { CHANGED, decidedAt } from "@/lib/review-refusal";
 
 const log = makeLogger("decisions");
 
-export interface ClaimFields { expected: string; requestId: string }
+export interface ClaimFields { expected: string; requestId: string; shown?: string }
 
-/** `{ expected, request_id }` both present -> a numbered claim; neither -> legacy. */
-export function claimFields(body: { expected?: unknown; request_id?: unknown }): ClaimFields | null | NextResponse {
-  if (body.expected === undefined && body.request_id === undefined) return null;
+/** `{ expected, request_id }` both present -> a numbered claim; neither -> legacy. `shown` (shownQuestionDigest) binds the
+ *  claim to the question as it was shown too: its text, its options and who asked. */
+export function claimFields(body: { expected?: unknown; request_id?: unknown; shown?: unknown }): ClaimFields | null | NextResponse {
+  if (body.expected === undefined && body.request_id === undefined && body.shown === undefined) return null;
   if (typeof body.expected !== "string" || typeof body.request_id !== "string") {
     return NextResponse.json({ error: "send both expected (the answer state you saw) and request_id" }, { status: 400 });
   }
-  return { expected: body.expected, requestId: body.request_id };
+  if (body.shown !== undefined && typeof body.shown !== "string") return NextResponse.json({ error: "shown must be the digest the question was shown with" }, { status: 400 });
+  return { expected: body.expected, requestId: body.request_id, ...(body.shown === undefined ? {} : { shown: body.shown }) };
 }
 
 /** Deliver a just-claimed task answer (or the withdrawal of a delivered one). A
@@ -37,12 +40,15 @@ export function deliverAfterClaim(q: Decision): Decision & { delivery?: unknown 
 }
 
 export function decisionErrorResponse(e: unknown): NextResponse | null {
-  if (e instanceof DecisionConflictError) return NextResponse.json({ error: "This question changed since the page loaded; reload to see its current answer.", current: e.current }, { status: 409 });
+  if (e instanceof DecisionConflictError) {
+    const { answer, withdrawn } = e.current;
+    return NextResponse.json({ error: "This question changed since the page loaded; reload to see its current answer.", current: e.current, ...(answer || withdrawn ? decidedAt(withdrawn?.at ?? answer?.at) : CHANGED) }, { status: 409 });
+  }
   // The claim is durable; only the compatibility mirror failed. Retry the same request.
   if (e instanceof DecisionPartialWriteError) return NextResponse.json({ error: "The answer was saved but not fully written; send the same request again.", current: e.decision, retry: true }, { status: 503 });
   if (e instanceof StoreBusyError || e instanceof TaskConflictError) return NextResponse.json({ error: e.message }, { status: 409 });
   if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
-  if (e instanceof DecisionNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
+  if (e instanceof DecisionNotFoundError) return NextResponse.json({ error: e.message, ...CHANGED }, { status: 404 });
   // A raw filesystem error (EACCES, ENOSPC, …) while publishing a claim, too.
   const fsError = typeof (e as NodeJS.ErrnoException | null)?.code === "string" && typeof (e as NodeJS.ErrnoException).syscall === "string";
   if (e instanceof DecisionFilesystemError || e instanceof DecisionStateError || fsError) {
