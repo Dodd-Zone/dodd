@@ -71,7 +71,8 @@ void (async () => {
 
   // ---- the server: every read of a page, answered by hand ----
   const reads: { path: string; send: (rows: string) => void; end: () => void }[] = [];
-  globalThis.fetch = (async (url: URL) => {
+  globalThis.fetch = (async (url: URL | string) => {
+    if (typeof url === "string") return Response.json({ buildId: null, roles: { web: { dev: true } } }); // /api/health: the same dashboard
     let out!: ReadableStreamDefaultController<Uint8Array>;
     const body = new ReadableStream<Uint8Array>({ start: (c) => void (out = c) });
     url.searchParams.delete("_rsc");

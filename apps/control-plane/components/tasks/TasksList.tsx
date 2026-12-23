@@ -13,7 +13,7 @@ import type { Loading } from "@/components/page/use-page-view";
 import { ViewTabs } from "@/components/page/ViewTabs";
 import { filterHref, NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
 import { isSet, matching, specOf } from "@/lib/pages/list-spec";
-import { groupOf, TASK_GROUPS, taskFields, taskStatus, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
+import { groupOf, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
 import { counted, firstNames } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
 import { useDetailParam } from "@/lib/use-detail-param";
@@ -109,7 +109,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
         <TaskRow
           key={t.id} {...clock} className={t.due === dateInZone(clock.now, clock.timeZone) ? "dodd-row-dated dodd-row-today" : "dodd-row-dated"} href={hrefOf(t.id)} linkProps={{ onClick: press(t.id) }} selected={t.id === task.value} recordKey={t.key ?? t.id}
           title={t.broken ? fileOf(t) : t.title} fault={t.broken ? "File can't be read" : undefined}
-          owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={taskStatus(t, read, clock)}
+          owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={stateOf(t, read.statuses, dateInZone(clock.now, clock.timeZone))}
         />
       )}
       draw={board ? (tasks, { today, ...read }) => <BoardView tasks={tasks} today={today} meta={read} group={group} selected={task.value} onOpen={task.open} onChanged={refresh} /> : undefined}

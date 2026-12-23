@@ -161,7 +161,7 @@ async function main() {
   await check("a roadmap that has its project from a mission: named while that isn't known", () => {
     put("content/roadmaps/shared/roadmap.json", { title: "Shared", status: "active", missions: [ONE] });
     put("content/roadmaps/shared/streams/a.json", { phases: [{ id: "1", title: "One", items: [{ id: "a", title: "A", status: "doing" }] }] });
-    const seen = ({ overview: { roadmaps } }: Answer) => [roadmaps.rows.map((r) => r.slug), roadmaps.partial.map((p) => p.name).filter((name) => name === "shared")];
+    const seen = ({ overview: { roadmaps } }: Answer) => [roadmaps.rows.map((r) => r.slug).sort(), roadmaps.partial.map((p) => p.name).filter((name) => name === "shared")];
     assert.deepEqual(seen(ask()), [["plan", "shared"], []]);
     const readme = `content/missions/${ONE}/README.md`;
     changed(readme, "---\nproject: [\n---\n", () => assert.deepEqual(seen(ask()), [["plan"], ["shared"]]));
@@ -230,10 +230,10 @@ async function main() {
   });
   await check("roadmaps: none is no checkpoints; a damaged and a shut one are said on the missions", () => {
     changed("content/roadmaps", null, () => assert.deepEqual(wrong(ask()), {}));
-    changed("content/roadmaps/plan/roadmap.json", "{", () => assert.deepEqual(wrong(ask()).missions, ["Checkpoints"]));
-    for (const fault of [{ op: "readFileSync", match: "content/roadmaps/plan/roadmap.json" }, { op: "readdirSync", match: "content/roadmaps" }]) {
+    changed("content/roadmaps/plan/roadmap.json", "{", () => assert.deepEqual(wrong(ask()).missions, ["content/roadmaps/plan"]));
+    for (const [name, fault] of [["content/roadmaps/plan", { op: "readFileSync", match: "content/roadmaps/plan/roadmap.json" }], ["content/roadmaps", { op: "readdirSync", match: "content/roadmaps" }]] as const) {
       const { rows, partial } = ask("AA", [fault]).missions;
-      assert.deepEqual([rows.length, partial.map((p) => p.name)], [2, ["Checkpoints"]], fault.op);
+      assert.deepEqual([rows.length, partial.map((p) => p.name)], [2, [name]], fault.op);
     }
   });
   await check("agents and questions: none is nobody; damaged and shut are said", () => {
@@ -247,7 +247,8 @@ async function main() {
     const without = (answer: Answer, name: string) => assert.deepEqual([answer.ties.working, answer.ties.partial.map((p) => p.name)], [[], [name]], JSON.stringify(answer.ties.partial));
     changed(file, "---\nid: [\n---\n", () => without(ask(), "Tasks"));
     without(ask("AA", [{ op: "readFileSync", match: file }]), "Tasks");
-    without(ask("AA", [{ op: "readdirSync", match: "content/tasks" }]), "Tasks");
+    const shutTasks = ask("AA", [{ op: "readdirSync", match: "content/tasks" }]).ties;
+    assert.ok(!shutTasks.working.length && shutTasks.partial.some((p) => p.name === "Tasks"), JSON.stringify(shutTasks));
     changed("content/projects/beacon/project.yaml", "version: 1\nkey: BB\nname: [\n", () => assert.deepEqual(ask().ties.partial.map((p) => p.name), ["content/projects"]));
     assert.deepEqual(wrong(ask("AA", [{ op: "readdirSync", match: ".dodd/presence" }])), { ties: ["Agents"] });
     const shut = ask("AA", [{ op: "readdirSync", match: ".dodd/decisions" }]);

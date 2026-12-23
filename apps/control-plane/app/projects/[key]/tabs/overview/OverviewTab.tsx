@@ -12,10 +12,11 @@ import { useLast, useProjectPage } from "@/components/projects/project-context";
 import { RefreshControl } from "@/components/ui/RefreshControl";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
-import { taskStatus } from "@/lib/pages/task-fields";
+import { stateOf } from "@/lib/pages/task-fields";
 import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
 import type { TieAgent } from "@/lib/ties";
+import { dateInZone } from "@/lib/zone-time";
 import { Part } from "./Part";
 import type { Fact, Overview } from "./load";
 
@@ -118,7 +119,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (
             <RowList label="Recent tasks" layout="task">
               {v.rows.map((t) => (
-                <TaskRow key={t.id} {...clock} as={Link} href={taskHref(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={isOpen(t as Task) ? t.due : null} status={taskStatus(t as Task, v, clock)} />
+                <TaskRow key={t.id} {...clock} as={Link} href={taskHref(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={isOpen(t as Task) ? t.due : null} status={stateOf(t as Task, v.statuses, dateInZone(clock.now, clock.timeZone))} />
               ))}
             </RowList>
           )}

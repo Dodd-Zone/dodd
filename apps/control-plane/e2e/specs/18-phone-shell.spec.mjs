@@ -38,15 +38,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
   await filters.waitFor();
   assert.match(await filters.innerText(), /1/);
 
-  await go("/missions");
-  const status = page.getByRole("group", { name: "Status" });
-  assert.equal(await status.count(), 0);
-  await filters.click();
-  await status.getByRole("button", { name: /^Draft/ }).click();
-  await filters.click();
-  await filters.click();
-  assert.match(await status.locator('[aria-pressed="true"]').innerText(), /^Draft/);
-
   await go("/sessions");
   await filters.waitFor();
   assert.equal(await page.getByRole("group", { name: "Which sessions" }).count(), 0);
@@ -74,19 +65,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
   assert.equal(await codex.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
 });
 
-flow("phone.table-headers", phone, async ({ page, go }) => {
-  for (const [path, table, expected] of [
-    ["/packs", "Installed packs", ["Pack", "Version", "State"]],
-  ]) {
-    await go(path);
-    const grid = page.getByRole("table", { name: table, exact: true });
-    await grid.waitFor();
-    assert.deepEqual(await grid.getByRole("columnheader").allTextContents(), expected, path);
-    const firstRow = grid.getByRole("row").filter({ has: page.getByRole("cell").nth(1) }).first();
-    assert.equal(await firstRow.getByRole("cell").count(), expected.length, path);
-  }
-});
-
 flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
   await go("/");
   let controls = 0;
@@ -111,7 +89,6 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
   for (const url of [
     "/?task=T-0003",
     "/tasks?task=T-0003",
-    "/missions?mission=2026-12-03-orbit-release-train",
     "/sessions?id=c1a0de00-0000-4000-8000-000000000004",
   ]) {
     await go(url);

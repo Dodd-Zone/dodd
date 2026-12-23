@@ -122,7 +122,7 @@ export interface ShellSignals {
   unreadReports: number | null;
   activeMissions: number | null;
   inboundItems: number | null;
-  /** Releases of the core and packs waiting to be installed: the Dodd status badge. */
+  /** Releases of the core and packs waiting to be installed: the badge of Versions and updates. */
   releasesWaiting: number | null;
   reviewItems: number | null;
   reviewPartial: boolean;

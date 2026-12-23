@@ -8,7 +8,7 @@ import { projectKeyOfChoices } from "@dodd/tasks/selectors";
 import type { StatusName } from "@dodd/ui";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import { NONE } from "@/lib/filter-params";
-import { dateInZone, stampInZone } from "@/lib/zone-time";
+import { stampInZone } from "@/lib/zone-time";
 import { linked, order, pick, search, several, type ListFields } from "./list-spec";
 
 export interface TasksView {
@@ -25,6 +25,15 @@ export interface TasksView {
   chips: Record<string, DashboardTaskChip[]>;
   /** What of the task settings and the project files is not used: `text` says what that means for the page, `reason` what is wrong. */
   problems: { text: string; name: string; reason: string }[];
+}
+
+const MARK: Record<TaskCategory, StatusName> = { open: "todo", active: "running", waiting: "waiting", blocked: "blocked", closed: "done" };
+
+/** What a row says about the state of a task. One that is not started is late once its day has passed; one that waits keeps saying so. */
+export function stateOf(t: Task, statuses: readonly TaskStatusDef[], today: string): { kind: StatusName; label: string } {
+  const is = categoryOfTask(t);
+  if (is === "open" && t.due && t.due < today) return { kind: "late", label: "Late" };
+  return { kind: t.status === "dropped" ? "skipped" : MARK[is], label: statuses.find((s) => s.id === t.status)?.label ?? t.status };
 }
 
 /** The words of `status` that stand for several statuses. They win over a status of the settings with the same id. */
@@ -53,15 +62,6 @@ const closedOn = (t: Task, timeZone?: string) => {
 /** A file that can't be read comes first, whatever the order: when it is due is not known. */
 const ranked = (compare: (a: Task, b: Task) => number) => (a: Task, b: Task) => Number(Boolean(b.broken)) - Number(Boolean(a.broken)) || compare(a, b) || compareTasks(a, b);
 const rank = (t: Task) => (t.priority ? (t.priority_rank ?? 50) : 99);
-
-const KIND: Record<TaskCategory, StatusName> = { open: "todo", active: "running", waiting: "waiting", blocked: "blocked", closed: "done" };
-
-/** What the row says about the state of a task. One that is not started is late once its day has passed; one that waits keeps saying so. */
-export function taskStatus(t: Task, view: Pick<TasksView, "statuses">, { now, timeZone }: { now: number; timeZone: string }): { kind: StatusName; label: string } {
-  const is = categoryOfTask(t);
-  if (is === "open" && t.due && t.due < dateInZone(now, timeZone)) return { kind: "late", label: "Late" };
-  return { kind: t.status === "dropped" ? "skipped" : KIND[is], label: view.statuses.find((s) => s.id === t.status)?.label ?? t.status };
-}
 
 /** `board`: every status is a column there, so none is left out at first. */
 export function taskFields(view: TasksView | undefined, board = false): ListFields<Task> {

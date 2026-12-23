@@ -65,7 +65,8 @@ function readJson(file: string): Record<string, unknown> {
   }
 }
 
-function identityOf(dir: string): { id: string; label: string; description?: string; version: string | null } {
+/** What a pack says of itself, also one that does not run. */
+export function identityOf(dir: string): { id: string; label: string; description?: string; version: string | null } {
   let meta: Record<string, unknown> = {};
   try {
     const raw = yaml.load(fs.readFileSync(path.join(dir, "dodd.pack.yaml"), "utf8"));
@@ -130,7 +131,7 @@ export function packNav(): { id: string; label: string; pages: { id: string; lab
     return listPacks().map((p) => ({
       id: p.id,
       label: p.label,
-      pages: [{ id: "about", label: "About", href: `/packs/${p.id}` }, ...p.pages.map((x) => ({ id: x.id, label: x.label, href: x.href }))],
+      pages: [{ id: "about", label: "About", href: `/system?tab=versions&pack=${p.id}` }, ...p.pages.map((x) => ({ id: x.id, label: x.label, href: x.href }))],
     }));
   } catch {
     return []; // the rail never fails on a broken pack

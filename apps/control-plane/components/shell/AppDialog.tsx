@@ -10,9 +10,14 @@
 //   if (!(await askConfirm("Reject this?", { confirmLabel: "Reject" }))) return;
 //
 // Focus stays in the dialog, Escape cancels, and focus returns to the control
-// that asked (lib/use-modal-focus.ts).
+// that asked (lib/use-modal-focus.ts). Back on a phone closes only the dialog.
+// Where the address goes elsewhere all the same (Back in a browser), every open
+// question is answered with no and every notice closes: what they were about is
+// not on the screen any more, and nothing may start from there.
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useCloseRequest } from "@dodd/ui";
 import { TYPING, useModalFocus } from "@/lib/use-modal-focus";
 
 interface Request {
@@ -62,9 +67,31 @@ export function AppDialogHost() {
   const answer = (ok: boolean) => {
     if (!current) return;
     current.resolve(ok);
-    setQueue((q) => q.slice(1));
+    // By itself, not by its place: Escape can reach this twice, as a key and as the request to close.
+    setQueue((q) => q.filter((r) => r !== current));
   };
   const dialogRef = useModalFocus<HTMLDivElement>(!!current, () => answer(false));
+  useCloseRequest(!!current, () => answer(false));
+
+  const leave = useRef(() => {});
+  leave.current = () => {
+    if (!queue.length) return;
+    for (const r of queue) r.resolve(false);
+    setQueue((q) => q.filter((r) => !queue.includes(r)));
+  };
+  const pathname = usePathname();
+  useEffect(() => () => leave.current(), [pathname]);
+  // A step in the history can also change the page without its path: a tab of System, the open record.
+  useEffect(() => {
+    if (!current) return;
+    const at = () => location.pathname + location.search;
+    const from = at();
+    const step = () => {
+      if (at() !== from) leave.current();
+    };
+    window.addEventListener("popstate", step);
+    return () => window.removeEventListener("popstate", step);
+  }, [current]);
 
   // A confirmation opens on Cancel, so a stray Enter does not reject, post or
   // write anything; a notice opens on its one button. Either one that

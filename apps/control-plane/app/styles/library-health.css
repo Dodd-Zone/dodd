@@ -72,43 +72,6 @@
 .lh-group .lh-heading { flex: 0 1 26%; min-width: 4em; max-width: 26%; }
 .lh-group .lh-source { flex: 0 1 auto; min-width: 3em; max-width: 16%; }
 
-/* The Install tab's update bar (UpdateButton). */
-.upd-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--radius-lg); background: var(--accent-weak); }
-.upd-wait { color: var(--accent); font-weight: 600; }
-
-/* Dodd status: two independent stacks (an opened Updates row grows its own column only). */
-.st-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-8); }
-.st-col { flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-8); }
-
-/* The Updates rows (UpdatesSection): a toggle row, its actions, a notice, the detail. */
-.upd-list { display: flex; flex-direction: column; }
-.upd-item + .upd-item { border-top: 1px solid var(--line); }
-.upd-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.upd-toggle { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
-.upd-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.upd-chev { flex: none; color: var(--fg-3); }
-.upd-actions { flex: none; display: inline-flex; gap: 6px; }
-.upd-alert { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 8px; padding: 6px 10px; border-radius: var(--radius); font-size: 13px; overflow-wrap: anywhere; }
-.upd-alert[data-tone="danger"] { background: var(--danger-weak); color: var(--danger); }
-.upd-alert[data-tone="warn"] { background: var(--warn-weak); color: var(--fg); }
-.upd-alert[data-tone="warn"] .i { color: var(--warn); }
-.upd-alert .i { flex: none; margin-top: 2px; }
-.upd-detail { padding: 2px 0 10px 22px; }
-.upd-fields { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
-.upd-field { display: contents; }
-.upd-fields dt { color: var(--fg-3); font: 500 12px/18px var(--font-mono); }
-.upd-fields dd { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.upd-val { display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
-.upd-val .mono { font-family: var(--font-mono); font-size: 12px; }
-.upd-copy { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; min-height: 22px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: transparent; color: var(--fg-3); font: 400 12px var(--font-sans); cursor: pointer; }
-.upd-copy:hover { color: var(--fg); border-color: var(--fg); }
-.upd-copy:focus-visible, .upd-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.upd-copy[data-state="copied"] { color: var(--ok); border-color: var(--ok); }
-.upd-copy[data-state="failed"] { color: var(--danger); border-color: var(--danger); }
-.upd-spin { animation: upd-spin 1s linear infinite; }
-@keyframes upd-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .upd-spin { animation: none; } }
-
 /* A phone: a next step is its text over its facts; the group head and the buttons wrap instead of running off the tile. */
 @media (max-width: 760px) {
   .lh-group-head { flex-wrap: wrap; row-gap: var(--space-3); }

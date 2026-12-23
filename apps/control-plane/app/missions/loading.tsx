@@ -1,1 +1,5 @@
-export { default } from "@/components/shell/PageLoading";
+import { MissionsList } from "@/components/missions/MissionsList";
+
+export default function Loading() {
+  return <MissionsList />;
+}

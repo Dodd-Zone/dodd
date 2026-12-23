@@ -6,7 +6,7 @@
 // The toolbar is there, and works, before the rows are. The page's loading.tsx draws the same list without a `view`.
 // Styles: app/styles/dodd-page.css. Example: app/page-kit.
 
-import { useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import {
   Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
@@ -23,6 +23,7 @@ import { useListFocus } from "./use-list-focus";
 import { useListSteps, type OpenRecord } from "./use-list-steps";
 import { usePhone } from "./use-phone";
 import { usePageRefresh } from "./use-page-refresh";
+import { useSearchFocus } from "./use-search-focus";
 import { usePageView, type Loading } from "./use-page-view";
 
 /** What the times in a row are read against. */
@@ -69,7 +70,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** Links to parts of the list, above everything else. They stand there from the first drawing on, so that nothing moves: until the rows are read there is no `view`. */
   ready?: (view: V | undefined) => ReactNode;
   /** What else the page has to say above its rows: an InlineAlert, or several. `focusAfter` is the list, for one that can go away with the focus in it. */
-  notes?: (view: V, alert: { focusAfter: RefObject<HTMLDivElement | null> }) => ReactNode;
+  notes?: (view: PageView<V>, alert: { focusAfter: RefObject<HTMLDivElement | null> }) => ReactNode;
   /** Before Retry reads the page again: for a source that keeps what it read, also what it could not read. */
   reread?: () => Promise<unknown>;
   /** Rows may still come, such as from a search on the server: what stands there as long as none was found. */
@@ -87,11 +88,13 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   draw?: (rows: R[], view: V) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
   panel?: ReactNode | ((view: PageView<V>) => ReactNode);
+  /** What stands under the rows, beside the open record as they do: sections that belong to the page and not to a row. */
+  after?: (view: V, clock: RowClock) => ReactNode;
   /** Which row is the open one, where a row opens beside the list: it is always drawn, and the keys move from row to row. */
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, after, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -107,9 +110,10 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const groups = typeof grouping === "function" ? good && grouping(good) : grouping;
   const { values, set } = useListAddress(fields, fixed, Boolean(good));
-  const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined);
-  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good), record?.id);
+  const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined, given);
   const search = useRef<HTMLInputElement>(null);
+  useSearchFocus(search); // before the list looks where the focus is
+  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good), record?.id);
 
   const free = Object.entries(fields).filter(([name]) => !(name in fixed));
   const open = Object.fromEntries(free);
@@ -178,6 +182,12 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
 
   // While the first read is on its way the panel has its place already, so the rows don't move when it comes.
   const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
+  const besides = Boolean(beside);
+  // For dodd-record.css: a sheet covers the window, so the page can't be a container that says how wide its scrollbar is.
+  useLayoutEffect(() => {
+    const page = besides ? list.current?.closest("main") : null;
+    page?.style.setProperty("--page-scrollbar", `${page.offsetWidth - page.clientWidth}px`);
+  }, [besides, list]);
 
   return (
     <div className="dodd-page" data-list={many} data-panel={beside ? "" : undefined}>
@@ -241,6 +251,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           ) : null}
         </div>
         {!draw && found.length > pageSize ? <ShowMore state={shown < found.length ? "idle" : "end"} count={Math.min(pageSize, found.length - shown)} onMore={() => setLimit(limit + pageSize)} /> : null}
+        {good ? after?.(good, { now, timeZone }) : null}
       </div>
       {beside ? <div data-part="panel"><ListContext.Provider value={host}>{beside.body}</ListContext.Provider></div> : null}
     </div>

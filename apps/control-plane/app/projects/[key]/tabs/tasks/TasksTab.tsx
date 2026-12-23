@@ -11,8 +11,9 @@ import { readFilters } from "@/lib/filter-params";
 import { isSet, matching, specOf, wordsOf } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
-import { taskFields, taskStatus, type TasksView } from "@/lib/pages/task-fields";
+import { stateOf, taskFields, type TasksView } from "@/lib/pages/task-fields";
 import { counted } from "@/lib/pages/words";
+import { dateInZone } from "@/lib/zone-time";
 
 const MOST = 50;
 
@@ -36,7 +37,7 @@ export function TasksTab({ project, view }: { project: TabProject; view: PageVie
   const row = (t: TasksView["rows"][number]) => (
     <TaskRow
       key={t.id} {...clock} as={Link} href={hrefOf(t.id)} recordKey={t.key ?? t.id} title={t.title} selected={t.id === query.get("task")}
-      owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={taskStatus(t, view, clock)}
+      owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={stateOf(t, view.statuses, dateInZone(clock.now, clock.timeZone))}
     />
   );
   return (

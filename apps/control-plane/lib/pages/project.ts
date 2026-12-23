@@ -11,11 +11,11 @@ import type { CountFlow, CountsUnread, ProjectCountRow } from "@dodd/tasks/count
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
 import { readDoc } from "@/lib/data/doc-cache";
-import { loadMissionCheckpoints } from "@/lib/data/mission-checkpoints";
+import { missionSlugs, readAround } from "@/lib/data/missions";
 import { loadProjects } from "@/lib/data/projects";
 import { workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { loadTies } from "@/lib/data/ties";
-import type { Checkpoint } from "@/lib/mission-checkpoints";
+import { progressOf } from "@/lib/mission-checkpoints";
 import { resolveBranding, type Branding } from "@/lib/project-branding";
 import type { Tie } from "@/lib/ties";
 import { pageLoader, type PageError } from "./page-view";
@@ -198,12 +198,7 @@ export interface ListedMission {
   status: string;
   lastActivity: number;
   /** Its checkpoints: the roadmap steps that name it. */
-  progress: { total: number; done: number; running: number; waiting: number; blocked: number };
-}
-
-function progressOf(checkpoints: Checkpoint[] = []): ListedMission["progress"] {
-  const is = (status: Checkpoint["status"]) => checkpoints.filter((c) => c.status === status).length;
-  return { total: checkpoints.length - is("dropped"), done: is("done"), running: is("doing"), waiting: is("waiting"), blocked: is("blocked") };
+  progress: ReturnType<typeof progressOf>;
 }
 
 /** The project's missions, the last changed first. */
@@ -213,11 +208,12 @@ export const loadProjectMissions = pageLoader("Missions", { rows: [] as ListedMi
   const read = await loadProjects();
   if (!read.ok) throw new Error(read.error);
   if (read.unread.items) throw new Error(read.unread.items);
-  const roadmaps = whyUnread("roadmaps");
-  const { bySlug, unreadable } = loadMissionCheckpoints();
+  const around: PageError[] = [];
+  const { streamsOf, statuses } = readAround(missionSlugs(), around);
   const missions = read.model.detail(key)?.missions ?? [];
   return {
-    rows: missions.map(({ slug, title, status, lastActivity }) => ({ slug, title, status, lastActivity, progress: progressOf(bySlug.get(slug)) })).sort((a, b) => b.lastActivity - a.lastActivity),
-    partial: [...lostMissions(), ...(roadmaps || unreadable ? [{ name: "Checkpoints", reason: `${roadmaps ?? `${counted(unreadable, "roadmap")} can't be read.`} Missions can have more checkpoints than are counted here.` }] : [])],
+    rows: missions.map(({ slug, title, status, lastActivity }) => ({ slug, title, status, lastActivity, progress: progressOf(streamsOf(slug).flatMap((s) => s.steps)) })).sort((a, b) => b.lastActivity - a.lastActivity),
+    // A task that can't be read is said beside the tasks. Without any there are no checkpoints either, and then `statuses` is empty.
+    partial: [...lostMissions(), ...around.filter((p) => p.name.startsWith("content/roadmaps") || !statuses.length)],
   };
 });
