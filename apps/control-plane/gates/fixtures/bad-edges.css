@@ -1,4 +1,4 @@
-/* Every rule below draws a coloured left edge; only the 2px accent bar on a selected row may. */
+/* Every rule below draws a coloured left edge. */
 .dodd-a { border-left: 3px solid var(--warn); }
 .dodd-b[data-selected] { box-shadow: inset 3px 0 0 var(--accent); }
 .dodd-c:hover { border-left: 2px solid var(--accent); }
@@ -11,3 +11,9 @@
 .dodd-k:not(.selected) { border-left: 2px solid var(--accent); }
 .dodd-l { border: 1px solid var(--line); border-left-width: 3px; border-color: var(--danger); }
 .dodd-m { box-shadow: inset calc(var(--dodd-border-width) * 3) 0 0 var(--warn); }
+.dodd-n[data-selected] { box-shadow: inset 2px 0 0 var(--accent); }
+.dodd-o.selected { border-left: var(--dodd-border-selected-bar) solid var(--dodd-color-emerald); }
+.dodd-p[data-selected='true']:not(:disabled) { box-shadow: inset var(--dodd-border-selected-bar) 0 0 var(--accent); }
+.dodd-q[data-selected]::before { position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--dodd-border-selected-bar); background: var(--dodd-color-emerald); content: ''; }
+.dodd-r::after { position: absolute; inset: 0 auto 0 0; width: 3px; background-color: var(--warn); content: ''; }
+.dodd-s::before { position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: var(--accent); content: ''; }
