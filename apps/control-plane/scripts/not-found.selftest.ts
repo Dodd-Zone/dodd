@@ -33,8 +33,8 @@ void (async () => {
     assert.match(m, /This address does not match a page/);
     assert.doesNotMatch(m, /pack/i, "the generic 404 says nothing of packs; the pack-not-found page has that wording");
   });
-  check("a way out: Today, and each destination of the rail, in its order", () => {
-    assert.match(m, /href="\/"[^>]*><span>Go to Today<\/span>/);
+  check("a way out: Overview, and each destination of the rail, in its order", () => {
+    assert.match(m, /href="\/"[^>]*><span>Go to Overview<\/span>/);
     const places = [...m.split("<nav")[1].matchAll(/href="([^"]+)"[^>]*><span>([^<]+)<\/span>/g)].map((a) => [a[1], a[2]]);
     assert.deepEqual(places, destinations.map((d) => [d.href, d.label]));
     assert.match(fs.readFileSync(new URL("../app/not-found.tsx", import.meta.url), "utf8"), /resolveNav\(getWorkspaceSettings\(\)\.navPages\)/, "the workspace's own pages");

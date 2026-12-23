@@ -17,7 +17,7 @@
 // Closing keeps what is typed, also over a reload: it stands there when the dialog opens again. Cancel throws it
 // away, and asks first.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { slugify } from "@dodd/tasks/derive";
 import { createItem } from "@/lib/api-client";
@@ -29,6 +29,7 @@ import { useShellUI } from "@/components/shell/shell-context";
 import { useModalFocus } from "@/lib/use-modal-focus";
 import { askDiscard, showNotice } from "@/components/shell/AppDialog";
 import { leave } from "@/components/shell/leave-guard";
+import { toast } from "@/components/shell/ToastHost";
 import { Select } from "@/components/primitives/Select";
 import { afterSending, useTyped } from "@/lib/typed-text";
 
@@ -61,6 +62,9 @@ export function CaptureModal() {
     setFocusTitle(false);
   }, [mode, focusTitle]);
   const dialogRef = useModalFocus<HTMLDivElement>(captureOpen, closeCapture);
+  /** Another one each time the dialog opens or closes. */
+  const turn = useRef({});
+  useEffect(() => { turn.current = {}; }, [captureOpen]);
 
   useEffect(() => {
     if (!captureOpen) return;
@@ -133,15 +137,21 @@ export function CaptureModal() {
 
   async function submit() {
     if (!ready || busy) return;
+    const [mine, from, name] = [turn.current, window.location.href, title.trim() || fileSlug];
+    // Somebody who closed the dialog or went on to another page meanwhile stays there, with what they type now.
+    const done = (href: string) => {
+      fireRefresh();
+      if (turn.current !== mine || window.location.href !== from) return toast(`Saved “${name}”`, { action: { label: "Open", onSelect: () => goTo(href) } });
+      closeCapture();
+      goTo(href);
+    };
     if (isInbox) {
       // The brain-dump path: the same note the header and the Capture tab write.
       setBusy(true);
       try {
         await captureToInbox(title.trim(), "capture", project || undefined);
         setItem(afterSending(item, blank));
-        closeCapture();
-        fireRefresh();
-        goTo("/inbox");
+        done("/inbox");
       } catch (err) {
         void showNotice((err as Error).message, { title: "Not saved" });
       } finally {
@@ -159,9 +169,7 @@ export function CaptureModal() {
       };
       const result = await createItem(payload);
       setItem(afterSending(item, blank));
-      closeCapture();
-      fireRefresh();
-      goTo(`/library?item=${encodeURIComponent(result.id)}`);
+      done(`/library?item=${encodeURIComponent(result.id)}`);
     } catch (err) {
       void showNotice((err as Error).message, { title: "Create failed" });
     } finally {

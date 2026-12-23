@@ -9,7 +9,7 @@ import { read } from "@/lib/typed-text";
 
 const nav = resolveNav().destinations;
 const cases: [string, string, string][] = [
-  ["/", "Today", "Today"],
+  ["/", "Overview", "Overview"],
   ["/tasks", "Tasks", "Tasks"],
   ["/tasks?task=ATLAS-142&q=Robin", "Tasks", "Tasks · ATLAS-142"],
   ["/tasks/ATLAS-142", "Tasks", "Tasks · ATLAS-142"],
