@@ -29,7 +29,7 @@ export const P13 = {
     loading: "not on this page: it is sent whole, so that an unknown roadmap answers 404",
     empty: { write: (kit) => only(kit), expect: "This roadmap has no streams yet" },
     "no-match": { url: `${page}?q=nothing-like-it`, expect: ["No steps match these filters", "Clear filters"] },
-    "source-unreadable": { change: ({ block }) => block(".dodd/decisions"), expect: "More may wait for you, or be worked on, than the rows say" },
+    "source-unreadable": { change: ({ put }) => put("content/tasks/T-0001-step.md", "---\nid: T-0001\ntitle: [\n---\n"), expect: "Task T-0001: Its file can't be read." },
     unreadable: { change: ({ block }) => block(streams), expect: ["The roadmap can't be read", "Retry"], never: TITLE },
     "old-data": { once: true, act: async ({ page: at, block }) => { block(streams); await at.getByText("The roadmap can't be read now. What you see is from before.").waitFor(); }, expect: ["The roadmap can't be read now. What you see is from before.", TITLE] },
     "unknown-record": { url: "/roadmaps/no-such-plan", expect: ["No roadmap called “no-such-plan”", "All roadmaps"], never: TITLE },
