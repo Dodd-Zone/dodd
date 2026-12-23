@@ -35,6 +35,8 @@
 // (the token belongs to another app), the run stops with that message and records it, and the next
 // runs refuse to post until the configuration changes or last-run.json is deleted (no loop of wrong statuses);
 // --dry-run ignores that marker and does not write the record.
+// The run asks GitHub one question (council-round.mjs, readRound). A group whose status is posted is not judged again while nothing in that
+// answer has changed for it (the memory in queue-memory.json, not used by --dry-run); everything that is posted is read fresh first.
 // Under the scheduler (DODD_WORKSPACE_ROOT) every run, failed ones too, writes its outcome, without any
 // token, to <workspace>/.dodd/cache/council-queue-reporter/last-run.json (the job's declared output).
 // After the queue, and only with a workspace, it carries a PASS over a clean merge of `stage` into an approved pull request
@@ -47,59 +49,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { replaceTokens } from '../../packages/core-lib/src/token-shapes.mjs';
-import { runGh } from './lib/gh.mjs';
 import { carryOnce } from './council-carry.mjs';
 import { judgeGroup } from './council-gate.mjs';
+import { codeVersion, digest, levelWith, openMemory, readRound, sameFacts } from './council-round.mjs';
 import { smallOnce } from './council-small.mjs';
+import { attestPr } from './lib/council-pass.mjs';
 import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, ghApi, postCouncilStatus, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]';
-const MAX_PAGES = 20;
+/** How long the identity of the council app counts as known. The creator of every posted status is still checked. */
+const APP_MS = 60 * 60_000;
 /** No small change is looked at this long after the start of a run: the job ends after two minutes. */
 const SMALL_WINDOW_MS = 30_000;
 
-const QUERY = 'query($owner:String!,$name:String!,$branch:String!,$after:String){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){entries(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{state baseCommit{oid} headCommit{oid committedDate} pullRequest{number}}}}}}';
-
-/**
- * The groups of the merge queue of <branch>: [{ head, base, baseConflict, committedAt, prs: [n], states }], one per
- * distinct group commit (entries built into one group share it), in queue order, over every page of
- * entries. An entry without a group commit yet is skipped. A repository with no merge queue gives [].
- * Throws when gh fails or the queue is longer than MAX_PAGES pages (fail closed, never a partial view).
- */
-export function queueGroups(repo, env, branch = INTEGRATION_BRANCH) {
-  const [owner, name] = repo.split('/');
-  const groups = new Map();
-  let after = null;
-  for (let page = 0; ; page++) {
-    if (page >= MAX_PAGES) throw new Error(`cannot list the merge queue: more than ${MAX_PAGES} pages of entries`);
-    const args = ['api', 'graphql', '-f', `query=${QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `branch=${branch}`];
-    if (after) args.push('-f', `after=${after}`);
-    const r = runGh(args, { env, timeoutMs: 60_000 });
-    if (r.status !== 0) throw new Error(`cannot list the merge queue: ${(r.stderr || '').split('\n')[0] || `gh exit ${r.status}`}`);
-    let data;
-    try {
-      data = JSON.parse(r.stdout);
-    } catch {
-      throw new Error('cannot list the merge queue: unreadable output');
-    }
-    if (data?.errors?.length) throw new Error(`cannot list the merge queue: ${String(data.errors[0]?.message ?? 'GraphQL error').slice(0, 200)}`);
-    const entries = data?.data?.repository?.mergeQueue?.entries;
-    for (const n of entries?.nodes ?? []) {
-      const head = n?.headCommit?.oid;
-      const base = n?.baseCommit?.oid;
-      if (!SHA_RE.test(head ?? '') || !SHA_RE.test(base ?? '')) continue;
-      if (!groups.has(head)) groups.set(head, { head, base, baseConflict: false, committedAt: n.headCommit.committedDate ?? null, prs: [], states: [] });
-      const g = groups.get(head);
-      if (g.base !== base) g.baseConflict = true;
-      if (n.pullRequest?.number) g.prs.push(n.pullRequest.number);
-      if (n.state) g.states.push(n.state);
-    }
-    if (!entries?.pageInfo?.hasNextPage) break;
-    if (!entries.pageInfo.endCursor) throw new Error('cannot list the merge queue: a next page without a cursor');
-    after = entries.pageInfo.endCursor;
-  }
-  return [...groups.values()];
-}
+/** The groups of the merge queue of <branch>, as readRound (council-round.mjs) gives them. Throws when the listing fails or is not complete. */
+export const queueGroups = (repo, env, branch = INTEGRATION_BRANCH) => readRound(repo, env, { pulls: false, branch }).groups;
 
 /** What to post for a group's verdict: { state, description }. The description is capped by postCouncilStatus. */
 export const statusFor = (verdict) => ({ state: verdict.ok ? 'success' : 'failure', description: `merge group: ${verdict.summary}`.slice(0, 140) });
@@ -168,17 +132,24 @@ export class FatalError extends Error {
 /**
  * One pass. Returns { groups: [{ head, prs, outcome, state, description, latencySec }], failed, carries, small }; outcome is
  * posted | unchanged | decided | landed (a failure not posted: the group commit is already in stage) | would-post (dry run) | retry (a transient failure, nothing posted) | error.
+ * `memory` (openMemory; none = everything is asked again) saves the work of a run in which nothing changed.
  * `carryDir` (the bare repository council-carry.mjs may use; none = no carrying) adds `carries`, its rows, and with cfg.smallChanges `small`, the rows of council-small.mjs.
  * Throws FatalError('wrong-token') when a status posted as the app was not created by the configured bot.
  */
-export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup, carryDir = null, carry = carryOnce, small = smallOnce }) {
+export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup, carryDir = null, carry = carryOnce, small = smallOnce, memory = null }) {
   const start = now();
   const readEnv = appEnv(env, cfg);
-  verifyBot(cfg, readEnv);
+  const app = configKey(cfg);
+  if (!memory?.recall('app', cfg.appId, app, APP_MS)) {
+    verifyBot(cfg, readEnv);
+    memory?.keep('app', cfg.appId, app, true);
+  }
+  const level = levelWith(memory);
+  const round = readRound(repo, readEnv, { pulls: !!carryDir });
   const posters = trustedPosters(env, cfg);
   const out = [];
   let failed = false;
-  for (const g of queueGroups(repo, readEnv)) {
+  for (const g of round.groups) {
     const row = { head: g.head, prs: g.prs, outcome: null, state: null, description: null, latencySec: null };
     out.push(row);
     if (g.baseConflict) {
@@ -187,9 +158,16 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
       failed = true;
       continue;
     }
+    // Judged before with exactly these facts, and the status the app has there is still the one from then: nothing to do.
+    const key = digest([g.base, g.facts]);
+    const known = memory?.recall('groups', g.head, key);
+    if (known && g.status?.creatorId === cfg.botId && g.status.state === known.status.state && g.status.description === known.status.description) {
+      Object.assign(row, known.row);
+      continue;
+    }
     let verdict;
     try {
-      verdict = judge({ repo, base: g.base, head: g.head, env: readEnv, posters, expected: g.prs });
+      verdict = judge({ repo, base: g.base, head: g.head, env: readEnv, posters, expected: g.prs, attest: (a) => attestPr({ ...a, tierOf: level }) });
     } catch (e) {
       // what escapes judgeGroup is the group's commit listing (the PR and base lookups are judged inside it):
       // even a 404 there may be a transient miss (a group commit not yet readable), so it posts nothing and retries
@@ -207,11 +185,17 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     const { state, description } = statusFor(verdict);
     row.state = state;
     row.description = description;
+    // <status>: what stands on the group commit now.
+    const remember = (outcome, status) => {
+      if (verdict.settled && sameFacts(g.facts, verdict.prs)) memory?.keep('groups', g.head, key, { row: { outcome, state, description }, status: { state: status.state, description: status.description } });
+    };
     try {
       // read again right before posting: another run (or a revoked verdict) may have decided it meanwhile
-      const skip = skipReason(councilStatusOf(repo, g.head, readEnv), cfg.botId, state, description);
+      const cur = councilStatusOf(repo, g.head, readEnv);
+      const skip = skipReason(cur, cfg.botId, state, description);
       if (skip) {
         row.outcome = skip;
+        remember(skip, cur);
         continue;
       }
       // a failure is never posted on a group commit that already landed (a PR that merged while the group was judged no longer
@@ -247,6 +231,7 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
         throw new FatalError('wrong-token', `the token command's app is not the configured council app: ${row.description}. Fix DODD_COUNCIL_APP_TOKEN_CMD or DODD_COUNCIL_APP_BOT_ID; the reporter will not post again until the configuration changes or last-run.json is deleted`);
       }
       row.outcome = 'posted';
+      remember('unchanged', { state, description });
       if (g.committedAt && !Number.isNaN(Date.parse(g.committedAt))) row.latencySec = Math.round((now() - Date.parse(g.committedAt)) / 1000);
     } catch (e) {
       if (e instanceof FatalError) {
@@ -261,7 +246,7 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
   let carries = [];
   if (carryDir) {
     try {
-      carries = carry({ repo, env: readEnv, cfg, posters, dir: carryDir, dryRun });
+      carries = carry({ repo, env: readEnv, cfg, posters, dir: carryDir, dryRun, pulls: round.pulls, tip: round.tip, memory, tierOf: level });
     } catch (e) {
       carries = [{ number: null, head: null, from: null, outcome: 'retry', reason: e.message }];
     }
@@ -276,9 +261,15 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     }
     for (const s of smallRows) if (s.reason) s.reason = shortError(s.reason);
   }
+  // What has left the queue or is closed is forgotten.
+  memory?.only('groups', round.groups.map((g) => g.head));
+  memory?.only('levels', [...round.open, ...round.groups.flatMap((g) => g.prs)]);
+  memory?.only('refused', round.open);
   return { groups: out, failed, carries, small: smallRows };
 }
 
+/** The memory of real runs for this workspace, repository, configuration and code. */
+const memoryOf = (root, repo, cfg) => openMemory({ file: path.join(path.dirname(recordPath(root)), 'queue-memory.json'), owner: digest([repo, configKey(cfg), codeVersion(), process.env.DODD_REVIEW_TIER_FLOOR ?? '']) });
 const recordPath = (root) => path.join(root, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json');
 
 /** Write the outcome of a run (any run, failed ones too) under <root>/.dodd/cache/council-queue-reporter/last-run.json. */
@@ -342,7 +333,7 @@ if (isMainModule(import.meta.url)) {
   }
   let res;
   try {
-    res = reportOnce({ repo, env: process.env, cfg, dryRun: o.dryRun, carryDir: root && path.join(path.dirname(recordPath(root)), 'repo.git') });
+    res = reportOnce({ repo, env: process.env, cfg, dryRun: o.dryRun, memory: root && !o.dryRun ? memoryOf(root, repo, cfg) : null, carryDir: root && path.join(path.dirname(recordPath(root)), 'repo.git') });
   } catch (e) {
     console.error(`council-queue-reporter: ${e.message}`);
     if (e instanceof FatalError) record(repo, { failed: true, error: e.message, fatal: { code: e.code, key, at: new Date().toISOString(), message: e.message }, groups: e.groups ?? [] });

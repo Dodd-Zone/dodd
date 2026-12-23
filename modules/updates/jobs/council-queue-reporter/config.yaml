@@ -1,7 +1,7 @@
 name: council-queue-reporter
 type: cache-writer
 description: >
-  Posts the required dodd/council status on merge-queue commits, from outside any workflow. Each run lists the merge-queue groups of stage, checks that every PR in a group was merged at its current head with a council PASS bound to that PR into stage, and posts success or failure on the group commit with the token of the council GitHub App, a separate status-only app that no authoring agent holds. Then it carries a PASS over to the new head of an approved PR that only got stage merged into it (council-carry.mjs). With councilSmallChanges on (off by default) it also approves small changes that need no review (council-small.mjs). A failed lookup posts nothing and the next run tries again; a status from the wrong app stops it until the configuration changes. Ships disabled; the merge-queue ruleset needs it running (docs/shipping.md, "Landing: merge queue"). Config (module updates, no defaults): councilRepo, councilAppId, councilAppBotId, councilAppBot, councilAppTokenCommand, optional councilAuthorAppId and councilSmallChanges.
+  Posts the required dodd/council status on merge-queue commits, from outside any workflow. Each run lists the merge-queue groups of stage, checks that every PR in a group was merged at its current head with a council PASS bound to that PR into stage, and posts success or failure on the group commit with the token of the council GitHub App, a separate status-only app that no authoring agent holds. Then it carries a PASS over to the new head of an approved PR that only got stage merged into it (council-carry.mjs). With councilSmallChanges on (off by default) it also approves small changes that need no review (council-small.mjs). It asks GitHub one question per run and judges a group again only when something it depends on changed (council-round.mjs). A failed lookup posts nothing and the next run tries again; a status from the wrong app stops it until the configuration changes. Ships disabled; the merge-queue ruleset needs it running (docs/shipping.md, "Landing: merge queue"). Config (module updates, no defaults): councilRepo, councilAppId, councilAppBotId, councilAppBot, councilAppTokenCommand, optional councilAuthorAppId and councilSmallChanges.
 platform: local
 frequency: hourly
 time: ":00"
@@ -32,4 +32,5 @@ ingestsExternalContent: false
 managedBy: jobs
 outputs:
   - .dodd/cache/council-queue-reporter/last-run.json
+  - .dodd/cache/council-queue-reporter/queue-memory.json
   - .dodd/cache/council-queue-reporter/small-changes.json

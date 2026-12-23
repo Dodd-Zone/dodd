@@ -9,10 +9,10 @@
 //   - when every CI group was needed, each heavy job really ran (lib/ci-attest.mjs), as for a reviewed pull request;
 //   - the content check of this machine (council-scan.mjs) is clean for exactly this head and base;
 //   - this checkout does not hold the head, and head, base and the missing status are read again right before the post.
-import fs from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { noVerdict } from './council-carry.mjs';
+import { readMemory } from './council-round.mjs';
 import { attestHeavyJobs } from './lib/ci-attest.mjs';
 import { computeTier, runsFromHead } from './lib/council-pass.mjs';
 import { scanPullRequest, scanRefusal } from './lib/council-scan.mjs';
@@ -58,14 +58,6 @@ export function checksProblem(repo, head, env) {
   const missing = NEEDED_CHECKS.find((name) => last.get(`${ACTIONS_APP} ${name}`)?.conclusion !== 'success');
   return missing ? `the check ${missing} did not succeed` : null;
 }
-
-const readMemory = (file) => {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) ?? {};
-  } catch {
-    return {};
-  }
-};
 
 /**
  * One pass. Returns [{ number, head, outcome, reason }] for each pull request that was looked at: approved | would-approve (dry run) |

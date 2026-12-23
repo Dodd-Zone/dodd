@@ -12,6 +12,10 @@
 //                                              posts record `token: true|false` (the fake token matched), never the token
 //   GET apps/<slug>                            state.apps[slug] = { id } (default: council-app = 9001)
 //   GET users/<login>                          (403 when STUB_USERS_NEED_TOKEN is set and GH_TOKEN is not STUB_TOKEN) state.users[login] = { id, type } (default: council-app[bot] = 5001 Bot)
+//   graphql (the one question of a run: council-round.mjs) the merge queue and the open pull requests below with their details: from state.prs and state.statuses,
+//                                              the CI runs from state.suites[<head>] (default: one that succeeded), the retargets from the pull request's `moves`, the tip of stage from state.refs.
+//                                              state.drop = ["a.b.0.c", ...] leaves these fields out of the answer, state.set = { "a.b.0.c": value } replaces them; state.pullPages pages the open pull requests as queuePages does;
+//                                              state.errors is put beside the data, state.raw is printed instead of the answer, state.noRepository answers null
 //   graphql (merge queue)                      state.queue = null (no queue) or the entries' nodes
 //                                              [{ state, baseCommit: { oid }, headCommit: { oid, committedDate }, pullRequest: { number } }];
 //                                              state.queuePages = [[nodes], [nodes], ...] pages them (cursor "p<k>", -f after=p<k>)
@@ -29,11 +33,13 @@
 //   state.canned[<endpoint or endpoint?query>]  a fixed answer for any other GET (checked first): a value; { lines: [..] } printed one
 //                                              JSON object per line (a --jq listing); { seq: [v1, v2, ..] } v1 on the 1st read, v2 on the 2nd, ...
 //                                              (the last one sticks); { fail: "text" } fails with that text. Every canned read is logged in state.calls.
+// STUB_LOG=<file> gets one line per call: how often gh was started.
 // STUB_FAIL=<substring> fails any call whose endpoint contains it.
 // STUB_COMPARE_BYTES=<n> puts a patch of n characters into every comparison read without --jq.
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const file = process.env.STUB_STATE;
+if (process.env.STUB_LOG) fs.appendFileSync(process.env.STUB_LOG, `${args[1] === 'graphql' ? 'graphql' : args.filter((a) => !a.startsWith('--')).slice(1, 2).join('')}\n`);
 const st = JSON.parse(fs.readFileSync(file, 'utf8'));
 const rest = args[1] === '-X' ? args.slice(3) : args.slice(1); // evidence.mjs calls: gh api -X GET <endpoint>
 const full = rest.find((a) => !a.startsWith('--')) ?? '';
@@ -61,6 +67,55 @@ if (hit !== undefined) {
   out(v?.lines ? v.lines.map((l) => JSON.stringify(l)).join('\n') + '\n' : v);
 }
 let m;
+// GitHub's answer to readRound (council-round.mjs)
+function round(f) {
+  const status = (sha) => {
+    const s = (st.statuses?.[sha] ?? []).find((x) => x.context === 'dodd/council');
+    const bot = /\[bot\]$/.test(s?.creator?.login ?? '');
+    return s ? { context: { state: s.state.toUpperCase(), description: s.description, creator: s.creator && { __typename: bot ? 'Bot' : 'User', login: s.creator.login.replace(/\[bot\]$/, ''), databaseId: s.creator.id } } } : null;
+  };
+  const NONE = '0'.repeat(40);
+  const pull = (n) => {
+    const p = st.prs?.[n] ?? {};
+    const head = p.listedHead ?? p.head ?? NONE;
+    const suites = st.suites?.[head] ?? [{ databaseId: 1, status: 'COMPLETED', conclusion: 'SUCCESS', updatedAt: '2026-12-10T00:00:00Z' }];
+    return { number: n, state: (p.state ?? 'open').toUpperCase(), headRefOid: head, baseRefName: p.base ?? 'stage', baseRefOid: p.baseSha ?? 'b'.repeat(40), timelineItems: { filteredCount: p.moves ?? 0 }, commits: { nodes: [{ commit: { oid: p.lastCommit ?? head, status: status(head), checkSuites: { totalCount: suites.length, nodes: suites } } }] } };
+  };
+  const entry = (n) => ({ ...n, headCommit: n.headCommit && { status: status(n.headCommit.oid), ...n.headCommit }, pullRequest: n.pullRequest && pull(n.pullRequest.number) });
+  const open = ({ number, head, parents = [] }) => ({ number, headRefOid: head, baseRefOid: st.prs?.[number]?.baseSha ?? 'b'.repeat(40), commits: { nodes: [{ commit: { oid: head, status: status(head), parents: { nodes: parents.map((oid) => ({ oid, status: status(oid) })) } } }] } });
+  const listOf = (all, k, nodes) => ({ totalCount: all.flat().length, pageInfo: { hasNextPage: k + 1 < all.length, endCursor: k + 1 < all.length ? 'p' + (k + 1) : null }, nodes });
+  const at = (cursor) => (cursor ? Number(cursor.slice(1)) : 0);
+  const repository = { ref: st.refs?.['heads/stage'] ? { target: { oid: st.refs['heads/stage'] } } : null };
+  if (f.queue === 'true') {
+    let pages = st.queuePages ?? (st.queue == null ? null : [st.queue]);
+    st.graphqlCalls = (st.graphqlCalls ?? 0) + 1;
+    if (st.queueSeq) {
+      st.counts ??= {};
+      const k = st.counts.queueSeq ?? 0;
+      st.counts.queueSeq = k + 1;
+      const now = st.queueSeq[Math.min(k, st.queueSeq.length - 1)];
+      pages = now && [now];
+    }
+    fs.writeFileSync(file, JSON.stringify(st));
+    if (pages?.[0] === 'fail') { process.stderr.write('HTTP 500: stub failure\n'); process.exit(1); }
+    repository.mergeQueue = pages && { entries: listOf(pages, at(f.after), (pages[at(f.after)] ?? []).map(entry)) };
+  }
+  if (f.pulls === 'true') {
+    const pages = st.pullPages ?? [st.openPrs ?? []];
+    repository.pullRequests = listOf(pages, at(f.pullsAfter), pages[at(f.pullsAfter)].map(open));
+  }
+  if (st.raw) return st.raw;
+  const answer = { data: { repository: st.noRepository ? null : repository } };
+  const change = (where, act) => {
+    const keys = where.split('.');
+    const last = keys.pop();
+    const parent = keys.reduce((v, k) => v?.[k], repository);
+    if (parent) act(parent, last);
+  };
+  for (const d of st.drop ?? []) change(d, (o, k) => delete o[k]);
+  for (const [d, v] of Object.entries(st.set ?? {})) change(d, (o, k) => { o[k] = v; });
+  return st.errors ? { ...answer, errors: st.errors } : answer;
+}
 if (endpoint === 'graphql') {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f' || args[i] === '-F') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
   if (/\bpullRequest\(/.test(f.query ?? '')) {
@@ -69,23 +124,8 @@ if (endpoint === 'graphql') {
     fs.writeFileSync(file, JSON.stringify(st));
     out({ data: { repository: { pullRequest: { headRefOid: h.headRefOid ?? st.prs[f.number].head, commits: { totalCount: h.commits ?? h.authors.length, nodes: h.authors.map((id, i) => ({ commit: { author: { user: id === null ? null : { databaseId: id } }, status: h.verdicts?.[i] ? { context: { description: h.verdicts[i] } } : null } })) }, timelineItems: { totalCount: h.moves + 8, filteredCount: h.moves } } } } });
   }
+  if (/\$pulls:Boolean!/.test(f.query ?? '')) out(round(f));
   if (/\bpullRequests\(/.test(f.query ?? '')) out({ data: { repository: { pullRequests: { nodes: (st.openPrs ?? []).map(({ head, parents = [], status = null, ...more }) => ({ headRefOid: head, commits: { nodes: [{ commit: { oid: head, status, parents: { nodes: parents.map((oid) => ({ oid })) } } }] }, ...more })) } } } });
-  if (st.queuePages) {
-    const k = f.after ? Number(f.after.slice(1)) : 0;
-    st.graphqlCalls = (st.graphqlCalls ?? 0) + 1;
-    fs.writeFileSync(file, JSON.stringify(st));
-    out({ data: { repository: { mergeQueue: { entries: { pageInfo: { hasNextPage: k + 1 < st.queuePages.length, endCursor: 'p' + (k + 1) }, nodes: st.queuePages[k] ?? [] } } } } });
-  }
-  if (st.queueSeq) {
-    st.counts ??= {};
-    const k = st.counts.queueSeq ?? 0;
-    st.counts.queueSeq = k + 1;
-    fs.writeFileSync(file, JSON.stringify(st));
-    const at = st.queueSeq[Math.min(k, st.queueSeq.length - 1)];
-    if (at === 'fail') { process.stderr.write('HTTP 500: stub failure\n'); process.exit(1); }
-    out({ data: { repository: { mergeQueue: at === null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: at } } } } });
-  }
-  out({ data: { repository: { mergeQueue: st.queue == null ? null : { entries: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: st.queue } } } } });
 }
 if ((m = /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(endpoint))) {
   const p = st.prs[m[2]];

@@ -593,7 +593,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    (the `merge_group` event, the full suite on Node 24 and 26 like a train). The queue then waits
    for the required `dodd/council` on that group commit, up to 60 minutes. **The reporter** posts
    it: each run lists the queue's groups (GraphQL `repository.mergeQueue`: base commit, head commit,
-   pull request) and judges each one (`council-gate.mjs`, the same code as its diagnostic CLI) over
+   pull request) and judges each one that has no status yet or for which something changed ("What the reporter remembers" below;
+   `council-gate.mjs`, the same code as its diagnostic CLI) over
    the group's **first-parent chain** from its head to its base: each queue merge ("Merge pull
    request #n", parents = previous tip + the PR head that was merged) is an entry, and commits inside
    a PR's own history are never read. For each entry the PR must be open, its **current head must
@@ -648,6 +649,22 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    group commit, by as long as the job ahead takes. Only a lock held by another process (a manual run,
    a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long
    jobs out of the way; the queue's 60-minute check timeout is the bound. Every run, failed ones too, writes `.dodd/cache/council-queue-reporter/last-run.json`.
+
+   **What the reporter remembers** (`council-round.mjs`). A run asks GitHub one question for everything that can change: the queue, its
+   pull requests with their approvals and CI runs, and the open pull requests whose head is a merge. When nothing changed since the last run, that
+   is the only call, however long the queue is. The rest comes from `queue-memory.json` beside `last-run.json`:
+   - **A judged group** is not judged again while the app's status on it is still the one from then and these are the same: the group commit,
+     its base commit, the list of pull requests, and for each of them the state, head, base branch, base commit, number of base changes, the state, text and creator of
+     its `dodd/council` status, and the CI runs of its head. Anything else is judged completely, so a withdrawn approval still turns a success into a
+     failure in the next run.
+   - **The tier** of a pull request, for its head, base branch and base commit.
+   - **A refused carry**, for the head, its first parent, the approval there, the base commit and the tip of `stage`: every landing asks again.
+   - **The identity of the council app**, for one hour.
+
+   The memory only saves work that ends in "nothing to do". Before a status is posted, the approval, the head, the CI and the group's own status are read
+   from GitHub as before. A lookup that failed, an answer with something missing and a CI that failed or is not finished are never remembered. The file is ignored as a
+   whole when it is missing, damaged, or from another repository, app configuration or version of the code, and an entry is good for one day. It holds no
+   token and can be deleted at any time. `--dry-run` neither reads nor writes it.
 5. **The push to `stage`** is the group commit itself (the queue fast-forwards `stage`
    to what it tested). `ci-select.mjs` finds the passed `merge_group` run of that SHA and
    selects no self-test group; `release.mjs --prepare` reuses the same run. Any doubt

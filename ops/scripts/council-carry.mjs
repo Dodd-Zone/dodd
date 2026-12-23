@@ -19,36 +19,16 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { digest, readRound } from './council-round.mjs';
 import { CI_FILE } from './lib/ci-attest.mjs';
 import { computeLevel, lighter } from './lib/council-pass.mjs';
 import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, bindingSuffix, councilStatusOf, ghApi, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
-import { runGh } from './lib/gh.mjs';
 
 /** No new proof starts this long after the first one: the reporter's job ends after two minutes, and the queue comes first. */
 export const PROOF_WINDOW_MS = 40_000;
-const QUERY = 'query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){pullRequests(first:100,states:OPEN,baseRefName:$branch,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number headRefOid commits(last:1){nodes{commit{oid parents(first:3){nodes{oid}}}}}}}}}';
 
-/** The open pull requests into `stage` whose head is a two-parent commit: [{ number, head, parents }] (the 100 changed last). Throws when gh fails. */
-export function mergedHeads(repo, env) {
-  const [owner, name] = repo.split('/');
-  const r = runGh(['api', 'graphql', '-f', `query=${QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `branch=${INTEGRATION_BRANCH}`], { env, timeoutMs: 30_000 });
-  if (r.status !== 0) throw new Error(`cannot list the open pull requests: ${(r.stderr || '').split('\n')[0] || `gh exit ${r.status}`}`);
-  let data;
-  try {
-    data = JSON.parse(r.stdout);
-  } catch {
-    throw new Error('cannot list the open pull requests: unreadable output');
-  }
-  if (data?.errors?.length) throw new Error(`cannot list the open pull requests: ${String(data.errors[0]?.message ?? 'GraphQL error').slice(0, 200)}`);
-  const out = [];
-  for (const n of data?.data?.repository?.pullRequests?.nodes ?? []) {
-    const c = n?.commits?.nodes?.[0]?.commit;
-    const parents = (c?.parents?.nodes ?? []).map((p) => p?.oid);
-    if (!Number.isInteger(n?.number) || c?.oid !== n.headRefOid || !SHA_RE.test(c?.oid ?? '') || parents.length !== 2 || !parents.every((p) => SHA_RE.test(p ?? ''))) continue;
-    out.push({ number: n.number, head: c.oid, parents });
-  }
-  return out;
-}
+/** The open pull requests into `stage` whose head is a two-parent commit (readRound). Throws when gh fails. */
+export const mergedHeads = (repo, env) => readRound(repo, env, { queue: false }).pulls;
 
 /** Does <sha> carry no dodd/council status at all? Throws when GitHub's page is full: an older FIX could be on the next one. */
 export function noVerdict(repo, sha, env) {
@@ -123,12 +103,26 @@ export function cleanStageMerge({ dir, url, head, reviewed }) {
  * One pass over the open pull requests. Returns [{ number, head, from, outcome, reason }], one per head that could carry a PASS:
  * carried | would-carry (dry run) | refused (a review is needed) | retry (a lookup failed; the next run tries again). A head that has a
  * status, or whose first parent has no PASS, is an ordinary pull request and gives no row. Throws only when the listing fails.
+ * <pulls> and <tip> come from the one question of the run (readRound, asked here when they are not given). A head that has a status, or whose
+ * first parent has no PASS, is passed over by that answer alone. With <memory>, so is a head that was refused before while nothing it was
+ * refused for has changed: the head, its first parent and the approval there, the base commit, the tip of `stage` (every landing asks
+ * again: the proof compares with it) and this code. What is posted is always read and proved again first.
  */
-export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = `https://github.com/${repo}.git`, tierOf = computeLevel, prove = cleanStageMerge, now: clock = Date.now }) {
+export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, pulls = null, tip = null, memory = null, url = `https://github.com/${repo}.git`, tierOf = computeLevel, prove = cleanStageMerge, now: clock = Date.now }) {
   const rows = [];
   const until = clock() + PROOF_WINDOW_MS;
-  for (const { number, head, parents: [reviewed] } of mergedHeads(repo, env)) {
+  if (!pulls) ({ pulls, tip } = readRound(repo, env, { queue: false }));
+  for (const { number, head, parents: [reviewed], baseSha, council, approval } of pulls) {
+    const listed = trustedCouncilPass(approval, posters, number);
+    if (council || !listed.ok || listed.small) continue;
+    const key = digest([head, reviewed, approval, baseSha, tip]);
+    const known = memory?.recall('refused', number, key);
+    if (known) {
+      rows.push({ number, head, from: reviewed, outcome: 'refused', reason: known });
+      continue;
+    }
     let row = null;
+    let settled = false; // refused for what is in <key>, and not because something moved meanwhile
     try {
       if (!noVerdict(repo, head, env)) continue;
       const passOf = () => {
@@ -144,17 +138,22 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = 
         continue;
       }
       const before = prNow(repo, number, env);
-      const proof = before.state !== 'open' || before.base !== INTEGRATION_BRANCH || before.head !== head || !SHA_RE.test(before.baseSha ?? '')
-        ? { ok: false, why: 'the pull request changed while it was read' }
-        : prove({ dir, url, head, reviewed });
+      if (before.state !== 'open' || before.base !== INTEGRATION_BRANCH || before.head !== head || !SHA_RE.test(before.baseSha ?? '')) {
+        row.reason = 'the pull request changed while it was read';
+        continue;
+      }
+      settled = tip !== null && before.baseSha === baseSha && old.status.description === approval.description;
+      const proof = prove({ dir, url, head, reviewed });
       if (!proof.ok) {
         row.reason = proof.why;
         continue;
       }
       const tier = reviewedTier(old.status.description);
-      const now = tierOf(repo, number, env);
-      if (now.headSha !== head || now.baseSha !== before.baseSha) row.reason = 'the pull request changed while its tier was computed';
-      else if (!tier) row.reason = 'the PASS names no tier';
+      const now = tierOf(repo, number, env, before);
+      if (now.headSha !== head || now.baseSha !== before.baseSha) {
+        settled = false;
+        row.reason = 'the pull request changed while its tier was computed';
+      } else if (!tier) row.reason = 'the PASS names no tier';
       else if (lighter(tier, now.tier)) row.reason = `it was reviewed as ${tier}, but is ${now.tier} now`;
       else if (now.files.some((f) => f.path === CI_FILE || f.from === CI_FILE)) row.reason = `it changes ${CI_FILE}`;
       if (row.reason) continue;
@@ -162,6 +161,7 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = 
       const last = prNow(repo, number, env);
       const again = passOf();
       if (last.state !== 'open' || last.head !== head || last.base !== before.base || last.baseSha !== before.baseSha || !again.ok || again.status.description !== old.status.description || !noVerdict(repo, head, env)) {
+        settled = false;
         row.reason = 'the pull request or its approval changed right before the post';
         continue;
       }
@@ -177,6 +177,8 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, url = 
     } catch (e) {
       if (!row) rows.push(row = { number, head, from: reviewed, outcome: 'retry', reason: null });
       Object.assign(row, { outcome: 'retry', reason: String(e?.message ?? e).split('\n')[0] });
+    } finally {
+      if (settled && row?.outcome === 'refused' && row.reason) memory?.keep('refused', number, key, row.reason);
     }
   }
   return rows;
