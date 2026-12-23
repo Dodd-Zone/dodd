@@ -18,7 +18,7 @@
   /* Frame 0043: the text in a box of its own, Create over the whole width, Archive and Delete side by side below it. */
   .note-text > .dodd-document { padding: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-sm); background: var(--dodd-color-surface); }
   .note-footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .note-footer > .dodd-alert, .note-footer[data-waits] > .dodd-button:first-of-type, .note-footer > .dodd-confirm:not([data-state='idle']) { grid-column: 1 / -1; }
+  .note-footer > .dodd-alert, .note-footer > .dodd-button:first-of-type, .note-footer:not([data-waits]) > .dodd-confirm, .note-footer > .dodd-confirm:not([data-state='idle']) { grid-column: 1 / -1; }
   .note-footer > .dodd-confirm { margin: 0; }
   .note-footer .dodd-button, .note-footer .dodd-button > button { width: 100%; }
   .note-footer > .dodd-confirm > [data-part='actions'] { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
