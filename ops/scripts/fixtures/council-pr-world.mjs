@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const MAP_TEXT = fs.readFileSync(path.join(HERE, '..', '..', '..', '.github', 'path-map.json'), 'utf8');
 export const CI_TEXT = fs.readFileSync(path.join(HERE, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+export const RULE_TEXT = fs.readFileSync(path.join(HERE, '..', '..', '..', '.github', 'review-rule.json'), 'utf8');
 export const HEAVY = ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e'];
 export const BASE = 'b'.repeat(40);
 export const MERGE_BASE = 'c'.repeat(40);
@@ -22,7 +23,7 @@ export const packBody = (head, tier, over = {}) => {
 // extraBases: more commits to answer the contents API for (the base a council PASS was bound to); jobs: { name: conclusion } of the head's ci.yml
 // run (a name set to null is missing); headCi: the head's ci.yml text; run: false for a head with no run
 // (GitHub lists the pull request as it is now); timeline: the pull request's timeline events.
-export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [], head, files = [{ filename: '.github/workflows/ci.yml', status: 'modified' }], map = MAP_TEXT, packTier = 'T1', body, ciConclusion = 'success', jobs = {}, headCi = CI_TEXT, run = true, runs, timeline = [], canned = {} }) => {
+export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [], head, files = [{ filename: '.github/workflows/ci.yml', status: 'modified' }], map = MAP_TEXT, rule = RULE_TEXT, packTier = 'T1', body, ciConclusion = 'success', jobs = {}, headCi = CI_TEXT, run = true, runs, timeline = [], canned = {} }) => {
   const tree = (side) => ({ truncated: false, tree: files.filter((f) => (side === 'head' ? f.status !== 'removed' : f.status !== 'added')).map((f) => ({ path: f.filename, mode: '100644', type: 'blob', sha: blobSha(`${side}:${f.filename}`), size: 1 })) });
   const R = `repos/${repo}`;
   const contents = (text) => ({ type: 'file', encoding: 'base64', content: b64(text) });
@@ -42,10 +43,10 @@ export const world = ({ repo = 'o/r', number = 7, baseSha = BASE, extraBases = [
     pr: { state: 'open', head, body: body ?? packBody(head, packTier), changedFiles: files.length },
     canned: {
       [`${R}/compare/${baseSha}...${head}`]: { status: 'ahead', merge_base_commit: { sha: MERGE_BASE } },
-      [`${R}/pulls/${number}/files`]: { lines: files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: null, changes: 1 })) },
+      [`${R}/pulls/${number}/files`]: { lines: files.map((f) => ({ filename: f.filename, status: f.status, previous_filename: null, changes: f.changes ?? 1, patch: f.patch })) },
       [`${R}/git/trees/${head}`]: tree('head'),
       [`${R}/git/trees/${MERGE_BASE}`]: tree('base'),
-      ...Object.fromEntries([baseSha, ...extraBases].flatMap((b) => [[`${R}/contents/.github/path-map.json?ref=${b}`, contents(map)], [`${R}/contents/.github/workflows/ci.yml?ref=${b}`, contents(CI_TEXT)]])),
+      ...Object.fromEntries([baseSha, ...extraBases].flatMap((b) => [[`${R}/contents/.github/path-map.json?ref=${b}`, contents(map)], [`${R}/contents/.github/review-rule.json?ref=${b}`, contents(rule)], [`${R}/contents/.github/workflows/ci.yml?ref=${b}`, contents(CI_TEXT)]])),
       [`${R}/contents/.github/workflows/ci.yml?ref=${head}`]: contents(headCi),
       [`${R}/actions/runs?head_sha=${head}&event=pull_request&per_page=100`]: { workflow_runs: runRecords },
       ...jobsCanned,
