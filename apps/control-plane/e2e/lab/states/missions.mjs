@@ -30,7 +30,7 @@ export const P10 = {
     "no-match": { url: "/missions?q=nothing-like-it", expect: ["No missions match these filters", "Clear filters"] },
     "source-unreadable": { change: ({ put, ws }) => put(RETRIES(ws).slice(ws.length + 1), "phases: ["), expect: ["Some of this page can't be read: content/roadmaps/payments-2027", FIRST] },
     unreadable: { change: ({ block }) => block("content/missions"), expect: ["Missions can't be read", "Retry"], never: "No missions yet" },
-    "old-data": { once: true, act: ({ block }) => block("content/missions"), expect: ["Missions can't be read now. These are the ones from before.", SECOND] },
+    "old-data": { once: true, act: async ({ block, listening }) => { await listening(); block("content/missions"); }, expect: ["Missions can't be read now. These are the ones from before.", SECOND] },
     "unknown-record": { url: "/missions?mission=never-there", expect: "No mission called “never-there”. It may have been renamed or deleted." },
     long: { change: ({ put }) => put("content/missions/a-long-one/README.md", `---\ntype: mission\ntitle: ${"A mission whose title goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(6)}\nstatus: active\nproject: KITE\n---\n\n# A long one\n`), url: "/missions?mission=a-long-one", expect: "A mission whose title goes on" },
     one: { write: ({ put, ws }) => { put("dodd.config.yaml", "moduleRoots: []\nidentity:\n  name: Avery Lane\n"); writeMission(ws, "The only mission", { done: 1, total: 3 }); }, expect: "The only mission" },

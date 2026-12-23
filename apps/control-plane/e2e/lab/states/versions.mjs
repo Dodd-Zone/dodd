@@ -1,5 +1,6 @@
 // P28, the core and the packs with their versions, and the open pack: the ones of frame 0050. Nothing here can update, restart or check for
-// real: what could is answered by the state.
+// real: the state answers what would, and the dashboard of a state refuses it (computer.cjs). The core is the one of this checkout, with its
+// version and its branch.
 import fs from "node:fs";
 import path from "node:path";
 import { ago, writeCheck, writeUpdate, writeVersions } from "../../fixtures/versions.mjs";

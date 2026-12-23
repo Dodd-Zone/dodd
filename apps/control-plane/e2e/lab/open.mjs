@@ -253,11 +253,14 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       page.setDefaultTimeout(15_000);
       const problems = [];
       page.on("pageerror", (e) => { problems.push(e.message); errors.push(e.message); });
+      // The page hears of a changed file only from then on.
+      const listens = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/events"));
+      listens.catch(() => {}); // most states don't ask
       try {
         await spec.before?.(page);
         await page.goto(url, { waitUntil: spec.hold ? "commit" : "load", timeout: 45_000 });
         if (!spec.hold) await settle(page);
-        await spec.act?.({ ...kit, page, ctx, atNow, eventually, loseRefresh: (words) => loseRefresh(page, words) });
+        await spec.act?.({ ...kit, page, ctx, atNow, eventually, listening: () => listens, loseRefresh: (words) => loseRefresh(page, words) });
         await expectShown(page, spec);
         await (spec.hold ? still(page) : settle(page));
         await madeUpPlace(page, root);
