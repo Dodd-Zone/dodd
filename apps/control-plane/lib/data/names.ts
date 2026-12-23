@@ -16,6 +16,8 @@ import { jobSources } from "@dodd/jobs";
 import { CONTENT_ROOT, itemRoot, ROOT, STATE_ROOT, VAULT_DIRS, WORKSPACE_ROOT } from "@/lib/config";
 import { readDoc, readListing } from "@/lib/data/doc-cache";
 import { loadOpenItems } from "@/lib/data/counts";
+import { loadRoadmaps } from "@/lib/data/roadmaps";
+import { KIND_NAMES } from "@/lib/review-queue";
 import { loadSessionList } from "@/lib/data/session-list";
 import { taskStore } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
@@ -171,7 +173,11 @@ function readProjects(): Promise<Loaded> {
 // ---- roadmaps
 
 const ROADMAP_DATA = ["roadmap.yaml", "roadmap.yml", "roadmap.json"];
-const textOf = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value).trim() || undefined : undefined);
+/** A header field as text: YAML also gives numbers, dates, booleans and lists. What is none of the first three is absent. */
+const textOf = (value: unknown) => {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value.toISOString().slice(0, 10);
+  return ["string", "number", "boolean"].includes(typeof value) ? String(value).trim() || undefined : undefined;
+};
 
 /** A roadmap's title as @dodd/roadmaps takes it: from its data file, else its README. Its steps are not read. */
 function roadmapName(dir: string, slug: string): { record: NameRecord; damaged: boolean } {
@@ -202,7 +208,7 @@ function roadmapName(dir: string, slug: string): { record: NameRecord; damaged: 
   return {
     damaged,
     record: {
-      kind: "roadmap", id: slug, keys: [slug], href: `/roadmaps/${encodeURIComponent(slug)}`, at, hint: status ?? null,
+      kind: "roadmap", id: slug, keys: [slug], href: `/roadmaps/${encodeURIComponent(slug)}`, at, hint: null,
       title: textOf(data.title) ?? textOf(front.title) ?? /^#\s+(.+)$/m.exec(readme?.content ?? "")?.[1].trim() ?? slug,
       closed: status === "complete" || status === "archived" || Boolean(data.closed ?? front.closed),
     },
@@ -226,7 +232,13 @@ function readRoadmaps(): Promise<Loaded> {
       if (damaged) unread.push({ source: "roadmap", reason: `The roadmap ${name} can't be read in full.` });
       return record;
     });
-    return loaded(records, unread);
+    // The project shown beside the name is the one the Roadmaps page shows, also where it only follows from the
+    // missions. Asked after the names were read: without it only the hint is missing.
+    let projects = new Map<string, string | undefined>();
+    try {
+      projects = new Map(loadRoadmaps().map((r) => [r.slug, r.project]));
+    } catch { /* no project beside the names then */ }
+    return loaded(records.map((r) => ({ ...r, hint: projects.get(r.id) ?? null })), unread);
   }));
 }
 
@@ -237,11 +249,12 @@ const CLOSED_DOC = /^(retired|disabled|archived|superseded)$/i;
 
 /** The record of one content document. Tasks and roadmaps have their own sources. */
 function contentName(item: Item): NameRecord | null {
-  const title = displayTitle(item), at = item.mtime, status = item.status ?? "";
+  const title = displayTitle({ ...item, title: textOf(item.title) }), at = item.mtime, status = textOf(item.status) ?? "";
   if (item.kind === "mission" || item.kind === "lesson") {
     const slug = item.slug ?? path.posix.basename(path.posix.dirname(item.id));
-    if (item.kind === "mission") return { kind: "mission", id: slug, title: title.replace(/^mission:\s*/i, ""), hint: status || null, href: `/missions/${encodeURIComponent(slug)}`, keys: [slug], closed: CLOSED_MISSION.test(status), at };
-    return slug.startsWith("_") ? null : { kind: "lesson", id: slug, title, hint: slug, href: address("/library/lessons", "lesson", slug), keys: [slug], closed: CLOSED_DOC.test(status), at };
+    if (slug.startsWith("_")) return null; // a template, which the pages of both leave out
+    if (item.kind === "mission") return { kind: "mission", id: slug, title: title.replace(/^mission:\s*/i, ""), hint: (item as Item & { project?: string }).project ?? null, href: `/missions/${encodeURIComponent(slug)}`, keys: [slug], closed: CLOSED_MISSION.test(status), at };
+    return { kind: "lesson", id: slug, title, hint: "Lesson", href: address("/library/lessons", "lesson", slug), keys: [slug], closed: CLOSED_DOC.test(status), at };
   }
   return { kind: "library", id: item.id, title, hint: item.id, href: address("/library", "item", item.id), keys: [item.id, item.slug ?? item.session ?? ""], closed: CLOSED_DOC.test(status), at };
 }
@@ -287,22 +300,29 @@ function walkContent(roots: ReturnType<typeof itemRoots>, seen: Map<string, numb
         if (entry.name !== "node_modules" && !entry.name.startsWith(".")) walk(file, id);
         continue;
       }
-      const found = entry.isFile() && entry.name.endsWith(".md") ? classifyItem(id) : null;
-      if (!found || found.kind === "task" || found.kind === "roadmap") continue;
-      const item = buildItem(file, id, found);
-      if (!item) {
-        try {
-          if (statOf(file)) failed(id, true);
-        } catch {
-          failed(id, true);
-        }
-        continue;
+      try {
+        readOne(file, id, entry);
+      } catch {
+        failed(id, false); // one odd document never takes the others out of the search
       }
-      seen.set(file, item.mtime);
-      if (damagedDoc(file)) failed(id, false);
-      const record = contentName(item);
-      if (record) records.push(record);
     }
+  };
+  const readOne = (file: string, id: string, entry: fs.Dirent) => {
+    const found = entry.isFile() && entry.name.endsWith(".md") ? classifyItem(id) : null;
+    if (!found || found.kind === "task" || found.kind === "roadmap") return;
+    const item = buildItem(file, id, found);
+    if (!item) {
+      try {
+        if (statOf(file)) failed(id, true);
+      } catch {
+        failed(id, true);
+      }
+      return;
+    }
+    seen.set(file, item.mtime);
+    if (damagedDoc(file)) failed(id, false);
+    const record = contentName(item);
+    if (record) records.push(record);
   };
   for (const root of roots) walk(root.dir, root.prefix);
   // A folder that may not even be looked at is not among the roots.
@@ -362,13 +382,14 @@ function walkTree(own: Tree, roots: ReturnType<typeof itemRoots>): Loaded {
   own.dirty = false;
   own.at = Date.now();
   own.seen.clear();
+  own.value = undefined; // a walk that fails is never answered with the names from before it
   return (own.value = walkContent(roots, own.seen));
 }
 
 /** The last walk while nothing under the content folders changed. One that couldn't read everything is not kept. A watcher
  *  can miss a change, so an old walk is also done again, after the answer. */
 function readContent(): Loaded {
-  return guarded("library", "The Library can't be read.", () => {
+  try {
     const roots = itemRoots().filter((r) => !OWN_SOURCE.has(r.prefix));
     // A watcher follows its folder when that is moved: another folder under the same name is watched anew.
     const key = roots.map((r) => `${r.dir}:${fs.statSync(r.dir, { throwIfNoEntry: false })?.ino}`).join("|");
@@ -378,11 +399,15 @@ function readContent(): Loaded {
       own.due = true;
       setImmediate(() => {
         own.due = false;
-        if (tree === own) guarded("library", "The Library can't be read.", () => walkTree(own, roots));
+        try {
+          if (tree === own) walkTree(own, roots);
+        } catch { /* the next question walks again, and names it */ }
       });
     }
     return own.value;
-  });
+  } catch {
+    return loaded([], (["mission", "lesson", "library"] as const).map((source) => ({ source, reason: "The content can't be read." })));
+  }
 }
 
 // ---- jobs
@@ -442,7 +467,7 @@ function readReview(): Promise<Loaded> {
       // it never waits for an Inbound provider.
       const open = await loadOpenItems();
       return loaded(
-        open.items.map((i) => ({ kind: "review", id: i.id, title: i.title, hint: i.kind, href: address("/review", "item", i.id), keys: [i.id, i.id.slice(i.id.indexOf(":") + 1)], closed: false, at: Date.parse(i.waitingSince ?? "") || 0 })),
+        open.items.map((i) => ({ kind: "review", id: i.id, title: i.title, hint: KIND_NAMES[i.kind][0], href: address("/review", "item", i.id), keys: [i.id, i.id.slice(i.id.indexOf(":") + 1)], closed: false, at: Date.parse(i.waitingSince ?? "") || 0 })),
         // A roadmap's actions and a mission's sessions are no items of the list, and the projects are a source of their own.
         open.unread.filter((u) => !OTHER_NAMES.has(u.source)).map((u) => ({ source: "review", reason: u.reason })),
       );
@@ -469,8 +494,8 @@ function readSessions(): Promise<Loaded> {
       } while (before);
       return loaded(
         rows.map((r) => ({ kind: "session", id: r.id, title: r.title, hint: r.where, href: address("/sessions", "session", r.id), keys: [r.id.slice(r.id.indexOf(":") + 1), r.id], closed: false, at: Date.parse(r.lastAt ?? r.startedAt ?? "") || 0 })),
-        // A session log that can't be read takes the missions from the list, no name from here.
-        sources.filter((u) => u.where !== "logs").map((u) => ({ source: "session", reason: `Sessions (${u.where}): ${u.reason}` })),
+        // A session log or a task file that can't be read takes missions and tasks from the list, no name from here.
+        sources.filter((u) => u.where !== "logs" && u.where !== "tasks").map((u) => ({ source: "session", reason: `Sessions (${u.where}): ${u.reason}` })),
       );
     } catch {
       return loaded([], [{ source: "session", reason: "The sessions can't be read." }]);

@@ -104,6 +104,8 @@ async function pure() {
     assert.deepEqual(order(names, "ճանապարհ"), ["hy"]);
     assert.deepEqual(order(names, "angstrom"), ["fr"]);
     assert.deepEqual(order(names, "CAFÉ").sort(), ["fr", "nfd"]);
+    assert.deepEqual(order([record("g", "οδός")], "ΟΔΟΣ"), ["g"]);
+    assert.deepEqual(order([record("h", "Բարև")], "ԲԱՐԵՎ"), ["h"]);
   });
   await check("match marks the written title, also with accents written apart", () => {
     const hit = (title: string, q: string) => searchNames([record("a", title)], { q })[0].hits[0].match;
@@ -199,6 +201,19 @@ async function main() {
         assert.equal(hits(found, kind)[0]?.id, id, `${kind} by ${key}`);
       }
     }
+  });
+  await check("beside the title: a mission's and a roadmap's project, and what a waiting item or a lesson is, in words", async () => {
+    put("content/missions/2026-01-04-zebra-owned/README.md", "---\nproject: ZEB\n---\n\n# Zebra owned\n");
+    put("content/roadmaps/zebra-written/README.md", "---\nproject: ZEB\n---\n\n# Zebra written\n");
+    put("content/roadmaps/zebra-follows/README.md", "---\nmissions: [2026-01-04-zebra-owned]\n---\n\n# Zebra follows\n");
+    // A template folder is no mission.
+    put("content/missions/_zebra-template/README.md", doc("Zebra template"));
+    const found = await next();
+    const beside = (kind: NameKind) => Object.fromEntries(hits(found, kind).map((h) => [h.title, h.hint]));
+    assert.deepEqual(beside("mission"), { "Zebra walk": null, "Zebra owned": "ZEB" });
+    assert.deepEqual(beside("roadmap"), { "Zebra road": null, "Zebra written": "ZEB", "Zebra follows": "ZEB" });
+    assert.deepEqual([beside("review"), beside("lesson")], [{ "Paint the zebra?": "Question" }, { "Zebra rule": "Lesson" }]);
+    for (const dir of ["content/missions/2026-01-04-zebra-owned", "content/missions/_zebra-template", "content/roadmaps/zebra-written", "content/roadmaps/zebra-follows"]) fs.rmSync(at(dir), { recursive: true });
   });
   await check("a mission, lesson, task and roadmap are not found twice as Library items", async () => {
     assert.deepEqual(titles(await next(), "library"), ["Zebra note"]);
@@ -375,6 +390,24 @@ async function main() {
     assert.deepEqual([found.unread, kindsOf(found)], [[], ALL]);
   };
   await check("the workspace is whole again", () => whole());
+
+  await check("a header field that is no text keeps every document in the search", async () => {
+    const odd = { number: "title: 2026", date: "title: 2026-12-24", list: "title: [a, b]\nstatus: [c]", yes: "title: true" };
+    for (const [slug, header] of Object.entries(odd)) put(`content/vault/learnings/odd-${slug}/README.md`, `---\n${header}\n---\n\nText.\n`);
+    await next();
+    // A change after the odd ones is still seen: the walk did not stop at them.
+    put("content/missions/2026-03-01-zebra-late/README.md", doc("Zebra late"));
+    try {
+      const found = await next();
+      assert.deepEqual([found.unread, titles(found, "mission")], [[], ["Zebra late", "Zebra walk"]]);
+      const listed = titles(await next("learnings/odd-", "library"), "library");
+      assert.equal(listed.length, 4, JSON.stringify(listed));
+      for (const title of ["2026", "2026-12-24", "true"]) assert.ok(listed.includes(title), JSON.stringify(listed));
+    } finally {
+      for (const slug of Object.keys(odd)) fs.rmSync(at(`content/vault/learnings/odd-${slug}`), { recursive: true });
+      fs.rmSync(at("content/missions/2026-03-01-zebra-late"), { recursive: true });
+    }
+  });
 
   // ---- missing: empty, not unread
   const MISSING: [string, NameKind[]][] = [
