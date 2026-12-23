@@ -23,7 +23,7 @@ const day = (iso?: string) => iso?.slice(0, 10) ?? "";
 const shown = (text: string) => text.replace(/\r\n?/g, "\n").replace(/^\n+/, "");
 /** The row's word: the Review page's for a conflict (blocked, or applied and then changed), this page's own for the rest. */
 const statusLabel = (u: ProjectUpdateSummary) => u.status === "conflict" ? (u.receipt ? "Changed since applied" : "Blocked: base changed")
-  : ({ proposed: "Needs review", interrupted: "Interrupted", applied: "Applied", unavailable: "Unavailable" } as const)[u.status];
+  : ({ proposed: "Needs review", interrupted: "Interrupted", applied: "Applied", declined: "Declined", unavailable: "Unavailable" } as const)[u.status];
 
 function setupLine(setup: InspectorSetup, total: number): string {
   const from = [setup.rooted && `${setup.rooted} from registered roots`, setup.tagged && `${setup.tagged} from project: tags`, setup.listed && `${setup.listed} listed in project-context.yaml`].filter(Boolean).join(", ");

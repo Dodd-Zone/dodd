@@ -152,39 +152,3 @@
 /* The job inspector inside the register inspector (R4): the body pads itself; the footer row takes the width. */
 .rg-ins-body > .jd-body { padding: 14px 20px 20px; }
 .rg-ins-buttons:has(> .jd-foot) { flex: 1 1 100%; margin-left: 0; }
-
-/* ---- Activity > Feed (frame 0174): period and area as joined controls, one table grouped by day ---- */
-.act-search input { min-height: var(--field-height); width: 220px; max-width: 100%; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--field-ground); color: var(--fg); font: inherit; font-size: 13px; color-scheme: dark; }
-.act-search input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.act-wrap { max-width: 90rem; border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-1); overflow: hidden; }
-.act-row { display: grid; grid-template-columns: 64px 112px minmax(0, 1fr) minmax(120px, 200px) minmax(90px, 140px); gap: 12px; align-items: start; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.act-cols > span { font: inherit; color: inherit; }
-.act-cols { padding-block: 8px; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-.act-c-by { text-align: right; }
-.act-day { padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface-0); color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-.act-c-time { color: var(--fg-2); font: 400 13px/20px var(--font-mono); }
-.act-c-event { display: flex; flex-direction: column; min-width: 0; }
-.act-title { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
-.act-c-event small { color: var(--fg-3); font-size: 13px; overflow-wrap: anywhere; }
-.act-c-rec, .act-c-by { min-width: 0; color: var(--fg-2); font: 400 13px/20px var(--font-mono); overflow-wrap: anywhere; }
-.act-c-rec a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
-.act-c-rec a:hover { text-decoration-color: var(--accent); }
-.act-area[data-area="task"] { color: var(--info); background: var(--info-weak); }
-.act-area[data-area="inbox"] { color: var(--ok); background: var(--ok-weak); }
-.act-area[data-area="session"] { color: var(--protected); background: var(--protected-weak); }
-.act-area[data-area="mission"] { color: var(--teal, var(--accent)); background: var(--accent-weak); }
-.act-area[data-area="decision"], .act-area[data-tone="warn"] { color: var(--warn); background: var(--warn-weak); }
-.act-area[data-tone="danger"] { color: var(--danger); background: var(--danger-weak); }
-.act-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-@media (max-width: 1240px) { .act-row { grid-template-columns: 56px 100px minmax(0, 1fr) minmax(100px, 160px); } .act-c-by { display: none; } }
-@media (max-width: 760px) {
-  .act-wrap { margin-inline: -16px; border-radius: 0; border-inline: 0; }
-  .act-page .jtools { flex-direction: row; }
-  .act-page .compact-filters { order: 1; }
-  .act-row { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "t a" "e e" "r r"; gap: 4px 10px; padding: 12px 16px; }
-  .act-c-time { grid-area: t; } .act-c-area { grid-area: a; } .act-c-event { grid-area: e; } .act-c-rec { grid-area: r; font-size: 12px; }
-  .act-c-rec a { display: inline-flex; align-items: center; min-height: 44px; }
-  .act-search { flex: 1 1 0; min-width: 0; }
-  .act-search input { min-height: 44px; width: 100%; }
-  .act-foot .c-btn { min-height: 44px; }
-}

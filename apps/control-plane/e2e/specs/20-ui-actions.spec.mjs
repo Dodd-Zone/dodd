@@ -13,7 +13,7 @@ import { toHtml } from "../../../../packages/ui/src/markup.ts";
 import { rowListHtml } from "../../../../packages/ui/src/row/tree.ts";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { openExamples, ORIGIN } from "../lib/open-examples.mjs";
+import { openExamples, ORIGIN, reports } from "../lib/open-examples.mjs";
 import { eventually } from "../lib/page.mjs";
 
 const SECTIONS = ["button", "copy-button", "text-link", "link-button", "inline-confirm", "menu", "tooltip", "path", "row"];
@@ -59,7 +59,7 @@ function check(name, body, { view = "desktop", cases = false, whole = false, cli
       }, clipboard);
       const ex = await openExamples(page, { cases, sections: whole || cases ? undefined : SECTIONS });
       const host = (action, value) => page.evaluate(([a, v]) => globalThis.doddHost[a](v), [action, value]);
-      await body({ page, ex, host, events: () => page.evaluate(() => globalThis.doddEvents), copied: () => page.evaluate(() => globalThis.doddCopied) });
+      await body({ page, ex, host, events: () => reports(page), copied: () => page.evaluate(() => globalThis.doddCopied) });
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
@@ -297,7 +297,7 @@ describe("Text link", { concurrency: true }, () => {
     await inline.focus();
     await page.keyboard.press("Enter");
     assert.deepEqual(await events(), ["activity"]);
-    assert.equal(new URL(page.url()).hash, "#activity");
+    await eventually(() => assert.equal(new URL(page.url()).hash, "#activity"));
   });
 });
 
@@ -333,7 +333,7 @@ describe("Link button", { concurrency: true }, () => {
     }
     await link.focus();
     await page.keyboard.press("Enter");
-    assert.equal(new URL(page.url()).hash, "#open");
+    await eventually(() => assert.equal(new URL(page.url()).hash, "#open"));
   });
 
   check("an external link says that it opens a new tab; a refused address cannot be followed", async ({ page, ex }) => {
@@ -537,6 +537,13 @@ describe("In a clickable row", { concurrency: true }, () => {
     await page.keyboard.press("Enter");
     assert.deepEqual((await events()).slice(3), ["row click", "row key"], "text without a press belongs to the row");
   }, { cases: true });
+});
+
+describe("The reports of the examples", { concurrency: true }, () => {
+  check("one that comes a moment after the screen has changed is read too", async ({ page, events }) => {
+    await page.evaluate(() => requestAnimationFrame(() => setTimeout(() => globalThis.doddEvents.push("late"))));
+    assert.deepEqual(await events(), ["late"]);
+  });
 });
 
 describe("Refs", { concurrency: true }, () => {
@@ -861,6 +868,28 @@ describe("Inline confirm", { concurrency: true }, () => {
     await cancel.waitFor({ state: "detached" });
     assert.ok(await focused(more));
     assert.deepEqual(await events(), ["trash"]);
+  });
+
+  check("opened by the host while somebody types: the next Space and Enter answer nothing, and Escape gives the field back", async ({ page, ex, events }) => {
+    const example = ex("inline-confirm", "opened-while-somebody-types");
+    const field = example.getByRole("textbox", { name: "Comment on ATLAS-142" });
+    const question = example.getByRole("group", { name: /^Move to trash/ });
+    await field.focus();
+    await page.keyboard.type("Half a");
+    await page.evaluate(() => globalThis.doddAsk());
+    await question.waitFor();
+    assert.ok(await focused(question), "the question itself, neither of its buttons");
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Enter");
+    assert.deepEqual([await question.count(), await events()], [1, []]);
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached" });
+    assert.ok(await focused(field));
+    assert.equal(await field.inputValue(), "Half a");
+    // After a press on its own button it is Cancel, as ever.
+    await example.getByRole("button", { name: "Delete" }).click();
+    await question.waitFor();
+    assert.ok(await focused(question.getByRole("button", { name: "Cancel" })));
   });
 
   check("a question drawn open takes no focus, and leaves focus that is elsewhere alone", async ({ page, ex }) => {

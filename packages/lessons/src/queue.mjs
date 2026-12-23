@@ -17,6 +17,7 @@ import { listMemoryCandidates, markMemoryMoved, memoryToDraft } from "./memory.m
 import { listSessionFolders } from "./session-roots.mjs";
 import { aggregateFacts, listFacts } from "./facts.mjs";
 import { ActivationError, activationRecord, currentLesson, recordDigest } from "./activation.mjs";
+import { NOTE_MAX, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { assertShown, assertTarget, shownDigest } from "./shown-state.mjs";
 import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, validateLesson, writeFileAtomic } from "./store.mjs";
 
@@ -310,12 +311,13 @@ function collect(q, incoming, { ws, ids, now, expiryDays, sessionId = null, coun
     owner = null;
   }
   if (item.revises) {
-    // A revision of a candidate that is still waiting takes its place: status, clock, evidence and reopen record.
+    // A revision of a candidate that is still waiting takes its place: status, clock, evidence, reopen record and the
+    // owner's note, which was about the earlier version (changesAskedOf).
     // A revision of a decided one is a new item that needs budget (heldOrder ranks it second).
     const previous = q.items.find((i) => i.cid === item.revises);
     if (previous && (previous.status === "pending" || previous.status === "deferred")) {
       Object.assign(item, { status: previous.status, expiresAt: previous.expiresAt, evidence: [...(previous.evidence ?? []), ...item.evidence] });
-      for (const key of ["reopens", "reopenedAt", "history"]) if (previous[key] !== undefined) item[key] = previous[key];
+      for (const key of ["reopens", "reopenedAt", "history", "changesAsked"]) if (previous[key] !== undefined) item[key] = previous[key];
     }
     q.items.push(item);
     return "revision";
@@ -557,8 +559,11 @@ export function mergeCandidate(ws, cid, into, { expected, expectedInto } = {}) {
   });
 }
 
-/** Reject once; retries reuse the private receipt without rewriting the queue. */
-export function rejectCandidate(ws, cid, { expected } = {}) {
+/** Reject once, with the owner's reason (`note`); retries reuse the private receipt without rewriting the queue, so the
+ *  first decision stays as it was taken. `decidedBy`: "me" only from the dashboard's own route, after its check.
+ *  `waitMs`: how long to wait for the queue's lock. */
+export function rejectCandidate(ws, cid, { expected, note, decidedBy, waitMs } = {}) {
+  const decisionNote = ownerNote(note, "reason"), by = takenBy(decidedBy);
   return withQueueLock(queueFile(ws), () => {
     const q = readQueue(ws);
     const previous = q.items.find((item) => item.cid === cid);
@@ -572,12 +577,23 @@ export function rejectCandidate(ws, cid, { expected } = {}) {
     }
     const item = pendingItem(q, cid, expected);
     Object.assign(item, {
-      status: "rejected", decidedAt: new Date().toISOString(),
+      status: "rejected", decidedAt: new Date().toISOString(), ...by, ...(decisionNote ? { decisionNote } : {}),
       rejectionOutcome: { id: crypto.randomUUID() },
     });
     delete item.suggestion;
     saveQueue(ws, q);
     return { cid };
+  }, { waitMs });
+}
+
+/** The owner asks for changes to a candidate that waits, held back ones too. It decides nothing: it waits as before. */
+export function askCandidateChanges(ws, cid, note, { expected } = {}) {
+  return mutateQueue(ws, (q) => {
+    const item = q.items.find((i) => i.cid === cid);
+    if (item?.status !== "deferred") pendingItem(q, cid, expected);
+    else assertShown("candidate", item, expected);
+    putChangesAsked("candidate", item, note);
+    return item;
   });
 }
 
@@ -609,7 +625,6 @@ export function rejectionOutcomeOf(ws, cid) {
  * until it ships). "keep": leave it waiting, with a note on what decides it.
  */
 export const CANDIDATE_SUGGESTIONS = ["accept", "merge", "reject", "tool-fix", "keep"];
-const NOTE_MAX = 800;
 const clip = (s, n) => {
   const t = String(s ?? "").trim();
   return t.length > n ? `${t.slice(0, n - 3).trimEnd()}...` : t;

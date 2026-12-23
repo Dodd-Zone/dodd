@@ -39,7 +39,8 @@ export interface Contributions {
   problems: { inbound: string[]; overview: string[] };
 }
 
-let cached: { stamp: string; value: Contributions } | null = null;
+/** `stamp`: null when a module couldn't be read. Its file can be readable again with the same date, so the next check reads anew. */
+let cached: { stamp: string | null; value: Contributions } | null = null;
 
 /** Also when its rights changed, which leaves the time of its content as it was. */
 const mtime = (p: string): string => {
@@ -146,7 +147,7 @@ export function contributions(): Contributions {
   const mods = modules.map((m) => ({ name: m.name, root: m.root, secrets: m.manifest.requires?.secrets ?? [] }));
 
   const value: Contributions = { inbound: inbound.sources, overview: tiles.tiles, attention: rules.rules, providers, pages, modules: mods, config, problems };
-  cached = { stamp, value };
+  cached = { stamp: errors.length ? null : stamp, value };
   return value;
 }
 

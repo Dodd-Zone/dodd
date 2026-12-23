@@ -6,7 +6,7 @@
 // and train.mjs read it. All GitHub access goes through lib/gh.mjs, so the self-tests run
 // against a fake gh (DODD_GH_BIN).
 import { spawnSync } from 'node:child_process';
-import { runGh } from './gh.mjs';
+import { runGh, waitAtMost } from './gh.mjs';
 import { SMALL_CHANGE } from './review-gate.mjs';
 
 export const COUNCIL_CONTEXT = 'dodd/council';
@@ -62,14 +62,34 @@ export function parseBinding(description) {
 export const smallChangeText = (pr, baseSha) => `${SMALL_CHANGE}${bindingSuffix(pr, INTEGRATION_BRANCH, baseSha)}`;
 
 /**
- * The current `dodd/council` status of <sha>: { state, description, target_url, creator, creatorId } or null.
+ * The current `dodd/council` status of <sha>: { id, state, description, target_url, creator, creatorId } or null.
  * Read from the list endpoint (newest first, with the creator; the combined status has none):
  * the newest status of the context is the current one, the way GitHub resolves it.
  */
 export function councilStatusOf(repo, sha, env) {
   const list = ghApi(`repos/${repo}/commits/${sha}/statuses?per_page=100`, { env });
   const hit = (Array.isArray(list) ? list : []).find((s) => s.context === COUNCIL_CONTEXT);
-  return hit ? { state: hit.state, description: hit.description ?? '', target_url: hit.target_url ?? null, creator: hit.creator?.login ?? null, creatorId: hit.creator?.id != null ? String(hit.creator.id) : null } : null;
+  return hit ? { id: hit.id ?? null, state: hit.state, description: hit.description ?? '', target_url: hit.target_url ?? null, creator: hit.creator?.login ?? null, creatorId: hit.creator?.id != null ? String(hit.creator.id) : null } : null;
+}
+
+/** The pauses before a status that was just posted is looked for again: GitHub can need some seconds to show it. */
+const LOOK_AGAIN_MS = [1000, 2000, 4000, 6000];
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * The `dodd/council` status that stands on <sha> after a post, or null when GitHub doesn't show a new one yet: that says nothing about who
+ * posted it. <before> is the status that stood there right before the post (councilStatusOf; null for none): the same one again is not the
+ * new one. <time> = { ms } is what all calls that share it may wait together; it is counted down. Throws when a lookup fails.
+ */
+export function postedStatusOf(repo, sha, env, { before = null, time = { ms: 7_000 }, pause = sleep } = {}) {
+  for (let i = 0; ; i++) {
+    const cur = councilStatusOf(repo, sha, env);
+    if (cur && !(before && cur.id === before.id)) return cur;
+    const ms = LOOK_AGAIN_MS[i];
+    if (ms === undefined || ms > time.ms) return null;
+    time.ms -= ms;
+    pause(ms);
+  }
 }
 
 // --- The council app: who may post `dodd/council`
@@ -148,7 +168,7 @@ export function requireCouncilApp(cfg) {
 /** The installation token printed by the token command. Throws (without the token) when it cannot be had. */
 export function appToken(cfg) {
   if (!cfg.tokenCmd) throw new Error('no council app token command is configured (DODD_COUNCIL_APP_TOKEN_CMD: a JSON array that prints an installation token)');
-  const r = spawnSync(cfg.tokenCmd[0], cfg.tokenCmd.slice(1), { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  const r = spawnSync(cfg.tokenCmd[0], cfg.tokenCmd.slice(1), { encoding: 'utf8', timeout: waitAtMost(60_000), windowsHide: true });
   if (r.error || r.status !== 0) throw new Error(`the council app token command failed (${r.error ? r.error.message : `exit ${r.status}`})`);
   const token = String(r.stdout).trim();
   if (!/^[A-Za-z0-9_.-]{10,2048}$/.test(token)) throw new Error('the council app token command printed something that is not a token');

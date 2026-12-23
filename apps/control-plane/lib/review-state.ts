@@ -10,7 +10,7 @@
 import type { ProjectContextService } from "@dodd/project-context";
 import { diffLines, type LineDiff } from "@/lib/line-diff";
 
-export type UpdateStatus = "proposed" | "conflict" | "interrupted" | "applied" | "unavailable";
+export type UpdateStatus = "proposed" | "conflict" | "interrupted" | "applied" | "declined" | "unavailable";
 /** What the file holds now: the proposed text, its original, or something else. */
 export type FileOutcome = "applied" | "base" | "conflict";
 export type ReviewRole = "info" | "warn" | "danger" | "ok" | "muted";
@@ -86,13 +86,16 @@ export function reviewState(m: Pick<ReviewModel, "status" | "receipt" | "files">
       return m.receipt?.status === "reconciled"
         ? { id: "reconciled", word: "Reconciled", role: "ok", glyph: "✓" }
         : { id: "applied", word: "Applied", role: "ok", glyph: "✓" };
+    case "declined":
+      return { id: "declined", word: "Declined", role: "muted", glyph: "–" };
     default:
       return { id: "unavailable", word: "Unavailable", role: "muted", glyph: "–" };
   }
 }
 
-/** The word for one file in a set. */
-export function fileOutcomeWord(file: Pick<ReviewFile, "outcome">, receipt: ReviewModel["receipt"]): string {
+/** The word for one file in a set. A file that is gone has an empty digest (a declined update still opens then). */
+export function fileOutcomeWord(file: Pick<ReviewFile, "outcome"> & Partial<Pick<ReviewFile, "currentDigest">>, receipt: ReviewModel["receipt"]): string {
+  if (file.currentDigest === "") return "Not available any more";
   if (file.outcome === "conflict") return "Changed elsewhere";
   if (receipt?.status === "intent") return file.outcome === "applied" ? "Written" : "Unknown: the write may have started";
   if (receipt) return file.outcome === "applied" ? "Written" : "Original kept";
@@ -105,6 +108,7 @@ export const fullyShown = (files: Pick<ReviewFile, "diff">[]) => files.every((f)
 /** Why Apply is unavailable, or null when it can be used. Shown beside the button. */
 export function applyBlock(m: Pick<ReviewModel, "kind" | "status" | "receipt" | "files">): string | null {
   if (m.status === "applied") return "This update is already applied.";
+  if (m.status === "declined") return "You declined this update, so it can't be applied. Ask your agent for a new proposal.";
   if (m.status === "conflict") {
     return m.receipt
       ? "The files changed after this was applied, so it can't be applied again."

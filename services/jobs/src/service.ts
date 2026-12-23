@@ -492,7 +492,7 @@ export function setJobEnabled(svc: JobsService, name: string, enabled: boolean |
   // seed it now and catch it up later.
   const skippedCatchup = effective && !wasEnabled && settleCatchup(svc, cfg, "switched on");
   recordActivity(svc.stateDir, {
-    kind: "job.enabled",
+    kind: effective ? "job.enabled" : "job.disabled",
     ref: name,
     title: `${cfg.display?.name || name} switched ${effective ? "on" : "off"}`,
     detail: skippedCatchup ? "the fire that had just passed is not run" : undefined,

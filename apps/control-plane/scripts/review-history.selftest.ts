@@ -201,7 +201,7 @@ async function main() {
       [`question:${legacy.id}`, "Old client?", "answered", "No", null, null, null],
       ["candidate:c-take", "Check the port first", "approved", "into lesson check-the-port-first", lesson("check-the-port-first"), "me", null],
       ["candidate:c-merge", "Read the port", "merged", "into lesson alpha", lesson("alpha"), null, null],
-      ["candidate:c-no", "Guess the port", "rejected", null, null, null, null],
+      ["candidate:c-no", "Guess the port", "rejected", "Not now", null, "me", null],
       ["lesson:beta", "Title beta", "approved", "lesson beta", lesson("beta"), "me", null],
       ["lesson:lessons-paused", "The current set of lessons", "approved", "The first approval on this computer", { label: "Lessons", href: "/library/lessons?tab=lessons" }, "me", null],
       [`update:AA/${single.id}`, "Record the port", "applied", "projects/aa/a-new.md", review("AA", single.id), null, "AA", true],
@@ -216,7 +216,7 @@ async function main() {
       ["proposal:p-issue", "Idea issue", "issue", "issue https://github.com/o/r/issues/1", { label: "Issue", href: "https://github.com/o/r/issues/1" }, null, null],
       ["proposal:p-lesson", "Idea lesson", "lesson", "To the lesson candidates", { label: "Lesson candidates", href: "/library/lessons?tab=queue" }, null, null],
       ["proposal:p-merge", "Idea merge", "merged", 'into "Idea task"', { label: "Idea task", href: "/library/proposals?idea=p-task" }, null, null],
-      ["proposal:p-reject", "Idea reject", "rejected", "Not now", null, null, null],
+      ["proposal:p-reject", "Idea reject", "rejected", "Not now", null, "me", null],
       ["proposal:p-done", "Idea done", "done", "#12", null, null, null],
       ["inbound:feed/deploy-1", "Approve the deploy", "archived", "Approve", { label: "The feed", href: "https://example.org/deploy/1" }, null, null],
     ];
@@ -306,7 +306,7 @@ async function main() {
       ["lesson", "The lesson approvals can't be read.", ofKind("lesson"), () => put(".dodd/lessons/activations.json", "{")],
       ["proposal", "The ideas from sessions can't be read.", ofKind("proposal"), () => put(".dodd/proposals/queue.json", "{")],
       ["activation", "The approvals of skills, checks and apps can't be read.", ofKind("activation"), () => put(path.relative(workspace, activation.stateFile(workspace)), "{")],
-      ["update", "1 applied knowledge update can't be read.", [`update:AA/${single.id}`], () => put(`.dodd/knowledge-updates/${single.id}.json`, "{")],
+      ["update", "1 decided knowledge update can't be read.", [`update:AA/${single.id}`], () => put(`.dodd/knowledge-updates/${single.id}.json`, "{")],
       ["update", "Which applied updates can be restored can't be checked.", [], () => put("project-context.yaml", "version: [")],
       ["inbound", "The Inbound archive can't be read.", ofKind("inbound"), () => put(".dodd/inbound/archive.json", "{")],
       // What the archive recorded stands in for the rows the feed can't send.
@@ -508,7 +508,8 @@ async function main() {
   }));
 
   await check("one item that isn't from Inbound doesn't wait for the Inbound feed", () => alone(async () => {
-    const { contributions } = await import("../lib/data/contributions");
+    const { contributions, recheckContributions } = await import("../lib/data/contributions");
+    recheckContributions(); // age() gave the module files a new date: without this the list may be made anew under the test
     const found = contributions(), i = found.inbound.findIndex((x) => x.id === "feed"), original = found.inbound[i];
     let reads = 0;
     found.inbound[i] = { ...original, reader: "provider", module: "counted" };
@@ -573,7 +574,7 @@ async function main() {
     };
     try {
       for (const rel of tornFiles) put(rel, "{");
-      const damaged = ["1 applied knowledge update can't be read.", "The question Q-torn0001 can't be shown: its file can't be read."];
+      const damaged = ["1 decided knowledge update can't be read.", "The question Q-torn0001 can't be shown: its file can't be read."];
       age();
       assert.deepEqual([(await load()).reads > 0, await load()], [true, { reads: 0, project: "AA", unread: damaged }], "damaged records are kept as such");
 

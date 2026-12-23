@@ -181,6 +181,13 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   const elsewhere = (change) => page.request.post(`${base}${FROM}`, { data: { id, ...change } });
   const save = bar(page).getByRole("button", { name: /Save|Retry/ });
   await go(`${URL_}?task=${id}`);
+  // The list is read again after a refused save, and the record with it: that could find the task again before Retry is pressed. So the list waits.
+  let listMayCome;
+  const pressed = new Promise((done) => { listMayCome = done; });
+  await page.route((url) => url.pathname === URL_ && url.searchParams.has("_rsc"), async (route) => {
+    await pressed;
+    await route.continue().catch(() => {}); // dropped
+  });
   await note(page).fill("Mine");
   await elsewhere({ note: "From another window" });
   // Nothing has read the record since: only the save itself can find out.
@@ -198,11 +205,13 @@ flow("record.elsewhere", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   const refused = page.waitForResponse((r) => r.request().method() !== "GET" && new URL(r.url()).pathname === FROM);
   await save.press("Enter");
   assert.equal((await refused).ok(), false); // reading alone can also find out: the task comes back only after the save had its answer
-  await panel(page).getByRole("alert").filter({ hasText: "This task is not there any more" }).waitFor();
+  const lost = panel(page).locator(".dodd-alert").filter({ hasText: "This task is not there any more" }); // its role is on the words alone, without the button
+  await lost.waitFor();
   assert.equal(await note(page).inputValue(), "Mine");
   await elsewhere({ gone: false });
-  await panel(page).getByRole("button", { name: "Retry" }).first().press("Enter");
-  await panel(page).getByRole("alert").filter({ hasText: "not there any more" }).waitFor({ state: "detached" });
+  await lost.getByRole("button", { name: "Retry", exact: true }).press("Enter"); // the one of the Save bar would save
+  await lost.waitFor({ state: "detached" });
+  listMayCome();
   await bar(page).getByText("Could not save: The task is gone").waitFor(); // it is no longer busy with the save before
   await save.press("Enter");
   await bar(page).getByText("Saved", { exact: true }).waitFor();

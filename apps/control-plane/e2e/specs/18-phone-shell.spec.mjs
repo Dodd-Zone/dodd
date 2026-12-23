@@ -31,12 +31,12 @@ flow("phone.filters", phone, async ({ page, go }) => {
   const filters = page.getByRole("button", { name: /^Filters/ });
   await go("/activity");
   await filters.click();
-  const area = page.getByRole("group", { name: "Area" });
-  await area.getByRole("link", { name: /^Decision/ }).click();
-  await page.waitForURL((url) => url.searchParams.get("area") === "decision");
+  await page.getByRole("combobox", { name: /^Type/ }).click();
+  await page.getByRole("option", { name: "Review", exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get("type") === "review");
   await page.reload();
   await filters.waitFor();
-  assert.match(await filters.innerText(), /Decision/);
+  assert.match(await filters.innerText(), /1/);
 
   await go("/missions");
   const status = page.getByRole("group", { name: "Status" });
@@ -72,19 +72,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
   const codex = page.getByRole("button", { name: /^Agent: Codex/ });
   await codex.waitFor();
   assert.equal(await codex.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
-});
-
-flow("phone.table-headers", phone, async ({ page, go }) => {
-  for (const [path, table, expected] of [
-    ["/activity", "Activity, newest first", ["Time", "Area", "Event", "Record"]],
-  ]) {
-    await go(path);
-    const grid = page.getByRole("table", { name: table, exact: true });
-    await grid.waitFor();
-    assert.deepEqual(await grid.getByRole("columnheader").allTextContents(), expected, path);
-    const firstRow = grid.getByRole("row").filter({ has: page.getByRole("cell").nth(1) }).first();
-    assert.equal(await firstRow.getByRole("cell").count(), expected.length, path);
-  }
 });
 
 flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
