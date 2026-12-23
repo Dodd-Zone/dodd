@@ -196,11 +196,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/system/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/inbound/InboundBoard.tsx": {
     "dodd/legacy-class": {
       "count": 26

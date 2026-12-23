@@ -191,7 +191,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           sort={control("sort")[0]?.control}
           active={changed.filter(([, field]) => field.kind === "filter").length}
           onClear={changed.length ? () => set(first) : undefined}
-          shown={draw || !free.length ? undefined : good ? shown : view ? null : undefined}
+          shown={draw ? undefined : good ? shown : view ? null : undefined}
           total={good ? scope.length : null}
           {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined) : toolbar)}
         />

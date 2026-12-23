@@ -227,7 +227,7 @@ flow("versions.unreadable", desktop, async ({ page, go }) => {
   const away = path.join(root, "notes-away");
   try {
     await go(url());
-    const said = alert(page, "Some of this page could not be read: dodd.config.yaml");
+    const said = alert(page, "Some of this page can't be read: dodd.config.yaml");
     await said.waitFor();
     assert.equal(await page.getByText("No pack is installed").count(), 0, "packs that are not known are not said to be none");
     assert.equal(await page.getByRole("heading", { name: "Notes on packs" }).count(), 0, "and nobody is told to delete the \"off\" of a pack that is installed");
@@ -243,7 +243,7 @@ flow("versions.unreadable", desktop, async ({ page, go }) => {
     // The folder of a pack that is off is gone: it is named, and its "off" is not said to be a leftover.
     fs.renameSync(off, away);
     await go(url());
-    await alert(page, "Some of this page could not be read: the folder of notes").waitFor();
+    await alert(page, "Some of this page can't be read: the folder of notes").waitFor();
     assert.equal(await page.getByText("packOverrides").count(), 0);
     await row(page, "worktrees").waitFor();
   } finally {
