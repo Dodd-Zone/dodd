@@ -1,6 +1,6 @@
 "use client";
 
-// The Access tab's controls (frame 0121): each capability the approved app asks for, nothing ticked, with the
+// The controls of App access, in the Settings tab (frame 0121): each capability the approved app asks for, nothing ticked, with the
 // Grant button, then the grants in force with a Revoke button each. Granting and revoking are the owner's click on this
 // page: the request goes to POST /api/projects/<KEY>/app/grants, which refuses anything that is not a
 // browser request from this dashboard, so no script in the project's frame can send it. A stale page

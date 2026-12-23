@@ -17,7 +17,7 @@ export const SITE_TITLE = "Dodd";
 export const TITLE_TEMPLATE = `%s · ${SITE_TITLE}`;
 
 /** The titles of the pages whose address is fixed. A trailing section follows a "·". Each uses the words its tab and
- *  rail show: the Knowledge destination's pages, "Project context" (design review N10). */
+ *  rail show: the Knowledge destination's pages, "Versions and updates" (design review N10). */
 export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/": "Today",
   "/tasks": "Tasks",
@@ -34,18 +34,18 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/library": "Library",
   "/library/lessons": "Knowledge · Lessons",
   "/library/proposals": "Knowledge · Proposals",
-  "/library/project-context": "Knowledge · Project context",
   "/library/health": "Knowledge · Health",
   "/sessions": "Activity · Sessions",
   "/activity": "Activity · Feed",
   "/system": "System · Jobs",
 };
 
-/** The title of a missing page, and of a missing pack page or roadmap. */
+/** The title of a missing page, and of a missing pack page, roadmap or project. */
 export const NOT_FOUND_TITLES = {
   page: "Page not found",
   packPage: "Pack page not found",
   roadmap: "Roadmap not found",
+  project: "Project not found",
 } as const;
 
 /** The title of the error boundaries (app/error.tsx, app/global-error.tsx). */

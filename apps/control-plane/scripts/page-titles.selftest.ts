@@ -43,7 +43,7 @@ const SWEEP = [
   "/tasks?task=T-0008", "/tasks/settings", "/projects", "/projects/ATLAS", "/missions", "/missions?mission=2026-12-03-orbit-release-train",
   "/roadmaps", "/roadmaps/2026-q4-orbit-release", "/inbox", "/inbound", "/review", "/review/activation",
   "/review/lessons", "/review/updates", "/library", "/library?item=missions%2F2026-12-03-orbit-release-train%2FREADME.md",
-  "/library/lessons", "/library/proposals", "/library/project-context", "/library/health", "/sessions",
+  "/library/lessons", "/library/proposals", "/library/health", "/sessions",
   "/sessions?id=c1a0de00-0000-4000-8000-000000000004", "/activity", "/system", "/system?tab=versions", "/system?tab=versions&pack=core", "/system?tab=versions&pack=fx-notes-pack",
   "/packs/fx-notes-pack/notes", "/no-such-page",
 ];
@@ -144,7 +144,7 @@ const routeOf = (file: string) => {
 
 check("every page file sets its title from lib/page-titles.ts or only redirects", () => {
   const pages = walk(APP).filter((f) => /[\\/]page\.tsx$/.test(f));
-  assert.ok(pages.length >= 25, `found ${pages.length} pages`);
+  assert.ok(pages.length >= 24, `found ${pages.length} pages`);
   const bad: string[] = [];
   for (const f of pages) {
     const src = fs.readFileSync(f, "utf8");
@@ -184,10 +184,10 @@ check("the layout and the not-found pages carry titles", () => {
   assert.ok(/template: TITLE_TEMPLATE/.test(layout) && /default: SITE_TITLE/.test(layout), "layout title template");
   assert.ok(fs.readFileSync(path.join(APP, "not-found.tsx"), "utf8").includes("title: NOT_FOUND_TITLES.page"), "not-found.tsx");
   // A dynamic page answers its own metadata before its not-found page is read, so it picks the missing-page title itself.
-  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "page"], ["sessions/[agent]/page.tsx", "page"]] as const) {
+  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "project"], ["sessions/[agent]/page.tsx", "page"]] as const) {
     assert.ok(fs.readFileSync(path.join(APP, file), "utf8").includes(`title: NOT_FOUND_TITLES.${key}`), file);
   }
-  assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 3);
+  assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 4);
 });
 
 console.log(`\npage titles selftest: ${passed} passed, ${failed.length} failed`);

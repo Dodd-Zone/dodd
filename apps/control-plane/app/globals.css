@@ -50,6 +50,8 @@
 @import "@dodd/ui/save-bar.css";
 @import "@dodd/ui/toast.css";
 @import "@dodd/ui/menu.css";
+@import "@dodd/ui/copy.css";
+@import "@dodd/ui/value-widget.css";
 @import "@dodd/ui/working-now.css";
 @import "./styles/tokens.css";
 @import "./styles/primitives.css";
@@ -67,6 +69,7 @@
 @import "./styles/dodd-library.css";
 @import "./styles/dodd-record.css";
 @import "./styles/dodd-missions.css";
+@import "./styles/dodd-project.css";
 @import "./styles/dodd-jobs.css";
 @import "./styles/register.css";
 @import "./styles/review.css";

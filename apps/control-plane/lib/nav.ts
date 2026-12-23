@@ -78,7 +78,6 @@ export const CORE_PAGES: PageDef[] = [
   // Knowledge: the Library's sections, each its own address under /library.
   { id: "lessons", href: "/library/lessons", label: "Lessons", icon: "bulb", group: "knowledge" },
   { id: "proposals", href: "/library/proposals", label: "Proposals", icon: "edit", group: "knowledge" },
-  { id: "project-context", href: "/library/project-context", label: "Project context", icon: "folder", group: "knowledge" },
   { id: "health", href: "/library/health", label: "Health", icon: "success", group: "knowledge" },
   // Activity: the feed of what changed (/system?tab=activity until v0.53).
   { id: "feed", href: "/activity", label: "Feed", icon: "list", group: "activity" },
@@ -104,7 +103,7 @@ export const WORKSPACE_PAGES: PageDef[] = [
 const ALWAYS = new Set(["library", "sessions"]);
 
 /** Tab order inside each destination (the frames' order); pages not listed follow in display.pages order. */
-const ORDER = ["tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "project-context", "health", "sessions", "feed", "jobs", "versions", "providers", "feedback"];
+const ORDER = ["tasks", "missions", "roadmaps", "inbox", "inbound", "library", "lessons", "proposals", "health", "sessions", "feed", "jobs", "versions", "providers", "feedback"];
 
 /** Page ids that no longer name a workspace entry. A display.pages list naming
  *  one is still valid: the id is dropped quietly instead of reported as unknown.
