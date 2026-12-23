@@ -10,9 +10,9 @@ const choose = (page, name, mimeType, buffer) => dialog(page).locator("input[typ
 async function open(page) {
   await page.route("**/api/tasks/lab", (route) => route.fulfill({ status: 500, body: "{}" }));
   await page.evaluate(() => fetch("/api/tasks/lab"));
+  // The open task covers the way to Feedback on a phone and on a narrow window: it is closed first.
+  if (page.viewportSize().width < 1000) await page.keyboard.press("Escape");
   if (page.viewportSize().width <= 760) {
-    // The open task covers the tabs on a phone: it is closed first.
-    await page.keyboard.press("Escape");
     await page.locator('.dodd-phone-tabs [data-action="more"]').click();
     await page.getByRole("dialog", { name: "More" }).getByRole("button", { name: "Feedback", exact: true }).click();
   } else await page.locator(".dodd-rail").getByRole("button", { name: "Feedback", exact: true }).click();

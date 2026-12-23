@@ -25,6 +25,7 @@ export const ROUTES: readonly string[] = [
   "feedback/[id]",
   "feedback/[id]/image",
   "feedback/context",
+  "feedback/record",
   "fs",
   "health",
   "health/content",
