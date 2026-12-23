@@ -39,12 +39,12 @@ export async function waitForHealth(base, getLog) {
   }
 }
 
-export async function launchBrowser(playwright, explicit) {
+export async function launchBrowser(playwright, explicit, more = {}) {
   const attempts = [explicit && { executablePath: explicit }, { channel: "chrome" }, { channel: "msedge" }, {}].filter(Boolean);
   const errors = [];
   for (const a of attempts) {
     try {
-      return await playwright.chromium.launch({ headless: true, ...a });
+      return await playwright.chromium.launch({ headless: true, ...more, ...a });
     } catch (e) {
       errors.push(`${JSON.stringify(a)}: ${String(e.message).split("\n")[0]}`);
     }
