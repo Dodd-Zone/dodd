@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Self-test for ci-summary.mjs, the required `ci-summary` job of ci.yml: red when a needed
 // job failed or was cancelled, when any job of the run is not success or skipped, and when a
-// leg of the `checks` matrix, or a dashboard job the selected groups call for (every part of
-// `dashboard-e2e`), is missing, cancelled or skipped (GitHub can report a matrix as success without it). gh is a stub (DODD_GH_BIN); nothing reaches GitHub.
+// leg of the `checks` matrix, or a dashboard job the selected groups call for, is missing, cancelled
+// or skipped (GitHub can report a matrix as success without it). gh is a stub (DODD_GH_BIN); nothing reaches GitHub.
 //
 //   node ops/scripts/ci-summary.selftest.mjs
 import fs from 'node:fs';
@@ -41,8 +41,8 @@ check('no code selected (docs-only, a train landing): no leg is required and a s
 check('a needed job that failed fails', judgeRun({ needs: { ...needsOk, 'checks-scripts': { result: 'failure' } }, event: 'push', code: 'true', jobs: J() }).join() === 'checks-scripts failure');
 check('a needed job that was cancelled fails', judgeRun({ needs: { ...needsOk, 'leak-scan': { result: 'cancelled' } }, event: 'push', code: 'true', jobs: J() }).join() === 'leak-scan cancelled');
 check('any job of the run that failed fails, even one outside needs', /"extra" is failure/.test(judgeRun({ needs: needsOk, event: 'push', code: 'true', jobs: J({ name: 'extra', status: 'completed', conclusion: 'failure' }) }).join()));
-const PARTS = [1, 2, 3, 4].map((n) => `dashboard-e2e (${n})`);
-check('the dashboard group calls for the build job and every part of the browser job, the scripts group for the other job',
+const PARTS = [...[1, 2, 3, 4].map((n) => `dashboard-e2e-${n}`), 'dashboard-e2e'];
+check('the dashboard group calls for the build job, every part of the browser suite and the job over them; the scripts group for the other job',
   expectedJobs('dashboard').join() === ['checks-dashboard', ...PARTS].join() && expectedJobs('scripts').join() === 'checks-dashboard-scripts' &&
   expectedJobs('packages hooks').length === 0 && expectedJobs('none').length === 0 && expectedJobs(undefined).length === 0);
 const BOARD = ['checks-dashboard', 'checks-dashboard-scripts', ...PARTS];
@@ -55,8 +55,6 @@ for (const name of BOARD) {
     check(`${name} ${conclusion || 'without a conclusion'}: fails`, board(swap(J(...BOARD.map(ok)), name, conclusion)).some((p) => p.includes(`${what} is`)));
   }
 }
-check('a skipped matrix job (GitHub lists it once, not expanded): every part is missing',
-  board([...J(ok('checks-dashboard'), ok('checks-dashboard-scripts')), { name: 'dashboard-e2e', status: 'completed', conclusion: 'skipped' }]).length === 4);
 check('the group not selected: its jobs may be skipped', judgeRun({ needs: needsOk, event: 'pull_request', code: 'true', groups: 'hooks', jobs: J({ name: 'dashboard-e2e', status: 'completed', conclusion: 'skipped' }) }).length === 0);
 check('skipped jobs count as passed (macos, the changelog check outside a PR)', judgeRun({ needs: { ...needsOk, macos: { result: 'skipped' } }, event: 'pull_request', code: 'true', jobs: [...without(J(), 'checks (24)'), { name: 'macos', status: 'completed', conclusion: 'skipped' }] }).length === 0);
 

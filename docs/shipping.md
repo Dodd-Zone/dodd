@@ -581,8 +581,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    runner was assigned, so the job also reads the run's jobs
    (`ops/scripts/ci-summary.mjs`) and fails when a `checks` leg the run must have (Node 26 on a PR;
    24 and 26 otherwise) is missing or not success, or when a dashboard job the selected groups call for is
-   missing, skipped or not success (`checks-dashboard` and every part of `dashboard-e2e` for `dashboard`,
-   `checks-dashboard-scripts` for `scripts`). Every new job of `ci.yml` goes into its `needs`.
+   missing, skipped or not success (`checks-dashboard`, `dashboard-e2e-1` to `-4` and `dashboard-e2e` for
+   `dashboard`, `checks-dashboard-scripts` for `scripts`). Every new job of `ci.yml` goes into its `needs`.
    When GitHub can't be reached or answers with a 5xx, it asks again twice, within two minutes;
    a list that shows a red or missing job, and a 4xx, fail at once.
 3. **`dodd/council`** is the commit status on the PR head that the council coordinator

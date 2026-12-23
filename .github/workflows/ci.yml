@@ -13,8 +13,8 @@ name: ci
 # names a self-hosted runner or reads a runner variable, so a fork's pull request can
 # never reach a machine of ours:
 # - the four self-test jobs (`checks`, `checks-scripts`, `checks-dashboard`,
-#   `checks-dashboard-scripts`) and the four parts of the browser job
-#   `dashboard-e2e` run in parallel on ubuntu-latest;
+#   `checks-dashboard-scripts`) and the four browser jobs `dashboard-e2e-1`
+#   to `-4` run in parallel on ubuntu-latest;
 # - the short jobs (`leak-scan`, `changelog`, `changes`) run on ubuntu-latest too,
 #   so they never wait for a self-test job;
 # - the macOS job (about 10x the minutes) runs only while the MACOS_CI variable is 1,
@@ -314,25 +314,22 @@ jobs:
   # The dashboard end-to-end suite (docs/dashboard.md, "End-to-end suite"): the 15 flow cases at 390x844
   # (touch) and 1440x900 in headless Chrome, over the production build and generated workspaces. It runs
   # when the `dashboard` group is selected (apps/control-plane, packages, services, ops, plugins) and on
-  # every push and manual run, like checks-dashboard. Four parts side by side (run.mjs --shard), each with its
-  # own build and workspaces; one that fails leaves the others running, and "Re-run failed jobs" repeats only it.
-  # ci-summary needs every part (ops/scripts/ci-summary.mjs, E2E_SHARDS; the workflow lint holds this matrix
-  # and the --shard of its step to that list). Its steps are named steps with a `run:` key, not
+  # every push and manual run, like checks-dashboard. Four jobs side by side (run.mjs --shard, the part is the
+  # number at the end of the job's id), each with its own build and workspaces; one that fails leaves the others
+  # running, and "Re-run failed jobs" repeats only it. The job `dashboard-e2e` below is green when all four are.
+  # The workflow lint holds the four to be the whole suite. No matrix: the attestation reads one job of that
+  # name. Their steps are named steps with a `run:` key, not
   # "- run:" lines, so release.mjs and ci-local.mjs (which replay those) skip it: it needs a browser and takes minutes.
   # Bugs that exist today are listed in apps/control-plane/e2e/known-bugs.json and expected to fail; a fix
   # PR removes its id. A failing run uploads its screenshots and server logs.
-  dashboard-e2e:
+  dashboard-e2e-1:
     needs: changes
     if: >-
       ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
         contains(needs.changes.outputs.groups, 'dashboard') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    steps:
+    steps: &e2e-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # pnpm and temp files stay in the runner's temp folder, like the self-test jobs.
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -367,27 +364,69 @@ jobs:
           restore-keys: |
             next-e2e-${{ runner.os }}-node${{ env.NODE_MAJOR }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - name: End-to-end suite
-        run: node apps/control-plane/e2e/run.mjs --shard ${{ matrix.shard }}/4 --out "$RUNNER_TEMP/e2e-out"
+        run: node apps/control-plane/e2e/run.mjs --shard "${GITHUB_JOB##*-}/4" --out "$RUNNER_TEMP/e2e-out"
       - name: Failure screenshots and server logs
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: e2e-output-${{ matrix.shard }}
+          name: e2e-output-${{ github.job }}
           path: ${{ runner.temp }}/e2e-out
           if-no-files-found: ignore
           retention-days: 7
 
+  dashboard-e2e-2:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps: *e2e-steps
+
+  dashboard-e2e-3:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps: *e2e-steps
+
+  dashboard-e2e-4:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps: *e2e-steps
+
+  # The one name for the whole suite, which the council tools and the stage attestation know: green only
+  # when all four parts are success (a part that failed, was cancelled or did not run makes it red).
+  dashboard-e2e:
+    needs: [changes, dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4]
+    if: >-
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code == 'true' &&
+        contains(needs.changes.outputs.groups, 'dashboard') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: All four parts passed
+        env:
+          PARTS: ${{ needs.dashboard-e2e-1.result }} ${{ needs.dashboard-e2e-2.result }} ${{ needs.dashboard-e2e-3.result }} ${{ needs.dashboard-e2e-4.result }}
+        run: |
+          echo "the four parts: $PARTS"
+          test "$PARTS" = "success success success success"
+
   # The required check: one name for the whole workflow. Red when a job failed or was cancelled
   # (a skipped job counts as passed: a group the change did not select, macOS, the changelog check
   # outside a PR), when the jobs API shows any job that is not success or skipped, and when a leg
-  # of the `checks` matrix, or a dashboard job the selected groups call for (every part of
-  # `dashboard-e2e`), is missing or not success: GitHub can report a matrix as success when a leg
-  # was cancelled before a runner was assigned, so the needs result is not enough
-  # (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
+  # of the `checks` matrix, or a dashboard job the selected groups call for, is missing or not
+  # success: GitHub can report a matrix as success when a leg was cancelled before a runner was
+  # assigned, so the needs result is not enough (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
   # Add every new job to `needs`.
   ci-summary:
     if: ${{ always() }}
-    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, checks-dashboard-scripts, dashboard-e2e, macos]
+    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, checks-dashboard-scripts, dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read

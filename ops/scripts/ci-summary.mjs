@@ -4,8 +4,8 @@
 //   - the jobs API (filter=latest: the latest attempt of each job) shows any job of this run that is not success or skipped, or
 //   - a leg of the `checks` matrix that this run must have (Node 26 on a pull request; 24 and 26
 //     on every other event; only when the change selected code) is missing or not success, or
-//   - a job the selected groups call for (the two halves of the dashboard's checks, every part of `dashboard-e2e`) is
-//     missing, skipped or not success (only when the workflow passes GROUPS).
+//   - a job the selected groups call for (the two halves of the dashboard's checks, the parts of the browser suite and
+//     `dashboard-e2e`) is missing, skipped or not success (only when the workflow passes GROUPS).
 // The last three exist because GitHub can aggregate a matrix to success when a leg was cancelled
 // before a runner was assigned (seen on a public run): the needs result alone cannot be trusted.
 //
@@ -19,15 +19,15 @@ import { runGh } from './lib/gh.mjs';
 
 export const MATRIX_JOB = 'checks';
 export const matrixNodes = (event) => (event === 'pull_request' ? [26] : [24, 26]);
-/** The browser job's parts: its matrix in ci.yml and the `--shard <part>/<parts>` of its step (lib/workflow-lint.mjs holds them to this). */
+/** The browser suite: its parts, one job each (lib/workflow-lint.mjs holds them to be the whole suite), and the job that is green when they all are. */
 export const E2E_JOB = 'dashboard-e2e';
-export const E2E_SHARDS = [1, 2, 3, 4];
+export const E2E_PARTS = [1, 2, 3, 4].map((n) => `${E2E_JOB}-${n}`);
 
 /** The job names a run with these groups must show as success, besides the `checks` legs. */
 export function expectedJobs(groups) {
   const selected = String(groups ?? '').split(/\s+/);
   return [
-    ...(selected.includes('dashboard') ? ['checks-dashboard', ...E2E_SHARDS.map((n) => `${E2E_JOB} (${n})`)] : []),
+    ...(selected.includes('dashboard') ? ['checks-dashboard', ...E2E_PARTS, E2E_JOB] : []),
     ...(selected.includes('scripts') ? ['checks-dashboard-scripts'] : []),
   ];
 }
