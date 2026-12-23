@@ -272,7 +272,7 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   const nav = resolveNav().destinations;
   const m = html(h(DestinationTabs, { nav, address: "/library/lessons", badges: {} }));
   assert.match(m, /<nav aria-label="Knowledge pages" class="dodd-tabs">/);
-  assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "proposals", "next", "project-context", "health"]);
+  assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "proposals", "project-context", "health"]);
   assert.match(m, /href="\/library\/lessons" aria-current="page"|aria-current="page"[^>]*href="\/library\/lessons"/);
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1);
   const work = html(h(DestinationTabs, { nav, address: "/tasks/settings", badges: { inbound: 120 } }));

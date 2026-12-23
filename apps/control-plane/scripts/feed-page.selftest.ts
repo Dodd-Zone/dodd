@@ -88,7 +88,7 @@ test("what the Feed page says", async (t) => {
     const note = tasks.captureNote(at.contentDir, "Talking points: for the NOVA review", "capture");
     await next(); tasks.updateNote(at.contentDir, note.id, { body: "Longer." });
     await next(); const processed = tasks.archiveNote(at.contentDir, note.id, { became: ["T-0002"] });
-    const gone = tasks.captureNote(at.contentDir, "Not needed", "agent");
+    await next(); const gone = tasks.captureNote(at.contentDir, "Not needed", "agent");
     await next(); const archived = tasks.archiveNote(at.contentDir, gone.id, { reason: "duplicate" });
     const notes = await says("type=inbox");
     assert.deepEqual(notes.map((s) => s.split(" | ")[0]), ['Note captured "Talking points"', 'Note changed "Talking points": text', 'Note "Talking points" became T-0002', 'Note captured "Not needed"', 'Note archived "Not needed": duplicate']);
