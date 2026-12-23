@@ -202,6 +202,11 @@ flow("mission.page-unread", { server: "empty", kinds: ["desktop"] }, async ({ pa
   await go(url());
   await page.getByText("Some of this page can't be read: Questions").waitFor();
   assert.match(await said(metric(page, "Waiting on me")), /unavailable.*Can't be read in full/i);
+  // Without the missions nothing is placed at one: that is no 0 either.
+  await page.unroute("**/api/ties");
+  await page.route("**/api/ties", (route) => route.fulfill({ json: { ...nothing, partial: true, unread: [{ source: "mission", reason: "The missions can't be read." }] } }));
+  await go(url());
+  await eventually(async () => assert.match(await said(metric(page, "Waiting on me")), /unavailable.*Can't be read in full/i));
   await page.unroute("**/api/ties");
   await page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
   await go(url());

@@ -32,8 +32,10 @@ interface Clock {
 }
 
 /** The sources of what waits for the owner; `TIED`: those and the one of the agents. */
-const WAITS = ["review", "question", "candidate", "proposal"];
-const TIED = ["presence", ...WAITS];
+const ASKS = ["review", "question", "candidate", "proposal"];
+const TIED = ["presence", ...ASKS];
+/** Without one of these, something that waits can be missing here: it is placed at a mission through its task. */
+const WAITS = [...ASKS, "mission", "tasks", "roadmap"];
 const SECTIONS = ["waiting", "checkpoints", "tasks", "readme"];
 const NO_TIE: Tie = { waiting: [], working: [] };
 
