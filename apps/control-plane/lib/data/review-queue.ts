@@ -34,8 +34,9 @@ const INBOUND_WAIT_MS = 8_000;
 /** Everything that waits for the owner. `inbound: "cached"` never waits for the feed; `shared` is a caller's own
  *  read of the Review input, so it isn't read twice; `storeFailed` is told when a whole store couldn't be read
  *  (not one damaged record), so a caller doesn't keep the result; `itemsOnly` leaves out what is never counted:
- *  the roadmaps' owner actions and the notices of a paused approval, which are slow to read. */
-export async function loadReviewQueue(options: { inbound?: "cached"; shared?: ReturnType<typeof readReviewInput>; storeFailed?: () => void; itemsOnly?: boolean } = {}): Promise<ReviewQueue> {
+ *  the roadmaps' owner actions and the notices of a paused approval, which are slow to read; `onSource` is told the
+ *  content path an item was found in, by item id. */
+export async function loadReviewQueue(options: { inbound?: "cached"; shared?: ReturnType<typeof readReviewInput>; storeFailed?: () => void; itemsOnly?: boolean; onSource?: (id: string, file: string) => void } = {}): Promise<ReviewQueue> {
   const records: ReviewRecord[] = [], unread: ReviewUnread[] = [], notices: ReviewNotice[] = [];
   let ownerActions: ReviewOwnerAction[] = [];
   /** One store, or one record of it. What fails is named, and the others are still read. */
@@ -76,7 +77,7 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
       read("question", `The question ${q.id} can't be read.`, () => {
         const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs), jobsUnread, project: projectKey(task?.project) } });
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), jobsUnread, project: projectKey(task?.project) } });
         if (!q.options.every(isAnswer)) unread.push({ source: "question", reason: `The question ${q.id} has an answer that isn't valid text; that answer isn't offered.` });
       });
     }
@@ -90,6 +91,7 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
     const { items } = readQueue(WORKSPACE_ROOT);
     const add = (item: QueueItem, held: boolean) => read("candidate", "A lesson candidate can't be read.", () => {
       const { id, fm } = lessonFromCandidate(item), same = lessonTarget(id);
+      options.onSource?.(`candidate:${item.cid}`, item.source.path);
       records.push({ kind: "candidate", record: {
         item, expected: shownDigest("candidate", item), held, exists: same !== null, target: same ?? (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null),
         valid: !validateLesson(fm, id).errors.length, always: fm.always === true, guard: fm.guard === "ask" || fm.guard === "deny" ? fm.guard : null,
@@ -109,7 +111,10 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
       notices.push(pausedNotice("lesson", paused < 0, "/api/lessons", { action: "approve-current", expected, confirmed: true }));
     }, options.storeFailed);
   }
+  // With the items only there is no notice to say it, so a damaged approval record is named as unread.
+  if (paused < 0 && options.itemsOnly) unread.push({ source: "lesson", reason: "The record of approved lessons is damaged or can't be read." });
   const act = shared.activation;
+  if (act?.status === "corrupt" && options.itemsOnly) unread.push({ source: "activation", reason: "The record of approved skills, checks and apps is damaged or can't be read." });
   if (act?.status === "ok") {
     // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
     for (const group of act.groups) records.push({ kind: "activation", record: { group, project: projectKey(/^(?:view|check):([^/]+)\//.exec(group.group)?.[1]) } });
@@ -126,6 +131,7 @@ export async function loadReviewQueue(options: { inbound?: "cached"; shared?: Re
     for (const item of pending) {
       const s = item.suggestion, other = s?.action === "merge" ? [...pending, ...sent].find((i) => i.cid === s.target && i !== item) : undefined;
       const target = other ? { id: other.cid, title: other.draft.title, expected: shownDigest("proposal-target", other) } : null;
+      options.onSource?.(`proposal:${item.cid}`, item.source.path);
       records.push({ kind: "proposal", record: { item, expected: shownDigest("proposal", item), repo, work: instance?.kind === "work", target, askedBy: sourceOf(item.source, jobs) } });
     }
   }, options.storeFailed);
@@ -170,11 +176,13 @@ function lessonTarget(id: unknown): ReviewTarget | null {
   return { id, title: typeof title === "string" && title ? title : id, expected: shownDigest("lesson-target", text) };
 }
 
-function askerOf(q: Decision, task: Task | undefined, jobs: Set<string>): ReviewAskedBy {
+function askerOf(q: Decision, task: Task | undefined, jobs: Set<string>, onLog?: (file: string) => void): ReviewAskedBy {
   const { kind, ref } = q.asked_by, name = lastPart(ref);
   if (kind === "job") return jobRef(name, jobs);
   if (kind === "task") return { kind, ref: name, label: task?.key ?? task?.id ?? name, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
-  const [log] = findSessionLogs(CONTENT_ROOT, { session_id: ref });
+  const logs = findSessionLogs(CONTENT_ROOT, { session_id: ref }), log = logs.next().value as { path: string } | undefined;
+  // Only who wants every source pays for a look at every log.
+  if (log && onLog) for (const { path } of [log, ...logs]) onLog(path);
   return (log && sessionRef(log.path, ref)) || { kind, ref: name, label: name, href: null };
 }
 
