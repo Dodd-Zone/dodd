@@ -9,19 +9,26 @@ import { BESIDE } from "./use-list-steps";
  * the list does on a click.
  */
 export function usePanelEntry(list: RefObject<HTMLElement | null>, id: string | null | undefined) {
-  const asked = useRef(false);
+  /** The row whose record was asked for with Enter, until that is open. */
+  const asked = useRef<Element>(null);
   const enter = () => {
-    asked.current = false;
     // Over the list, on a narrower screen, the panel takes the focus itself.
     if (!window.matchMedia(BESIDE).matches) return;
     const panel = list.current?.closest(".dodd-page")?.querySelector(":scope > [data-part='panel']");
     if (!panel || panel.contains(document.activeElement)) return;
     (panel.querySelector<HTMLElement>("h2[tabindex='-1']") ?? panel.querySelector<HTMLElement>("[tabindex='-1']"))?.focus({ preventScroll: true });
   };
-  useEffect(() => { if (asked.current && id) enter(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps -- when another one opens
+  useEffect(() => {
+    const row = asked.current;
+    asked.current = null;
+    // Not when the focus has gone on meanwhile, such as into the search.
+    if (row && id && (row === document.activeElement || document.activeElement === document.body)) enter();
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps -- when another one opens
   return (e: MouseEvent) => {
     const link = (e.target as Element).closest("a[data-part='title']");
-    asked.current = Boolean(link) && e.detail === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
-    if (asked.current && link!.closest(".dodd-row[data-selected]")) enter();
+    const byKey = link && e.detail === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+    const open = Boolean(link?.closest(".dodd-row[data-selected]"));
+    asked.current = byKey && !open ? link : null;
+    if (byKey && open) enter();
   };
 }
