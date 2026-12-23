@@ -453,21 +453,32 @@ flow("project.proposal", desktop, async ({ page, go }) => {
     await typed("the document changed");
     assert.ok(await page.getByRole("button", { name: "Prepare proposal" }).isDisabled());
   }));
-  // The raw text leaves it there; another source and Back ask first.
+  // The raw text leaves it there. Another source has a text of its own, and nothing asks: what is typed waits, also over a reload.
   await page.getByRole("link", { name: "Raw text" }).click();
   await page.waitForURL(/view=raw/);
   await typed("the raw text");
   await page.locator("a[data-source-id='rules']").first().click();
-  await dialog.waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
-  await typed("another source");
-  assert.equal(new URL(page.url()).searchParams.get("item"), "guide");
-  await page.locator("a[data-source-id='rules']").first().click();
-  await dialog.getByRole("button", { name: "Discard changes" }).click();
   await page.waitForURL(/item=rules/);
   await page.getByRole("button", { name: "Propose a change" }).click();
   await eventually(async () => assert.match(await draft.inputValue(), /The rules/));
+  assert.equal(await reason.inputValue(), "");
+  await page.locator("a[data-source-id='guide']").first().click();
+  await page.waitForURL(/item=guide/);
+  await draft.waitFor();
+  await typed("back from another source");
+  await page.reload();
+  await draft.waitFor();
+  await typed("a reload");
+  // Only the owner throws it away, and is asked.
+  const discard = page.getByRole("button", { name: "Discard", exact: true });
+  await discard.click();
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await typed("a no");
+  await discard.click();
+  await dialog.getByRole("button", { name: "Discard my text" }).click();
+  await eventually(async () => assert.match(await draft.inputValue(), /What stands there/));
   assert.equal(await reason.inputValue(), "");
 });
 

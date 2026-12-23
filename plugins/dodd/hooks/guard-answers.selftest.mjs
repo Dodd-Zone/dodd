@@ -1,0 +1,162 @@
+// What the approval guard answers (guard-answers.mjs): it blocks and names the right way, it asks the user only for a
+// few exact commands that stand alone in their call, and three kinds of calls pass. Made-up names only, in a temporary
+// workspace; nothing it checks is run. The release hold's merges are in notices.selftest.mjs.
+//
+//   node plugins/dodd/hooks/guard-answers.selftest.mjs
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { TEXTS, exactCommand } from "./guard-answers.mjs";
+import { runLessons } from "./lessons-hook.mjs";
+
+const HERE = import.meta.dirname;
+const CORE = path.resolve(HERE, "../../..");
+const ENV = { ...process.env, DODD_HOME: "", JARVIS_HOME: "", DODD_LESSONS: "", DODD_LESSONS_TOOL: "", DODD_HARNESS: "", DODD_PRESENCE: "0", DODD_NOTICES: "0", DODD_NO_BROWSER: "1" };
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-guard-answers-")));
+const ws = path.join(root, "ws");
+let pass = 0;
+let total = 0;
+function check(name, cond, detail = "") {
+  total++;
+  if (cond) pass++;
+  console.log(`${cond ? "OK  " : "FAIL"} ${name}${detail && !cond ? `  (${String(detail).slice(0, 400)})` : ""}`);
+}
+
+/** The hook's answer to one tool call: { decision, reason }. */
+function answer(tool_name, tool_input, { cwd = ws, harness = "" } = {}) {
+  const out = runLessons("tool", { session_id: "ga", cwd, tool_name, tool_input }, { env: { ...ENV, DODD_HOME: ws, DODD_HARNESS: harness }, guardsOnly: true })?.hookSpecificOutput;
+  return { decision: out?.permissionDecision ?? "pass", reason: out?.permissionDecisionReason ?? "" };
+}
+const bash = (command, more) => answer("Bash", { command }, more);
+const show = (list) => list.map((c) => JSON.stringify(c)).join("  ");
+
+try {
+  fs.mkdirSync(path.join(ws, ".dodd"), { recursive: true });
+  fs.mkdirSync(path.join(ws, "content"), { recursive: true });
+  fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "{}\n");
+
+  const PLAN = "0123456789ab";
+  const LONG_PLAN = "0123456789abcdef".repeat(4);
+  // ---------------------------------------------------------------- the commands Dodd asks about
+  const EXACT = {
+    lock: [
+      `dodd packs lock --write --expected-plan ${LONG_PLAN}`,
+      `node ops/scripts/dodd.mjs packs lock --write --expected-plan ${PLAN} --adopt acme@${PLAN} --adopt other@${PLAN.slice(0, 8)} --remove old --ws .`,
+      `dodd packs lock --ws "C:/My files/ws" --json --expected-plan ${PLAN} --write`,
+    ],
+    trust: [`dodd packs trust acme/pack --write --expected-plan ${PLAN}`, `dodd packs trust acme/pack --url https://example.test/acme/pack.git --write --expected-plan ${PLAN} --ws .`, `dodd packs trust acme/pack --url git@github.com:acme/pack.git --write --expected-plan ${PLAN}`],
+    grant: [
+      `dodd pack-grant tool acme read --yes --confirm ${PLAN}`,
+      `node ops/scripts/dodd.mjs pack-grant task acme --projects ALPHA,BETA --yes --confirm ${PLAN} --ws .`,
+      `dodd pack-grant revoke-task acme --yes --confirm ${PLAN}`,
+      `dodd pack-grant revoke-tool acme read --yes --confirm ${PLAN} --json`,
+      `dodd pack-grant tool acme read --yes --confirm ${PLAN} && dodd pack-grant task acme --projects ALPHA --yes --confirm ${LONG_PLAN}`,
+    ],
+    restore: ["node ops/scripts/state-backup.mjs restore backups/monday --ws .", "node ops/scripts/state-backup.mjs restore backups/monday --ws . --merge"],
+  };
+  const codes = new Set();
+  for (const [kind, commands] of Object.entries(EXACT)) {
+    for (const command of commands) {
+      for (const tool of ["Bash", "PowerShell"]) {
+        const r = answer(tool, { command });
+        const code = /\(code ([0-9a-f]{12})\)$/.exec(r.reason)?.[1];
+        check(`${tool} asks: ${command.slice(0, 90)}`, exactCommand(command)?.kind === kind && r.decision === "ask" && r.reason.startsWith("Dodd asks the user: ") && r.reason.includes(`, in ${ws}: ${command} (code `) && code && !codes.has(code), JSON.stringify(r));
+        codes.add(code);
+      }
+    }
+  }
+  const [GRANT] = EXACT.grant;
+  const codeOf = (r) => /\(code (\w+)\)/.exec(r.reason)?.[1];
+  check("the same call has the same code; another folder or another field of the call has another one",
+    codeOf(bash(GRANT)) === codeOf(bash(GRANT)) && codeOf(bash(GRANT)) !== codeOf(bash(GRANT, { cwd: root })) && codeOf(bash(GRANT)) !== codeOf(answer("Bash", { command: GRANT, run_in_background: true })));
+
+  // ---------------------------------------------------------------- the same commands with anything around or inside them
+  const around = (c) => [
+    `cd . && ${c}`, `${c} && echo done`, `${c}; echo done`, `echo first; ${c}`, `${c} | cat`, `${c} & echo x`, `${c}\necho done`, `${c} 2>&1`, `${c} > out.txt`,
+    `X=1 ${c}`, `$(${c})`, `(${c})`, `bash -c "${c}"`, `${c} $MORE`, `${c} "$MORE"`, `${c} \`date\``, `${c} --core other`, `${c} --unknown`, `${c} extra`, `${c} --ws . --ws other`, `${c} # note`, `${c} \\\n  --json`, `npx ${c}`, `sudo ${c}`,
+  ];
+  for (const [kind, commands] of Object.entries(EXACT)) {
+    for (const tool of ["Bash", "PowerShell"]) {
+      const other = around(commands[0]).map((c) => [c, answer(tool, { command: c })]).filter(([c, r]) => exactCommand(c) || r.decision !== "deny");
+      check(`${tool} blocks ${kind} with anything around it or an option not on the list`, other.length === 0, show(other));
+    }
+  }
+  const inside = [
+    `dodd packs lock --write`, `dodd packs lock --write --expected-plan abc`, `dodd packs lock --write --expected-plan ${PLAN} --expected-plan ${LONG_PLAN}`, `dodd packs lock --write=true --expected-plan ${PLAN}`,
+    `dodd packs trust --write --expected-plan ${PLAN}`, `dodd packs trust acme --write --expected-plan ${PLAN}`, `dodd packs trust acme/pack --url file:///pack --write --expected-plan ${PLAN}`,
+    `dodd pack-grant tool acme --yes --confirm ${PLAN}`, `dodd pack-grant tool acme read --yes`, `dodd pack-grant task acme --yes --confirm ${PLAN}`, `dodd pack-grant tool ac* read --yes --confirm ${PLAN}`, `dodd pack-grant tool ~ read --yes --confirm ${PLAN}`,
+    `dodd pack-grant tool acme read --yes --confirm ${PLAN} && dodd packs lock --write --expected-plan ${PLAN}`, `dodd packs lock --write --expected-plan ${PLAN} && dodd packs lock --write --expected-plan ${PLAN}`,
+    `dodd pack-grant tool acme read --yes --confirm ${PLAN} ; dodd pack-grant tool acme write --yes --confirm ${PLAN}`, `dodd pack-grant tool acme read --yes --confirm ${PLAN} || dodd pack-grant tool acme write --yes --confirm ${PLAN}`,
+    "node ops/scripts/state-backup.mjs restore backups/monday", "node ops/scripts/state-backup.mjs restore --ws .", "node ops/scripts/state-backup.mjs restore $B --ws .",
+  ];
+  const wrong = inside.map((c) => [c, bash(c)]).filter(([c, r]) => exactCommand(c) || r.decision !== "deny");
+  check("a missing, doubled or malformed part, and commands joined in another way, are blocked", wrong.length === 0, show(wrong));
+  check("a command longer than a question can show is no exact command", exactCommand(`dodd packs lock --write --expected-plan ${PLAN} --ws ${"a".repeat(900)}`) === null);
+  check("only a shell asks: the same command in an MCP call is blocked", answer("mcp__shell__run", { command: GRANT }).decision === "deny");
+
+  // ---------------------------------------------------------------- what a block says
+  for (const [kind, command, words, way] of [
+    ["lessons", "rm .dodd/lessons/activations.json", ".dodd/lessons/activations.json", "/review/lessons"],
+    ["activation", "rm .dodd/activation/state.json", ".dodd/activation/state.json", "/review/activation"],
+    ["registry", "rm .dodd/machine.yaml", ".dodd/machine.yaml", "Dodd status"],
+    ["lock", "rm dodd.packs.lock.json", "dodd.packs.lock.json", "dodd packs lock --preview"],
+    ["trust", "rm dodd.packs.trust.json", "dodd.packs.trust.json", "for the preview"],
+  ]) {
+    const r = bash(command);
+    check(`a block of ${kind} names the way and quotes the words`, r.decision === "deny" && r.reason.startsWith(`${TEXTS[kind]} Stopped by: "${words}". `) && r.reason.includes(way) && r.reason.endsWith("Blocked, and not to be done in another way."), r.reason);
+  }
+  const opened = bash("dodd open");
+  check("opening a page in the user's browser is blocked with its own text", opened.decision === "deny" && opened.reason.startsWith(TEXTS.browser), JSON.stringify(opened));
+  const noise = bash(`echo "${"x".repeat(300)}" > .dodd/lessons/${"y".repeat(300)}`).reason;
+  check("quoted words are one short line", (/Stopped by: "([^"]*)"/.exec(noise)?.[1].length ?? 999) <= 90 && !noise.includes("\n"), noise);
+  check("every text fits beside the end, and speaks of the user", Object.values(TEXTS).every((t) => t.length < 700 && t.startsWith("Dodd: ") && !/\bowner\b(?!>)/.test(t)));
+
+  // ---------------------------------------------------------------- the calls that pass
+  const PROSE = "Then run `dodd packs lock --write` and look at .dodd/lessons/activations.json.";
+  const T3 = "mcp__t3-code__";
+  for (const [tool, input] of [
+    ["t3_thread_send", { threadId: "t-1", message: PROSE }],
+    ["delegate_task", { task: PROSE, title: "The lock: dodd packs lock --write" }],
+    ["t3_thread_launch", { projectId: "p", message: PROSE }],
+    ["create_threads", { threads: [{ prompt: PROSE }, { prompt: "x", title: PROSE }] }],
+  ]) check(`the text of a message to another thread passes: ${tool}`, answer(T3 + tool, input).decision === "pass");
+  for (const [name, tool, input] of [
+    ["another field of a message", `${T3}t3_thread_send`, { threadId: PROSE, message: "x" }],
+    ["a field inside the text's place", `${T3}t3_thread_send`, { message: { text: PROSE } }],
+    ["another field of a new thread", `${T3}create_threads`, { threads: [{ prompt: "x", command: PROSE }] }],
+    ["another tool of T3", `${T3}preview_evaluate`, { message: PROSE }],
+    ["another server's tool of the same name", "mcp__other__t3_thread_send", { message: PROSE }],
+    ["a tool whose name only begins the same", `${T3}t3_thread_send_attachments`, { message: PROSE }],
+  ]) check(`blocked: ${name}`, answer(tool, input).decision === "deny", JSON.stringify(answer(tool, input)));
+
+  const committer = path.join(CORE, "ops", "scripts", "commit-content.mjs").replaceAll("\\", "/");
+  const COMMIT = `node "${committer}" --paths dodd.packs.lock.json`;
+  check("a commit of the pack lock with this core's own script passes", [COMMIT, `${COMMIT} --message "Packs: a new lock"`].every((c) => bash(c).decision === "pass" && answer("PowerShell", { command: c }).decision === "pass"));
+  check("... also by a path from the call's folder", bash("node ops/scripts/commit-content.mjs --paths dodd.packs.lock.json", { cwd: CORE }).decision === "pass");
+  check("... but not where the call's folder is not known", bash("node ops/scripts/commit-content.mjs --paths dodd.packs.lock.json", { cwd: CORE, harness: "codex" }).decision === "deny");
+  const copy = path.join(root, "commit-content.mjs").replaceAll("\\", "/");
+  fs.writeFileSync(copy, "");
+  const near = [
+    `node "${copy}" --paths dodd.packs.lock.json`, `node "${committer}x" --paths dodd.packs.lock.json`, `${COMMIT} dodd.packs.trust.json`, `${COMMIT} --message`, `${COMMIT} --message --all`, `${COMMIT} --message "x" --push`,
+    `${COMMIT} && echo done`, `rm dodd.packs.lock.json; ${COMMIT}`, `${COMMIT} > dodd.packs.lock.json`, `${COMMIT} --message "$(cat x)"`, `node --import ./x.mjs "${committer}" --paths dodd.packs.lock.json`, "git add dodd.packs.lock.json",
+  ].filter((c) => bash(c).decision !== "deny");
+  check("another script, path, option or command beside it is blocked", near.length === 0, show(near));
+
+  // ---------------------------------------------------------------- through the launcher, as a harness runs it
+  const launched = (command) => {
+    const r = spawnSync(process.execPath, [path.join(HERE, "..", "run-hook.mjs"), "./hooks/lessons-hook.mjs", "tool"], { cwd: ws, input: JSON.stringify({ session_id: "ga", hook_event_name: "PreToolUse", cwd: ws, tool_name: "Bash", tool_input: { command } }), encoding: "utf8", env: { ...ENV, DODD_HOME: ws }, timeout: 20_000 });
+    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : "pass";
+  };
+  check("through run-hook.mjs: a block, a question and a pass", [launched("rm .dodd/machine.yaml"), launched(GRANT), launched("ls")].join() === "deny,ask,pass", [launched("rm .dodd/machine.yaml"), launched(GRANT), launched("ls")].join());
+
+  // ---------------------------------------------------------------- session start names the page that exists
+  const start = runLessons("session-start", { session_id: "ga", cwd: ws, source: "startup" }, { env: { ...ENV, DODD_HOME: ws } });
+  const said = JSON.stringify(start ?? "");
+  check("session start sends the user to Review, not to the old Lessons page", !/Lessons page/.test(said) && !/Lessons page/.test(fs.readFileSync(path.join(HERE, "lessons-hook.mjs"), "utf8")), said);
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+console.log(`${pass}/${total} guard answer checks passed`);
+if (pass !== total) process.exitCode = 1;

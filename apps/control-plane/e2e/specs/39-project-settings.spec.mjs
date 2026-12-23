@@ -65,6 +65,41 @@ const changed = async (rel, content, run) => {
   try { await run(); } finally { put(rel, kept); }
 };
 
+/**
+ * The page reads itself once more, and that reading arrives only with `letIn`: it has a new task of `key` in its numbers, and knows nothing of
+ * what is saved after this. Until `end` no other reading begins, as the page asks for the dashboard's health before each.
+ */
+const holdReading = async (page, key) => {
+  const numbers = page.locator(".dodd-project > .dodd-record-header .dodd-metric").filter({ hasText: "Open" });
+  let asked = false, letIn, end;
+  const arrives = new Promise((go) => { letIn = go; }), over = new Promise((go) => { end = go; });
+  const read = new Promise((done, failed) => {
+    void page.route((url) => url.pathname.startsWith("/projects/") && url.searchParams.has("_rsc"), async (route) => {
+      if (asked || route.request().headers()["next-router-prefetch"]) return route.continue();
+      asked = true;
+      try {
+        const response = await route.fetch();
+        done();
+        await arrives;
+        await route.fulfill({ response });
+      } catch (error) { failed(error); }
+    });
+  });
+  await page.route("**/api/health?scope=web", async (route) => {
+    if (asked) await over;
+    await route.continue().catch(() => {}); // the page has given up on it
+  });
+  const before = await text(numbers), task = `T-7${key.length}${key.charCodeAt(0)}`;
+  // Again until it is heard: the page may only just have begun to listen.
+  await eventually(async () => {
+    if (!asked) put(`content/tasks/${task}-meanwhile.md`, `---\nid: ${task}\ntitle: Made at ${Date.now()}\nstatus: todo\nowner: me\nproject: ${key}\n---\n`);
+    await new Promise((go) => setTimeout(go, 500));
+    assert.ok(asked, "the page reads again");
+  });
+  await read;
+  return { letIn: async () => { letIn(); await eventually(async () => assert.notEqual(await text(numbers), before)); }, end };
+};
+
 flow("settings.save", { server: "empty" }, async ({ page, phone, go }) => {
   const [key, file] = phone ? ["PULSE", "content/projects/pulse/project.yaml"] : ["NOVA", NOVA];
   await go(url(key));
@@ -104,6 +139,18 @@ flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
   await expectNotClipped(page, { scope: "main" });
   if (phone) await expectTargets(page, { scope: ".dodd-project-settings" });
   await expectAccessible(page);
+
+  // Settings is no tab to open with. A file that names it from before is shown as it is, with what the project does.
+  await changed("content/projects/zephyr/project.yaml", `${yaml("ZEPHYR")}ui:\n  defaultTab: settings\n`, async () => {
+    await go(url("ZEPHYR"));
+    const first = form(page).getByRole("combobox", { name: /^Default tab/ });
+    await says(first, /^Settings \(the project opens with Overview\)$/);
+    await expectNotClipped(page, { scope: "main" });
+    await first.press("Enter");
+    await page.getByRole("option", { name: "Context", exact: true }).waitFor();
+    assert.equal(await page.getByRole("option", { name: "Settings", exact: true }).count(), 0);
+    await page.keyboard.press("Escape");
+  });
 });
 
 flow("settings.refused", desktop, async ({ page, go }) => {
@@ -143,7 +190,8 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
 
   // The same field: nothing is replaced unseen.
   await about.fill("My next words");
-  put(ORBIT, read(ORBIT).replace("My words", "Words of an agent"));
+  // Only once the save is sent: a reading of the page would say it before the press.
+  await page.route("**/api/projects/ORBIT/settings", (route) => { put(ORBIT, read(ORBIT).replace("My words", "Words of an agent")); return route.continue(); }, { times: 1 });
   await press(page, "Save changes");
   await says(bar(page), /The description is now “Words of an agent”/);
   assert.match(read(ORBIT), /Words of an agent/);
@@ -155,9 +203,13 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
 
   // What is typed while a save is on its way is a next change, also where something else is stored than was sent.
   const other = form(page).getByLabel(/^Add another name/);
-  let answer;
-  const held = new Promise((resolve) => { answer = resolve; });
-  await page.route("**/api/projects/ORBIT/settings", async (route) => { await held; await route.continue(); });
+  const holdSave = async () => {
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route("**/api/projects/ORBIT/settings", async (route) => { await held; await route.continue(); });
+    return answer;
+  };
+  let answer = await holdSave();
   await other.fill("First name");
   await press(page, "Save changes");
   await says(bar(page), /Saving/);
@@ -167,6 +219,36 @@ flow("settings.elsewhere", desktop, async ({ page, go }) => {
   await says(bar(page), /1 unsaved change: other name/);
   await press(page, "Save changes");
   await eventually(async () => assert.match(read(ORBIT), /First name[\s\S]*Second name/));
+
+  // Typed into while another field is saved, and changed by somebody else before that is done: it is said as well, and not replaced.
+  await says(bar(page), /Saved/);
+  answer = await holdSave();
+  await other.fill("Third name");
+  await press(page, "Save changes");
+  await says(bar(page), /Saving/);
+  await about.fill("Typed meanwhile");
+  put(ORBIT, read(ORBIT).replace("My next words", "Newer words of an agent"));
+  answer();
+  await eventually(async () => assert.match(read(ORBIT), /Newer words of an agent[\s\S]*Third name/));
+  await eventually(async () => assert.equal(await button(page, "Review").count(), 1, "the save is done, and the bar asks"));
+  await says(bar(page), /The description is now “Newer words of an agent”/);
+  assert.equal(await about.inputValue(), "Typed meanwhile");
+});
+
+flow("settings.late-reading", desktop, async ({ page, go }) => {
+  // The page was read before the save, and that arrives after it: what was saved stays in its field.
+  await go(url("KITE"));
+  const about = form(page).getByLabel("Description"), reading = await holdReading(page, "KITE");
+  await about.fill("Saved in the meantime");
+  await press(page, "Save changes");
+  await says(bar(page), /Saved/);
+  await reading.letIn();
+  assert.equal(await about.inputValue(), "Saved in the meantime");
+  // A later change of the file still arrives.
+  const file = "content/projects/kite/project.yaml";
+  put(file, read(file).replace("Saved in the meantime", "Changed after it"));
+  reading.end();
+  await eventually(async () => assert.equal(await about.inputValue(), "Changed after it"));
 });
 
 flow("settings.logo", desktop, async ({ page, go }) => {
@@ -278,10 +360,20 @@ flow("settings.access", desktop, async ({ page, go, shot }) => {
   await row.getByRole("button", { name: "Grant selected capabilities", exact: true }).press("Enter");
   await says(row, /Granted Revoke/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views.map((v) => [v.project, v.actions, v.feeds]), [["ATLAS", ["task.get"], []]]);
+  await go(url("ATLAS", "#pj-access"));
+  const reading = await holdReading(page, "ATLAS");
   await row.getByRole("button", { name: "Revoke access: Read project tasks" }).press("Enter");
   await row.getByRole("button", { name: "Revoke access", exact: true }).press("Enter");
   await says(row, /Not granted/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views, []);
+  // The page was read before that, and it arrives now: the row doesn't go back to "Granted", and the next question stays open.
+  await grant.press("Enter");
+  await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
+  await reading.letIn();
+  assert.match(await text(row), /Not granted.*Grant “Read project tasks” to Atlas workspace\?/);
+  reading.end();
+  await page.keyboard.press("Escape");
+  await says(row, /Not granted Grant selected capabilities$/);
 
   // Granted in another tab while the question is open: the question goes, and doesn't turn into the one of Revoke.
   await grant.press("Enter");
@@ -329,4 +421,17 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await page.getByText("Side project was removed, 2 tasks moved to The other one").waitFor();
   assert.doesNotMatch(read("content/tasks/settings.yaml"), /SIDE/);
   for (const n of [1, 2]) assert.match(read(`content/tasks/T-800${n}-side.md`), /project: OTHER/);
+
+  // It is done, and the answer is lost: the message says only what is known, and where to look.
+  await go(url("OTHER"));
+  await remove.getByRole("combobox", { name: "Its 2 tasks go to" }).click();
+  await page.getByRole("option", { name: /^ZEPHYR / }).click();
+  await page.route("**/api/tasks/settings", async (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await remove.getByRole("button", { name: "Remove project" }).click();
+  await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
+  await page.getByText("The other one was removed. It is not known whether all of its 2 tasks moved to Docs site: look in Tasks for what is still under The other one or OTHER.").waitFor();
 });
