@@ -137,7 +137,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (v.worktrees ? <RowList label="Worktrees">{v.worktrees.rows.map((w) => <Worktree key={w.path} row={w} />)}</RowList> : null)}
         </Part>
         <Part id="activity" title="Recent activity" view={activity} all={{ href: `/activity?project=${enc(key)}`, label: "All activity" }} none={(v) => (v.rows.length ? null : "Nothing happened yet")} rows={5}>
-          {(v) => <RowList label="Recent activity" layout={{ lead: 72 }}>{v.rows.map((e) => <FeedRow key={e.id} event={e} {...clock} />)}</RowList>}
+          {(v) => <RowList label="Recent activity" layout={{ lead: 72 }}>{v.rows.map((e) => <FeedRow key={e.id} event={e} {...clock} ago />)}</RowList>}
         </Part>
       </div>
     </div>

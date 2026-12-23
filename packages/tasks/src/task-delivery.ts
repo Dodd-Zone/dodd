@@ -25,6 +25,7 @@ import { join } from "node:path";
 import { recordActivity } from "./activity.ts";
 import type { TaskComment } from "./comments.ts";
 import { getDecision, type Decision } from "./decisions.ts";
+import { cutAtWord, plainWords } from "./excerpt.ts";
 import { clearPendingDelivery, hasPendingDelivery, noteTaskAnswer, pendingDeliveries, publishOnce, settleNumbered, taskAnswerIds } from "./numbered-answers.ts";
 import { StoreBusyError, withStoreWrite } from "./write-lock.ts";
 
@@ -157,7 +158,7 @@ function deliverLocked(ctx: DeliveryContext, id: string, opts: { rev?: number })
     publishOnce(file, bytes, valid, `the delivery record of ${q.id} revision ${rev} is damaged; retry the delivery`);
     if (!q.delivered_at) settleNumbered(ctx.stateDir, q, new Date().toISOString());
     if (!existed) {
-      recordActivity(ctx.stateDir, { kind: "task.comment", ref: task, title: task, detail: `dodd: ${q.withdrawn ? "withdrew" : "answer to"} ${q.id} (revision ${rev}): ${q.answer.choice.replace(/\s+/g, " ").slice(0, 120)}`, href: `/tasks?task=${task}`, actor: "dodd" });
+      recordActivity(ctx.stateDir, { kind: "task.comment", ref: task, title: task, detail: `dodd: ${q.withdrawn ? "withdrew" : "answer to"} ${q.id} (revision ${rev}): ${cutAtWord(plainWords(q.answer.choice), 119)}`, href: `/tasks?task=${task}`, actor: "dodd" });
     }
     return { ...base, status: existed ? (q.withdrawn ? "withdrawn" : "delivered") : "written", rev, task };
 }

@@ -5,9 +5,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
-  buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows, isFeedReceipt, noPaths, parseFeedQuery,
+  buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows, isFeedReceipt, noPaths, parseFeedQuery, statusWord,
   type FeedAbout, type FeedDraft, type FeedQuery, type FeedRow,
 } from "./feed.ts";
+import { cutAtWord, plainWords, plainWordsOfCut } from "./excerpt.ts";
 
 let passed = 0;
 const check = (name: string, fn: () => void) => { fn(); passed += 1; console.log(`[feed selftest] OK   ${name}`); };
@@ -84,6 +85,150 @@ check("clean runs of a job fold by the hour of the day, whatever window was read
   assert.equal(rows[2]!.detail, "no network");
   assert.equal(rows[3]!.href, "/system?job=scan&run=2");
   assert.equal(feedRunRows(all.slice(1)).find((r) => r.at === at(4, "06:30:00"))!.id, rows[3]!.id);
+});
+
+check("runs that failed with the same words are one row for a span; another error, and good runs in between, stay", () => {
+  const run = (id: number, time: string, over: object = {}) => ({ id, job: "sync", name: "Sync", status: "failed", trigger: "cron", error: "exit 1\nstack " + id, at: at(4, time), ...over });
+  const good = { status: "success", error: null };
+  const said = (runs: ReturnType<typeof run>[]) => feed(feedRunRows(runs)).rows.map((r) => [r.title, r.detail, r.event, r.href]);
+  const clock = (time: string) => new Date(at(4, time)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const minutes = Array.from({ length: 41 }, (_, i) => run(i + 1, `07:${String(i).padStart(2, "0")}:00`));
+  assert.deepEqual(said(minutes), [["Sync failed 41 times", `since ${clock("07:00:00")}: exit 1`, "job.failed", "/system?job=sync"]]);
+  // A good run on the way: its own row, and the failures say that they were not all.
+  assert.deepEqual(said([run(1, "07:00:00"), run(2, "07:01:00", good), run(3, "07:02:00", good), run(4, "07:03:00")]), [
+    ["Sync failed 2 of 4 times", `since ${clock("07:00:00")}: exit 1`, "job.failed", "/system?job=sync"],
+    ["Sync ran 2 times", `since ${clock("07:01:00")}`, "job.ran", "/system?job=sync&run=3"],
+  ]);
+  // Good runs after the last failure are no part of it.
+  assert.equal(said([run(1, "07:00:00"), run(2, "07:01:00"), run(3, "07:02:00", good)])[1]![0], "Sync failed 2 times");
+  // Another error, another kind of ending, another job and another span are rows of their own.
+  assert.deepEqual(said([run(1, "07:00:00"), run(2, "07:01:00", { error: "exit 2" }), run(3, "07:02:00", { status: "skipped", error: "exit 1" }), run(4, "07:03:00", { ...good, degraded: true, error: "exit 1" }), run(5, "07:04:00", { job: "scan", name: "Scan" }), run(6, "13:00:00")]).map(([title, detail]) => `${title}: ${detail}`), [
+    "Sync failed: exit 1", "Scan failed: exit 1", "Sync ran degraded: exit 1", "Sync skipped: exit 1", "Sync failed: exit 2", "Sync failed: exit 1",
+  ]);
+  // The end of a long error is cut from what is shown, not from what tells two errors apart.
+  const long = "x".repeat(320);
+  assert.equal(said([run(1, "07:00:00", { error: `${long}a` }), run(2, "07:01:00", { error: `${long}b` })]).length, 2);
+  // Nor is the folder of a path, which the row leaves out.
+  assert.deepEqual(said([run(1, "07:00:00", { error: "ENOENT: open '/w/a/README.md'" }), run(2, "07:01:00", { error: "ENOENT: open '/w/b/README.md'" })]).map((r) => r[1]), ["ENOENT: open 'README.md'", "ENOENT: open 'README.md'"]);
+  // A first line that is empty or only announces the next one says nothing yet.
+  assert.deepEqual(said([
+    run(1, "07:00:00", { error: "Command failed:\ndisk full\nstack 1" }), run(2, "07:01:00", { error: "Command failed:\n\n  login expired" }), run(3, "07:02:00", { error: "Command failed:\ndisk full\nstack 3" }),
+    run(4, "07:03:00", { error: "\n---\nexit 1" }), run(5, "07:04:00", { error: "exit 1" }), run(6, "07:05:00", { error: "Command failed:" }), run(7, "07:06:00", { error: null }),
+  ]).map((r) => r.slice(0, 2)), [
+    ["Sync failed", null], ["Sync failed", "Command failed:"], ["Sync failed 2 times", `since ${clock("07:03:00")}: exit 1`],
+    ["Sync failed 2 of 3 times", `since ${clock("07:00:00")}: Command failed: disk full`], ["Sync failed", "Command failed: login expired"],
+  ]);
+  // The row keeps its id while it grows, from the first failure on.
+  assert.deepEqual(new Set([1, 2, 41].map((n) => feedRunRows(minutes.slice(0, n))[0]!.id)).size, 1);
+});
+
+check("sessions that nothing names are one row for a span; one with a title, a search and Type: Session show each", () => {
+  const start = (id: string, time: string, where = "acme/atlas", harness = "claude-code") => ({ at: at(4, time), kind: "session.started", ref: id, title: `Session ${id} started (${harness}) in ${where}`, actor: "hook" });
+  const clock = (time: string) => new Date(at(4, time)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const lines = Array.from({ length: 12 }, (_, i) => start(`s${i}`, `07:${String(i * 4).padStart(2, "0")}:00`));
+  const store = feedSessionRows([
+    { sessionId: "s3", agent: "claude", at: at(4, "07:12:00"), label: "Plan the launch" },
+    { sessionId: "s4", agent: "claude", at: at(4, "07:16:00"), label: "Short", unlisted: true },
+    { sessionId: "s5", agent: "claude", at: at(4, "07:20:00"), label: "(empty session)", unlisted: true },
+    { sessionId: "other", agent: "claude", at: at(4, "07:21:00"), label: "Not in the log", unlisted: true },
+  ]);
+  const drafts = [...store, ...log(lines)];
+  const rows = feed(drafts).rows;
+  assert.deepEqual(rows.map((r) => [r.title, r.detail, r.who, r.whoLabel, r.ref, r.href]), [
+    ["10 sessions started in acme/atlas", `since ${clock("07:00:00")}`, "agent", "Claude Code", null, null],
+    ["Short", null, "agent", "Claude Code", "s4", "/sessions?session=claude:s4"],
+    ["Plan the launch", null, "agent", "Claude Code", "s3", "/sessions?session=claude:s3"],
+  ]);
+  assert.equal(rows[0]!.at, at(4, "07:44:00"));
+  assert.deepEqual([feed(drafts, { type: ["session"] }).rows.length, feed(drafts, { type: ["session", "job"] }).rows.length, feed(drafts, { q: "acme" }).rows.length], [12, 12, 10]);
+  assert.equal(feed(drafts, { who: ["agent"] }).rows.length, 3);
+  // One alone is itself; another repository or agent leaves the words that no longer hold for all.
+  assert.deepEqual(feed(log([start("s1", "07:00:00"), start("s2", "13:00:00")])).rows.map((r) => r.ref), ["s2", "s1"]);
+  assert.deepEqual(feed(log([start("s1", "07:00:00"), start("s2", "07:01:00", "acme/nova", "codex")])).rows.map((r) => [r.title, r.whoLabel]), [["2 sessions started", null]]);
+  // With a project chosen only its own are counted, and the row has the project that all of them have.
+  const inProject = (a: FeedAbout) => (["s0", "s1", "s2"].includes(a.ref) ? "AA" : null);
+  assert.deepEqual(feed(log(lines), { project: ["AA"] }, inProject).rows.map((r) => [r.title, r.project]), [["3 sessions started in acme/atlas", "AA"]]);
+  assert.deepEqual(feed(log(lines), {}, inProject).rows.map((r) => r.project), [null]);
+  // Two projects in one span: every session is counted once, also when no project is that of all.
+  const inTwo = (a: FeedAbout) => (["s0", "s1", "s2"].includes(a.ref) ? "AA" : ["s4", "s5"].includes(a.ref) ? "BB" : null);
+  for (const more of [{}, { who: ["agent"] }, { since: "30d" }, { who: ["agent"], since: "30d" }] as FeedQuery[]) {
+    assert.deepEqual(feed(log(lines), { project: ["AA", "BB"], ...more }, inTwo).rows.map((r) => [r.title, r.project]), [["5 sessions started in acme/atlas", null]], JSON.stringify(more));
+    assert.deepEqual(feed(log(lines), { project: ["AA", "none"], ...more }, inTwo).rows.map((r) => r.title), ["10 sessions started in acme/atlas"]);
+    assert.deepEqual(feed(log(lines), { project: ["CC"], ...more }, inTwo).rows, []);
+  }
+  assert.equal(feed(log(lines), { project: ["AA", "BB"], type: ["session"] }, inTwo).rows.length, 5);
+  // What a harness wrote is no title.
+  for (const label of ["Caveat: The messages below were generated by the user while running local commands.", "[Request interrupted by user]", "[Request interrupted by user for tool use]", "<command-name>"])
+    assert.equal(feedSessionRows([{ sessionId: "s1", agent: "claude", at: at(4), label }])[0]!.untitled, true, label);
+  // One that the agents' list leaves out has no row, also when its file lies in two folders; one that it shows has.
+  const twice = (...unlisted: boolean[]) => feed(feedSessionRows(unlisted.map((u, i) => ({ sessionId: "s1", agent: "claude", at: at(4, `07:0${i}:00`), label: "Short", ...(u ? { unlisted: true } : {}) })))).rows.length;
+  assert.deepEqual([twice(true), twice(true, true), twice(true, false), twice(false, true)], [0, 0, 1, 1]);
+  // What a record is called now comes from the caller, and a session that gets a title so is its own row.
+  const named = buildFeed(log(lines), [], {}, none, NOW, undefined, (d) => (d.ref === "s7" ? { ...d, title: "Named by its log", untitled: false } : d));
+  assert.deepEqual(named.rows.map((r) => r.title), ["11 sessions started in acme/atlas", "Named by its log"]);
+});
+
+check("pages of single sessions, runs and rows for several give each row once, also while more come", () => {
+  const start = (i: number, minute: number) => ({ at: at(8, `07:${String(minute).padStart(2, "0")}:00`), kind: "session.started", ref: `s${i}`, title: `Session s${i} started (claude-code) in acme/atlas`, actor: "hook" });
+  const run = (id: number, status: string, minute: number) => ({ id, job: "sync", name: "Sync", status, trigger: "cron", error: status === "failed" ? "exit 1" : null, at: at(8, `07:${String(minute).padStart(2, "0")}:30`) });
+  const lines: Line[] = [...[1, 2, 3].map((i) => start(i, i * 10)), ...[5, 15, 25, 35].map((m) => ({ at: at(8, `07:${String(m).padStart(2, "0")}:00`), kind: "inbox.captured", ref: `inbox/${m}.md`, title: `Note ${m}`, actor: "claude" }))];
+  const runs = [run(1, "failed", 1), run(2, "success", 2), run(3, "failed", 31), run(4, "success", 32)];
+  const page = (before: string | null, now: Date) => {
+    const query = { limit: 1, before };
+    return buildFeed([...log(lines), ...feedRunRows(runs, feedAsOf(query, now))], [], query, none, now);
+  };
+  const seen: string[] = [];
+  let got = page(null, new Date(at(8, "07:40:00")));
+  lines.push(start(9, 45));
+  runs.push(run(5, "failed", 46));
+  for (seen.push(got.rows[0]!.title); got.next; seen.push(got.rows[0]!.title)) got = page(got.next, new Date(at(8, "08:00:00")));
+  assert.deepEqual(seen, ["Note 35", "Sync ran 2 times", "Sync failed 2 of 3 times", "3 sessions started in acme/atlas", "Note 25", "Note 15", "Note 5"]);
+  // At the edge of what was read a row still counts all of its span.
+  const edge = buildFeed(log(lines), [], {}, none, new Date(at(8, "08:00:00")), at(8, "07:25:00"));
+  assert.deepEqual(edge.rows.map((r) => r.title), ["4 sessions started in acme/atlas", "Note 35", "Note 25"]);
+});
+
+check("a search finds a task by its number, too, and a name from a file is cut as the log's titles are", () => {
+  const lines = log([
+    { at: at(1), kind: "task.created", ref: "T-0001", title: "T-0001 Work" },
+    { at: at(2), kind: "inbox.triaged", ref: "inbox/a.md", title: "A thought", detail: "became T-0001" },
+    { at: at(3), kind: "mission.status", ref: "2026-12-01-launch", title: "2026-12-01-launch", detail: "draft -> active" },
+    { at: at(4), kind: "task.created", ref: "T-0002", title: "T-0002 Else" },
+  ]);
+  const now = (d: FeedDraft): FeedDraft => (d.ref === "T-0001" ? { ...d, title: "AA-1 Work" } : d.event === "inbox.triaged" ? { ...d, detail: "became AA-1 Work" } : d.type === "mission" ? { ...d, title: "Launch ".repeat(80) } : d);
+  const found = (q: string) => buildFeed(lines, [], { q }, none, NOW, undefined, now).rows.map((r) => r.event);
+  assert.deepEqual([found("T-0001"), found("aa-1"), found("t-0002"), found("12-01-launch")], [["inbox.triaged", "task.created"], ["inbox.triaged", "task.created"], ["task.created"], ["mission.status"]]);
+  for (const query of [{}, { q: "launch" }]) {
+    const title = buildFeed(lines, [], query, none, NOW, undefined, now).rows.find((r) => r.type === "mission")!.title;
+    assert.ok(title.length <= 300 && title.endsWith("Launch…"), title);
+  }
+});
+
+check("a long word is cut inside, a picture is named, and a long text is read only at its beginning", () => {
+  const url = `https://example.com/${"a".repeat(200)}`;
+  assert.equal(cutAtWord(`See ${url}`, 40), `See ${url.slice(0, 35)}…`);
+  assert.equal(cutAtWord("あ".repeat(50), 20), `${"あ".repeat(19)}…`);
+  assert.equal(cutAtWord("one two three four", 15), "one two three…");
+  assert.equal(cutAtWord(`${"a".repeat(18)}😀😀`, 20), `${"a".repeat(18)}…`);
+  assert.equal(plainWordsOfCut(`See ${url}`), `See ${url}…`);
+  assert.deepEqual(["![](a.png)", "![The new page](a.png)", "Look: ![the page](a.png)", "[![](a.png)](/x)", ""].map(plainWords), ["a picture", "The new page", "Look: the page", "a picture", ""]);
+  assert.deepEqual(["![](data:image/png", "![The new pa"].map(plainWordsOfCut), ["a picture…", "The new…"]);
+  const long = plainWords(`**Done** ${"word ".repeat(5000)}`);
+  assert.ok(long.startsWith("Done word") && long.length <= 2000 && long.endsWith("word…"), long.slice(-20));
+});
+
+check("a comment is plain words, cut at a word with a sign; a status is written as people read it", () => {
+  const said = (detail: string) => log([{ at: at(1), kind: "task.comment", ref: "T-1", detail, actor: "codex" }])[0]!.detail;
+  assert.equal(said("codex: **Done:** the `retry` guard in [the plan](/x) is *on*, see `src/**/*.ts`"), "codex: Done: the retry guard in the plan is on, see src/**/*.ts");
+  // As older versions wrote it: 140 characters, and nothing to say that there were more.
+  const words = "The **retry** guard " + "keeps every payout once ".repeat(8);
+  assert.equal(said(`codex: ${words.slice(0, 140)}`), "codex: The retry guard keeps every payout once keeps every payout once keeps every payout once keeps every payout once keeps every payout once…");
+  assert.ok(said(`dodd: answer to Q-1 (revision 2): ${words.slice(0, 120)}`)!.endsWith("payout once keeps every payout once…"));
+  assert.equal(said("me: Short one"), "me: Short one");
+  const cut = said(`me: ${"word ".repeat(100)}`)!;
+  assert.ok(cut.length <= 300 && cut.endsWith("word…"), cut);
+  const own = [{ id: "on-hold", label: "Paused" }];
+  assert.deepEqual([statusWord("on-hold"), statusWord("doing"), statusWord("on-hold", own), statusWord("")], ["On hold", "Doing", "Paused", ""]);
 });
 
 check("an update that left two receipts is one release; a failed one and a nested upgrade are none", () => {
@@ -251,8 +396,8 @@ check("but for the three fields, the rows are what they were before they had the
       { at: at(3, "12:02:00"), kind: "task.edited", ref: "T-1", title: "T-1 Port the writer", detail: "notes, title", actor: "claude" },
       { at: at(3, "12:03:00"), kind: "review.rejected", ref: "candidate:c1", title: "Guess", detail: "rejected", actor: "dashboard" },
       { at: at(3, "12:04:00"), kind: "decision.asked", ref: "D-1", title: "Keep it?", detail: "by job nightly", actor: "dashboard" },
-    ])]).rows.map(({ event, ref, change, ...row }) => row);
-  // The hash of the same rows from the code before this change.
+    ])]).rows.map(({ event, ref, change, ...row }) => (row.type === "job" ? { ...row, id: "run:scan:1" } : row));
+  // The hash of the same rows from the code before this change. A failed run's id was the run's own then; now it is its span's.
   assert.equal(createHash("sha1").update(JSON.stringify(rows)).digest("hex"), "d7123481fdc6dd41a4ee6f7da6cee995ea9d4ee9");
 });
 
