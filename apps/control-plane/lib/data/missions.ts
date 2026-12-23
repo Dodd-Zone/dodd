@@ -7,19 +7,19 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { splitFrontmatter, type Task, type TaskStatusDef } from "@dodd/tasks";
-import { slugsNamedBy } from "@dodd/tasks/derive";
 import { getRoadmap } from "@dodd/roadmaps";
 import type { ResolvedRoadmap } from "@dodd/roadmaps/types";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { displayTitle } from "@/lib/format/display";
 import { deriveCard } from "@/lib/fs-utils";
+import { loggedAt, recordedAt, tasksByMission } from "@/lib/mission-activity";
 import { streamsByMission, type MissionStream } from "@/lib/mission-checkpoints";
 import type { PageError } from "@/lib/pages/page-view";
 import { missionHomes } from "@/lib/ties";
 import { someRefused } from "./counts";
 import { cantRead, codeOf, withoutPath } from "./read-error";
 import { loadRoadmap } from "./roadmaps";
-import { taskStore } from "./tasks";
+import { taskStore, workspaceTimeZone } from "./tasks";
 import { entriesIn, statOf } from "./ties";
 
 export interface Mission {
@@ -28,8 +28,8 @@ export interface Mission {
   /** The word in its file: draft, active, on-hold, complete, or another one. */
   status: string;
   project?: string;
-  /** When its README changed, in ms. */
-  changed: number;
+  /** When it was last recorded itself, in ms (lib/mission-activity.ts). */
+  recorded: number;
 }
 /** What the pages need beside the missions themselves. */
 export interface AroundMissions {
@@ -54,7 +54,7 @@ export function readMission(slug: string): Mission | { unread: string } | null {
     const { data, body } = splitFrontmatter(fs.readFileSync(at(file), "utf8"));
     const project = text(data.project);
     return {
-      slug, title: displayTitle({ title: text(data.title) || (deriveCard(body).h1 ?? ""), slug }), changed: stat.mtimeMs,
+      slug, title: displayTitle({ title: text(data.title) || (deriveCard(body).h1 ?? ""), slug }), recorded: recordedAt({ slug, data, mtime: stat.mtimeMs }, workspaceTimeZone()),
       status: missionStatusOf(data.status), ...(/^[A-Z][A-Z0-9]{1,9}$/.test(project) ? { project } : {}),
     };
   } catch (err) {
@@ -80,14 +80,17 @@ export function readMissions(partial: PageError[]): Mission[] {
   });
 }
 
-/** When a session of the mission last changed its log, in ms; 0 without one. */
-export function sessionsChanged(slug: string, partial: PageError[]): number {
+/** When the sessions of the mission were logged, in ms. */
+export function sessionLogs(slug: string, partial: PageError[]): number[] {
   const folder = `missions/${slug}/sessions`;
   try {
-    return Math.max(0, ...entriesIn(at(folder)).filter((e) => e.isDirectory()).flatMap((e) => ["", "summary.md"].map((name) => statOf(path.join(at(folder), e.name, name))?.mtimeMs ?? 0)));
+    return entriesIn(at(folder)).filter((e) => e.isDirectory()).flatMap(({ name }) => {
+      const log = statOf(path.join(at(folder), name, "summary.md"));
+      return log ? [loggedAt(name, log.mtimeMs, workspaceTimeZone())] : [];
+    });
   } catch (err) {
     partial.push({ name: `content/${folder}`, reason: `${cantRead(folder, err).replace("the file", "the folder")} The last activity of this mission may be later.` });
-    return 0;
+    return [];
   }
 }
 
@@ -154,12 +157,7 @@ function readRoadmaps(refused: boolean, partial: PageError[]): ResolvedRoadmap[]
 export function readAround(slugs: readonly string[], partial: PageError[]): AroundMissions {
   const store = readStore(partial);
   if (!store) return { tasksOf: () => [], streamsOf: () => [], statuses: [] };
-  const byMission = new Map<string, Task[]>();
-  for (const t of store.tasks) {
-    const own = [...slugsNamedBy(t)].filter((s) => slugs.includes(s));
-    const home = store.homes.get(t.project ?? "");
-    for (const slug of own.length || !home ? own : [home]) byMission.set(slug, [...(byMission.get(slug) ?? []), t]);
-  }
+  const byMission = tasksByMission(store.tasks, slugs, store.homes);
   const streams = streamsByMission(readRoadmaps(store.refused, partial));
   return { tasksOf: (slug) => byMission.get(slug) ?? [], streamsOf: (slug) => streams.get(slug) ?? [], statuses: store.statuses };
 }

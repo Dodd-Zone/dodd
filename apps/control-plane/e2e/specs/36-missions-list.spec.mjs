@@ -298,12 +298,30 @@ flow("missions.unread", desktop, async ({ page, go }) => {
   // What waits and who works can't be read: said once above the list, and the rows stay.
   await whileFailing(page, "/api/ties", async () => {
     await go(url());
-    await page.getByRole("alert").filter({ hasText: "What waits for you and which agents work can't be read" }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "Some of this page can't be read: What waits for you, Agents" }).waitFor();
     assert.deepEqual(await expectCount(page), [24, 34]);
   });
   await page.getByRole("button", { name: "Retry" }).press("Enter");
   await eventually(async () => assert.match(await said(page, PAYOUTS), /1 waiting/));
   await eventually(async () => assert.deepEqual(await page.locator(".dodd-page .dodd-alert").allInnerTexts(), []));
+
+  // A part of it can't be read: named when it can belong to a mission, and nothing is said of the others.
+  const ties = await (await fetch(`${dashboard.base}/api/ties`)).json();
+  let unread = [];
+  await page.route("**/api/ties", (r) => r.fulfill({ json: { ...ties, partial: true, unread } }));
+  const readAgain = async (sources) => {
+    unread = sources.map((source) => ({ source, reason: `The ${source} can't be read.` }));
+    const answered = page.waitForResponse("**/api/ties");
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await answered;
+  };
+  await readAgain(["update", "activation", "lesson", "inbound", "jobs", "question", "presence"]);
+  await page.getByText("Some of this page can't be read: Questions, Agents", { exact: true }).waitFor();
+  await readAgain(["update", "activation", "lesson", "inbound", "jobs"]);
+  await eventually(async () => assert.deepEqual(await page.locator(".dodd-page .dodd-alert").allInnerTexts(), [], "nothing of a mission is missing"));
+  assert.match(await said(page, PAYOUTS), /1 waiting/);
+  await page.unroute("**/api/ties");
+
   const asked = page.waitForRequest("**/api/ties", { timeout: 5000 });
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await asked; // a tab that is looked at again doesn't wait for the next minute

@@ -1,7 +1,9 @@
 import path from "path";
 import fs from "fs";
+import { isDeepStrictEqual } from "util";
 import { parseFrontmatter, stringifyFrontmatter } from "@/lib/frontmatter.mjs";
 import { writeFileAtomic } from "@dodd/core-lib";
+import { patchFrontmatter } from "@dodd/core-lib/frontmatter";
 import { NextResponse } from "next/server";
 
 import { recordActivity } from "@dodd/tasks";
@@ -21,6 +23,21 @@ function pinDates(data: Record<string, unknown>): void {
   for (const k of Object.keys(data)) {
     if (data[k] instanceof Date) data[k] = (data[k] as Date).toISOString().slice(0, 10);
   }
+}
+
+/** The README with another status. Only that line changes; a header that the change by line would not get right is written anew as a whole. */
+function withStatus(raw: string, status: string): string {
+  try {
+    const patched = patchFrontmatter(raw, { status });
+    const was = parseFrontmatter(raw), is = parseFrontmatter(patched);
+    if (is.content === was.content && isDeepStrictEqual(is.data, { ...was.data, status })) return patched;
+  } catch {
+    // written anew below
+  }
+  const { data, content } = parseFrontmatter(raw);
+  data.status = status;
+  pinDates(data);
+  return stringifyFrontmatter(content, data);
 }
 
 function isFolderIn(parent: string, name: unknown): boolean {
@@ -63,9 +80,10 @@ export async function POST(req: Request) {
   const readmePath = path.join(slugDir, "README.md");
 
   // What the page shows of a failure is in plain words, without a path of this PC; the log has the rest.
-  let parsed;
+  let raw, parsed;
   try {
-    parsed = parseFrontmatter(fs.readFileSync(readmePath, "utf8"));
+    raw = fs.readFileSync(readmePath, "utf8");
+    parsed = parseFrontmatter(raw);
   } catch (err) {
     if (codeOf(err) === "ENOENT") return NextResponse.json({ error: `the ${noun} is not there any more. It may have been renamed or deleted.` }, { status: 404 });
     log.error(`${noun} status change failed`, { slug, toStatus, error: (err as Error).message });
@@ -80,10 +98,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: `it was changed elsewhere and is ${fromStatus ?? "draft"} now` }, { status: 409 });
   }
 
-  parsed.data.status = toStatus;
-  pinDates(parsed.data);
   try {
-    writeFileAtomic(readmePath, stringifyFrontmatter(parsed.content, parsed.data));
+    writeFileAtomic(readmePath, withStatus(raw, toStatus));
   } catch (err) {
     log.error(`${noun} status change failed`, { slug, fromStatus, toStatus, error: (err as Error).message });
     return NextResponse.json({ error: `its README can't be written: ${why(err)}. Another program may be using the file. Try again in a moment.` }, { status: 500 });
