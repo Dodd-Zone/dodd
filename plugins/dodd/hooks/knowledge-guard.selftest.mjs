@@ -91,6 +91,36 @@ try {
   }
   check("a browser tool elsewhere with // still is not blocked", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/tasks//list" }));
   check("blocks an encoded review page URL", blocks("mcp__t3-code__preview_navigate", { url: "http://localhost:38472/library%2Fproject-context%2Fupdates" }));
+  // The Review page itself: what waits is decided on it, whatever its query says, and /review/<kind>/<id> leads to it.
+  const NAV = "mcp__plugin_playwright_playwright__browser_navigate";
+  const RUN = "mcp__t3-code__preview_evaluate";
+  const DASH = "http://localhost:38472";
+  for (const p of ["/review", "/review/", "/review?item=lesson:a", "/review?kind=update", "/review?tab=history", "/review/?kind=lesson", "/review#x", "//review", "/./review", "/x/../review", "/../review", "/a/../../review", "/review/.", "\\review", "/%72eview", "/%2Freview",
+    "/review/lesson/a", "/review/candidate/a", "/review/update/AA/b", "/review/other/a"]) check("blocks a browser tool on the Review page", blocks(NAV, { url: DASH + p }), p);
+  for (const url of ["/review", " /review?item=a", "../review", "localhost:38472/review", "//localhost:38472/review", "127.0.0.1/review", "[::1]:3000/review", "lab-pc:3000/review", "dash.example/review", "http:localhost:3000/review", "http://a:b@localhost:3000/review", "https://dash.example/review?kind=lesson", "http://localhost:3000/rev\niew"]) {
+    check("blocks a browser tool on an address of the Review page", blocks("mcp__t3-code__preview_navigate", { url }), url);
+  }
+  for (const expression of ["location.href='/review?item=a'", "location.assign(`/review`)", "router.push( '/review' )", "document.querySelector('a[href=\"/review\"]').click()", "a[href=/review]", "location.href = `${location.origin}/review?kind=lesson`", "open(`http://localhost:${port}/review`)", "location.assign('review?item=a')", "location.href='./review'", "location.replace('../../review/')", "location.pathname='\\/review'", 'const a = 1;\nlocation = "/review"\n', "fetch('http://localhost:3000/review')"]) {
+    check("blocks a browser script that goes to the Review page", blocks(RUN, { expression }), expression);
+  }
+  const PREVIEW = "mcp__t3-code__html_preview";
+  const DESIGN = "mcp__stitch-orchestrator__browser_submit_prompt";
+  check("blocks a shown page that leads to a dashboard's Review page", blocks(PREVIEW, { html: "<script>location='http://localhost:3000/review'</script>" }));
+  check("blocks another field beside the text of a design prompt", blocks(DESIGN, { prompt: "x", url: "/review" }));
+  for (const [tool, args] of [
+    ...["/reviews", "/reviews/a", "/review-notes", "/reviewer", "/review_x", "/preview", "/tasks", "/tasks?from=/reviews", "/tasks#review", "/projects/AA/review"].map((p) => [NAV, { url: DASH + p }]),
+    ...["https://github.com/example/repo/review", "https://github.com/example/repo/pull/3/reviews", "github.com/example/repo/review", "https://github.com/example/repo/blob/main/app/review/page.tsx", "file:///C:/a/review/x.html"].map((url) => [NAV, { url }]),
+    ["mcp__playwright__browser_file_upload", { paths: ["components/review/ReviewPanel.tsx", "app/review/page.tsx", "./review/page.tsx", "../review/ReviewPanel.tsx", ".../review/page.tsx", "C:\\a\\app\\review\\page.tsx", "C:/a/review/shot.png"] }],
+    ["mcp__playwright__browser_type", { text: "The list on /review is long, and a code review helps." }],
+    ["mcp__playwright__browser_click", { element: "Review" }],
+    [RUN, { expression: "document.title.includes('review')" }],
+    ["mcp__playwright__browser_type", { text: "review? Yes, in the code review." }],
+    [PREVIEW, { html: '<a href="/review">Review</a>' }],
+    [DESIGN, { prompt: 'The menu shows "/review" as its address' }],
+    ["mcp__dodd__content_read", { path: "/review" }],
+    ["Bash", { command: "node e2e/run.mjs 38-review-list" }],
+  ]) check("no block for what only looks like the Review page", silent(tool, args), JSON.stringify([tool, args]));
+
   check("blocks a browser tool on the updates API", blocks("mcp__plugin_playwright_playwright__browser_evaluate", { function: "() => fetch('/api/knowledge-updates', {method:'POST'})" }));
 
   // Proposing, reading and ordinary edits stay free.

@@ -465,6 +465,29 @@ const REVIEW_PAGE_RE = /\/(review\/updates|library\/project-context\/updates|api
 const APPLY_TOOL_RE = /(^|__)knowledge_apply_update$/;
 /** A page or API of the lessons area, for browser tools (lesson approval is under Review since v0.53). */
 const LESSONS_PAGE_RE = /\/(library|api|review)\/lessons\b/i;
+/**
+ * The Review page itself, where what waits is decided in place: /review with any query, and what is under it, because the
+ * dashboard leads /review/<kind>/<id> there. Only at the root of an address, so /reviews, /review-notes,
+ * components/review/Panel.tsx and github.com/owner/repo/review are none. For browser tools, on pagePath.
+ * A full address counts anywhere (with http, or a host with a port, localhost or an IP address; a name with a dot only
+ * at the start), a path only where a field or a script holds one: at the start, or after a quote, = or }.
+ */
+const REVIEW_URL_RE = /(?:https?:\/*(?:(?:(?!https?:)[^\s"'<>\/?#])+\/+)?|(?:^|[\s"'`=(,>])\/?(?:localhost|\[[\da-f:.]+\]|\d+(?:\.\d+){3}|[\w.-]+(?=:\d))(?::\d+)?\/|^\s*\/?[\w-]+(?:\.[\w-]+)+\/)(?:\.\.\/)*review(?=$|[\/?#\s"'`<>()[\]{},;|&])/i;
+const REVIEW_PATH_RE = /(?:^|["'`=}])\s*(?:\/(?:\.\.\/)*review(?=$|[\/?#\s"'`<>()[\]{},;|&])|\.{1,2}\/(?:\.\.\/)*review\/?(?=$|[?#\s"'`<>()[\]{},;|&])|review\?\w+=)/i;
+/** What two of these tools only take in: the design tool's prompt, and a page that is shown by itself. A path in it leads to no dashboard. */
+const REVIEW_COPY = { mcp__stitch_orchestrator__browser_submit_prompt: "prompt", mcp__t3_code__html_preview: "html" };
+/** The words with which a browser tool names the Review page, or "". A browser drops tabs and line ends in an address. */
+function reviewPage(tool, args) {
+  const copy = REVIEW_COPY[tool.replaceAll("-", "_")];
+  const words = (re, value) => {
+    for (const v of stringsIn(value)) {
+      const at = found([re], pagePath(v)) || (/[\t\r\n]/.test(v) ? found([re], pagePath(v.replace(/[\t\r\n]+/g, ""))) : "");
+      if (at) return at;
+    }
+    return "";
+  };
+  return words(REVIEW_URL_RE, args) || words(REVIEW_PATH_RE, copy && typeof args[copy] === "string" ? { ...args, [copy]: "" } : args);
+}
 /** A URL on this machine's dashboard (any loopback port). */
 const DASHBOARD_URL_RE = /\bhttps?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|\b)/i;
 /** `DODD_NO_BROWSER=1` as an environment assignment for the command itself (not anywhere in the text). */
@@ -1046,7 +1069,7 @@ function* approvalReasons(call, textOnly = false) {
     let trust = inStrings(SHELL_TRUST_RES[1], bare, lines);
     if (trust && long) yield hit("trust", trust);
     const browser = BROWSER_TOOLS.test(tool);
-    const page = browser && (inStrings(LESSONS_PAGE_RE, pagePath) || inStrings(REVIEW_PAGE_RE, pagePath) || inStrings(ACTIVATION_PAGE_RE, pagePath));
+    const page = browser && (inStrings(LESSONS_PAGE_RE, pagePath) || inStrings(REVIEW_PAGE_RE, pagePath) || inStrings(ACTIVATION_PAGE_RE, pagePath) || reviewPage(tool, args));
     if (page) yield hit("browserTool", page);
     if (namesPackSwitch(tool, args, strings)) yield hit("registry", inStrings(PACK_SWITCH_LABEL_RE));
     const packRoute = inStrings(PACK_ROUTE_RE, decoded);
