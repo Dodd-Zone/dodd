@@ -61,7 +61,8 @@ void (async () => {
       // The page itself is opened with these in e2e/specs/33-jobs-list.spec.mjs.
       const rows: [string, string | null][] = [
         ["", null], ["job=x&status=on&q=notes&source=core&runner=agent", null], ["tab=jobs", ""], ["tab=jobs&job=a+b", "job=a+b"], ["jstate=attention", "status=failing"], ["status=failed&q=notes", "q=notes&status=failing"], ["jstate=on", "status=on"], ["jstate=off&job=x", "job=x&status=off"],
-        ["jstate=elsewhere", ""], ["jrunner=claude", "runner=agent"], ["jrunner=node", "runner=script"], ["jq=notes", "q=notes"], ["jcat=Reports&jgroup=state", ""],
+        ["jstate=elsewhere", "status=elsewhere"], ["jrunner=claude", "runner=agent"], ["jrunner=node", "runner=script"], ["jq=notes", "q=notes"], ["jcat=Reports&jgroup=state", "q=Reports"],
+        ["jcat=Reports&jq=mail", "q=mail+Reports"], // every word of the search has to stand, as both filters had to
       ];
       for (const [from, to] of rows) assert.equal(renamedQuery("/system", from), to, from);
     });
@@ -101,7 +102,7 @@ void (async () => {
         ["/library/lessons", "tab=lessons&lesson=x", "lesson=x"],
         ["/system", "tab=jobs&job=x", "job=x"],
         ["/system", "tab=versions&pack=notes", null],
-        ["/system", "jstate=attention&jrunner=claude&jq=a+b&jcat=x", "status=failing&runner=agent&q=a+b"],
+        ["/system", "jstate=attention&jrunner=claude&jq=a+b&jcat=x", "status=failing&runner=agent&q=a+b+x"],
         ["/system", "jstate=elsewhere&status=off", "status=off"],
         ["/projects/[key]", "tab=configuration", "tab=settings"],
         ["/projects/[key]", "tab=access", "tab=settings"],
