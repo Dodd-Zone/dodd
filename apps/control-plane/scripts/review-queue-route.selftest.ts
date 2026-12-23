@@ -767,9 +767,13 @@ async function main() {
     const beta = await full("lesson:beta");
     assert.deepEqual([fact(beta, "Every session"), fact(beta, "Changed")], ["yes (approved: no)", "always"]);
     assert.equal(beta.summary, "Summary for beta.\n\nBody.");
-    assert.deepEqual([beta.changes, beta.remark], [[{ label: "Every session", before: "no", after: "yes" }], "The approved text isn't kept, only its fields: this is the text as it is now."]);
+    assert.deepEqual([beta.changes, beta.remark], [[{ label: "Every session", before: "no", after: "yes" }], "Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here."]);
+    const [file, ...rest] = beta.files;
+    assert.deepEqual([file?.path, file?.fault, file?.note, rest.length], ["content/vault/lessons/beta/README.md", null, null, 0]);
+    assert.equal(file?.proposed, fs.readFileSync(at(file!.path), "utf8"));
+    assert.equal(file?.before, file?.proposed?.replace("always: true\n", ""), "the file as it was approved");
     const gamma = await full("lesson:gamma");
-    assert.deepEqual([gamma.changes, gamma.remark], [[], null], "nothing of a new lesson was approved before");
+    assert.deepEqual([gamma.changes, gamma.files.map((f) => f.before)], [[], [null]], "nothing of a new lesson was approved before");
     const one = await full("activation:skill:claude/one"), checks = await full("activation:check:AA/main"), two = await full("activation:skill:claude/two|restore");
     assert.deepEqual([fact(one, "Approved revision"), fact(one, "Files changed"), fact(checks, "Commands"), fact(two, "Returns to revision")], ["1", "SKILL.md", "verify: pnpm test", "1"]);
     assert.equal(fact(await full(`update:BB/${set.id}`), "Files"), "projects/bb/b-one.md, projects/bb/b-two.md");

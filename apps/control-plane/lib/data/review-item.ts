@@ -4,7 +4,7 @@ import "server-only";
 // its revision details and what it can be merged into. Like the list (lib/data/review-queue.ts) this file only reads,
 // and the same self-test pins it. Only the store of the asked kind is read.
 
-import { broadPrompts, currentLesson, entryProblem, lessonFromCandidate, lessonNames, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
+import { broadPrompts, currentLesson, entryProblem, lessonFromCandidate, lessonNames, LESSONS_DIR, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
 import { pendingGroups, sha256, type PendingGroup } from "@dodd/activation";
 import { readDecisions } from "@dodd/tasks";
 import { STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
@@ -160,15 +160,18 @@ function updatePanel({ update: u }: UpdateRecord): Panel | null {
 /** Everything an approval of the group sends: the same here and there means the same texts. */
 const bound = (g: PendingGroup) => JSON.stringify([g.current?.digest, g.approved?.digest, g.approved?.effectiveDigest, g.restore?.toRevision, g.restore?.targetDigest]);
 
+/** A file shown whole, as it was approved and as it would be. `lost`: what was approved can't be read. */
+function wholeFile(path: string, before: string | null, proposed: string | null, lost: boolean, fault: string | null = null): ReviewFile {
+  const [was, will] = [before, proposed].map((text) => (text === null ? null : visible(text)));
+  const note = was !== null && was === will ? "Only line endings change." : lost ? "The approved version can't be read, so all of it is shown as new." : null;
+  return { path: visible(path), line: 1, before: was, proposed: will, holds: null, cut: false, fault, note: fault ? null : note };
+}
+
 /** The texts of a group, read again together with their digests; null when it isn't what the item was made from any more. */
 function activationFiles(g: PendingGroup): ReviewFile[] | null {
   const now = pendingGroups(WORKSPACE_ROOT, { withText: true }).groups.find((x) => x.group === g.group && x.state === g.state);
   if (!now || bound(now) !== bound(g)) return null;
-  const lost = now.state === "damaged" ? "The approved version can't be read, so all of it is shown as new." : null;
-  const file = (path: string, before: string | null, proposed: string | null, fault: string | null = null): ReviewFile => {
-    const [was, will] = [before, proposed].map((text) => (text === null ? null : visible(text)));
-    return { path: visible(path), line: 1, before: was, proposed: will, holds: null, cut: false, fault, note: fault ? null : was !== null && was === will ? "Only line endings change." : lost };
-  };
+  const file = (path: string, before: string | null, proposed: string | null, fault: string | null = null) => wholeFile(path, before, proposed, now.state === "damaged", fault);
   if (now.commands) {
     // One command per line: a line break inside of one is written out, so it can't pass for another command.
     const text = (list: { label: string; command: string }[]) => list.map((c) => `${c.label}: ${c.command.replace(/\r?\n|\r/g, "[U+000A]")}\n`).join("");
@@ -208,11 +211,14 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
     }
     case "lesson": {
       const { id, current, approved, changed, currentDigest, approvedAt } = r.review, now = current ?? approved, text = currentLesson(WORKSPACE_ROOT, id).text;
+      // The approval keeps the file as it was approved, to show what changed.
+      const state = approved && readActivationState(WORKSPACE_ROOT), kept = state && state.status === "ok" ? (state.lessons[id] as ApprovalEntry | undefined)?.text ?? null : null;
       const before = current && approved ? lessonFacts(approved) : {}, facts = now ? lessonFacts(now) : {};
       return {
         summary: [now?.summary, text && splitFrontmatter(text)?.body],
         changes: current && approved ? Object.entries(facts).flatMap(([label, after]) => (before[label] === after ? [] : [{ label, before: before[label] ?? "", after }])) : [],
-        remark: !approved ? undefined : current ? "The approved text isn't kept, only its fields: this is the text as it is now." : "The file is gone, and the approved text isn't kept: only its approved fields are known.",
+        remark: current ? "Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here." : undefined,
+        files: r.review.kind === "too-large" || (text === null && kept === null) ? [] : [wholeFile(`${LESSONS_DIR}/${id}/README.md`.replaceAll("\\", "/"), kept, text, r.review.kind === "damaged")],
         revision: [
           ["Lesson", id], ["Changed", current && approved && list(changed)],
           ...Object.entries(facts).map(([label, value]): Fact => [label, label in before && before[label] !== value ? `${value || "none"} (approved: ${before[label] || "none"})` : value]),

@@ -132,7 +132,7 @@ export interface ReviewAction {
 /** What an item rests on, as its source named it. A path is text only: nothing opens it, and it may be gone. */
 export interface ReviewEvidence { references: { path: string }[]; sessions: { ref: string; label: string; href: string | null }[] }
 /** One file that approving writes or delivers, from `line` on. Of an update: the part it changes, as the text it was proposed on, and
- *  the proposed one. Of an activation: the whole file, as it was approved, and as it would be; a check's command list is such a file, too. */
+ *  the proposed one. Of an activation or a lesson: the whole file, as it was approved, and as it would be; a check's command list is such a file, too. */
 export interface ReviewFile {
   path: string;
   line: number;
@@ -140,7 +140,7 @@ export interface ReviewFile {
   before: string | null;
   proposed: string | null;
   /** What the file of an update has now: either of the two, another text, because it changed since, or unknown, because a file of the
-   *  update isn't available. null for an activation, whose texts are the ones there now. */
+   *  update isn't available. null for an activation or a lesson, whose texts are the ones there now. */
   holds: "before" | "proposed" | "other" | "unknown" | null;
   /** The change is longer than Review shows, so it can't be approved here. */
   cut: boolean;
@@ -163,7 +163,7 @@ export type ReviewItemView =
     remark: string | null;
     /** "Revision details", in the order to show them. */
     revision: { label: string; value: string }[];
-    /** The files that a knowledge update writes or an activation delivers; empty for every other kind. */
+    /** The files that a knowledge update writes, an activation delivers or a lesson consists of; empty for every other kind. */
     files: ReviewFile[];
     /** What Merge can go into, by title; empty when the item offers no Merge. */
     mergeTargets: ReviewTarget[];
