@@ -71,13 +71,6 @@ flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base,
   await go(`/inbox?note=${encodeURIComponent(note.id)}`);
   await eventually(async () => assert.equal(await title.inputValue(), "A better title"));
 });
-  await open();
-  assert.equal(await title.inputValue(), "A better title");
-  await page.locator("#process-cancel").click();
-  await open();
-  // The dialog still has the note's title from before, and reads it again: for a moment the field is empty.
-  await eventually(async () => assert.equal(await title.inputValue(), was, "Cancel throws it away"));
-});
 
 // Typed again while the first one is on its way: the reply doesn't take the second one away. The answer is held back until it stands there.
 flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go }) => {

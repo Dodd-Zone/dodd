@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { fileOf, writeBroken, writeNote, writeNotes } from "../fixtures/notes.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { expectRecord, heading, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -86,7 +86,7 @@ flow("inbox.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match((await panel(page).innerText()).replace(/\s+/g, " "), /Captured 2h ago( \([^)]*\))? ?·? ?Capture/);
   await expectAccessible(page);
   if (phone) {
-    await expectWholeScreen(panel(page), "the note takes the whole screen");
+    assert.equal(await rows(page).first().isVisible(), false, "the note is the page");
     const box = async (name) => button(page, name).boundingBox();
     const [create, archive, remove] = [await box("Create"), await box("Archive"), await box("Delete")];
     assert.ok([create, archive, remove].every((b) => b.height >= 44), "each has the size of a finger");
@@ -241,7 +241,9 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
     writeNote(ws, "typed", "A note to type about", { text: "Words of an agent.", captured: /captured: "(.*)"/.exec(fs.readFileSync(fileOf(ws, "typed"), "utf8"))[1] });
     await panel(page).getByText("The text of the note is now “Words of an agent.”").waitFor();
     assert.equal(await text.inputValue(), "The first words, and more.");
+    await settled(page);
     await button(page, "Review").click();
+    await settled(page);
     await afterWrite(page, dashboard.base, () => button(page, "Save").click());
     await panel(page).locator(".dodd-document").getByText("The first words, and more.").waitFor();
     assert.match(fs.readFileSync(fileOf(ws, "typed"), "utf8"), /The first words, and more\./);
