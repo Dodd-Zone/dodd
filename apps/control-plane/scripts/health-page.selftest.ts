@@ -142,6 +142,27 @@ async function main() {
     if (RIGHTS) await broken(`${folder}: not allowed`, ...locked(rel, 0), { ...links, ...own }, new RegExp(`^${folder}|^known-issues|^vault/`));
   }
 
+  // A folder whose names can be listed while its files can't be reached: no check that reads it says "all is well" or a whole number.
+  if (RIGHTS) for (const [folder, , own] of FOLDERS) {
+    await check(`${folder}: its files can't be reached`, async () => {
+      const [lock, open] = locked(`content/${folder}`, 0o444);
+      lock();
+      try {
+        await heard();
+        const view = await load();
+        const got = said(view);
+        assert.ok(view.partial.length, "it is named");
+        for (const id of Object.keys(own)) assert.match(got[id] ?? "no row", /^(–|\d+\+)$/, id);
+        for (const id of Object.keys(sound)) if (!(id in own) && !(id in links)) assert.equal(got[id], sound[id], id);
+      } finally {
+        open();
+      }
+      await heard();
+      const after = await load();
+      assert.deepEqual([said(after), after.partial], [sound, []], "right again after the repair");
+    });
+  }
+
   // Single files. With a file that is damaged or locked a check has more to say, or can't say that all is well.
   const some = "2+"; // the two links of ATLAS, and maybe more
   const FILES: [name: string, file: string, damaged: Record<string, string>, denied: Record<string, string>, named: RegExp][] = [
