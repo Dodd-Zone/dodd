@@ -384,7 +384,7 @@ flow("review.away", desktop, async ({ page, go }) => {
   await page.route(/api\/health/, (r) => r.fulfill({ json: { buildId: "a-newer-one", roles: { web: { dev: false } } } }));
   await page.waitForResponse(/api\/health/);
   await page.waitForTimeout(500);
-  assert.deepEqual([read, await noteOf(page).inputValue()], [[], "Not before spring."]);
+  assert.deepEqual([read, await page.evaluate(() => globalThis.same)], [[], true]);
   await page.unroute(/api\/health/);
   await page.unroute("**/*");
   await press(page, "Check again");
