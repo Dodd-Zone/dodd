@@ -568,7 +568,7 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Such a question is `askDiscard()` (`components/shell/AppDialog.tsx`): **Keep editing** is its main button. A text that is kept by
-  its record (`useTyped` in `lib/typed-text.ts`), such as the note of a decision, needs no question. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+  its record (`useTyped` in `lib/typed-text.ts`), such as the note of a decision, needs no question; `useKeptText` keeps another build from being loaded while it stands in the page. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
