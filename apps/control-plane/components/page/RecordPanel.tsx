@@ -7,8 +7,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button, InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
+import { cameByLink } from "@/components/shell/arrival";
 import { leave } from "@/components/shell/leave-guard";
 import { useRecordName } from "@/components/shell/RecordTitle";
 import { usePhoneBack } from "@/components/shell/TopBar";
@@ -49,9 +50,6 @@ export interface RecordKind<T extends object, R = never> {
   sections: (record: RecordView<T>, at: { level: 2 | 3 }) => ReactNode;
 }
 
-/** Whether a page was loaded or reached inside the app doesn't change while it is shown: React draws the first with the server's answer. */
-const never = () => () => {};
-
 /**
  * The open record of a list page: `record` and `panel` go into the ListPage, `link(id)` into every row.
  * The kind is one object outside the component. `form: "sheet"` is for a page that is no list, such as a roadmap: the record lies over it, on a
@@ -63,8 +61,7 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>, { fo
   const query = useSearchParams();
   // The focus stays where it is for a record in the address that the browser loaded, and while the keys move through the list. A link
   // of another page, such as a row of Overview, asked for its record: the focus goes to it.
-  const inApp = useSyncExternalStore(never, () => true, () => false);
-  const [stepped, setStepped] = useState(Boolean(id) && !inApp);
+  const [stepped, setStepped] = useState(() => Boolean(id) && !cameByLink(path));
   const show = (next: string, byKey: boolean) => {
     // The live address: `id` comes a moment later, and then Down and Up in a row would end on the wrong record.
     if (new URL(window.location.href).searchParams.get(kind.param) === next) return;

@@ -25,6 +25,7 @@ import { PhoneTabs } from "@/components/shell/PhoneTabs";
 import { RailNav, type RailOwner } from "@/components/shell/RailNav";
 import { DestinationTabs, TopBar, TopBarProvider, fallbackTitle } from "@/components/shell/TopBar";
 import { activeDestinationId, activePageId, destinationForKey, type NavDestination, type NavPage } from "@/lib/nav";
+import { useRememberMoves } from "@/components/shell/arrival";
 import { leave } from "@/components/shell/leave-guard";
 import { NAVIGATING_EVENT, navigating } from "@/components/shell/navigating";
 import { ToastHost } from "@/components/shell/ToastHost";
@@ -116,6 +117,7 @@ function ShellInner({
   const signals = arrived ?? NO_SIGNALS;
   const [collapsed, setCollapsed] = useState(startCollapsed);
   const pathname = usePathname();
+  useRememberMoves(pathname);
   const query = useSearchParams().toString();
   const router = useRouter();
   const { openPalette, openCapture, closePalette, paletteOpen, fireRefresh, feedbackFrom, openFeedback, closeFeedback } = useShellUI();
