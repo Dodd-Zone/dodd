@@ -479,9 +479,11 @@ async function main() {
   await refused("a roadmap's file", "roadmap", "readFileSync", "content/roadmaps/zebra-road/README.md", 1, 1);
   await refused("the roadmaps folder", "roadmap", "readdirSync", "content/roadmaps", 2, 0);
   await refused("a mission's file", "mission", "readFileSync", `content/missions/${MISSION}/README.md`, 1, 0);
-  await refused("the missions folder", "mission", "readdirSync", "content/missions", 1, 0);
+  // On Linux, Node's recursive watcher lists a content folder itself as it starts, before the walk reads it.
+  const listed = process.platform === "linux" ? 2 : 1;
+  await refused("the missions folder", "mission", "readdirSync", "content/missions", listed, 0);
   await refused("a lesson's file", "lesson", "readFileSync", "content/vault/lessons/zebra-rule/README.md", 1, 0);
-  await refused("a Library item's folder", "library", "readdirSync", "content/vault/learnings", 1, 0);
+  await refused("a Library item's folder", "library", "readdirSync", "content/vault/learnings", listed, 0);
   await refused("a job's folder", "job", "statSync", "mods/demo/jobs/zebra-count-a/config.yaml", 1, 1);
   // The folder is listed for the dates here and for the counts, before the questions are read.
   await refused("the questions folder", "review", "readdirSync", ".dodd/decisions", 3, 0);
