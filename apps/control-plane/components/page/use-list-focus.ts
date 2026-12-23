@@ -24,6 +24,13 @@ const placeKey = () => {
 const scrolled = () => scrollers().map((el) => el?.scrollTop ?? 0);
 const scrollTo = (tops: number[]) => scrollers().forEach((el, i) => { if (el) el.scrollTop = tops[i] ?? 0; });
 const topOf = (el: Element) => el.getBoundingClientRect().top;
+/** How far a list can grow before the page around it does: the panel beside it can be higher. */
+function roomBelow(rows: Element): number {
+  const [page, column, around] = [scrollers()[0], rows.closest("[data-part='list']"), rows.closest(".dodd-page")];
+  if (!page || !column || !around) return 0;
+  const end = topOf(page) - page.scrollTop + page.scrollHeight - parseFloat(getComputedStyle(around).paddingBottom);
+  return Math.max(0, end - column.getBoundingClientRect().bottom);
+}
 
 /** Focus in a list, and how many of its rows are shown. `ready`: its rows have been read. Back returns to the row that was opened, and focus on a row that goes away moves to the next one. `open`: the record beside the list. */
 export function useListFocus(pageSize: number, ready: boolean, open?: string | null) {
@@ -97,7 +104,14 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     if (!old) return;
     const keep = (row: Element | null) => {
       const top = row && old.rows.get(row);
-      if (typeof top === "number") scrollers().forEach((el) => { if (el) el.scrollTop += topOf(row!) - top; });
+      if (typeof top !== "number") return;
+      const back = () => scrollers().forEach((el) => { if (el) el.scrollTop += topOf(row!) - top; });
+      back();
+      const rest = topOf(row!) - top;
+      if (rest < 1 || !open) return;
+      // A short list ends before the page has scrolled that far. It gets the room below its rows for as long as a record is open.
+      list.current!.style.paddingBottom = `${Math.ceil(rest + roomBelow(list.current!))}px`;
+      back();
     };
     // Each after the panel has moved the focus, which may scroll too, and before anything is painted.
     if (open) {
@@ -118,6 +132,7 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     const beside = opened.current?.id === id ? opened.current : null;
     const place = beside?.was ?? (kept ? (JSON.parse(kept) as Place).tops : null);
     queueMicrotask(() => {
+      list.current?.style.removeProperty("padding-bottom");
       // The focus was in the record: it goes to the row of that one, not to the row that was opened first.
       if (!document.activeElement || document.activeElement === document.body) old.marked?.querySelector<HTMLElement>(LINK)?.focus({ preventScroll: true });
       if (place && (old.covered || String(beside?.now) === String(old.tops))) scrollTo(place);

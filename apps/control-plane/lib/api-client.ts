@@ -235,19 +235,23 @@ export interface ProcessPayload {
   toDomain?: string;
 }
 
-/** What a processing result reports, read after the change (errata E5). */
-export interface ProcessingCounts {
-  inbox: number;
-  openTasks: number;
-}
-
-export function moveInbox(payload: ProcessPayload): Promise<CreateResult & { counts: ProcessingCounts }> {
-  return postJSON<CreateResult & { counts: ProcessingCounts }>("/api/items/move-inbox", payload);
+export function moveInbox(payload: ProcessPayload): Promise<CreateResult> {
+  return postJSON<CreateResult>("/api/items/move-inbox", payload);
 }
 
 /** One brain-dump note into one task. The same note again returns the task it became (`repeated`), creating nothing. */
-export function triageInboxNote(noteId: string, title: string): Promise<{ note: string; archivedAs: string; tasks: { id: string; key?: string; title: string }[]; repeated?: boolean; counts: ProcessingCounts }> {
-  return postJSON("/api/inbox/triage", { noteId, tasks: [{ title }] });
+export function triageInboxNote(noteId: string, task: { title: string; project?: string }): Promise<{ archivedAs: string; tasks: { id: string; key?: string; title: string }[]; repeated?: boolean }> {
+  return postJSON("/api/inbox/triage", { noteId, tasks: [task] });
+}
+
+/** Out of the Inbox without a task. `archivedAs`: where it is then, for unarchiveInboxNote. */
+export function archiveInboxNote(noteId: string, reason: string): Promise<{ archivedAs: string }> {
+  return postJSON("/api/inbox/archive", { noteId, reason });
+}
+
+/** An archived note back into the Inbox. `restored`: its address there. */
+export function unarchiveInboxNote(id: string): Promise<{ restored: string }> {
+  return postJSON("/api/inbox/restore", { id });
 }
 
 // Report read/unread. Logical ids carry the "ops-runs/" prefix; the reports API
@@ -287,8 +291,11 @@ export interface InboxNoteSave {
   fields?: Record<string, string | null>;
 }
 
-export function getInboxNote(id: string): Promise<InboxNoteDoc> {
-  return fetchJSON<InboxNoteDoc>(`/api/inbox/note?id=${encodeURIComponent(id)}`);
+export async function getInboxNote(id: string): Promise<InboxNoteDoc> {
+  const r = await fetch(`/api/inbox/note?id=${encodeURIComponent(id)}`);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data as { error?: string }).error || `HTTP ${r.status}`);
+  return data as InboxNoteDoc;
 }
 
 export async function saveInboxNote(save: InboxNoteSave): Promise<InboxNoteDoc> {

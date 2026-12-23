@@ -4,6 +4,7 @@
 // this one, until the Library has its new panel. Opening a document writes nothing. A document on the screen is read again in place when its
 // file changes: its text, the scroll position and what is typed in the editor stay.
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { InlineAlert } from "@dodd/ui";
 import { OldPanel } from "@/components/page/OldPanel";
@@ -12,6 +13,7 @@ import { showNotice } from "@/components/shell/AppDialog";
 import { useShellUI } from "@/components/shell/shell-context";
 import { markReportRead, renderItem } from "@/lib/api-client";
 import { ago } from "@/lib/format/display";
+import { inboxHref } from "@/lib/inbox-notes";
 import { noteDraft } from "@/lib/note-draft";
 import type { ListedDocument } from "@/lib/pages/library";
 import { isUnread, placeOf, typeLabel } from "@/lib/pages/library-fields";
@@ -51,7 +53,8 @@ export interface DocumentPanelProps {
 
 /** Give it the `id` as its key: another document is another panel. */
 export function DocumentPanel({ id, row, unread, now, again, onClose, onOpen, onMoved, onChanged, onGone, onReread }: DocumentPanelProps) {
-  const { openCapture, openProcess } = useShellUI();
+  const { openCapture } = useShellUI();
+  const router = useRouter();
   const body = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<RenderResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -160,7 +163,7 @@ export function DocumentPanel({ id, row, unread, now, again, onClose, onOpen, on
           <Reader
             item={row} render={doc} onOpen={onOpen} onMutated={onGone} onReload={onChanged}
             onStatusChanged={(to) => (to === id ? onChanged() : onMoved(to))}
-            onCaptureBroken={(slug) => openCapture({ presetSlug: slug })} onEdit={onEdit} editRef={edit} onProcess={() => openProcess(id)}
+            onCaptureBroken={(slug) => openCapture({ presetSlug: slug })} onEdit={onEdit} editRef={edit} onProcess={() => router.push(inboxHref(id))}
           />
         ) : failed ? null : (
           <section id="reader">

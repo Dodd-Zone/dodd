@@ -56,6 +56,7 @@ import {
   trashNote,
   trashedNotes,
   restoreNote,
+  unarchiveNote,
   isOpen,
   sessionTracking,
   sessionIdsIn,
@@ -553,6 +554,26 @@ try {
   check("a deleted note moves to the trash", !listNotes(contentDir).some((n) => n.id === scrap.id) && trashedNotes(contentDir).some((n) => n.id === trashedAs));
   const noteBack = restoreNote(contentDir, trashedAs);
   check("a trashed note can be restored", listNotes(contentDir).some((n) => n.id === noteBack) && !trashedNotes(contentDir).some((n) => n.id === trashedAs));
+
+  // the way back out of the archive
+  const textOf = (id: string) => readFileSync(join(contentDir, ...id.split("/")), "utf8");
+  const refused = (go: () => unknown, kind: new (...args: never[]) => Error) => { try { go(); return false; } catch (e) { return e instanceof kind; } };
+  const asWritten = textOf(noteBack);
+  const put = archiveNote(contentDir, noteBack, { reason: "a mistake" });
+  check("an archived note comes back as it was, under its old name", unarchiveNote(contentDir, put) === noteBack && textOf(noteBack) === asWritten && refused(() => textOf(put), Error));
+  check("a second press finds nothing to bring back", refused(() => unarchiveNote(contentDir, put), InboxNoteNotFoundError));
+  const putAgain = archiveNote(contentDir, noteBack, { reason: "a mistake" });
+  writeFileSync(join(contentDir, ...noteBack.split("/")), "---\ntitle: Another one\n---\n");
+  const beside = unarchiveNote(contentDir, putAgain);
+  check("another note that has the name by then stays", beside === noteBack.replace(/\.md$/, "-2.md") && textOf(noteBack).includes("Another one") && textOf(beside) === asWritten, beside);
+  const away = archiveNote(contentDir, beside, { reason: "done already" });
+  const archivedText2 = textOf(away);
+  const trashedArchived = trashNote(contentDir, away);
+  check("an archived note can be deleted, and is restored to the archive", trashedNotes(contentDir).some((n) => n.id === trashedArchived) && restoreNote(contentDir, trashedArchived) === away && textOf(away) === archivedText2);
+  const tasked = captureNote(contentDir, "becomes a task");
+  const record = triageNote(store, contentDir, tasked.id, [{ fields: { title: "From a note" } }]).archivedAs;
+  check("a note that became a task is neither brought back nor deleted", refused(() => unarchiveNote(contentDir, record), InboxNoteInvalidError) && refused(() => trashNote(contentDir, record), InboxNoteInvalidError) && textOf(record).includes("became"));
+  check("only a file of the archive can be brought back", ["inbox/x.md", "inbox/triaged/2026-12/../../../tasks/x.md", "inbox/triaged/../x.md", "tasks/x.md", ""].every((id) => refused(() => unarchiveNote(contentDir, id), InboxNoteNotFoundError)));
 
   // --- session tracking ---
   const sid = "11111111-2222-3333-4444-555555555555";

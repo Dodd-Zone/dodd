@@ -1,203 +1,212 @@
 "use client";
 
-// The open note beside the Inbox list (a sheet at 1240px and below, a full page with Back on a phone): its text, and for one that
-// waits Process, Archive, Edit and Delete. Processing happens here: a preview that makes nothing, then the result with the counts
-// after the change. Archiving moves the note out without making a task. Opening a note writes nothing.
-// What is typed is kept by the list for each note (InboxList.tsx): it stays while the list is read again, filtered or drawn at another
-// width, and while another note is open.
+// The open note beside the Inbox list (frames 0041, 0043). One that waits can be changed, processed, archived and deleted; an archived one
+// can go back or be deleted; a processed one says what it became. Opening a note writes nothing.
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
-import { askConfirm, showNotice } from "@/components/shell/AppDialog";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button, CopyButton, Disclosure, Document, Field, InlineAlert, InlineConfirm, PanelSection, Tag, Textarea, TextField, TextLink, Time, usePanelForm, type StatusName } from "@dodd/ui";
+import { DraftBar, RecordFooter } from "@/components/page/DraftBar";
+import { ListContext, RecordContext } from "@/components/page/record-context";
+import type { RecordKind } from "@/components/page/RecordPanel";
+import { useKeptText } from "@/components/shell/leave-guard";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { Button } from "@/components/ui/Button";
-import { OldPanel } from "@/components/page/OldPanel";
-import { noteStampZoned } from "@/lib/inbox-notes";
-import type { ListedNote } from "@/lib/pages/inbox";
-import { canSubmit, draftFor, OpenCreated, ProcessPreview, processNote, ProcessResult, submitLabel, type ProcessDraft, type ProcessOutcome } from "./NoteProcess";
+import { agoValue, sourceLabel, type NoteStatus } from "@/lib/inbox-notes";
+import { watchPictures } from "@/lib/outside-pictures";
+import type { ListedNote, NoteRecord } from "@/lib/pages/inbox";
+import { restoreFromTrash } from "@/lib/tasks-client";
+import { afterSending } from "@/lib/typed-text";
+import { NO_FORM, nameOf, renameNote, useNoteDraft, useProcessForm, useReason } from "./note-forms";
+import { CreateButton, NoteProcess, useProcess, type Process } from "./NoteProcess";
+import { filed, useNoteActions, type NoteActions } from "./use-note-actions";
 
-const GONE = "This note is no longer in the Inbox";
+type At = { level: 2 | 3 };
+type Draft = ReturnType<typeof useNoteDraft>;
 
-/** An unfinished preview, and the note as it was then: the words outlive the note. */
-export interface TypedNote {
-  draft: ProcessDraft;
-  note: ListedNote;
+export const STATUS: Record<NoteStatus, { kind: StatusName; label: string }> = {
+  waiting: { kind: "todo", label: "Waiting" },
+  processed: { kind: "done", label: "Processed" },
+  archived: { kind: "skipped", label: "Archived" },
+};
+
+const FAILED = { create: "Could not create it", archive: "Could not archive the note", delete: "Could not delete the note", back: "Could not move the note back" };
+
+function useClock() {
+  const { asOf } = useContext(ListContext);
+  return { now: asOf ?? new Date().toISOString(), timeZone: useWorkspaceZone() ?? "UTC" };
 }
-interface NotePanelProps {
-  id: string;
-  /** What the list has under this address now; nothing once it was deleted or filed as another kind. */
-  note?: ListedNote;
-  /** It is not in the list because its file, or a folder of notes, can't be read. The alert above the list says why. */
-  unreadable: boolean;
-  typed?: TypedNote;
-  onTyped: (typed: TypedNote | null) => void;
-  onClose: () => void;
-  onChanged: () => void;
-}
 
-export function NotePanel({ id, note, unreadable, typed, onTyped, onClose, onChanged }: NotePanelProps) {
-  const zone = useWorkspaceZone();
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ outcome: ProcessOutcome; note: ListedNote } | null>(null);
-  const waits = note?.status === "waiting";
-  // A later note can take the name of the one that was processed: then the result is not about the note that is open.
-  const outcome = done && !(waits && note.when !== done.note.when) ? done.outcome : null;
-  const draft = outcome ? undefined : typed?.draft;
-  const shown = note ?? (outcome ? done?.note : typed?.note);
-  const missing = unreadable && !note ? "This note can't be read. See the message above the list" : GONE;
-
-  // An answer that comes after another note was opened leaves that one open.
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => { here.current = false; };
-  }, []);
-  // The button that was pressed is gone with the view it stood in: the focus goes to the next thing to do, else to the first control.
-  const next = useRef<string>(null);
-  useEffect(() => {
-    if (!next.current) return;
-    const to = document.getElementById(next.current) ?? document.querySelector<HTMLElement>(".c-inspector button");
-    if (document.activeElement === document.body) to?.focus();
-    next.current = null;
-  });
-  const type = (t: TypedNote | null) => {
-    next.current = t ? "ib-process-title" : "ib-process";
-    onTyped(t);
-  };
-  const closeThis = () => { if (here.current) onClose(); };
-  const close = () => {
-    onTyped(null);
-    onClose();
-  };
-
-  async function run(title: string, { title: name }: ListedNote, action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await action();
-    } catch (e) {
-      // A browser's own words for "no answer" are "Failed to fetch" and the like.
-      const why = e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message;
-      await showNotice(`The note: "${name}"\n\n${why}`, { title }); // another one can be open by now
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function archive(n: ListedNote) {
-    const ok = await askConfirm(`"${n.title}" leaves the Inbox and no task is created. It stays in the list under Archived.`, { title: "Archive this note?", confirmLabel: "Archive" });
-    if (!ok) return;
-    await run("Could not archive the note", n, async () => {
-      const r = await fetch("/api/inbox/archive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ noteId: id, reason: "Archived from the Inbox without creating a task" }) });
-      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || `HTTP ${r.status}`);
-      closeThis();
-    });
-  }
-
-  const create = (d: ProcessDraft, n: ListedNote) => waits && canSubmit(d) && run(d.kind === "@task" ? "Could not create the task" : "Move failed", n, async () => {
-    setDone({ outcome: await processNote(id, d), note: n });
-    onTyped(null);
-    onChanged();
-  });
-
-  const original = (text: string) => (
-    <>
-      <p className="ib-label">Original captured text</p>
-      <div className="ib-text" tabIndex={0} role="region" aria-label="Original captured text">
-        {text}
-      </div>
-    </>
-  );
-
-  let body: ReactNode;
-  let buttons: ReactNode;
-  let effect: string | undefined;
-  if (outcome) {
-    body = <ProcessResult outcome={outcome} source={id} />;
-    buttons = (
-      <>
-        <Button size="lg" onClick={close}>Close</Button>
-        <OpenCreated outcome={outcome} />
-      </>
-    );
-  } else if (draft && shown) {
-    body = (
-      <>
-        {waits ? null : <p role="status" className="ib-missing">{missing}. What you typed is still here.</p>}
-        <ProcessPreview original={shown.text} draft={draft} onDraft={(d) => onTyped({ draft: d, note: shown })} onSubmit={() => void create(draft, shown)} gone={!waits} />
-      </>
-    );
-    buttons = (
-      <>
-        <Button size="lg" onClick={() => type(null)}>Cancel</Button>
-        {waits ? (
-          <Button variant="primary" size="lg" type="submit" form="ib-process-form" id="process-submit" disabled={busy || !canSubmit(draft)}>
-            {submitLabel(draft, busy)}
-          </Button>
-        ) : null}
-      </>
-    );
-  } else if (note && waits) {
-    body = (
-      <>
-        {original(note.text)}
-        <Link className="ib-edit" href={`/library?item=${encodeURIComponent(id)}`}>
-          Edit the note in the Library
-        </Link>
-      </>
-    );
-    effect = "Opening a note changes nothing. Processing shows a preview first; archiving removes it from the Inbox without creating a task.";
-    buttons = (
-      <>
-        <DeleteNoteButton id={id} title={note.title} className="c-btn c-btn--secondary c-btn--lg" onDeleted={closeThis} />
-        <Button size="lg" disabled={busy} onClick={() => void archive(note)}>Archive note</Button>
-        <Button variant="open" size="lg" id="ib-process" onClick={() => type({ draft: draftFor(note), note })}>Process note</Button>
-      </>
-    );
-  } else if (note) {
-    body = (
-      <>
-        <NoteRecord note={note} zone={zone} />
-        {original(note.text)}
-      </>
-    );
-  } else {
-    body = <p role="status" className="ib-missing">{unreadable ? `${missing}.` : `${GONE}: it was filed as another kind or deleted. A deleted note is in the trash (Tasks, Settings, Trash).`}</p>;
-  }
-
+function Captured({ note }: { note: ListedNote }) {
+  const clock = useClock();
+  const phone = usePanelForm() === "page";
+  const source = sourceLabel(note.source);
   return (
-    <OldPanel
-      title={outcome || note?.status === "processed" ? "Processed note" : note?.status === "archived" ? "Archived note" : "Captured note"}
-      meta={shown ? `${shown.file.replace(/^inbox\//, "")} · ${noteStampZoned(shown.when, zone)}` : id.replace(/^inbox\//, "")}
-      open
-      onClose={close}
-      closeLabel="Back"
-      actions={buttons ? (
-        <div className="ib-actions">
-          {effect ? <p className="ib-effect">{effect}</p> : null}
-          <div className="ib-buttons">{buttons}</div>
-        </div>
-      ) : undefined}
-    >
-      {shown ? <h3 className="ib-note-title">{shown.title}</h3> : null}
-      {body}
-    </OldPanel>
+    <p className="note-captured">
+      <span>Captured <Time value={agoValue(note.when)} {...clock} format="ago" />{source && !phone ? ` · ${source}` : null}</span>
+      {source && phone ? <Tag label={source} kind="source" /> : null}
+    </p>
   );
 }
 
 /** What became of a note that has left the Inbox. */
-function NoteRecord({ note, zone }: { note: ListedNote; zone?: string }) {
+function Result({ note, level }: { note: NoteRecord } & At) {
+  const clock = useClock();
+  const item = filed.get(nameOf(note));
+  const processed = note.status === "processed";
   return (
-    <dl className="ib-facts">
+    <PanelSection title={processed ? "Result" : "Archived"} level={level}>
+      {item ? <p className="note-line">Filed as {item.what} · <TextLink as={Link} href={item.href} label="Open it" /></p> : null}
       {note.became.map((t) => (
-        <div key={t.id}>
-          <dt>Became</dt>
-          <dd>{t.gone ? `${t.id}, a task that has since been deleted` : <Link href={`/tasks?task=${encodeURIComponent(t.id)}`}>{`${t.key ?? t.id} ${t.title ?? ""}`.trim()}</Link>}</dd>
-        </div>
+        <p key={t.id} className="note-line">
+          {t.gone ? `It became the task ${t.id}, which has been deleted since.` : <>Task created{t.title ? `: ${t.title}` : ""} · <TextLink as={Link} href={`/tasks?task=${encodeURIComponent(t.id)}`} label={`Open ${t.key ?? t.id}`} /></>}
+        </p>
       ))}
-      {note.reason ? <div><dt>Reason</dt><dd>{note.reason}</dd></div> : null}
-      {note.left ? <div><dt>{note.status === "processed" ? "Processed" : "Archived"}</dt><dd>{noteStampZoned(note.left, zone)}</dd></div> : null}
-    </dl>
+      {processed ? null : <p className="note-line">{note.reason ?? "No reason was given."}</p>}
+      {note.left ? <p className="dodd-none">{processed ? "Processed" : "Archived"} <Time value={note.left} {...clock} format="ago" /></p> : null}
+    </PanelSection>
   );
 }
+
+function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; draft: Draft; editing: boolean; setEditing: (on: boolean) => void } & At) {
+  const { values, set, save, dirty, moved, bar } = draft;
+  const waits = note.status === "waiting" && !useContext(RecordContext)?.gone;
+  const field = useRef<HTMLTextAreaElement>(null);
+  const read = useRef<HTMLElement>(null);
+  // The focus goes into the text when somebody asked for it, not when a note with something typed is opened.
+  useEffect(() => { if (editing) field.current?.focus(); }, [editing]);
+  const open = waits && (editing || dirty);
+  useEffect(() => (read.current ? watchPictures(read.current) : undefined), [note.html, open]);
+  const action = !waits ? undefined : !open ? <Button variant="quiet" onClick={() => setEditing(true)}>Edit</Button> : dirty ? undefined : <Button variant="quiet" onClick={() => setEditing(false)}>Close</Button>;
+  return (
+    <PanelSection title="Note" action={action} level={level} className="note-text">
+      {open ? (
+        <div
+          className="dodd-task-form"
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+              e.preventDefault();
+              save();
+            }
+          }}
+        >
+          <Field label="Text of the note" help="Markdown. The title above is changed by pressing it."><Textarea ref={field} rows={8} value={values.text} onChange={(e) => set("text", e.target.value)} /></Field>
+          {moved.length ? <Disclosure label="The text as it is saved now" defaultOpen><pre className="dodd-task-saved">{note.body || "It is empty."}</pre></Disclosure> : null}
+        </div>
+      ) : note.body ? <Document ref={read} html={note.html} headingLevel={level === 2 ? 3 : 4} /> : <p className="dodd-none">The title is the whole note.</p>}
+      {waits ? <DraftBar bar={{ ...bar, onDiscard: () => { bar.onDiscard?.(); setEditing(false); } }} /> : null}
+    </PanelSection>
+  );
+}
+
+/** `button`: on a phone it stands in the footer. */
+function Archive({ reason, setReason, button, failed, level }: { reason: string; setReason: (to: string) => void; button: ReactNode; failed: NoteActions["failed"] } & At) {
+  return (
+    <PanelSection title="Archive" level={level}>
+      <Field label="Reason"><TextField placeholder="Why it needs no action" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      {button ? <div className="note-buttons">{button}</div> : null}
+      {button && failed?.action === "archive" ? <InlineAlert tone="error" text={`${FAILED.archive}: ${failed.why}`} /> : null}
+    </PanelSection>
+  );
+}
+
+/** What was typed about a note that can't be processed any more: it was archived or deleted elsewhere, for example. */
+function Unsent({ note, draft, level }: { note: NoteRecord; draft: Draft } & At) {
+  const [form, setForm] = useProcessForm(note);
+  const [reason, setReason] = useReason(note);
+  const typed = [["Text", draft.dirty ? draft.values.text : ""], ["Title of the task", form.title ?? ""], ["File name", form.slug], ["Reason", reason]].filter(([, text]) => text) as [string, string][];
+  if (!typed.length) return null;
+  return (
+    <PanelSection title="Typed and not saved" level={level}>
+      <p className="dodd-none">This note does not wait any more, so this can&apos;t be saved here. Copy what you need.</p>
+      {typed.map(([name, text]) => (
+        <div key={name} className="dodd-task-unsaved">
+          <p><strong>{name}</strong><CopyButton value={text} label={`Copy: ${name}`} words="Copy" /></p>
+          <pre className="dodd-task-saved">{text}</pre>
+        </div>
+      ))}
+      <InlineConfirm question="Discard what you typed?" confirmLabel="Discard" tone="destructive" trigger={<Button variant="quiet">Discard</Button>} onConfirm={() => { draft.bar.onDiscard?.(); setForm(NO_FORM); setReason(""); }} />
+    </PanelSection>
+  );
+}
+
+function Footer({ note, actions, process, archive, phone }: { note: NoteRecord; actions: NoteActions; process: Process; archive: ReactNode; phone: boolean }) {
+  const waits = note.status === "waiting";
+  const { failed, busy } = actions;
+  const mine = failed && (phone || failed.action === "delete" || failed.action === "back") ? failed : null;
+  return (
+    <RecordFooter>
+      <div className="note-footer" data-waits={waits || undefined}>
+        {mine ? <InlineAlert tone="error" text={`${FAILED[mine.action]}: ${mine.why}`} /> : null}
+        {waits && phone ? <CreateButton process={process} actions={actions} /> : null}
+        {waits ? (phone ? archive : <p className="dodd-none">Moves to the trash; restore it in Task settings</p>) : (
+          <Button icon="restore" busy={busy === "back"} busyLabel="Moving back…" onClick={() => void actions.back()}>Move back to the Inbox</Button>
+        )}
+        <InlineConfirm
+          question="Move to trash? You can restore it in Task settings." confirmLabel="Move to trash" tone="destructive" busy={busy === "delete"} busyLabel="Moving to trash…"
+          trigger={<Button variant="destructive" icon="trash">Delete</Button>} onConfirm={() => void actions.remove()}
+        />
+      </div>
+    </RecordFooter>
+  );
+}
+
+function Sections({ note, level }: { note: NoteRecord } & At) {
+  const { gone = false, footer } = useContext(RecordContext) ?? {};
+  const phone = usePanelForm() === "page";
+  const [editing, setEditing] = useState(false);
+  const draft = useNoteDraft(note, () => setEditing(false));
+  const actions = useNoteActions(note);
+  const [reason, setReason] = useReason(note);
+  const held = draft.dirty ? "Save or discard the text first" : undefined;
+  const process = useProcess(note, actions, held);
+  useKeptText(reason !== "" || JSON.stringify(process.form) !== JSON.stringify(NO_FORM));
+  const waits = note.status === "waiting" && !gone;
+  const archive = <Button busy={actions.busy === "archive"} busyLabel="Archiving…" disabledReason={held} onClick={async () => { if (await actions.archive(reason)) setReason(afterSending(reason, "")); }}>Archive</Button>;
+
+  // The button that was pressed goes with its section: the focus goes to what became of the note, else to the top.
+  const before = useRef(waits);
+  useLayoutEffect(() => {
+    if (before.current === waits) return;
+    before.current = waits;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const sections = footer?.closest(".dodd-panel")?.querySelector<HTMLElement>("[data-part='sections']");
+    (sections?.querySelector<HTMLElement>(".note-line > a") ?? sections)?.focus();
+  }, [waits, footer]);
+
+  return (
+    <>
+      {note.status === "waiting" ? null : <Result note={note} level={level} />}
+      <Text note={note} draft={draft} editing={editing} setEditing={setEditing} level={level} />
+      {waits ? (
+        <>
+          <NoteProcess note={note} process={process} actions={actions} phone={phone} level={level} />
+          <Archive reason={reason} setReason={setReason} button={phone ? null : archive} failed={actions.failed} level={level} />
+        </>
+      ) : <Unsent note={note} draft={draft} level={level} />}
+      {gone || note.status === "processed" ? null : (
+        <Footer note={note} actions={actions} process={process} phone={phone} archive={archive} />
+      )}
+    </>
+  );
+}
+
+const headerOf = (note: ListedNote) => ({ title: note.title, status: note.status === "waiting" ? undefined : STATUS[note.status], details: <Captured note={note} /> });
+
+export const NOTE: RecordKind<NoteRecord, ListedNote> = {
+  noun: "note",
+  param: "note",
+  from: "/api/inbox/record",
+  all: { href: "/inbox", label: "All notes" },
+  words: {
+    missing: "This note is no longer in the Inbox. It was filed as something else, or deleted for good.",
+    gone: "This note is no longer in the Inbox. What you see is from before.",
+  },
+  restore: (id) => restoreFromTrash("note", `inbox/${id.split("/").at(-1)}`),
+  // One that was filed here as another kind has no file any more, which is what was asked for.
+  follow: (was, now) => (now.missing && filed.has(nameOf(was)) ? { ...was, status: "processed", asOf: now.asOf } : now),
+  of: (row) => row.id,
+  known: headerOf,
+  header: headerOf,
+  rename: (note) => (note.status === "waiting" ? (title, before) => renameNote(note, title, before) : undefined),
+  sections: (note, at) => <Sections key={nameOf(note)} note={note} {...at} />,
+};
