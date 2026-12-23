@@ -125,9 +125,8 @@
 /* Underlined at rest: it leads somewhere else than the row around it. */
 .dodd-row a[data-part='fact'] { border-radius: var(--dodd-radius-sm); text-decoration: underline; text-decoration-color: var(--dodd-color-outline); text-underline-offset: var(--dodd-space-xs); }
 
-/* A bar of its own, not a border: the line between two rows can't colour it. */
-.dodd-row[data-selected] { background: var(--dodd-color-selected); }
-.dodd-row[data-selected]::before { position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--dodd-border-selected-bar); background: var(--dodd-color-emerald); content: ''; }
+/* The open row: the quiet green over all of it, and no line at its edge (D66). */
+.dodd-row[data-selected] { background: var(--dodd-color-tint-emerald); }
 .dodd-row[data-selected] .dodd-key { color: var(--dodd-color-text-secondary); }
 
 @media (hover: hover) {
@@ -185,11 +184,10 @@
   /* A long key or status wraps where it is, and the status stays on the line of the key. */
   .dodd-rows[data-status-first] > .dodd-row > [data-part='key'] { max-width: 50%; }
   .dodd-rows[data-status-first] > .dodd-row:has(> [data-part='key']) > [data-part='status'] { flex: 1 1 0; justify-content: end; }
-  .dodd-row[data-selected]::before { border-start-start-radius: inherit; border-end-start-radius: inherit; }
 }
 
-/* Forced colours drop fills: the bar and the ring take system colours. */
+/* Forced colours drop fills: a thin frame marks the open row, and the ring of the focus is wider. */
 @media (forced-colors: active) {
-  .dodd-row[data-selected]::before { forced-color-adjust: none; background: Highlight; }
+  .dodd-row[data-selected] { outline: var(--dodd-border-width) solid Highlight; outline-offset: calc(-1 * var(--dodd-border-width)); }
   .dodd-row > [data-part='main'] > a:focus-visible::after { outline-color: Highlight; }
 }

@@ -45,7 +45,6 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-.err-pre { border-left: 4px solid var(--danger); }
 .log { max-height: 280px; color: var(--fg-2); }
 .pulse-log { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--line); }
 .pulse-dim { color: var(--fg-3); }
