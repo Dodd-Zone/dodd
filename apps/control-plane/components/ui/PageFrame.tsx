@@ -7,7 +7,8 @@
 //                   page header, with Back on a detail page.
 //   PageTabs        the tabs of a page whose sections are separate addresses
 //                   (?tab=history): links in a <nav>, the current one marked
-//                   aria-current. In-place sections use components/ui/Tabs.
+//                   aria-current. Changing one replaces the history entry, so Back
+//                   leaves the page. In-place sections use components/ui/Tabs.
 //   RegisterLayout  layout L1, register + inspector (frames 0097, 0113, 0136):
 //                   the list, and beside it the Inspector. The Inspector
 //                   itself becomes a sheet at 1240px and a full page with Back
@@ -53,7 +54,7 @@ export function PageTabs({ label, tabs, current }: { label: string; tabs: PageTa
   return (
     <TabStrip label={label} className="dodd-tabs pf-tabs" current={current}>
       {tabs.map((t) => (
-        <Link key={t.id} href={t.href} className="c-tab" aria-current={t.id === current ? "page" : undefined} data-group={t.group || undefined}>
+        <Link key={t.id} replace href={t.href} className="c-tab" aria-current={t.id === current ? "page" : undefined} data-group={t.group || undefined}>
           <span>{t.label}</span>
           {t.badge != null ? <span data-part="count">{t.badge}</span> : null}
         </Link>
