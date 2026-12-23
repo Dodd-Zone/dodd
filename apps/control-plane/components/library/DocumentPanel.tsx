@@ -64,7 +64,8 @@ function MarkRead({ id, reviewed }: { id: string; reviewed: boolean }) {
   useEffect(() => { press.current = mark; });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "m" || !pageKeyAllowed(e)) return; // m can be switched off
+      if (!pageKeyAllowed(e)) return; // the single keys can be switched off
+      if (e.key !== "m") return;
       e.preventDefault();
       press.current();
     };
