@@ -83,7 +83,7 @@
   },
   "apps/control-plane/app/styles/page-frame.css": {
     "selector-disallowed-list": {
-      "count": 11
+      "count": 10
     }
   },
   "apps/control-plane/app/styles/primitives.css": {
