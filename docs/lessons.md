@@ -851,9 +851,10 @@ It also covers the pack lock and the pack trust record: writing, moving or delet
 tool: in a single-line argument). In a shell command, the preview, reading either
 file and `dodd packs untrust` don't ask; an MCP argument that is the path of either
 file asks. A question of the guard names every reason that applies, each once (after the
-first one, a file counts by its path as written), and says so when more may apply. A
-call longer than 4000 characters that names the trust record asks about it first, a
-read included.
+first one, a file counts by its path as written), and says so when more may apply. The
+guard answers in time on long commands: a call longer than 4000 characters that can't
+be checked within 5 seconds asks. Such a call that names the trust record asks about it
+first, a read included.
 
 **Disposable copies do not ask** (owner decision Q53). The state checks above ask
 only about the live workspace (`DODD_HOME`, else the workspace found from the

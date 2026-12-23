@@ -13,7 +13,7 @@
 //                                         a call no guard's tools regex matches exits without state or log
 //                                         (both tool modes also ask before a shell command or file
 //                                         edit that names the lesson approval state or the approve
-//                                         route: approvalGuard)
+//                                         route: approvalReasons)
 //   node lessons-hook.mjs stop            Stop (the end of each turn): a reminder to log a substantial
 //                                         session that has no log yet (re-armed after 40 more tool calls,
 //                                         at most 3 a session); opt-in, a self-check of completion claims
@@ -220,9 +220,9 @@ export function runLessons(mode, input, { env = process.env, guardsOnly: guardsO
   } else if (mode === "prompt") {
     candidates = matchPrompt(lessons, payload.prompt, cwd);
   } else {
-    const matched = matchTool(lessons, payload.tool_name, payload.tool_input, cwd);
+    const { matched, builtin } = checkCall(payload, ws, cwd, env, lessons);
     // Guards gate the call every time; plain lessons are context, once per session.
-    gate = gateOf(matched.filter((l) => l.guard), approvalGuard(payload, ws, cwd, env), payload, cwd);
+    gate = gateOf(matched.filter((l) => l.guard), builtin, payload, cwd);
     candidates = matched.filter((l) => !l.guard);
   }
   candidates = candidates.filter((l) => !seen.has(l.id));
@@ -299,10 +299,8 @@ async function main() {
  *  is too frequent for context injection), and when no guard matches the call the
  *  hook returns before any session state, formatting or logging. */
 function guardsOnly(ws, cwd, input, env = process.env) {
-  const builtin = approvalGuard(input, ws, cwd, env);
-  const guards = loadLessons(ws).lessons.filter((l) => l.guard);
-  if (!guards.length && !builtin) return null;
-  const gate = gateOf(guards.length ? matchTool(guards, input.tool_name, input.tool_input, cwd) : [], builtin, input, cwd);
+  const { matched, builtin } = checkCall(input, ws, cwd, env, loadLessons(ws).lessons.filter((l) => l.guard));
+  const gate = gateOf(matched, builtin, input, cwd);
   if (!gate) return null;
   if (gate.ids.length) logFired(ws, { session: input.session_id ?? null, agent: input.agent_id ?? null, event: `PreToolUse:guard-${gate.decision}`, tool: input.tool_name ?? null, cwd }, gate.ids);
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: gate.decision, permissionDecisionReason: gate.reason } };
@@ -319,11 +317,14 @@ function gateOf(guards, builtin, input, cwd) {
 /** The longest text of a question. */
 const QUESTION_MAX = 1200;
 /** The reasons of a question, whole, as long as they fit. When one is left out, or `more` says that the search for them
- *  did not finish, a sentence at the end says so and names the call. */
+ *  did not finish, a sentence at the end says so and names the call. The sentence of a call that no check finished for
+ *  stands alone. */
 function questionText(reasons, more, input, cwd) {
   const all = reasons.join(" | ");
   if (!more && (reasons.length === 1 || all.length <= QUESTION_MAX)) return all.slice(0, QUESTION_MAX);
-  const note = `Dodd: more reasons may apply to this call (${callId(input, cwd)}). Read all of it before you allow it.`;
+  const which = `(${callId(input, cwd)}). Read all of it before you allow it.`;
+  if (!reasons.length) return `Dodd: this call is too long to be checked in time ${which}`;
+  const note = `Dodd: more reasons may apply to this call ${which}`;
   const room = QUESTION_MAX - note.length - 3;
   let text = reasons[0].slice(0, room);
   for (const reason of reasons.slice(1)) {
@@ -1076,27 +1077,37 @@ function isLong(tool, input) {
   }
 }
 
-/** How long the search for the reasons after the first one may take. */
+/** How long the search for the reasons after the first one may take, and the whole check of a long call: with what else
+ *  the hook does, both end well inside its timeout (10 s). */
 const MORE_MS = 1000;
+const LONG_MS = 5000;
 /**
- * The approval guard's answer: every reason that applies (approvalReasons), and `more` when the search for them did not
- * finish. The first reason is found here; the others in a worker thread, with a time limit. Null when nothing asks.
+ * Check one call: the lessons that match it, and the approval guard's answer (approvalReasons): every reason that applies,
+ * and `more` when the search did not finish. `builtin` is null when nothing asks.
+ * The lessons and the first reason are found here, the other reasons in a worker thread. A long call is checked in the
+ * worker from the start, so the answer comes in time: when the check doesn't finish, the guard asks.
  */
-function approvalGuard(input, ws, cwd, env = process.env) {
+function checkCall(input, ws, cwd, env, lessons) {
   const tool = String(input.tool_name ?? "");
   const call = { tool, input: input.tool_input, ws, cwd, env: { DODD_HARNESS: env.DODD_HARNESS }, long: isLong(tool, input.tool_input) };
+  if (call.long) {
+    const { ids, reasons, more } = inWorker({ ...call, lessons }, LONG_MS);
+    return { matched: ids.map((id) => lessons.find((l) => l.id === id)), builtin: reasons.length || more ? { reasons, more } : null };
+  }
+  const matched = lessons.length ? matchTool(lessons, tool, call.input, cwd) : [];
   const first = approvalReasons(call).next().value;
-  if (!first) return null;
+  if (!first) return { matched, builtin: null };
   // A file tool writes one file, and a file has one reason.
-  if (FILE_TOOLS.test(tool)) return { reasons: [first], more: false };
-  const found = inWorker({ ...call, first }, MORE_MS);
-  return { reasons: [...new Set([first, ...found.reasons])], more: !found.done };
+  if (FILE_TOOLS.test(tool)) return { matched, builtin: { reasons: [first], more: false } };
+  return { matched, builtin: inWorker({ ...call, first }, MORE_MS) };
 }
 
-/** Check a call in a worker thread (this file again, see workerCheck) for at most `ms` milliseconds: what it found until
- *  then, and whether it was done. Nothing found and not done when no worker can start. */
+/** Check a call in a worker thread (this file again, see workerCheck) for at most `ms` milliseconds: the ids of the lessons
+ *  and the reasons it found until then, each once, and `more` unless it was done. A worker that can't start isn't done. */
 function inWorker(call, ms) {
-  const found = { reasons: [], done: false };
+  let ids = [];
+  let more = true;
+  const reasons = new Set(call.first ? [call.first] : []);
   try {
     const flag = new Int32Array(new SharedArrayBuffer(4));
     const { port1, port2 } = new MessageChannel();
@@ -1104,21 +1115,28 @@ function inWorker(call, ms) {
     worker.on("error", () => {}); // it counts as not done
     Atomics.wait(flag, 0, 0, ms);
     for (let m; (m = receiveMessageOnPort(port1)?.message); ) {
-      if (m.reason) found.reasons.push(m.reason);
-      else found.done = true;
+      if (m.ids) ids = m.ids;
+      if (m.reason) reasons.add(m.reason);
+      if (m.done) more = false;
     }
     port1.close();
     worker.terminate();
   } catch {
     /* no worker: not done */
   }
-  return found;
+  return { ids, reasons: [...reasons], more };
 }
 
-/** The worker's side: tell each reason as it is found, then that the search is done. */
+/** The worker's side: tell what matches as it is found, the lessons and the first reason too when the call came with none,
+ *  then that the search is done. */
 function workerCheck({ guardCall: call, port, flag }) {
   try {
-    for (const reason of approvalReasons(call, true)) port.postMessage({ reason });
+    if (call.lessons?.length) port.postMessage({ ids: matchTool(call.lessons, call.tool, call.input, call.cwd).map((l) => l.id) });
+    const first = call.first ?? approvalReasons(call).next().value;
+    if (first) {
+      port.postMessage({ reason: first });
+      for (const reason of approvalReasons(call, true)) port.postMessage({ reason });
+    }
     port.postMessage({ done: true });
   } catch {
     /* not done */

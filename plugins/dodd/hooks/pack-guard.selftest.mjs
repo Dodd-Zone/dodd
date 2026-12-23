@@ -275,15 +275,34 @@ try {
         throw new Error("no worker");
       }
     }
-    class Silent extends Real {
-      constructor() {
-        super("setInterval(() => {}, 1000)", { eval: true });
+    // Tells one reason, or none for a long call, and doesn't finish.
+    class Unfinished extends Real {
+      constructor(file, options) {
+        super("const { guardCall: c, port } = require('node:worker_threads').workerData; if (!c.long) port.postMessage({ reason: c.first }); setInterval(() => {}, 1000)", { ...options, eval: true });
       }
     }
-    for (const [name, Fake] of [["can't start", None], ["doesn't answer", Silent]]) {
+    for (const [name, Fake] of [["can't start", None], ["doesn't finish", Unfinished]]) {
       const [one, other] = withWorker(Fake, () => [bash(three).reason, bash("rm .dodd/machine.yaml").reason]).map((r) => r.split(" | "));
       check(`a search that ${name}: the first reason, then the sentence`, one.length === 2 && one[0] === PACK && NOTE.test(one[1]) && other[0] === PACK && NOTE.test(other[1]) && one[1] !== other[1] && one.join(" | ").length < 600, JSON.stringify([one, other]));
     }
+
+    // A long command gets the same answer as a short one; when its check doesn't finish, the guard asks.
+    const rest = `; echo ${"word ".repeat(12000)}`;
+    check("a long command names every reason", bash("rm .dodd/machine.yaml; rm dodd.packs.lock.json" + rest).reason === [PACK, LOCK].join(" | "));
+    check("a long command with one reason keeps its text", bash("rm dodd.packs.lock.json" + rest).reason === LOCK);
+    check("the long arguments of an MCP call: every reason", ask("mcp__filesystem__write_file", { path: "dodd.packs.lock.json", log: ".dodd/machine.yaml", content: rest }).reason === [LOCK, PACK].join(" | "));
+    const document = `# Notes\n\n| Step | Result |\n| --- | --- |\n${"- Read `docs/setup.md`, then \"run\" it (again).\n".repeat(1200)}`;
+    for (const [name, command] of [
+      ["a long commit message", `git commit -m "$(cat <<'EOF'\n${document}\nEOF\n)"`],
+      ["a long document that a here-document saves", `cat > notes/plan.md <<'EOF'\n${document}\nEOF`],
+      ["a long list of words", `echo${rest}`],
+    ]) check(`${name} does not ask`, bash(command).decision === undefined, bash(command).reason);
+    const UNREAD = /^Dodd: this call is too long to be checked in time \([0-9a-f]{12}\)\. Read all of it before you allow it\.$/;
+    const [one, other] = withWorker(None, () => [bash("ls" + rest), bash("ls docs" + rest)]);
+    check("a long command that can't be checked asks, and the question names the call", one.decision === "ask" && UNREAD.test(one.reason) && UNREAD.test(other.reason) && one.reason !== other.reason, JSON.stringify([one, other]));
+    const started = Date.now();
+    const late = withWorker(Unfinished, () => bash("ls" + rest));
+    check("a long command whose check doesn't finish asks in time", late.decision === "ask" && UNREAD.test(late.reason) && Date.now() - started < 9000, JSON.stringify(late));
 
     // Lesson guards come after the built-in reasons; a deny stays one.
     const lessons = path.join(ws, "content", "vault", "lessons");
@@ -298,6 +317,8 @@ try {
     check("a lesson guard comes after the built-in reason", asked.decision === "ask" && asked.reason === [LOCK, FIRST].join(" | "), asked.reason);
     const denied = bash(three);
     check("a lesson's deny stays a deny beside every reason", denied.decision === "deny" && denied.reason === [PACK, LOCK, RECORD, FIRST, SECOND].join(" | "), denied.reason);
+    const deniedLong = bash(three + rest);
+    check("the same for a long command", deniedLong.decision === "deny" && deniedLong.reason === [RECORD, PACK, LOCK, FIRST, SECOND].join(" | "), deniedLong.reason);
     const cut = bash(`${all}; echo machine`);
     check("a deny that doesn't fit stays a deny, with the sentence", cut.decision === "deny" && NOTE.test(cut.reason.split(" | ").at(-1)) && cut.reason.length <= 1200, cut.reason);
     fs.rmSync(path.join(ws, "content", "vault"), { recursive: true });
