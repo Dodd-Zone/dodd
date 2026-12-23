@@ -4,7 +4,7 @@ import { progressCounts } from '../progress/tree.ts';
 import { slot, toReact } from '../react.ts';
 import { textOf } from '../text.ts';
 import { isSafeHref } from '../text-link/tree.ts';
-import { BarTip } from '../tooltip/row-tip.tsx';
+import { TextTip } from '../tooltip/row-tip.tsx';
 import { rowListTree, rowTree, type Plain, type RowListOptions, type RowOptions } from './tree.ts';
 
 export interface RowProps extends RowOptions<ReactNode> {
@@ -27,7 +27,7 @@ export function Row({ as, linkProps, lead, tags, note, meta, actions, ...options
     return slot(name);
   };
   const { className, ...link } = linkProps ?? {};
-  if (options.progress) slots['bar-tip'] = <BarTip text={progressCounts(options.progress)} />;
+  if (options.progress) slots['bar-tip'] = <TextTip text={progressCounts(options.progress)} />;
   const tree = rowTree(
     { ...options, lead: hold('lead', lead), tags: hold('tags', tags), note: hold('note', note), meta: meta?.map((cell, i) => hold(`cell-${i}`, cell)), actions: hold('actions', actions) },
     slot('bar-tip'),
@@ -52,14 +52,20 @@ export interface RowFactProps {
   href?: string | null;
   /** `attention` needs the owner: amber. `warning` is something that is wrong, but no status: amber with the triangle. `quiet` is nothing to look at. */
   tone?: 'normal' | 'attention' | 'warning' | 'quiet';
+  /** What the words leave open: "At least 2: Questions can't be read". For assistive technology it stands behind them, for the mouse in a tip. */
+  why?: string | null;
   as?: ElementType;
 }
 
 /** Row fact: a few words of metadata, with a link of their own if they have one. */
-export function RowFact({ text, href, tone = 'normal', as: Link = 'a' }: RowFactProps): ReactElement | null {
+export function RowFact({ text, href, tone = 'normal', why, as: Link = 'a' }: RowFactProps): ReactElement | null {
   const words = textOf(text);
   if (!words) return null;
   const mark = tone === 'warning' && <Icon name="alert-triangle" />;
-  if (!href || !isSafeHref(href)) return <span data-part="fact" data-tone={tone}>{mark}{words}</span>;
-  return <Link data-part="fact" data-tone={tone} className="dodd-focus" href={href}>{mark}{words}</Link>;
+  const reason = textOf(why);
+  const more = reason && <span data-part="why">{` (${reason})`}</span>;
+  const fact = !href || !isSafeHref(href)
+    ? <span data-part="fact" data-tone={tone}>{mark}{words}{more}</span>
+    : <Link data-part="fact" data-tone={tone} className="dodd-focus" href={href}>{mark}{words}{more}</Link>;
+  return reason ? <>{fact}<TextTip text={reason} /></> : fact;
 }

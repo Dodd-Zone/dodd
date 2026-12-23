@@ -16,6 +16,17 @@ const SOURCES: Record<string, string> = {
   presence: "Agents", review: "What waits for you", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
 };
 
+/** The names of the `sources` that can't be read. */
+const unreadOf = (ties: Ties | null, sources: readonly string[]) => (ties?.unread ?? []).filter((u) => sources.includes(u.source)).map((u) => ({ name: SOURCES[u.source] ?? u.source, reason: u.reason }));
+const named = (lost: { name: string }[]) => firstNames([...new Set(lost.map((u) => u.name))]);
+/** What can hold back something that waits. */
+const WAITING = ["review", "question", "candidate", "proposal", "tasks", "mission", "roadmap"];
+/** Why more may wait than `ties` say, for the `partial` of a row's number. */
+export const moreMayWait = (ties: Ties | null): string | undefined => {
+  const lost = unreadOf(ties, WAITING);
+  return lost.length ? `${named(lost)} can't be read` : undefined;
+};
+
 /** An agent begins and ends without a file of the page changing. */
 const AGAIN_MS = 60_000;
 /** An answer that never comes would hold back every later question. */
@@ -64,6 +75,6 @@ export function TiesNote({ ties: { now, error, reading, read }, asOf, sources, f
   }, [read, asOf]);
   const retry = { onRetry: read, retrying: reading, focusAfter };
   if (error) return <InlineAlert tone="error" text={`Some of this page can't be read: What waits for you, Agents${now ? ". What you see of them is from before." : ""}`} sources={[{ name: "What waits for you, Agents", reason: error }]} {...retry} />;
-  const lost = (now?.unread ?? []).filter((u) => sources.includes(u.source)).map((u) => ({ name: SOURCES[u.source] ?? u.source, reason: u.reason }));
-  return lost.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(lost.map((u) => u.name))])}`} sources={lost} {...retry} /> : null;
+  const lost = unreadOf(now, sources);
+  return lost.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${named(lost)}`} sources={lost} {...retry} /> : null;
 }

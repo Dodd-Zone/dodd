@@ -6,8 +6,8 @@ import { toReact } from '../react.ts';
 import { showAt } from './place.ts';
 import { tipTree } from './tip.ts';
 
-/** With the keyboard on a row only one tip can show: the time's, and without a time the bar's. */
-type Kind = 'time' | 'bar';
+/** With the keyboard on a row only one tip can show: the time's, and without a time the first other one. */
+type Kind = 'time' | 'text';
 
 const titleOf = (row: Element) => row.querySelector(':scope > [data-part="main"] > [data-part="title"]');
 
@@ -60,8 +60,8 @@ function under(target: Element | null, x: number, y: number): HTMLElement | null
   if (!row) return null;
   const title = titleOf(row);
   let hits: Element[] | undefined;
-  // On the text itself, or on the link that lies over it. A control keeps its pointer to itself, also a bar that is a link.
-  const on = (text: Element) => !text.matches('a') && (text.contains(target) || (target === title && (hits ??= document.elementsFromPoint(x, y)).includes(text)));
+  // On the text itself, or on the link that lies over it. A bar that is a link keeps its pointer to itself.
+  const on = (text: Element) => !text.matches('a.dodd-progress') && (text.contains(target) || (target === title && (hits ??= document.elementsFromPoint(x, y)).includes(text)));
   return [...row.querySelectorAll<HTMLElement>('[data-row-tip]')].find((tip) => on(tip.previousElementSibling!)) ?? null;
 }
 
@@ -160,7 +160,7 @@ export function useRowTip(kind: Kind) {
   return { ref, 'data-row-tip': kind, ...(kind === 'time' ? { id } : undefined) };
 }
 
-/** The tip of a row's progress bar, to stand right after the bar. */
-export function BarTip({ text }: { text: string }): ReactElement {
-  return toReact(tipTree(text), { parts: { root: useRowTip('bar') } });
+/** The tip of a row's progress bar, or of a number that may be too low, to stand right after it. */
+export function TextTip({ text }: { text: string }): ReactElement {
+  return toReact(tipTree(text), { parts: { root: useRowTip('text') } });
 }

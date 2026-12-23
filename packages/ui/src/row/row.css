@@ -1,6 +1,6 @@
 /* Row and Row list: one record a line. Needs tokens.css, focus.css and the CSS of what the slots hold (key.css, status.css, progress.css, tooltip.css).
    Knobs: --row-min-height, --row-padding (at both ends), --row-gap (between columns), --row-title-lines (before a long title is cut).
-   Parts: lead, key, main, title, name, tags, read-only, note, progress, meta, cell, status, fault, actions, fact.
+   Parts: lead, key, main, title, name, tags, read-only, note, progress, meta, cell, status, fault, actions, fact, why.
    The columns belong to the list and the rows share them, so they line up without a table. In a list narrower than 750px each row is a card:
    750 is what a 1024px window has left beside the open menu. A list with a wide layout has its metadata under the title up to 960px. A column's least width (--_…) comes from the layout. */
 .dodd-rows {
@@ -123,6 +123,7 @@
 .dodd-row [data-part='fact'][data-tone='warning'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); }
 .dodd-row [data-part='fact'][data-tone='warning'] > svg { flex: none; }
 .dodd-row [data-part='fact'][data-tone='quiet'] { color: var(--dodd-color-text-muted); }
+.dodd-row [data-part='fact'] > [data-part='why'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Underlined at rest: it leads somewhere else than the row around it. */
 .dodd-row a[data-part='fact'] { border-radius: var(--dodd-radius-sm); text-decoration: underline; text-decoration-color: var(--dodd-color-outline); text-underline-offset: var(--dodd-space-xs); }
 

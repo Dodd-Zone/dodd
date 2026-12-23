@@ -45,6 +45,9 @@ function OtherLabels({ labels }: Pick<ProjectsPage, "labels">) {
   );
 }
 
+/** Why a project's numbers may be too low. The file is named above the list. */
+const taskUnread = (p: ListedProject) => (p.tasksUnread ? "A task of this project can't be read" : undefined);
+
 export function ProjectsList({ view }: { view?: Loading<ProjectsPage> }) {
   return (
     <ListPage
@@ -57,7 +60,7 @@ export function ProjectsList({ view }: { view?: Loading<ProjectsPage> }) {
       row={(p, clock) => (
         <ProjectRow
           key={p.key} as={Link} {...clock} href={`/projects/${encodeURIComponent(p.key)}`} recordKey={p.key} title={p.name} description={p.purpose}
-          open={{ count: p.open }} overdue={{ count: p.overdue }} dueToday={{ count: p.dueToday }} decisions={{ count: p.decisions }}
+          open={{ count: p.open, partial: taskUnread(p) }} overdue={{ count: p.overdue, partial: taskUnread(p) }} dueToday={{ count: p.dueToday, partial: taskUnread(p) }} decisions={{ count: p.decisions }}
           lastActivity={p.lastActivity} status={p.state}
         />
       )}

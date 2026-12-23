@@ -23,7 +23,7 @@ const parts = (html: string) => [...html.matchAll(/data-part="(lead|key|main|tit
 
 test('examples: every plain form is byte for byte the React output, and no name is used twice', () => {
   for (const e of rowExamples) {
-    const html = render(e.node).replace(/<span class="dodd-tip"[^>]*data-row-tip="bar">[^<]*<\/span>/g, ''); // only React has a script to show it
+    const html = render(e.node).replace(/<span class="dodd-tip"[^>]*data-row-tip="text">[^<]*<\/span>/g, ''); // only React has a script to show it
     if (e.html !== undefined) assert.equal(e.html, html, `${e.component} · ${e.name}`);
   }
   assert.deepEqual([...new Set(rowExamples.filter((e) => e.html).map((e) => e.component))], ['Row', 'Disclosure', 'Group header']);
@@ -107,6 +107,17 @@ test('Presets: a count links to its list, a zero does not, and an unknown one is
   assert.ok(!render(createElement(RowFact, { text: 'x', href: 'javascript:x' })).includes('<a'));
   const waiting = (n: unknown) => words(render(createElement(MissionRow, { title: 'T', ...at, progress: { total: 1 }, waiting: { count: n as number } })));
   assert.ok([null, -1, 1.5].every((n) => waiting(n).endsWith('– waiting')) && !waiting(0).includes('waiting'));
+});
+
+test('Presets: a count that may be too low says so and why, and a zero of that kind is unknown', () => {
+  const partial = "Questions can't be read";
+  const mission = (waiting: object) => render(createElement(MissionRow, { title: 'T', ...at, progress: { total: 0 }, waiting: { count: 2, partial, ...waiting } }));
+  assert.equal(words(mission({})), `T|2+ waiting| (At least 2: ${partial})|At least 2: ${partial}`.replaceAll("'", '&#x27;'));
+  assert.match(mission({ href: '#w' }), /<a data-part="fact" data-tone="attention" class="dodd-focus" href="#w">2\+ waiting<span data-part="why">/, 'also in the name of a link');
+  assert.ok(!mission({ count: 0 }).includes('waiting'), 'the list says it once for all of its rows');
+  assert.ok(!mission({ partial: ' ' }).includes('+'));
+  const project = (open: object) => words(render(createElement(ProjectRow, { title: 'T', ...at, open: { partial: 'why', ...open } as never, overdue: none, dueToday: none, decisions: none }))).split('|0 overdue')[0];
+  assert.deepEqual([project({ count: 4 }), project({ count: 0 }), project({ count: null })], ['T|4+ open| (At least 4: why)|At least 4: why', 'T|– open| (why)|why', 'T|– open| (why)|why']);
 });
 
 test('Roadmap: what is missing is said or left out, never drawn as 0', () => {

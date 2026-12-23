@@ -50,6 +50,9 @@ test("the Projects list", async () => {
   const unread = draw("", { rows: [project("ATLAS", "Payments platform", 0, 1, { decisions: null, state: "Unknown" })] });
   for (const words of ["– decisions", "Unknown"]) assert.ok(unread.rows[0]!.includes(words), words);
 
+  const damaged = draw("", { rows: [project("ATLAS", "Payments platform", 0, 1, { overdue: 0, state: "Unknown", tasksUnread: true })] }).rows[0]!;
+  for (const words of ["3+ open", "– overdue", "At least 3: A task of this project can&#x27;t be read"]) assert.ok(damaged.includes(words), `${words}: ${damaged}`);
+
   const strays = draw("", { labels: [{ label: "OLD", open: 3 }, { label: "side project", open: 1 }] }).html;
   assert.match(strays, /4 tasks use project labels that are not projects: OLD, side project</);
   for (const link of ["OLD", "side+project"]) assert.ok(strays.includes(`href="/tasks?view=list&amp;scope=open&amp;project=${link}"`), link);

@@ -8,7 +8,7 @@ import { MissionRow, ROW_LAYOUTS } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
-import { TiesContext, TiesNote, useTies } from "@/components/page/use-ties";
+import { moreMayWait, TiesContext, TiesNote, useTies } from "@/components/page/use-ties";
 import { missionFields, statusMark, type MissionsView } from "@/lib/pages/mission-fields";
 import { MISSION } from "./MissionPanel";
 
@@ -24,6 +24,7 @@ const anyProject = (view?: MissionsView) => !view || view.rows.some((m) => m.pro
 export function MissionsList({ view }: { view?: Loading<MissionsView> }) {
   const mission = useRecordPanel(MISSION);
   const ties = useTies();
+  const partial = moreMayWait(ties.now);
   return (
     <TiesContext.Provider value={ties.now}>
       <ListPage<MissionsView>
@@ -41,7 +42,7 @@ export function MissionsList({ view }: { view?: Loading<MissionsView> }) {
             <MissionRow
               key={m.slug} as={Link} {...clock} {...mission.link(m.slug)} recordKey={anyProject(read) ? (m.project ?? null) : undefined} title={m.title}
               className={m.progress.total ? undefined : "dodd-row-unplanned"} progress={m.progress} lastActivity={m.lastActivity} status={statusMark(m.status)}
-              waiting={{ count: tie?.waiting.length ?? 0 }}
+              waiting={{ count: tie?.waiting.length ?? 0, partial }}
               // The row only says that one works; how long is in the panel.
               session={agent && { startedAt: clock.now, href: agent.href }}
             />

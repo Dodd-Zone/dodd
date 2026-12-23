@@ -165,13 +165,15 @@ const taskList = (label: string, tasks: typeof TASKS) => (
   </RowList>
 );
 
-const count = (n: number | null, href: string) => ({ count: n, href });
+const count = (n: number | null, href: string, partial?: string) => ({ count: n, href, partial });
 const projects = (
   <RowList label="Projects" layout="project">
     <ProjectRow {...at} as={Go} recordKey="ATLAS" title="Payments platform" description="Payouts, refunds and bank connectors" href="#atlas" status="Needs attention" lastActivity="2026-12-22T09:53:00Z"
       open={count(9, '#open')} overdue={count(1, '#overdue')} dueToday={count(2, '#today')} decisions={count(2, '#decisions')} />
     <ProjectRow {...at} as={Go} recordKey="HELIX" title="Identity service" description="Sign-in, sessions and tokens" href="#helix" status="On track" lastActivity="2026-12-22T05:00:00Z"
       open={count(15, '#open')} overdue={count(0, '#overdue')} dueToday={count(1, '#today')} decisions={count(1, '#decisions')} />
+    <ProjectRow {...at} as={Go} recordKey="ORBIT" title="Webhook relay" description="A task file of this one is damaged" href="#orbit" status="Unknown" lastActivity="2026-12-21T05:00:00Z"
+      open={count(4, '#open', 'A task file can’t be read')} overdue={count(0, '#overdue', 'A task file can’t be read')} dueToday={{ count: 1, partial: 'A task file can’t be read' }} decisions={count(0, '#decisions')} />
     <ProjectRow {...at} as={Go} recordKey="KITE" title="Partner portal" href="#kite" status="Quiet"
       open={count(null, '#open')} overdue={count(null, '#overdue')} dueToday={count(0, '#today')} decisions={count(0, '#decisions')} />
   </RowList>
@@ -188,6 +190,7 @@ const missions = (
     <MissionRow {...at} as={Go} recordKey="ATLAS" title="Payouts reliability" href="#payouts" status="Active" progress={{ total: 9, done: 4 }} selected
       session={{ startedAt: '2026-12-22T09:53:00Z', href: '#session' }} lastActivity="2026-12-22T09:53:00Z" waiting={count(1, '#waiting')} />
     <MissionRow {...at} as={Go} recordKey="ZEPHYR" title="Docs refresh" href="#docs" status="Active" progress={{ total: 120, done: 80, blocked: 2 }} lastActivity="2026-12-17" waiting={count(0, '#waiting')} />
+    <MissionRow {...at} as={Go} recordKey="ORBIT" title="Webhook replays" href="#replays" status="Active" progress={{ total: 6, done: 2 }} lastActivity="2026-12-21" waiting={{ count: 2, partial: 'Questions can’t be read' }} />
     <MissionRow {...at} as={Go} recordKey="LUMEN" title="Search speed" href="#search" status={null} progress={{ total: null }} waiting={count(null, '#waiting')} />
   </RowList>
 );
