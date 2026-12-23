@@ -129,10 +129,11 @@ export interface ShellSignals {
 
 // releasesWaiting() runs a few git commands; the layout renders on every route,
 // so the count is kept for a minute (release-check fetches tags once a day).
-let releasesMemo: { at: number; n: number } | null = null;
-async function releasesWaitingCount(): Promise<number> {
+// Null: not known. It is kept as long, so a slow git isn't asked again by every page.
+let releasesMemo: { at: number; n: number | null } | null = null;
+async function releasesWaitingCount(): Promise<number | null> {
   if (releasesMemo && Date.now() - releasesMemo.at < 60_000) return releasesMemo.n;
-  const n = (await releasesWaiting()).length;
+  const n = await releasesWaiting().then((r) => r.length, () => null);
   releasesMemo = { at: Date.now(), n };
   return n;
 }

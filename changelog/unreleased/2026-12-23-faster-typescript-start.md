@@ -1,6 +1,6 @@
 ---
 type: Changed
-summary: "Dodd's own TypeScript programs and tests start faster, most of all on Windows: tsx 4.23.16 no longer looks for many files that don't exist."
+summary: "Dodd's own programs and tests start faster, most of all on Windows."
 ---
 
 ## What changed
