@@ -3,7 +3,7 @@
 // Client-safe, and pure but for sendDecision(). Pinned by scripts/review-page.selftest.ts.
 
 import type { Decision, DecisionBarProps, DecisionChoice } from "@dodd/ui";
-import { reviewRequest, type ReviewAction, type ReviewCall, type ReviewFile, type ReviewInputs, type ReviewNeed, type ReviewQueueItem, type ReviewTarget } from "@/lib/review-queue";
+import { PROMISED, reviewRequest, type ReviewAction, type ReviewCall, type ReviewFile, type ReviewInputs, type ReviewNeed, type ReviewQueueItem, type ReviewTarget } from "@/lib/review-queue";
 
 /** The text that would be posted, as the preview gave it. Only this text can be sent. */
 export interface Posting {
@@ -77,24 +77,73 @@ export type Outcome =
   /** `heed`: something about it didn't go as asked, so the page doesn't go on by itself. `link`: what came of it. */
   | { state: "applied"; message: string; heed?: boolean; link?: string }
   | { state: "already"; at: string | null }
-  /** `changed`: the item isn't what was shown any more, so it has to be read again. */
-  | { state: "failed"; message: string; changed?: boolean }
+  /** `changed`: the item isn't what was shown any more, so it has to be read again. `still`: it was done, and the item waits all the same. */
+  | { state: "failed"; message: string; changed?: boolean; still?: boolean }
   | { state: "uncertain" };
 
 const sentence = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
+/** An interrupted change of several files that is looked at again: only one of its three ends is a decision. */
+const RECONCILED: Record<string, Outcome> = {
+  reconciled: { state: "applied", message: "All of its files were written, so it is done." },
+  returned_to_review: { state: "failed", still: true, message: "None of its files was written, so nothing is left to reconcile. It waits here as before." },
+  needs_decision: { state: "failed", still: true, message: "Not every file has the proposed text, so it stays interrupted. “Compare files” shows each one." },
+};
+/** What a good answer says about what was promised before the press: the part that came true, and what didn't (`heed`). */
+function cameOf(effect: string, body: Record<string, unknown>): { words: string[]; heed: boolean } {
+  const declined = body.declined as { warning?: unknown } | undefined, warning: string[] = [];
+  if (typeof declined?.warning === "string" && declined.warning) warning.push(declined.warning);
+  if (body.approvalError) {
+    effect = effect.replace(PROMISED.approval, "Writes the lesson.");
+    warning.push(`It isn't approved yet: ${sentence(String(body.approvalError))}`);
+  }
+  // Its own words can hold a path of this computer.
+  if (body.memoryError) {
+    effect = effect.replace(PROMISED.memory, "").trim();
+    warning.push("The memory file it came from stays as it is: it was changed since, or it couldn't be written.");
+  }
+  // Other groups can have problems, too; "*" is all of them.
+  if (Array.isArray(body.problems) && body.problems.some((p: { group?: unknown } | null) => typeof p?.group === "string" && (p.group === "*" || p.group === body.group))) {
+    return { words: ["The approval is kept, but the copy that agents get couldn't be updated now. Dodd tries again the next time it delivers."], heed: true };
+  }
+  return { words: [effect, ...warning].filter(Boolean), heed: warning.length > 0 };
+}
 /** What the answer of a route means. `body`: null for one that isn't JSON, such as the page of a server in between. */
 export function outcomeOf(action: Pick<ReviewAction, "label" | "effect">, status: number, body: Record<string, unknown> | null): Outcome {
   if (status >= 200 && status < 300 && body) {
-    const declined = body.declined as { warning?: unknown } | undefined, came = body.outcome as { ref?: unknown } | undefined;
-    const warning = [declined?.warning, body.approvalError && `It isn't approved yet: ${sentence(String(body.approvalError))}`].filter((w): w is string => typeof w === "string" && w !== "");
+    const again = typeof body.status === "string" && Object.hasOwn(RECONCILED, body.status) ? RECONCILED[body.status] : undefined;
+    if (again) return again.state === "applied" ? { ...again, message: `${action.label}: ${again.message}` } : again;
+    const came = body.outcome as { ref?: unknown } | undefined, { words, heed } = cameOf(action.effect, body);
     const link = typeof came?.ref === "string" && /^https?:\/\//i.test(came.ref) ? came.ref : undefined;
-    return { state: "applied", message: [`${action.label}: ${action.effect}`, ...warning].join(" "), ...(warning.length ? { heed: true } : {}), ...(link ? { link } : {}) };
+    return { state: "applied", message: `${action.label}: ${words.join(" ")}`, ...(heed ? { heed } : {}), ...(link ? { link } : {}) };
   }
   // Without words of the dashboard itself nobody knows how far it came.
   if (!body) return status >= 500 || status < 300 ? { state: "uncertain" } : { state: "failed", message: `The dashboard answered with an error (${status}).` };
   if (status === 409 && body.reason === "decided") return { state: "already", at: typeof body.at === "string" ? body.at : null };
   const message = typeof body.error === "string" && body.error ? sentence(body.error) : `The dashboard answered with an error (${status}).`;
   return { state: "failed", message, ...(status === 409 && body.reason === "changed" ? { changed: true } : {}) };
+}
+
+/** One reading of an open item, as far as it says whether the item still waits. */
+interface Reading {
+  item?: unknown;
+  decided?: { at: string | null } | null;
+  asOf: string;
+  missing?: true;
+}
+/** A decision and the reading before it can be this close together, and still in this order. */
+const NEAR_MS = 2_000;
+/**
+ * What a new reading leaves of an open item. A decision takes nothing away: what is on the page is still what was decided on. `here`: what
+ * this page knows of a decision that it sent. "applied" also holds where the store keeps nothing of it, such as after the removal of a
+ * lesson, and until the answer to a "busy" one is there, nothing is said. A store that says when something was decided last can mean an
+ * older decision: a change that was taken back is gone, and nobody decided it.
+ */
+export function followed<T extends Reading>(was: T, now: T, here?: string): T {
+  if (!was.item || now.item) return now;
+  if (here === "busy") return was;
+  const old = Date.parse(now.decided?.at ?? "") < Date.parse(was.asOf) - NEAR_MS;
+  if (here === "applied" || was.decided || (now.decided && !old)) return { ...was, asOf: now.asOf, decided: now.decided ?? was.decided ?? { at: null } };
+  return { ...now, missing: true };
 }
 
 /** Longer than anything takes that a decision does, such as opening an issue. Without an end nobody could go on. */

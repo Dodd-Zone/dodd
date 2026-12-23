@@ -30,8 +30,8 @@ async function main() {
   await seedReview(workspace);
   const { loadReviewQueue } = await import("../lib/data/review-queue");
   const { loadOpenedItem, reviewRows } = await import("../lib/pages/review");
-  const { barOf, lookUp, NOT_POSTED, outcomeOf, readPosting, requestOf, sendDecision, unshown } = await import("../lib/review-decision");
-  const { KIND_NAMES, REVIEW_KINDS, reviewRequest } = await import("../lib/review-queue");
+  const { barOf, followed, lookUp, NOT_POSTED, outcomeOf, readPosting, requestOf, sendDecision, unshown } = await import("../lib/review-decision");
+  const { KIND_NAMES, PROMISED, REVIEW_KINDS, reviewRequest } = await import("../lib/review-queue");
   type Item = Awaited<ReturnType<typeof loadReviewQueue>>["items"][number];
   type Opened = Awaited<ReturnType<typeof loadOpenedItem>>;
   const queue = await loadReviewQueue();
@@ -128,6 +128,19 @@ async function main() {
     assert.deepEqual(outcomeOf(ACTION, 200, { approvalError: "the state is locked" }), { state: "applied", message: "Approve: Agents get it. It isn't approved yet: the state is locked.", heed: true });
     assert.deepEqual(outcomeOf(ACTION, 200, { outcome: { ref: "https://github.com/acme/orbit/issues/7" } }), { state: "applied", message: "Approve: Agents get it.", link: "https://github.com/acme/orbit/issues/7" });
     assert.equal("link" in outcomeOf(ACTION, 200, { outcome: { ref: "javascript:alert(1)" } }), false);
+    // What was promised before the press, and didn't come true, isn't repeated; and none of it goes by itself.
+    const accept = { label: "Accept", effect: `${PROMISED.approval} ${PROMISED.memory}` };
+    assert.ok(find("candidate:c-port").actions.some((a) => a.effect.startsWith(PROMISED.approval)), "the effect is made of the same words");
+    assert.deepEqual(outcomeOf(accept, 200, { memoryError: "EPERM: C:\\somewhere" }), { state: "applied", message: `Accept: ${PROMISED.approval} The memory file it came from stays as it is: it was changed since, or it couldn't be written.`, heed: true });
+    assert.deepEqual(outcomeOf(accept, 200, { approvalError: "the state is locked" }), { state: "applied", message: `Accept: Writes the lesson. ${PROMISED.memory} It isn't approved yet: the state is locked.`, heed: true });
+    for (const group of ["skill:claude/a", "*"]) assert.deepEqual(outcomeOf(ACTION, 200, { group: "skill:claude/a", problems: [{ group, code: "error", error: "C:\\somewhere" }] }), { state: "applied", message: "Approve: The approval is kept, but the copy that agents get couldn't be updated now. Dodd tries again the next time it delivers.", heed: true });
+    assert.deepEqual(outcomeOf(ACTION, 200, { group: "skill:claude/a", problems: [{ group: "skill:claude/b", code: "damaged" }] }), { state: "applied", message: "Approve: Agents get it." }, "another group's problem");
+    assert.deepEqual(outcomeOf(ACTION, 200, { status: "reconciled" }), { state: "applied", message: "Approve: All of its files were written, so it is done." });
+    for (const [status, words] of [["returned_to_review", /None of its files was written/], ["needs_decision", /it stays interrupted/]] as const) {
+      const outcome = outcomeOf(ACTION, 200, { status });
+      assert.equal(outcome.state === "failed" && outcome.still, true, `${status}: it still waits`);
+      assert.match((outcome as { message: string }).message, words);
+    }
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "decided", at: "2026-12-01T00:00:00.000Z" }), { state: "already", at: "2026-12-01T00:00:00.000Z" });
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "decided" }), { state: "already", at: null });
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "changed", error: "It changed" }), { state: "failed", message: "It changed.", changed: true });
@@ -135,6 +148,21 @@ async function main() {
     assert.deepEqual(outcomeOf(ACTION, 500, { error: "The file is locked" }), { state: "failed", message: "The file is locked." });
     assert.deepEqual(outcomeOf(ACTION, 403, null), { state: "failed", message: "The dashboard answered with an error (403)." });
     for (const status of [200, 502, 504]) assert.deepEqual(outcomeOf(ACTION, status, null), { state: "uncertain" }, `${status} without words of the dashboard: nobody knows`);
+  });
+
+  await check("an open item is told apart: decided here, decided elsewhere, gone, and waiting again", () => {
+    const was = { item: "it", decided: null, asOf: "2026-12-01T10:00:00.000Z" }, at = (time: string | null) => ({ decided: { at: time }, asOf: "2026-12-01T11:00:00.000Z" }), none = { missing: true as const, asOf: "2026-12-01T11:00:00.000Z" };
+    const after = (now: object, here?: string, before: object = was) => { const next = followed({ ...was, ...before }, now as typeof was & { missing?: true }, here); return [next.item, next.missing ? "gone" : next.decided ? next.decided.at : "waits"]; };
+    assert.deepEqual(after(at("2026-12-01T10:30:00.000Z")), ["it", "2026-12-01T10:30:00.000Z"]);
+    assert.deepEqual(after(at("2026-12-01T09:59:59.500Z")), ["it", "2026-12-01T09:59:59.500Z"], "just before the reading was over");
+    assert.deepEqual(after(at("2026-11-01T10:00:00.000Z")), [undefined, "gone"], "an older decision is not one about what stands here");
+    assert.deepEqual(after(at(null)), ["it", null], "a store that keeps no time");
+    assert.deepEqual(after(none), [undefined, "gone"]);
+    assert.deepEqual(after(none, "failed"), [undefined, "gone"]);
+    assert.deepEqual(after(none, "busy"), ["it", "waits"], "the answer comes, and then it is read again");
+    assert.deepEqual(after(none, "applied"), ["it", null], "decided here, and the store keeps nothing of it");
+    assert.deepEqual(after(none, undefined, { decided: { at: "2026-12-01T10:30:00.000Z" } }), ["it", "2026-12-01T10:30:00.000Z"], "and it stays decided with the next reading");
+    assert.deepEqual(after({ item: "new", decided: null, asOf: "2026-12-01T11:00:00.000Z" }, "applied"), ["new", "waits"]);
   });
 
   await check("a decision is sent once; a step before it that fails ends it; without an answer nobody says it failed", async () => {
@@ -217,6 +245,25 @@ async function main() {
     put(workspace, file, decided);
     const gone = await loadOpenedItem("candidate:c-port");
     assert.deepEqual([gone.item, gone.decided, gone.missing, gone.error], [null, { at: null }, undefined, undefined]);
+  });
+
+  await check("an open feedback report: kept elsewhere, rejected elsewhere, rejected here, and a refusal that comes late are told apart", async () => {
+    const { decideFeedback, feedbackDigest, getFeedback } = await import("@dodd/tasks/feedback");
+    const id = find("feedback:").id, ref = id.split(":")[1]!, state = path.join(workspace, ".dodd"), file = `.dodd/feedback/${ref}/report.json`, whole = fs.readFileSync(fileOf(workspace, file), "utf8");
+    const decide = (action: "keep" | "reject") => decideFeedback(state, ref, action, feedbackDigest(getFeedback(state, ref)!));
+    const was = await loadOpenedItem(id), now = async (here?: string) => { const next = followed(was, await loadOpenedItem(id), here); return [Boolean(next.item), next.missing ? "gone" : next.decided ? next.decided.at : "waits"]; };
+    assert.deepEqual([await now(), await now("failed")], [[true, "waits"], [true, "waits"]], "a refusal leaves it as it was");
+    decide("keep");
+    assert.deepEqual(await now(), [true, getFeedback(state, ref)!.keptAt]);
+    put(workspace, file, whole);
+    decide("reject");
+    assert.deepEqual(await now(), [false, "gone"], "nothing says that it was decided");
+    assert.deepEqual(await now("busy"), [true, "waits"], "nothing is said before the answer is there");
+    assert.deepEqual(await now("applied"), [true, null], "rejected on this page: it was decided, though its store keeps nothing");
+    put(workspace, file, whole);
+    // Each answer is all or nothing, so what was promised is what is said.
+    const words = Object.fromEntries(find("feedback:").actions.map((a) => [a.id, outcomeOf(a, 200, a.id === "keep" ? { state: "kept" } : { id: ref, deleted: true })]));
+    assert.deepEqual(words, { keep: { state: "applied", message: "Keep: Keeps the report in this workspace. Nothing is sent." }, reject: { state: "applied", message: "Reject: Deletes the report for good. Only the time is kept, and that a report was rejected." } });
   });
 
   console.log(`review-page selftest: ${passed} passed`);

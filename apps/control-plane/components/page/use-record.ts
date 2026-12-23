@@ -27,7 +27,8 @@ export interface ReadRecord<T> {
   read: () => Promise<void>;
 }
 
-/** What a new reading leaves of the last good one: "it was decided" takes nothing away from what is on the page. */
+/** What a new reading leaves of the last good one: "it was decided" takes nothing away from what is on the page. It also gets a reading
+ *  that found nothing, and can return one: `missing` is then "gone". */
 export type Follow<T> = (was: RecordView<T>, now: RecordView<T>) => RecordView<T>;
 
 /**
@@ -40,7 +41,8 @@ export function useRecord<T extends object>(from: string, id: string, { first, l
   const take = useCallback((view: RecordView<T>) => {
     setKept((was) => {
       const before = was?.id === id ? was.good : null;
-      return { id, view, good: view.missing || view.error ? before : before && follow ? follow(before, view) : view };
+      const next = before && follow && !view.error ? follow(before, view) : view;
+      return { id, view: next, good: next.missing || next.error ? before : next };
     });
   }, [id, follow]);
 

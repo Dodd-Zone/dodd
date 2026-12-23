@@ -18,6 +18,12 @@ import type { ReviewRole } from "@/lib/review-state";
 import { isOpen, LESSON_WORD, updateWord } from "@/lib/review-index";
 import { approvalOf, groupName, KIND_WORD, STATE_WORD } from "@/lib/activation-view";
 
+/** What an effect promises and the answer may take back: the confirmation then doesn't repeat it (lib/review-decision.ts). */
+export const PROMISED = {
+  memory: "The memory file it came from is replaced by a pointer to the lesson.",
+  approval: "Writes the lesson and approves it: agents get it from now on.",
+} as const;
+
 export type ReviewKind = "question" | "candidate" | "lesson" | "update" | "activation" | "proposal" | "inbound" | "feedback";
 
 export interface ReviewQueue {
@@ -329,9 +335,9 @@ const candidate: Adapter<CandidateRecord> = {
     const first = held ? { first: call("admit") } : {};
     // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
     const memory = item.source.kind === "memory", outside = staging && memory, risk = memory ? "outside" as const : null;
-    const pointer = memory ? ["The memory file it came from is replaced by a pointer to the lesson."] : [];
+    const pointer = memory ? [PROMISED.memory] : [];
     const writes = [
-      lessonsOn ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.",
+      lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once lessons are switched on.",
       ...(always ? ["It goes to every session."] : []), ...(guard ? [guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
       ...(prompts.length ? [`Its trigger ${quote(prompts[0], 80)} fits nearly every message.`] : []),
       ...pointer,

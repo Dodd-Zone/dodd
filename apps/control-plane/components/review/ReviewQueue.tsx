@@ -5,7 +5,7 @@
 // Pinned by scripts/review-page.selftest.ts and e2e/specs/38-review-list.spec.mjs.
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, InlineAlert, Key, LinkButton, RiskMark, Row, RowFact, Tag, Time, type GroupHeaderProps } from "@dodd/ui";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
@@ -13,6 +13,7 @@ import type { Loading } from "@/components/page/use-page-view";
 import { NONE } from "@/lib/filter-params";
 import { choose, search, several, type ListFields } from "@/lib/pages/list-spec";
 import type { ReviewGroup, ReviewPage, ReviewRow } from "@/lib/pages/review";
+import { followed } from "@/lib/review-decision";
 import { KIND_NAMES, REVIEW_KINDS, type ReviewNotice } from "@/lib/review-queue";
 import { AtLeast, DecisionsContext, useDecisions, type Decisions } from "./decisions";
 import { REVIEW_ITEM, statusOf } from "./ReviewPanel";
@@ -62,12 +63,14 @@ function OwnerRow({ action }: { action: Extract<ReviewRow, { group: "owner" }>["
 }
 
 export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
-  const opened = useRecordPanel(REVIEW_ITEM);
   // The latest one: work that began before the last drawing ends with it.
-  const latest = useRef(opened);
-  useEffect(() => { latest.current = opened; });
-  const go = useMemo<Decisions["go"]>(() => (id) => (id === null ? latest.current.close() : latest.current.go(id)), []);
+  const latest = useRef<{ go: (id: string) => void; close: () => void } | null>(null);
+  const go = useMemo<Decisions["go"]>(() => (id) => (id === null ? latest.current?.close() : latest.current?.go(id)), []);
   const decisions = useDecisions(go);
+  // `now` of any drawing says how it is at this moment.
+  const [kind] = useState(() => ({ ...REVIEW_ITEM, follow: ((was, now) => followed(was, now, decisions.now(was.item?.id ?? "")?.state)) satisfies typeof REVIEW_ITEM.follow }));
+  const opened = useRecordPanel(kind);
+  useEffect(() => { latest.current = opened; });
   return (
     <DecisionsContext.Provider value={decisions}>
       <ListPage<ReviewPage>

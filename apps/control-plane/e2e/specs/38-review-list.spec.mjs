@@ -62,10 +62,10 @@ const press = async (page, name) => {
   await button(page, name).click();
 };
 /** Holds the requests to a route back until the function it returns is called. */
-async function hold(page, pathname) {
+async function hold(page, pathname, then = "continue") {
   let go;
   const gate = new Promise((ok) => { go = ok; });
-  await page.route((u) => u.pathname === pathname, async (route) => { await gate; await route.continue(); });
+  await page.route((u) => u.pathname === pathname, async (route) => { await gate; await route[then](); });
   return go;
 }
 /** Every file of the workspace with its time of change. */
@@ -186,6 +186,20 @@ flow("review.changed", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal((await stored(id)).status, "decided"));
   assert.equal(writes().length, 2);
 
+  // An answer that says it was done and the item waits all the same: why is said together with the new revision.
+  writeLesson(ws, "quince", { summary: "Quince, the third text." });
+  await go(at(id));
+  await panel(page).getByText("Quince, the third text.").first().waitFor();
+  await settled(page);
+  await reviewed(page);
+  await page.route((u) => u.pathname === "/api/lessons/quince", (route) => {
+    writeLesson(ws, "quince", { summary: "Quince, the fourth text." });
+    return route.fulfill({ json: { status: "returned_to_review" } });
+  });
+  await button(page, "Approve").click();
+  await bar(page).getByText("None of its files was written, so nothing is left to reconcile. It waits here as before; review the new revision").waitFor();
+  await page.unrouteAll();
+
   // An activation, the same: the server compares the digests of the texts that stood here.
   const skill = writeSkill(ws, "quince", "First.");
   await go(at(skill, "&pane=compare"));
@@ -212,12 +226,26 @@ flow("review.typed", desktop, async ({ page, go }) => {
   await panel(page).getByText("Another summary.").first().waitFor();
 
   // Leaving asks first; staying keeps it.
-  await page.locator('nav a[href="/projects"]').first().click();
   const asks = page.getByRole("alertdialog");
-  await asks.waitFor();
-  await page.keyboard.press("Escape");
-  await asks.waitFor({ state: "detached" });
+  const stay = async () => {
+    await page.locator('nav a[href="/projects"]').first().click();
+    await asks.waitFor();
+    await page.keyboard.press("Escape");
+    await asks.waitFor({ state: "detached" });
+  };
+  await stay();
   assert.equal(await noteOf(page).inputValue(), "Built in the last release.");
+  // Also while the answer is on its way: it can be a refusal.
+  await whileFailing(page, "/api/proposals", async () => {
+    const letGo = await hold(page, "/api/proposals", "fallback");
+    await press(page, "Already done");
+    await eventually(async () => assert.equal(await state(page), "busy"));
+    await stay();
+    letGo();
+    await bar(page).getByRole("alert").filter({ hasText: "The file is locked." }).waitFor();
+    assert.equal(await noteOf(page).inputValue(), "Built in the last release.");
+  }, { writes: true });
+  await page.unrouteAll();
   await press(page, "Already done");
   await eventually(async () => assert.equal((await stored(id)).status, "decided"));
 });
@@ -259,7 +287,7 @@ flow("review.elsewhere", both, async ({ page, ctx, phone, go }) => {
 });
 
 flow("review.once", desktop, async ({ page, go }) => {
-  const ids = ["kiwi01", "kiwi02", "kiwi03"].map((name, i) => addQuestion(ws, name, `Kiwi ${i + 1}?`, { hours: 9 - i }));
+  const ids = ["kiwi01", "kiwi02", "kiwi03", "kiwi04"].map((name, i) => addQuestion(ws, name, `Kiwi ${i + 1}?`, { hours: 9 - i }));
   const writes = watchWrites(page);
   await go(url("?q=kiwi"));
   await openRow(page, "Kiwi 1");
@@ -276,6 +304,13 @@ flow("review.once", desktop, async ({ page, go }) => {
   await page.keyboard.up("Enter");
   await opened(page, ids[2], "Kiwi 3");
   assert.deepEqual([writes().length, (await stored(ids[2])).status], [2, "waiting"], "a held key doesn't decide the next one");
+  // Somebody who types elsewhere keeps the field.
+  await press(page, "Yes");
+  await said(page).waitFor();
+  await page.locator(".dodd-page input[type='search']").focus();
+  await page.waitForTimeout(2600); // longer than the words stand
+  assert.equal(query(page).get("item"), ids[2]);
+  assert.equal(await page.evaluate(() => document.activeElement.matches("input")), true, "the focus stays in the search");
 });
 
 flow("review.post", desktop, async ({ page, go }) => {
@@ -387,7 +422,7 @@ flow("review.gone", desktop, async ({ page, go }) => {
   await button(page, "Accept").waitFor();
   editQueue(ws, "candidate", (all) => all.splice(all.findIndex((i) => i.cid === "c-prune"), 1));
   await press(page, "Accept");
-  await panel(page).getByText("This item isn't there any more: it was removed or replaced without a decision.").waitFor();
+  await panel(page).getByText("This item doesn't wait any more, and nothing records a decision about it.").waitFor();
   assert.equal(await button(page, "Accept").getAttribute("aria-disabled"), "true");
 });
 
@@ -404,8 +439,8 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   await press(page, "Keep");
   await said(page).filter({ hasText: "Nothing is sent." }).waitFor();
   await eventually(async () => assert.equal((await stored(keep)).status, "decided"));
-  await go(url(`?tab=history&item=${encodeURIComponent(keep)}`));
-  await heading(page).filter({ hasText: `Peach ${n}, to keep` }).waitFor();
+  const { rows: past } = await (await fetch(`${dashboard.base}/api/review/history?kind=feedback`)).json();
+  assert.deepEqual(past.filter((r) => r.id === keep).map((r) => [r.title, r.outcome, r.decidedBy]), [[`Peach ${n}, to keep`, "kept", "me"]]);
 
   // Reject asks once more. The report is gone then, and the panel says what was done, not that it was removed.
   await go(at(reject));
@@ -414,7 +449,7 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   await press(page, "Reject");
   await said(page).filter({ hasText: "Deletes the report for good." }).waitFor();
   await eventually(() => assert.equal(fs.existsSync(folder(reject)), false));
-  assert.equal(await page.getByText("This item isn't there any more").count(), 0);
+  assert.equal(await page.getByText("nothing records a decision").count(), 0, "it was decided here");
   await go(at(reject));
   await panel(page).getByText("Nothing waits under this address.").waitFor();
 
@@ -427,7 +462,57 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   await button(page, "Keep").click();
   await bar(page).getByText("review the new revision").waitFor();
   assert.equal((await stored(other)).status, "waiting");
+  await press(page, "Review it");
+  // An answer that comes late and is a refusal: the report is there, and can still be decided.
+  const route = `/api/feedback/${other.split(":")[1]}`;
+  await whileFailing(page, route, async () => {
+    const letGo = await hold(page, route, "fallback");
+    await press(page, "Reject");
+    await press(page, "Reject");
+    await eventually(async () => assert.equal(await state(page), "busy"));
+    letGo();
+    await bar(page).getByRole("alert").filter({ hasText: "The file is locked." }).waitFor();
+  }, { writes: true });
+  await page.unrouteAll();
+  assert.equal((await stored(other)).status, "waiting");
+  // Rejected elsewhere: it is deleted, so nobody can say that it was decided.
   fs.rmSync(folder(other), { recursive: true });
+  await press(page, "Keep");
+  await panel(page).getByText("nothing records a decision about it").waitFor();
+  assert.equal(await panel(page).getByText("Already decided").count(), 0);
+  // Kept elsewhere: the store has the time.
+  const kept = addFeedback(ws, `Peach ${n}, kept elsewhere`, { hours: 1 }), of = path.join(folder(kept), "report.json");
+  await go(at(kept));
+  await button(page, "Reject").waitFor();
+  await settled(page);
+  fs.writeFileSync(of, JSON.stringify({ ...JSON.parse(fs.readFileSync(of, "utf8")), state: "kept", keptAt: new Date().toISOString() }));
+  await press(page, "Reject");
+  await press(page, "Reject");
+  await said(page).filter({ hasText: /Already decided .*\. Nothing was written again/ }).waitFor();
+  assert.ok(fs.existsSync(of), "a kept report isn't deleted by an old page");
+});
+
+// The store of the lessons keeps only what is approved now: nothing of a removal, and nothing of a change that was taken back.
+flow("review.lesson-gone", desktop, async ({ page, go }) => {
+  const text = writeLesson(ws, "quote-paths", { summary: "Another summary." });
+  await go(at(text));
+  await panel(page).getByText("Another summary.").first().waitFor();
+  await settled(page);
+  await reviewed(page);
+  writeLesson(ws, "quote-paths");
+  await button(page, "Approve").click();
+  await panel(page).getByText("nothing records a decision about it").waitFor();
+  assert.equal(await panel(page).getByText("Already decided").count(), 0, "the approval of the version before is no decision about this change");
+
+  fs.rmSync(path.join(small, "content", "vault", "lessons", "read-first"), { recursive: true });
+  await go(`${quiet.base}/review?item=${encodeURIComponent("lesson:read-first")}`);
+  await button(page, "Approve removal").waitFor();
+  await settled(page);
+  await reviewed(page);
+  await button(page, "Approve removal").click();
+  await said(page).filter({ hasText: "Agents no longer get this lesson." }).waitFor();
+  await bar(page).getByText("Queue clear · nothing waits for you").waitFor();
+  assert.equal(await panel(page).getByText("nothing records a decision").count(), 0, "it was decided here");
 });
 
 flow("review.unshown", both, async ({ page, go }) => {
@@ -475,6 +560,20 @@ flow("review.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go, s
   await page.locator(".topbar [data-part='back']").click();
   await panel(page).waitFor({ state: "detached" });
   assert.equal(page.url(), list);
+
+  // "Review it" leads to the beginning of the new text, whatever scrolls.
+  const long = (summary) => writeLesson(ws, "long-one", { summary, body: Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of a long lesson.`).join("\n\n") });
+  await go(at(long("The first text.")));
+  await button(page, "Approve").waitFor();
+  await settled(page);
+  await reviewed(page);
+  long("The second text.");
+  const top = () => page.evaluate(() => { let most = 0; for (let e = document.querySelector(".dodd-panel"); e; e = e.parentElement) most = Math.max(most, e.scrollTop); return most; });
+  await page.evaluate(() => { for (let e = document.querySelector(".dodd-panel"); e; e = e.parentElement) e.scrollTop = e.scrollHeight; });
+  assert.ok((await top()) > 200, "it is long enough to scroll");
+  await button(page, "Approve").click();
+  await press(page, "Review it");
+  await eventually(async () => assert.equal(await top(), 0));
 });
 
 // After the others: it takes items away that they count.
