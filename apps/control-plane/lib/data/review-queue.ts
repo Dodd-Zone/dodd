@@ -18,17 +18,21 @@ import { feedbackDigest, feedbackTitle, readFeedback } from "@dodd/tasks/feedbac
 import { discoverJobDefinitions, loadWorkspaceConfig } from "@dodd/jobs";
 import { broadPrompts, changesAskedOf, currentSetPreview as lessonSet, heldOrder, ID_RE, lessonFromCandidate, LESSONS_DIR, parseFrontmatter, readQueue, shownDigest, validateLesson, type QueueItem, type Triggers } from "@dodd/lessons";
 import { parseSessionPath, sessionIdsInHead } from "@dodd/lessons/session-roots";
-import { currentSetPreview as activationSet } from "@dodd/activation";
+import { currentSetPreview as activationSet, SKILL_ROOTS } from "@dodd/activation";
 import { parseInboundDecisionId } from "@dodd/core-lib/inbound-contract";
 import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { groupName, KIND_WORD, PROBLEM_WORD } from "@/lib/activation-view";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed, inboundCachedDecisions } from "@/lib/data/inbound";
 import { getProposalsState } from "@/lib/data/proposals";
 import { isRefused, loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore } from "@/lib/data/tasks";
+import { counted } from "@/lib/pages/words";
+import { pausedLine, pausedWords } from "@/lib/review-paused";
 import { readReviewInput, type ReviewSources } from "@/lib/review-reader";
 import { isStaging } from "@/lib/staging";
-import { buildReviewQueue, isAnswer, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewEdit, type ReviewKind, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewReach, type ReviewRecord, type ReviewTarget, type ReviewUnread } from "@/lib/review-queue";
+import { visible } from "@/lib/unseen";
+import { buildReviewQueue, clean, isAnswer, roadmapOwnerActions, type InboundRecord, type ReviewAskedBy, type ReviewEdit, type ReviewKind, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewReach, type ReviewRecord, type ReviewSet, type ReviewTarget, type ReviewUnread } from "@/lib/review-queue";
 
 /** How long the list waits for the Inbound feed: a provider that hangs can't hold the page longer than this. */
 const INBOUND_WAIT_MS = 8_000;
@@ -135,21 +139,33 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
   const paused = shared?.lessons?.paused ?? 0;
   if (paused && !options.itemsOnly) {
     read("lesson", "The set of lessons to approve can't be read.", () => {
-      const expected = Object.fromEntries(lessonSet(WORKSPACE_ROOT).approve.map((l) => [l.id, l.digest]));
-      notices.push(pausedNotice("lesson", paused < 0, "/api/lessons", { action: "approve-current", expected, confirmed: true }));
+      const set = lessonSet(WORKSPACE_ROOT), expected = Object.fromEntries(set.approve.map((l) => [l.id, l.digest]));
+      notices.push(pausedNotice("lesson", paused < 0, "/api/lessons", { action: "approve-current", expected, confirmed: true }, {
+        remark: set.source === "head" ? "The lessons as they are committed." : "The lessons as their files are now: this workspace has no Git history.",
+        approve: set.approve.map((l) => ({ id: l.id, kind: "Lesson", name: clean(l.title) || l.id, note: [l.id, l.uncommitted ? "changed since the commit, and that waits for its own approval" : ""].filter(Boolean).join(" · "), commands: [] })),
+        waiting: [...set.notInGit.map((name) => ({ name, reason: "isn't committed yet" })), ...set.tooLarge.map((name) => ({ name, reason: "is over 64 KB, so no agent gets it until it is shorter" })), ...set.invalid.map((name) => ({ name, reason: "isn't a valid lesson" }))],
+      }));
     }, options.storeFailed);
   }
   // With the items only there is no notice to say it, so a damaged approval record is named as unread.
-  if (paused < 0 && options.itemsOnly) unread.push({ source: "lesson", reason: "The record of approved lessons is damaged or can't be read." });
+  if (paused < 0 && options.itemsOnly) unread.push({ source: "lesson", reason: pausedLine("lesson", true) });
   const act = wants("activation") ? shared?.activation : null;
-  if (act?.status === "corrupt" && options.itemsOnly) unread.push({ source: "activation", reason: "The record of approved skills, checks and apps is damaged or can't be read." });
+  if (act?.status === "corrupt" && options.itemsOnly) unread.push({ source: "activation", reason: pausedLine("activation", true) });
   if (act?.status === "ok") {
     // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
     for (const group of act.groups) records.push({ kind: "activation", record: { group, project: projectKey(/^(?:view|check):([^/]+)\//.exec(group.group)?.[1]) } });
   } else if (act && !options.itemsOnly) {
     read("activation", "The set of skills, checks and apps to approve can't be read.", () => {
-      const expected = Object.fromEntries(activationSet(WORKSPACE_ROOT).approve.map((g) => [g.group, g.digest]));
-      notices.push(pausedNotice("activation", act.status === "corrupt", "/api/activation", { action: "approve-current", expected, confirmed: true, replaceDamaged: act.status === "corrupt" }));
+      for (const { dir } of Object.values(SKILL_ROOTS)) mustOpen(path.join(WORKSPACE_ROOT, ...dir));
+      const set = activationSet(WORKSPACE_ROOT), expected = Object.fromEntries(set.approve.map((g) => [g.group, g.digest]));
+      notices.push(pausedNotice("activation", act.status === "corrupt", "/api/activation", { action: "approve-current", expected, confirmed: true, replaceDamaged: act.status === "corrupt" }, {
+        remark: `${set.source === "head" ? "The skills as they are committed." : "The skills as their files are now: this workspace has no Git history."} The code of an app is never part of it: that gets its own approval.`,
+        approve: set.approve.map((g) => ({
+          id: g.group, kind: KIND_WORD[g.kind], name: visible(groupName(g.group)), commands: (g.commands ?? []).map((c) => ({ label: visible(c.label), command: visible(c.command) })),
+          note: [counted(g.count, g.kind === "check" ? "command" : "file"), g.uncommitted ? "changed since the commit, and that waits for its own approval" : ""].filter(Boolean).join(" · "),
+        })),
+        waiting: set.waiting.map((w) => ({ name: visible(groupName(w.group)), reason: w.reason === "not-committed" ? "isn't committed yet" : Object.hasOwn(PROBLEM_WORD, w.reason) ? PROBLEM_WORD[w.reason]! : "can't be read" })),
+      }));
     }, options.storeFailed);
   }
 
@@ -299,13 +315,23 @@ function changedAt(file: string): string | null {
   }
 }
 
-function pausedNotice(kind: ReviewNotice["kind"], damaged: boolean, route: string, body: { expected: Record<string, string> } & Record<string, unknown>): ReviewNotice {
-  const what = kind === "lesson" ? "Lessons are" : "Activation is", n = Object.keys(body.expected).length;
-  const effect = kind === "lesson" ? "Agents get no lesson until you approve the current set." : "Skills, checks and apps aren't delivered until you approve the current set.";
+/** A folder that isn't there is empty, also where a file has its name. One that can't be opened would look the same in the set, so that set isn't offered. */
+function mustOpen(dir: string): void {
+  try {
+    fs.readdirSync(dir);
+  } catch (e) {
+    if (!["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+  }
+}
+
+function pausedNotice(kind: ReviewNotice["kind"], damaged: boolean, route: string, body: { expected: Record<string, string> } & Record<string, unknown>, set: ReviewSet): ReviewNotice {
+  const n = set.approve.length;
+  // An empty set of skills can be approved, too: only then each later one waits here by itself. Lessons are paused only where there are some.
+  const effect = n ? `Approves the ${n === 1 ? "one shown and starts delivering it" : `${n} shown and starts delivering them`}.` : "Nothing is there to deliver yet. From then on each new one waits here for its own approval.";
   return {
-    id: kind === "lesson" ? "lessons-paused" : "activation-paused", kind, title: `${what} paused on this machine`, effect,
+    id: kind === "lesson" ? "lessons-paused" : "activation-paused", kind, ...pausedWords(kind, damaged), set,
     state: { word: damaged ? "Approval record damaged" : "Not approved yet", role: "warn" },
-    actions: n ? [{ id: "approve-current", label: "Approve current set", effect: `Approves the ${n} shown and starts delivering them.`, risk: null, primary: true, needs: ["confirm"], call: { method: "POST", path: route, body } }] : [],
+    actions: n || kind === "activation" ? [{ id: "approve-current", label: "Approve current set", effect: `${effect}${damaged ? " The damaged record is kept beside the new one." : ""}`, risk: null, primary: true, needs: ["confirm"], call: { method: "POST", path: route, body } }] : [],
   };
 }
 

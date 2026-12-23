@@ -19,9 +19,10 @@ const inVersions = (id: string) => `/system?tab=versions&pack=${encodeURICompone
 const show = (v: unknown): string => (v === undefined || v === null || v === "" ? "not set" : typeof v === "string" ? v : JSON.stringify(v));
 
 /** How the checkout stands against its releases, worst first. */
-function releaseLine(release: { newer: string | null; atTag: string | null; uncommitted: number } | null): { severity: Severity; text: string } {
+function releaseLine(release: { newer: string | null; atTag: string | null; uncommitted: number | null } | null): { severity: Severity; text: string } {
   if (release?.newer) return { severity: "attention", text: `${release.newer} is out` };
   if (release?.uncommitted) return { severity: "attention", text: `${release.uncommitted} uncommitted change${release.uncommitted === 1 ? "" : "s"}` };
+  if (release && release.uncommitted === null) return { severity: "notice", text: "local changes not checked" };
   if (release?.atTag) return { severity: "success", text: `at release v${release.atTag}` };
   return { severity: "notice", text: releaseTagText(release) };
 }

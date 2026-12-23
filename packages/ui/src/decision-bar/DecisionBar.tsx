@@ -90,8 +90,8 @@ export interface DecisionBarProps {
   children?: ReactNode;
   /** Looks up what became of a decision, in the state `uncertain`. */
   onCheck?: () => void;
-  /** What follows when it is applied: `waiting`, `onNext`, `action`, `onAnnounced` of Applied confirmation. */
-  after?: Pick<AppliedConfirmationProps, 'waiting' | 'onNext' | 'action' | 'onAnnounced'>;
+  /** What follows when it is applied: `waiting`, `onNext`, `nextLabel`, `action`, `onAnnounced` of Applied confirmation. */
+  after?: Pick<AppliedConfirmationProps, 'waiting' | 'onNext' | 'nextLabel' | 'action' | 'onAnnounced'>;
   /** Names the bar for assistive technology. */
   label?: string;
   className?: string;

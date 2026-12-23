@@ -18,12 +18,13 @@ const ID = {
   codexB: "01a0aaaa-0000-7000-8000-0000000000b1",
 };
 
-function claudeTranscript(home: string, id: string, word: string) {
+/** `cwd`: the folder the session ran in; null: the transcript names none. */
+function claudeTranscript(home: string, id: string, word: string, cwd: string | null = home) {
   const dir = path.join(home, "projects", "C--fixture");
   fs.mkdirSync(dir, { recursive: true });
-  const line = { type: "user", sessionId: id, cwd: home, timestamp: new Date().toISOString(), message: { role: "user", content: prompt(word) } };
+  const line = { type: "user", sessionId: id, cwd: cwd ?? undefined, timestamp: new Date().toISOString(), message: { role: "user", content: prompt(word) } };
   // The deep (title) search skips transcripts shorter than five lines.
-  const reply = (n: number) => ({ type: "assistant", sessionId: id, cwd: home, timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "Looking at it, step " + n }] } });
+  const reply = (n: number) => ({ type: "assistant", sessionId: id, cwd: cwd ?? undefined, timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "Looking at it, step " + n }] } });
   fs.writeFileSync(path.join(dir, id + ".jsonl"), [line, reply(1), reply(2), reply(3), reply(4)].map((r) => JSON.stringify(r)).join("\n") + "\n");
 }
 
@@ -163,6 +164,48 @@ async function main() {
     assert.deepEqual(await sessionResumeInfo(ID.onlyA), { agent: "claude", cwd: claudeA, cwdExists: true });
     assert.deepEqual(await sessionResumeInfo(ID.codexA), { agent: "codex", cwd: codexA, cwdExists: true });
     assert.equal(await sessionResumeInfo("not-a-session-id"), null);
+
+    // Whether that folder is there is looked at on every request, though the transcript, and with it the answer kept, stays.
+    {
+      const [moved, homeless] = ["c1aude00-0000-4000-8000-0000000000f1", "c1aude00-0000-4000-8000-0000000000f2"];
+      const project = path.join(workspace, "a-worktree");
+      fs.mkdirSync(project);
+      claudeTranscript(claudeA, moved, "delta", project);
+      claudeTranscript(claudeA, homeless, "echo", null);
+      const there = async (id: string) => (await sessionResumeInfo(id))?.cwdExists;
+      assert.equal(await there(moved), true);
+      fs.rmdirSync(project);
+      assert.equal(await there(moved), false, "the folder is gone: a resume command must not lead into it");
+      assert.equal((await (await get("?detail=" + moved)).json()).cwdExists, false, "nor on the Sessions page");
+      fs.mkdirSync(project);
+      assert.equal(await there(moved), true, "and it is back");
+      // A transcript without a folder: the reader names the transcript's, which never counts as one.
+      assert.deepEqual([await there(homeless), await there(homeless)], [false, false]);
+    }
+
+    // One session log that can't be read takes no session out of the untracked ones, and none in.
+    {
+      const { bumpContentGeneration } = await import("../lib/content-watch");
+      const broken = path.join(workspace, "content", "missions", "general", "sessions", "2026-12-14-broken");
+      const file = path.join(broken, "summary.md");
+      const read = async () => {
+        bumpContentGeneration(); // the logs were read a moment ago
+        return (await untrackedSessions()).map((s) => s.sessionId).sort();
+      };
+      fs.mkdirSync(broken);
+      const whole = await read();
+      assert.ok(whole.includes(ID.onlyA), "there are sessions to keep");
+      // A folder where the file should be fails on every system.
+      fs.mkdirSync(file);
+      assert.deepEqual(await read(), whole, "damaged");
+      fs.rmdirSync(file);
+      fs.writeFileSync(file, `---\nsession_id: ${ID.onlyA}\n---\n# Logged\n`);
+      fs.chmodSync(file, 0);
+      let open = true;
+      try { fs.readFileSync(file); } catch { open = false; }
+      if (!open) assert.deepEqual(await read(), whole, "not allowed");
+      fs.rmSync(broken, { recursive: true });
+    }
 
     console.log("session data: extra Claude and Codex homes passed");
   } finally {

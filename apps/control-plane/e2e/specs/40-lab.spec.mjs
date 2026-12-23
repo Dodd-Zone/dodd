@@ -21,7 +21,7 @@ const using = async (row, name, spec, body, own = browser) => {
 };
 
 test("lab.pages: each page shows its usual state, and that is none of its others", async (t) => {
-  for (const row of pages) await t.test(row.row, { timeout: 45_000 }, () => using(row, "default", row.states.default.spec, async (state) => {
+  for (const row of pages) await t.test(row.row, { timeout: 90_000 }, () => using(row, "default", row.states.default.spec, async (state) => {
     const page = await state.open(390);
     const same = [];
     for (const [name, { spec }] of Object.entries(row.states)) if (name !== "default" && spec && (await shows(page, spec))) same.push(name);

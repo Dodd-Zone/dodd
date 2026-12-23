@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "The council queue job is no longer cut off in the middle when many pull requests wait — it ends in time by itself, and the next run goes on where it stopped."
+summary: "For people who work on Dodd: the council queue job is no longer cut off in the middle when many pull requests wait — it ends in time by itself, and the next run goes on where it stopped."
 ---
 
 ## What changed
