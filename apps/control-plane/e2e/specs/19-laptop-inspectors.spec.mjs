@@ -1,5 +1,5 @@
 // Case 19, laptop.inspectors: at 1280x720 an inspector's actions are on screen without scrolling the page, and a new
-// lesson's proposed values get the width. V60-24: Inbox (Archive note, Process note).
+// lesson's proposed values get the width. V60-24: Inbox (Create, Delete).
 // V60-27: Review > Lessons shows "No approved version" once, and the triggers row is above the approval footer.
 // (V60-06, the Activation summary, is covered by scripts/activation-page.selftest.ts: its fixture is examples-only.)
 import assert from "node:assert/strict";
@@ -15,9 +15,11 @@ const inView = async (locator, what) => {
 flow("laptop.inspectors", { kinds: ["low"] }, async ({ page, go }) => {
   await go("/inbox");
   await page.locator(".dodd-page .dodd-row a").first().click();
-  const note = page.locator(".c-inspector").last();
-  await inView(note.getByRole("button", { name: /^Archive note/ }), "Archive note");
-  await inView(note.getByRole("button", { name: /^Process note/ }), "Process note");
+  const note = page.locator(".dodd-panel");
+  for (const name of ["Create", "Delete"]) {
+    await note.getByRole("button", { name, exact: true }).waitFor();
+    await inView(note.getByRole("button", { name, exact: true }), name);
+  }
 
   await go("/review/lessons?lesson=brand-new-lesson");
   assert.equal(await page.getByText("(not approved)").count(), 0, "a new lesson repeats (not approved) in every row");

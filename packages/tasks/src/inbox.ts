@@ -373,6 +373,38 @@ export function findTriaged(contentDir: string, noteId: string): TriagedNote | n
   return null;
 }
 
+const ARCHIVED_ID = /^inbox\/triaged\/\d{4}-\d{2}\/([^/\\]+\.md)$/;
+
+/** A note that was archived without a task: its file, its name and what stands in it. One that became tasks is their record, so it is refused. */
+function archivedNote(contentDir: string, archivedId: string): { name: string; file: string; data: Record<string, unknown>; body: string } {
+  const name = ARCHIVED_ID.exec(archivedId)?.[1];
+  const file = join(contentDir, ...archivedId.split("/"));
+  if (!name || !existsSync(file)) throw new InboxNoteNotFoundError(archivedId);
+  const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
+  if (Array.isArray(data.became) && data.became.length) throw new InboxNoteInvalidError("this note became a task, so it stays with the processed ones");
+  return { name, file, data, body };
+}
+
+/** The name, or the first free one after it: "x.md", "x-2.md". */
+function freeName(dir: string, name: string): string {
+  let free = name;
+  for (let n = 2; existsSync(join(dir, free)); n++) free = name.replace(/\.md$/, `-${n}.md`);
+  return free;
+}
+
+/** Take an archived note back into the inbox, under the name it had there unless another note has it by now. The new file is
+ *  written before the old one is removed, as in archiveNote. Returns its inbox id. */
+export function unarchiveNote(contentDir: string, archivedId: string): string {
+  const { name, file, data, body } = archivedNote(contentDir, archivedId);
+  const { triaged: _when, triaged_from: from, triage_reason: _why, became: _tasks, ...fields } = data;
+  const dir = join(contentDir, "inbox");
+  const target = freeName(dir, (typeof from === "string" && NOTE_ID.exec(from)?.[1]) || name);
+  writeFileAtomic(join(dir, target), joinFrontmatter(fields, body));
+  unlinkSync(file);
+  recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `inbox/${target}`, title: titleOf({ data, body }, target), detail: "back from the archive", captured: capturedOf(data) });
+  return `inbox/${target}`;
+}
+
 // --- deleting (to the trash) ---
 
 export interface TrashedNote {
@@ -382,14 +414,13 @@ export interface TrashedNote {
   deleted: string;
 }
 
-/** Delete a note: it moves to content/.trash/inbox/ (a later note of the same
- *  name gets a numbered file there), where restoreNote finds it. */
+/** Delete a note, one that waits or an archived one: it moves to content/.trash/inbox/ (a later note
+ *  of the same name gets a numbered file there), where restoreNote finds it. */
 export function trashNote(contentDir: string, noteId: string): string {
-  const { name, file } = notePath(contentDir, noteId);
+  const { name, file } = ARCHIVED_ID.test(noteId) ? archivedNote(contentDir, noteId) : notePath(contentDir, noteId);
   const dir = join(contentDir, ".trash", "inbox");
   mkdirSync(dir, { recursive: true });
-  let target = name;
-  for (let n = 2; existsSync(join(dir, target)); n++) target = name.replace(/\.md$/, `-${n}.md`);
+  const target = freeName(dir, name);
   const { data } = splitFrontmatter(readFileSync(file, "utf8"));
   renameSync(file, join(dir, target));
   recordActivity(stateDirOf(contentDir), { kind: "inbox.deleted", ref: `inbox/${target}`, title: String(data.title ?? noteId), detail: "moved to the trash", captured: capturedOf(data) });
@@ -409,17 +440,18 @@ export function trashedNotes(contentDir: string): TrashedNote[] {
     .sort((a, b) => b.deleted.localeCompare(a.deleted));
 }
 
-/** Put a trashed note back in the inbox. Returns its inbox id. */
+/** Put a trashed note back where it was: into the inbox, or among the archived ones. Returns its id there. */
 export function restoreNote(contentDir: string, trashedId: string): string {
   const m = NOTE_ID.exec(trashedId);
   const from = m ? join(contentDir, ".trash", "inbox", m[1]) : "";
   if (!m || !existsSync(from)) throw new InboxNoteNotFoundError(trashedId);
-  const dir = join(contentDir, "inbox");
+  const { data } = splitFrontmatter(readFileSync(from, "utf8"));
+  const archived = Date.parse(String(data.triaged ?? ""));
+  const folder = Number.isNaN(archived) ? "inbox" : `inbox/triaged/${localDate(new Date(archived)).slice(0, 7)}`;
+  const dir = join(contentDir, ...folder.split("/"));
   mkdirSync(dir, { recursive: true });
-  let target = m[1];
-  for (let n = 2; existsSync(join(dir, target)); n++) target = m[1].replace(/\.md$/, `-${n}.md`);
+  const target = freeName(dir, m[1]);
   renameSync(from, join(dir, target));
-  const { data } = splitFrontmatter(readFileSync(join(dir, target), "utf8"));
-  recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `inbox/${target}`, title: String(data.title ?? target), detail: "restored from the trash", captured: capturedOf(data) });
-  return `inbox/${target}`;
+  recordActivity(stateDirOf(contentDir), { kind: "inbox.restored", ref: `${folder}/${target}`, title: String(data.title ?? target), detail: "restored from the trash", captured: capturedOf(data) });
+  return `${folder}/${target}`;
 }

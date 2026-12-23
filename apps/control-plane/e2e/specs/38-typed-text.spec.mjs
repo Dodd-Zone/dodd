@@ -1,5 +1,5 @@
-// What is typed into the dialogs of the shell and not sent is kept (lib/typed-text.ts): Escape, a press beside the dialog and a reload don't
-// lose it, Cancel throws it away. Capture asks before that. The same for a task is in 39-task-panel.spec.mjs.
+// What is typed into Capture and not sent is kept (lib/typed-text.ts): Escape, a press beside the dialog and a reload don't lose it, and Cancel
+// asks before it throws it away. The same for a task is in 39-task-panel.spec.mjs, for a note of the Inbox in 32-inbox-list.spec.mjs.
 import assert from "node:assert/strict";
 import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -61,17 +61,16 @@ flow("typed.capture", { server: "rw" }, async ({ page, phone, go }) => {
 flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
   const note = await (await page.request.post(`${base}/api/inbox`, { headers: { Origin: base }, data: { text: `A note to process ${Date.now() % 100000}`, source: "capture" } })).json();
   assert.ok(note.id, JSON.stringify(note));
-  const title = page.locator("#process-title-input");
-  const open = async () => {
-    await page.locator("#reader").getByRole("button", { name: "Process", exact: true }).click();
-    await eventually(async () => assert.notEqual(await title.inputValue(), ""));
-  };
   await go(`/library?item=${encodeURIComponent(note.id)}`);
-  await open();
-  const was = await title.inputValue();
+  await page.locator("#reader").getByRole("button", { name: "Process", exact: true }).click();
+  await page.waitForURL((u) => u.pathname === "/inbox" && u.searchParams.get("note") === note.id);
+  const title = page.locator(".dodd-panel").getByLabel("Title", { exact: true });
   await title.fill("A better title");
-  await title.press("Escape");
-  await page.locator("#process").waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await page.locator(".dodd-panel").waitFor({ state: "detached" });
+  await go(`/inbox?note=${encodeURIComponent(note.id)}`);
+  await eventually(async () => assert.equal(await title.inputValue(), "A better title"));
+});
   await open();
   assert.equal(await title.inputValue(), "A better title");
   await page.locator("#process-cancel").click();

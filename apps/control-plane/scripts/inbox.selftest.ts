@@ -1,6 +1,7 @@
 // Self-test: the Inbox list and its panel (components/inbox), drawn without a browser, and the words and times of a note.
 //   - the notes that wait are shown first, each one link with its age and source; the address finds the processed and archived ones;
-//   - the panel says what became of a note that has left, and that a note is gone;
+//   - among others a note that waits says so;
+//   - the panel offers what can be done with a note, says what became of one that has left, and what was typed about one that is gone;
 //   - the old /library?view=inbox leads to the Inbox and keeps the open note only when it is an inbox note.
 // What is read is in inbox-read.selftest.ts, the rest in e2e/specs/32-inbox-list.spec.mjs.
 // Run: node --import tsx scripts/inbox.selftest.ts
@@ -8,12 +9,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { agoValue, capturedAt, inboxHref, noteStamp, sourceLabel } from "../lib/inbox-notes";
-import type { ListedNote } from "../lib/pages/inbox";
+import { agoValue, capturedAt, inboxHref, noteStamp, shownTitle, sourceLabel } from "../lib/inbox-notes";
+import type { ListedNote, NoteRecord } from "../lib/pages/inbox";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const note = (name: string, title: string, hoursAgo: number, over: Partial<ListedNote> = {}): ListedNote => ({
-  id: `inbox/${name}.md`, file: `inbox/${name}.md`, status: "waiting", title, text: `${title}: more about ${name}`, when: new Date(NOW - hoursAgo * 3600_000).toISOString(), became: [], ...over,
+  id: `inbox/${name}.md`, file: `inbox/${name}.md`, status: "waiting", title, text: `${title}: more about ${name}`, captured: "", when: new Date(NOW - hoursAgo * 3600_000).toISOString(), became: [], ...over,
 });
 const ROWS = [
   note("a", "Call the vendor", 2, { source: "capture" }),
@@ -23,7 +24,7 @@ const ROWS = [
   note("e", "Done already", 70, { status: "archived", file: "inbox/triaged/2026-12/e.md", reason: "duplicate" }),
 ];
 
-test("the Inbox list and its panel", async () => {
+test("the Inbox list", async () => {
   (globalThis as { React?: unknown }).React = await import("react");
   const { InboxList } = await import("../components/inbox/InboxList");
   const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
@@ -44,6 +45,7 @@ test("the Inbox list and its panel", async () => {
   assert.ok(plain.rows[2]!.includes("2 days ago"));
   assert.ok(plain.rows.every((row) => row.match(/<a /g)?.length === 1 && !row.includes("Waiting")), "one row is one link");
   assert.deepEqual([draw("status=all").found, draw("status=processed").found, draw("status=archived").found], ["abcde", "d", "e"]);
+  assert.deepEqual(draw("status=all").rows.map((row) => /Waiting|Processed|Archived/.exec(row)?.[0]), ["Waiting", "Waiting", "Waiting", "Processed", "Archived"], "every row says where its note is");
   assert.ok(draw("status=processed").rows[0]!.includes("Processed") && draw("status=archived").rows[0]!.includes("Archived"));
   assert.deepEqual([draw("q=VENDOR+call").found, draw("q=retention+about").found, draw("q=vendor+snapshot").found], ["a", "b", ""], "every word, in the title or the text");
   assert.match(draw("q=snapshot").rows[0]!, /href="\/inbox\?q=snapshot&amp;note=inbox%2Fb\.md"/, "a row keeps the search");
@@ -58,39 +60,52 @@ test("the Inbox list and its panel", async () => {
   assert.match(draw("", ROWS, ["quick-idea.md", "untitled-3.md"].map((name) => ({ name, reason: "why", item: true }))).html, /2 notes can&#x27;t be read: quick-idea\.md, untitled-3\.md</);
 
   const open = draw("note=inbox/a.md");
-  for (const words of ["Captured note", "Call the vendor: more about a", "Process note", "Archive note", "Delete note Call the vendor", "/library?item=inbox%2Fa.md"]) assert.ok(open.panel.includes(words), words);
   assert.match(open.html, /data-selected=""/);
-  // Processed: what it became, under its old address and under the one it has now, also while the list shows others.
-  for (const at of ["inbox/d.md", "inbox/triaged/2026-12/d.md"]) {
-    const { panel, found } = draw(`note=${at}`);
-    assert.equal(found, "abc");
-    for (const words of ["Processed note", 'href="/tasks?task=T-0007">ATLAS-7 Rotate the staging key', "T-0008, a task that has since been deleted", "Processed</dt><dd>2026-12-14 "]) assert.ok(panel.includes(words), words);
-    assert.doesNotMatch(panel, /Process note|Archive note|Delete note/);
-  }
-  assert.match(draw("note=inbox/e.md").panel, /Archived note[\s\S]*Reason<\/dt><dd>duplicate/);
-  assert.match(draw("note=inbox/gone.md").panel, /This note is no longer in the Inbox/);
-  // Its file can't be read, or the folder it may be in: then nobody deleted it, and the Inbox is not empty.
-  for (const part of [{ name: "gone.md", reason: "why", item: true }, { name: "Processed and archived notes", reason: "why" }]) {
-    const { html, panel } = draw("note=inbox/gone.md", ROWS.slice(3), [part]);
-    assert.match(panel, /This note can&#x27;t be read\. See the message above the list\./);
-    assert.doesNotMatch(html, /deleted\.|Inbox is empty/);
-  }
-  assert.match(draw("note=inbox/gone.md", ROWS, [{ name: "Tasks", reason: "why" }]).panel, /This note is no longer in the Inbox/);
+  assert.match(open.panel, /Call the vendor[\s\S]*Captured [\s\S]*2h ago[\s\S]* · Capture</, "what the row knows stands there while the note is read");
 });
 
-test("the result of processing says what was made, and when nothing was", async () => {
-  const { ProcessResult } = await import("../components/inbox/NoteProcess");
-  const outcome = { what: "task" as const, key: "ATLAS-7", id: "T-0007", title: "Call the vendor", href: "/tasks?task=T-0007", counts: { inbox: 4, openTasks: 7 }, repeated: false, gone: false };
-  const said = (over = {}) => renderToStaticMarkup(h(ProcessResult, { outcome: { ...outcome, ...over }, source: "inbox/a.md" }));
-  assert.match(said(), /Inbox <b>4<\/b> · Open tasks <b>7<\/b>[\s\S]*Display key<\/dt><dd>ATLAS-7[\s\S]*Internal ID<\/dt><dd>T-0007/);
-  assert.match(said({ repeated: true }), /Already processed: nothing was created again/);
-  assert.match(said({ repeated: true, gone: true }), /has since been deleted/);
+test("the open note", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { NOTE } = await import("../components/inbox/NotePanel");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const { asCleanHtml } = await import("@dodd/ui");
+  const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
+  const draw = (row: ListedNote, over: Partial<NoteRecord> = {}) => {
+    const record = { ...row, body: "more", html: asCleanHtml("<p>more</p>"), projects: [], partial: [], counts: {}, asOf: new Date(NOW).toISOString(), ...over } as never;
+    const drawn = h(PathnameContext.Provider, { value: "/inbox" }, h(SearchParamsContext.Provider, { value: new URLSearchParams() as never }, NOTE.sections(record, { level: 3 })));
+    return renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, drawn));
+  };
+  const parts = (html: string) => [...html.matchAll(/<h3[^>]*>(?:<[^>]*>)*([^<]*)/g)].map((m) => m[1]);
+  const waits = draw(ROWS[0]!, { project: "NOVA" });
+  assert.deepEqual(parts(waits), ["Note", "Process", "Archive"]);
+  for (const words of ["<p>more</p>", ">Edit<", 'value="Call the vendor"', 'value="NOVA"', "Creates a task for you in NOVA. Nothing is written until you choose Create.", "Why it needs no action"]) assert.ok(waits.includes(words), words);
+  assert.match(draw(ROWS[0]!), /Creates a task for you, without a project\./);
+  assert.match(draw(ROWS[0]!, { body: "", html: asCleanHtml("") }), /The title is the whole note\./);
+
+  const done = draw(ROWS[3]!);
+  assert.deepEqual(parts(done), ["Result", "Note"]);
+  assert.match(done, /Task created: Rotate the staging key · <a[^>]*href="\/tasks\?task=T-0007"[^>]*>(?:<[^>]*>)*Open ATLAS-7/);
+  assert.match(done, /It became the task T-0008, which has been deleted since\./);
+  assert.doesNotMatch(done, /<input|<textarea|>(?:Edit|Create|Archive|Delete)</, "a processed note is only read");
+  assert.match(draw(note("f", "Tasks can't be read", 9, { status: "processed", became: [{ id: "T-0009" }] })), /Task created · <a[^>]*>(?:<[^>]*>)*Open T-0009/, "its number is known all the same");
+  const archived = draw(ROWS[4]!);
+  assert.deepEqual([parts(archived), /duplicate/.test(archived), /<input/.test(archived)], [["Archived", "Note"], true, false]);
+  assert.match(draw(note("g", "No reason", 9, { status: "archived" })), /No reason was given\./);
+  assert.deepEqual([NOTE.header({ ...ROWS[0]! } as never).status, NOTE.header({ ...ROWS[3]! } as never).status], [undefined, { kind: "done", label: "Processed" }]);
+  assert.deepEqual([Boolean(NOTE.rename!(ROWS[0] as never)), Boolean(NOTE.rename!(ROWS[4] as never))], [true, false]);
 });
 
 test("the words and the times of a note", () => {
   assert.equal(inboxHref(), "/inbox");
   assert.equal(inboxHref("inbox/2026-12-01-first note.md"), "/inbox?note=inbox%2F2026-12-01-first%20note.md");
   for (const other of ["missions/x/README.md", "inbox/triaged/2026-12/a.md", "inbox/../secrets.md"]) assert.equal(inboxHref(other), "/inbox");
+  // Capturing cuts a long first line. The page shows it whole, as far as a title can go.
+  assert.equal(shownTitle("Ask the accountant about…", "Ask the accountant about the wording\nand more"), "Ask the accountant about the wording");
+  assert.equal(shownTitle("To be continued…", "Another text"), "To be continued…", "a title somebody wrote like this");
+  assert.equal(shownTitle("Short", "Short\nand more"), "Short");
+  const endless = shownTitle("word word…", "word ".repeat(100));
+  assert.ok(endless.length <= 200 && endless.endsWith("word…"), endless);
   assert.equal(noteStamp("2026-12-12T09:12:00.000Z", "UTC"), "2026-12-12 09:12");
   assert.deepEqual(["2026-12-12T13:12:00+04:00", "2026-12-12", "2026-12-12T09:12", "nonsense", ""].map((at) => capturedAt(at, NOW)), ["2026-12-12T09:12:00.000Z", "2026-12-12", "2026-12-12T09:12", "2026-12-15T10:00:00.000Z", "2026-12-15T10:00:00.000Z"]);
   assert.deepEqual(["2026-12-12T09:12:00.000Z", "2026-12-12T09:12"].map(agoValue), ["2026-12-12T09:12:00.000Z", "2026-12-12"]);

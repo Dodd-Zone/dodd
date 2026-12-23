@@ -10,6 +10,7 @@ import { fileOf, writeBroken, writeNote, writeNotes } from "../fixtures/notes.mj
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
+import { expectRecord, heading, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-inbox-list-")));
@@ -30,9 +31,19 @@ const url = (query = "") => `${dashboard.base}/inbox${query}`;
 const at = (name) => `?note=${encodeURIComponent(`inbox/${name}.md`)}`;
 const query = (page) => new URL(page.url()).search;
 const row = (page, words) => rows(page).filter({ hasText: words });
-const panel = (page) => page.locator(".c-inspector");
 const button = (page, name) => panel(page).getByRole("button", { name, exact: true });
 const said = async (page, words) => (await row(page, words).innerText()).replace(/\s+/g, " ");
+const field = (page, name) => panel(page).getByLabel(name, { exact: true });
+const toast = (page, words) => page.locator(".dodd-toasts [data-part='toast']").filter({ hasText: words });
+/** Takes back what the message says. A press right after it appeared is refused, as the second one of a double click. */
+const undo = async (page, words) => {
+  await toast(page, words).waitFor();
+  await settled(page);
+  await afterWrite(page, dashboard.base, () => toast(page, words).getByRole("button", { name: "Undo" }).click());
+};
+const fileIn = (folder, name) => fs.existsSync(path.join(ws, "content", ...folder.split("/"), `${name}.md`));
+/** The month in which something is archived now, as the server names it. */
+const archivedNow = (name) => fs.readdirSync(path.join(ws, "content", "inbox", "triaged")).some((month) => fileIn(`inbox/triaged/${month}`, name));
 const NOVA = "Ask the NOVA accountant about reverse charge for services";
 /** A note of this test only: tests share the workspace. */
 const own = (page, name, title, more) => {
@@ -72,22 +83,28 @@ flow("inbox.list", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("sold to business customers abroad").waitFor();
   assert.equal(query(page), at("reverse-charge"));
   await eventually(async () => assert.equal(await page.title(), "Ask the NOVA accountant about reverse c… · Work · Inbox · Dodd"));
-  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the note"));
+  assert.match((await panel(page).innerText()).replace(/\s+/g, " "), /Captured 2h ago( \([^)]*\))? ?·? ?Capture/);
+  await expectAccessible(page);
   if (phone) {
     await expectWholeScreen(panel(page), "the note takes the whole screen");
-    const back = await button(page, "Back").boundingBox();
-    const title = await panel(page).getByRole("heading", { level: 2 }).first().boundingBox();
-    assert.ok(back.x < 24 && back.height >= 44 && back.y + back.height <= title.y + 1, `Back stands first, at the top left: ${JSON.stringify([back, title])}`);
-    for (const name of ["Process note", "Archive note", `Delete note ${NOVA}`]) assert.ok((await button(page, name).boundingBox()).height >= 44, `${name} has the size of a finger`);
+    const box = async (name) => button(page, name).boundingBox();
+    const [create, archive, remove] = [await box("Create"), await box("Archive"), await box("Delete")];
+    assert.ok([create, archive, remove].every((b) => b.height >= 44), "each has the size of a finger");
+    assert.ok(create.width > 350 && Math.abs(archive.y - remove.y) < 1 && archive.y >= create.y + create.height && archive.x < remove.x, `Create over the whole width, the others below it: ${JSON.stringify([create, archive, remove])}`);
+    assert.equal(await panel(page).getByText("Delete", { exact: true }).isVisible(), true, "a bin with its word");
     await page.goBack();
   } else {
-    await expectAccessible(page);
     assert.notEqual(await rows(page).first().getAttribute("data-selected"), null, "the open row is marked");
     await page.keyboard.press("Escape");
   }
   await panel(page).waitFor({ state: "detached" });
   assert.equal(page.url(), url());
   await eventually(async () => assert.equal(await focused(page), first, "focus is back on the row"));
+});
+
+// What every record does: ways to close, focus, a link, gone, can't be read, and that opening writes nothing.
+flow("inbox.record", { server: "empty" }, async ({ page, phone, go }) => {
+  await expectRecord(page, go, { url: url("?status=all"), param: "note", name: "Archive old VERGE checkout experiments", noun: "note", from: "/api/inbox/record", phone, missing: "This note is no longer in the Inbox. It was filed as something else, or deleted for good." });
 });
 
 flow("inbox.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
@@ -131,47 +148,48 @@ flow("inbox.address", desktop, async ({ page, go }) => {
   await page.getByRole("option", { name: "Processed", exact: true }).click();
   await eventually(() => assert.equal(query(page), "?status=processed"));
   assert.match(await said(page, "Bank holidays"), /Agent Processed$/);
+  await go(url("?status=all"));
+  for (const [words, state] of [[NOVA, "Waiting"], ["Bank holidays", "Processed"], ["Coffee order", "Archived"]]) assert.ok((await said(page, words)).endsWith(state), `${words}: ${state}`);
+  await go(url("?status=processed"));
   await page.getByRole("searchbox", { name: "Search notes" }).fill("helix");
   // Whichever was set first stands first: a page reads the names, not their order.
   await eventually(() => assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { q: "helix", status: "processed" }));
   await page.reload();
   await settle(page);
   assert.deepEqual(await links(page).allTextContents(), ["Renew the HELIX test certificate"], "a reload shows the same");
-  await page.goBack();
-  await eventually(() => assert.equal(page.url(), "about:blank", "filters are no steps of Back"));
-
   // What became of a note: every task it became, one that is gone, and why it was archived. The old address of the note leads there.
   await go(url(at("bank-holidays")));
-  await panel(page).getByRole("link", { name: "T-0002 Move the payout window on bank holidays" }).waitFor();
-  await panel(page).getByRole("link", { name: "T-0003 Tell partners about shifted payouts" }).waitFor();
-  assert.equal(await button(page, "Process note").count(), 0, "it is a record: nothing can be done to it");
+  await panel(page).getByText("Task created: Move the payout window on bank holidays").waitFor();
+  assert.deepEqual(await panel(page).getByRole("link", { name: /^Open / }).evaluateAll((all) => all.map((a) => [a.textContent, a.getAttribute("href")])), [["Open T-0002", "/tasks?task=T-0002"], ["Open T-0003", "/tasks?task=T-0003"]]);
+  for (const name of ["Create", "Archive", "Delete", "Edit"]) assert.equal(await button(page, name).count(), 0, `it is a record, without ${name}`);
   await go(url(at("old-logo")));
-  await panel(page).getByText("T-0099, a task that has since been deleted").waitFor();
+  await panel(page).getByText("It became the task T-0099, which has been deleted since.").waitFor();
   await go(url(at("duplicate")));
   await panel(page).getByText("The same as the note on Bank B").waitFor();
-  await go(url(at("never-there")));
-  await panel(page).getByText("This note is no longer in the Inbox").waitFor();
   await expectAccessible(page);
   await page.keyboard.press("Escape");
   await eventually(() => assert.equal(page.url(), url()));
   // The address of the list in the Library, from before this page.
   await go(`${dashboard.base}/library?view=inbox&item=inbox/token-refresh.md`);
   await eventually(() => assert.equal(query(page), at("token-refresh")));
-  await panel(page).getByRole("heading", { name: "HELIX token refresh fails after 30 days" }).waitFor();
+  await heading(page).filter({ hasText: "HELIX token refresh fails after 30 days" }).waitFor();
+  await go("about:blank");
+  await go(url("?status=all"));
+  await page.getByRole("searchbox", { name: "Search notes" }).fill("helix");
+  await eventually(() => assert.match(query(page), /q=helix/));
+  await page.goBack();
+  await eventually(() => assert.equal(page.url(), "about:blank", "filters are no steps of Back"));
 });
 
-// What is typed stays while a newer note arrives, the filter changes and the window gets another width; also when the note itself goes away.
+// What is typed stays while a newer note arrives, the filter changes, the window gets another width and the page is loaded again; also when the note itself goes away.
 flow("inbox.typed", desktop, async ({ page, go }) => {
-  const clean = [own(page, "typed", "A note to type about", { hours: 1 })];
+  const clean = [own(page, "typed", "A note to type about", { hours: 1, text: "The first words." })];
+  const title = field(page, "Title");
+  const reason = field(page, "Reason");
+  const text = field(page, "Text of the note");
   try {
     await go(url());
     await row(page, "A note to type about").click();
-    await button(page, "Process note").click();
-    const title = page.getByLabel("Resulting task title");
-    await eventually(async () => assert.ok(await title.evaluate((e) => e === document.activeElement), "the focus is in the title"));
-    await button(page, "Cancel").press("Enter");
-    await eventually(async () => assert.ok(await button(page, "Process note").evaluate((e) => e === document.activeElement), "and back on the button"));
-    await page.keyboard.press("Enter");
     await title.fill("Half a senten");
     clean.push(own(page, "arrived", "Written by an agent meanwhile", { source: "session 42" }));
     await row(page, "Written by an agent meanwhile").waitFor();
@@ -185,41 +203,65 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
     }
     // A change that gets no answer says so, and takes nothing away.
     await page.context().setOffline(true);
-    await button(page, "Create task").click();
-    await page.getByText("The dashboard did not answer.").waitFor();
-    await page.keyboard.press("Enter");
+    await button(page, "Create").click();
+    await panel(page).getByText("Could not create it: The dashboard did not answer.").waitFor();
     await page.context().setOffline(false);
     assert.equal(await title.inputValue(), "Half a senten", "after a change that failed");
-    // Another note and back, with a press and with the keys; and a failure that comes while another one is open names its note.
+    // Another note and back; a reload; and a failure that comes while another one is open names its note.
+    await reason.fill("Not n");
     await page.getByRole("searchbox", { name: "Search notes" }).fill("");
     await row(page, "Written by an agent meanwhile").click();
-    await panel(page).getByRole("heading", { name: "Written by an agent meanwhile" }).waitFor();
-    assert.equal(await title.count(), 0, "the other note has no preview");
+    await heading(page).filter({ hasText: "Written by an agent meanwhile" }).waitFor();
+    await eventually(async () => assert.deepEqual([await title.inputValue(), await reason.inputValue()], ["Written by an agent meanwhile", ""], "nothing of the other note"));
     await row(page, "A note to type about").click();
-    await eventually(async () => assert.equal(await title.inputValue(), "Half a senten", "after another row and back"));
-    await button(page, "Cancel").focus();
-    await page.keyboard.press("j");
-    await title.waitFor({ state: "detached" });
-    await page.keyboard.press("k");
-    await eventually(async () => assert.equal(await title.inputValue(), "Half a senten", "after j and k"));
+    await eventually(async () => assert.deepEqual([await title.inputValue(), await reason.inputValue()], ["Half a senten", "Not n"], "after another row and back"));
+    await page.reload();
+    await settle(page);
+    await eventually(async () => assert.deepEqual([await title.inputValue(), await reason.inputValue()], ["Half a senten", "Not n"], "after a reload"));
     let fail;
     const later = new Promise((ok) => { fail = ok; });
     await page.route("**/api/inbox/triage", async (r) => { await later; await r.abort(); });
-    await button(page, "Create task").click();
+    await settled(page);
+    await button(page, "Create").click();
     await row(page, "Written by an agent meanwhile").click();
-    await title.waitFor({ state: "detached" });
+    await heading(page).filter({ hasText: "Written by an agent meanwhile" }).waitFor();
     fail();
-    await page.getByText('The note: "A note to type about"').waitFor();
-    await page.keyboard.press("Enter");
+    await toast(page, "“A note to type about” was not processed").waitFor();
     await page.unroute("**/api/inbox/triage");
     await row(page, "A note to type about").click();
     await eventually(async () => assert.equal(await title.inputValue(), "Half a senten", "after a failure that came late"));
+
+    // The text of the note: Create and Archive wait for it, and it is saved over nothing that nobody here has seen.
+    await settled(page);
+    await button(page, "Edit").click();
+    await eventually(async () => assert.ok(await text.evaluate((e) => e === document.activeElement), "the focus is in the text"));
+    await text.fill("The first words, and more.");
+    assert.equal(await panel(page).getByText("Save or discard the text first").first().isVisible(), true);
+    assert.equal(await button(page, "Delete").isVisible(), false, "Save and Discard stand in its place");
+    writeNote(ws, "typed", "A note to type about", { text: "Words of an agent.", captured: /captured: "(.*)"/.exec(fs.readFileSync(fileOf(ws, "typed"), "utf8"))[1] });
+    await panel(page).getByText("The text of the note is now “Words of an agent.”").waitFor();
+    assert.equal(await text.inputValue(), "The first words, and more.");
+    await button(page, "Review").click();
+    await afterWrite(page, dashboard.base, () => button(page, "Save").click());
+    await panel(page).locator(".dodd-document").getByText("The first words, and more.").waitFor();
+    assert.match(fs.readFileSync(fileOf(ws, "typed"), "utf8"), /The first words, and more\./);
+
+    // The title, by pressing it.
+    await panel(page).getByRole("heading").first().getByRole("button").click();
+    await panel(page).locator("[data-part='edit'] > textarea").fill("A note with a better name");
+    await afterWrite(page, dashboard.base, () => page.keyboard.press("Enter"));
+    await row(page, "A note with a better name").waitFor();
+
     fs.rmSync(fileOf(ws, "typed"));
-    await panel(page).getByText("This note is no longer in the Inbox. What you typed is still here.").waitFor();
-    assert.equal(await title.inputValue(), "Half a senten");
-    assert.deepEqual([await button(page, "Create task").count(), await panel(page).getByText("Creates one task").count()], [0, 0], "nothing is offered for a note that is gone");
-    await button(page, "Cancel").click();
-    await title.waitFor({ state: "detached" });
+    await panel(page).getByText("This note is no longer in the Inbox. What you see is from before.").waitFor();
+    await panel(page).getByRole("heading", { name: "Typed and not saved" }).waitFor();
+    for (const words of ["Half a senten", "Not n"]) await panel(page).getByText(words, { exact: true }).waitFor();
+    for (const name of ["Create", "Archive", "Delete", "Edit"]) assert.equal(await button(page, name).count(), 0, `${name} is not offered for a note that is gone`);
+    await button(page, "Discard").click();
+    await settled(page);
+    await button(page, "Discard").click();
+    await panel(page).getByRole("heading", { name: "Typed and not saved" }).waitFor({ state: "detached" });
+    assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dodd.typed:"))), [], "nothing is left in the browser");
   } finally {
     clean.forEach((rm) => rm());
   }
@@ -227,49 +269,110 @@ flow("inbox.typed", desktop, async ({ page, go }) => {
 
 // Process, Archive and Delete, one after the other: each says what happened, the list follows, and focus is never lost.
 flow("inbox.actions", desktop, async ({ page, go }) => {
-  const names = ["to-process", "to-archive", "to-delete", "slow"];
-  const clean = names.map((name, i) => own(page, name, `Note ${name}`, { hours: i / 100 }));
+  const names = ["to-process", "to-file", "to-archive", "to-delete", "slow"];
+  const clean = names.map((name, i) => own(page, name, `Note ${name}`, { hours: i / 100, text: `Text of ${name}.` }));
   const held = () => page.evaluate(() => document.activeElement !== document.body);
+  const openNote = async (name) => {
+    await row(page, `Note ${name}`).click();
+    await heading(page).filter({ hasText: `Note ${name}` }).waitFor();
+    await settled(page);
+  };
   try {
     await go(url());
     const [, all] = await expectCount(page);
-    await row(page, "Note to-process").click();
-    await button(page, "Process note").click();
-    await page.getByLabel("Resulting task title").fill("Task out of a note");
-    await afterWrite(page, dashboard.base, () => button(page, "Create task").click());
-    assert.match(await page.getByTestId("process-counts").innerText(), /^Inbox \d+ · Open tasks 3$/);
-    const made = (await panel(page).getByRole("link", { name: /^Open T-\d+$/ }).innerText()).replace("Open ", "");
+    const badge = page.locator(".dodd-tabs a[data-page='inbox'] [data-part='count']");
+    await eventually(async () => assert.equal(await badge.innerText(), "23", "the tab says how many wait"));
+    await openNote("to-process");
+    await field(page, "Title").fill("Task out of a note");
+    await button(page, "Preview").click();
+    await panel(page).getByText("It stays in the Inbox under Processed, with a link to the task.").waitFor();
+    assert.ok(fileIn("inbox", "to-process"), "a preview writes nothing");
+    await afterWrite(page, dashboard.base, () => button(page, "Create").click());
+    const result = panel(page).getByRole("link", { name: /^Open T-\d+$/ });
+    await result.waitFor();
+    const made = (await result.innerText()).replace("Open ", "");
+    await eventually(async () => assert.equal(await focused(page), `Open ${made}`, "the focus goes to what was made"));
+    await panel(page).getByText("Task created: Task out of a note").waitFor();
     await row(page, "Note to-process").waitFor({ state: "detached" });
+    await eventually(async () => assert.equal(await badge.innerText(), "22"));
     // The same words captured again on the same day take the same name: the result is not about that note.
     clean.push(own(page, "to-process", "Note to-process", { hours: 0.5 }));
-    await button(page, "Process note").waitFor();
-    assert.equal(await page.getByTestId("process-counts").count(), 0);
+    await button(page, "Create").waitFor();
+    assert.deepEqual([await result.count(), await field(page, "Title").inputValue()], [0, "Note to-process"]);
     fs.rmSync(fileOf(ws, "to-process"));
     await row(page, "Note to-process").waitFor({ state: "detached" });
-    await button(page, "Close").click();
+    await result.waitFor();
+    await page.keyboard.press("Escape");
     await eventually(() => assert.equal(page.url(), url()));
-    await eventually(async () => assert.ok(await held(), "focus after the note is gone"));
-    // The same address says what it became, after a reload too.
-    await go(url(`${at("to-process")}&status=processed`));
-    await panel(page).getByRole("link", { name: `${made} Task out of a note` }).waitFor();
-    assert.equal(await row(page, "Note to-process").getAttribute("data-selected") !== null, true);
 
+    // Another kind: the panel says what it became, although the note has no file any more.
+    await openNote("to-file");
+    await panel(page).getByRole("combobox", { name: "Kind" }).click();
+    await page.getByRole("option", { name: "Learning", exact: true }).click();
+    await afterWrite(page, dashboard.base, () => button(page, "Create").click());
+    await panel(page).getByText("Filed as Learning").waitFor();
+    await eventually(async () => assert.equal(await focused(page), "Open it"));
+    assert.equal(fileIn("inbox", "to-file"), false);
+    await page.reload();
+    await panel(page).getByText("This note is no longer in the Inbox. It was filed as something else, or deleted for good.").waitFor();
+
+    // Archive and Delete, each with Undo.
     await go(url());
-    for (const [name, press, confirm] of [["to-archive", "Archive note", "Archive"], ["to-delete", "Delete note Note to-delete", "Delete"]]) {
-      await row(page, `Note ${name}`).click();
-      await button(page, press).click();
-      await afterWrite(page, dashboard.base, () => page.getByRole("alertdialog").getByRole("button", { name: confirm, exact: true }).press("Enter"));
-      await row(page, `Note ${name}`).waitFor({ state: "detached" });
-      await eventually(() => assert.equal(page.url(), url()));
-      await eventually(async () => assert.ok(await held(), `focus after ${confirm}`));
-    }
+    await openNote("to-archive");
+    await field(page, "Reason").fill("Already done");
+    await afterWrite(page, dashboard.base, () => button(page, "Archive").click());
+    await panel(page).waitFor({ state: "detached" });
+    await row(page, "Note to-archive").waitFor({ state: "detached" });
+    await eventually(async () => assert.ok(await held(), "focus after Archive"));
+    assert.ok(archivedNow("to-archive"));
+    await undo(page, "“Note to-archive” is archived");
+    await row(page, "Note to-archive").waitFor();
+    assert.deepEqual([fileIn("inbox", "to-archive"), archivedNow("to-archive")], [true, false]);
+    await openNote("to-delete");
+    await button(page, "Delete").click();
+    await panel(page).getByText("Move to trash? You can restore it in Task settings.").waitFor();
+    await settled(page);
+    await afterWrite(page, dashboard.base, () => button(page, "Move to trash").click());
+    await panel(page).waitFor({ state: "detached" });
+    await row(page, "Note to-delete").waitFor({ state: "detached" });
+    await eventually(async () => assert.ok(await held(), "focus after Delete"));
+    assert.ok(fileIn(".trash/inbox", "to-delete"));
+    await undo(page, "“Note to-delete” is in the trash");
+    await row(page, "Note to-delete").waitFor();
+
+    // An archived note goes back on a later day, too; one that is in the trash is found by its address.
+    await openNote("to-archive");
+    await afterWrite(page, dashboard.base, () => button(page, "Archive").click());
+    await panel(page).waitFor({ state: "detached" });
+    await go(url("?status=archived"));
+    await openNote("to-archive");
+    await panel(page).getByText("Archived from the Inbox without creating a task").waitFor();
+    await afterWrite(page, dashboard.base, () => button(page, "Move back to the Inbox").click());
+    await button(page, "Create").waitFor();
+    await eventually(async () => assert.ok(await held(), "focus after the way back"));
+    assert.ok(fileIn("inbox", "to-archive"));
+    await afterWrite(page, dashboard.base, () => button(page, "Archive").click());
+    await panel(page).waitFor({ state: "detached" });
+    await go(url(`${at("to-archive")}&status=archived`));
+    await settled(page);
+    await button(page, "Delete").click();
+    await settled(page);
+    await afterWrite(page, dashboard.base, () => button(page, "Move to trash").click());
+    await panel(page).waitFor({ state: "detached" });
+    await go(url(at("to-archive")));
+    await panel(page).getByText("“Note to-archive” is in the trash.").waitFor();
+    await settled(page);
+    await afterWrite(page, dashboard.base, () => button(page, "Restore from trash").click());
+    await button(page, "Move back to the Inbox").waitFor();
+    assert.ok(archivedNow("to-archive"), "it was archived, and is again");
+
     // The answer comes after another note was opened: that one stays.
+    await go(url());
     let answer;
     const later = new Promise((ok) => { answer = ok; });
     await page.route("**/api/inbox/archive", async (r) => { await later; await r.continue(); });
-    await row(page, "Note slow").click();
-    await button(page, "Archive note").click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Archive", exact: true }).press("Enter");
+    await openNote("slow");
+    await button(page, "Archive").click();
     await row(page, NOVA).click();
     await eventually(() => assert.equal(query(page), at("reverse-charge")));
     await afterWrite(page, dashboard.base, () => answer());
@@ -278,18 +381,16 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     await page.unroute("**/api/inbox/archive");
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
-    assert.deepEqual(await expectCount(page), [18, all - 1], "the deleted one is in no list");
-    await go(url("?status=archived"));
-    await row(page, "Note to-archive").click();
-    await panel(page).getByText("Archived from the Inbox without creating a task").waitFor();
-    await go(url(at("reverse-charge")));
-    await panel(page).getByRole("link", { name: "Edit the note in the Library" }).click();
-    await page.waitForURL("**/library?item=**reverse-charge.md");
+    assert.deepEqual(await expectCount(page), [19, all - 1], "only the filed one is in no list");
   } finally {
     clean.forEach((rm) => rm());
-    const triaged = path.join(ws, "content", "inbox", "triaged");
-    for (const month of fs.readdirSync(triaged)) for (const name of names) fs.rmSync(path.join(triaged, month, `${name}.md`), { force: true });
-    for (const file of fs.readdirSync(path.join(ws, "content", "tasks"))) if (/out-of-a-note/.test(file)) fs.rmSync(path.join(ws, "content", "tasks", file));
+    const content = path.join(ws, "content");
+    const triaged = path.join(content, "inbox", "triaged");
+    for (const name of names) {
+      for (const month of fs.readdirSync(triaged)) fs.rmSync(path.join(triaged, month, `${name}.md`), { force: true });
+      fs.rmSync(path.join(content, ".trash", "inbox", `${name}.md`), { force: true });
+    }
+    for (const file of fs.readdirSync(path.join(content, "tasks"))) if (/out-of-a-note/.test(file)) fs.rmSync(path.join(content, "tasks", file));
   }
 });
 
@@ -308,7 +409,7 @@ flow("inbox.unreadable", desktop, async ({ page, go }) => {
     await expectAccessible(page);
     for (const name of ["quick-idea", "untitled-3"]) {
       await go(url(at(name)));
-      await panel(page).getByText("This note can't be read. See the message above the list.").waitFor();
+      await panel(page).getByText("This note can't be read").first().waitFor();
       assert.equal(await panel(page).getByText("deleted").count(), 0, "it is there, so it was not deleted");
     }
     await page.keyboard.press("Escape");
@@ -357,5 +458,26 @@ flow("inbox.widths", desktop, async ({ page, go }) => {
     }
   } finally {
     clean();
+  }
+});
+
+// Beside the panel the rows are higher. The pressed one stays under the mouse, also in a list that ends before the page could scroll that far.
+flow("inbox.press", desktop, async ({ page, go }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  // Rows whose taller card still fits: one that would end below the window moves up until it is whole.
+  await go(url());
+  const top = async (e) => (await e.boundingBox()).y;
+  const scroll = () => page.locator(".page-container").evaluate((e) => [e.scrollTop, e.scrollHeight]);
+  const before = await scroll();
+  for (const i of [4, 14]) {
+    const at = rows(page).nth(i);
+    const was = await top(at);
+    await at.locator("a").click();
+    await panel(page).waitFor();
+    await eventually(async () => assert.ok(Math.abs((await top(at)) - was) < 2, `row ${i + 1} was pressed at ${was}px and stands at ${await top(at)}px`));
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    await eventually(async () => assert.deepEqual([await scroll(), Math.round(await top(at))], [before, Math.round(was)], "and everything is as before after closing"));
   }
 });

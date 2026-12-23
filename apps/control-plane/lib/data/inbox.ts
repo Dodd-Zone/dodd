@@ -4,9 +4,9 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
-import { splitFrontmatter } from "@dodd/tasks";
+import { noteTitleIn, splitFrontmatter } from "@dodd/tasks";
 import { CONTENT_ROOT } from "@/lib/config";
-import { capturedAt, type NoteStatus } from "@/lib/inbox-notes";
+import { capturedAt, shownTitle, type NoteStatus } from "@/lib/inbox-notes";
 import type { PageError } from "@/lib/pages/page-view";
 import { cantRead, codeOf, why } from "./read-error";
 
@@ -17,10 +17,17 @@ export interface StoredNote {
   file: string;
   status: NoteStatus;
   title: string;
+  /** Its title and what stands under it, for the search. */
   text: string;
+  /** What stands under the title, as readNote of @dodd/tasks gives it. */
+  body: string;
   /** When it was captured, as capturedAt says it. */
   when: string;
+  /** The same as it stands in the file, or nothing: it tells the note from a later one of the same name. */
+  captured: string;
   source?: string;
+  /** The project it was captured for. */
+  project?: string;
   /** When it left the Inbox, why, and the ids of the tasks it became. */
   left?: string;
   reason?: string;
@@ -41,10 +48,22 @@ function noteOf(file: string, raw: string, mtime: number): StoredNote {
   return {
     // Notes from before `triaged_from` was written down kept their name.
     id: waits ? file : words(data.triaged_from) ?? `inbox/${path.basename(file)}`,
-    file, title, text, became, when: capturedAt(String(data.captured ?? ""), mtime), source: words(data.source),
+    file, title: shownTitle(title, body), text, body: body.replace(/^\n+/, "").trimEnd(), became, when: capturedAt(String(data.captured ?? ""), mtime), captured: String(data.captured ?? ""), source: words(data.source), project: words(data.project),
     status: waits ? "waiting" : became.length ? "processed" : "archived",
     left: words(data.triaged), reason: words(data.triage_reason),
   };
+}
+
+/** What a note was called that lies in the trash, by the address it had. */
+export function trashedTitle(id: string, content = CONTENT_ROOT): string | undefined {
+  const name = path.basename(id);
+  const file = path.join(content, ".trash", "inbox", name);
+  if (!name.endsWith(".md") || !fs.existsSync(file)) return undefined;
+  try {
+    return noteTitleIn(fs.readFileSync(file, "utf8"), name);
+  } catch {
+    return name; // damaged, but there
+  }
 }
 
 /** Every note, newest captured first, and what could not be read. An Inbox that can't be read at all throws, in words for the page. */

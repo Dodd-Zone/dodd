@@ -5,6 +5,17 @@ import { stampInZone, zoneLabel } from "@/lib/zone-time";
 /** `processed` became one or more tasks; `archived` left the Inbox without one. */
 export type NoteStatus = "waiting" | "processed" | "archived";
 
+/** As long as a title may be (@dodd/tasks, updateNote and the title of a task). */
+const TITLE_MAX = 200;
+/** What a note is called on the page. Capturing cuts a long first line at 80 characters; the page has room for more, and the whole line stands in the text. */
+export function shownTitle(title: string, body: string): string {
+  const own = title.replace(/^#+\s*/, "").trim();
+  if (!own.endsWith("…")) return own;
+  const first = (body.trim().split("\n")[0] ?? "").replace(/^#+\s*/, "").trim();
+  if (!first.startsWith(own.slice(0, -1))) return own;
+  return first.length <= TITLE_MAX ? first : `${first.slice(0, TITLE_MAX - 1).replace(/\s+\S*$/, "")}…`;
+}
+
 /** Where the old /library?view=inbox goes: the Inbox, with the note that was open when it is one of its notes. */
 export const inboxHref = (item?: string) => (item && /^inbox\/[^/\\]+\.md$/.test(item) ? `/inbox?note=${encodeURIComponent(item)}` : "/inbox");
 
