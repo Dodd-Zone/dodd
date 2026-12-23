@@ -155,7 +155,7 @@ check("search, filters and sort", async () => {
   assert.deepEqual(found(""), ["webhooks", "payouts"], "the active ones, the latest first");
   assert.deepEqual(found("status=all&sort=title"), ["exports", "archive", "payouts", "webhooks"]);
   assert.deepEqual(found("status=all&sort=progress"), ["webhooks", "payouts", "exports", "archive"], "one without checkpoints comes last");
-  assert.deepEqual([found("status=on-hold"), found("status=parked"), found("status=nonsense")], [["exports"], ["archive"], ["webhooks", "payouts"]]);
+  assert.deepEqual([found("status=on-hold"), found("status=parked"), found("status=nonsense")], [["exports"], ["archive"], []]);
   assert.deepEqual([found("project=ATLAS"), found("project=none&status=all"), found("q=atlas+pay")], [["payouts"], ["webhooks", "archive"], ["payouts"]]);
   assert.deepEqual(fields.status!.options.map((o) => o.label), ["All", "Draft", "Active", "On hold", "Complete", "parked"]);
   assert.deepEqual([statusMark("on-hold"), statusMark("parked")], [{ kind: "off", label: "On hold" }, { kind: "todo", label: "parked" }]);

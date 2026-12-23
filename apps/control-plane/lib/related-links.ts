@@ -76,31 +76,6 @@ export function relinkDocuments(
   return changed;
 }
 
-/** Point every [[target]] / [[target|label]] in one document at an existing
- *  item (Content health's "Repair"). The label, or the old name when there was
- *  none, stays what the link shows. Returns how many links changed. */
-export function repairLink(sourceId: string, target: string, toId: string): number {
-  const idx = getLinkIndex();
-  if (!idx.itemsById.has(toId)) throw new RelatedLinkError(`no item ${toId}`, 404);
-  const file = safeResolveItem(sourceId);
-  const root = path.resolve(CONTENT_ROOT) + path.sep;
-  if (!file || !path.resolve(file).startsWith(root) || !/\.md$/i.test(file) || !fs.existsSync(file)) {
-    throw new RelatedLinkError("links can only be repaired in markdown files under content/", 403);
-  }
-  const key = target.trim().toLowerCase();
-  if (!key) throw new RelatedLinkError("no link target given", 400);
-  const newBase = toId.replace(/\.md$/i, "");
-  let count = 0;
-  const raw = fs.readFileSync(file, "utf8");
-  const next = raw.replace(/\[\[([^\]|\n]+?)(\|[^\]\n]+)?\]\]/g, (whole, t: string, label?: string) => {
-    if (t.trim().toLowerCase() !== key) return whole;
-    count++;
-    return `[[${newBase}${label ?? `|${t.trim()}`}]]`;
-  });
-  if (count) writeFileAtomic(file, next);
-  return count;
-}
-
 export function addRelatedLink(fromId: string, toId: string): { added: boolean; line: string } {
   if (fromId === toId) throw new RelatedLinkError("a document cannot link to itself", 400);
   const idx = getLinkIndex();

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { DOCUMENTS, fileOf, idOf, IN_VAULT, REPORTS, UNREAD, writeLibrary, writeNote } from "../fixtures/library.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -129,6 +129,50 @@ flow("library.typed", desktop, async ({ page, go }) => {
     assert.equal(await text.count(), 0);
   } finally {
     clean.forEach((rm) => rm());
+  }
+});
+
+// The keys of a list put the focus on the row they went to, a moment later. The question about typed text can be open by then, and has to
+// keep the focus: Enter behind it answers nothing. Here that moment comes only once the question is open.
+flow("library.question-focus", desktop, async ({ page, go }) => {
+  const clean = own("asked", "A note to be asked about", "The first text.");
+  const TEXT = "The first text.\n\nHalf a senten";
+  const text = page.locator("textarea.ie-body");
+  const question = page.getByRole("alertdialog", { name: "Discard what you typed?" });
+  await page.addInitScript(() => {
+    const soon = window.setTimeout;
+    window.setTimeout = (fn, ms, ...rest) => (!ms && globalThis.late ? void globalThis.late.push(() => fn(...rest)) : soon(fn, ms, ...rest));
+  });
+  /** From the first mission to the second one, with "j". */
+  const step = async () => {
+    await links(page).first().focus();
+    await page.evaluate(() => { globalThis.late = []; });
+    await page.keyboard.press("j");
+    await question.waitFor();
+    await eventually(async () => assert.equal(await focused(page), "Keep editing"));
+    const late = await page.evaluate(() => { const all = globalThis.late; globalThis.late = null; all.forEach((fn) => fn()); return all.length; });
+    assert.ok(late > 0, "the late focus was held");
+    assert.equal(await focused(page), "Keep editing", "the focus stays in the question");
+  };
+  try {
+    await go(url(`${at(idOf.note("asked"))}&type=mission`));
+    await button(page, "Edit").click();
+    await text.fill(TEXT);
+    await step();
+    await page.keyboard.press("Enter");
+    await question.waitFor({ state: "detached" });
+    await eventually(() => assert.equal(item(page), idOf.note("asked"), "the address names the note again"));
+    assert.equal(await text.inputValue(), TEXT);
+
+    await step();
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(page), "Discard");
+    await page.keyboard.press("Enter");
+    await text.waitFor({ state: "detached" });
+    assert.notEqual(item(page), idOf.note("asked"));
+    await eventually(async () => assert.equal(await links(page).nth(1).evaluate((e) => e === document.activeElement), true, "then the row that was stepped to has it"));
+  } finally {
+    clean();
   }
 });
 
@@ -396,8 +440,7 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.ok(await panel(page).getByRole("button", { name: "Mark read" }).isVisible(), "opening does not mark it read");
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the document"));
   if (phone) {
-    const box = await panel(page).boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the document takes the whole screen");
+    await expectWholeScreen(panel(page), "the document takes the whole screen");
   } else {
     await expectAccessible(page);
     assert.notEqual(await row(page, first).getAttribute("data-selected"), null, "the open row is marked");

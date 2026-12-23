@@ -14,6 +14,7 @@ import { RefreshControl } from "@/components/ui/RefreshControl";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { stateOf } from "@/lib/pages/task-fields";
+import { recordHref } from "@/lib/pages/project-records";
 import { counted } from "@/lib/pages/words";
 import type { WorktreeRow } from "@/lib/project-worktrees";
 import type { TieAgent } from "@/lib/ties";
@@ -78,8 +79,8 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
   const tasks = useLast(view.tasks), worktrees = useLast(view.worktrees), activity = useLast(view.activity);
   const [allTrees, setAllTrees] = useState(false);
   const trees = worktrees?.worktrees?.rows ?? [];
-  const tab = (id: string, more = "") => `/projects/${enc(key)}?tab=${id}${more}`;
-  const taskHref = (id: string) => tab("tasks", `&task=${enc(id)}`);
+  const tab = (id: string) => `/projects/${enc(key)}?tab=${id}`;
+  const taskHref = (id: string) => recordHref(key, "tasks", id);
   const active = (rows: Awaited<Overview["missions"]>["rows"]) => rows.filter((m) => m.status === "active");
   return (
     <div className="dodd-project-overview">
@@ -102,7 +103,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
                 const tie = ties?.missions[m.slug], session = first(tie?.working);
                 return (
                   <MissionRow
-                    key={m.slug} {...clock} as={Link} href={tab("missions", `&mission=${enc(m.slug)}`)} recordKey={key} title={m.title} progress={m.progress}
+                    key={m.slug} {...clock} as={Link} href={recordHref(key, "missions", m.slug)} recordKey={key} title={m.title} progress={m.progress}
                     session={session} waiting={tie?.waiting.length ? { count: tie.waiting.length, href: `/review?project=${enc(key)}` } : undefined} lastActivity={m.lastActivity}
                     status={session || clock.now - m.lastActivity < QUIET_MS ? { kind: "done", label: "On track" } : { kind: "todo", label: "Quiet" }}
                   />

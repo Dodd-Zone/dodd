@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { configFile, definition, modulesOf, openRuns, writeJobs, writeLease, writeRuns, ZONE } from "../fixtures/jobs.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { count, expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { count, expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -42,16 +42,20 @@ const panel = (page) => page.locator(".rg-inspector");
 const note = (page) => panel(page).locator("textarea");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const alerts = (page) => page.locator(".dodd-page .dodd-alert");
-/** The page is read again as its own clock does it: 61 s pass at once. Where a save has just read it, the minute begins anew with that. */
+/**
+ * The page is read again as its own clock does it: 61 s pass at once. Where a save has just read it, the minute begins anew with that. Only a
+ * reading asked for after this call counts: one that a save asked for before can still be under way, with what was there before the change.
+ */
 const minute = async (page) => {
+  const reads = (r) => new URL(r.url()).pathname === new URL(page.url()).pathname && r.url().includes("_rsc=") && !r.headers()["next-router-prefetch"];
   let read = null;
   for (let turn = 1; turn <= 3 && !read; turn++) {
-    const asked = page.waitForResponse((r) => r.url().includes("_rsc="), { timeout: 5000 }).catch(() => null);
+    const asked = page.waitForRequest(reads, { timeout: 5000 }).catch(() => null);
     await page.clock.fastForward(61_000);
     read = await asked;
   }
   assert.ok(read, "the page is read again");
-  await read.finished();
+  await (await read.response())?.finished();
 };
 
 flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
@@ -107,8 +111,7 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(query(page), "?job=content-review");
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the job"));
   if (phone) {
-    const box = await panel(page).boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the job takes the whole screen");
+    await expectWholeScreen(panel(page), "the job takes the whole screen");
     await page.goBack();
   } else {
     assert.notEqual(await row(page, first).getAttribute("data-selected"), null, "the open row is marked");
@@ -138,7 +141,7 @@ flow("jobs.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) =
 
 flow("jobs.address", desktop, async ({ page, go }) => {
   const shown = [
-    ["?status=failing", 1], ["?status=on", 14], ["?status=off", 3], ["?status=nonsense", 18], ["?source=core", 7], ["?runner=agent", 5], ["?runner=script", 13], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],
+    ["?status=failing", 1], ["?status=on", 14], ["?status=off", 3], ["?status=nonsense", 0], ["?source=core", 7], ["?runner=agent", 5], ["?runner=script", 13], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],
   ];
   for (const [q, n] of shown) {
     await go(url(q));
@@ -511,4 +514,53 @@ flow("jobs.widths", desktop, async ({ page, go }) => {
     });
     assert.ok(box.apart >= 0 && Math.abs(box.end) < 1 && box.over < 1, `at ${width}px: ${JSON.stringify(box)}`);
   }
+});
+
+// The Feed links to one run of a job. It opens with its log, also when newer runs have pushed it out of the history.
+flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
+  await page.clock.install();
+  const logPath = path.join(ws, ".dodd", "jobs", "old-run.log");
+  // Longer than its box: the keyboard must be able to scroll it.
+  fs.writeFileSync(logPath, `${Array.from({ length: 40 }, (_, i) => `Reading document ${i + 1}`).join("\n")}\nThe index is locked by another process\n`);
+  const old = runs.run("content-health", 0, "failed", { logPath });
+  for (let i = 0; i < 21; i++) runs.run("content-health", 0);
+  const linked = panel(page).getByRole("region", { name: "The run of the link" });
+  await go(url(`?job=content-health&run=${old}`));
+  await linked.getByText("The index is locked by another process").waitFor();
+  assert.match((await linked.innerText()).replace(/\s+/g, " "), /^Run of .*failed cron · 4\.2s · exit 1 exit 1: the lesson index is locked/i);
+  assert.equal(await panel(page).locator(`[data-run="${old}"]`).count(), 0, "the history no longer has it");
+  await expectAccessible(page);
+  if (phone) {
+    await panel(page).getByRole("button", { name: "Jobs", exact: true }).tap();
+  } else {
+    // The run belongs to this job: another one, and none, take it out of the address.
+    await row(page, "session-index").click();
+    await eventually(() => assert.equal(query(page), "?job=session-index"));
+    assert.equal(await linked.count(), 0);
+    await page.keyboard.press("Escape");
+  }
+  await eventually(() => assert.equal(query(page), ""));
+  for (const [job, run] of [["content-health", 999999], ["content-health", "1e1"], ["session-index", old]]) {
+    await go(url(`?job=${job}&run=${run}`));
+    await linked.getByText(`There is no run ${run} of ${job}.`).waitFor();
+    assert.equal(await linked.getByRole("button", { name: "Retry" }).count(), 0, "it will not be there the next time");
+  }
+
+  // No answer: Retry stands beside the words, and the focus goes to the run once it is there.
+  const reading = /\/api\/jobs\/content-health\?.*run=/;
+  await page.route(reading, (route) => route.abort());
+  await go(url(`?job=content-health&run=${old}`));
+  await linked.getByText("The dashboard did not answer.").waitFor();
+  await page.unroute(reading);
+  await linked.getByRole("button", { name: "Retry" }).press("Enter");
+  await linked.getByText("The index is locked by another process").waitFor();
+  await eventually(async () => assert.match(await page.evaluate(() => document.activeElement.textContent), /^Run of /));
+
+  // One that is still going is read again when it has ended.
+  const going = runs.run("content-health", 0, "running");
+  await go(url(`?job=content-health&run=${going}`));
+  await linked.getByText("running", { exact: true }).waitFor();
+  runs.end(going);
+  await minute(page);
+  await linked.getByText("success", { exact: true }).waitFor();
 });

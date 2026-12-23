@@ -88,8 +88,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
 - **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
   (Missions when Tasks is hidden).
 - **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
-  Next steps and Health (`/library/<section>`). The old Knowledge
-  tab (`/library/knowledge`) is the second half of Health now and redirects there.
+  and Health (`/library/<section>`).
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
 - **System**: Jobs (`/system`), Versions and updates (`/system?tab=versions`: the core and
   every installed pack) and Providers (`/system?tab=providers`). A pack's own pages
@@ -250,7 +249,7 @@ The look is Carbon, the v0.50 design system.
 - **One way to keep filters in the address** (`lib/filter-params.ts`). A page describes its
   parameters once and reads and writes them through the module: several values are comma
   separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
-  dropped, and a change replaces the address (no history entry) and keeps the open record.
+  dropped (a list and the Feed keep it: nothing answers to it, and they say so), and a change replaces the address (no history entry) and keeps the open record.
   The rebuilt pages use it. `lib/old-addresses.ts` holds the old queries with their new
   names; Tasks calls it, and each other page does once it is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
@@ -569,6 +568,8 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
+  A filter named `project` shows the names of the projects beside their keys.
+  A link with a value that a filter doesn't have finds nothing, and the list says which.
 - **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
 - **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
@@ -820,7 +821,7 @@ its type, title, project and how long ago its file changed. A session without a 
 mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
 where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
 when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
-destination's tabs (Library, Lessons, Proposals, Next steps, Health); Dodd's own install is System > Versions and updates.
+destination's tabs (Library, Lessons, Proposals, Health); Dodd's own install is System > Versions and updates.
 
 - **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
   documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
@@ -889,38 +890,36 @@ content and links.
 
 `/library?view=inbox` redirects to [Inbox](#inbox-inbox), keeping `?item=` when it is an inbox note.
 
-**Health** (`/library/health`) is one page (Q97, frame 0170): a summary line, a
-Content band, a Knowledge band, and a preview of the open next steps with "All in
-Next steps". The Content band lists:
-- broken wiki-links, with a Repair button when there is a likely target;
-- missions without a valid status;
-- session folders without a `summary.md` (the lean log is `summary.md` alone;
-  `learnings.md` and `interaction-log.md` are the optional full log), in every
-  mission's session folders;
-- reports unread for more than 14 days;
-- inbox notes older than 14 days.
+**Health** (`/library/health`) shows what is structurally wrong and who fixes it. It writes nothing. Its rows stand in
+three groups that open and close: **Needs you**, **Agents can fix** and **For information**. A row is one check that
+found something, with how many things it found and how serious it is; a check that finds nothing has no row, and with
+nothing at all the page says "Nothing is wrong". A row opens its check in the panel (`?problem=<check>`): what it means,
+who fixes it and how, and the affected items (at most 200, the oldest first), each a link to where it is read or
+repaired.
 
-**Next steps** (`/library/next`) lists unchecked `- [ ]` lines from mission READMEs
-and session summaries, grouped by their mission. Each line
-has "Make a task" (the task's project is that mission); the
-file is not changed.
+| Group | Checks (`?problem=`) |
+| --- | --- |
+| Needs you | Reports unread for more than 7 days (`reports-unread`), lessons not verified for 90 days (`lessons-unverified`) |
+| Agents can fix | Broken wiki-links (`wiki-links`) and links between files (`file-links`), missions without a valid status (`mission-status`), session logs missing or incomplete (`session-logs`), vault sources that don't resolve (`vault-sources`), lesson problems (`lessons`), inbox notes older than 14 days (`inbox-old`), roadmap problems (`roadmaps`), project files that can't be read (`project-files`) |
+| For information | Known issues open but unseen for 90 days (`known-issues`), what loads into every session (`loaded-size`: a missing import, outside imports that aren't approved, `MEMORY.md` over its load limit), activation not delivered (`activation`) |
 
-The Knowledge band (it was the Knowledge tab, `/library/knowledge`, which redirects here) lists:
-- lesson errors, dead sources and duplicates;
-- lessons not verified for 90 days;
-- known issues open but unseen for 90 days;
-- v2 session logs that fail the schema;
-- vault sources that do not resolve;
-- what loads into every session (`CLAUDE.md` and its imports, whether external
-  imports are approved, and `MEMORY.md` against its load limit).
+A check that could not run stays in its group with "–" and "Could not run". The group's number counts it as a row, and the
+header says how many could not run. One that read only a part says "May be incomplete" and "at least 3". The alert above the rows names what could not be read, with the checks it
+concerns. While the page is open it follows what changes in `content/` (`GET /api/health/events`), the open check too. A
+change elsewhere, such as in `CLAUDE.md`, shows on Retry, when a check is opened or closed, or when the page is opened.
 
-The monthly `maintenance-review` report includes these checks
-([lessons.md](lessons.md), "Knowledge health").
+`/library/next` and `?tab=next` lead to [Tasks](#tasks-tasks), `/library/knowledge` and `?tab=knowledge` to Health and
+`?tab=install` to System > Versions and updates. The list of open next steps and the Repair button of a broken link are gone: a step that
+is to be done is a task, and an agent repairs a link when you ask.
 
-`GET /api/health/content` lists the same checks as Needs you, Agents can fix, For information or Passing, with each
-one's items and their addresses (no page uses it yet). It adds two: reports more than 7 days old that are not marked
-read, and relative links between Markdown files that lead to a missing file, to one spelled with other upper and lower
-case, or to a missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
+The monthly `maintenance-review` report covers the checks of sessions and lessons too: session logs, vault sources,
+lesson problems, lessons not verified, known issues and what loads into every session ([lessons.md](lessons.md),
+"Knowledge health"). The other checks are only here.
+
+`GET /api/health/problem?id=` answers with one check for the panel. `GET /api/health/content` lists all of them as Needs
+you, Agents can fix, For information or Passing, with each one's items and their addresses. Relative links between
+Markdown files count as broken when they lead to a missing file, to one spelled with other upper and lower case, or to a
+missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
 (copies of outside material), report files the content rules leave out and links that lead out of the workspace are not
 checked (no file call follows those); snapshot copies such as `*.before.md` are. The dashboard does this check in short
 pieces, so other pages are answered meanwhile. `doctor.mjs` warns with the same number of broken links.
@@ -1614,7 +1613,9 @@ next run and its last ten runs.
   page says so and **Retry** reads them again.
 - **The open job** (`?job=<name>`; beside the rows above 1240px, a sheet below that, a full page with Back on a phone; a name
   with no job shows "Job not found"):
-  - what the job does: the summary, then the full `description`;
+  - the run that a link names (`?job=<name>&run=<id>`, as in Activity > Feed), however old: when, outcome, error and the
+    end of its log. It goes from the address when another job is opened or the job is closed;
+  - what the job does: one sentence, and the full `description` in a fold;
   - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
     when you leave the field. The page keeps what you type here and in Change schedule for each job until it is saved or
     cancelled: when the list is read again, filtered or shown at another width, while another job is open, and when the
@@ -1622,13 +1623,13 @@ next run and its last ten runs.
   - "Needs attention" for a late, failed or degraded switched-on job: the failure
     streak, the error and the blocked tools;
   - facts as label and value rows: schedule, next run, source, runner, last success,
-    30 days (completed, failed, interrupted, refused, missed and skipped runs counted
-    separately; [jobs.md](jobs.md), "Run outcomes");
+    30 days (completed, failed and interrupted runs add up to the number of runs; refused, missed
+    and skipped ones are named apart as not started; [jobs.md](jobs.md), "Run outcomes");
   - the last run, and the **run history**: the last 20 runs, newest first (when,
     trigger, outcome, duration, cost for Claude), each with its own log on demand
     (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
-    recorded for one of those runs);
-  - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
+    recorded for a run of this job, of any age);
+  - a footer with the switch "Runs by itself" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
     its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
@@ -1969,8 +1970,8 @@ fidelity to the design.
 ## Tab titles and icon
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
-then the product: "Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
-("T-0008 · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
+("T-0008 · Work · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
@@ -2056,10 +2057,12 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
-| `POST /links/repair` | Rewrite a broken `[[target]]` in a document. |
 | `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
 | `GET /tags` | Tags in use. |
+| `GET /health/content` | The checks of Knowledge > Health, with their items. |
+| `GET /health/problem?id=` | One of them, for its panel. |
+| `GET /health/events` | An event stream: one message, at most every two seconds, after something under `content/` changed on disk. |
 | `GET /views` | The views of `views.yaml`. |
 | `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
 | `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
@@ -2104,7 +2107,6 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /fs` | The path picker: `{op: "list", path?}` (a folder's sub-folders and files, and the places to start from; 403 outside the browsable places) or `{op: "stat", paths}` (folder, file, missing or outside). Names only. |
 | `GET /tasks/:id/comments` | Comments. |
 | `POST /tasks/:id/comments` | Add a comment. The author is "me" from the dashboard, else the `x-dodd-actor` header, else "api". |
-| `POST /next-steps/task` | Make a task from an open next step. |
 
 **Sessions**
 

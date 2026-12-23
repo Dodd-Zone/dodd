@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { describeCron } from "../lib/format/display";
 import { CORE_SOURCE, inJobOrder, OTHER_GROUP, purposeOf, sourceForDir } from "../lib/job-groups";
 import { SCHEDULER_REASONS, SCHEDULER_STATES } from "@dodd/core-lib/embedded-scheduler";
-import { jobFails, jobRunner, jobStatus, jobSummary, whyOff } from "../lib/job-health";
+import { jobFails, jobRunner, jobStatus, jobSummary, runsLine, whyOff } from "../lib/job-health";
 import { scheduleWords, shiftCron, wouldRun } from "../lib/job-schedule";
 import type { JobState } from "../lib/types";
 
@@ -66,6 +66,22 @@ test("what runs a job, and what it does", () => {
   assert.equal(jobSummary(state({ description: "Reads the notes.\nThen it writes." })), "Reads the notes.");
   assert.equal(jobSummary(state({ description: "x".repeat(200) }))!.length, 158);
   assert.equal(jobSummary(null), undefined);
+});
+
+test("30 days of runs add up, and what never started stands apart", () => {
+  const none = { completed: 0, failed: 0, interrupted: 0, refused: 0, missed: 0, skipped: 0, running: 0 };
+  const line = (runs: number, outcomes: Partial<typeof none>, rest = {}, cost?: string) =>
+    runsLine({ runs, failed: 0, degraded: 0, costUsd: 0, costUnknown: 0, outcomes: { ...none, ...outcomes }, ...rest }, cost);
+  // `runs` counts a run whose preparation was refused, and not one that the busy run lock refused.
+  assert.equal(line(3, { completed: 1, refused: 2 }), "1 run: 1 completed. Not started: 2 refused");
+  assert.equal(line(1, { completed: 1, refused: 2 }), "1 run: 1 completed. Not started: 2 refused");
+  assert.equal(line(1, { refused: 1 }, {}, "$0"), "no runs. Not started: 1 refused");
+  assert.equal(line(6119, { completed: 6058, failed: 61, refused: 3 }), "6119 runs: 6058 completed, 61 failed. Not started: 3 refused");
+  assert.equal(line(4, { completed: 2, failed: 1, interrupted: 1, missed: 1, skipped: 2 }, { degraded: 1 }, "$1.20 (+1 unknown)"),
+    "4 runs: 2 completed, 1 failed, 1 interrupted, 1 to check, $1.20 (+1 unknown). Not started: 1 missed, 2 skipped");
+  assert.equal(line(0, { running: 1 }), "no runs");
+  assert.equal(runsLine({ runs: 2, failed: 1, degraded: 0, costUsd: 0, costUnknown: 0 }), "2 runs: 1 failed");
+  assert.equal(runsLine(undefined), "no runs");
 });
 
 test("a schedule in words", () => {
