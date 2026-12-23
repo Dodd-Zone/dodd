@@ -49,8 +49,8 @@ export function askConfirm(message: string, opts: { title?: string; confirmLabel
 }
 
 /** Before something typed is lost: true throws it away. "Keep editing" is the main button, and what every other way out means. */
-export function askDiscard(message: string, { title = "Discard what you typed?", confirmLabel = "Discard" }: { title?: string; confirmLabel?: string } = {}): Promise<boolean> {
-  return ask({ kind: "confirm", message, title, confirmLabel, cancelLabel: "Keep editing", discards: true });
+export function askDiscard(message: string, { title = "Discard what you typed?", confirmLabel = "Discard", cancelLabel = "Keep editing" }: { title?: string; confirmLabel?: string; cancelLabel?: string } = {}): Promise<boolean> {
+  return ask({ kind: "confirm", message, title, confirmLabel, cancelLabel, discards: true });
 }
 
 export function showNotice(message: string, opts: { title?: string } = {}): Promise<void> {
