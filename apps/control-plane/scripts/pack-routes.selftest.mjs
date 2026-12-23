@@ -145,7 +145,7 @@ async function run(workspace) {
       for (const id of ["fx-held", CONTRACT_PACK_ID]) assert.ok(versionsHtml.includes(`\\"id\\":\\"${id}\\"`), id);
     });
 
-    // Warm Today's job list while the pack is off.
+    // Overview reads the jobs, so it has them from while the pack was off.
     const before = await get("/");
     assert.equal(before.status, 200);
     await before.text();
@@ -167,14 +167,14 @@ async function run(workspace) {
       assert.ok(html.includes("scheduler is off"), "expected the scheduler-off freshness message");
       assert.ok(!html.includes("its job notes-digest is not installed"));
     });
-    const today = await get("/");
-    const todayHtml = await today.text();
-    check("Today renders after enabling the pack, without a missing-job message", () => {
-      assert.equal(today.status, 200);
-      assert.ok(!todayHtml.includes("its job notes-digest is not installed"));
-      // The module still declares the retired ci-health tile: no card, and one line saying it was removed.
-      assert.ok(!todayHtml.includes("Fixture CI"), "the retired tile draws no card");
-      assert.match(todayHtml, /ci-health(&#x27;|')? was removed/);
+    const start = await get("/");
+    const startHtml = await start.text();
+    check("Overview renders after enabling the pack, without a missing-job message", () => {
+      assert.equal(start.status, 200);
+      assert.ok(!startHtml.includes("its job notes-digest is not installed"));
+      assert.match(startHtml, /<h1[^>]*>Overview</);
+      // The module still declares a card for the start page. Overview draws none.
+      assert.ok(!startHtml.includes("Fixture CI"), "no card of a pack");
     });
     // The same for the retired Inbound reader and renderer: the source is skipped, the page says why.
     const inboundPage = await get("/inbound");

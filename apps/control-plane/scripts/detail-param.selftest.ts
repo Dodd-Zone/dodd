@@ -11,7 +11,7 @@
 //   - filters: comma lists, `none`, defaults left out, unknown values dropped,
 //     written with replaceState, the open record kept;
 //   - every old Tasks address has its new one;
-//   - an overlay Inspector is a modal dialog at every width (Today, a roadmap and
+//   - an overlay Inspector is a modal dialog at every width (a roadmap and
 //     System's not-found sheet have no register column), and an ordinary one is
 //     still the panel beside the list until the width says otherwise.
 // Run: node --import tsx scripts/detail-param.selftest.ts

@@ -1,5 +1,5 @@
 // Shared badges for a task's due date, its priority and its state. Used on
-// Today, the Tasks list and board, the task detail and read views, and the
+// the Tasks list and board, the task detail and read views, and the
 // Missions map, so a due date or a priority reads the same on every page.
 //
 // Every badge is a Carbon status tag: 20px, 3px corners, a tint fill, an icon

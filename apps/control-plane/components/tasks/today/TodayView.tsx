@@ -12,7 +12,7 @@ import { groupTasks } from "@/lib/tasks-view";
 
 function TodayBuckets({ tasks, today, onOpen, selected, meta, hideProject }: Omit<ViewProps, "group"> & { hideProject?: boolean }) {
   const g = useMemo(() => {
-    // The same order as the Today page (compareFocus): the deadline first, the plan second.
+    // The order of the week plan (compareFocus): the deadline first, the plan second.
     const open = tasks.filter(isOpen).sort((a, b) => compareFocus(a, b, today));
     const taken = new Set<string>();
     const take = (pred: (t: Task) => boolean) => {
