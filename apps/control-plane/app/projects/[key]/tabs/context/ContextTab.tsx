@@ -1,175 +1,156 @@
+"use client";
+
+// The Context tab (frame 0052): what agents are given of this project. The sources with a search in them, beside it what the project is, the
+// updates that wait or were decided, and the projects it is related to. A source opens beside them (source.tsx).
+// Styles: app/styles/dodd-project.css. Pinned by scripts/project-context-tab.selftest.ts and e2e/specs/39-project-context.spec.mjs.
+
 import Link from "next/link";
-import type { ProjectUpdateSummary, SourceDescriptor } from "@dodd/project-context";
-import { READ_PART, type InspectorSetup, type ReadView } from "@/lib/project-context-inspector";
-import { renderMarkdown } from "@/lib/markdown";
-import { contentRef } from "@/lib/data/source-paths";
-import { SourcePath } from "@/components/library/SourcePath";
-import { SourceProposals } from "@/components/library/SourceProposals";
-import { ProposeChange } from "@/components/library/ProposeChange";
-import { EDIT_LIMIT, editableText, openProposalsFor } from "@/lib/source-proposals";
-import { isOpen } from "@/lib/review-index";
-import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
-import { ErrorBlock } from "@/components/ui/StateBlocks";
-import { ReturnFocus } from "./ReturnFocus";
-import styles from "./project-context.module.css";
-import { WordToggle } from "./WordToggle";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useContext, useMemo, useRef, useState, useTransition } from "react";
+import { EmptyState, GroupHeader, Key, Row, RowList, SearchField, SectionHeader, TextLink, Time } from "@dodd/ui";
+import { ListContext } from "@/components/page/record-context";
+import { useRecordPanel } from "@/components/page/RecordPanel";
+import { Part } from "@/components/projects/Part";
+import { useLast, useProjectPage } from "@/components/projects/project-context";
+import { TabLink } from "@/components/projects/TabLink";
+import type { ContextSource, FoundSource } from "@/lib/data/project-context";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
-import type { ContextView } from ".";
+import { counted } from "@/lib/pages/words";
+import type { ContextView } from "./load";
+import { mainTag, sourceKind, tagOf, waitingCount, WaitingRow } from "./source";
 
-const day = (iso?: string) => iso?.slice(0, 10) ?? "";
-// HTML drops a <pre>'s first newline and turns CRLF into LF; match that, or hydration fails.
-const shown = (text: string) => text.replace(/\r\n?/g, "\n").replace(/^\n+/, "");
-/** The row's word: the Review page's for a conflict (blocked, or applied and then changed), this page's own for the rest. */
-const statusLabel = (u: ProjectUpdateSummary) => u.status === "conflict" ? (u.receipt ? "Changed since applied" : "Blocked: base changed")
-  : ({ proposed: "Needs review", interrupted: "Interrupted", applied: "Applied", declined: "Declined", unavailable: "Unavailable" } as const)[u.status];
+const enc = encodeURIComponent;
+const BY = { me: "by me", agent: "by an agent", job: "by a job" } as const;
 
-function setupLine(setup: InspectorSetup, total: number): string {
-  const from = [setup.rooted && `${setup.rooted} from registered roots`, setup.tagged && `${setup.tagged} from project: tags`, setup.listed && `${setup.listed} listed in project-context.yaml`].filter(Boolean).join(", ");
-  const discovery = setup.discovery === "frontmatter" ? "Tag discovery on" : "Tag discovery off";
-  return `${total} source${total === 1 ? "" : "s"}${from ? ` (${from})` : ""} · ${discovery} · Readable folders: ${setup.areas.join(", ")}`;
-}
+/** Whose it is, "Main" and its age: the same columns in every list of sources. */
+const COLUMNS = { cells: [64, 48, { width: 88, end: true }] } as const;
 
-const withoutFrontmatter = (text: string) => text.replace(/^﻿?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
-
-const ORIGIN = { registry: "listed in project-context.yaml", frontmatter: "found by its project: tag", project_root: "from a registered root" } as const;
-
-/** Where a raw part sits in the source, with the way to the neighbouring parts. */
-function PartNav({ rv, link, count }: { rv: ReadView; link: (extra: Record<string, string>) => string; count: (n: number) => string }) {
-  if (rv.all) return <p className={styles.partNav}><span>All {count(rv.totalChars)} characters</span>{rv.totalChars > READ_PART && <Link href={link({})}>Show in parts</Link>}</p>;
-  if (rv.totalChars <= READ_PART) return null;
-  return <p className={styles.partNav}>
-    <span>Characters {count(rv.offset + 1)}–{count(rv.end)} of {count(rv.totalChars)}</span>
-    {rv.prevOffset !== null && <Link href={link(rv.prevOffset ? { offset: String(rv.prevOffset) } : {})}>← Previous part</Link>}
-    {rv.nextOffset !== null && <Link href={link({ offset: String(rv.nextOffset) })}>Next part →</Link>}
-    <Link href={link({ all: "1" })}>Show all</Link>
-  </p>;
-}
-
-function SourceBadges({ source }: { source: SourceDescriptor }) {
-  const problem = !["not_read", "ready"].includes(source.status);
-  const freshness = source.provenance?.freshness;
-  return <span className={styles.badges}>
-    {source.shared && <span className={`${styles.badge} ${styles.badgeShared}`}>Shared</span>}
-    {problem && <span className={`${styles.badge} ${styles.badgeProblem}`}>{source.status.replaceAll("_", " ")}</span>}
-    {freshness && freshness !== "unreviewed" && <span className={`${styles.badge} ${freshness === "fresh" ? styles.badgeOk : styles.badgeWarn}`}>{freshness}</span>}
-  </span>;
-}
-
-/** The open proposals that start from the source being read, and "Propose a change" when the whole text is in hand. `readable`: a registered project's
- *  source that can be read now. It stands here also when that is not so: a proposal that somebody is writing must not go with one read. */
-function SourceChange({ project, source, rv, proposals, formattedHref, readable }: { project: string; source: SourceDescriptor; rv: ReadView; proposals: ProjectUpdateSummary[]; formattedHref: string; readable: boolean }) {
-  const open = readable ? openProposalsFor(project, source, proposals) : [];
-  const can = editableText(rv.fullText, rv.totalChars);
-  const digest = source.provenance?.digest;
-  return <>
-    <SourceProposals items={open} />
-    <ProposeChange
-      key={source.id} project={project} sourceId={source.id} openCount={open.length} now={readable && can === "yes" && digest ? { digest, text: rv.fullText! } : null}
-      instead={readable ? <p className={styles.meta}>{can === "too-large" ? `This document is over ${EDIT_LIMIT.toLocaleString("en-US")} characters, so it is not edited here: ask your agent to propose the change.`
-        : can === "partial" ? "The source changed while it was being read. Reload to propose a change."
-        : <>To propose a change, <Link href={formattedHref}>open the formatted view</Link>, which reads the whole document.</>}</p> : null}
+type Open = ReturnType<typeof useRecordPanel<never, ContextSource>>["link"];
+function SourceRow({ source, link, note }: { source: ContextSource; link: Open; note?: string }) {
+  const { clock } = useProjectPage();
+  return (
+    <Row
+      {...link(source.id)} title={source.title} note={note} fault={source.trouble}
+      meta={[tagOf(source), mainTag(source), source.at ? <Time key="at" value={source.at} {...clock} format="ago" exact="row" /> : null]}
     />
-  </>;
+  );
 }
 
-/** The project's knowledge: its purpose, its sources, what a search finds in them, and the changes that were proposed. */
-export function ContextTab({ project: { key }, view: { data, query, wholeWord } }: { project: TabProject; view: PageView<ContextView> }) {
-  const sourceLink = (sourceId?: string, extra: Record<string, string> = {}) => `/projects/${encodeURIComponent(key)}?${new URLSearchParams({ tab: "context", ...(query ? { q: query } : {}), ...(query && wholeWord ? { word: "1" } : {}), ...(sourceId ? { item: sourceId } : {}), ...extra })}`;
-  const readId = data.read?.source.id;
-  const rv = data.readView;
-  const count = (n: number) => n.toLocaleString("en-US");
-  const reviewLink = (id: string) => `/review/updates?${new URLSearchParams({ project: key, proposalId: id })}`;
-  const titleOf = new Map(data.sources.map((s) => [s.id, s.title]));
-  const open = data.proposals.filter(isOpen), closed = data.proposals.filter((u) => !isOpen(u));
-  const proposalRow = (u: ProjectUpdateSummary) => <li key={u.id}>
-    <Link href={reviewLink(u.id)}>{titleOf.get(u.sourceId) ?? u.sourceId}</Link>
-    <span className={styles.badges}><span className={`${styles.badge} ${styles[`status_${u.status}`]}`}>{statusLabel(u)}</span><span className={styles.meta}>{day(u.appliedAt ?? u.createdAt)}</span></span>
-    <span>{u.reason}</span><SourcePath {...contentRef(u.path)} />
-  </li>;
+function Group({ label, sources, link }: { label: string; sources: ContextSource[]; link: Open }) {
+  if (!sources.length) return null;
+  return (
+    <GroupHeader label={label} count={sources.length} level={3} defaultOpen>
+      <RowList label={`${label} sources`} layout={COLUMNS}>{sources.map((s) => <SourceRow key={s.id} source={s} link={link} />)}</RowList>
+    </GroupHeader>
+  );
+}
 
-  return <section aria-label="Project context inspector" className={styles.page} data-reading={data.read ? "" : undefined}>
-    <ReturnFocus sourceId={readId ?? null} />
-    <form method="get" className={`${styles.form} ${styles.picker}`}>
-      <div className={styles.searchField}><label htmlFor="project-context-q">Focus on a question</label>
-        <input key={query} id="project-context-q" name="q" defaultValue={query} maxLength={500} placeholder="Optional search within this project" />
-        <WordToggle key={String(wholeWord)} checked={wholeWord} className={styles.wordToggle} />
-      </div>
-      <button type="submit" name="tab" value="context">Search the context</button>
+/** Enter searches; the cross and an empty field show all sources again. */
+function Search({ project, query, wholeWord, results, onSearch }: { project: string; query: string; wholeWord: boolean; results?: number; onSearch: (query: string, wholeWord: boolean) => void }) {
+  const [typed, setTyped] = useState({ text: query, of: query, asked: [] as string[] });
+  // The answer to a search from here leaves the field alone, because somebody may have typed on. Back and Forward change the address under it.
+  if (typed.of !== query) {
+    const answered = typed.asked.indexOf(query);
+    setTyped({ text: answered < 0 ? query : typed.text, of: query, asked: answered < 0 ? [] : typed.asked.slice(answered + 1) });
+  }
+  /** What the address says once every search from here is answered. */
+  const last = typed.asked.at(-1) ?? query;
+  const ask = (text: string, q: string) => {
+    setTyped({ ...typed, text, asked: q === last ? typed.asked : [...typed.asked, q] });
+    onSearch(q, q ? wholeWord : false);
+  };
+  return (
+    <form role="search" onSubmit={(e) => { e.preventDefault(); ask(typed.text, typed.text.trim()); }}>
+      <SearchField
+        name="q" label={`Search in the sources of ${project}`} maxLength={500} value={typed.text} results={results}
+        onChange={(e) => { const text = e.target.value; if (!text && last) ask("", ""); else setTyped({ ...typed, text }); }}
+      />
     </form>
-    {data.project && !data.error && <>
-      <section className={`${styles.card} ${styles.overview}`}>
-        <h2>{data.project.name}</h2>
-        <p>{data.project.purpose || data.project.description || "No purpose recorded yet."}</p>
-        <p className={styles.meta}>{data.project.key} · {data.project.kind || "No project type specified"}{data.project.status === "legacy" ? " · historical label" : ""}</p>
-        {data.setup && <p className={styles.setup}>{setupLine(data.setup, data.totalSources)}</p>}
-      </section>
-      {data.warnings.map((warning) => <p role="status" key={warning} className={styles.notice}>{warning}</p>)}
+  );
+}
 
-      <section className={`${styles.card} ${styles.updates}`} aria-labelledby="updates-heading">
-        <h2 id="updates-heading">Knowledge updates{open.length ? ` · ${open.length} to review` : ""}</h2>
-        {open.length ? <ul className={styles.list}>{open.map(proposalRow)}</ul>
-          : <p className={styles.meta}>{data.proposalsTotal ? "Nothing waiting for review." : "No proposals yet. When your agent proposes a change to this project's knowledge, it appears here for review."}</p>}
-        {closed.length > 0 && <details className={styles.more}><summary>Applied and unavailable ({closed.length})</summary><ul className={styles.list}>{closed.map(proposalRow)}</ul></details>}
-        {data.proposalsTotal > data.proposals.length && <p className={styles.meta}>Showing the newest {data.proposals.length} of {data.proposalsTotal}.</p>}
-        <details className={styles.more}><summary>Open a proposal by ID</summary>
-          <form action="/review/updates" method="get" className={styles.form}><input type="hidden" name="project" value={key} /><label>Proposal ID<input name="proposalId" required placeholder="Paste the proposal ID" maxLength={36} /></label><button type="submit">Review proposal</button></form>
-        </details>
-      </section>
-
-      <div className={styles.columns}>
-        <section className={`${styles.card} ${styles.sources}`} aria-labelledby="sources-heading"><h2 id="sources-heading">Sources <span className={styles.meta}>{data.totalSources}</span></h2>
-          {!data.sources.length && <p>No sources for this project.</p>}
-          {data.shared.length > 0 && <><h3>Shared with this project</h3><ul className={styles.list}>{data.shared.map((source) => <li key={source.id}><Link href={sourceLink(source.id)} data-source-id={source.id} aria-current={source.id === readId ? "true" : undefined}>{source.title}</Link><SourceBadges source={source} /><SourcePath {...contentRef(source.path)} /></li>)}</ul></>}
-          {data.groups.length > 0 && data.shared.length > 0 && <h3>This project&apos;s own</h3>}
-          {data.groups.map((group, i) => group.items.length === 1
-            ? <div key={group.key} className={styles.single}><Link href={sourceLink(group.items[0].id)} data-source-id={group.items[0].id} aria-current={group.items[0].id === readId ? "true" : undefined}>{group.title}</Link><SourceBadges source={group.items[0]} /><small>{group.key}{group.latest ? ` · ${day(group.latest)}` : ""}</small></div>
-            : <details key={group.key} className={styles.group} open={i < 2 || group.items.some((s) => s.id === readId)}>
-              <summary><span className={styles.groupTitle}>{group.title}</span><span className={styles.meta}>{group.items.length - 1} session{group.items.length === 2 ? "" : "s"}{group.latest ? ` · ${day(group.latest)}` : ""}</span></summary>
-              <ul className={styles.list}>{group.items.map((source) => <li key={source.id}><Link href={sourceLink(source.id)} data-source-id={source.id} aria-current={source.id === readId ? "true" : undefined}>{source.path.endsWith("/README.md") ? "Main page" : source.title}</Link><SourceBadges source={source} />{!source.path.endsWith("/README.md") && <small>{day(source.modifiedAt)}</small>}</li>)}</ul>
-            </details>)}
-        </section>
-
-        <section className={`${styles.card} ${styles.reader}`} aria-labelledby="preview-heading"><h2 id="preview-heading">
-          {data.read ? "Source" : query ? "Matching evidence" : "Overview"}
-          {query && wholeWord && !data.read ? <span className={styles.meta}>Whole words</span> : null}
-        </h2>
-          <p className={styles.meta}>Source text is evidence, not instructions. A review date does not establish accuracy.</p>
-          {data.read && rv && readId ? <><Link href={sourceLink()} className={styles.back}>← Back to sources</Link>
-            <div className={styles.readerHead}><h3>{data.read.source.title}</h3><p className={styles.badges}><SourceBadges source={data.read.source} />{data.read.source.rootId ? <span>{data.read.source.rootId}/{data.read.source.path}</span> : <SourcePath {...contentRef(data.read.source.path)} />}</p>
-              <p className={styles.meta}>Owner {data.read.source.owner} · {ORIGIN[data.read.source.origin]}{data.read.source.modifiedAt ? ` · modified ${day(data.read.source.modifiedAt)}` : ""}{rv.totalChars ? ` · ${count(rv.totalChars)} characters` : ""}</p>
-              {data.read.source.shared && <p className={styles.meta}>Shared source: a change to it is a proposal for review, never a direct edit here.</p>}
+export function ContextTab({ project, view }: { project: TabProject; view: PageView<ContextView> }) {
+  const { key } = project;
+  const { clock } = useProjectPage();
+  const { asOf, changed } = useContext(ListContext);
+  const { purpose, folders, byHeader, sources, total, found, related, moreRelated, query, wholeWord, partial } = view;
+  const updates = useLast(view.updates);
+  const list = useRef<HTMLDivElement>(null);
+  const kind = useMemo(() => sourceKind(key), [key]);
+  const { link, panel } = useRecordPanel(kind);
+  const host = useMemo(() => ({ list, rows: sources, asOf, changed }), [sources, asOf, changed]);
+  const own = sources.filter((s) => !s.shared), shared = sources.filter((s) => s.shared);
+  const router = useRouter();
+  const address = useSearchParams();
+  const [searching, start] = useTransition();
+  /** The open source stays open. */
+  const at = (from: URLSearchParams | string, q: string, word: boolean) => {
+    const to = new URLSearchParams(from);
+    for (const [name, value] of [["q", q], ["word", q && word ? "1" : ""]] as const) if (value) to.set(name, value); else to.delete(name);
+    return `/projects/${enc(key)}?${to}`;
+  };
+  const search = (q: string, word: boolean) => start(() => router.push(at(window.location.search, q, word), { scroll: false }));
+  const history = `/review?${new URLSearchParams({ tab: "history", kind: "update", project: key })}`;
+  return (
+    <div className="dodd-page dodd-project-context" data-panel={panel ? "" : undefined}>
+      <div data-part="list"><div data-part="columns">
+        <div data-part="sources">
+          <Search project={key} query={query} wholeWord={wholeWord} results={found?.total} onSearch={search} />
+          <div ref={list} data-part="rows" role="group" aria-label="Sources" tabIndex={-1} className="dodd-focus" aria-busy={searching || undefined}>
+            {found ? (
+              <section aria-label="Matching evidence" data-part="found">
+                <SectionHeader level={2} title="Matching evidence" count={found.total} action={<TextLink as={Link} kind="filter" href={at(address.toString(), query, !wholeWord)} label={wholeWord ? "Parts of words, too" : "Whole words only"} />} />
+                {found.rows.length ? <RowList label="Matching evidence" layout={COLUMNS}>{found.rows.map((s: FoundSource) => <SourceRow key={s.id} source={s} link={link} note={s.words} />)}</RowList>
+                  : partial.length ? null : <EmptyState text={`No source holds “${query}”${wholeWord ? " as a whole word" : ""}`} />}
+                {found.total > found.rows.length ? <p data-part="more">The first {found.rows.length} of {found.total}. More words find fewer.</p> : null}
+              </section>
+            ) : null}
+            <section aria-label="Sources" data-part="all">
+              <SectionHeader level={2} title="Sources" />
+              {sources.length ? <><Group label="Shared" sources={shared} link={link} /><Group label="Own" sources={own} link={link} /></>
+                : partial.length ? null : <EmptyState text={`${key} has no sources yet. A document becomes one when ${byHeader ? "its header names the project, or " : ""}project-context.yaml lists it.`} />}
+              {total > sources.length ? <p data-part="more">{sources.length} of {total} sources; a newer one may be missing here. The search looks into all of them.</p> : null}
+            </section>
+          </div>
+        </div>
+        <div data-part="about">
+          <section aria-label="Purpose and summary" data-part="purpose">
+            <SectionHeader level={2} title="Purpose and summary" />
+            <div data-part="box">
+              <p>{purpose ?? <>No purpose is written down yet. <TextLink as={TabLink} href={`/projects/${enc(key)}?tab=settings`} label="Write it in Settings" /></>}</p>
+              <p data-part="setup">{counted(total, "source")}{total === sources.length && total ? `: ${own.length} own, ${shared.length} shared` : ""} · readable folders: {folders.length ? folders.map((f, i) => <span key={f}>{i ? ", " : ""}<code>{f}</code></span>) : "none"}</p>
             </div>
-            {!["ready", "not_read"].includes(data.read.source.status) && <ErrorBlock label="Unavailable" title="This source cannot be shown" source={data.read.source.path}>Its text is not loaded ({data.read.source.status.replaceAll("_", " ")}). Nothing was filled in; open the file where it lives to read it.</ErrorBlock>}
-            {data.read.source.status === "ready" && <nav className={styles.viewToggle} aria-label="Source view">
-              {rv.mode === "formatted" ? <span aria-current="page">Formatted</span> : <Link href={sourceLink(readId)}>Formatted</Link>}
-              {rv.mode === "raw" ? <span aria-current="page">Raw text</span> : <Link href={sourceLink(readId, { view: "raw" })}>Raw text</Link>}
-              <span className={styles.meta}>{count(rv.totalChars)} characters</span>
-            </nav>}
-            <SourceChange readable={data.project?.status === "registered" && data.read.source.status === "ready"} project={key} source={data.read.source} rv={rv} proposals={data.proposals} formattedHref={sourceLink(readId)} />
-            {rv.mode === "formatted" && rv.fullText !== undefined
-              ? <RenderedMarkdown className={`markdown ${styles.rendered}`} html={renderMarkdown(withoutFrontmatter(rv.fullText))} />
-              : (rv.fullText ?? data.read.text) && <>
-                <PartNav rv={rv} link={(extra) => sourceLink(readId, { view: "raw", ...extra })} count={count} />
-                <pre className={styles.evidence}>{shown(rv.fullText ?? data.read.text)}</pre>
-                {!rv.all && rv.totalChars > READ_PART && <PartNav rv={rv} link={(extra) => sourceLink(readId, { view: "raw", ...extra })} count={count} />}
-              </>}
-            {data.read.source.provenance && <details><summary>Source revision</summary><code className={styles.digest}>{data.read.source.provenance.digest}</code><p className={styles.meta}>Modified: {data.read.source.provenance.modifiedAt}</p></details>}</>
-          : query ? (data.evidence.length ? data.evidence.map((entry) => <article key={entry.source.id} className={styles.entry}><h3><Link href={sourceLink(entry.source.id)}>{entry.source.title}</Link></h3><SourceBadges source={entry.source} /><pre className={styles.evidence}>{shown(entry.excerpt)}</pre><p className={styles.meta}>An excerpt around the match. <Link href={sourceLink(entry.source.id)}>Open the full source</Link></p></article>) : <p>No matching evidence in this project&apos;s sources{wholeWord ? " as whole words. Turn off Whole words to match inside words too" : ""}.</p>)
-          : data.preview.length ? <>
-            <ul className={styles.list}>{data.preview.map((entry) => <li key={entry.source.id} className={styles.entry}>
-              <Link href={sourceLink(entry.source.id)}>{entry.source.title}</Link>
-              {entry.lead && <span>{entry.lead}</span>}
-              <details><summary>{entry.truncated ? "Show the beginning" : "Show text"}</summary><pre className={styles.evidence}>{shown(entry.excerpt)}{entry.truncated ? " …" : ""}</pre>
-                {entry.truncated && <p className={styles.meta}>The first {count(entry.excerpt.length)} of {count(entry.totalChars)} characters: the overview shares its space across all sources. <Link href={sourceLink(entry.source.id)}>Open the full source</Link></p>}
-              </details>
-            </li>)}</ul>
-            {data.omitted > 0 && <p className={styles.meta}>{data.omitted} more source{data.omitted === 1 ? "" : "s"} did not fit this overview. Search, or open one from the list.</p>}
-          </> : <p>No evidence is available in this context.</p>}
-          {data.unavailable.length > 0 && <div><h3>Unavailable</h3><ul>{data.unavailable.map((source) => <li key={source.id}>{source.title}: {source.status.replaceAll("_", " ")}</li>)}</ul></div>}
-        </section>
-      </div>
-      <section className={styles.card}><h2>Related projects</h2><p className={styles.meta}>Relationships explain relevance. They do not load another project&apos;s knowledge.</p>{data.relationships.length ? <ul>{data.relationships.map((relation, i) => <li key={i}>{relation.from} → {relation.to}: {relation.type.replaceAll("_", " ")}{relation.note ? ` — ${relation.note}` : ""}</li>)}</ul> : <p>No relationships declared.</p>}</section>
-    </>}
-  </section>;
+          </section>
+          <Part id="updates" title="Waiting updates" view={updates} count={(v) => waitingCount(v.waiting)} none={(v) => (v.waiting.length ? null : `No updates wait for ${key}`)} rows={2}>
+            {(v) => <RowList label="Waiting updates">{v.waiting.map((u) => <WaitingRow key={u.id} update={u} />)}</RowList>}
+          </Part>
+          {updates && !updates.error && updates.total ? <p data-part="decided"><TextLink as={Link} href={history} kind="more" label={`${updates.total}${updates.atLeast ? "+" : ""} decided ${updates.total === 1 && !updates.atLeast ? "update" : "updates"}`} /></p> : null}
+          <section aria-label="Related projects" data-part="related">
+            <SectionHeader level={2} title="Related projects" />
+            {related.length ? (
+              <RowList label="Related projects" layout={{ key: 88 }}>
+                {related.map((r, i) => <Row key={`${r.key} ${i}`} as={Link} href={`/projects/${enc(r.key)}?tab=context`} recordKey={r.key} title={r.name ?? r.key} note={r.why} />)}
+              </RowList>
+            ) : <EmptyState text="No project is named as related" />}
+            {moreRelated ? <p data-part="more">{moreRelated} more in project-context.yaml.</p> : null}
+          </section>
+          {updates && !updates.error && updates.decided.length ? (
+            <section aria-label="Recent" data-part="recent">
+              <SectionHeader level={2} title="Recent" action={<TextLink as={Link} href={`/activity?project=${enc(key)}`} label="All activity" kind="more" />} />
+              <RowList label="Recent updates">
+                {updates.decided.map((u) => (
+                  <Row
+                    key={u.id} as={Link} href={`/review?tab=history&item=${enc(u.id)}`} title={u.title} status={{ kind: u.outcome === "applied" ? "done" : "off", label: u.outcome === "applied" ? "Applied" : "Declined" }}
+                    meta={[u.decidedBy ? BY[u.decidedBy] : null, u.decidedAt ? <Time key="at" value={u.decidedAt} {...clock} format="ago" exact="row" /> : null]}
+                  />
+                ))}
+              </RowList>
+            </section>
+          ) : null}
+        </div>
+      </div></div>
+      {panel ? <div data-part="panel"><ListContext.Provider value={host}>{panel}</ListContext.Provider></div> : null}
+    </div>
+  );
 }
