@@ -800,6 +800,12 @@ flow("review.leftover-all", desktop, async ({ page, go }) => {
   await eventually(async () => assert.deepEqual((await left()).filter((i) => i.title.includes("Leftover of")).map((i) => i.id), [all[0].id]));
   await eventually(async () => assert.equal(await rows(page).count(), 1));
   assert.equal(await page.getByRole("button", { name: /^Decline all/ }).count(), 0, "a single one is declined in its panel");
+  // None is left: what went wrong still stands on the page, until it is hidden.
+  await openRow(page, "Leftover of");
+  await press(page, "Decline");
+  await eventually(async () => assert.equal(await rows(page).count(), 0));
+  await alertOf(page, "The file is locked.").getByRole("button", { name: "Hide" }).click();
+  assert.equal(await alertOf(page, "The file is locked.").count(), 0);
 });
 
 flow("review.paused", both, async ({ page, go, shot }) => {
@@ -829,7 +835,7 @@ flow("review.paused", both, async ({ page, go, shot }) => {
     await eventually(async () => assert.equal(await set.getByRole("checkbox").isChecked(), false));
     await set.getByRole("checkbox").check();
     await approve.click();
-    await page.getByText(/Approved the \d+ shown/).first().waitFor();
+    await page.getByText(/Approved the (one|\d+) shown/).first().waitFor();
     await notice.waitFor({ state: "detached" });
   }
   for (const file of state) assert.ok(fs.existsSync(file));
