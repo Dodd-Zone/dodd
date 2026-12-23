@@ -80,3 +80,11 @@ export async function expectAccessible(page) {
   const { violations } = await page.evaluate(() => globalThis.axe.run("main", { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
   assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join(", ")}`), []);
 }
+
+/** On a phone the open record covers the window. It is there a moment before it does, so this waits for it. */
+export async function expectWholeScreen(panel, words) {
+  await eventually(async () => {
+    const box = await panel.boundingBox();
+    assert.deepEqual([box?.x, box?.y, box?.width, box?.height], [0, 0, 390, 844], words);
+  });
+}

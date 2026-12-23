@@ -1607,7 +1607,9 @@ next run and its last ten runs.
   page says so and **Retry** reads them again.
 - **The open job** (`?job=<name>`; beside the rows above 1240px, a sheet below that, a full page with Back on a phone; a name
   with no job shows "Job not found"):
-  - what the job does: the summary, then the full `description`;
+  - the run that a link names (`?job=<name>&run=<id>`, as in Activity > Feed), however old: when, outcome, error and the
+    end of its log. It goes from the address when another job is opened or the job is closed;
+  - what the job does: one sentence, and the full `description` in a fold;
   - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
     when you leave the field. The page keeps what you type here and in Change schedule for each job until it is saved or
     cancelled: when the list is read again, filtered or shown at another width, while another job is open, and when the
@@ -1615,13 +1617,13 @@ next run and its last ten runs.
   - "Needs attention" for a late, failed or degraded switched-on job: the failure
     streak, the error and the blocked tools;
   - facts as label and value rows: schedule, next run, source, runner, last success,
-    30 days (completed, failed, interrupted, refused, missed and skipped runs counted
-    separately; [jobs.md](jobs.md), "Run outcomes");
+    30 days (completed, failed and interrupted runs add up to the number of runs; refused, missed
+    and skipped ones are named apart as not started; [jobs.md](jobs.md), "Run outcomes");
   - the last run, and the **run history**: the last 20 runs, newest first (when,
     trigger, outcome, duration, cost for Claude), each with its own log on demand
     (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
-    recorded for one of those runs);
-  - a footer with the switch "Enabled" (writes `jobs.<name>.enabled`;
+    recorded for a run of this job, of any age);
+  - a footer with the switch "Runs by itself" (writes `jobs.<name>.enabled`;
     switching on records the fire that just passed as skipped, so the job first runs at
     its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
