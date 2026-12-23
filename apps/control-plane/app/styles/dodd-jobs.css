@@ -51,15 +51,17 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
 /* The open job (job-kind.tsx). */
 .dodd-job-about { margin: 0; overflow-wrap: anywhere; }
 .dodd-job-more { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; white-space: pre-line; }
-.dodd-job-troubles > .dodd-alert + .dodd-alert { margin-top: var(--dodd-space-sm); }
 .dodd-job-switch { justify-items: start; }
 .dodd-job-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); margin: 0; }
 .dodd-job-clocks { display: flex; flex-wrap: wrap; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
 .dodd-job-schedule { width: 100%; }
+/* There to be announced; while it is empty it takes no room. */
+.dodd-job-said:empty { position: absolute; }
 
 /* Its runs, and one of them with its log: what came of a run is said in words, too. */
 .dodd-panel-section.dodd-job-runs .dodd-row > [data-part='lead'] > .dodd-status > [data-part='label'] { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
 .dodd-job-runs .dodd-rows { --row-min-height: var(--dodd-size-control); }
+.dodd-panel-section.dodd-job-runs .dodd-rows > .dodd-row[data-selected] { background: var(--dodd-color-tint-emerald); }
 .dodd-job-run { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-sm); margin-top: var(--dodd-space-md); scroll-margin-top: calc(var(--panel-top, 0px) + var(--dodd-space-xxl) * 2); }
 .dodd-job-run > :is(h3, h4) { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
 .dodd-job-error { margin: 0; color: var(--dodd-color-coral); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / calc(var(--dodd-type-mono-line) * 1.5) var(--dodd-type-mono-family); overflow-wrap: anywhere; white-space: pre-wrap; }

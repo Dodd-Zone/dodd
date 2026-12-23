@@ -48,15 +48,16 @@ const text = async (at) => (await at.innerText()).replace(/\s+/g, " ").trim();
 const runsOf = (name) => runs.raw.prepare("SELECT count(*) AS n FROM job_runs WHERE job_name = ?").get(name).n;
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const alerts = (page) => page.locator(".dodd-page .dodd-alert");
+/** A reading of the page itself, not of one that a link leads to. */
+const readsPage = (page) => (r) => new URL(r.url()).pathname === new URL(page.url()).pathname && r.url().includes("_rsc=") && !r.headers()["next-router-prefetch"];
 /**
  * The page is read again as its own clock does it: 61 s pass at once. Where a save has just read it, the minute begins anew with that. Only a
  * reading asked for after this call counts: one that a save asked for before can still be under way, with what was there before the change.
  */
 const minute = async (page) => {
-  const reads = (r) => new URL(r.url()).pathname === new URL(page.url()).pathname && r.url().includes("_rsc=") && !r.headers()["next-router-prefetch"];
   let read = null;
   for (let turn = 1; turn <= 3 && !read; turn++) {
-    const asked = page.waitForRequest(reads, { timeout: 5000 }).catch(() => null);
+    const asked = page.waitForRequest(readsPage(page), { timeout: 5000 }).catch(() => null);
     await page.clock.fastForward(61_000);
     read = await asked;
   }
@@ -194,6 +195,9 @@ flow("jobs.panel", { server: "empty", timeout: 120_000 }, async ({ page, phone, 
   assert.match(await text(part(page, "Schedule")), /Daily at 03:00.*23:00 UTC · 03:00 your time/);
   assert.match(await text(part(page, "Runs")), /Failed .*4\.2s Success/, "the newest first");
   assert.equal(await part(page, "Runs").getByRole("listitem").count(), 12);
+  const colour = (at) => at.evaluate((e) => getComputedStyle(e).backgroundColor);
+  const [shown, other] = [0, 1].map((n) => part(page, "Runs").getByRole("listitem").nth(n));
+  assert.notEqual(await colour(shown), await colour(other), "the run that is shown is marked");
   await settled(page);
   await panel(page).getByText("Details", { exact: true }).click();
   await panel(page).getByText(/^12 runs: 11 completed, 1 failed/).waitFor();
@@ -201,12 +205,14 @@ flow("jobs.panel", { server: "empty", timeout: 120_000 }, async ({ page, phone, 
   if (phone) await expectTargets(page, { scope: ".dodd-panel", allow: ".dodd-row" });
   await expectAccessible(page);
   // Both links lead to a page that knows the filter.
+  await panel(page).getByRole("link", { name: "Reports from this job" }).click();
+  await eventually(() => assert.match(page.url(), /\/library\?type=report&job=content-review$/));
+  await page.goBack();
+  await panel(page).getByRole("link", { name: "In the feed" }).waitFor();
+  await settled(page);
   await panel(page).getByRole("link", { name: "In the feed" }).click();
   await eventually(() => assert.match(page.url(), /\/activity\?type=job&q=content-review$/));
   await page.getByText(/content-review (ran|failed)/).first().waitFor();
-  await page.goBack();
-  await panel(page).getByRole("link", { name: "Reports from this job" }).click();
-  await eventually(() => assert.match(page.url(), /\/library\?type=report&job=content-review$/));
 });
 
 // Every minute the page is read again. What is typed stays, and so do the focus and the place on the page; also when the filter
@@ -301,6 +307,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await row(page, "weekly-review").click();
     await heading(page).filter({ hasText: "weekly-review" }).waitFor();
     assert.equal(await asks.count(), 0, "open and not changed: nothing would be lost");
+    await settled(page); // a second press at the same place would count as a double click
     await openRow(page, "session-index");
     await panel(page).getByRole("button", { name: "Edit the schedule of session-index" }).press("Enter");
     await cron.fill("*/20 * * * *");
@@ -450,6 +457,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await page.route("**/api/jobs/*/trigger", (route) => { asked.push(new URL(route.request().url()).pathname); return route.fulfill({ json: { job: "daily-brief", ran: false, run: null, result: null } }); });
     await openRow(page, "daily-brief");
     const run = part(page, "Runs by itself");
+    await settled(page);
     await run.getByRole("button", { name: "Run now" }).click();
     await run.getByText("Run now? Each run spends tokens.").waitFor();
     await eventually(async () => assert.equal(await focused(page), "Cancel"));
@@ -457,6 +465,7 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     assert.equal(await run.getByText("Run now?").count(), 0);
     await openRow(page, "daily-brief");
     assert.deepEqual([await run.getByText("Run now?").count(), asked], [0, []]);
+    await settled(page);
     await run.getByRole("button", { name: "Run now" }).click();
     await settled(page);
     await run.getByRole("button", { name: "Run", exact: true }).click();
@@ -465,12 +474,14 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     // Off asks nothing, on asks.
     await write(() => run.getByRole("switch").click());
     await eventually(async () => assert.match(await said(page, "daily-brief"), /Off/));
+    await settled(page);
     await run.getByRole("switch").click();
     await run.getByText("Turn on? Each run spends tokens.").waitFor();
     assert.equal(await run.getByRole("switch").isChecked(), false, "not before the answer");
     await settled(page);
     await write(() => run.getByRole("button", { name: "Turn on" }).click());
     await eventually(async () => assert.match(await said(page, "daily-brief"), /On.*Daily/));
+    await settled(page);
     await whileFailing(page, "/api/jobs/daily-brief/enabled", async () => {
       await run.getByRole("switch").click();
       await run.getByText("Could not switch it. The file is locked").waitFor();
@@ -481,8 +492,11 @@ flow("jobs.actions", desktop, async ({ page, go }) => {
     await run.getByText("Another scheduler (cowork) runs this job. Switch it and run it there.").waitFor();
     assert.deepEqual([await panel(page).getByRole("switch").count(), await panel(page).getByRole("button", { name: "Run now" }).count()], [0, 0]);
     await panel(page).getByText("Its runs are not recorded here.").waitFor();
+    // Closing reads the page again. That reading ends before the connection does, further down: one that is cut off loads the page anew.
+    const closed = page.waitForRequest(readsPage(page));
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
+    await (await (await closed).response()).finished();
 
     // Pause all jobs asks first, Resume does not; a change without an answer says so and can be made again.
     await button(page, "Pause all jobs").press("Enter");
@@ -554,7 +568,7 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     fs.writeFileSync(file, good.replace('cron: "30 6 * * *"', 'cron: "0 5 * * *"'));
     await go(url("?job=lessons-digest"));
     assert.match(await said(page, "lessons-digest"), /Restart needed.*Daily at 06:30/);
-    await part(page, "Needs attention").getByText("The change holds only after Dodd is started again.").waitFor();
+    await part(page, "Needs attention").getByText("Restart needed. The definition of this job was changed, and that takes effect only after Dodd is started again.").waitFor();
     assert.match(await text(part(page, "Schedule")), /Daily at 06:30/);
   } finally {
     fs.writeFileSync(file, good);

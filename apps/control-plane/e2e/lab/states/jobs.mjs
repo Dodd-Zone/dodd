@@ -37,7 +37,7 @@ export const P27 = {
     "restart-needed": {
       once: true, url: "/system?job=content-review",
       act: async (kit) => { define(kit, "content-review", (text) => text.replace('cron: "0 3 * * *"', 'cron: "0 4 * * *"')); await kit.page.reload(); },
-      expect: ["Restart needed", "The change holds only after Dodd is started again."],
+      expect: [/Restart needed\. The definition of this job was changed/],
     },
     "log-cut": { change: longLog, url: "/system?job=content-health", expect: "This log is longer than 8 MB, so only its end is shown." },
     "try-again": "the same as unreadable: Retry stands beside the message",

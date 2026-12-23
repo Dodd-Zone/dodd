@@ -60,7 +60,7 @@ export function JobSchedule({ job, ...at }: { job: RecordView<JobRecord>; level:
       {st.managedBy === "jobs" && (st.scheduleOverride || st.timezoneOverride) && st.definedCron ? (
         <p className="dodd-none">Changed in this workspace. The default is “{describeCron(st.definedCron) ?? st.definedCron}”{st.definedTimezone ? ` (${st.definedTimezone})` : ""}.</p>
       ) : null}
-      <p role="status" className="dodd-none">{said}</p>
+      <p role="status" className="dodd-none dodd-job-said">{said}</p>
     </PanelSection>
   );
 }

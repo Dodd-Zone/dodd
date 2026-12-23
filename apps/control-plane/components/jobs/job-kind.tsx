@@ -51,7 +51,7 @@ function WhatItDoes({ job, ...at }: Props) {
 function NeedsAttention({ job, ...at }: Props) {
   const found = troubles(job, useClock(job));
   return found.length ? (
-    <PanelSection title="Needs attention" {...at} className="dodd-job-troubles">
+    <PanelSection title="Needs attention" {...at}>
       {found.map(({ more, ...alert }) => <InlineAlert key={alert.text} {...alert} sources={more && [more]} />)}
     </PanelSection>
   ) : null;

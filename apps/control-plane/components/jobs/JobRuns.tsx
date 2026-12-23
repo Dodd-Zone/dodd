@@ -19,6 +19,8 @@ const COLUMNS = { lead: 112, cells: [{ width: 56, end: true as const }, { width:
 const STARTED_BY: Record<JobRun["trigger"], string> = { cron: "by its schedule", manual: "by hand", catchup: "to make up for a missed time" };
 /** It never started, so it has no log, and that is no fault. */
 const neverRan = (r: JobRun) => r.lockBusy || r.outcome === "refused" || r.outcome === "missed" || r.outcome === "skipped";
+/** With a subscription a run costs no money, and "$0" in every row would only be noise. */
+const costOf = (r: JobRun) => (r.costUsd ? formatCost(r.costUsd) : null);
 const when = (iso: string, clock: Clock) => timeWords({ value: iso, ...clock, format: "clock" });
 
 /** Puts a run into the address, or another one in the place of the one there, so that one step back is the job again. */
@@ -47,14 +49,14 @@ export function JobRuns({ job, ...at }: { job: RecordView<JobRecord>; level: 2 |
   useEffect(() => {
     if (linked.current) block.current?.scrollIntoView({ block: "start" });
   }, []);
-  // A pressed run gets the focus, and Back gives it to its row again.
+  // A pressed run gets the focus, and Back gives it to its row again: by then what had it is gone, and the focus is on the page.
   const pressed = useRef(false);
   const last = useRef(asked);
   useEffect(() => {
     const was = last.current;
     last.current = asked;
     if (pressed.current) block.current?.querySelector<HTMLElement>("[data-part='run']")?.focus();
-    else if (was !== null && asked === null && block.current?.contains(document.activeElement)) list.current?.querySelector<HTMLElement>(`[data-run="${CSS.escape(was)}"]`)?.focus();
+    else if (was !== null && asked === null && (document.activeElement === document.body || block.current?.contains(document.activeElement))) list.current?.querySelector<HTMLElement>(`[data-run="${CSS.escape(was)}"]`)?.focus();
     pressed.current = false;
   }, [asked]);
 
@@ -84,7 +86,7 @@ export function JobRuns({ job, ...at }: { job: RecordView<JobRecord>; level: 2 |
                     showRun(r.id);
                   },
                 }}
-                meta={[agent && r.costUsd !== null && !neverRan(r) ? formatCost(r.costUsd) : null, r.durationMs === null || neverRan(r) ? null : formatDuration(r.durationMs)]}
+                meta={[agent && !neverRan(r) ? costOf(r) : null, r.durationMs === null || neverRan(r) ? null : formatDuration(r.durationMs)]}
               />
             ))}
           </RowList>
@@ -109,7 +111,7 @@ function OneRun({ job, id, known, clock, level, agent }: { job: RecordView<JobRe
   const time = run && when(run.startedAt, clock);
   const facts = run && [
     `Started ${STARTED_BY[run.trigger]}`, run.durationMs === null || neverRan(run) ? null : formatDuration(run.durationMs),
-    run.exitCode === null || neverRan(run) ? null : `exit ${run.exitCode}`, agent && run.costUsd !== null && !neverRan(run) ? formatCost(run.costUsd) : null,
+    run.exitCode === null || neverRan(run) ? null : `exit ${run.exitCode}`, agent && !neverRan(run) ? costOf(run) : null,
   ].filter(Boolean).join(" · ");
   return (
     <div className="dodd-job-run" aria-busy={(!run && !log) || undefined}>

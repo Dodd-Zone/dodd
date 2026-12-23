@@ -1,5 +1,5 @@
 import { timeWords } from "@dodd/ui";
-import { jobFails, jobIsLate } from "@/lib/job-health";
+import { jobFails, jobIsLate, RESTART_NEEDED } from "@/lib/job-health";
 import type { ListedJob } from "@/lib/pages/jobs";
 
 export interface Trouble {
@@ -19,7 +19,7 @@ export function troubles(job: Pick<ListedJob, "state" | "invalid" | "restart" | 
   const found: Trouble[] = [];
   if (invalid) found.push({ tone: "error", text: "The definition of this job can't be used. Correct its file, then start Dodd again.", more: { name: "config.yaml", reason: invalid } });
   if (restart === "added") found.push({ tone: "info", text: "This job is new. It can start only after Dodd is started again." });
-  if (restart === "changed") found.push({ tone: "warning", text: "The definition of this job was changed. The change holds only after Dodd is started again." });
+  if (restart === "changed") found.push({ tone: "warning", text: `${RESTART_NEEDED}. The definition of this job was changed, and that takes effect only after Dodd is started again.` });
   if (!st) return found;
   const last = st.lastRun;
   if (jobFails(st)) {
