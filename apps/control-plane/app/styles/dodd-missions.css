@@ -1,0 +1,32 @@
+/* Missions (components/missions): the status as a button in the header of a mission, and how far it is under its title. The list, the panel
+   and the rows are the page kit's and @dodd/ui's. Built on the @dodd/ui tokens. */
+
+/* A mission without checkpoints has no bar, and the others keep their column. */
+.dodd-row-unplanned > [data-part='progress'] { visibility: hidden; }
+@container (max-width: 750px) { .dodd-row-unplanned > [data-part='progress'] { display: none; } }
+
+/* The mark stands on the button, before its word. What is read before the mission is has the same room. */
+.dodd-status-button { --input-height: calc(var(--dodd-size-control) - var(--dodd-space-xs)); position: relative; display: inline-flex; align-items: center; min-height: var(--input-height); }
+.dodd-status-button > [data-part='mark'] { position: absolute; z-index: 1; inset-inline-start: var(--dodd-space-sm); display: flex; pointer-events: none; }
+.dodd-status-button > [data-part='mark'] > .dodd-status > [data-part='label'] { display: none; }
+.dodd-status-button > .dodd-status { padding-inline-start: var(--dodd-space-sm); }
+.dodd-status-button > .dodd-select > button {
+  padding-inline: calc(var(--dodd-space-sm) + var(--dodd-size-icon-sm) + var(--dodd-space-xs)) var(--dodd-space-sm);
+  border-color: var(--dodd-color-separator);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+.dodd-status-button > .dodd-select > button[aria-busy] { color: var(--dodd-color-text-muted); cursor: progress; }
+/* Why a change failed has a line of its own under the key and the button. */
+.dodd-record-header [data-part='line'] > [data-part='status']:has(> .dodd-status-error) { display: contents; }
+.dodd-status-error { flex: 1 0 100%; color: var(--dodd-color-coral); }
+
+.dodd-ahead { display: grid; justify-items: start; gap: var(--dodd-space-sm); }
+.dodd-ahead > .dodd-progress { width: 100%; }
+/* The words over the bar say it. */
+.dodd-ahead > .dodd-progress > [data-part='figure'] { display: none; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-status-button { --input-height: var(--dodd-size-control-phone); }
+  /* The agent comes later than its row: the link reaches over its line, and the row keeps its height. */
+  .dodd-rows .dodd-row .dodd-working-now[href] { margin-block: calc((var(--dodd-type-meta-line) - var(--dodd-size-control-phone)) / 2); }
+}
