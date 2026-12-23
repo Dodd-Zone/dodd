@@ -9,7 +9,6 @@ import { Suspense } from "react";
 import { JobsList } from "@/components/jobs/JobsList";
 import { PageUpdated } from "@/components/page/PageUpdated";
 import { ProvidersList } from "@/components/providers/ProvidersList";
-import { RecordTitle } from "@/components/shell/RecordTitle";
 import { VersionsView } from "@/components/versions/VersionsView";
 import { HealthSources } from "@/components/pulse/HealthSources";
 import { PageHeading } from "@/components/ui/PageFrame";
@@ -43,7 +42,6 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   const view = loadJobsPage();
   return (
     <>
-      <RecordTitle />
       <PageHeading title="System" sub={<PageUpdated view={view} />} />
       <JobsList view={view} />
       <Suspense><Health query={query} /></Suspense>

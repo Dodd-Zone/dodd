@@ -11,7 +11,6 @@ import {
   Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
 } from "@dodd/ui";
-import { useRecordName } from "@/components/shell/RecordTitle";
 import { useProjectNames, useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { asChips, everything, hides, isSet, matching, notThere, wordsOf, type ListFields, type ListValues } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
@@ -154,9 +153,6 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
-  // Also of one that the filters leave out, such as a finished task from a link.
-  const called = (opened ?? (record?.id ? good?.rows.find((r) => record.of(r) === record.id) : undefined)) as { title?: unknown; name?: unknown } | undefined;
-  useRecordName(record?.id, called?.title ?? called?.name);
   const enter = usePanelEntry(list, record?.id);
   const chosen = useToolbarInView(list, record?.id, values); // before the open row comes into view
   const set = (patch: ListValues) => {
