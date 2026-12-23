@@ -97,16 +97,16 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   const counts = await loadCounts(now);
   const { total, detail } = counts;
   const store = taskStore(), settings = store.settings();
+  const settingsLost = Boolean(settings.error) || !mayRead("content/tasks/settings.yaml");
   const work = (() => {
     try {
       tasksOpen();
-      return readComing(store.list(), settings, today, COMING_DAYS);
+      return readComing(store.list(), settings, today, COMING_DAYS, settingsLost);
     } catch {
       return null; // the numbers name the tasks
     }
   })();
   const [{ health, unread }, done] = await Promise.all([readHealth(now), readDone(new Set(settings.statuses.filter((s) => s.category === "closed" && s.id !== "dropped").map((s) => s.id)))]);
-  const settingsLost = Boolean(settings.error) || !mayRead("content/tasks/settings.yaml");
 
   return {
     timeZone,

@@ -179,7 +179,10 @@ async function main() {
   await check("reading it writes nothing, and reads each task file at most once", async () => {
     const tree = () => fs.readdirSync(workspace, { recursive: true, encoding: "utf8" }).sort().map((f) => { const s = fs.statSync(at(f)); return `${f}:${s.mtimeMs}:${s.size}`; });
     await load(); // what the first page of a new workspace writes for the menu is not this page's
-    // A file written a moment ago is read again each time, as it may change once more under the same date.
+    // New dates for the task files: the store reads each again, however long the checks above took. It does so every time while a
+    // file changed a moment ago, as that may change once more under the same date.
+    const some = new Date(Date.now() - 60_000);
+    for (const f of fs.readdirSync(at("content/tasks"))) fs.utimesSync(at(`content/tasks/${f}`), some, some);
     await new Promise((go) => setTimeout(go, 2_100));
     const before = tree(), read = fs.readFileSync, seen = new Map<string, number>();
     fs.readFileSync = ((file: string, ...more: []) => {
@@ -207,14 +210,11 @@ async function main() {
   /** `part` names what is missing; `lost`: the fields that may differ meanwhile. */
   const broken = async (name: string, part: OverviewPart, lost: (keyof OverviewPage)[], spoil: () => void, repair: () => void, look: (v: View) => void = () => {}) => {
     await check(name, async () => {
-      // Node's folder watcher on Linux throws where nobody can catch it when a folder under it is shut.
-      closeContentWatchers();
       spoil();
       let v: View;
       try {
         v = await load();
       } finally {
-        closeContentWatchers();
         repair();
       }
       assert.equal(v.error, undefined, "the page stays");
@@ -229,11 +229,14 @@ async function main() {
   };
   const damage = (rel: string, text = "{ not: [valid") => {
     const was = fs.readFileSync(at(rel), "utf8");
-    return [() => fs.writeFileSync(at(rel), text), () => fs.writeFileSync(at(rel), was)] as const;
+    // A write reaches the watchers a moment later; closing them forgets what they kept at once.
+    return [text, was].map((now) => () => { closeContentWatchers(); fs.writeFileSync(at(rel), now); }) as [() => void, () => void];
   };
   const forbid = (rel: string, mode = 0) => {
-    const was = fs.statSync(at(rel)).mode & 0o777;
-    return [() => fs.chmodSync(at(rel), mode), () => fs.chmodSync(at(rel), was)] as const;
+    // Node's folder watcher on Linux throws where nobody can catch it when a folder under it is shut. The right to read a
+    // file comes back under open watchers and without a new date, so nothing that was kept meanwhile may be shown after.
+    const stat = fs.statSync(at(rel));
+    return [mode, stat.mode & 0o777].map((now) => () => { if (now === mode || stat.isDirectory()) closeContentWatchers(); fs.chmodSync(at(rel), now); }) as [() => void, () => void];
   };
   const taskFile = `content/tasks/${fs.readdirSync(at("content/tasks")).find((f) => f.startsWith(late.id))}`;
   const questionFile = `.dodd/decisions/${question.id}.json`;
@@ -261,6 +264,23 @@ async function main() {
     await broken("a questions folder that may not be read", "numbers", ["waiting", "projects", "coming", "done"], ...forbid(".dodd/decisions"), (v) => assert.equal(v.coming!.length, 2, "a roadmap is put together with the questions, so its step goes with them"));
     await broken("an activity log that may not be opened", "done", ["done"], ...forbid(".dodd/activity"));
     await broken("receipts that may only be listed", "done", ["done"], ...forbid(".dodd/updates/history", 0o444));
+    await check("a mission that may not be read: its roadmap's step has its project again with the right to read it", async () => {
+      put("content/missions/launch/README.md", "---\ntitle: Launch\nproject: NOVA\n---\n");
+      put("content/roadmaps/launch/roadmap.yaml", "title: Launch\nstatus: active\nmissions: [launch]\n");
+      put("content/roadmaps/launch/streams/a.yaml", `stream: a\ntitle: A\nphases:\n  - id: "1"\n    title: One\n    items:\n      - { step: "1.1", title: Announce, status: todo, due: "${day(2)}" }\n`);
+      const key = async () => (await load()).coming!.find((c) => c.title === "Roadmap step: Announce")!.key;
+      const [shut, open] = forbid("content/missions/launch/README.md");
+      shut();
+      const without = await key();
+      open();
+      assert.deepEqual([without, await key()], [null, "NOVA"]);
+      // Moved to another project: the watcher says so a moment later, not after 30 seconds.
+      put("content/missions/launch/README.md", "---\ntitle: Launch\nproject: ORBIT\n---\n");
+      for (let i = 0; i < 50 && (await key()) !== "ORBIT"; i += 1) await new Promise((go) => setTimeout(go, 100));
+      assert.equal(await key(), "ORBIT");
+      for (const made of ["content/missions/launch", "content/roadmaps/launch"]) fs.rmSync(at(made), { recursive: true });
+      closeContentWatchers();
+    });
     await broken("a record of backups that may not be read", "health", ["health"], ...forbid(".dodd/state-backup.json"), (v) => assert.equal(v.health.backup, null));
   }
 

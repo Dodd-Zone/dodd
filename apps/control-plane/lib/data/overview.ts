@@ -35,14 +35,15 @@ export interface ComingItem {
   href: string;
 }
 
-/** Open tasks and unfinished roadmap steps from tomorrow to `until`. A step whose task is listed is that task. */
-export function readComing(tasks: readonly Task[], settings: LoadedSettings, today: string, days: number): { items: ComingItem[]; unread: Unread } {
+/** Open tasks and unfinished roadmap steps from tomorrow to `until`. A step whose task is listed is that task. `settingsLost`: the
+ *  task settings can't be read, so `settings` are the defaults. */
+export function readComing(tasks: readonly Task[], settings: LoadedSettings, today: string, days: number, settingsLost: boolean): { items: ComingItem[]; unread: Unread } {
   const until = addDays(today, days);
   const soon = (day: string | undefined): day is string => Boolean(day && day > today && day <= until);
   const label = (id: string) => settings.statuses.find((s) => s.id === id)?.label ?? id;
   const listed = tasks.filter((t) => !t.broken && isOpen(t) && soon(t.due));
   const ids = new Set(listed.map((t) => t.id));
-  const { roadmaps, unread } = datedRoadmaps(tasks.some((t) => t.broken));
+  const { roadmaps, unread } = datedRoadmaps(settingsLost || tasks.some((t) => t.broken));
   const steps = roadmaps.flatMap((r) => r.streams.flatMap((stream) => stream.phases.flatMap((p) => p.items).flatMap((step, i): ComingItem[] => {
     const is = step.effectiveStatus, task = step.linkedTask;
     if (!soon(step.due) || is === "done" || is === "dropped" || (task && ids.has(task.id))) return [];
@@ -63,7 +64,7 @@ function textsIn(dir: string): string[] {
 }
 
 /** The roadmaps that write a due date down. To resolve one takes long, and few have dates, so the others are only looked
- *  through. `refused`: a task file can't be read, and the right to read it can come back without a new date. */
+ *  through. `refused`: a task file or the settings can't be read, and the right to read them can come back without a new date. */
 function datedRoadmaps(refused: boolean): { roadmaps: ResolvedRoadmap[]; unread: Unread } {
   const root = path.join(CONTENT_ROOT, "roadmaps"), unread: Unread = [];
   let folders: string[];
@@ -72,14 +73,15 @@ function datedRoadmaps(refused: boolean): { roadmaps: ResolvedRoadmap[]; unread:
   } catch (error) {
     return { roadmaps: [], unread: code(error) === "ENOENT" ? [] : [{ name: "Roadmaps", reason: "The roadmaps can't be read, so their dated steps are missing." }] };
   }
-  const from = [root, path.join(CONTENT_ROOT, "tasks")].filter((d) => fs.existsSync(d));
+  // A step shows its roadmap's project, which can come from a mission.
+  const from = [root, ...["tasks", "missions", "projects"].map((d) => path.join(CONTENT_ROOT, d))].filter((d) => fs.existsSync(d));
   const roadmaps = folders.flatMap((slug): ResolvedRoadmap[] => {
     let opened = false;
     try {
       if (!textsIn(path.join(root, slug)).some((text) => /\bdue\b/.test(text))) return [];
       opened = true;
       const read = () => getRoadmap(CONTENT_ROOT, STATE_ROOT, slug);
-      const roadmap = refused ? read() : reuseWhileUnchanged(`overview-steps:${slug}`, from, read);
+      const roadmap = refused ? read() : reuseWhileUnchanged(`overview-steps:${slug}`, from, read, (r) => !r?.projectUnread); // the same right, of a mission
       if (!roadmap) return [];
       if (roadmap.error || roadmap.streams.some((s) => s.error)) unread.push({ name: slug, reason: `The roadmap ${slug} can't be read in full, so a dated step may be missing.` });
       return ["archived", "complete"].includes(roadmap.status) ? [] : [roadmap];
