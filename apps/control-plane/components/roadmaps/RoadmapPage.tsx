@@ -62,7 +62,7 @@ interface Clock {
   timeZone: string;
 }
 
-/** A task that is there opens beside the page, also one whose file can't be read: the panel says why. */
+/** A task that is there opens over the page, also one whose file can't be read: the panel says why. */
 const opens = (step: Step) => Boolean(step.task && (!step.task.lost || step.task.key));
 
 /** The address of a section of this page, as a link to it from elsewhere writes it. */
@@ -163,7 +163,7 @@ export function RoadmapPage({ view }: { view: RecordView<RoadmapPageView> }) {
   return good ? <Loaded view={good} failed={alert} /> : (
     <>
       <PageTitle title="Roadmap" trail={[{ href: "/roadmaps", label: "Roadmaps" }]} />
-      <div className="dodd-page dodd-roadmap">{alert}</div>
+      <div className="dodd-page dodd-roadmap"><div className="rp-body">{alert}</div></div>
     </>
   );
 }
@@ -243,6 +243,20 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   const linked = shown.flatMap(({ phases }) => phases.flatMap((p) => p.steps.flatMap((s) => (opens(s) ? [s.task!.id] : []))));
   useListSteps(list, panel.record, linked);
 
+  // A link in the task panel to a stream of this roadmap changes the address without a "hashchange": it is noted at the press and
+  // followed once the panel is gone.
+  const asked = useRef<string | null>(null);
+  const follow = (e: MouseEvent) => {
+    const a = (e.target as Element).closest("a");
+    if (!panel.record.id || !a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.pathname === window.location.pathname && /^#(stream|phase)-/.test(a.hash)) asked.current = a.hash.slice(1);
+  };
+  useEffect(() => {
+    if (panel.record.id || !asked.current) return;
+    setTarget(asked.current);
+    asked.current = null;
+  }, [panel.record.id]);
+
   const streams = view.streams;
   const unread = view.damaged && !streams.length;
   const closedByHand = view.status === "complete" && view.done < view.total;
@@ -254,7 +268,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   return (
     <>
       <PageTitle inPage title={view.title} trail={trail} />
-      <div className="dodd-page dodd-roadmap">
+      <div className="dodd-page dodd-roadmap" onClickCapture={follow}>
         <RecordHeader
           level={1}
           record={view.slug}

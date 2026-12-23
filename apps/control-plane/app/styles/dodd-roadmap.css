@@ -6,7 +6,7 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 .dodd-roadmap > .dodd-record-header { --record-header-inline: var(--frame-px); --record-header-ground: var(--dodd-color-sidebar); }
 .dodd-roadmap > .dodd-toolbar { padding: var(--dodd-space-sm) var(--frame-px); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
 .dodd-roadmap > .dodd-toolbar > [data-part='tools'] { padding-bottom: 0; border-bottom: 0; }
-.dodd-roadmap > .dodd-toolbar + .rp-body { padding: var(--dodd-space-lg) var(--frame-px) 0; }
+.dodd-roadmap > .dodd-toolbar + .rp-body, .dodd-roadmap > .rp-body:only-child { padding: var(--dodd-space-lg) var(--frame-px) 0; }
 .dodd-roadmap > .dodd-empty { margin: var(--frame-pt) var(--frame-px); }
 .rp-total { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); font-variant-numeric: tabular-nums; }
 
@@ -83,7 +83,13 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
   .rp-phase .dodd-row [data-part='cell']:has(> .rp-open) { display: none; }
   /* What waits or works is said late: it stands on the mark's line and adds none, so that no row moves under a thumb. */
   .rp-phase .dodd-row > [data-part='lead'] { order: -2; }
-  .rp-phase .dodd-row > [data-part='meta'] { order: -1; justify-content: flex-end; align-items: center; height: var(--dodd-type-meta-line); }
+  /* One line, never wrapped: a link there is higher than the line for a thumb, and stays centred on it instead of hanging into the title. */
+  .rp-phase .dodd-row > [data-part='meta'] { order: -1; flex-wrap: nowrap; justify-content: flex-end; align-items: center; height: var(--dodd-type-meta-line); }
+}
+/* As the count of a list: in a narrow place the search field needs the room, and the total stands with the open filters. */
+@container (max-width: 480px) {
+  .rp-total { display: none; }
+  .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) .rp-total { display: inline; }
 }
 /* A step's links are a thumb's size on a touch screen, and the row of one line stays as high as the others. */
 @container (min-width: 751px) {
