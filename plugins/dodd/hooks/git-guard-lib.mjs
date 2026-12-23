@@ -18,6 +18,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { remoteParts, repoFromRemoteUrl, trimRepoEnding } from "../../../packages/core-lib/src/repo-url.mjs";
+import { askText, exactCommand } from "./guard-answers.mjs";
 
 /** Subcommands denied in a protected checkout. `branch` is denied only with a
  *  mutating flag or a branch name; `restore` is here because it is `checkout -- <file>`. */
@@ -948,7 +949,7 @@ export function decide(input, opts = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// The release hold (decision C-N3): ask before an agent merges a PR
+// The release hold (decision C-N3): no merge into stage while a release is being prepared
 // ---------------------------------------------------------------------------
 
 /**
@@ -975,13 +976,24 @@ export function prMerges(command) {
   return out;
 }
 
+/** The branch a pull request goes into, asked from GitHub with the `gh` that would merge it, or "" when that fails. */
+function pullRequestBase(repo, number) {
+  const r = spawnSync("gh", ["pr", "view", number, "--repo", repo, "--json", "baseRefName", "--jq", ".baseRefName"], {
+    encoding: "utf8", timeout: 4000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GH_PROMPT_DISABLED: "1" },
+  });
+  return r.status === 0 ? r.stdout.trim() : "";
+}
+
 /**
- * Ask (never deny) before `gh pr merge` on a repo with a release hold in force:
- * a merge into stage now adds unreviewed commits to the open release PR.
- * holdFor(repo) returns the release.hold notice or null; cwdRepo() the owner/name
- * of the directory the hook runs in (for a merge with no --repo).
+ * `gh pr merge` on a repo with a release hold in force. A merge into stage now adds unreviewed commits to the open
+ * release PR, so it is denied; the session that prepares the release is asked instead. A merge into main is the release
+ * itself: the user is asked. Both only for one exact command (exactCommand), because the branch is looked up for that
+ * one pull request; any other call with a merge in it is denied. A merge into another branch goes through, but not with
+ * --auto (it merges later, when the branch may be another one) or --admin.
+ * holdFor(repo) returns the release.hold notice or null; cwdRepo() the owner/name of the directory the hook runs in
+ * (for a merge with no --repo); baseOf(repo, number) the branch a pull request goes into, or "".
  */
-export function holdDecision(input, { holdFor, cwdRepo = () => null }) {
+export function holdDecision(input, { holdFor, cwdRepo = () => null, baseOf = pullRequestBase }) {
   const tool = input?.tool_name;
   if (tool !== "Bash" && tool !== "PowerShell") return null;
   const merges = prMerges(input?.tool_input?.command);
@@ -991,22 +1003,28 @@ export function holdDecision(input, { holdFor, cwdRepo = () => null }) {
     const hold = holdFor(repo);
     if (!hold) continue;
     const version = hold.data?.version ? ` ${hold.data.version}` : "";
-    return {
-      decision: "ask",
-      reason: [
-        `Dodd release hold: release${version} of ${repo} is being prepared${hold.session ? ` (session ${String(hold.session).slice(0, 8)})` : ""} since ${String(hold.at).slice(0, 16).replace("T", " ")} UTC.`,
-        "A merge into stage now adds unreviewed commits to the open release PR (release.mjs --finish then refuses, or cannot fast-forward stage).",
-        "Confirm only if this PR does not go into stage, or the maintainer asked for it. The hold ends with release.mjs --finish (a release.done notice).",
-      ].join(" "),
-      repo,
-      hold: hold.id,
-    };
+    const why = `Dodd release hold: release${version} of ${repo} is being prepared${hold.session ? ` (session ${String(hold.session).slice(0, 8)})` : ""} since ${String(hold.at).slice(0, 16).replace("T", " ")} UTC`;
+    const answer = (decision, reason) => ({ decision, reason, repo, hold: hold.id });
+    const again = "`gh pr merge <number> --repo <owner>/<name> --merge` alone in one call";
+    const exact = exactCommand(input.tool_input.command);
+    if (exact?.kind !== "merge") return answer("deny", `${why}, and this call doesn't say plainly which pull request it merges, or does more than that. Run ${again}: for a merge into main the user is asked once.`);
+    const number = exact.words[2];
+    const base = baseOf(exact.options["--repo"], number);
+    if (typeof base !== "string" || !/^[\w./-]+$/.test(base)) return answer("deny", `${why}, and the branch that pull request #${number} goes into could not be looked up. Check \`gh pr view ${number} --repo ${exact.options["--repo"]} --json baseRefName\`, then try the same call again.`);
+    const into = `merge pull request #${number} of ${repo} into ${base}`;
+    if (base === "main" || base === "master") return answer("ask", askText("merge", input, input.cwd, `${into}, which publishes it`));
+    if (base === "stage") {
+      if (hold.session && hold.session === input.session_id) return answer("ask", askText("merge", input, input.cwd, `${into} while release${version} is being prepared`));
+      return answer("deny", `${why}, so nothing goes into stage now. Leave the pull request open and merge it after the notice release.done; if the release needs it, tell the release session.`);
+    }
+    if (exact.options["--auto"] || exact.options["--admin"]) return answer("deny", `${why}. A merge into ${base} goes through, but without --auto and --admin: run ${again}.`);
+    return null;
   }
   return null;
 }
 
 // ---------------------------------------------------------------------------
-// Outward text: ask before a PR, issue, release or commit message carries a leak
+// Outward text: no PR, issue, release or commit message that carries a leak
 // ---------------------------------------------------------------------------
 
 /** Repos whose text the outward guard scans: dodd-zone/dodd, plus DODD_OUTWARD_REPOS ("owner/name;..."). */
@@ -1141,7 +1159,7 @@ export function outwardTexts(command, { cwd, env = process.env, home = os.homedi
 }
 
 /**
- * Ask (never deny) before outward text to a shareable repo (outwardRepos) carries
+ * Deny outward text to a shareable repo (outwardRepos) that carries
  * a leak-scan finding: a local path, this machine's name, a token shape, a
  * denylisted term. opts: scan(text) -> [{ line, rule, shown }] (masked),
  * repoOf(dir) -> owner/name or null, readFile, env, win, exists, cwd.
@@ -1172,11 +1190,11 @@ export function outwardDecision(input, { scan, repoOf = () => null, readFile = (
       if (!hits.length) continue;
       const list = hits.slice(0, 5).map((h) => `line ${h.line} ${h.rule} ${h.shown}`).join("; ");
       return {
-        decision: "ask",
+        decision: "deny",
         reason: [
           `Dodd outward-text guard: the ${t.label} of this \`${o.what}\` for ${repo} has ${hits.length} leak-scan finding(s): ${list}${hits.length > 5 ? "; ..." : ""}.`,
           "Local paths, this machine's name and org terms must not reach this repo: replace them with placeholders (<org>, <workspace>, <home>) and run it again.",
-          "Confirm only if the text is meant to name them (an example path, say).",
+          "If the text has to name them (an example path, say), give the user the command to run. Blocked, and not to be done in another way.",
         ].join(" "),
         repo,
         what: o.what,

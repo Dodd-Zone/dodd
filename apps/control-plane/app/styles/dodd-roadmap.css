@@ -1,0 +1,110 @@
+/* One roadmap (components/roadmaps/RoadmapPage.tsx, frame 0055): the header with a card for each stream, the toolbar, and a fold for
+   each stream with its steps. The parts are @dodd/ui's and bring their own style. Built on the @dodd/ui tokens. */
+
+/* The header's ground and the toolbar's line go from edge to edge; what is in them stands in line with the top bar. */
+main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
+.dodd-roadmap > .dodd-record-header { --record-header-inline: var(--frame-px); --record-header-ground: var(--dodd-color-sidebar); }
+.dodd-roadmap > .dodd-toolbar { padding: var(--dodd-space-sm) var(--frame-px); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.dodd-roadmap > .dodd-toolbar > [data-part='tools'] { padding-bottom: 0; border-bottom: 0; }
+.dodd-roadmap > .dodd-toolbar + .rp-body, .dodd-roadmap > .rp-body:only-child { padding: var(--dodd-space-lg) var(--frame-px) 0; }
+.dodd-roadmap > .dodd-empty { margin: var(--frame-pt) var(--frame-px); }
+.rp-total { color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); font-variant-numeric: tabular-nums; }
+
+.rp-summary { max-width: 70ch; margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.dodd-roadmap [data-part='fact']:has(.rp-drift) { display: inline-flex; align-items: center; }
+.dodd-roadmap .rp-drift { --button-padding: var(--dodd-space-xs); }
+.dodd-roadmap .rp-drift > [data-part='control'] { color: var(--dodd-color-amber); }
+@media (min-width: 761px) and (pointer: fine) {
+  .dodd-roadmap .rp-drift { --button-height: var(--dodd-type-meta-line); }
+}
+.rp-refresh { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--dodd-space-xs) var(--dodd-space-md); color: var(--dodd-color-text-muted); }
+.rp-refresh > .dodd-alert { flex-basis: 100%; }
+
+/* The streams side by side, as many as fit. */
+.rp-cards-title { margin: 0 0 var(--dodd-space-sm); color: var(--dodd-color-text-muted); }
+.rp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: var(--dodd-space-md) var(--dodd-space-xl); margin: 0; padding: 0; list-style: none; }
+.rp-card {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: var(--dodd-space-lg);
+  box-sizing: border-box;
+  height: 100%;
+  min-height: var(--dodd-size-control-phone);
+  padding: var(--dodd-space-sm) var(--dodd-space-md);
+  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border-radius: var(--dodd-radius-md);
+  background: var(--dodd-color-surface);
+  color: var(--dodd-color-text);
+  text-decoration: none;
+}
+.rp-card-name { font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); overflow-wrap: anywhere; }
+.rp-card .dodd-progress { flex-wrap: nowrap; --progress-figure-width: 68px; }
+/* A finished stream is green and quiet. */
+.rp-card[data-finished] .rp-card-name { color: var(--dodd-color-text-muted); }
+.rp-card[data-finished] .dodd-progress > [data-part='figure'] { color: var(--dodd-color-emerald); }
+@media (hover: hover) {
+  .rp-card:hover { background: var(--dodd-color-hover); }
+}
+
+/* One fold for each stream. */
+.rp-streams { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-lg); }
+.rp-stream { position: relative; min-width: 0; scroll-margin-top: var(--dodd-space-md); }
+.rp-stream-title { margin: 0; font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.rp-stream > .dodd-disclosure { --disclosure-padding: 0; }
+.rp-stream .rp-head { display: flex; align-items: center; justify-content: flex-end; gap: var(--dodd-space-lg); }
+/* The count stands after the name, the bar and the link at the end. */
+.rp-stream > .dodd-disclosure > [data-part='header'] > [data-part='label'] { flex: 0 1 auto; }
+.rp-stream > .dodd-disclosure > [data-part='header'] > [data-part='detail'] { flex: 1 1 0; }
+.rp-head > .rp-count { margin-inline-end: auto; white-space: nowrap; }
+.rp-head .dodd-progress > [data-part='figure'] { display: none; }
+.rp-mission-room, .rp-mission > a { box-sizing: border-box; display: inline-block; max-width: 240px; overflow: hidden; font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); text-overflow: ellipsis; white-space: nowrap; }
+.rp-mission-room { visibility: hidden; }
+.rp-mission { position: absolute; top: 0; right: var(--dodd-space-lg); display: flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+.rp-stream > .dodd-disclosure > [data-part='content'] > :is(.rp-summary, .rp-note, .dodd-document, .dodd-disclosure) { margin: var(--dodd-space-md) var(--dodd-space-lg); }
+.rp-note { color: var(--dodd-color-text-muted); }
+
+.rp-phase-title { margin: 0; padding: var(--dodd-space-sm) var(--dodd-space-lg); background: var(--dodd-color-sidebar); color: var(--dodd-color-text-muted); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.rp-phase + .rp-phase > .rp-phase-title { border-top: var(--dodd-border-width) solid var(--dodd-color-separator); }
+.rp-phase .dodd-row:last-child { border-bottom: 0; }
+.rp-phase .dodd-rows { --row-padding: var(--dodd-space-lg); }
+
+/* The mark alone; its word is for a screen reader. */
+.rp-mark > [data-part='label'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rp-pr { display: inline-flex; border-radius: var(--dodd-radius-sm); text-decoration: none; }
+.rp-pr > .dodd-tag > [data-part='label'] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.rp-pr[data-state='open'] > .dodd-tag { color: var(--dodd-color-blue); }
+.rp-pr[data-state='merged'] > .dodd-tag { color: var(--dodd-color-emerald); }
+
+/* Where a step's row is a card (row.css): a line between steps as in the frame, not a box inside the stream's box, and no
+   chevron on a line of its own. */
+@container (max-width: 750px) {
+  .rp-phase .dodd-rows > .dodd-row { margin-top: 0; border-block-start-width: 0; border-inline-width: 0; border-radius: 0; background: transparent; }
+  .rp-phase .dodd-row [data-part='cell']:has(> .rp-open) { display: none; }
+  /* What waits or works is said late: it stands on the mark's line and adds none, so that no row moves under a thumb. */
+  .rp-phase .dodd-row > [data-part='lead'] { order: -2; }
+  /* One line, never wrapped: a link there is higher than the line for a thumb, and stays centred on it instead of hanging into the title. */
+  .rp-phase .dodd-row > [data-part='meta'] { order: -1; flex-wrap: nowrap; justify-content: flex-end; align-items: center; height: var(--dodd-type-meta-line); }
+}
+/* A task that is the page takes the page's own padding with it (dodd-record.css). */
+@media (max-width: 760px) {
+  main > .dodd-page.dodd-roadmap:has(> .dodd-over > .dodd-panel) { padding: 0; }
+}
+/* As the count of a list: in a narrow place the search field needs the room, and the total stands with the open filters. */
+@container (max-width: 480px) {
+  .rp-total { display: none; }
+  .dodd-toolbar > [data-part='tools']:has(> [data-part='filters'][data-open]) .rp-total { display: inline; }
+}
+/* A step's links are a thumb's size on a touch screen, and the row of one line stays as high as the others. */
+@container (min-width: 751px) {
+  .rp-phase :is(.rp-pr, .rp-link) { margin-block: calc(-1 * var(--dodd-space-md)); }
+}
+
+@media (max-width: 760px) {
+  .rp-card { grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-xs); }
+  .rp-head .dodd-progress { display: none; }
+  .rp-mission-room, .rp-mission > a { max-width: 140px; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .rp-mission > a, .rp-pr, .rp-link > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+}

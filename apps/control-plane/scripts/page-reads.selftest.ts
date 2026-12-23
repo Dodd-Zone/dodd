@@ -71,7 +71,7 @@ void (async () => {
   const row = { source: "github", type: "pr-mine", url: PR, title: "Change", meta: { repo: "acme/reads", pr: "#1", state: "OPEN", draft: false, ci: "passing", comments: 0, unresolved: 0 } };
   inbound({ cached: false, fetchedAt: "2026-12-01T00:00:00Z", rows: [{ source: "github", type: "issue", url: PR, meta: { state: "closed" } }, row] });
   assert.equal(view().prs.checkedAt, "2026-12-01T00:00:00.000Z");
-  assert.deepEqual(link(), { state: "open", draft: false, ci: "passing" });
+  assert.deepEqual(link(), { state: "open", draft: false, checkedAt: "2026-12-01T00:00:00Z" });
   // A file that is not in that shape is ignored: the page renders, and a file without its own time never looks fresh.
   for (const data of [null, 3, { fetchedAt: "2026-12-01T00:00:00Z", rows: { 0: row } }, { rows: [row] }, { fetchedAt: "soon", rows: [row] }, { fetchedAt: "2026-12-01T00:00:00Z", rows: [null, 5, { ...row, url: 7 }, { ...row, type: {} }, { ...row, meta: null }, { ...row, meta: { state: 1 } }] }]) {
     inbound(data);
@@ -87,13 +87,13 @@ void (async () => {
   assert.equal(link()?.state, "open", "an older check does not");
   put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "merged", checkedAt: "2026-11-01T00:00:00Z" } }));
   assert.equal(link()?.state, "merged", "merged is final, also when the Inbound file is newer");
-  // A Refresh knows no CI result: Inbound's stays while both agree on the state. "none" is no result to show.
-  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "open", checkedAt: "2026-12-02T00:00:00Z" } }));
-  assert.equal(link()?.ci, "passing", "the CI result stays after a Refresh");
-  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "closed", checkedAt: "2026-12-02T00:00:00Z" } }));
-  assert.equal(link()?.ci, undefined, "but not beside another state");
-  inbound({ cached: false, fetchedAt: "2026-12-03T00:00:00Z", rows: [{ ...row, meta: { ...row.meta, ci: "none" } }] });
-  assert.deepEqual([link()?.state, link()?.ci], ["open", undefined], "a pull request without checks shows its state only");
+  // A state that claims a time in the future was never checked: it would win over every later answer.
+  inbound({ cached: false, fetchedAt: "2026-12-01T00:00:00Z", rows: [row] });
+  put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "closed", checkedAt: "2999-01-01T00:00:00Z" } }));
+  assert.equal(link()?.state, "open");
+  // Both readers say the same: what the store puts on the link is what the page shows.
+  put(".dodd/cache/roadmap-prs.json", "{}");
+  assert.deepEqual(getRoadmap(path.join(root, "content"), path.join(root, ".dodd"), "reads")!.streams[0].phases[0].items[0].linkStates?.[PR], link());
 
   // No gh on PATH: Refresh says so and keeps the cache.
   put(".dodd/cache/roadmap-prs.json", "{}");

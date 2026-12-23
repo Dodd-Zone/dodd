@@ -22,6 +22,8 @@ export interface RowOptions<N = Plain> {
   recordKey?: string | number | null;
   /** Before the key: a date, a time, a checkbox. */
   lead?: N;
+  /** Beside the title: what names the record elsewhere, such as its key after it, or the pull request of a step. A link in it is a target of its own. */
+  tags?: N;
   /** One line under the title. */
   note?: N;
   progress?: Omit<ProgressOptions, 'className'> | null;
@@ -81,8 +83,8 @@ export interface RowListOptions {
 const inside = (content: Plain): readonly El[] | string => (typeof content === 'object' && content !== null ? [content] : textOf(content));
 const flag = (name: string, on: unknown): Attrs => (on ? [[name, '']] : []);
 
-/** One record. Parts: lead, key, main, title, name, read-only, note, progress, meta, cell, status, fault, actions. `barTip` is what React puts after the bar. */
-export function rowTree({ title, href, recordKey, lead, note, progress, meta, status, actions, selected = false, readOnly = false, fault, className }: RowOptions, barTip?: El): El {
+/** One record. Parts: lead, key, main, title, name, tags, read-only, note, progress, meta, cell, status, fault, actions. `barTip` is what React puts after the bar. */
+export function rowTree({ title, href, recordKey, lead, tags, note, progress, meta, status, actions, selected = false, readOnly = false, fault, className }: RowOptions, barTip?: El): El {
   if (meta && meta.length > MOST_CELLS) throw new Error(`a row has at most ${MOST_CELLS} metadata entries, not ${meta.length}`);
   const link = isSafeHref(href) && href !== '';
   const broken = textOf(fault);
@@ -104,6 +106,7 @@ export function rowTree({ title, href, recordKey, lead, note, progress, meta, st
           ...(link ? ([['class', 'dodd-focus'], ['href', href]] as const) : []),
           ...(selected ? ([['aria-current', 'true']] as const) : []),
         ], [name]),
+        ...(inside(tags).length ? [part('tags', tags)] : []),
         ...(readOnly ? [el('span', [['data-part', 'read-only']], 'read-only')] : []),
         ...(inside(note).length ? [part('note', note)] : []),
       ]),
