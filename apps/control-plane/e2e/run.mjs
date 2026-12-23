@@ -51,7 +51,6 @@ const PRIORITY_SPECS = [
   "06-review.spec.mjs",
   "15-layout-sweep.spec.mjs",
   "11-library.spec.mjs",
-  "05-today-decide.spec.mjs",
   "18-inbox-review-behaviour.spec.mjs",
   "02-capture-triage.spec.mjs",
   "00-assertions-selftest.spec.mjs",
@@ -62,7 +61,7 @@ const PRIORITY_SPECS = [
   "12-inbound-sessions.spec.mjs",
   "08-settings.spec.mjs",
   "10-missions-roadmaps.spec.mjs",
-  "04-tasks-from-today-roadmap.spec.mjs",
+  "04-tasks-from-roadmap.spec.mjs",
   "19-tasks-state.spec.mjs",
   "14-empty.spec.mjs",
 ];

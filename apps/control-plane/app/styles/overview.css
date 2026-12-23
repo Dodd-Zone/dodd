@@ -76,4 +76,7 @@ main:has(> .dodd-overview) { overflow-y: auto; }
   .dodd-overview [data-part='flow'] { order: 4; }
   .dodd-overview [data-part='done'] .dodd-row:nth-child(n + 5) { display: none; }
   .dodd-overview [data-part='done'] .dodd-row > [data-part] { min-height: var(--dodd-size-control-phone); }
+  /* One line under the title. Retry is as large as a finger and takes the room for that outside, so the bar stays as high as it was. */
+  .dodd-overview-late { flex-wrap: nowrap; white-space: nowrap; }
+  .topbar p:has(.dodd-overview-late) { margin-block: calc((var(--dodd-type-meta-line) - var(--dodd-size-control-phone)) / 2); }
 }

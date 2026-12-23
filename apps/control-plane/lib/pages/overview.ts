@@ -12,6 +12,7 @@ import { WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts, tasksOpen } from "@/lib/data/counts";
 import { readComing, readDone, readHealth, type ComingItem, type DoneItem, type OverviewHealth, type Unread } from "@/lib/data/overview";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
+import { frameSent } from "@/lib/frame-sent";
 import type { ReviewKind } from "@/lib/review-queue";
 import { pageLoader } from "./page-view";
 import { projectState, type ProjectState } from "./projects";
@@ -91,6 +92,7 @@ const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day,
 const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Job runs", waiting: "Decisions", question: "Questions", update: "Knowledge updates", lesson: "Lessons", activation: "Activation", inbound: "Inbound", roadmap: "Roadmaps", mission: "Missions", proposal: "Ideas" };
 
 export const loadOverviewPage = pageLoader("Overview", blank, async () => {
+  await frameSent(); // the counts hold the process longer than the head start of every loader (e2e/specs/25-frame-first)
   const now = new Date(), today = workspaceToday(), timeZone = workspaceTimeZone();
   const counts = await loadCounts(now);
   const { total, detail } = counts;

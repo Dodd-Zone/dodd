@@ -293,6 +293,8 @@ and the last backup of the workspace's state, which is marked when it is older t
 and missions. An entry that came after you last saw the page has a green mark for 10 minutes. When you last saw it is
 kept in this browser (`dodd.overview.seen`), never in the workspace.
 
+**Old addresses.** `/today` leads here, `/?task=T-1` to `/tasks?task=T-1`, and `/?question=Q-1` to `/review?item=question:Q-1`.
+
 **When it reads.** A change to a task, a roadmap, a question or the activity log shows at once (`/api/overview/events`).
 Job runs, packs and backups show at the next read, every 2 minutes while the page is visible. After 5 minutes without a
 good read the top bar says "Not updated for 6 min", with Retry.
@@ -1520,7 +1522,6 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 2 | `capture.triage` | Capture, Inbox order, Process a note into a task |
 | 3 | `tasks.crud` | Quick add with tokens, edit, status, comment, the four views, the inspector |
 | 4 | `tasks.from-roadmap` | A task from a roadmap chip is the same inspector |
-| 5 | `today.decide` | Long answer options, answering, undo |
 | 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, the counts |
 | 7 | `system.jobs` | The job inspector, run history, switch off and on, Run now |
 | 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), pack page, Dodd status |
@@ -1541,6 +1542,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
 | 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
 | 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
+| 36 | `overview.*` | Overview: its numbers and where they lead, quiet, late and unread, changes that show without a reload, new entries, keys, widths, old addresses. Its own servers and workspaces |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -1561,7 +1563,7 @@ roles and visible text over class names where the page offers them, and your own
 Wrap a click that saves in `write(() => …)`: it waits for the server's answer to the write, so the next
 step cannot navigate away mid-request. Wait on a condition (`eventually`, a locator), not a fixed sleep.
 Run one file against a live server with `--serve-only`, then
-`E2E_RO=<ro address> E2E_RW=<rw address> node --test e2e/specs/05-today-decide.spec.mjs`.
+`E2E_RO=<ro address> E2E_RW=<rw address> node --test e2e/specs/04-tasks-from-roadmap.spec.mjs`.
 
 **Not covered.** A real phone (dynamic toolbar, `100vh`, safe areas, the on-screen keyboard),
 Safari, Firefox, swipe gestures, loading skeletons and `error.tsx`, the horizontal strips that

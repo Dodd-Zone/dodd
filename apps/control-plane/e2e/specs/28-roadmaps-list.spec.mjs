@@ -86,15 +86,12 @@ flow("roadmaps.live", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await count(page), "14 of 14"));
 });
 
-// Until Review shows questions, a question of a roadmap is answered on Today: the list no longer has it.
-flow("roadmaps.question-on-today", { server: "rw", kinds: ["desktop"] }, async ({ page, go, write }) => {
+// Until Review shows questions, a question of a roadmap is answered on the roadmap's own page.
+flow("roadmaps.question", { server: "rw", kinds: ["desktop"] }, async ({ page, go, write }) => {
   const question = "Ship Orbit 2.8.1 on Friday or wait for the crash fix?";
   await go("/roadmaps/2026-q4-orbit-release");
   await page.getByText(question).first().waitFor();
-  await go("/");
-  const also = page.locator("details.td-also");
-  if ((await also.count()) && !(await also.evaluate((d) => d.open))) await also.locator("summary").click();
-  await write(() => page.locator(".td-need", { hasText: question }).getByRole("button", { name: /^Friday$/ }).click());
+  await write(() => page.getByRole("button", { name: /^Friday$/ }).click());
   await go("/roadmaps/2026-q4-orbit-release");
-  assert.equal(await page.getByText(question).count(), 0, "answered on Today, it no longer waits in its roadmap");
+  assert.equal(await page.getByText(question).count(), 0, "answered, it no longer waits in its roadmap");
 });

@@ -58,9 +58,9 @@ export function TopBarProvider({ nav, children }: { nav: NavDestination[]; child
   return <TopBarCtx.Provider value={{ nav, slot, setSlot, over, setOver }}>{children}</TopBarCtx.Provider>;
 }
 
-/** The title a pathname shows before its page's heading arrives: the destination, or nothing. */
+/** The title a pathname shows before its page's heading arrives: the destination, or nothing. "/" is called Overview, whatever the menu says. */
 export function fallbackTitle(nav: NavDestination[], pathname: string): string {
-  return nav.find((d) => d.id === activeDestinationId(nav, pathname))?.label ?? "";
+  return pathname === "/" ? "Overview" : nav.find((d) => d.id === activeDestinationId(nav, pathname))?.label ?? "";
 }
 
 export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch: () => void; onCapture: () => void }) {

@@ -15,7 +15,10 @@ import { flow } from "../lib/spec.mjs";
 
 /** [address, final path with its query, h1 in the bar (null: not checked), rail destination, current tab or ""]. */
 const ROUTES = [
-  ["/", "/", "Today", "today", ""],
+  ["/", "/", "Overview", "today", ""],
+  ["/today", "/", "Overview", "today", ""],
+  ["/?task=T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
+  ["/?question=Q-1", "/review?item=question:Q-1", "Review", "review", ""],
   ["/tasks", "/tasks", "Work", "work", "tasks"],
   ["/tasks?view=week", "/tasks?due=week", "Work", "work", "tasks"],
   ["/tasks?view=list&scope=open&unfiled=1", "/tasks?project=none", "Work", "work", "tasks"],
@@ -47,7 +50,7 @@ const ROUTES = [
   ["/tasks/T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
   ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
   ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
-  ["/review/question/Q-1", "/?question=Q-1", "Today", "today", ""],
+  ["/review/question/Q-1", "/review?item=question:Q-1", "Review", "review", ""],
   ["/review/feedback/f-1", "/review", "Review", "review", ""],
   ["/system?tab=versions", "/status?tab=versions", "System", "system", "status"],
 ];

@@ -12,12 +12,11 @@ const ROUTES = [
   "/roadmaps", "/roadmaps/2026-q4-atlas-recovery", "/library", "/library/lessons", "/library/proposals", "/projects", "/projects/ATLAS", "/projects/ATLAS?tab=settings",
   "/inbound", "/sessions", "/system", "/status", "/packs/fx-notes-pack", "/does-not-exist",
 ];
-// Today's answer options are case 5 (B04) and a System job row's run dots are case 7 (B25): the sweep leaves them to those.
-const IGNORE = { "/": ".td-pi-acts", "/system": ".runs" };
+// A System job row's run dots are case 7 (B25): the sweep leaves them to it.
+const IGNORE = { "/system": ".runs" };
 // Clipping that exists today: bug id, route, the viewports where it shows.
 const KNOWN_CLIPS = [
   { id: "B05", route: "/packs/fx-notes-pack", on: ["phone", "tablet", "laptop"], title: "the checkout folder is clipped" },
-  { id: "B23", route: "/", on: ["tablet"], title: "task titles are squeezed to a few words in the Today rows" },
 ];
 
 flow("layout.sweep", { kinds: ["phone", "tablet", "laptop", "desktop"], parallel: true, timeout: 300_000 }, async ({ page, kind, go, bug }) => {
