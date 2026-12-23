@@ -37,6 +37,8 @@ import type { InboundSource } from "@/lib/inbound-registry";
 import type { SourceTab } from "@/components/inbound/sources";
 import { timed } from "@/lib/perf";
 import { inboundDecisionItems, type ReviewItem } from "@/lib/review-index";
+import { inboundTasks } from "@/lib/data/inbound-tasks";
+import type { InboundTask } from "@/lib/inbound-task";
 
 const log = makeLogger("inbound");
 
@@ -64,6 +66,8 @@ export interface InboundRow {
   id?: string;
   /** The provider marked this row as an explicit request for the owner's decision (docs/modules-and-packs.md, "Inbound identity and actions"). */
   decision?: { kind: string; label: string | null };
+  /** The task made from this item ("Promote to task"), on every row of the Inbound read; null when there is none. */
+  task?: InboundTask | null;
 }
 
 // The job that writes a cached source, as the scheduler sees it now. Lets a
@@ -404,6 +408,8 @@ export interface InboundFeed {
   tabs: SourceTab[];
   /** Declarations that were rejected (unknown reader/renderer, duplicate id, bad cache path). */
   problems: string[];
+  /** Why a row's null `task` may be wrong: the tasks, or a task file, can't be read. */
+  tasksUnread?: string;
 }
 
 /** Size of the actionable feed WITHOUT paying for the GitHub subprocess.
@@ -444,6 +450,11 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
     const ready = prepare(s, results[i], archive);
     sources[s.id] = p ? { ...ready, producer: p } : ready;
   });
+  // One read of the task list for all rows.
+  const tasks = timed("inbound tasks", () => inboundTasks());
+  for (const [id, source] of Object.entries(sources)) {
+    sources[id] = { ...source, rows: source.rows.map((r) => ({ ...r, task: r.id ? tasks.of(id, r.key) : null })) };
+  }
   // 'all' is the actionable feed: feed sources, archived rows left out.
   const all: InboundRow[] = registered
     .filter((s) => s.feed)
@@ -458,6 +469,7 @@ export async function buildInboundFeed(): Promise<InboundFeed> {
     all,
     tabs: registered.map((s) => ({ id: s.id, label: s.label, renderer: s.renderer, table: sources[s.id]?.table })),
     problems: problems.inbound,
+    ...(tasks.unread ? { tasksUnread: tasks.unread } : {}),
   };
 }
 

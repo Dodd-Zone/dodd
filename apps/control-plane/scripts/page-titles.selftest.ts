@@ -91,6 +91,13 @@ check("the redesign's addresses have their titles already", () => {
   ]) assert.equal(tab(url), `${title} · Dodd`, url);
 });
 
+check("an item's own page is called by its title once the page has read it", () => {
+  const at = "/review/inbound/github/acme%2Fapp/12", named = { id: "inbound:github/acme/app/12", title: "Move the preview" };
+  assert.equal(documentTitle(at), "github/acme/app/12 · Review");
+  assert.equal(documentTitle(at, {}, named), "Move the preview · Review");
+  assert.equal(documentTitle(at, {}, { ...named, id: "inbound:github/acme/app/13" }), "github/acme/app/12 · Review", "another one's name");
+});
+
 check("an unknown address and a bad query get a sane title", () => {
   assert.equal(documentTitle("/no-such-page"), NOT_FOUND_TITLES.page);
   assert.equal(documentTitle("/tasks/", { view: ["week", "board"] }), "Work · Tasks · Week");

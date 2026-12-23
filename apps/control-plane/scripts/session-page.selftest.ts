@@ -145,19 +145,26 @@ test("the open session", async (t) => {
       }
     };
     // A folder stands where a file should be: that fails on every system.
-    const blocked = async (file: string) => {
+    const blocked = async (file: string, id = RETRY) => {
       if (fs.existsSync(file)) fs.renameSync(file, `${file}-away`);
       fs.mkdirSync(file, { recursive: true });
       try {
-        return await load(RETRY);
+        return await load(id);
       } finally {
         fs.rmSync(file, { recursive: true });
         if (fs.existsSync(`${file}-away`)) fs.renameSync(`${file}-away`, file);
       }
     };
-    const log = await blocked(at("missions/payouts-reliability/sessions/2026-12-20-broken/summary.md"));
-    fs.rmdirSync(at("missions/payouts-reliability/sessions/2026-12-20-broken"));
-    assert.deepEqual([names(log), log.title, log.task?.key], [["Session logs"], OWN[0], "ATLAS-142"], "its task stays");
+    const broken = at("missions/payouts-reliability/sessions/2026-12-20-broken/summary.md");
+    const [log, whole] = [await blocked(broken, `claude-code:${claudeId(4)}`), await blocked(broken)];
+    fs.rmdirSync(path.dirname(broken));
+    assert.deepEqual([names(log), log.title, log.task?.key], [["Session logs"], OWN[5], "PULSE-088"], "its task stays");
+    assert.deepEqual([names(whole), whole.mission?.slug], [[], "payouts-reliability"], "one whose own log was read misses nothing");
+    const file = at("tasks/T-0900-broken.md");
+    fs.writeFileSync(file, "---\ntitle: [\n---\n");
+    const [task, own] = [await load(`codex:${codexId(1)}`), await load(RETRY)];
+    fs.rmSync(file);
+    assert.deepEqual([names(task), task.task, names(own)], [["Tasks"], null, []]);
     const mission = await damaged(at("missions/payouts-reliability/README.md"), "---\ntitle: [\n---\n");
     assert.deepEqual([names(mission), mission.mission], [["content/missions/payouts-reliability/README.md"], { slug: "payouts-reliability", title: "payouts-reliability" }]);
     const roadmap = await damaged(path.join(ROADMAP(ws), "streams", "retries.yaml"), "phases: [\n");

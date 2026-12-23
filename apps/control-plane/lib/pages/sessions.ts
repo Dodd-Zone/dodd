@@ -37,7 +37,7 @@ export const loadSessionsPage = pageLoader("Sessions", { rows: [], projects: [],
   // What fails may name a folder of the user's home, which is nothing for a page or a log.
   const { rows, next, total, all, sources, search } = await loadSessionList(query).catch(() => { throw new Error("Something they need can't be read"); });
 
-  const partial: PageError[] = sources.map(({ where, reason }) => ({ name: where === "logs" ? "Session logs" : where === "job" ? "Jobs" : WHERE[where], reason }));
+  const partial: PageError[] = sources.map(({ where, reason }) => ({ name: where === "logs" ? "Session logs" : where === "tasks" ? "Tasks" : where === "job" ? "Jobs" : WHERE[where], reason }));
   if (asked.length || settings.error || settings.identityError) partial.push({ name: "Projects", reason: "Not all of them can be read, so the Project filter may miss some." });
   return {
     rows: nothing ? [] : rows,

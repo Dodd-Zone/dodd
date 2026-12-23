@@ -37,11 +37,11 @@ function step(rules: Rule[], address: string): string | null {
 }
 
 const routes = (function walk(dir: string): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "api" ? [] : walk(path.join(dir, e.name))) : e.name === "page.tsx" ? [path.relative(APP, path.join(dir, e.name)).split(path.sep).join("/")] : []));
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === "api" ? [] : walk(path.join(dir, e.name))) : e.name === "page.tsx" || e.name === "route.ts" ? [path.relative(APP, path.join(dir, e.name)).split(path.sep).join("/")] : []));
 })(APP);
-/** Whether a page file serves the pathname. */
+/** Whether a page or a route outside the API serves the pathname. */
 const served = (files: string[], pathname: string) =>
-  files.some((f) => new RegExp(`^/${f.replace(/\/?page\.tsx$/, "").split("/").filter((s) => s && !/^\(.*\)$/.test(s)).map((s) => (/^\[\.\.\./.test(s) ? ".+" : /^\[/.test(s) ? "[^/]+" : s)).join("/")}$`).test(pathname));
+  files.some((f) => new RegExp(`^/${f.replace(/\/?(page\.tsx|route\.ts)$/, "").split("/").filter((s) => s && !/^\(.*\)$/.test(s)).map((s) => (/^\[\.\.\./.test(s) ? ".+" : /^\[/.test(s) ? "[^/]+" : s)).join("/")}$`).test(pathname));
 
 /** [address, where it ends today, where it ends after the redesign]; "" stays where it is. */
 const ADDRESSES: [string, string, string][] = [
@@ -52,14 +52,15 @@ const ADDRESSES: [string, string, string][] = [
   ["/library/item/missions/2026-12-03-orbit/README.md", "/library?item=missions%2F2026-12-03-orbit%2FREADME.md", ""],
   ["/review", "", ""],
   ["/review?tab=history&item=question:Q1", "", ""],
-  ["/review/question/Q-1", "/?question=Q-1", ""],
-  ["/review/lesson/quote-paths", "/review/lessons?lesson=quote-paths", ""],
-  ["/review/candidate/c1", "/review?kind=candidate&item=candidate%3Ac1", ""],
-  ["/review/update/ATLAS/p-1", "/review/updates?project=ATLAS&proposalId=p-1", ""],
-  ["/review/activation/skills", "/review/activation?group=skills", ""],
-  ["/review/proposal/p1", "/library/proposals?idea=p1", ""],
-  ["/review/inbound/github/acme/app/12", "/inbound?tab=github", ""],
-  ["/review/feedback/f-1", "/review", ""],
+  ["/review/question/Q-1", "", ""],
+  ["/review/lesson/quote-paths", "", ""],
+  ["/review/candidate/c1", "", ""],
+  ["/review/candidate/log%3Amissions%2Fa%2Fsummary.md%23draft-1f", "", ""],
+  ["/review/update/ATLAS/p-1", "", ""],
+  ["/review/activation/skills", "", ""],
+  ["/review/proposal/p1", "", ""],
+  ["/review/inbound/github/acme/app/12", "", ""],
+  ["/review/feedback/f-1", "", ""],
   ["/system", "", ""],
   ["/system?tab=jobs&job=x", "", ""],
   ["/system?tab=versions", "", ""],
@@ -83,11 +84,10 @@ const ADDRESSES: [string, string, string][] = [
   ["/library/proposals?idea=p1", "", "/review?idea=p1&kind=proposal&item=proposal%3Ap1"],
   ["/library/next", "/tasks", "/tasks"],
   ["/library/knowledge", "/library/health", "/library/health"],
-  ["/library/project-context", "/projects", "/projects"],
-  ["/library/project-context?project=ATLAS", "/projects/ATLAS?project=ATLAS&tab=context", "/projects/ATLAS?project=ATLAS&tab=context"],
-  ["/library/project-context?project=ATLAS&sourceId=s1", "/projects/ATLAS?project=ATLAS&sourceId=s1&tab=context&item=s1", "/projects/ATLAS?project=ATLAS&sourceId=s1&tab=context&item=s1"],
-  ["/library/project-context?project=atlas", "/projects?project=atlas", "/projects?project=atlas"],
-  ["/library/project-context?project=An%20old%20label", "/projects?project=An+old+label", "/projects?project=An+old+label"],
+  // Its own route answers, since only the workspace says which project is meant: no row may take it first.
+  ["/library/project-context", "", ""],
+  ["/library/project-context?project=ATLAS&sourceId=s1", "", ""],
+  ["/library/project-context?project=atlas", "", ""],
   ["/sessions", "", ""],
   ["/sessions/codex", "/sessions?where=codex", "/sessions?where=codex"],
   ["/sessions/codex?id=s-1", "/sessions?id=s-1&where=codex&session=codex%3As-1", "/sessions?id=s-1&where=codex&session=codex%3As-1"],

@@ -531,8 +531,10 @@ export interface SessionDetail {
   mission?: string | null;
   /** The folder of the session log that names the session, content-relative. */
   log?: string | null;
-  /** A session log can't be read: `mission` and `log` say nothing then. */
+  /** A session log can't be read: a null `mission` or `log` says nothing then. */
   logsUnread?: boolean;
+  /** A task file can't be read: a null `task` or `project` says nothing then. */
+  tasksUnread?: boolean;
   /** A subagent's: the address of the session that started it. */
   parent?: string | null;
   [key: string]: unknown;

@@ -17,8 +17,21 @@ function watchedDirs(): string[] {
 
 /** The file system refused a file. The right to read it can come back without a new date, so nothing read meanwhile is kept. */
 const refused = (error: string | undefined) => /^(?:Could not parse [^:]+: )?E[A-Z]+: |^(?:File|The folder) can't be read \(E/.test(error ?? "");
-/** The same, also where a README or a mission that would name the project can't be read: why isn't said, so it counts as refused. */
-export const isRefused = (r: RoadmapSummary): boolean => Boolean(r.projectUnread) || refused(r.error) || (r.streamErrors ?? []).some((s) => refused(s.reason));
+/** Nothing says why a roadmap's project can't be read. It is only the damage in its own files when all of them can be opened and none names a
+ *  mission: a repair gives them a new date. Else a file was refused, or a mission is damaged, which nothing here watches. */
+function damagedItself(slug: string): boolean {
+  const dir = path.join(CONTENT_ROOT, "roadmaps", slug);
+  try {
+    const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.(?:ya?ml|json|md)$/i.test(e.name));
+    return files.every((e) => !/\bmissions?\b/.test(fs.readFileSync(path.join(e.parentPath, e.name), "utf8")));
+  } catch {
+    return false;
+  }
+}
+const errorsOf = (r: { error?: string; streamErrors?: { reason: string }[] }) => [r.error, ...(r.streamErrors ?? []).map((s) => s.reason)].filter((e): e is string => Boolean(e));
+/** Something of it was refused, or may have been, so it is read again at the next request. */
+const readAgain = (r: { slug: string; projectUnread?: boolean }, errors: string[]) => errors.some(refused) || (Boolean(r.projectUnread) && !damagedItself(r.slug));
+export const isRefused = (r: RoadmapSummary): boolean => readAgain(r, errorsOf(r));
 
 /** A folder that can't be entered has no files for the store, which asks only whether they are there: it would be an empty
  *  roadmap. */
@@ -45,6 +58,6 @@ export function loadRoadmap(slug: string): ResolvedRoadmap | null {
     return r && entered(r);
   };
   if (!dirs.length) return load();
-  return reuseWhileUnchanged(`roadmap:${slug}`, dirs, load, (r) => !r || !(r.projectUnread || [r, ...r.streams].some((part) => refused(part.error))));
+  return reuseWhileUnchanged(`roadmap:${slug}`, dirs, load, (r) => !r || !readAgain(r, [r, ...r.streams].flatMap((part) => part.error ?? [])));
 }
 

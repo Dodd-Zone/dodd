@@ -75,7 +75,8 @@ export const loadSession = recordLoader<SessionRecord>("Session", async (asked) 
   const subagents = (family?.subagents ?? []).map((s) => ({ id: `${where}:${s.id}`, title: titled(s.title), startedAt: s.startedAt, live: s.outcome === null && isLive(s.lastAt), outcome: s.outcome }));
   const outcome = family?.self?.outcome ?? (read.run?.status === "failed" ? "failed" : null);
 
-  if (read.logsUnread) partial.push({ name: "Session logs", reason: "Not all of them can be read, so its mission and its log may be missing." });
+  if (read.tasksUnread && !read.task) partial.push({ name: "Tasks", reason: "Not all of them can be read, so its task and its project may be missing." });
+  if (read.logsUnread && !read.log) partial.push({ name: "Session logs", reason: "Not all of them can be read, so its mission and its log may be missing." });
   const mission = read.mission ? readMission(read.mission) : null;
   if (mission && "unread" in mission) partial.push({ name: `content/${readmeOf(read.mission!)}`, reason: mission.unread });
   const unread: TieUnread[] = [];
