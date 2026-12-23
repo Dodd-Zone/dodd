@@ -33,8 +33,8 @@ export const P06 = {
     mine: "the same as default",
     agents: { url: at(AGENTS), expect: ["Agent task · read-only", "Working now", (page) => panel(page).getByRole("textbox", { name: "Add a comment" })], never: "Notes and brief Edit" },
     page: { url: `/tasks/${MINE}`, expect: [(page) => page.getByRole("heading", { level: 1, name: TITLE }), "2 of 5", "Verified the 15m backoff limit"] },
-    "over-today": { url: `/?task=${MINE}`, expect: [over, "2 of 5", "Verified the 15m backoff limit"] },
-    "over-roadmap": { url: `/roadmaps/payments-2027?task=${MINE}`, expect: [over, "2 of 5", "Verified the 15m backoff limit"] },
+    "over-today": { url: `/?task=${MINE}`, expect: [over, "2 of 5", "Verified the 15m backoff limit", "Test the dead-letter retries"] },
+    "over-roadmap": { url: `/roadmaps/payments-2027?task=${MINE}`, expect: [over, "2 of 5", "Verified the 15m backoff limit", "Test the dead-letter retries"] },
     "in-trash": { change: trash, expect: ["is in the trash", "Restore from trash"] },
     unsaved: { act: ({ page }) => edit(page), expect: ["1 unsaved change: text of the notes", "Discard"] },
     "save-conflict": {
@@ -76,7 +76,7 @@ export const P06 = {
         block("content/tasks");
         await lower(page);
       },
-      expect: ["This task can't be read now. What you see is from before.", "2 of 5", "Verified the 15m backoff limit"],
+      expect: ["This task can't be read now. What you see is from before.", "2 of 5", "Verified the 15m backoff limit", "Could not save: the system says ENOTDIR"],
     },
     one: "not on this page: a panel shows one record",
     many: "not on this page: a panel shows one record",

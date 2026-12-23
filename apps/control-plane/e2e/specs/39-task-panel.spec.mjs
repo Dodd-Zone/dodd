@@ -395,6 +395,7 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL(`**/tasks/${MINE}`);
   await page.getByRole("heading", { level: 1, name: "Retry failed payouts after bank timeout" }).waitFor();
   await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
+  await eventually(async () => assert.equal(await page.title(), "Retry failed payouts after bank timeout · Work · Tasks · Dodd"));
   await expectAccessible(page);
   await expectNotClipped(page);
   if (phone) return;

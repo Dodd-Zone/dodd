@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { TaskValidationError, compareTasks, isOpen, type Task } from "@dodd/tasks";
 import { labelChoices, projectChoices, taskStore } from "@/lib/data/tasks";
 import { invalidateLinkCache } from "@/lib/links";
+import { withoutPath } from "@/lib/data/read-error";
 import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("tasks");
@@ -52,6 +53,6 @@ export async function POST(req: Request) {
   } catch (e) {
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     log.error("task create failed", { error: (e as Error).message });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    return NextResponse.json({ error: withoutPath((e as Error).message) }, { status: 500 });
   }
 }

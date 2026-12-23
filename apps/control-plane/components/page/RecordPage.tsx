@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { TextLink } from "@dodd/ui";
+import { RecordTitle, useRecordName } from "@/components/shell/RecordTitle";
 import { PageTitle } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
 import type { RecordView } from "@/lib/pages/record-view";
@@ -26,10 +27,13 @@ export function RecordPage<T extends object>({ kind, id, view, trail, events }: 
 }) {
   const read = useRecord<T>(kind.from, id, { first: view, follow: kind.follow });
   const { changed } = usePageRefresh(read.pageAsOf, read.pageAsOf ? events : undefined, view);
+  const title = read.record && kind.header(read.record).title;
+  useRecordName(id, title);
   const host = useMemo(() => ({ rows: [], changed }), [changed]);
   return (
     <>
-      <PageTitle inPage title={(read.record && kind.header(read.record).title) || id} trail={trail(read.record)} />
+      <RecordTitle />
+      <PageTitle inPage title={title || id} trail={trail(read.record)} />
       <div className="dodd-page dodd-record">
         <ListContext.Provider value={host}><RecordFrame kind={kind} id={id} read={read} /></ListContext.Provider>
         {read.state === "missing" ? <p data-part="all"><TextLink as={Link} href={kind.all.href} label={kind.all.label} /></p> : null}

@@ -120,6 +120,8 @@ check("the open record is called by its title once the page has read it", () => 
   const named = { id: "T-0008", title: "Retry failed payouts" };
   assert.equal(fullTitle("/tasks", { task: "T-0008" }, named), "Retry failed payouts · Work · Tasks · Dodd");
   assert.equal(fullTitle("/tasks", { task: "T-0009" }, named), "T-0009 · Work · Tasks · Dodd", "the title of another record is not used");
+  assert.equal(fullTitle("/tasks/T-0008", {}, named), "Retry failed payouts · Work · Tasks · Dodd", "on a page of its own too");
+  assert.equal(fullTitle("/tasks/T-0009", {}, named), "T-0009 · Work · Tasks · Dodd");
   assert.equal(fullTitle("/tasks", {}, named), "Work · Tasks · Dodd");
   assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " Call the bank  about\n the card " }), "Call the bank about the card · Work · Tasks · Dodd", "one space, as the browser has it");
   assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " " }), "T-0008 · Work · Tasks · Dodd");
