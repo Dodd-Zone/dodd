@@ -7,6 +7,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { sameDashboard } from "@/components/page/use-refresh";
 
 type LiveState = "connecting" | "live" | "off";
 
@@ -18,7 +19,7 @@ export function useRoadmapLive(): LiveState {
     const es = new EventSource("/api/roadmaps/events");
     es.onopen = () => setLive("live");
     es.onerror = () => setLive("off");
-    es.onmessage = () => router.refresh();
+    es.onmessage = () => void sameDashboard().then((same) => { if (same) router.refresh(); });
     return () => es.close();
   }, [router]);
   return live;

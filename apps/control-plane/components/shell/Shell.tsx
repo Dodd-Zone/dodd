@@ -11,6 +11,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ShellUIProvider, useShellUI } from "@/components/shell/shell-context";
 import { configureAcronyms } from "@/lib/format/display";
 import { configureContentView, type ContentView } from "@/lib/content-model-client";
@@ -226,7 +227,7 @@ function ShellInner({
 
   // Server-rendered data: re-running the server render is the refresh.
   function refresh() {
-    router.refresh();
+    void refreshWhenBack(router, true);
     fireRefresh();
   }
 
