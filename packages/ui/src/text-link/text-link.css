@@ -27,6 +27,9 @@
   font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family);
 }
 
+/* The ready-made filter that is set: a line, which changes no width. */
+.dodd-link[data-kind='filter'][aria-current] > [data-part='label'] { text-decoration: underline var(--dodd-color-emerald) var(--dodd-border-selected-bar); }
+
 /* An address that was refused: text, not a link. */
 .dodd-link:not([href]) { color: inherit; text-decoration: none; }
 .dodd-link:not([href]) > [data-part='label'] { text-decoration: none; }
@@ -36,7 +39,7 @@
   .dodd-link[data-kind='more'][href]:hover { color: var(--dodd-color-text); }
   .dodd-link[data-kind='inline'][href]:hover,
   .dodd-link[data-kind='external'][href]:hover > [data-part='label'] { text-decoration-thickness: var(--dodd-border-selected-bar); }
-  .dodd-link[data-kind='filter'][href]:hover > [data-part='label'] { text-decoration: underline; }
+  .dodd-link[data-kind='filter'][href]:not([aria-current]):hover > [data-part='label'] { text-decoration: underline; }
 }
 
 /* Links that stand alone are targets of their own; one in a sentence keeps its line height. */

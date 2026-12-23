@@ -61,7 +61,8 @@ const FILENAME_TITLES = new Set(["summary", "readme", "index", "prompt", "notes"
 export function displayTitle(item: { title?: string; id?: string; slug?: string }): string {
   const raw = (item.title || "").trim();
   if (raw && !FILENAME_TITLES.has(raw.toLowerCase())) {
-    return raw.replace(/^(mission|session|report)\s*:\s*/i, "");
+    // A job that counts writes "1 worktree(s)": the number says which of the two it is.
+    return raw.replace(/^(mission|session|report)\s*:\s*/i, "").replace(/\b(\d+) (\p{L}+)\(s\)/gu, (_, n: string, noun: string) => `${n} ${noun}${n === "1" ? "" : "s"}`);
   }
   const fromId = (item.id || "").split("/").slice(-2, -1)[0];
   const slug = item.slug || fromId || item.id || "";
