@@ -206,10 +206,24 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   // A link to a stream or a phase opens it, takes the filter away where that hides it, and puts the focus there.
   const [target, setTarget] = useState<string | null>(null);
   useEffect(() => {
-    const go = () => setTarget(hashTarget());
+    const go = (e?: HashChangeEvent) => {
+      // Back from a task to an address with a section: that link was followed before the task opened. To follow it again would take
+      // the focus off the row and lose the place.
+      if (e && new URL(e.oldURL).searchParams.has("task")) return;
+      setTarget(hashTarget());
+    };
     go();
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
+  }, []);
+  // A change of only the section makes a history entry that Next did not write, and Next ignores Back onto such an entry: a
+  // task's panel would stay open. Writing the address again, unchanged, hands the entry to Next.
+  useEffect(() => {
+    const adopt = () => {
+      if (window.history.state === null) window.history.replaceState(null, "", window.location.href);
+    };
+    window.addEventListener("popstate", adopt);
+    return () => window.removeEventListener("popstate", adopt);
   }, []);
   useEffect(() => {
     if (!target) return;
@@ -229,8 +243,6 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     setTarget(null);
     at.scrollIntoView({ block: "start" });
     (phase ? at : at.querySelector("summary"))?.focus({ preventScroll: true });
-    // A link is followed once. Left in the address, closing a task would go back to it: the focus and the reader's place would be lost.
-    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
   });
   const go = (anchor: string) => (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

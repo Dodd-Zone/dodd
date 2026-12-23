@@ -99,7 +99,7 @@ const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day,
 /** Kinds whose items belong to no project, and a tab of Inbound that isn't loaded yet: only the decisions waiting are uncertain then. */
 const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedback"]);
 /** The names that Review, Jobs and the page of a project have for these. */
-const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", project: "Projects of these items" };
+const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", roadmap: "Owner actions of roadmaps", project: "Projects of these items" };
 const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
 
 export const loadOverviewPage = pageLoader("Overview", blank, async () => {
@@ -169,6 +169,9 @@ function mayRead(rel: string): boolean {
   }
 }
 
+/** A row can't say "at least": a 0 that is known only in part is not known. */
+const inRow = ({ now, partial }: CountSeries) => (partial && now === 0 ? null : now);
+
 /** The projects in the order of the counts. A name on tasks that is no project has no page, so it is only in the totals. */
 function projectsOf({ projects, total }: Counts, named: readonly { key: string; name: string }[], today: string, timeZone: string, unsure: boolean): NonNullable<OverviewPage["projects"]> {
   const names = new Map(named.map((p) => [p.key, p.name]));
@@ -180,10 +183,10 @@ function projectsOf({ projects, total }: Counts, named: readonly { key: string; 
   const rows = known.filter((p) => p.score > 0);
   return {
     rows: rows.slice(0, MOST_PROJECTS).map((p) => {
-      const last = p.lastActivity ? Date.parse(p.lastActivity) : null;
+      const last = p.lastActivity ? Date.parse(p.lastActivity) : null, decisions = inRow(p.waiting);
       return {
-        key: p.key, name: names.get(p.key)!, open: p.open.now, overdue: p.overdue.now, dueToday: p.dueToday.now, decisions: p.waiting.now, lastActivity: p.lastActivity,
-        state: projectState({ status: statuses.get(p.key) ?? "active", overdue: p.overdue.now ?? 0, dueToday: p.dueToday.now ?? 0, decisions: p.waiting.now, lastActivity: last, tasksUnread: p.open.partial }, today, timeZone),
+        key: p.key, name: names.get(p.key)!, open: inRow(p.open), overdue: inRow(p.overdue), dueToday: inRow(p.dueToday), decisions, lastActivity: p.lastActivity,
+        state: projectState({ status: statuses.get(p.key) ?? "active", overdue: p.overdue.now ?? 0, dueToday: p.dueToday.now ?? 0, decisions, lastActivity: last, tasksUnread: p.open.partial }, today, timeZone),
       };
     }),
     more: Math.max(0, rows.length - MOST_PROJECTS),
