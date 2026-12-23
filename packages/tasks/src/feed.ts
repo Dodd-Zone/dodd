@@ -52,7 +52,10 @@ export interface FeedQuery {
 export interface FeedAbout { kind: "task" | "mission" | "roadmap" | "question" | "project" | "session"; ref: string }
 /** A row before its project is known. `hidden`: it only keeps another record of the same event out.
  *  `repeats`: a line of the log that may come again with the same id. */
-export type FeedDraft = Omit<FeedRow, "project"> & { about?: FeedAbout; hidden?: boolean; repeats?: boolean };
+export type FeedDraft = Omit<FeedRow, "project"> & { about?: FeedAbout; hidden?: boolean; repeats?: boolean } & FeedSaid;
+/** What the line stored, for the loader to check the row against its record. `choice`: the answer or the
+ *  reason of a line that doesn't say which of the two it is. */
+interface FeedSaid { captured?: string; categories?: ActivityEvent["categories"]; choice?: string }
 
 const PAGE = 50;
 /** What the route allows, and what the page's own loader allows (its "Show more" raises the limit). */
@@ -80,6 +83,9 @@ export const noPaths = (text: string) =>
 /** The kinds whose detail is "<from> -> <to>". */
 const STATUS_KINDS = new Set(["task.status", "mission.status", "roadmap.step"]);
 
+/** One word of an older note line: "title", "content" or a property's name. A rename holds spaces. */
+const NOTE_PART = /^[a-z][a-z0-9_-]*$/i;
+
 /** What changed, where the line says it: a status from one to another, or the fields that were edited. */
 function changeOf(e: ActivityEvent): FeedChange {
   const detail = typeof e.detail === "string" ? e.detail : "";
@@ -87,16 +93,35 @@ function changeOf(e: ActivityEvent): FeedChange {
     const m = /^(.+?) -> (.+)$/.exec(detail);
     return m ? { from: m[1]!, to: m[2]! } : null;
   }
-  if ((e.kind !== "task.edited" && e.kind !== "inbox.edited") || !detail) return null;
-  return { fields: detail.split(", ").map((f) => (f.startsWith("renamed from ") ? "name" : f)) };
+  if (e.kind === "task.edited") return detail ? { fields: detail.split(", ") } : null;
+  if (e.kind !== "inbox.edited") return null;
+  if (Array.isArray(e.fields)) return { fields: e.fields.map(String) };
+  // An older line has words only: split where they can mean one thing.
+  const parts = detail.split(", ");
+  if (!parts.every((p) => NOTE_PART.test(p))) return null;
+  return { fields: parts.map((p) => (p === "title" ? p : p === "content" ? "text" : `property:${p}`)) };
 }
 
-/** A change of status that closes a task, or opens a closed one again, says so.
- *  `closed`: the status ids the task settings count as closed. */
-export function feedTaskStatus(row: FeedDraft, closed: ReadonlySet<string>): FeedDraft {
+/** 0.65.0 and older wrote "answered" for a withdrawal too, and "enabled" for switching a job off. */
+function saidBy(e: ActivityEvent): Pick<FeedDraft, "event"> & FeedSaid {
+  const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  const stored = e.categories && typeof e.categories === "object" ? { from: text(e.categories.from), to: text(e.categories.to) } : undefined;
+  const kept = { ...(text(e.captured) ? { captured: e.captured } : {}), ...(stored ? { categories: stored } : {}) };
+  // Neither is claimed until the loader has asked the question.
+  if (e.kind === "decision.answered" && e.outcome !== "answered") return { event: "decision.closed", choice: String(e.detail ?? ""), ...kept };
+  // The writer's own ending, after the job's name.
+  if (e.kind === "job.enabled" && e.title.endsWith(" switched off")) return { event: "job.disabled", ...kept };
+  return { event: e.kind, ...kept };
+}
+
+/** A change of status that closes a task, or opens a closed one again, says so. By the categories the line
+ *  stored; an older line's statuses are looked up with `now`, and both must still be there. */
+export function feedTaskStatus(row: FeedDraft, now: (status: string) => string | undefined): FeedDraft {
   const c = row.change;
-  if (row.event !== "task.status" || !c || !("from" in c) || closed.has(c.from) === closed.has(c.to)) return row;
-  return { ...row, event: closed.has(c.to) ? "task.closed" : "task.reopened" };
+  if (row.event !== "task.status" || !c || !("from" in c)) return row;
+  const { from, to } = row.categories ?? { from: now(c.from), to: now(c.to) };
+  if (!from || !to || (from === "closed") === (to === "closed")) return row;
+  return { ...row, event: to === "closed" ? "task.closed" : "task.reopened" };
 }
 
 /** Never "me" by guess: only what the dashboard's own page sent. A script or an unknown writer is null. */
@@ -186,7 +211,7 @@ export function feedLogRows(text: string): FeedDraft[] {
       id = sessionId(where, e.ref ?? "");
       place.href = sessionHref(where, e.ref ?? "");
     }
-    const row: FeedDraft = { id, at: e.at, title: line(e.title), detail: e.detail ? line(String(e.detail)) : null, who, whoLabel, ...place, ...(repeats ? { repeats } : {}), event: e.kind, ref: e.ref || null, change: changeOf(e) };
+    const row: FeedDraft = { id, at: e.at, title: line(e.title), detail: e.detail ? line(String(e.detail)) : null, who, whoLabel, ...place, ...(repeats ? { repeats } : {}), ...saidBy(e), ref: e.ref || null, change: changeOf(e) };
     out.push(row);
     if (key) burst = { row, key, from: Date.parse(e.at) };
   }

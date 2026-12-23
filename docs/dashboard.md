@@ -1352,9 +1352,17 @@ load. A store that can't be read is named in `unread`.
 - **What happened.** `event` is the log line's kind (`task.created`, `decision.withdrawn`), and for what is read from
   other stores `job.ran`, `job.degraded`, `job.skipped`, `job.failed`, `session.started` or `release.installed`. A
   change of a task's status into a closed one is `task.closed`, out of one `task.reopened`. `ref` is the record, as its
-  store names it, or `null`. `change` is `{from, to}` for a status, `{fields}` for an edit, else `null`.
-- **Old records.** A row whose note's file name is used by a newer note has no `href`. A job's error keeps only the
-  last name of each path.
+  store names it, or `null`. `change` is `{from, to}` for a status, `{fields}` for an edit (a note's: `name`, `title`,
+  `text`, `property:<name>`), else `null`. A job's error keeps only the last name of each path.
+- **Only what is known.** A row says less rather than guess. The log's lines store what tells: the categories of a
+  task's two statuses, and the note's `captured` time. A note's row has a `ref` only while the note of that name has
+  that time, and an `href` only while that note is still in the inbox. For lines of 0.65.0 and older:
+  - `decision.answered` was also written for a withdrawal. The stored question tells which; a question that is gone or
+    now says something else gives `decision.closed`, which claims neither.
+  - `job.enabled` was also written for switching off. A title ending in "switched off" is `job.disabled`.
+  - `task.status` is `task.closed` or `task.reopened` only when both statuses are still in the settings.
+  - Of a note's lines only `inbox.captured` can be matched, by its own time (same second). The others have no `ref`
+    and no `href`, and a rename leaves `change` `null`.
 - **Who.** `me` is only what the dashboard's own page sent: such a line carries `via: "page"`. An MCP tool call is
   `agent`, a job's run or script is `job`. A script, the command line, a call of the API without the page, an
   installed update and every line written before this can't show it are `null`.
