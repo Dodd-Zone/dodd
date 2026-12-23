@@ -6,6 +6,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Combobox, DatePicker, Dialog, Field, FormRow, FormSection, InlineAlert, InlineConfirm, Select, Textarea, TextField } from "@dodd/ui";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { toast } from "@/components/shell/ToastHost";
 import type { TaskLinks } from "@/lib/pages/new-task";
 import type { PageView } from "@/lib/pages/page-view";
@@ -93,7 +94,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
       } else {
         // Somebody went on to something else: the task doesn't open over that.
         if (!task.stepError) toast(label, { action: { label: "Open", onSelect: () => router.push(`/tasks?task=${task.id}`) } });
-        router.refresh();
+        void refreshWhenBack(router);
       }
       return;
     } catch (err) {
