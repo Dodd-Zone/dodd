@@ -109,7 +109,7 @@ export const previewCounts = (p) =>
 export function approveCurrentLessons(ws, { expected, now = new Date() } = {}) {
   if (!expected || typeof expected !== "object" || Array.isArray(expected)) throw new ActivationError("stale", "The approved set is missing; reload the page.");
   const state = readActivationState(ws);
-  if (state.status === "ok") throw new ActivationError("exists", "Lessons are already approved on this machine: approve changes one by one on the Pending tab.");
+  if (state.status === "ok") throw new ActivationError("exists", "Lessons are already approved on this machine: approve changes one by one in Review.");
   const preview = currentSetPreview(ws);
   const r = createBaseline(ws, (name) => preview.texts.get(name) ?? null, { now, replaceDamaged: true, expected });
   return { ...r, source: preview.source, counts: previewCounts(preview) };

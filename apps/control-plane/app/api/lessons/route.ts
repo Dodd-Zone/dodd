@@ -21,7 +21,7 @@ export function GET() {
 
 // POST /api/lessons { action: "approve-current", expected: { <id>: <digest> }, confirmed: true }
 //   The first approval on this machine, and the recovery after the approval state was
-//   damaged or lost: approve exactly the set the Pending tab showed, as committed at git
+//   damaged or lost: approve exactly the set /review/lessons showed, as committed at git
 //   HEAD (the current files in a workspace without git); uncommitted lessons stay
 //   pending. Only a same-origin request from the dashboard page (403 otherwise); 409
 //   when the set changed since the page loaded (nothing written) or lessons are
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
 }
 
 async function decide(req: Request) {
-  if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving lessons needs a click on the dashboard's Lessons page (Pending).", code: "browser-only" }, { status: 403, headers });
+  if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving lessons needs a click in the dashboard's Review.", code: "browser-only" }, { status: 403, headers });
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
