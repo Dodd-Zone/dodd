@@ -58,28 +58,6 @@ flow("typed.capture", { server: "rw" }, async ({ page, phone, go }) => {
   assert.equal(await asks.count(), 0, "nothing typed, nothing to ask");
 });
 
-flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base, go }) => {
-  const note = await (await page.request.post(`${base}/api/inbox`, { headers: { Origin: base }, data: { text: `A note to process ${Date.now() % 100000}`, source: "capture" } })).json();
-  assert.ok(note.id, JSON.stringify(note));
-  const title = page.locator("#process-title-input");
-  const open = async () => {
-    await page.locator("#reader").getByRole("button", { name: "Process", exact: true }).click();
-    await eventually(async () => assert.notEqual(await title.inputValue(), ""));
-  };
-  await go(`/library?item=${encodeURIComponent(note.id)}`);
-  await open();
-  const was = await title.inputValue();
-  await title.fill("A better title");
-  await title.press("Escape");
-  await page.locator("#process").waitFor({ state: "detached" });
-  await open();
-  assert.equal(await title.inputValue(), "A better title");
-  await page.locator("#process-cancel").click();
-  await open();
-  // The dialog still has the note's title from before, and reads it again: for a moment the field is empty.
-  await eventually(async () => assert.equal(await title.inputValue(), was, "Cancel throws it away"));
-});
-
 // Typed again while the first one is on its way: the reply doesn't take the second one away. The answer is held back until it stands there.
 flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go }) => {
   const held = async (url, send, typeNext) => {

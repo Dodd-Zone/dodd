@@ -853,7 +853,7 @@ destination's tabs (Library, Lessons, Proposals, Health); Dodd's own install is 
   Today or Stale watch, shows everything and says so. `?layout=feed` is the list itself.
 
 **The document** has these tools: a status picker for missions (it edits the `status:` frontmatter in place); Copy path;
-Mark read for reports (or `m`); Process, Edit and Delete for the notes that wait in the Inbox.
+Mark read for reports (or `m`). A note that waits is only read here; **Open in the Inbox** leads to where it is edited, processed and deleted.
 
 Its details fold holds properties, links out and linked from. Hovering a `[[wiki-link]]` shows a preview. A broken link
 offers to create the missing item.
@@ -887,18 +887,6 @@ time. Windows says when a file system has no change date (FAT, exFAT); macOS and
 Linux give the modification date for it, and some network mounts (sshfs, for example)
 have no real change date either, so there a file replaced by one of the same size and
 date is not seen until it changes again. The number beside Review is not kept.
-
-**The inbox editor** edits a brain-dump note: its file name, title, properties,
-content and links.
-- What you type is kept in this browser until you save or discard it: also when the list or the note changes, at another
-  window width, on another page, after a reload, and when the note is gone. Opening another document, closing this one
-  and Cancel ask before they discard it.
-- What you type while a save is on its way stays in the form, marked as not saved yet, and a property that is filled in
-  but not added is saved, too.
-- When the note changed on the disk meanwhile, Save writes nothing and moves your text onto the newer version. Where both
-  changed the same part it shows the newer one, and Save waits: only "Replace it with mine" puts your text in its place.
-- Renaming the file rewrites every `[[link]]` to it in other documents.
-- "Link from…" writes a link into another document, after you confirm.
 
 `/library?view=inbox` redirects to [Inbox](#inbox-inbox), keeping `?item=` when it is an inbox note.
 
@@ -1025,12 +1013,20 @@ processed, archived or deleted (`GET /api/inbox/events`), and no note opens by i
   again, filtered or shown at another width, and while another note is open; Cancel or closing the note ends it. **Create task** (or File item) is the one committing action; the result
   then takes its place: the display key, internal id and source, and the counts after the change (Inbox, Open tasks),
   with **Open T-nnnn** (`POST /api/inbox/triage`, `POST /api/items/move-inbox`). Pressing it twice or in a second tab
-  returns the task the note already became and creates nothing more. The Library's note editor still opens the shell's
-  process dialog, which makes the same calls.
+  returns the task the note already became and creates nothing more.
 - **Archive note** asks first, then moves the note to `inbox/triaged/` with the reason "Archived from the Inbox without
   creating a task" (`POST /api/inbox/archive`). No task is created.
 - **Delete** asks first, then moves the note to the trash; Tasks, Settings, Trash restores it.
-- **Edit the note in the Library** opens the inbox editor on it.
+- **Edit note**, for one that waits, turns the panel into the editor: its file name, title, properties, content and links.
+  - What you type is kept in this browser until you save or discard it: also when the list or the note changes, at another
+    window width, on another page, after a reload, and when the note is gone. Opening another note, closing this one and
+    Cancel ask before they discard it.
+  - What you type while a save is on its way stays in the form, marked as not saved yet, and a property that is filled in
+    but not added is saved, too.
+  - When the note changed on the disk meanwhile, Save writes nothing and moves your text onto the newer version. Where both
+    changed the same part it shows the newer one, and Save waits: only "Replace it with mine" puts your text in its place.
+  - Renaming the file rewrites every `[[link]]` to it in other documents.
+  - "Link from…" writes a link into another document, after you confirm.
 
 `/library?view=inbox` redirects here, keeping `?item=` when it is an inbox note. The page is a Work tab (id `inbox` in
 `display.pages`).
@@ -1797,12 +1793,7 @@ load. A store that can't be read is named in `unread`.
 | Brain dump | Capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, roadmap, decision, learning, lesson) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. A broken Library link opens the full form with its slug. |
 
 Capture opens on Inbox when that kind is available. The slug is derived from the
-title unless you enter a slug. In the Library inbox, Process asks what to make
-of the note: a task (the default; its title starts as the note's own and nothing is
-written until Create task) or a content item. The dialog then stays on the result: what
-was made and the counts after the change (brain dump, open tasks). Processing the same
-note again, from a stale list or a second tab, creates nothing: the task it already
-became is shown and the counts do not change.
+title unless you enter a slug. What becomes of a note is decided in the [Inbox](#inbox-inbox).
 
 ## Every state of a page
 
@@ -1989,8 +1980,9 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
 | 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
 | 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
+| 32 | `inbox.edit-*` | The editor of a note: typed text that is never lost, saving, a note that changed on the disk, a new name. Its own server and workspace |
 | 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
-| 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
+| 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, and files that can't be read. Its own server and workspace |
 | 38 | `review.list` and the other `review.*` of that file | The Review queue and its panel: every kind read and decided, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`

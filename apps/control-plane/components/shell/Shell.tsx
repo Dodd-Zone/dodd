@@ -20,7 +20,6 @@ import { CaptureModal } from "@/components/shell/CaptureModal";
 import { AppDialogHost } from "@/components/shell/AppDialog";
 import { FeedbackDialog } from "@/components/shell/FeedbackDialog";
 import { installPageErrors } from "@/lib/page-errors";
-import { ProcessModal } from "@/components/shell/ProcessModal";
 import { PhoneTabs } from "@/components/shell/PhoneTabs";
 import { RailNav, type RailOwner } from "@/components/shell/RailNav";
 import { DestinationTabs, TopBar, TopBarProvider, fallbackTitle } from "@/components/shell/TopBar";
@@ -273,7 +272,6 @@ function ShellInner({
       <Palette nav={pages} />
       <CaptureModal />
       <FeedbackDialog from={feedbackFrom} nav={nav} onClose={closeFeedback} />
-      <ProcessModal />
       <AppDialogHost />
       <ToastHost />
     </div>

@@ -20,6 +20,8 @@ export interface StoredNote {
   text: string;
   /** When it was captured, as capturedAt says it. */
   when: string;
+  /** When its file changed last. */
+  at: number;
   source?: string;
   /** When it left the Inbox, why, and the ids of the tasks it became. */
   left?: string;
@@ -41,7 +43,7 @@ function noteOf(file: string, raw: string, mtime: number): StoredNote {
   return {
     // Notes from before `triaged_from` was written down kept their name.
     id: waits ? file : words(data.triaged_from) ?? `inbox/${path.basename(file)}`,
-    file, title, text, became, when: capturedAt(String(data.captured ?? ""), mtime), source: words(data.source),
+    file, title, text, became, when: capturedAt(String(data.captured ?? ""), mtime), at: mtime, source: words(data.source),
     status: waits ? "waiting" : became.length ? "processed" : "archived",
     left: words(data.triaged), reason: words(data.triage_reason),
   };

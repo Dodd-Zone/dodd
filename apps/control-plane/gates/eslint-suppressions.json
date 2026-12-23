@@ -230,14 +230,9 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/library/DocumentPanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/InboxEditor.tsx": {
     "dodd/legacy-class": {
-      "count": 40
+      "count": 42
     },
     "dodd/raw-button": {
       "count": 7
@@ -316,10 +311,10 @@
   },
   "apps/control-plane/components/library/Reader.tsx": {
     "dodd/legacy-class": {
-      "count": 22
+      "count": 19
     },
     "dodd/raw-button": {
-      "count": 9
+      "count": 6
     }
   },
   "apps/control-plane/components/library/SourcePath.tsx": {
@@ -587,17 +582,6 @@
     },
     "dodd/raw-button": {
       "count": 4
-    }
-  },
-  "apps/control-plane/components/shell/ProcessModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 26
-    },
-    "dodd/raw-button": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 2
     }
   },
   "apps/control-plane/components/shell/Shell.tsx": {

@@ -4,8 +4,7 @@
 // result. Nothing is written until the one committing button is pressed. Then the inspector stays on what was
 // made and the counts after the change (errata E5). The same note again (a stale list, a second tab, a double
 // press) makes nothing more: the triage answers with the task it already became, and the result says so.
-// The same operations as the shell's process dialog, which the Library's note editor still opens
-// (components/shell/ProcessModal.tsx): POST /api/inbox/triage for a task, POST /api/items/move-inbox for another kind.
+// POST /api/inbox/triage for a task, POST /api/items/move-inbox for another kind.
 
 import Link from "next/link";
 import { moveInbox, triageInboxNote, type ProcessingCounts } from "@/lib/api-client";

@@ -2,9 +2,9 @@
 
 // The open document beside the Library list (a sheet at 1240px and below, a full page with Back on a phone): the reader of the page before
 // this one, until the Library has its new panel. Opening a document writes nothing. A document on the screen is read again in place when its
-// file changes: its text, the scroll position and what is typed in the editor stay.
+// file changes: its text and the scroll position stay. A note is edited in the Inbox.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { InlineAlert } from "@dodd/ui";
 import { OldPanel } from "@/components/page/OldPanel";
 import type { RowClock } from "@/components/page/ListPage";
@@ -12,20 +12,13 @@ import { showNotice } from "@/components/shell/AppDialog";
 import { useShellUI } from "@/components/shell/shell-context";
 import { markReportRead, renderItem } from "@/lib/api-client";
 import { ago } from "@/lib/format/display";
-import { noteDraft } from "@/lib/note-draft";
 import type { ListedDocument } from "@/lib/pages/library";
 import { isUnread, placeOf, typeLabel } from "@/lib/pages/library-fields";
 import { pageKeyAllowed } from "@/lib/shortcuts";
 import type { RenderResponse } from "@/lib/types";
-import { InboxEditor, type FormPlace } from "./InboxEditor";
 import { Reader } from "./Reader";
 
 const GONE = "This document no longer exists. It was moved, renamed or deleted.";
-
-/** The note got another name when it was saved, and with it another panel, which takes the focus. `at`: its text was typed on, so the form opens there. */
-let renamed: { id: string; at?: FormPlace } | null = null;
-
-const lost = () => !document.activeElement || document.activeElement === document.body;
 
 export interface DocumentPanelProps {
   id: string;
@@ -43,49 +36,16 @@ export interface DocumentPanelProps {
   onMoved: (id: string) => void;
   /** Read the list again, and with it this document. */
   onChanged: () => void;
-  /** Read only the list again: this document is gone. */
-  onGone: () => void;
   /** Look at the files again, also at those that could not be read. */
   onReread: () => void;
 }
 
 /** Give it the `id` as its key: another document is another panel. */
-export function DocumentPanel({ id, row, unread, now, again, onClose, onOpen, onMoved, onChanged, onGone, onReread }: DocumentPanelProps) {
-  const { openCapture, openProcess } = useShellUI();
+export function DocumentPanel({ id, row, unread, now, again, onClose, onOpen, onMoved, onChanged, onReread }: DocumentPanelProps) {
+  const { openCapture } = useShellUI();
   const body = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<RenderResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [start, setStart] = useState<FormPlace | undefined>(() => (renamed?.id === id ? renamed.at : undefined));
-  const [editing, setEditing] = useState(start !== undefined);
-  // Text that was typed before this page was loaded opens its editor again. Only the browser knows of it.
-  useEffect(() => {
-    setEditing(Boolean(noteDraft(id)));
-    if (renamed?.id !== id) return;
-    renamed = null;
-    // After the panel before this one gave the focus back to its row.
-    setTimeout(() => {
-      const form = body.current?.querySelector("form");
-      if (form ? !form.contains(document.activeElement) : lost()) (form?.querySelector<HTMLElement>("[data-start]") ?? body.current)?.focus({ preventScroll: true });
-    }, 0);
-  }, [id]);
-
-  // The editor and the reader take each other's place, and what had the focus goes with them.
-  const edit = useRef<HTMLButtonElement>(null);
-  const swapped = useRef(false);
-  const show = useCallback((editor: boolean) => {
-    swapped.current = true;
-    setEditing(editor);
-  }, []);
-  useLayoutEffect(() => {
-    if (!swapped.current) return;
-    swapped.current = false;
-    if (lost()) (editing ? body.current : (edit.current ?? body.current))?.focus({ preventScroll: true });
-  }, [editing]);
-  const onEdit = useCallback(() => {
-    setStart({ name: "title" });
-    show(true);
-  }, [show]);
-
   // It stood in the list and no longer does: it was deleted or moved, and is not asked for again.
   const [listed, setListed] = useState(Boolean(row));
   if (row && !listed) setListed(true);
@@ -129,38 +89,18 @@ export function DocumentPanel({ id, row, unread, now, again, onClose, onOpen, on
     >
       <div ref={body} tabIndex={-1} className="dodd-document dodd-focus">
         {gone ? (
-          <InlineAlert tone="warning" text={editing ? `${GONE} What you typed is still here.` : GONE} sources={[{ name: placeOf(id), reason: "There is no file at this place" }]} />
+          <InlineAlert tone="warning" text={GONE} sources={[{ name: placeOf(id), reason: "There is no file at this place" }]} />
         ) : failed ? (
           <InlineAlert
             tone={doc ? "partial" : "error"} text={doc ? "This document can't be read now. This is its text from before." : unread ? "This document can't be read now" : "This document can't be read"}
             sources={[{ name: placeOf(id), reason: failed }]} onRetry={() => { if (unread) onReread(); setTries(tries + 1); }} focusAfter={body}
           />
         ) : null}
-        {editing ? (
-          <section id="reader">
-            <div className="reader-body">
-              <InboxEditor
-                id={id}
-                version={version}
-                start={start}
-                backlinks={doc?.extras?.backlinks ?? []}
-                onCancel={() => show(false)}
-                onLinked={onChanged}
-                onSaved={(to, more) => {
-                  if (!more) show(false);
-                  if (to === id) return onChanged();
-                  renamed = { id: to, at: more };
-                  onGone();
-                  onMoved(to);
-                }}
-              />
-            </div>
-          </section>
-        ) : gone ? null : doc ? (
+        {gone ? null : doc ? (
           <Reader
-            item={row} render={doc} onOpen={onOpen} onMutated={onGone} onReload={onChanged}
+            item={row} render={doc} onOpen={onOpen} onReload={onChanged}
             onStatusChanged={(to) => (to === id ? onChanged() : onMoved(to))}
-            onCaptureBroken={(slug) => openCapture({ presetSlug: slug })} onEdit={onEdit} editRef={edit} onProcess={() => openProcess(id)}
+            onCaptureBroken={(slug) => openCapture({ presetSlug: slug })}
           />
         ) : failed ? null : (
           <section id="reader">

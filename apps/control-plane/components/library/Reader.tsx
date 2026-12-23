@@ -11,7 +11,8 @@
 // data-broken-name>) — we attach click handlers via event delegation on the
 // rendered container rather than re-deriving them.
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { StatusBadge } from "@/components/ui/Chips";
 import { LinkPreview } from "@/components/library/LinkPreview";
 import { MetaPanel, type ReaderExtras } from "@/components/library/MetaPanel";
@@ -23,7 +24,7 @@ import { contentView } from "@/lib/content-model-client";
 import type { ListedDocument } from "@/lib/pages/library";
 import type { RenderResponse } from "@/lib/types";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
-import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
+import { inboxHref } from "@/lib/inbox-notes";
 
 // The capture dialog takes a slug; a broken link carries the name as written.
 function captureSlug(name: string): string {
@@ -37,19 +38,13 @@ interface ReaderProps {
   onOpen: (id: string) => void;
   // open the capture modal preset to a broken wiki-link name
   onCaptureBroken: (slug: string) => void;
-  // the list changed and this document is gone from here (deleted, moved): re-read the list only
-  onMutated: () => void;
   // this document changed: read it again in place, and the list
   onReload: () => void;
   // the mission's status was saved
   onStatusChanged: (id: string) => void;
-  onEdit: () => void;
-  /** The Edit button, which gets the focus back from the editor. */
-  editRef?: RefObject<HTMLButtonElement | null>;
-  onProcess: () => void;
 }
 
-export function Reader({ item, render, onOpen, onCaptureBroken, onMutated, onReload, onStatusChanged, onEdit, editRef, onProcess }: ReaderProps) {
+export function Reader({ item, render, onOpen, onCaptureBroken, onReload, onStatusChanged }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -117,7 +112,7 @@ export function Reader({ item, render, onOpen, onCaptureBroken, onMutated, onRel
   const parent = extras?.parent;
   const supersededBy = extras?.supersede?.supersededBy ?? [];
   const captureName = (name: string) => onCaptureBroken(captureSlug(name));
-  // Only notes still in the inbox can be changed: triaged ones (inbox/triaged/...) are a record.
+  // A note that waits is edited, processed and deleted in the Inbox.
   const isWaiting = /^inbox\/[^/]+\.md$/.test(render.relPath);
   const isInbox = render.relPath.startsWith("inbox/") && render.markdown !== undefined;
   // [[name]] in a note, resolved the way the link index resolved it.
@@ -206,17 +201,7 @@ export function Reader({ item, render, onOpen, onCaptureBroken, onMutated, onRel
               {reviewed ? "Mark unread" : "Mark read"}
             </button>
           )}
-          {isWaiting && (
-            <>
-              <button className="btn" onClick={onProcess} title="Make a task or another document out of it">
-                Process
-              </button>
-              <button ref={editRef} className="btn" onClick={onEdit} title="Edit the name, properties, content and links">
-                Edit
-              </button>
-              <DeleteNoteButton id={render.relPath} title={item?.title ?? title} className="btn" onDeleted={onMutated} />
-            </>
-          )}
+          {isWaiting && <Link className="btn" href={inboxHref(render.relPath)}>Open in the Inbox</Link>}
         </div>
       </div>
 
@@ -250,10 +235,7 @@ export function Reader({ item, render, onOpen, onCaptureBroken, onMutated, onRel
                   />
                 ) : (
                   <p className="inbox-empty">
-                    No content yet, only a title.{" "}
-                    <button type="button" className="tx-more" onClick={onEdit}>
-                      Add some
-                    </button>
+                    No content yet, only a title.
                   </p>
                 )}
               </article>

@@ -13,7 +13,7 @@ import type { ListedNote } from "../lib/pages/inbox";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const note = (name: string, title: string, hoursAgo: number, over: Partial<ListedNote> = {}): ListedNote => ({
-  id: `inbox/${name}.md`, file: `inbox/${name}.md`, status: "waiting", title, text: `${title}: more about ${name}`, when: new Date(NOW - hoursAgo * 3600_000).toISOString(), became: [], ...over,
+  id: `inbox/${name}.md`, file: `inbox/${name}.md`, status: "waiting", title, text: `${title}: more about ${name}`, when: new Date(NOW - hoursAgo * 3600_000).toISOString(), at: NOW, became: [], ...over,
 });
 const ROWS = [
   note("a", "Call the vendor", 2, { source: "capture" }),
@@ -58,14 +58,14 @@ test("the Inbox list and its panel", async () => {
   assert.match(draw("", ROWS, ["quick-idea.md", "untitled-3.md"].map((name) => ({ name, reason: "why", item: true }))).html, /2 notes can&#x27;t be read: quick-idea\.md, untitled-3\.md</);
 
   const open = draw("note=inbox/a.md");
-  for (const words of ["Captured note", "Call the vendor: more about a", "Process note", "Archive note", "Delete note Call the vendor", "/library?item=inbox%2Fa.md"]) assert.ok(open.panel.includes(words), words);
+  for (const words of ["Captured note", "Call the vendor: more about a", "Process note", "Edit note", "Archive note", "Delete note Call the vendor"]) assert.ok(open.panel.includes(words), words);
   assert.match(open.html, /data-selected=""/);
   // Processed: what it became, under its old address and under the one it has now, also while the list shows others.
   for (const at of ["inbox/d.md", "inbox/triaged/2026-12/d.md"]) {
     const { panel, found } = draw(`note=${at}`);
     assert.equal(found, "abc");
     for (const words of ["Processed note", 'href="/tasks?task=T-0007">ATLAS-7 Rotate the staging key', "T-0008, a task that has since been deleted", "Processed</dt><dd>2026-12-14 "]) assert.ok(panel.includes(words), words);
-    assert.doesNotMatch(panel, /Process note|Archive note|Delete note/);
+    assert.doesNotMatch(panel, /Process note|Edit note|Archive note|Delete note/);
   }
   assert.match(draw("note=inbox/e.md").panel, /Archived note[\s\S]*Reason<\/dt><dd>duplicate/);
   assert.match(draw("note=inbox/gone.md").panel, /This note is no longer in the Inbox/);
