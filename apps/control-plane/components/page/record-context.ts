@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { toast } from "@/components/shell/ToastHost";
 
-/** What a page tells the record on it. ListPage and RecordPage provide it. `changed`: something was changed, read the page again. */
-export const ListContext = createContext<{ list?: RefObject<HTMLElement | null>; rows: readonly unknown[]; asOf?: string; changed?: () => void }>({ rows: [] });
+/** What a page tells the record on it. ListPage and RecordPage provide it. `found`: the rows that the filters leave, in the order on the page.
+ *  `changed`: something was changed, read the page again. */
+export const ListContext = createContext<{ list?: RefObject<HTMLElement | null>; rows: readonly unknown[]; found?: readonly unknown[]; asOf?: string; changed?: () => void }>({ rows: [] });
 
 interface OpenedRecord {
   id: string;
@@ -14,6 +15,8 @@ interface OpenedRecord {
   /** Its name in the address, where it stands beside a list. */
   param?: string;
   read: () => Promise<void>;
+  /** False while what stands here is from before: the record is gone, or can't be read now. Nothing may then be decided from it. */
+  current: boolean;
   /** The record's pinned footer, once it is there. */
   footer: HTMLElement | null;
 }
@@ -46,7 +49,9 @@ export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> 
   const change = async (send: () => Promise<unknown>, words = record ? `“${record.title}” was not changed` : "The change was not saved"): Promise<boolean> => {
     const mine = ++last.current;
     set({ busy: true, error: null });
-    const failed = await send().then(() => null, (err: unknown) => (err instanceof Error && err.message) || "The change did not go through");
+    // A browser's own words for "no answer" are "Failed to fetch" and the like.
+    const why = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : err instanceof Error && err.message);
+    const failed = await send().then(() => null, (err: unknown) => why(err) || "The change did not go through");
     if (changed) changed();
     else router.refresh();
     await record?.read();

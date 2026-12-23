@@ -19,7 +19,7 @@ const MAX_LEAD = 160;
  *  token-like run, an errno code (ENOENT, ECONNREFUSED) or an ENV_VAR= assignment. */
 const RAW = new RegExp(
   [
-    "'[^']*'", "\\bexit \\d", "\\.ya?ml\\b", "\\.json\\b", "[A-Z][A-Z0-9_]{3,}=", ":\\s", "`",
+    "'[^']*'", "\\bexit(?:ed)? \\d", "\\.ya?ml\\b", "\\.json\\b", "[A-Z][A-Z0-9_]{3,}=", ":\\s", "`",
     "\\b[A-Za-z]:[\\\\/]", "(?:^|[\\s(\"])(?:~|\\.{1,2})?/[^\\s/]+/", "\\b[a-z][a-z0-9+.-]*://",
     "[A-Za-z0-9_-]{20,}", "\\bE[A-Z]{3,}\\b",
   ].join("|"),

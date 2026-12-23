@@ -334,7 +334,7 @@ my-pack/
 ```
 
 **In the dashboard** (core 0.12.0+), each pack is a group in the rail's Packs
-section: an **About** page (`/packs/<id>`: its version and release, its modules,
+section: an **About** record (`/system?tab=versions&pack=<id>`: its version and release, its modules,
 their jobs with the last run, their config values, and the secrets they name,
 by name only) and the pages its modules declare (`contributes.pages`). The pack's
 folder is the nearest one above a module root with a `dodd.pack.yaml` or a
@@ -374,11 +374,11 @@ writing the files.
 
 1. In `dodd.config.yaml`, delete the pack's line from `moduleRoots`, then restart the
    dashboard. Its jobs, pages and services stop loading. If the pack runs a supervised
-   service, switching the pack Off first (Dodd status, "Pack state") stops it cleanly.
+   service, switching the pack Off first (its switch on System > Versions and updates) stops it cleanly.
 2. Delete `packOverrides.<id>` from `.dodd/machine.yaml` if it is there. Switching a pack
    Off writes `enabled: false` under that key and removing the pack does not clear it.
    Left behind, it is a warning, not an error: `doctor.mjs` shows "pack override" and
-   Dodd status shows a note, each naming the key. (Switching the pack On before you remove it
+   System > Versions and updates shows a note, each naming the key. (Switching the pack On before you remove it
    also clears the key.) The key becomes an error again, with the same fix, only when a
    folder without a pack manifest is still loaded: it could be the pack, so it is held until
    the key is gone.
@@ -745,7 +745,7 @@ from anywhere. `ops/scripts/fixtures/two-module-pack/` is a complete example wit
    (`artifact-mismatch`) until you preview and adopt again. Once a workspace has a lock, a new
    pack is held (`not-locked`) until it is pinned.
 
-6. **Turn it off and on** on Dodd status ("Pack state"), or with
+6. **Turn it off and on** with its switch on System > Versions and updates, or with
    `packOverrides: { my-pack: { enabled: false } }` in `.dodd/machine.yaml`. Off keeps its
    configuration, state, history and pin, and the lock does not change.
 
@@ -797,7 +797,7 @@ A part with no matching contribution, or whose contribution is off because an op
 dependency it `needs` is missing, does not load. An undeclared part is a module error, one per
 part (System > Jobs lists each); a part that is off because an optional pack is missing is
 the pack working as declared, so it is a note ("page 'charts' is off: optional pack
-'charts-pack' is not installed"), shown with the pack notes on Dodd status.
+'charts-pack' is not installed"), shown with the pack notes on System > Versions and updates.
 A pack that is held loads nothing. Contribution ids are unique across all types in a pack,
 so a page and a service cannot share an id; the report says so when they clash. A provider,
 startup or job file may be declared once.
@@ -1024,7 +1024,7 @@ Held packs, and lock entries for packs not installed here, show in install statu
 - **Private override:** `.dodd/machine.yaml` `packOverrides.<id>.enabled`
   ([project-context.md](project-context.md)). It takes precedence over the lock's
   portable `enabled`. The gate reads only this key and does not check the rest of the
-  file. The owner sets it with the switch on Dodd status (`/status`, "Pack state"):
+  file. The owner sets it with the pack's switch on System > Versions and updates (`/system?tab=versions`):
   Off writes `enabled: false`; on removes the entry when the lock's default is on (else
   writes `enabled: true`). It writes through the machine registry's writer and moves no pack
   data: configuration, caches, `.dodd/packs/<id>/`, run state and history stay put.

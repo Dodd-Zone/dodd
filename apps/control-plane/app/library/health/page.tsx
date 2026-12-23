@@ -7,7 +7,7 @@
 // lib/data/content-health.ts and lib/data/lessons.ts.
 //
 // Its old tabs: ?tab=next is /library/next, ?tab=knowledge and /library/knowledge
-// come here (they were this page's second half), ?tab=install is /status.
+// come here (they were this page's second half), ?tab=install is System > Versions and updates.
 
 import { redirect } from "next/navigation";
 import { Stack } from "@/components/primitives/layout";

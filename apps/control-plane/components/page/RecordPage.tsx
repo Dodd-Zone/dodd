@@ -24,8 +24,8 @@ export function RecordPage<T extends object>({ kind, id, view, trail, events }: 
   trail: (record: RecordView<T> | null) => Crumb[];
   events?: string;
 }) {
-  const read = useRecord<T>(kind.from, id, { first: view });
-  const { changed } = usePageRefresh(read.pageAsOf, read.pageAsOf ? events : undefined);
+  const read = useRecord<T>(kind.from, id, { first: view, follow: kind.follow });
+  const { changed } = usePageRefresh(read.pageAsOf, read.pageAsOf ? events : undefined, view);
   const host = useMemo(() => ({ rows: [], changed }), [changed]);
   return (
     <>

@@ -6,7 +6,7 @@ import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const path = (page) => new URL(page.url()).pathname + new URL(page.url()).search;
-const DETAIL = ".c-inspector,.rg-split:not([data-implicit]) > .rg-inspector,.dodd-page .rg-inspector,[role=dialog]";
+const DETAIL = ".c-inspector,.rg-split:not([data-implicit]) > .rg-inspector,.dodd-panel,.dodd-page .rg-inspector,[role=dialog]";
 const NOT_FOUND = /not found|nothing found|no longer|doesn.t exist|does not exist|couldn.t find|could not find|unknown/i;
 
 flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
@@ -56,7 +56,7 @@ flow("shell.nav", { parallel: true }, async ({ page, phone, go, bug }) => {
   }
 
   // Unknown routes: 404.
-  for (const url of ["/does-not-exist", "/projects/NOPE", "/packs/nope"]) assert.equal((await go(url)).status(), 404, `${url} answers 404`);
+  for (const url of ["/does-not-exist", "/projects/NOPE", "/packs/nope/notes"]) assert.equal((await go(url)).status(), 404, `${url} answers 404`);
   await bug("B14", "an unknown roadmap answers 404", async () => assert.equal((await go("/roadmaps/nope")).status(), 404, "/roadmaps/nope does not answer 404"), { reason: /does not answer 404/ });
 
   // Unknown ids: a message that says so, not a spinner or an empty page.

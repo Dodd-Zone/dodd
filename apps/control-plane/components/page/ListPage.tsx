@@ -6,7 +6,7 @@
 // The toolbar is there, and works, before the rows are. The page's loading.tsx draws the same list without a `view`.
 // Styles: app/styles/dodd-page.css. Example: app/page-kit.
 
-import { useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import {
   Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
@@ -23,6 +23,7 @@ import { useListFocus } from "./use-list-focus";
 import { useListSteps, type OpenRecord } from "./use-list-steps";
 import { usePhone } from "./use-phone";
 import { usePageRefresh } from "./use-page-refresh";
+import { useSearchFocus } from "./use-search-focus";
 import { usePageView, type Loading } from "./use-page-view";
 
 /** What the times in a row are read against. */
@@ -69,11 +70,13 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** Links to parts of the list, above everything else. They stand there from the first drawing on, so that nothing moves: until the rows are read there is no `view`. */
   ready?: (view: V | undefined) => ReactNode;
   /** What else the page has to say above its rows: an InlineAlert, or several. `focusAfter` is the list, for one that can go away with the focus in it. */
-  notes?: (view: V, alert: { focusAfter: RefObject<HTMLDivElement | null> }) => ReactNode;
+  notes?: (view: PageView<V>, alert: { focusAfter: RefObject<HTMLDivElement | null> }) => ReactNode;
   /** Before Retry reads the page again: for a source that keeps what it read, also what it could not read. */
   reread?: () => Promise<unknown>;
   /** Rows may still come, such as from a search on the server: what stands there as long as none was found. */
   searching?: string;
+  /** The rows that "4 of 9" counts, where a group stands under the list for information only. All of them, if left out. */
+  counts?: (row: R) => boolean;
   /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". */
   none?: string;
   /** The button under it that makes the first record. */
@@ -87,11 +90,15 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   draw?: (rows: R[], view: V) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
   panel?: ReactNode | ((view: PageView<V>) => ReactNode);
+  /** The panel holds texts to compare, and takes about half of a large screen. */
+  widePanel?: boolean;
+  /** What stands under the rows, beside the open record as they do: sections that belong to the page and not to a row. */
+  after?: (view: V, clock: RowClock) => ReactNode;
   /** Which row is the open one, where a row opens beside the list: it is always drawn, and the keys move from row to row. */
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, counts = () => true, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, widePanel, after, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -107,9 +114,10 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
   const groups = typeof grouping === "function" ? good && grouping(good) : grouping;
   const { values, set } = useListAddress(fields, fixed, Boolean(good));
-  const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined);
-  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good), record?.id);
+  const { now, refreshing, refresh, changed: again } = usePageRefresh(view?.asOf, view ? events : undefined, given);
   const search = useRef<HTMLInputElement>(null);
+  useSearchFocus(search); // before the list looks where the focus is
+  const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good), record?.id);
 
   const free = Object.entries(fields).filter(([name]) => !(name in fixed));
   const open = Object.fromEntries(free);
@@ -139,8 +147,12 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
+  const counted = drawn.reduce((n, { rows }) => n + rows.filter(counts).length, 0);
+  const inRow = inOrder.flatMap(([, all]) => all);
+  const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
   useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
-  const host = useMemo(() => ({ list, rows: good?.rows ?? [], asOf: good?.asOf, changed: again }), [list, good, again]);
+  // The same rows in the same order are the same `found`: a letter in the search that changes nothing draws no record again.
+  const host = useMemo(() => ({ list, rows: good?.rows ?? [], found: inRow, asOf: good?.asOf, changed: again }), [list, good, again, foundIds]); // eslint-disable-line react-hooks/exhaustive-deps -- `inRow` by its ids
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
@@ -178,9 +190,15 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
 
   // While the first read is on its way the panel has its place already, so the rows don't move when it comes.
   const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
+  const besides = Boolean(beside);
+  // For dodd-record.css: a sheet covers the window, so the page can't be a container that says how wide its scrollbar is.
+  useLayoutEffect(() => {
+    const page = besides ? list.current?.closest("main") : null;
+    page?.style.setProperty("--page-scrollbar", `${page.offsetWidth - page.clientWidth}px`);
+  }, [besides, list]);
 
   return (
-    <div className="dodd-page" data-list={many} data-panel={beside ? "" : undefined}>
+    <div className="dodd-page" data-list={many} data-panel={beside ? (widePanel ? "wide" : "") : undefined}>
       <div data-part="list">
         <RegisterToolbar
           label={`Filter ${many}`}
@@ -189,8 +207,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           sort={control("sort")[0]?.control}
           active={changed.filter(([, field]) => field.kind === "filter").length}
           onClear={changed.length ? () => set(first) : undefined}
-          shown={draw ? undefined : good ? shown : view ? null : undefined}
-          total={good ? scope.length : null}
+          shown={draw ? undefined : good ? counted : view ? null : undefined}
+          total={good ? scope.filter(counts).length : null}
           {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined) : toolbar)}
         />
         {ready?.(good ?? undefined)}
@@ -241,6 +259,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           ) : null}
         </div>
         {!draw && found.length > pageSize ? <ShowMore state={shown < found.length ? "idle" : "end"} count={Math.min(pageSize, found.length - shown)} onMore={() => setLimit(limit + pageSize)} /> : null}
+        {good ? after?.(good, { now, timeZone }) : null}
       </div>
       {beside ? <div data-part="panel"><ListContext.Provider value={host}>{beside.body}</ListContext.Provider></div> : null}
     </div>

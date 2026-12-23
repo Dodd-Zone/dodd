@@ -50,10 +50,10 @@ flow("settings", { server: "rw" }, async ({ page, kind, go, bug, write }) => {
     assert.ok(!covered, "something covers the Save button");
   }, { on: ["phone"], reason: /Save is at y=/ });
 
-  // The pack page and Dodd status are not clipped; the pack's checkout folder is long on purpose.
-  await go("/status");
+  // Versions and a pack's record there are not clipped; the pack's checkout folder is long on purpose.
+  await go("/system?tab=versions");
   await expectNotClipped(page, { scope: "main" });
-  await go("/packs/fx-notes-pack");
+  await go("/system?tab=versions&pack=fx-notes-pack");
   await bug("B05", "the pack page's checkout folder is not clipped", () => expectNotClipped(page, { scope: "main" }), { on: ["phone", "tablet", "laptop"], reason: /clipped: / });
   await bug("B22", "the pack page reads without a doubled word", async () => {
     // The heading's context line is in the top bar, outside main.

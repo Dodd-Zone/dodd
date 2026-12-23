@@ -84,7 +84,7 @@ void (async () => {
     await check("the Library Health tabs that became pages still redirect", () => {
       assert.equal(healthTabRedirect("next"), "/library/next");
       assert.equal(healthTabRedirect("knowledge"), "/library/health#health-knowledge");
-      assert.equal(healthTabRedirect("install"), "/status");
+      assert.equal(healthTabRedirect("install"), "/system?tab=versions");
       assert.equal(healthTabRedirect(["next", "knowledge"]), "/library/next", "a repeated ?tab= uses the first");
       assert.equal(healthTabRedirect("constructor"), null, "an inherited property name is not a tab");
       assert.equal(healthTabRedirect("unknown"), null, "an unknown tab stays on Health");

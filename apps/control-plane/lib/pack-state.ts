@@ -30,6 +30,8 @@ import { readPackOverrides } from "@dodd/core-lib/pack-gate";
 import { LOCK_FILE_NAME, isValidPackId, readPackManifestFile, readPacksLockFile } from "@dodd/core-lib/pack-host";
 import { readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { discoverJobDefinitions, jobSources, listModules, type JobDefinition } from "@dodd/jobs";
+import { isPackOff } from "./pack-row";
+import { readableRoots } from "./readable-roots";
 
 export const RESTART_NOTE = "Scheduled jobs and dashboard startup hooks follow at the next Dodd start.";
 
@@ -66,7 +68,7 @@ export class PackSwitchError extends Error {
 
 /** Every pack the gate knows about, with its state and the private override. */
 export function packStates(coreRoot: string, workspaceRoot: string): PackStateRow[] {
-  const { moduleRoots } = jobSources(coreRoot, workspaceRoot);
+  const moduleRoots = readableRoots(jobSources(coreRoot, workspaceRoot).moduleRoots);
   const { packs } = listModules(moduleRoots, { coreVersion: coreVersion(coreRoot), workspaceRoot, coreRoot });
   const overrides = readPackOverrides(workspaceRoot);
   const rows = new Map<string, PackStateRow>();
@@ -97,10 +99,6 @@ export function turnedOffPack(coreRoot: string, workspaceRoot: string, id: strin
   } catch {
     return null;
   }
-}
-
-export function isPackOff(row: PackStateRow): boolean {
-  return row.state === "disabled" && row.reasons.every((r) => r.code === "disabled");
 }
 
 /** The lock's portable default for a pack: on unless the lock says `enabled: false`. */

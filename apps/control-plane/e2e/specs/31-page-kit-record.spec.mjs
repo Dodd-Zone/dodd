@@ -106,6 +106,44 @@ flow("record.scrolled", { kinds: ["desktop"] }, async ({ page, go }) => {
   await eventually(async () => assert.ok(Math.abs((await y()) - moved) <= 1, "and the list does not jump back"));
 });
 
+flow("record.forward", {}, async ({ page, phone, go }) => {
+  await go(URL_);
+  const name = "Retry failed payouts, part 5";
+  await links(page).filter({ hasText: name }).first().scrollIntoViewIfNeeded();
+  const before = await scrolled(page);
+  await openRow(page, name);
+  for (const way of ["goBack", "goForward", "goBack"]) {
+    await page[way]();
+    await panel(page).waitFor({ state: way === "goBack" ? "detached" : "visible" });
+  }
+  await eventually(async () => assert.deepEqual([await focused(page), await scrolled(page)], [name, before], "Back, Forward, Back finds the row where it was"));
+  if (phone) return; // the record is the page there, without a link to another
+  // By way of the record's own page.
+  await openRow(page, name);
+  await settled(page);
+  const beside = await scrolled(page);
+  await panel(page).getByRole("link", { name: "Open full page" }).press("Enter");
+  await page.waitForURL(`**${URL_}/T-0029`);
+  await page.locator(".dodd-record").waitFor();
+  await page.goBack();
+  await panel(page).waitFor();
+  await eventually(async () => assert.deepEqual(await scrolled(page), beside, "the list beside the record stands where it was"));
+});
+
+flow("record.clock-ahead", { kinds: ["desktop"] }, async ({ page, go }) => {
+  // The browser's clock is ten minutes ahead of the server's.
+  await page.clock.install({ time: Date.now() + 600_000 });
+  await go(URL_);
+  await openRow(page, "Move the reports to the new layout, part 5");
+  let asked = 0;
+  page.on("request", (r) => { const url = new URL(r.url()); if (url.pathname === URL_ && url.searchParams.has("_rsc")) asked++; });
+  await panel(page).getByRole("button", { name: "Mark as done" }).press("Enter");
+  await row(page, "T-0032").filter({ hasText: "Done" }).waitFor();
+  await page.getByRole("searchbox", { name: "Search tasks" }).pressSequentially("move the", { delay: 60 });
+  await page.waitForTimeout(500);
+  assert.equal(asked, 1, "one change is read once, not again with every letter");
+});
+
 flow("record.change", {}, async ({ page, phone, go }) => {
   const id = phone ? "T-0010" : "T-0011";
   await go(`${URL_}?status=open&task=${id}`);
@@ -358,11 +396,18 @@ flow("record.rename", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   await row(page, "T-0021").filter({ hasText: "From another window" }).waitFor();
   assert.equal(await field.inputValue(), "Mine");
   await field.press("Enter");
-  await panel(page).getByText("Could not save the title: It was changed elsewhere").waitFor();
-  await field.press("Escape");
-  await edit("From another window", "Mine after all");
+  await panel(page).getByText("The title is now “From another window”. Press Enter again to replace it.").waitFor();
+  assert.deepEqual([await field.inputValue(), await field.evaluate((e) => e === document.activeElement)], ["Mine", true]);
+  // While it is on its way: a change before the press could be read, and shown, before it.
+  let once = 0;
+  await page.route(`**${FROM}*`, async (route) => {
+    if (route.request().method() === "POST" && !once++) await elsewhere({ title: "Once more from there" });
+    await route.continue();
+  });
   await field.press("Enter");
-  await row(page, "T-0021").filter({ hasText: "Mine after all" }).waitFor();
+  await panel(page).getByText("The title is now “Once more from there”. Press Enter again to replace it.").waitFor();
+  await field.press("Enter");
+  await row(page, "T-0021").filter({ hasText: "Mine" }).waitFor();
   // An agent's task keeps its title.
   await openRow(page, "Write the release notes");
   await panel(page).getByText("Step 1", { exact: true }).waitFor();
@@ -412,8 +457,10 @@ flow("record.first-load", {}, async ({ page, ctx, base }) => {
 flow("record.tabs", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/tasks");
   await go("/review");
-  await page.getByRole("navigation", { name: "Review lists" }).getByRole("link", { name: /History/ }).click();
+  await page.getByRole("navigation", { name: "Review pages" }).getByRole("link", { name: /History/ }).click();
   await page.waitForURL("**/review?tab=history");
+  await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/review" && !url.search);
   await page.goBack();
   await page.waitForURL((url) => url.pathname === "/tasks");
   assert.deepEqual(await scrolled(page), [0, 0]);

@@ -60,7 +60,7 @@ const PRIORITY_SPECS = [
   "18-tasks-views.spec.mjs",
   "12-inbound-sessions.spec.mjs",
   "08-settings.spec.mjs",
-  "10-missions-roadmaps.spec.mjs",
+  "10-roadmaps.spec.mjs",
   "04-tasks-from-roadmap.spec.mjs",
   "19-tasks-state.spec.mjs",
   "14-empty.spec.mjs",

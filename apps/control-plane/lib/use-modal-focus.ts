@@ -138,7 +138,9 @@ export function useModalFocus<T extends HTMLElement>(
       if (opener) setTimeout(() => {
         const modals = document.querySelectorAll('[aria-modal="true"]');
         const top = modals[modals.length - 1];
-        if (!node?.isConnected && opener.isConnected && (!top || top.contains(opener))) opener.focus();
+        // Somebody who went on to another row by then keeps the focus there.
+        const nowhere = !document.activeElement || document.activeElement === document.body;
+        if (nowhere && !node?.isConnected && opener.isConnected && (!top || top.contains(opener))) opener.focus();
       }, 0);
     };
   }, [open, inline, inertPage]);
