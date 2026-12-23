@@ -5,9 +5,9 @@
 // Browser tests: e2e/specs/31-page-kit-record.spec.mjs.
 
 import { useEffect } from "react";
-import { askConfirm } from "@/components/shell/AppDialog";
+import { askDiscard } from "@/components/shell/AppDialog";
 import type { NavigationLike } from "@/lib/use-detail-param";
-import { guards, holding, type Guard } from "./not-saved";
+import { guards, holding, kept, type Guard } from "./not-saved";
 
 interface NavigateEventLike extends Event {
   navigationType: string;
@@ -25,7 +25,7 @@ export function leave(go: () => void, to?: URL): void {
   if (!held.length) return go();
   if (asking) return;
   asking = true;
-  void askConfirm(`Not saved: ${held.map((g) => g.what).join(", ")}.`, { title: "Leave without saving?", confirmLabel: "Discard changes", cancelLabel: "Keep editing" }).then((yes) => {
+  void askDiscard(`Not saved: ${held.map((g) => g.what).join(", ")}.`, { title: "Leave without saving?", confirmLabel: "Discard changes" }).then((yes) => {
     asking = false;
     if (!yes) return;
     for (const g of held) g.freeUntil = performance.now() + FREE_MS;
@@ -60,6 +60,16 @@ function onNavigate(event: Event) {
 
 function onUnload(e: BeforeUnloadEvent) {
   if (holding().length) e.preventDefault();
+}
+
+/** While `typed`, a text stands in the page that its record keeps (useTyped): leaving asks nothing, but no other build is loaded under somebody's hands. */
+export function useKeptText(typed: boolean) {
+  useEffect(() => {
+    if (!typed) return;
+    const form = {};
+    kept.add(form);
+    return () => { kept.delete(form); };
+  }, [typed]);
 }
 
 /** While `what` names something that is not saved ("name, notes"), leaving asks. `param`: what in the address says which record it is, if it stands beside a list or in a tab. */

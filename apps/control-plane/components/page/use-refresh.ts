@@ -3,7 +3,7 @@
 import { getAppBuildId } from "next/dist/client/app-build-id";
 import { useRouter } from "next/navigation";
 import { useEffect, useReducer, useTransition } from "react";
-import { holding } from "@/components/shell/not-saved";
+import { holding, kept } from "@/components/shell/not-saved";
 
 const AGAIN_MS = 250;
 const ANSWER_MS = 3000;
@@ -47,8 +47,8 @@ export async function askDashboard(): Promise<"same" | "other" | "away"> {
 
 export const sameDashboard = async () => (await askDashboard()) === "same";
 
-/** Another build loads the whole page anew. After a change of one's own that waits while something typed is not saved, after a press it doesn't. */
-const readable = (answer: Awaited<ReturnType<typeof askDashboard>>, pressed: boolean) => answer === "same" || (answer === "other" && (pressed || !holding().length));
+/** Another build loads the whole page anew. After a change of one's own that waits while something typed stands in the page, after a press it doesn't. */
+const readable = (answer: Awaited<ReturnType<typeof askDashboard>>, pressed: boolean) => answer === "same" || (answer === "other" && (pressed || !(holding().length || kept.size)));
 /** After a change of one's own: may the page be read now? */
 export const mayRead = async () => readable(await askDashboard(), false);
 

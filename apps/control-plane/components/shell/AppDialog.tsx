@@ -17,7 +17,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { useCloseRequest } from "@dodd/ui";
+import { Button, useCloseRequest } from "@dodd/ui";
 import { TYPING, useModalFocus } from "@/lib/use-modal-focus";
 
 interface Request {
@@ -26,6 +26,8 @@ interface Request {
   title: string;
   confirmLabel: string;
   cancelLabel: string;
+  /** The yes throws something away: the other button is then the main one. */
+  discards?: boolean;
   /** It came up by itself, while the reader was typing, or behind one that did. */
   typing: boolean;
   resolve: (ok: boolean) => void;
@@ -44,6 +46,11 @@ function ask(r: Omit<Request, "resolve" | "typing">): Promise<boolean> {
 
 export function askConfirm(message: string, opts: { title?: string; confirmLabel?: string; cancelLabel?: string } = {}): Promise<boolean> {
   return ask({ kind: "confirm", message, title: opts.title ?? "Are you sure?", confirmLabel: opts.confirmLabel ?? "OK", cancelLabel: opts.cancelLabel ?? "Cancel" });
+}
+
+/** Before something typed is lost: true throws it away. "Keep editing" is the main button, and what every other way out means. */
+export function askDiscard(message: string, { title = "Discard what you typed?", confirmLabel = "Discard", cancelLabel = "Keep editing" }: { title?: string; confirmLabel?: string; cancelLabel?: string } = {}): Promise<boolean> {
+  return ask({ kind: "confirm", message, title, confirmLabel, cancelLabel, discards: true });
 }
 
 export function showNotice(message: string, opts: { title?: string } = {}): Promise<void> {
@@ -129,13 +136,13 @@ export function AppDialogHost() {
         </div>
         <div className="capture-footer">
           {current.kind === "confirm" ? (
-            <button type="button" ref={cancelRef} className="abtn" onClick={() => answer(false)}>
+            <Button ref={cancelRef} variant={current.discards ? "primary" : "secondary"} onClick={() => answer(false)}>
               {current.cancelLabel}
-            </button>
+            </Button>
           ) : null}
-          <button type="button" ref={okRef} className="abtn abtn--primary" onClick={() => answer(true)}>
+          <Button ref={okRef} variant={current.discards ? "destructive" : "primary"} onClick={() => answer(true)}>
             {current.confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
