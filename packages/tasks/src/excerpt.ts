@@ -6,9 +6,11 @@ export function cutAtWord(text: string, max: number): string {
   if (whole.length <= max) return whole;
   const room = whole.slice(0, max);
   const space = room.lastIndexOf(" ");
-  // One word that is longer than all the room can only be cut inside.
-  return `${(space > 0 ? room.slice(0, space) : room.slice(0, -1).replace(/[\uD800-\uDBFF]$/, "")).replace(/[\s,;:([–—-]+$/, "")}…`;
+  // A long word at the end, such as an address, is cut inside: without it hardly anything would be left.
+  return `${(space >= max / 2 ? room.slice(0, space) : room.slice(0, -1)).replace(LOOSE_END, "")}…`;
 }
+/** What must not stand before the "…": a comma, an open bracket, half of an emoji. */
+const LOOSE_END = /(?:[\s,;:([–—-]|[\uD800-\uDBFF])+$/;
 
 const OPENS = `(^|[\\s([{"'“‘*_~])`;
 const CLOSES = `(?=$|[\\s)\\]}"'”’.,;:!?*_~])`;
@@ -16,9 +18,12 @@ const CLOSES = `(?=$|[\\s)\\]}"'”’.,;:!?*_~])`;
 const STARS = new RegExp(`${OPENS}(\\*{1,3}|~~)(?=[\\p{L}\\p{N}"'“‘([*_~])(.*?[^\\s*~])\\2${CLOSES}`, "gmu");
 const LINES = new RegExp(`${OPENS}(_{1,2})(?=\\S)([^_]*\\s[^_]*[^\\s_])\\2${CLOSES}`, "gmu");
 
+const IMAGE = /!\[([^\]]*)\]\([^)]*\)/g;
+
 const outsideCode = (text: string) => {
   let words = text
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(IMAGE, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1")
     .replace(/^ {0,3}(?:#{1,6}|>|[-*+]) +(?:\[[ xX]\] +)?/gm, "");
   // One inside another: "**all of *it* **".
@@ -26,16 +31,31 @@ const outsideCode = (text: string) => {
   return words;
 };
 
-/** Markdown as plain words; what stands in backticks is kept as it is. */
-export const plainWords = (markdown: string): string =>
-  markdown
+const wordsOf = (markdown: string): string => {
+  const words = markdown
     .replace(/^ {0,3}(?:```|~~~).*$/gm, " ")
     .split(/(`+[^`]*`+)/)
     .map((part, i) => (i % 2 ? part.replace(/`/g, "") : outsideCode(part)))
     .join("")
     .replace(/\s+/g, " ")
     .trim();
+  return words || (markdown.includes("![") ? "a picture" : "");
+};
+
+/** One line never needs more, and the work grows faster than the text. */
+const MOST = 2000;
+
+/** Markdown as plain words; what stands in backticks is kept as it is. A picture without a description is "a picture", where there is nothing
+ *  else. Of a very long text only the beginning, with a "…". */
+export const plainWords = (markdown: string): string => (markdown.length > MOST ? plainWordsOfCut(markdown.slice(0, MOST)) : wordsOf(markdown));
 
 /** The same for a text whose end is missing without a sign, maybe in the middle of a word or of a mark. */
-export const plainWordsOfCut = (markdown: string): string =>
-  `${plainWords(/\s/.test(markdown) ? markdown.replace(/\s*\S*$/, "") : markdown).replace(/(^|\s)(?:\*\*|`+)(?=\S)/g, "$1").replace(/!?\[([^\]]*)(?:\]\([^)]*)?$/, "$1").replace(/[\s,;:([–—-]+$/, "")}…`;
+export function plainWordsOfCut(markdown: string): string {
+  const text = markdown.slice(0, MOST);
+  const space = text.search(/\s\S*$/);
+  const words = wordsOf(space >= text.length / 2 ? text.slice(0, space) : text)
+    .replace(/(^|\s)(?:\*\*|`+)(?=\S)/g, "$1")
+    .replace(/!?\[([^\]]*)(?:\]\([^)]*)?$/, "$1")
+    .replace(LOOSE_END, "");
+  return `${words || (text.includes("![") ? "a picture" : "")}…`;
+}

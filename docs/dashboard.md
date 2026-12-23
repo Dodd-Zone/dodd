@@ -1725,8 +1725,9 @@ load. A store that can't be read is named in `unread`.
   as plain lines) and a roadmap step that changed its status (`roadmap.step`). Job runs,
   agents' sessions and installed releases are read from the stores that keep them.
 - **Names.** `title` is what the record is called now: "ATLAS-7 Its title" for a task, the title of a mission or a note.
-  A record that is gone keeps the log's. A comment is plain words without markdown's marks, cut at a word with "…"; one that
-  an older version cut at 140 characters gets the sign, too.
+  A record that is gone keeps the log's. A comment is plain words without markdown's marks, cut at a word with "…" (a long
+  address inside it); one that an older version cut at 140 characters gets the sign, too. One that is only a picture says its
+  description, or "a picture". `?q=` finds a task, a mission and a session also by their id ("T-0001").
 - **Titles of sessions.** From the agents' own files (as in Sessions, and also for the short ones that its list leaves out),
   else from the session's own log. `href` is the session's page, without a transcript the page of its log in the Library,
   and `null` without both.
@@ -1734,8 +1735,10 @@ load. A store that can't be read is named in `unread`.
   clock (UTC). Such a row stands at the time of its last event, its `detail` begins with "since 10:00", and its `id` stays
   while it grows (of sessions from the second on: one alone is its own row). It counts its whole span, also what lies before the range that was asked for.
   - Clean scheduled runs of a job: `ran 284 times`.
-  - Runs of a job that failed, were skipped or ran degraded, each with the same first line of the error, word for word:
-    `failed 41 times`, `since 10:00: exit 1`. Another error is a row of its own. Runs that ended another way between the
+  - Runs of a job that failed, were skipped or ran degraded, each with the same first line of the error as it is
+    stored, word for word: `failed 41 times`, `since 10:00: exit 1`. Where that line is empty or ends with ":", the next one
+    that says something belongs to it ("Command failed: disk full"). Another error is a row of its own, also when only the
+    folder of a path is another, which the row doesn't show. Runs that ended another way between the
     first and the last of them keep their own row, and are counted here: `failed 41 of 120 times`. Without "of" nothing else
     happened to the job in that time. `href` is the job; one run alone keeps its own.
   - Starts of sessions without a title: `12 sessions started in owner/repo`, with the repository, `whoLabel` and `project`

@@ -38,6 +38,7 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
   const windows = feedWindows(query, now);
   let loaded: Settings | undefined;
   const settings = () => (loaded ??= loadTaskSettings(CONTENT_ROOT)); // read once for an answer
+  const readOnce = oneRead();
   let feed!: Feed;
   let sessions: Awaited<ReturnType<typeof sessionRows>> | undefined;
   for (const [step, lower] of windows.entries()) {
@@ -46,12 +47,12 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
     if (source.sessions && step < 2) sessions = await sessionRows(step ? new Date(0).toISOString() : lower, now);
     const unread = [...(sessions?.unread ?? [])];
     // Of two records of one event the first counts: the stores come before the log.
-    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located(sessions?.rows)).map(taskStatuses(settings, unread)).map(outcomes(unread)).map(ofNote(unread)) : [])];
+    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located(sessions?.rows)).map(taskStatuses(settings, unread)).map(outcomes(unread)).map(ofNote(unread, readOnce)) : [])];
     if (source.sessions) {
       const ofJobs = jobSessions(unread);
       drafts = drafts.filter((d) => !(d.about?.kind === "session" && ofJobs.has(d.about.ref)));
     }
-    const { project, name } = records(settings, unread);
+    const { project, name } = records(settings, unread, readOnce);
     feed = buildFeed(drafts, unread, query, project, now, lower, name);
     if (feed.next) break;
   }
@@ -63,7 +64,7 @@ type Settings = ReturnType<typeof loadTaskSettings>;
  *  project file with `identityError` (which `error` then repeats). */
 function nameSettings(s: Settings, unread: FeedUnread[]): boolean {
   const own = !!s.error && s.error !== s.identityError;
-  if (own) cannot(unread, "settings", "The task settings can't be read, so closed tasks and projects may show wrongly.");
+  if (own) cannot(unread, "settings", "The task settings can't be read, so closed tasks, states and projects may show wrongly.");
   return own;
 }
 
@@ -104,7 +105,7 @@ function outcomes(unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
 const noteIn = (ref: string) => (text: string) => ({ captured: capturedIn(text), title: noteTitleIn(text, path.basename(ref)) });
 /** A note's file name can be used again, so a row keeps its ref and address only while the note of that name
  *  is the one the line was written about: the same capture time. */
-function ofNote(unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
+function ofNote(unread: FeedUnread[], read: Read): (d: FeedDraft) => FeedDraft {
   const second = (at: string) => Math.floor(Date.parse(at) / 1000);
   return (d) => {
     if (d.type !== "inbox") return d;
@@ -118,7 +119,7 @@ function ofNote(unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
       // The Inbox opens only what is still in it.
       return { ...d, title, ...(d.ref.startsWith("inbox/triaged/") ? { href: null } : {}) };
     } catch (e) {
-      if (!missing(e)) cannot(unread, "inbox", "A note can't be read, so its rows don't open it.");
+      if (!missing(e)) cannot(unread, "inbox", "A note can't be read, so its rows may have an old name and don't open it.");
       return nowhere;
     }
   };
@@ -148,6 +149,21 @@ function read<T>(file: string, parse: (text: string) => T): T {
   const value = parse(fs.readFileSync(file, "utf8"));
   kept.set(file, { stamp, value });
   return value;
+}
+
+type Read = typeof read;
+/** For one answer: a file that could not be read is not tried again for each of its rows. */
+function oneRead(): Read {
+  const failed = new Map<string, unknown>();
+  return (file, parse) => {
+    if (failed.has(file)) throw failed.get(file);
+    try {
+      return read(file, parse);
+    } catch (e) {
+      failed.set(file, e);
+      throw e;
+    }
+  };
 }
 
 function listed(dir: string, name: RegExp, unread: FeedUnread[], source: string, reason: string): string[] {
@@ -289,21 +305,24 @@ function releaseRows(unread: FeedUnread[]): FeedDraft[] {
 
 /** The title a mission's or a session log's file gives it: the one its page and the Library show. */
 const titled = (text: string) => {
-  const { data } = parseFrontmatter(text);
-  return { project: data.project, title: (typeof data.title === "string" && data.title) || deriveCard(text).h1 || "" };
+  const { data, content } = parseFrontmatter(text);
+  return { project: data.project, title: (typeof data.title === "string" && data.title) || deriveCard(content).h1 || "" };
 };
+
+const NAMES = "an old name or no project";
+const TITLES = "no title or no project";
 
 /** What the record of a row says now: its project (null when nothing says it), and its name. A record that is gone keeps the name the
  *  log has. Each store is read only when a row needs it, and once for both. */
-function records(settings: () => Settings, unread: FeedUnread[]): { project: (about: FeedAbout) => string | null; name: FeedNames } {
-  const once = <T>(source: string, load: () => T) => {
+function records(settings: () => Settings, unread: FeedUnread[], read: Read): { project: (about: FeedAbout) => string | null; name: FeedNames } {
+  const once = <T>(source: string, load: () => T, lack = "no project") => {
     let value: T | null | undefined;
     return () => {
       if (value !== undefined) return value;
       try {
         return (value = load());
       } catch {
-        cannot(unread, source, `The ${source} can't be read, so some rows have no project.`);
+        cannot(unread, source, `The ${source} can't be read, so some rows have ${lack}.`);
         return (value = null);
       }
     };
@@ -317,9 +336,9 @@ function records(settings: () => Settings, unread: FeedUnread[]): { project: (ab
   // The stores list what they can read and don't throw for the rest.
   const listed = once("tasks", () => {
     const list = taskStore().list();
-    if (list.some((t) => t.broken)) cannot(unread, "tasks", "A task can't be read, so some rows have no project.");
+    if (list.some((t) => t.broken)) cannot(unread, "tasks", `A task can't be read, so some rows have ${NAMES}.`);
     return list;
-  });
+  }, NAMES);
   const tasks = once("tasks", () => new Map(listed()?.map((t) => [t.id, t])));
   const questions = once("questions", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT);
@@ -328,9 +347,9 @@ function records(settings: () => Settings, unread: FeedUnread[]): { project: (ab
   });
   const tracking = once("sessions", () => {
     const found = sessionTracking(listed() ?? []);
-    if (found.logsUnread) cannot(unread, "sessions", "A session log can't be read, so some rows have no project.");
+    if (found.logsUnread) cannot(unread, "sessions", `A session log can't be read, so some rows have ${TITLES}.`);
     return found;
-  });
+  }, TITLES);
   const canonical = (value: unknown) => (typeof value === "string" && value.trim() ? resolver()?.(value) ?? null : null);
   const ofTask = (id: string | null | undefined) => (id ? canonical(tasks()?.get(id)?.project) : null);
   const mission = (slug: string | undefined) => {
@@ -339,7 +358,7 @@ function records(settings: () => Settings, unread: FeedUnread[]): { project: (ab
     try {
       return read(path.join(dir, "README.md"), titled);
     } catch (e) {
-      if (!missing(e)) cannot(unread, "missions", "A mission can't be read, so some rows have no project.");
+      if (!missing(e)) cannot(unread, "missions", `A mission can't be read, so some rows have ${NAMES}.`);
       return null;
     }
   };
@@ -382,7 +401,7 @@ function records(settings: () => Settings, unread: FeedUnread[]): { project: (ab
     try {
       return { title: displayTitle({ title: read(path.join(CONTENT_ROOT, file), titled).title, slug: log.detail }), href: `/library?item=${encodeURIComponent(file)}` };
     } catch (e) {
-      if (!missing(e)) cannot(unread, "sessions", "A session log can't be read, so some rows have no title.");
+      if (!missing(e)) cannot(unread, "sessions", `A session log can't be read, so some rows have ${TITLES}.`);
       return { title: displayTitle({ slug: log.detail }), href: null };
     }
   };
