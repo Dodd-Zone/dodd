@@ -11,7 +11,7 @@ import { expectDetailPattern, expectNotClipped, expectTargets } from "../lib/ass
 import { LARGE } from "../lib/device.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
-import { scrolled, watchWrites } from "../lib/record.mjs";
+import { panel, scrolled, settled, watchWrites } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-roadmap-page-")));
@@ -105,6 +105,55 @@ flow("roadmap.task", { server: "empty" }, async ({ page, phone, go }) => {
     open: () => titles(page).filter({ hasText: "Retry failed payouts" }).click(),
     reset: () => go(url()),
   });
+});
+
+flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
+  // One task behind two steps, the second in a stream of its own that is finished.
+  const file = `content/roadmaps/${SLUG}/streams/yearly.yaml`;
+  put(ws, file, 'stream: yearly\ntitle: Yearly\nphases:\n  - id: "1"\n    title: Work\n    items:\n      - { step: "1.1", title: First attempt, task: T-0001, status: done, note: "Proof: it was run" }\n');
+  const read = () => page.locator('.dodd-panel[data-state="ready"]').waitFor();
+  try {
+    // Closing gives focus back to the row that was pressed, not to the first one of that task.
+    await go(url(SLUG, "?status=all"));
+    await titles(page).filter({ hasText: "First attempt" }).click();
+    await read();
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    await eventually(async () => assert.equal(await focused(page), "First attempt"));
+
+    // The panel's link to the other step opens its folded stream, also from a filter that hides it.
+    await go(url());
+    await titles(page).filter({ hasText: "Retry failed payouts" }).click();
+    await read();
+    await settled(page);
+    await panel(page).getByRole("link", { name: /^First attempt/ }).click();
+    await panel(page).waitFor({ state: "detached" });
+    await eventually(async () => assert.ok(await fold(page, "Yearly").evaluate((d) => d.open && d.querySelector("summary") === document.activeElement)));
+  } finally {
+    fs.rmSync(path.join(ws, file));
+  }
+});
+
+flow("roadmap.card-task", { server: "empty" }, async ({ page, go }) => {
+  // A stream's card is pressed, then a step: closing its task gives the focus back to the row, and the page stays where it was.
+  await go(url(SLUG, "?status=all"));
+  await cards(page).getByRole("link", { name: /Refunds/ }).click();
+  await eventually(async () => assert.ok(await fold(page, "Refunds").evaluate((d) => d.querySelector("summary") === document.activeElement)));
+  const step = titles(page).filter({ hasText: "Write the refund rules" });
+  await step.scrollIntoViewIfNeeded();
+  const at = await scrolled(page);
+  for (const close of [() => page.keyboard.press("Escape"), () => page.goBack()]) {
+    await step.click();
+    await page.locator('.dodd-panel[data-state="ready"]').waitFor();
+    await settled(page);
+    await close();
+    await panel(page).waitFor({ state: "detached" });
+    await eventually(async () => assert.equal(await focused(page), "Write the refund rules"));
+    await page.waitForTimeout(300);
+    assert.equal(await focused(page), "Write the refund rules", "the card's link is not followed again");
+    assert.deepEqual(await scrolled(page), at, "the page stays where it was");
+  }
 });
 
 flow("roadmap.keys", desktop, async ({ page, go }) => {
@@ -265,6 +314,14 @@ flow("roadmap.widths", desktop, async ({ page, go }) => {
   for (const width of [360, 390, 1280, 1920, 2560]) {
     await page.setViewportSize({ width, height: 1080 });
     await fits(`at ${width}px`);
+    // The words of the link to Review lie over nothing: its box is higher than its line, the words stay on the line.
+    const over = await row(page, "Choose the retry limit").evaluate((el) => {
+      const words = document.createRange();
+      words.selectNodeContents(el.querySelector("a[data-part='fact']"));
+      const a = words.getBoundingClientRect(), b = el.querySelector(".dodd-key").getBoundingClientRect();
+      return a.bottom > b.top && a.top < b.bottom && a.right > b.left && a.left < b.right;
+    });
+    assert.equal(over, false, `at ${width}px "Decide in Review" lies over the key`);
   }
   await page.addStyleTag({ content: LARGE });
   for (const width of [390, 1440]) {

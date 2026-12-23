@@ -98,6 +98,15 @@ function useArrived(incoming: Promise<ShellSignals | null>): ShellSignals | null
   return arrived;
 }
 
+/**
+ * The page, inside <main>. It looks like nothing, but the page can be a child that is still on its way (the server names the module of
+ * app/error.tsx in it, a file of its own), and React stops at whatever holds such a child and may repeat it a moment later. While React
+ * takes over the server's HTML it can repeat a component, but not an HTML element: it reports error #418 and draws the page again.
+ */
+function PageContent({ children }: { children: React.ReactNode }) {
+  return children;
+}
+
 function ShellInner({
   children,
   signals: incoming,
@@ -256,7 +265,7 @@ function ShellInner({
         <TopBar title={fallbackTitle(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
         <DestinationTabs nav={nav} address={here} badges={badges} atLeast={signals.reviewPartial ? "waiting" : undefined} awaiting={arrived ? [] : ["waiting", "inbound"]} />
         {/* ============== PAGES ============== */}
-        <main id="main-content" className="page-container" tabIndex={-1}>{children}</main>
+        <main id="main-content" className="page-container" tabIndex={-1}><PageContent>{children}</PageContent></main>
       </div>
 
       {/* ============== PHONE TAB BAR (760px and below) ============== */}

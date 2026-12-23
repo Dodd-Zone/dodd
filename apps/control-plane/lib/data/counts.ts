@@ -98,6 +98,9 @@ const SETTLE_MS = 2_000;
 /** What the lesson hooks write all day in their folder. Nothing that waits is read from it. */
 const HOOK_STATE = new Set(["fired.jsonl", "sessions"]);
 
+/** The kinds that never have a project: one that is missing makes no project's number short. */
+const NO_PROJECT = new Set(["inbound", "lesson", "candidate", "proposal", "feedback"]);
+
 /** One read, going or done. `files` are the update sources it met, `dates` theirs: they are known only after it. */
 interface Kept { run: Promise<Waiting>; at: number; key: string; trusted: boolean; pending: boolean; failed: boolean; files: string[]; dates: string }
 let kept: Kept | null = null;
@@ -213,7 +216,8 @@ async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
     await turn();
     const shut = shutSessions();
     // Lesson changes, activation, Inbound and rejected feedback reports keep nothing of what is closed.
-    return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, open: { items: queue.items, ownerActions: queue.ownerActions, foundIn, unread: [...queue.unread, ...shut] }, failed: failed || shared.failed || closed.failed || shut.length > 0 };
+    const named = unread.map((u) => (NO_PROJECT.has(u.source) ? { ...u, elsewhere: true } : u));
+    return { source: { items: [...open, ...closed.items], unread: named, dropsClosed: true }, open: { items: queue.items, ownerActions: queue.ownerActions, foundIn, unread: [...queue.unread, ...shut] }, failed: failed || shared.failed || closed.failed || shut.length > 0 };
   } catch {
     const reason = "What waits for you can't be read.";
     return { source: { items: null, unread: [{ source: "waiting", reason }] }, open: { items: [], ownerActions: [], foundIn: new Map(), unread: [{ source: "review", reason }] }, failed: true };

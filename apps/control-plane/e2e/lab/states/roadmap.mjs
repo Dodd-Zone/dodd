@@ -22,6 +22,7 @@ export const P13 = {
       change: ({ put }) => put(`${streams}/gates.yaml`, `stream: gates\ntitle: Gates\nphases:\n  - id: "1"\n    title: Work\n    items:\n      - { step: "1.1", title: Sign the contract, status: waiting }\n      - { step: "1.2", title: Open the account, status: blocked, blocked_by: ["1.1"] }\n      - { step: "1.3", title: Pick the bank, status: done, note: "Proof: the contract was checked" }\n`),
       url: `${page}?status=all`, expect: ["Open the account", "Waits on Sign the contract", "Old dashboard"],
     },
+    "task-open": { act: async ({ page: at }) => { await at.getByRole("link", { name: TITLE }).first().click(); }, expect: "Linked records" },
     "old-pr-state": {
       change: ({ put }) => put(".dodd/cache/roadmap-prs.json", JSON.stringify({ [PR]: { state: "open", checkedAt: new Date(Date.now() - 9 * 86_400_000).toISOString() } })),
       expect: "PR #412 open, as of 9 days ago",

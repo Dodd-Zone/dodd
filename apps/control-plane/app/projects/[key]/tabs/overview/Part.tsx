@@ -18,8 +18,8 @@ export interface PartProps<T extends object> {
   all?: { href: string; label: string; /** It is a tab of this page. */ tab?: boolean } | string;
   /** Not shown while something can't be read: there may be more. */
   count?: (view: T) => number | undefined;
-  /** One sentence when there is nothing. It is not said while something can't be read: then nobody knows. */
-  none: (view: T) => string | null;
+  /** One sentence when there is nothing, and a way that helps. It is not said while something can't be read: then nobody knows. */
+  none: (view: T) => string | { text: string; action: ReactNode } | null;
   /** Leaves the whole part out. */
   hidden?: (view: PageView<T>) => boolean;
   rows?: number;
@@ -42,7 +42,7 @@ export function Part<T extends object>({ id, title, view, all, count, none, hidd
       {view?.error ? <InlineAlert key="error" tone="error" text={good ? `${title} can't be read now. This is from before.` : `${title} can't be read`} sources={[view.error]} {...retry} /> : null}
       {wrong.length ? <InlineAlert key="partial" tone="partial" text={`Not all of it can be read: ${firstNames([...new Set(wrong.map((p) => p.name))])}`} sources={wrong} {...retry} /> : null}
       {!view && !shown ? <Skeleton label={`Loading ${title.toLowerCase()}`} rows={rows} /> : null}
-      {nothing ? (wrong.length ? null : <EmptyState text={nothing} />) : shown ? children(shown) : null}
+      {nothing ? (wrong.length ? null : <EmptyState {...(typeof nothing === "string" ? { text: nothing } : nothing)} />) : shown ? children(shown) : null}
     </section>
   );
 }

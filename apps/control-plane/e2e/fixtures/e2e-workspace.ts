@@ -45,7 +45,6 @@ const clear = (dir: string) => {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, MARKER), "made by apps/control-plane/e2e/fixtures/e2e-workspace.ts\n");
 };
-clear(root);
 process.env.DODD_HOME = root;
 const put = (rel: string, text: string | Buffer) => {
   const f = path.join(root, rel);
@@ -58,6 +57,12 @@ const iso = (daysAgo: number, hour = 9, min = 12) => day(-daysAgo, hour, min).to
 const ymd = (daysAhead: number) => day(daysAhead).toISOString().slice(0, 10);
 
 void (async () => {
+  // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+  const lab = mode === "lab" ? await import("./lab-size.mjs") : undefined;
+  // A mistyped name leaves the workspace of an earlier run as it is.
+  const unknown = scenarios.filter((name) => !lab?.NAMES.includes(name));
+  if (unknown.length) throw new Error(`no scenario called ${unknown.join(", ")}. There are ${lab?.NAMES.join(", ")}`);
+  clear(root);
   (globalThis as { React?: unknown }).React = await import("react");
   fs.mkdirSync(path.join(root, ".dodd"), { recursive: true });
   fs.mkdirSync(path.join(root, "content"), { recursive: true });
@@ -67,15 +72,11 @@ void (async () => {
     console.log(JSON.stringify({ root }));
     return;
   }
-  if (mode === "lab") {
-    // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
-    const { NAMES, scenario, writeLabSize } = await import("./lab-size.mjs");
-    const unknown = scenarios.filter((name) => !NAMES.includes(name));
-    if (unknown.length) throw new Error(`no scenario called ${unknown.join(", ")}. There are ${NAMES.join(", ")}`);
+  if (lab) {
     const homes = path.join(root, "..", path.basename(root) + "-homes");
     clear(homes);
-    const env = await writeLabSize(root, homes, NOW.getTime());
-    for (const name of new Set(scenarios)) await scenario(name, root, NOW.getTime());
+    const env = await lab.writeLabSize(root, homes, NOW.getTime());
+    for (const name of new Set(scenarios)) await lab.scenario(name, root, NOW.getTime());
     console.log(JSON.stringify({ root, ...env }));
     return;
   }

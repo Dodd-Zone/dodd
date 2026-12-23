@@ -64,6 +64,9 @@ export const SECONDS = {
   "33-kept-documents": 5,
   "19-laptop-inspectors": 3,
   "10-roadmaps": 2,
+  "41-lab-all-1": 1,
+  "41-lab-all-2": 1,
+  "41-lab-all-3": 1,
   "00-names-selftest": 1,
 };
 

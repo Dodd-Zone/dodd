@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { NOW, writeState } from "../lab/open.mjs";
 import { COMMON, find, LAB, pagesIn } from "../lab/rows.mjs";
+import { writeVersions } from "./versions.mjs";
 
 // ---- the list -------------------------------------------------------------------------------------------
 const number = (n) => String(n).padStart(2, "0");
@@ -35,10 +36,22 @@ try {
     return pagesIn(folder, ["P01", "P02", "S01"]);
   };
   const one = 'export const P01 = { url: "/one" };';
-  assert.deepEqual(await finding("found", { "b.mjs": one, "a.mjs": 'const at = "/two";\nexport const P02 = { url: at }, S01 = { url: "/s" };', "notes.md": "no page" }), { P01: { url: "/one" }, P02: { url: "/two" }, S01: { url: "/s" } });
+  assert.deepEqual(await finding("found", { "b.mjs": one, "a.mjs": 'const at = "/two";\nexport const P02 = { url: at }, S01 = { url: "/s" };' }), { P01: { url: "/one" }, P02: { url: "/two" }, S01: { url: "/s" } });
   await assert.rejects(finding("twice", { "a.mjs": one, "b.mjs": one }), /a\.mjs and b\.mjs both have the row P01/);
   await assert.rejects(finding("no-row", { "a.mjs": `${one}\nexport const P99 = {};` }), /a\.mjs exports "P99", which is no row of the acceptance list/);
   await assert.rejects(finding("nothing", { "a.mjs": "const P01 = {};" }), /a\.mjs exports no row/);
+  await assert.rejects(finding("other-file", { "a.mjs": one, "b.js": one }), /b\.js is no \.mjs file/);
+
+  // Started from a git hook, where the environment leads to the repository of the hook, the made-up packs still are repositories of their own.
+  const hook = { GIT_DIR: path.join(tmp, "hook", ".git"), GIT_WORK_TREE: path.join(tmp, "hook"), GIT_INDEX_FILE: path.join(tmp, "hook", "index") };
+  fs.mkdirSync(hook.GIT_WORK_TREE);
+  Object.assign(process.env, hook);
+  try {
+    const ws = path.join(tmp, "packs-of-their-own");
+    writeVersions(ws);
+    for (const { name } of fs.readdirSync(path.join(ws, "packs"), { withFileTypes: true }).filter((d) => d.isDirectory())) assert.ok(fs.existsSync(path.join(ws, "packs", name, ".git", "HEAD")), `${name} is a repository of its own`);
+    assert.deepEqual(fs.readdirSync(hook.GIT_WORK_TREE), [], "nothing is written into the repository of the hook");
+  } finally { for (const name of Object.keys(hook)) delete process.env[name]; }
 
   const print = (page, spec) => {
     const root = path.join(tmp, "same"); // some files hold their own place
