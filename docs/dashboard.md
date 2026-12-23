@@ -897,8 +897,8 @@ repaired.
 | Agents can fix | Broken wiki-links (`wiki-links`) and links between files (`file-links`), missions without a valid status (`mission-status`), session logs missing or incomplete (`session-logs`), vault sources that don't resolve (`vault-sources`), lesson problems (`lessons`), inbox notes older than 14 days (`inbox-old`), roadmap problems (`roadmaps`), project files that can't be read (`project-files`) |
 | For information | Known issues open but unseen for 90 days (`known-issues`), what loads into every session (`loaded-size`: a missing import, outside imports that aren't approved, `MEMORY.md` over its load limit), activation not delivered (`activation`) |
 
-A check that could not run stays in its group with "–" and "Could not run" and is in no count; one that read only a part
-says "May be incomplete" and "at least 3". The alert above the rows names what could not be read, with the checks it
+A check that could not run stays in its group with "–" and "Could not run". The group's number counts it as a row, and the
+header says how many could not run. One that read only a part says "May be incomplete" and "at least 3". The alert above the rows names what could not be read, with the checks it
 concerns. While the page is open it follows what changes in `content/` (`GET /api/health/events`), the open check too. A
 change elsewhere, such as in `CLAUDE.md`, shows on Retry, when a check is opened or closed, or when the page is opened.
 

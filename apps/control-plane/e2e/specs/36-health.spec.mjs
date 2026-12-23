@@ -144,7 +144,7 @@ flow("health.broken", desktop, async ({ page, go }) => {
     await go(url());
     await alert(page).getByText("Some of this page can't be read: missions").waitFor();
     assert.deepEqual(await expectCount(page), [WRONG.length, WRONG.length]);
-    assert.deepEqual(await headers(page), ["Needs you · 2", "Agents can fix · 5", "For information · 3"], "in none of the counts");
+    assert.deepEqual(await headers(page), ["Needs you · 2", "Agents can fix · 9", "For information · 3"], "all that stand under it, as in every list");
     await group(page, "Agents can fix").locator("summary").getByText("4 could not run").waitFor();
     for (const title of stopped) assert.equal(await said(page, title), "– | Could not run");
     assert.equal(await said(page, "Lesson problems"), "1 affected | Warning", "the others stay");

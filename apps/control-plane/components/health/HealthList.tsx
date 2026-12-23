@@ -118,9 +118,9 @@ export function HealthList({ view }: { view?: Loading<HealthPage> }) {
         of: (check) => check.group,
         order: Object.keys(GROUPS),
         keep: "health",
-        head: (id, checks) => {
-          const stopped = checks.filter((check) => check.count === null).length;
-          return { label: GROUPS[id as keyof typeof GROUPS], count: checks.length - stopped || undefined, level: 2, note: stopped ? `${stopped} could not run` : undefined, warns: true };
+        head: (id, _, found) => {
+          const stopped = found.filter((check) => check.count === null).length;
+          return { label: GROUPS[id as keyof typeof GROUPS], count: found.length, level: 2, note: stopped ? `${stopped} could not run` : undefined, warns: true };
         },
       }}
       row={(check) => (
