@@ -78,7 +78,7 @@ flow("inbox.list", { server: "empty" }, async ({ page, phone, go }) => {
     const back = await button(page, "Back").boundingBox();
     const title = await panel(page).getByRole("heading", { level: 2 }).first().boundingBox();
     assert.ok(back.x < 24 && back.height >= 44 && back.y + back.height <= title.y + 1, `Back stands first, at the top left: ${JSON.stringify([back, title])}`);
-    for (const name of ["Process note", "Archive note", `Delete note ${NOVA}`]) assert.ok((await button(page, name).boundingBox()).height >= 44, `${name} has the size of a finger`);
+    for (const name of ["Process note", "Edit note", "Archive note", `Delete note ${NOVA}`]) assert.ok((await button(page, name).boundingBox()).height >= 44, `${name} has the size of a finger`);
     await page.goBack();
   } else {
     await expectAccessible(page);
@@ -282,9 +282,6 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     await go(url("?status=archived"));
     await row(page, "Note to-archive").click();
     await panel(page).getByText("Archived from the Inbox without creating a task").waitFor();
-    await go(url(at("reverse-charge")));
-    await panel(page).getByRole("link", { name: "Edit the note in the Library" }).click();
-    await page.waitForURL("**/library?item=**reverse-charge.md");
   } finally {
     clean.forEach((rm) => rm());
     const triaged = path.join(ws, "content", "inbox", "triaged");

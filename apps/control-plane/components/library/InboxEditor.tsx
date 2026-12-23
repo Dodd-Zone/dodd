@@ -1,6 +1,6 @@
 "use client";
 
-// Editing a brain dump note in the Library: its file name, title, properties
+// Editing a note that waits in the Inbox (components/inbox/NotePanel.tsx): its file name, title, properties
 // and content, the documents it links to and the ones that link to it.
 //
 // Links out are [[<id>|<title>]] lines under "## Related" in the content, so
@@ -56,7 +56,8 @@ export function InboxEditor({
   version?: number;
   /** Gets the focus once the form is there. Without it the focus stays where it is. */
   start?: FormPlace;
-  backlinks: BacklinkItem[];
+  /** Not there yet: they are still being read. `null`: they can't be read, which is not the same as none. */
+  backlinks?: BacklinkItem[] | null;
   /** `more`: something was typed while it was saved. It is not saved yet, so the form stays, also under a new name. */
   onSaved: (newId: string, more?: FormPlace) => void;
   onCancel: () => void;
@@ -268,7 +269,9 @@ export function InboxEditor({
             <input name="name" value={name} onChange={(e) => change({ name: e.target.value })} spellCheck={false} aria-label="File name" />
             <span className="ie-affix">.md</span>
           </span>
-          {renamed && backlinks.length > 0 ? (
+          {renamed && !backlinks ? (
+            <em className="ie-hint">Links to this note in other documents get the new name.</em>
+          ) : renamed && backlinks?.length ? (
             <em className="ie-hint">
               {backlinks.length} document{backlinks.length === 1 ? " links" : "s link"} here; saving updates {backlinks.length === 1 ? "that link" : "those links"} to the new name.
             </em>
@@ -357,9 +360,10 @@ export function InboxEditor({
         </section>
 
         <section className="ie-section">
-          <h3>Linked from ({backlinks.length})</h3>
+          <h3>Linked from{backlinks ? ` (${backlinks.length})` : null}</h3>
+          {backlinks === null ? <p className="ie-hint" role="status">The documents that link here can&apos;t be read now.</p> : null}
           <ul className="ie-linklist">
-            {backlinks.map((b) => (
+            {backlinks?.map((b) => (
               <li key={b.id}>
                 <KindDot kind={b.kind} />
                 <span className="ie-link-label">{b.title || b.id}</span>
@@ -368,7 +372,7 @@ export function InboxEditor({
             ))}
           </ul>
           {picker === "from" ? (
-            <ItemPicker label="Link from… pick the document that should link here" exclude={[doc.id, ...backlinks.map((b) => b.id)]} onClose={() => setPicker(null)} onPick={(it) => void linkFrom(it)} />
+            <ItemPicker label="Link from… pick the document that should link here" exclude={[doc.id, ...(backlinks ?? []).map((b) => b.id)]} onClose={() => setPicker(null)} onPick={(it) => void linkFrom(it)} />
           ) : (
             <button type="button" className="btn tiny secondary" onClick={() => setPicker("from")}>
               + Link from…

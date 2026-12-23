@@ -11,6 +11,7 @@ import { useOpenRecord } from "@/components/page/use-open-record";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import type { Loading } from "@/components/page/use-page-view";
 import { agoValue, sourceLabel, type NoteStatus } from "@/lib/inbox-notes";
+import { recordHref, useHeldRecord } from "@/components/library/use-held-record";
 import type { InboxPage, ListedNote } from "@/lib/pages/inbox";
 import type { PageError } from "@/lib/pages/page-view";
 import { pick, search, type ListFields } from "@/lib/pages/list-spec";
@@ -32,6 +33,8 @@ const unreadable = (partial: PageError[], id: string) => partial.some((p) => (p.
 export function InboxList({ view }: { view?: Loading<InboxPage> }) {
   const router = useRouter();
   const { id, open, close, link } = useOpenRecord("note");
+  // A note that is being edited stays until its text is saved or discarded; a preview of Process is kept below, and asks nothing.
+  const held = useHeldRecord("note", id);
   const [typed, setTyped] = useState<Record<string, TypedNote | null>>({});
   return (
     <ListPage<InboxPage>
@@ -53,14 +56,14 @@ export function InboxList({ view }: { view?: Loading<InboxPage> }) {
           />
         );
       }}
-      panel={id ? ({ rows, partial }) => (
+      panel={held ? ({ rows, partial, asOf }) => (
         <NotePanel
-          key={id} id={id}
+          key={held} id={held} asOf={asOf}
           // A link to where a processed or archived note is now finds it too.
-          note={rows.find((n) => n.id === id) ?? rows.find((n) => n.file === id)}
-          unreadable={unreadable(partial, id)}
-          typed={typed[id] ?? undefined} onTyped={(t) => setTyped((all) => ({ ...all, [id]: t }))}
-          onClose={close} onChanged={() => void refreshWhenBack(router)}
+          note={rows.find((n) => n.id === held) ?? rows.find((n) => n.file === held)}
+          unreadable={unreadable(partial, held)}
+          typed={typed[held] ?? undefined} onTyped={(t) => setTyped((all) => ({ ...all, [held]: t }))}
+          onClose={close} onMoved={(to) => window.history.replaceState(null, "", recordHref("note", to))} onChanged={() => void refreshWhenBack(router)}
         />
       ) : undefined}
     />

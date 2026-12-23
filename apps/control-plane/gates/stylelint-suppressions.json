@@ -19,7 +19,7 @@
   },
   "apps/control-plane/app/styles/capture.css": {
     "selector-disallowed-list": {
-      "count": 37
+      "count": 33
     }
   },
   "apps/control-plane/app/styles/components.css": {
@@ -50,7 +50,7 @@
   },
   "apps/control-plane/app/styles/inbox-editor.css": {
     "selector-disallowed-list": {
-      "count": 84
+      "count": 82
     }
   },
   "apps/control-plane/app/styles/library-lessons.css": {
@@ -65,7 +65,7 @@
   },
   "apps/control-plane/app/styles/library.css": {
     "selector-disallowed-list": {
-      "count": 10
+      "count": 9
     }
   },
   "apps/control-plane/app/styles/packs.css": {
