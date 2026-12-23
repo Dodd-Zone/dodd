@@ -8,7 +8,6 @@ import os from "node:os";
 import path from "node:path";
 import { NOW, writeState } from "../lab/open.mjs";
 import { COMMON, find, LAB, pagesIn } from "../lab/rows.mjs";
-import { scenario } from "./lab-size.mjs";
 import { writeVersions } from "./versions.mjs";
 
 // ---- the list -------------------------------------------------------------------------------------------
@@ -50,10 +49,6 @@ try {
   try {
     const ws = path.join(tmp, "packs-of-their-own");
     writeVersions(ws);
-    const tools = path.join(ws, "packs", "studio-tools");
-    fs.mkdirSync(tools);
-    fs.writeFileSync(path.join(tools, "README.md"), "# Studio tools\n");
-    await scenario("release-waits", ws, NOW);
     for (const { name } of fs.readdirSync(path.join(ws, "packs"), { withFileTypes: true }).filter((d) => d.isDirectory())) assert.ok(fs.existsSync(path.join(ws, "packs", name, ".git", "HEAD")), `${name} is a repository of its own`);
     assert.deepEqual(fs.readdirSync(hook.GIT_WORK_TREE), [], "nothing is written into the repository of the hook");
   } finally { for (const name of Object.keys(hook)) delete process.env[name]; }

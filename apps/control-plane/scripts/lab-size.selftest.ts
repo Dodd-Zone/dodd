@@ -113,7 +113,11 @@ test("the big workspace", { timeout: 180_000 }, async (t) => {
   assert.deepEqual(Object.keys(cases), NAMES, "each scenario has a check");
   for (const [name, [before, then, read]] of Object.entries(cases)) await t.test(`scenario ${name}`, async () => {
     if (before !== null) assert.deepEqual(await read(), before, "before it");
-    await scenario(name, root, NOW);
+    // As if started from a git hook, whose environment leads to the repository of the hook.
+    const hook = path.join(tmp, "hook");
+    Object.assign(process.env, { GIT_DIR: path.join(hook, ".git"), GIT_WORK_TREE: hook, GIT_INDEX_FILE: path.join(hook, "index") });
+    try { await scenario(name, root, NOW); } finally { for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete process.env[key]; }
+    assert.ok(!fs.existsSync(hook), "nothing is written into the repository of the hook");
     bumpContentGeneration();
     assert.deepEqual(await read(), then, "with it");
   });
