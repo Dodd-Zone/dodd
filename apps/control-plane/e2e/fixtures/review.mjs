@@ -37,10 +37,9 @@ export function addIdea(ws, cid, title, { hours = 1, summary = `${title}.`, ...m
   editQueue(ws, "idea", (items) => items.push({ cid, status: "pending", source: { kind: "report", path: REPORT, date: "2026-12-01" }, draft: { title, summary, layer: "core", evidence: [] }, mentions: [], created: ago(hours), ...more }));
   return `proposal:${cid}`;
 }
-let made = 0;
-/** As an agent sends it. `fields`: of the stored report. */
+/** As an agent sends it; its id comes from its text. `fields`: of the stored report. */
 export function addFeedback(ws, happened, { hours = 1, ...fields } = {}) {
-  const id = `F-${(++made).toString(16).padStart(12, "0")}`;
+  const id = `F-${sha(happened).slice(0, 12)}`;
   put(ws, `.dodd/feedback/${id}/report.json`, { schema: 1, id, at: ago(hours), kind: "looks-wrong", happened, expected: null, by: { who: "agent", label: "codex", session: null }, state: "waiting", keptAt: null, delivery: { state: "kept" }, page: null, record: null, details: null, image: null, task: null, ...fields });
   return `feedback:${id}`;
 }

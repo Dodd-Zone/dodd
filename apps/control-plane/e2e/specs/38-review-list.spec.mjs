@@ -475,9 +475,12 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   }, { writes: true });
   await page.unrouteAll();
   assert.equal((await stored(other)).status, "waiting");
-  // Rejected elsewhere: it is deleted, so nobody can say that it was decided.
+  // Rejected elsewhere: it is deleted, so nobody can say that it was decided. Opened anew: after the refusal it is read once more.
+  await go(at(other));
+  await button(page, "Keep").waitFor();
+  await settled(page);
   fs.rmSync(folder(other), { recursive: true });
-  await press(page, "Keep");
+  await button(page, "Keep").click();
   await panel(page).getByText("nothing records a decision about it").waitFor();
   assert.equal(await panel(page).getByText("Already decided").count(), 0);
   // Kept elsewhere: the store has the time.
