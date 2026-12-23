@@ -101,5 +101,6 @@ void (async () => {
     ran("usage-report", 5, "success", { degraded: true });
     ran("nightly-review", 3, "failed", { error: "exit 1" });
   }
+  store.close();
   process.exit(0);
 })();
