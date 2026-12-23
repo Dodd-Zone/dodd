@@ -1,6 +1,6 @@
 // Workspace (frame 0111): the workspace in three counts (projects, active
-// missions, inbox notes / inbound items) and each project's open tasks and open
-// questions. Missions is a @dodd/ui Metric that opens /missions, which starts on
+// missions, inbox notes / inbound items) and each project's open tasks and what
+// waits for the owner in it. Missions is a @dodd/ui Metric that opens /missions, which starts on
 // the active ones: the same count. Server-safe. A count that could not be read shows "–" and the
 // block names what failed; it is never shown as zero.
 
@@ -13,7 +13,8 @@ export interface WorkspaceProject {
   name: string;
   accent?: string;
   open: number;
-  questions: number;
+  /** What waits for the owner; null: not known. */
+  questions: number | null;
   status: string;
 }
 
@@ -64,7 +65,7 @@ export function WorkspaceSummary({ data }: { data: WorkspaceData }) {
                 <span className="td-ws-key">{p.key}</span> · {p.name}
               </Link>
               <span className="td-ws-n">
-                {p.open} open · {p.questions ? `${p.questions} ${p.questions === 1 ? "decision" : "decisions"}` : p.status}
+                {p.open} open · {p.questions === null ? "– waiting" : p.questions ? `${p.questions} waiting` : p.status}
               </span>
             </li>
           ))}

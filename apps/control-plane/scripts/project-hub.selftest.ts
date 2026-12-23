@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-project-hub-")));
 process.env.DODD_HOME = root;
@@ -58,10 +59,17 @@ void (async () => {
   put("content/missions/2026-12-02-site/sessions/2026-12-03-first-pass/summary.md", '---\nschema: 3\ntitle: "Session: First pass on the site"\ndate: "2026-12-03"\n---\n\n# First pass\n\nDone.\n');
   askDecision(path.join(root, ".dodd"), { question: "Approve the evidence retention policy?", options: ["yes", "no"], asked_by: { kind: "task", ref: tasks[0].id } }, { resolveTask: (ref: string) => store.get(ref)?.id ?? null });
 
+  // The shared counter, with a switch to have it fail as a whole.
+  const noCounter = { on: false };
+  const counter = await import("../lib/data/counts");
+  (globalThis as { doddCounter?: unknown }).doddCounter = { loadCounts: (now?: Date) => (noCounter.on ? Promise.reject(new Error("made up")) : counter.loadCounts(now)), loadOpenItems: counter.loadOpenItems, someRefused: counter.someRefused };
+  const stubs = fs.mkdtempSync(path.join(tmpdir(), "dodd-project-hub-stub-"));
+  const stub = path.join(stubs, "counts.cjs");
+  fs.writeFileSync(stub, "module.exports = globalThis.doddCounter;\n");
+  // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+  registerHooks({ resolve: (name, context, next) => (name === "@/lib/data/counts" ? { url: pathToFileURL(stub).href, shortCircuit: true } : next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context)) });
   const { loadProjects } = await import("../lib/data/projects");
   const { buildProjects } = await import("../lib/projects-model");
-  // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
-  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   const { loadProjectsPage, projectState, projectWeight } = await import("../lib/pages/projects");
   const { resolveNav, activeDestinationId } = await import("../lib/nav");
 
@@ -78,6 +86,8 @@ void (async () => {
     }
   };
 
+  // The shared counter opens the run history and keeps its caches on its first read, as it does for every page's rail.
+  await counter.loadCounts();
   const before = snapshot();
   const read = await loadProjects();
   assert.ok(read.ok);
@@ -121,11 +131,13 @@ void (async () => {
   await check("one request reads each task file once", async () => {
     // The store does not read a file again that has been unchanged for two seconds, so after a slow start it would read
     // none here. With a date ahead of now it reads every file each time it is asked. The Library's own reading of the
-    // new dates comes first, so only the store is counted.
+    // new dates comes first, so only the store is counted. The shared counter, which every page's rail asks too, reads
+    // the store its own way: it is left out here.
     const { bumpContentGeneration } = await import("../lib/content-watch");
     const ahead = new Date(Date.now() + 3_600_000);
     for (const t of store.list()) fs.utimesSync(path.join(root, "content", t.path), ahead, ahead);
     bumpContentGeneration();
+    noCounter.on = true;
     await loadProjects();
     const real = fs.readFileSync;
     const seen = new Map<string, number>();
@@ -138,6 +150,7 @@ void (async () => {
     await loadProjectsPage();
     fs.readFileSync = real;
     syncBuiltinESMExports();
+    noCounter.on = false;
     assert.equal(seen.size, store.list().length);
     assert.deepEqual([...new Set(seen.values())], [1]);
   });
@@ -163,6 +176,8 @@ void (async () => {
 
   await check("decisions that can't be read are no number, and no project is called quiet for it", async () => {
     const real = path.join(root, ".dodd", "decisions");
+    // Node's folder watcher on Linux throws where nobody can catch it when a folder under it becomes a file.
+    (await import("../lib/content-watch")).closeContentWatchers();
     fs.renameSync(real, `${real}-away`);
     fs.writeFileSync(real, "not a folder");
     const view = await loadProjectsPage();
@@ -172,6 +187,205 @@ void (async () => {
     assert.equal(view.counts.attention, null);
     assert.match(view.partial.find((p) => p.name === "Decisions")!.reason, /^Which decisions wait for you is not known\. Check the folder \.dodd\/decisions, then retry\. The system says: ./);
   });
+
+  // Before the checks below, which add files of their own.
+  await check("a page read writes nothing", () => {
+    detail("ATL");
+    assert.equal(snapshot(), before);
+  });
+
+  // ---- what can't be read, and one state and one number for a project everywhere
+
+  const { loadProjectFacts, loadProjectFigures, loadProjectMissions } = await import("../lib/pages/project");
+  const { activationsFile } = await import("@dodd/lessons");
+  const { stateFile } = await import("@dodd/activation");
+  const { createProjectContextService } = await import("@dodd/project-context");
+  const at = (rel: string) => path.join(root, rel);
+  // While a project file is not valid the knowledge updates can't be read at all, so it is put aside for these checks.
+  fs.renameSync(at("content/projects/broken"), at("broken-away"));
+  // Two projects with nothing in them: what is said of them comes from what can't be read.
+  put("content/projects/solo/project.yaml", "version: 1\nkey: SOLO\nname: Solo\n");
+  put("content/projects/duo/project.yaml", "version: 1\nkey: DUO\nname: Duo\n");
+  const listed = async () => {
+    const view = await loadProjectsPage();
+    assert.equal(view.error, undefined);
+    const of = (key: string) => view.rows.find((p) => p.key === key)!;
+    return { view, of, is: (key: string) => [of(key).decisions, of(key).state] };
+  };
+  /** The project's page says the state of the list, and the number of its header is the list's. */
+  const samePage = async (...keys: string[]) => {
+    const { of } = await listed();
+    for (const key of keys) {
+      assert.equal((await loadProjectFacts(key)).state, of(key).state, `the state of ${key}`);
+      const { figures } = await loadProjectFigures(key);
+      if (of(key).decisions !== null) assert.deepEqual([of(key).decisions, Boolean(of(key).atLeast)], [figures!.waiting.now, figures!.waiting.partial], `the number of ${key}`);
+    }
+  };
+  /** `fn` while the file or folder may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
+  const shut = async (rel: string, fn: () => Promise<void>) => {
+    const mode = fs.statSync(at(rel)).mode;
+    fs.chmodSync(at(rel), 0);
+    try {
+      let open = true;
+      try { if (fs.statSync(at(rel)).isDirectory()) fs.readdirSync(at(rel)); else fs.readFileSync(at(rel)); } catch { open = false; }
+      if (open) console.log(`  --  ${rel} can't be shut here`);
+      else await fn();
+    } finally {
+      fs.chmodSync(at(rel), mode);
+    }
+  };
+  const ask = (question: string, ref: string, kind: "task" | "job" = "task") =>
+    askDecision(path.join(root, ".dodd"), { question, options: ["yes", "no"], asked_by: { kind, ref } }, { resolveTask: (r: string) => store.get(r)?.id ?? null });
+  const named = (view: Awaited<ReturnType<typeof listed>>["view"], id: string) => view.partial.find((p) => p.name === `Question ${id}`)?.reason ?? "";
+
+  await check("a question that can't be read: its project's number is not known, or of every project when the file can't say, and the file is named", async () => {
+    const quiet = await listed();
+    assert.deepEqual([quiet.is("SOLO"), quiet.is("DUO")], [[0, "Quiet"], [0, "Quiet"]]);
+    // Missing is empty: no folder, no question.
+    fs.renameSync(at(".dodd/decisions"), at("decisions-away"));
+    const none = await listed();
+    assert.deepEqual([none.is("SOLO"), none.of("ATL").decisions, none.view.partial.some((p) => p.name.startsWith("Question"))], [[0, "Quiet"], 0, false]);
+    fs.renameSync(at("decisions-away"), at(".dodd/decisions"));
+
+    // A damaged file that can't say whose it is: any project could have asked it.
+    put(".dodd/decisions/Q-damaged1.json", "{");
+    const damaged = await listed();
+    assert.deepEqual([damaged.is("SOLO"), damaged.is("DUO")], [[null, "Unknown"], [null, "Unknown"]]);
+    assert.deepEqual([damaged.of("ATL").decisions, damaged.of("ATL").atLeast, damaged.of("ATL").state], [1, true, "Needs attention"], "what is known to wait is at least that");
+    assert.match(named(damaged.view, "Q-damaged1"), /^\.dodd\/decisions\/Q-damaged1\.json can't be read: its file can't be read\./);
+    assert.equal(damaged.view.counts.attention, null);
+    await samePage("SOLO", "DUO", "ATL");
+    fs.rmSync(at(".dodd/decisions/Q-damaged1.json"));
+
+    // Not allowed is the same as damaged, never as missing.
+    const hidden = ask("Hidden?", "nightly", "job");
+    await shut(`.dodd/decisions/${hidden.id}.json`, async () => {
+      const view = await listed();
+      assert.deepEqual([view.is("SOLO"), view.is("DUO")], [[null, "Unknown"], [null, "Unknown"]]);
+      assert.ok(named(view.view, hidden.id).includes(`.dodd/decisions/${hidden.id}.json`));
+    });
+    await shut(".dodd/decisions", async () => {
+      const view = await listed();
+      assert.deepEqual([view.is("SOLO"), view.of("ATL").decisions], [[null, "Unknown"], null]);
+      assert.ok(view.view.partial.some((p) => p.name === "Decisions"));
+    });
+
+    // The question says who asked it, and only its answer is damaged: only the asker's project is concerned.
+    const task = store.create({ title: "Old", project: "SOLO", status: "done" }, "Notes.\n");
+    const own = ask("Which port?", task.id);
+    put(`.dodd/decisions/${own.id}.revs/007`, "{");
+    const one = await listed();
+    assert.deepEqual([one.of("SOLO").decisions, one.of("DUO").decisions, one.of("DUO").state], [null, 0, "Quiet"]);
+    assert.match(named(one.view, own.id), /its answer record is damaged/);
+    await samePage("DUO");
+    fs.rmSync(at(`.dodd/decisions/${own.id}.revs`), { recursive: true });
+    fs.rmSync(at(`.dodd/decisions/${own.id}.json`));
+    // A job's question belongs to no project.
+    put(`.dodd/decisions/${hidden.id}.revs/007`, "{");
+    const job = await listed();
+    assert.deepEqual([job.of("SOLO").decisions, job.of("DUO").decisions], [0, 0]);
+    assert.ok(named(job.view, hidden.id), "it is named all the same");
+    fs.rmSync(at(`.dodd/decisions/${hidden.id}.revs`), { recursive: true });
+    fs.rmSync(at(`.dodd/decisions/${hidden.id}.json`));
+    fs.rmSync(path.join(root, "content", task.path));
+  });
+
+  await check("missions and sessions that can't be read are said, and no project is called quiet for it", async () => {
+    const said = (view: Awaited<ReturnType<typeof listed>>["view"]) => view.partial.find((p) => p.name === "Missions and sessions")?.reason ?? "";
+    const readme = "content/missions/2020-01-01-old/README.md";
+    const log = "content/missions/2020-01-01-old/sessions/2020-01-02-once/summary.md";
+    put(readme, '---\ntype: mission\nstatus: active\nproject: SOLO\n---\n\n# Old\n');
+    put(log, '---\nschema: 3\ntitle: "Session: Once"\ndate: "2020-01-02"\n---\n\n# Once\n');
+    const good = await listed();
+    assert.deepEqual([said(good.view), good.of("DUO").state], ["", "Quiet"]);
+
+    put(readme, "---\nstatus: [active\n---\n\n# Old\n");
+    const damaged = await listed();
+    assert.ok(said(damaged.view).includes(readme), said(damaged.view));
+    assert.equal(damaged.of("DUO").state, "Unknown", "whose mission it is isn't known");
+    await samePage("DUO", "SOLO");
+    put(readme, '---\ntype: mission\nstatus: active\nproject: SOLO\n---\n\n# Old\n');
+
+    await shut(readme, async () => {
+      const view = await listed();
+      assert.ok(said(view.view).includes(readme), said(view.view));
+      assert.equal(view.of("DUO").state, "Unknown");
+      await samePage("DUO");
+    });
+    await shut(log, async () => {
+      const view = await listed();
+      assert.ok(said(view.view).includes(log), said(view.view));
+      assert.equal(view.of("DUO").state, "Unknown");
+      // The other missions stay listed on the project's Missions tab.
+      const tab = await loadProjectMissions("SOLO");
+      assert.deepEqual([tab.error, tab.rows.map((m) => m.slug)], [undefined, ["2020-01-01-old"]]);
+    });
+
+    // Missing is empty: no missions folder, no alert.
+    fs.renameSync(at("content/missions"), at("missions-away"));
+    const none = await listed();
+    assert.deepEqual([said(none.view), none.of("DUO").state], ["", "Quiet"]);
+    fs.renameSync(at("missions-away"), at("content/missions"));
+    fs.rmSync(at("content/missions/2020-01-01-old"), { recursive: true });
+  });
+
+  await check("a damaged task file whose project isn't known: the list says what the project's page says", async () => {
+    put("content/tasks/T-0902-lost.md", "---\nid: T-0902\nlabels: [a\n---\n");
+    const view = await listed();
+    assert.deepEqual([view.of("SOLO").state, view.of("DUO").state], ["Unknown", "Unknown"]);
+    await samePage("SOLO", "DUO", "ATL");
+    fs.rmSync(at("content/tasks/T-0902-lost.md"));
+  });
+
+  await check("the number of a project is the shared counter's: everything that waits, not only questions", async () => {
+    put("content/projects/solo/one.md", "# One\n");
+    put("project-context.yaml", "version: 1\nsources:\n  - { id: one, path: projects/solo/one.md, owner: SOLO }\nprojects: {}\ndiscover: { frontmatter: false }\n");
+    const service = createProjectContextService({ workspaceRoot: root });
+    const digest = createHash("sha256").update(fs.readFileSync(at("content/projects/solo/one.md"), "utf8")).digest("hex");
+    const update = service.proposeUpdate({ project: "SOLO", sourceId: "one", expectedDigest: digest, text: "# More\n", reason: "Says more" });
+    const view = await listed();
+    assert.deepEqual([view.is("SOLO"), view.is("DUO")], [[1, "Needs attention"], [0, "Quiet"]]);
+    await samePage("SOLO", "DUO", "ATL");
+    service.declineUpdate({ project: "SOLO", proposalId: update.id, expected: service.getStoredUpdate({ project: "SOLO", proposalId: update.id }).digest });
+    assert.deepEqual((await listed()).is("SOLO"), [0, "Quiet"]);
+
+    // Read in part, by a store that holds nothing of a project: at least what was read.
+    put(".dodd/feedback/F-damaged/report.json", "{");
+    const atLeast = await listed();
+    assert.deepEqual([atLeast.of("DUO").decisions, atLeast.of("DUO").state], [0, "Quiet"]);
+    fs.rmSync(at(".dodd/feedback"), { recursive: true });
+    // By one that can hold a project's items: none found is not none.
+    for (const file of [stateFile(root), activationsFile(root)]) fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(stateFile(root), "{");
+    const part = await listed();
+    assert.deepEqual(part.is("DUO"), [null, "Unknown"]);
+    assert.ok(part.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(part.view.partial));
+    await samePage("DUO");
+    fs.rmSync(stateFile(root));
+
+    // The counter itself can't be read: no number, never 0.
+    noCounter.on = true;
+    try {
+      const gone = await listed();
+      assert.ok(gone.view.rows.every((p) => p.decisions === null), JSON.stringify(gone.view.rows.map((p) => p.decisions)));
+      assert.deepEqual([gone.of("SOLO").state, gone.of("ATL").state], ["Unknown", "Needs attention"]);
+      assert.equal(gone.view.counts.attention, null);
+      assert.match(gone.view.partial.find((p) => p.name === "What waits for you")!.reason, /can't be read/);
+    } finally {
+      noCounter.on = false;
+    }
+  });
+  await check("with a project file that is not valid, the updates that wait are not known, so no project is said to have none", async () => {
+    fs.renameSync(at("broken-away"), at("content/projects/broken"));
+    const { is, view } = await listed();
+    assert.deepEqual(is("DUO"), [null, "Unknown"]);
+    assert.ok(view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(view.partial));
+    await samePage("DUO");
+  });
+  if (fs.existsSync(at("broken-away"))) fs.renameSync(at("broken-away"), at("content/projects/broken"));
+  fs.rmSync(at("project-context.yaml"));
+  fs.rmSync(at("content/projects/solo"), { recursive: true });
+  fs.rmSync(at("content/projects/duo"), { recursive: true });
 
   await check("a key that two project files share: nothing is listed, and both files are named", async () => {
     put("content/projects/twin/project.yaml", 'version: 1\nkey: "ATL" # copied\nname: Twin\n');
@@ -241,11 +455,6 @@ void (async () => {
     assert.deepEqual([...new Set(detail("ATL")!.recent.map((r) => r.kind))], ["task"], "seven tasks of today come before a mission of December 1, also when its file is new");
   });
 
-  await check("a page read writes nothing", () => {
-    detail("ATL");
-    assert.equal(snapshot(), before);
-  });
-
   await check("the empty workspace has no projects and no failure", () => {
     const empty = buildProjects({ manifests: [], invalid: [], settingsProjects: [], tasks: [], projectOf: () => null, statusLabels: {}, missions: [], sessions: [], questions: [], today: "2026-12-14" });
     assert.deepEqual([empty.projects, empty.invalid, empty.unassigned, empty.otherLabels], [[], [], 0, []]);
@@ -260,6 +469,7 @@ void (async () => {
   });
 
   fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(stubs, { recursive: true, force: true });
   console.log(`\nproject hub selftest: ${passed} passed, ${failed.length} failed`);
   process.exit(failed.length ? 1 : 0);
 })();
