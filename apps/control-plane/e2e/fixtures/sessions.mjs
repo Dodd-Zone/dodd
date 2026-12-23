@@ -1,4 +1,4 @@
-// A made-up workspace with the sessions of frame 0056, for e2e/specs/42-sessions-list.spec.mjs: seven that the owner started, in Claude Code,
+// A made-up workspace with the sessions of frame 0056, for the specs 42 and 43 and the page's states in the lab: seven that the owner started, in Claude Code,
 // Codex and T3 Code, two with subagents, and three that nobody typed: a job's run and two that an agent started. All of it lies in the
 // workspace and in `homes`: no real session is read.
 import fs from "node:fs";

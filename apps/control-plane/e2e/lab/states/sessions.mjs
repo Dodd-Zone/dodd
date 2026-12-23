@@ -1,7 +1,7 @@
 // P25, Sessions: the ones of frame 0056, seven of the owner's own, a job's run and two that agents started.
 import fs from "node:fs";
 import path from "node:path";
-import { AGENTS, claudeId, files, OWN, RETRY, SUBAGENTS, writeClaude, writeMany, writeNoSessions, writeSessions } from "../../fixtures/sessions.mjs";
+import { AGENTS, claudeId, codexId, files, OWN, RETRY, SUBAGENT, SUBAGENTS, writeClaude, writeMany, writeNoSessions, writeSessions } from "../../fixtures/sessions.mjs";
 
 const homes = (root) => path.join(root, "homes");
 const [NEWEST, LOG] = OWN;
@@ -28,12 +28,19 @@ export const P25 = {
       change: ({ block }) => block(".dodd/cache/sessions-index"),
       url: "/sessions?q=timeout", expect: ["Searched 0 of 7 sessions", "Nothing found, but not every session could be searched"],
     },
-    open: { url: `/sessions?session=${RETRY}`, expect: [NEWEST, "48 min", "The worker hits a hard request timeout"] },
+    // The transcript, the details beside it, and on a phone their fold.
+    open: { url: `/sessions?session=${RETRY}`, expect: [NEWEST, "The worker hits a hard request timeout", "Session details", `Subagent: ${SUBAGENTS[0]}`] },
+    "open-details": { url: `/sessions?session=${RETRY}`, act: async ({ page }) => { await page.locator(".dodd-transcript").waitFor(); const fold = page.getByRole("button", { name: "Session details" }); if (await fold.count()) await fold.press("Enter"); }, expect: ["Where it ran", "Claude Code · atlas-api", "Payouts reliability", "Payments 2027", "Open in the Library"] },
+    "open-tools": { url: `/sessions?session=${RETRY}`, act: async ({ page }) => page.getByRole("button", { name: /1 failed/ }).press("Enter"), expect: ["1 of 18 tests failed", "Refused"] },
+    "open-subagent": { url: `/sessions?session=${SUBAGENT}`, expect: [SUBAGENTS[0], "Main agent", "Done"] },
+    "words-in-transcript": { url: `/sessions?q=timeout&session=${RETRY}`, expect: [/timeout · 1 of 4/, (page) => page.locator(".dodd-transcript mark")] },
+    "open-partly": { change: ({ put }) => put("content/roadmaps/payments-2027/streams/retries.yaml", "phases: [\n"), url: `/sessions?session=${RETRY}`, expect: ["Roadmaps", "The worker hits a hard request timeout"] },
+    "open-unreadable": { url: `/sessions?session=codex:${codexId(1)}`, change: ({ root }) => { const { codexHome } = files(homes(root)); fs.rmSync(codexHome, { recursive: true }); fs.writeFileSync(codexHome, ""); }, expect: ["This session can't be read", "Retry"] },
     "very-long": {
       change: ({ root }) => writeClaude(homes(root), claudeId(1), [NEWEST, ...Array.from({ length: 700 }, (_, i) => `Part ${i + 1} is done.`)], { ago: 60_000, minutes: 600, talk: true }),
-      url: `/sessions?session=${RETRY}`, expect: [NEWEST, /messages? in the middle are not shown/],
+      url: `/sessions?session=${RETRY}`, expect: [NEWEST, /messages? (is|are) not shown/],
     },
-    "session-gone": { url: `/sessions?session=claude-code:${claudeId(999)}`, expect: ["Session not found", NEWEST] },
+    "session-gone": { url: `/sessions?session=claude-code:${claudeId(999)}`, expect: ["Not found", "This session has no transcript on this computer"] },
     "unknown-record": "the same as session-gone",
     "tool-unreadable": {
       change: ({ root }) => { const { codexHome } = files(homes(root)); fs.rmSync(codexHome, { recursive: true }); fs.writeFileSync(codexHome, ""); },

@@ -114,6 +114,7 @@ function Session({ session, level }: { session: RecordView<SessionRecord>; level
 export const SESSION: RecordKind<SessionRecord, ListedSession> = {
   noun: "session",
   param: "session",
+  idIsNoName: true,
   from: "/api/sessions/record",
   all: { href: "/sessions", label: "All sessions" },
   words: {

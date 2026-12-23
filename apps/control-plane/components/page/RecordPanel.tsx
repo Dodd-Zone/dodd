@@ -29,6 +29,8 @@ export interface RecordKind<T extends object, R = never> {
   parts?: readonly string[];
   /** In place of the words for one that was never there (`missing`), and for one that has gone while it was open (`gone`). */
   words?: { missing: string | ((id: string) => string); gone?: string };
+  /** An id says nothing to a reader, such as a session's. One that can't be shown is then called "Not found", not by its id. */
+  idIsNoName?: true;
   /** Takes one back out of the trash. Its loader then says `trashed`. */
   restore?: (id: string) => Promise<unknown>;
   /** What a new reading leaves of the last one. */
@@ -133,7 +135,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const param = panel ? kind.param : undefined;
   const { noun } = kind;
   const missing = kind.words?.missing;
-  const header = record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id };
+  const header = record ? kind.header(record) : known ?? { title: state === "loading" || kind.idIsNoName ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
   useRecordName(id, header.title);
   const current = state === "ready";

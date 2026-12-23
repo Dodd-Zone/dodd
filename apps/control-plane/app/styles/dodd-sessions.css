@@ -52,21 +52,21 @@
   .dodd-page[data-list='sessions'][data-panel] .dodd-row.dodd-subagent { padding-inline-start: calc(var(--dodd-space-lg) + var(--dodd-space-xl)); }
 }
 
-/* Three panes: the transcript and the details scroll each by themselves. The same width is in SessionRecord.tsx. */
+/* Three panes: the transcript and the details scroll each by themselves. The same width is in SessionRecord.tsx. A session that can't be shown has no details, so it is one panel. */
 @media (min-width: 1500px) {
-  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel {
+  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel:is([data-state='loading'], :has(.dodd-session-details)) {
     --transcript-top: 0px;
     display: grid;
     grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) 320px;
     background: var(--dodd-color-canvas);
     overflow: hidden;
   }
-  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel > [data-part='header'] { grid-area: 1 / 2; border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator); }
-  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel > [data-part='body'] { display: contents; }
-  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel > [data-part='body'] > [data-part='sections'] { display: grid; grid-area: 1 / 1 / -1 / -1; grid-template: subgrid / subgrid; min-height: 0; }
+  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel:is([data-state='loading'], :has(.dodd-session-details)) > [data-part='header'] { grid-area: 1 / 2; border-inline-start: var(--dodd-border-width) solid var(--dodd-color-separator); }
+  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel:is([data-state='loading'], :has(.dodd-session-details)) > [data-part='body'] { display: contents; }
+  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel:is([data-state='loading'], :has(.dodd-session-details)) > [data-part='body'] > [data-part='sections'] { display: grid; grid-area: 1 / 1 / -1 / -1; grid-template: subgrid / subgrid; min-height: 0; }
   /* What could not be read stands above the transcript. */
-  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel > [data-part='body'] > [data-part='notice'] { z-index: 2; grid-area: 1 / 1; }
-  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel > [data-part='body'] > .dodd-panel-section { z-index: 2; grid-area: 2 / 1; }
+  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel:is([data-state='loading'], :has(.dodd-session-details)) > [data-part='body'] > [data-part='notice'] { z-index: 2; grid-area: 1 / 1; }
+  .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel:is([data-state='loading'], :has(.dodd-session-details)) > [data-part='body'] > .dodd-panel-section { z-index: 2; grid-area: 2 / 1; }
   .dodd-session-transcript { display: flex; grid-area: 1 / 1 / -1 / 2; flex-direction: column; justify-self: center; width: 100%; max-width: calc(760px + 2 * var(--dodd-space-xl)); min-height: 0; padding: var(--dodd-space-lg) var(--dodd-space-xl); }
   .dodd-panel > [data-part='body']:has(> [data-part='notice'], > .dodd-panel-section) .dodd-session-transcript { grid-row-start: 3; }
   .dodd-session-transcript > .dodd-transcript { display: flex; flex-direction: column; max-height: 100%; }
