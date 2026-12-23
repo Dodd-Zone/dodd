@@ -9,10 +9,11 @@
 //
 //   if (!(await askConfirm("Reject this?", { confirmLabel: "Reject" }))) return;
 //
-// Focus stays in the dialog, Escape cancels, and focus returns to the control
+// Focus stays in the dialog, Escape cancels, as Back does on a phone, and focus returns to the control
 // that asked (lib/use-modal-focus.ts).
 
 import { useEffect, useRef, useState } from "react";
+import { useCloseRequest } from "@dodd/ui";
 import { TYPING, useModalFocus } from "@/lib/use-modal-focus";
 
 interface Request {
@@ -65,6 +66,7 @@ export function AppDialogHost() {
     setQueue((q) => q.slice(1));
   };
   const dialogRef = useModalFocus<HTMLDivElement>(!!current, () => answer(false));
+  useCloseRequest(!!current, () => answer(false));
 
   // A confirmation opens on Cancel, so a stray Enter does not reject, post or
   // write anything; a notice opens on its one button. Either one that

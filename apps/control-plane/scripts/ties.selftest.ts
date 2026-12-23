@@ -132,7 +132,7 @@ async function main() {
     assert.deepEqual(ties.unread, []);
     assert.equal(ties.partial, false);
     assert.deepEqual(places(Q), [`missions/${ALPHA}`, "projects/AA", "steps/first/main:a", "steps/second/main:z", "steps/third/one:s1"]);
-    assert.deepEqual(ties.steps["first/main:a"].waiting, [{ id: Q, kind: "question", title: "Use the new port?", href: `/review?item=question%3A${question.id}` }]);
+    assert.deepEqual(ties.steps["first/main:a"].waiting, [{ id: Q, kind: "question", title: "Use the new port?", href: `/review?item=question%3A${question.id}`, since: new Date(question.created).toISOString(), askedBy: { label: asking.key!, task: true } }]);
   });
   await check("a step id that two streams use is two steps", () => {
     assert.deepEqual(Object.keys(ties.steps).filter((key) => key.startsWith("third/")).sort(), ["third/one:s1", "third/two:s1"]);
@@ -182,7 +182,7 @@ async function main() {
     assert.deepEqual([rows[inRepo].task, rows[inRepo].branch], [null, "feat/loose"]);
     assert.deepEqual([rows[other].startedAt, rows[inRepo].startedAt], [null, null], "a time that isn't one, and none");
     for (const text of ["started 3", "5", "/home/x/1", "2026-02-30T10:00:00.000Z", "2026-12-20", "2026-12-20T10:00:00", 5, {}]) {
-      const { working } = buildTies({ items: [], foundIn: new Map(), tasks: [], projectKey: () => null, missions: new Set(), steps: new Map(), repos: new Map([["a/b", ["AA"]]]),
+      const { working } = buildTies({ items: [], foundIn: new Map(), tasks: [], projectKey: () => null, missions: new Set(), homes: new Map(), steps: new Map(), repos: new Map([["a/b", ["AA"]]]),
         presence: [{ session: "s", state: "working", lastSeen: began, repo: "a/b", startedAt: text }] as never, unread: [] }).projects.AA;
       assert.equal(working[0].startedAt, null, JSON.stringify(text));
     }
@@ -252,6 +252,20 @@ async function main() {
     } finally {
       leave(...older, newer);
       fs.rmSync(at("content/projects/urls"), { recursive: true });
+    }
+  });
+  await check("a task that names no mission is of the one its project is about, one that names another is not", async () => {
+    const settings = "content/tasks/settings.yaml", before = fs.readFileSync(at(settings), "utf8");
+    fs.writeFileSync(at(settings), before.replace("name: Beacon}", `name: Beacon, link: missions/${BETA}}`));
+    const [plain, named] = [[], [`[[${ALPHA}]]`]].map((links) => store.create({ title: "Of the project", project: "BB", links }));
+    const asked = [plain, named].map((t) => tasks.askDecision(stateDir, { question: `Which way for ${t.id}?`, options: ["Yes", "No"], asked_by: { kind: "task", ref: t.id } }, { resolveTask: tasks.taskResolver(store) }));
+    try {
+      const now = await fresh();
+      assert.deepEqual(asked.map((q) => places(`question:${q.id}`, now)), [[`missions/${BETA}`, "projects/BB"], [`missions/${ALPHA}`, "projects/BB"]]);
+    } finally {
+      fs.writeFileSync(at(settings), before);
+      for (const q of asked) fs.rmSync(at(`.dodd/decisions/${q.id}.json`));
+      for (const t of [plain, named]) fs.rmSync(at(`content/${store.get(t.id)!.path}`));
     }
   });
   await check("a link in the roadmaps folder is no roadmap, and a dangling one costs no other its steps", async () => {

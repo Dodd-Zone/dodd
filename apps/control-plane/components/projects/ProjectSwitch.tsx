@@ -11,7 +11,7 @@ export function ProjectSwitch({ current, projects }: { current: string; projects
   const router = useRouter();
   return (
     <Select
-      className="mr-project pj-switch"
+      className="pj-switch"
       aria-label="Switch project"
       value={current}
       onChange={(key) => key !== current && router.push(`/projects/${key}`)}
