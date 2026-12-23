@@ -38,7 +38,7 @@ export interface SettingsView {
   removal: Removal | null;
 }
 
-const OWN_TABS = [{ id: "overview", name: "Overview" }, { id: "tasks", name: "Tasks" }, { id: "missions", name: "Missions" }, { id: "roadmaps", name: "Roadmaps" }, { id: "context", name: "Context" }, { id: "settings", name: "Settings" }];
+const OWN_TABS = [{ id: "overview", name: "Overview" }, { id: "tasks", name: "Tasks" }, { id: "missions", name: "Missions" }, { id: "roadmaps", name: "Roadmaps" }, { id: "context", name: "Context" }];
 
 function removalOf(key: string): Removal {
   const store = taskStore(), settings = store.settings(), keyOf = projectResolver(settings);
