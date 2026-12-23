@@ -24,12 +24,12 @@
 // which lists this origin's entries only. A browser without it gets replace.
 //
 // { shallow: true } is for a page whose server render does not read the record
-// (Today, a roadmap, System, Sessions): the address is written with the
+// (a roadmap, System, Sessions): the address is written with the
 // browser's own pushState / replaceState, which Next keeps in step with
-// useSearchParams, so opening fetches nothing. It is also the only way that works
-// on Today: a router.push from "/" to "/?task=" is fetched but never committed.
-// The same holds there for router.refresh(), so Today at "/" shows a change only
-// after a reload, closed record or not.
+// useSearchParams, so opening fetches nothing. (It was once also the only way that
+// worked at "/": the React inside Next lost a wake-up, so an answer that did arrive
+// was not shown. patches/next-15.5.31.patch repairs that for every page; the spec of
+// the Overview keeps it.)
 
 import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
