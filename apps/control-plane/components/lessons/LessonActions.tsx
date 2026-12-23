@@ -37,8 +37,8 @@ export function LessonActions({ lesson: { id, title, proposal, waits } }: { less
   const verify = async () => {
     if (busy) return;
     setPressed("verify");
-    // The date can be today's already, and then nothing on the page says that it worked.
-    if (await change(() => post(id, { action: "verify" }))) toast("Verified today");
+    // The date can be today's already, and then nothing on the page says that it worked. Another lesson can be open by now.
+    if (await change(() => post(id, { action: "verify" }))) toast(`“${title}” is verified today.`);
   };
   const strengthen = async () => {
     if (busy || !stronger || !(await askConfirm(`“${title}”: ${stronger.then}\n\nThis changes the lesson's file.`, { title: `${stronger.label}?`, confirmLabel: stronger.label }))) return;

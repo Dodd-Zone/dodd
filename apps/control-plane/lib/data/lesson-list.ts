@@ -148,7 +148,7 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
   let queue: Queue | null = null;
   try {
     const read = readQueue(ws);
-    if (!Object.values(read.recurrences).flat().every((r) => typeof r?.path === "string")) throw new Error("a recurrence without its session log");
+    if (!Object.values(read.recurrences).flat().every((r) => typeof r?.path === "string" && typeof (r.date ?? "") === "string")) throw new Error("a recurrence without its session log or with a damaged date");
     queue = read;
   } catch (err) {
     unreadable.push({ name: "Candidates and recurrences", reason: `Which candidates wait and which lessons came back is not known. Check the file .dodd/lessons/queue.json, then retry: ${why(err)}.` });
@@ -176,7 +176,7 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
     const { deliveries = 0, last = null } = got.get(id) ?? {};
     const e = back.get(id);
     const rung = rungOf(record as never);
-    const cases = [...(queue?.recurrences[id] ?? [])].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+    const cases = [...(queue?.recurrences[id] ?? [])].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || String(b.recordedAt ?? "").localeCompare(String(a.recordedAt ?? "")));
     const state = record.status !== "active" ? "inactive" : e ? "recurring" : log || !queue ? "unknown" : last ? "working" : bad ? "unknown" : "unused";
     return {
       id, title: record.title, summary: record.summary, category: record.category, status: record.status, state, rung, delivery: deliveryOf(record).text,
@@ -190,7 +190,11 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
 
   const rows = lessons.map((l) => rowOf(l.id, l, l.sources, { verified: l.last_verified, waits: closed.has(l.id) ? undefined : l.pending }));
   for (const { id, record, text } of held) {
-    if (record) rows.push(rowOf(id, record, parseFrontmatter(text ?? "")?.sources, { state: "waiting", proposal: undefined }));
+    if (!record) continue;
+    const { sources, last_verified: date } = parseFrontmatter(text ?? "") ?? {};
+    // YAML makes a date without quotes one of its own.
+    const verified = date instanceof Date ? date.toISOString().slice(0, 10) : typeof date === "string" ? date : undefined;
+    rows.push(rowOf(id, record, sources, { state: "waiting", proposal: undefined, verified }));
   }
 
   const listed = new Set(rows.map((r) => r.id));

@@ -43,6 +43,7 @@ test("the lessons are read once and as they are", async () => {
   assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { next: 4, why: "Its problem came back 1 time after a session got it, so a reminder alone is not enough.", auto: true });
   assert.deepEqual(lesson("check-bank-cutoff-times").cases.map((c) => c.date), ["2026-12-20", "2026-12-19", "2026-12-18"], "the newest first");
   assert.equal(lesson("check-bank-cutoff-times").cases[0]!.href, "/library?item=missions%2F2026-12-01-payouts%2Fsessions%2Fcase-0%2Fsummary.md");
+  assert.deepEqual(new Set(all11.lessons.map((l) => l.verified)), new Set(["2026-12-01"]), "each has the date of its file, also the one that waits");
   assert.ok(all11.lessons.every((l) => l.writable), "each file can be changed, also the one whose change waits");
   assert.ok(!("cases" in page.rows[0]!) && !("sources" in page.rows[0]!), "the list sends only what its rows say");
 
@@ -133,6 +134,14 @@ test("the lessons are read once and as they are", async () => {
     assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [["Candidates and recurrences"], null, "unknown", null]);
   });
 
+  const oneDay = { ...JSON.parse(fs.readFileSync(queue!, "utf8")), recurrences: { [CUTOFF]: [[undefined, "none"], ["2026-12-20", "first", "2026-12-20T08:00:00Z"], ["2026-12-20", "second", "2026-12-20T09:00:00Z"]].map(([date, what, recordedAt]) => ({ path: "missions/a/summary.md", date, what, recordedAt })) } };
+  broken("two recurrences of one day and one without a date", text(JSON.stringify(oneDay))(queue!), (read) => {
+    assert.deepEqual([names(read), lesson(CUTOFF, read.lessons).cases.map((c) => c.what)], [[], ["second", "first", "none"]]);
+  });
+  broken("a recurrence with a damaged date", text(JSON.stringify({ ...oneDay, recurrences: { [CUTOFF]: [{ path: "missions/a/summary.md", date: 3 }] } }))(queue!), (read) => {
+    assert.deepEqual([names(read), read.lessons.length], [["Candidates and recurrences"], 11]);
+  });
+
   // What the last intake could not read: each file once, with all that is wrong with it. An entry of another shape hides nothing.
   const errors = [{ path: "missions/a/summary.md", error: "title is required" }, { path: "missions/b/summary.md", error: "Could not read source" }, { path: "missions/a/summary.md", error: "summary is required" }, null, { path: "missions/c/summary.md" }];
   broken("an intake with errors", text(JSON.stringify({ ...JSON.parse(fs.readFileSync(queue!, "utf8")), intake: { at: new Date().toISOString(), errors } }))(queue!), (read) => {
@@ -168,6 +177,13 @@ test("the lessons are read once and as they are", async () => {
   broken("the file and the approval are damaged", () => (putBack(), fs.writeFileSync(twice, wasFile)), (read) => {
     assert.deepEqual([names(read), read.lessons.some((l) => l.id === PRS)], [[PRS], false]);
     assert.match(read.unreadable[0]!.reason, /is not a valid lesson, so no session gets it: .*summary is required.*\. Its approval in \S+ is damaged, too\. Correct the file, approve it again in Review, then retry\.$/);
+  });
+
+  // The date of a file, also without quotes, which YAML reads as a date and not as text.
+  const bare = (file: string) => text(fs.readFileSync(file, "utf8").replace('last_verified: "2026-12-01"', "last_verified: 2026-11-30"))(file);
+  broken("a date without quotes", bare(lessonFile(ws, NEW)), (read) => assert.equal(lesson(NEW, read.lessons).verified, "2026-11-30"));
+  broken("lessons are paused", missing(approvals!), (read) => {
+    assert.deepEqual([new Set(read.lessons.map((l) => l.state)), new Set(read.lessons.map((l) => l.verified))], [new Set(["waiting"]), new Set(["2026-12-01"])]);
   });
 
   // Verified works on a lesson whose change waits, and leaves it waiting.

@@ -129,7 +129,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
 | Output | Where |
 | --- | --- |
 | The report | `content/ops-runs/dodd-maintain/YYYY-MM/YYYY-MM-DD-dodd-maintain.md` |
-| Suggestions | On the queue items (the Lessons and Proposals pages show them) |
+| Suggestions | On the queue items (Review shows them) |
 | Knowledge-update proposals | `/review/updates` (review and apply) |
 | Applied changes | Lessons, queue decisions, content, `project-context.yaml`, committed |
 

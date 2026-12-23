@@ -619,17 +619,17 @@ private rejection: if it cannot be written the rejection stands and repeating th
 rejection publishes it under the same ID. Rejections made before receipts existed have no
 outcome.
 
-Each candidate shows where it came from: the session log, report or memory file,
-with buttons that copy its full path and show it in Explorer (Finder). The Lessons
-tab does the same for each lesson's file and `sources:`.
+Each candidate shows where it came from: the session log, report or memory file.
+An open lesson lists its own file and its `sources:`, each with a button that copies
+its path in the workspace.
 
 **Suggestions.** `dodd:improve` leaves a suggestion on the candidates it reviewed:
 `accept` (with the edited draft: title, summary, id, triggers including `input`
 regexes, `detail`, a `guard`), `merge` (a lesson id, which may be the one another
 candidate of the same cluster will create when accepted), `reject`, `tool-fix` (the
-right answer is a code or config change, not a reminder) or `keep`, and why. The
-page shows it; **Use the suggested draft** fills the fields, and a merge target is
-preselected. A suggestion decides nothing; a decision removes it.
+right answer is a code or config change, not a reminder) or `keep`, and why. Review
+shows it with the texts it would change; `accept --use-suggestion` takes those texts.
+A suggestion decides nothing; a decision removes it.
 
 ```bash
 node ops/scripts/lessons.mjs suggest <cid> --action merge --target <lesson-id> --note "<why>"

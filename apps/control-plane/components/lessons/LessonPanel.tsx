@@ -22,7 +22,7 @@ type At = { level: 2 | 3 };
 /** What keeps sessions from getting it as it stands in its file, with the way to the decision. */
 function Held({ lesson: { id, state, waits, problem, paused } }: { lesson: LessonRecord }) {
   const waiting = state === "waiting" ? "No session gets it before you approve it."
-    : waits === "change" ? "A change of this lesson waits for your approval. Sessions get the approved version until then."
+    : waits === "change" ? "A change of this lesson waits for your approval. Sessions get the approved version until then, which is the one shown here."
     : waits ? "This lesson was removed. Sessions get it until you approve that." : null;
   if (!problem && !waiting) return null;
   // While lessons are paused the whole set is approved at once.
@@ -55,7 +55,7 @@ function Numbers({ lesson: { deliveries, last, recurrences, cases, verified, cat
       <dl className="dodd-linked">
         <div><dt>Deliveries in 14 days</dt><dd>{deliveries ?? "Not known"}</dd></div>
         <div><dt>Last delivered</dt><dd>{last ? <Time value={last} {...clock} format="ago" /> : deliveries === null ? "Not known" : "Never"}</dd></div>
-        <div><dt>Last verified</dt><dd>{verified ? <Time value={verified} {...clock} format="ago" /> : "Never"}</dd></div>
+        <div><dt>Last verified</dt><dd>{verified ? <Time value={verified} {...clock} format="ago" /> : "Not known"}</dd></div>
         <div><dt>Category</dt><dd>{category}</dd></div>
         <div><dt>Recurrences</dt><dd>{recurrences === null ? "Not known" : cases.length ? `${cases.length}${since}` : "None"}</dd></div>
       </dl>

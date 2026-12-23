@@ -1,5 +1,5 @@
 "use client";
-// Approve one pending lesson change (the Lessons page, Pending tab). The digests are
+// Approve one pending lesson change (/review/lessons). The digests are
 // the ones the page showed: a lesson that changed since then gets a 409 and nothing is
 // approved. The same checkbox-then-button flow as a project-context update.
 import { useState } from "react";

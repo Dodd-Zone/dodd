@@ -130,7 +130,7 @@ const run = (fn) => {
 /** After a CLI write: say the change waits for a dashboard click, when it does. */
 function pendingNote(id) {
   if (readActivationState(ws).status !== "ok") return;
-  if (pendingApprovals(ws).some((p) => p.id === id)) console.log(`${id}: waiting for approval in the dashboard's Review; until then ${"the last approved version is used, or nothing for a new lesson"}. lessons.mjs approve --print gives the link.`);
+  if (pendingApprovals(ws).some((p) => p.id === id)) console.log(`${id}: waiting for approval on the dashboard (Review); until then ${"the last approved version is used, or nothing for a new lesson"}. lessons.mjs approve --print gives the link.`);
 }
 
 const commands = {
@@ -323,7 +323,7 @@ const commands = {
 
   pending() {
     const state = readActivationState(ws);
-    if (state.status === "none") return console.log("lessons are paused on this machine: no lesson is injected until the user approves the current set once on the dashboard (Lessons > Pending, \"Approve current lessons\"); lessons.mjs approve --print gives the link");
+    if (state.status === "none") return console.log("lessons are paused on this machine: no lesson is injected until the user approves the current set once on the dashboard (Review, \"Approve current lessons\"); lessons.mjs approve --print gives the link");
     if (state.status === "corrupt") fail(`the lesson approval state is damaged (${state.error}): no lesson is injected; keep .dodd/lessons/activations.json for review`);
     const rows = pendingApprovals(ws);
     for (const p of rows) console.log(`${p.id}  ${p.kind}${p.changed.length ? `  (${p.changed.join(", ")})` : ""}${p.errors.length ? "  [does not validate]" : ""}`);

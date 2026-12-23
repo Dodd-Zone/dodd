@@ -44,7 +44,7 @@ const button = (page, name) => panel(page).getByRole("button", { name, exact: tr
 const said = async (page, id) => (await row(page, id).innerText()).replace(/\s+/g, " ");
 const heads = async (page) => (await page.locator(".dodd-page details[data-variant='group'] > summary").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
 const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter");
-const [CUTOFF, PRS] = ["check-bank-cutoff-times", "prefer-small-prs"];
+const [CUTOFF, PRS, REFUNDS] = ["check-bank-cutoff-times", "prefer-small-prs", "use-idempotency-keys-refunds"];
 const STRONGER = "Give it to every session";
 /** Runs with these files as they are now, and puts them back: tests share the workspace. */
 async function restoring(files, run) {
@@ -133,7 +133,19 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
     await button(page, "Mark verified").waitFor();
     await settled(page);
     await afterWrite(page, dashboard.base, () => button(page, "Mark verified").tap());
-    await expectToastAbove(page, "Verified today");
+    await expectToastAbove(page, "“Keep pull requests scoped to one task” is verified today.");
+    // A keyboard of 300px lifts the buttons, and the message with them.
+    const keyboard = (open) => page.evaluate((open) => {
+      if (open) Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - 300 });
+      else delete visualViewport.height;
+      visualViewport.dispatchEvent(new Event("resize"));
+    }, open);
+    const foot = panel(page).locator("> [data-part='footer']");
+    const low = (await foot.boundingBox()).y;
+    await keyboard(true);
+    await eventually(async () => assert.ok((await foot.boundingBox()).y < low - 200, "the buttons stand above the keyboard"));
+    await eventually(() => expectToastAbove(page, "“Keep pull requests scoped to one task” is verified today."));
+    await keyboard(false);
     await page.locator(".topbar [data-part='back']").tap();
     await panel(page).waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "", "without the panel a message stands at the bottom again");
@@ -197,7 +209,7 @@ flow("lessons.address", desktop, async ({ page, go }) => {
 
 // Everything the owner could do with a lesson on the page before this one.
 flow("lessons.actions", desktop, async ({ page, go }) => {
-  await restoring([lessonFile(ws, CUTOFF), lessonFile(ws, PRS), stateFile(ws, "queue.json"), stateFile(ws, "activations.json")], async () => {
+  await restoring([lessonFile(ws, CUTOFF), lessonFile(ws, PRS), lessonFile(ws, REFUNDS), stateFile(ws, "queue.json"), stateFile(ws, "activations.json")], async () => {
     await go(url());
     await row(page, PRS).click();
     await eventually(async () => assert.match(await fact(page, "Last verified"), / ago$/));
@@ -210,10 +222,21 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     assert.match(await said(page, PRS), /Working$/, "a check changes nothing else");
     assert.ok(await button(page, "Mark verified").evaluate((e) => e === document.activeElement), "focus after the check");
     // Again, with the date of today: nothing on the page changes, so a word says it.
-    await expectToastAbove(page, "Verified today");
+    await expectToastAbove(page, "“Keep pull requests scoped to one task” is verified today.");
 
+    // The answer comes once another lesson is open: the message still says which one was verified.
+    await row(page, REFUNDS).click();
+    await eventually(() => assert.equal(query(page), `?lesson=${REFUNDS}`));
+    await eventually(async () => assert.match(await fact(page, "Last verified"), / ago$/));
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route("**/api/lessons/*", async (r) => { await held; await r.continue(); }, { times: 1 });
+    await button(page, "Mark verified").press("Enter");
     await row(page, CUTOFF).click();
     await eventually(() => assert.equal(query(page), `?lesson=${CUTOFF}`));
+    await button(page, STRONGER).waitFor();
+    await afterWrite(page, dashboard.base, async () => answer());
+    await expectToastAbove(page, "“Preserve idempotency keys across refund retries” is verified today.");
     await eventually(async () => assert.equal(await fact(page, "Recurrences"), "3"));
     assert.match(await panel(page).getByRole("link", { name: "Retry payouts after bank timeout" }).getAttribute("href"), /^\/library\?item=missions%2F/);
     await settled(page);
@@ -251,7 +274,7 @@ flow("lessons.away", desktop, async ({ page, go }) => {
     await page.evaluate(() => { globalThis.same = true; });
     await page.route("**/*", (r) => (r.request().method() === "POST" ? r.continue() : r.abort()));
     await button(page, "Mark verified").press("Enter");
-    await expectToastAbove(page, "Verified today");
+    await expectToastAbove(page, "“Keep pull requests scoped to one task” is verified today.");
     await page.waitForTimeout(1000); // Next would have left the page by then
     assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true);
     assert.match(await fact(page, "Last verified"), / ago$/);
