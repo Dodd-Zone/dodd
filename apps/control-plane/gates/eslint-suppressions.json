@@ -19,16 +19,6 @@
       "count": 4
     }
   },
-  "apps/control-plane/app/library/health/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    }
-  },
-  "apps/control-plane/app/library/next/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/library/proposals/page.tsx": {
     "dodd/legacy-class": {
       "count": 17
@@ -307,14 +297,6 @@
       "count": 8
     }
   },
-  "apps/control-plane/components/library/NextStepTask.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-button": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/library/PendingLesson.tsx": {
     "dodd/legacy-class": {
       "count": 19
@@ -353,14 +335,6 @@
       "count": 9
     }
   },
-  "apps/control-plane/components/library/RepairLink.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/SourcePath.tsx": {
     "dodd/legacy-class": {
       "count": 7
@@ -372,11 +346,6 @@
   "apps/control-plane/components/library/SourceProposals.tsx": {
     "dodd/legacy-class": {
       "count": 2
-    }
-  },
-  "apps/control-plane/components/library/health-sections.tsx": {
-    "dodd/legacy-class": {
-      "count": 14
     }
   },
   "apps/control-plane/components/page/OldPanel.tsx": {
@@ -436,7 +405,7 @@
   },
   "apps/control-plane/components/primitives/section.tsx": {
     "dodd/legacy-class": {
-      "count": 16
+      "count": 13
     }
   },
   "apps/control-plane/components/primitives/table.tsx": {

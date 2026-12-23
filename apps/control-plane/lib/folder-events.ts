@@ -1,11 +1,12 @@
 import fs from "node:fs";
 
-/** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. A folder that isn't there is not watched. `files`: which ones count. `wait`: for folders where something changes all the time, one message at most in so many ms. */
-export function folderEvents(req: Request, folders: readonly string[], { files = /\.(yaml|yml|json|jsonl|md)$/i, wait }: { files?: RegExp; wait?: number } = {}): Response {
+/** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. A folder that isn't there is not watched. `files`: which ones count. `wait`: for folders where something changes all the time, one message at most in so many ms. `moved`: a number that is another one after a real change, for a reader whose own reading would send the next message. */
+export function folderEvents(req: Request, folders: readonly string[], { files = /\.(yaml|yml|json|jsonl|md)$/i, wait, moved }: { files?: RegExp; wait?: number; moved?: () => number } = {}): Response {
   const encoder = new TextEncoder();
   const dirs = folders.filter((d) => fs.existsSync(d));
 
   let closed = false;
+  let last = moved?.();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ping: ReturnType<typeof setInterval> | null = null;
   const watchers: fs.FSWatcher[] = [];
@@ -51,6 +52,9 @@ export function folderEvents(req: Request, folders: readonly string[], { files =
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
           timer = null;
+          const now = moved?.();
+          if (moved && now === last) return;
+          last = now;
           send(`data: ${Date.now()}\n\n`);
         }, wait ?? 400);
       };
