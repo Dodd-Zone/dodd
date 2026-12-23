@@ -17,6 +17,8 @@ export interface ProjectMission {
   title: string;
   status: string;
   href: string;
+  /** The last change of the mission and of its sessions, in ms. */
+  lastActivity: number;
 }
 
 export interface ProjectTaskLine {
@@ -131,7 +133,7 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     const link = rows.get(key)?.link?.replace(/^\/|\/$/g, "") ?? "";
     return input.missions
       .filter((m) => (m.project && projectOf(m.project) === key) || link === `missions/${m.slug}`)
-      .map((m) => ({ slug: m.slug, title: m.title, status: m.status ?? "draft", href: `/library?item=${encodeURIComponent(m.id)}` }));
+      .map((m) => ({ slug: m.slug, title: m.title, status: m.status ?? "draft", href: `/library?item=${encodeURIComponent(m.id)}`, lastActivity: Math.max(m.mtime, ...input.sessions.filter((s) => s.mission === m.slug).map((s) => s.mtime)) }));
   };
 
   const card = (key: string): ProjectCard => {
@@ -202,6 +204,3 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     },
   };
 }
-
-/** `ATL` and a name, for a chip or a switcher option. */
-export const projectLabel = (p: Pick<ProjectCard, "key" | "name">) => `${p.key} · ${p.name}`;

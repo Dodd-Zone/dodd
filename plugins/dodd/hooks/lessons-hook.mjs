@@ -436,11 +436,12 @@ const GRANT_NAME_RE = /pack\W{0,3}grant(?!s\b)/i;
 const PACK_ROUTE_RE = /api[\\/]+packs[\\/]+[^\s"'\\/]+[\\/]+enabled\b/i;
 /**
  * Project app grants (docs/project-hub.md): the private grant file, its 8.3 short name,
- * the grant route, and a browser on a project's Access tab.
+ * the grant route, and a browser on a project's Settings tab, which holds App access (its old names, access and
+ * configuration, lead there).
  */
 const SHELL_PROJECT_GRANT_RES = [/\bproject-grants(\.json|\.j\*|\*)/i, /\bPROJEC~\d/i];
 const PROJECT_GRANT_ROUTE_RE = /api[\\/]+projects[\\/]+[^\s"'\\/]+[\\/]+app[\\/]+grants\b/i;
-const PROJECT_ACCESS_PAGE_RE = /\/projects\/[^\s"'?#/]+\?(?:[^\s"'#]*&)?tab=access\b/i;
+const PROJECT_ACCESS_PAGE_RE = /\/projects\/[^\s"'?#/]+\?(?:[^\s"'#]*&)?tab=(?:access|settings|configuration)\b/i;
 /**
  * A project app's action route: the page's own request acts with the app's grant, and its second
  * request (with the confirm digest) is the owner's Send. A process that forges the page's headers
@@ -461,7 +462,7 @@ function namesPackSwitch(tool, args, strings) {
   }
   return strings.some((s) => PACK_SWITCH_LABEL_RE.test(s));
 }
-/** The Access tab's own buttons (Grant N selected, Revoke <name>) and the markup that carries them. */
+/** App access's own buttons (Grant N selected, Revoke <name>) and the markup that carries them. */
 const PROJECT_ACCESS_CLICK_RE = /\bgrant (\d+ selected|selected capabilities)\b|\brevoke\b|pj-access|pj-cap-pick/i;
 /** Shell constructs that hide what runs: with any of them, naming the state anywhere asks. */
 const SHELL_INDIRECT_RE = /\$\(|`|<<|\bxargs\b|\|\s*(sh|bash|zsh|dash|cmd|powershell|pwsh|iex|invoke-expression|ri|rm|del|remove-item)\b/i;

@@ -24,7 +24,7 @@
 //     order, proportional over max, a sentence for assistive technology).
 // Run: node --import tsx scripts/components.selftest.ts
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { resolveNav } from "../lib/nav";
@@ -273,7 +273,7 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   const nav = resolveNav().destinations;
   const m = html(h(DestinationTabs, { nav, address: "/library/lessons", badges: {} }));
   assert.match(m, /<nav aria-label="Knowledge pages" class="dodd-tabs">/);
-  assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "proposals", "next", "project-context", "health"]);
+  assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "proposals", "next", "health"]);
   assert.match(m, /href="\/library\/lessons" aria-current="page"|aria-current="page"[^>]*href="\/library\/lessons"/);
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1);
   const work = html(h(DestinationTabs, { nav, address: "/tasks/settings", badges: { inbound: 120 } }));
@@ -317,6 +317,29 @@ check("MoreSheet: installed packs only when there are some, one row per pack pag
   assert.match(m, /href="\/packs\/worktree-monitoring\/list"[\s\S]*?<span class="phone-more-page-label">Worktrees<\/span><span class="phone-more-pack-id" title="Worktree monitoring and cleanup">worktree-monitoring<\/span>/);
   assert.match(m, /href="\/system\?tab=versions&amp;pack=github"[\s\S]*?<span class="phone-more-page-label">GitHub<\/span>/, "a pack with no pages of its own opens its record in Versions");
   assert.equal((m.match(/phone-more-pack"/g) ?? []).length, 2);
+});
+
+check("every @dodd/ui component that a page draws has its styles in globals.css", () => {
+  const styles = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const folder = new Map<string, string>();
+  for (const [, names, dir] of readFileSync(new URL("../../../packages/ui/src/index.ts", import.meta.url), "utf8").matchAll(/^export \{([^}]+)\} from '\.\/([a-z-]+)\/[^']+\.tsx'/gm)) {
+    for (const name of names!.split(",")) folder.set(name.trim(), dir!);
+  }
+  const missing = new Set<string>();
+  for (const root of ["../app/", "../components/"]) {
+    const from = new URL(root, import.meta.url);
+    for (const file of readdirSync(from, { recursive: true, encoding: "utf8" })) {
+      if (!file.endsWith(".tsx")) continue;
+      for (const [, names] of readFileSync(new URL(file.replaceAll("\\", "/"), from), "utf8").matchAll(/import \{([^}]+)\} from "@dodd\/ui"/g)) {
+        for (const name of names!.split(",").map((n) => n.trim())) {
+          const dir = folder.get(name);
+          if (dir && existsSync(new URL(`../../../packages/ui/src/${dir}/${dir}.css`, import.meta.url)) && !styles.includes(`"@dodd/ui/${dir}.css"`)) missing.add(`${name}: @dodd/ui/${dir}.css`);
+        }
+      }
+    }
+  }
+  assert.ok(folder.size > 30, "the components of the package were found");
+  assert.deepEqual([...missing], []);
 });
 
 check("RunStrip: a run the busy run lock refused is a skipped tick, not a failure bar", () => {

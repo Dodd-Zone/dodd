@@ -99,8 +99,8 @@ check("U1: the accent is set in one place, on the project's content region, and 
   };
   for (const d of ["app", "components", "lib"]) walk(path.join(app, d));
   assert.deepEqual(assigned, ["lib/project-branding.ts"]);
-  const frame = fs.readFileSync(path.join(app, "components/projects/ProjectFrame.tsx"), "utf8");
-  assert.match(frame, /className="projects" style=\{branding\.vars/);
+  const frame = fs.readFileSync(path.join(app, "components/projects/ProjectPage.tsx"), "utf8");
+  assert.match(frame, /className="dodd-page dodd-project"[^>]*style=\{\{ \.\.\.branding\.vars/);
 });
 
 const base: SettingsValues = { name: "Atlas", kind: "software", purpose: "Reliability.", status: "active", accent: "#f3b15d", logo: "assets/logo.svg", fontDisplay: "Inter", fontBody: "", fontMono: "", defaultTab: "" };
