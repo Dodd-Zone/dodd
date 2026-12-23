@@ -291,7 +291,9 @@ The file **replaces** the defaults as a whole. It needs all four keys:
 **`statuses`**: mission statuses, in picker order. Default: `active`, `draft`,
 `on-hold`, `complete`.
 
-**`stale`**: rules for the Stale view, each `{kind, status?, days}`. Defaults:
+**`stale`**: rules that say after how many days an item counts as stale, each
+`{kind, status?, days}`. No dashboard page uses them. Only
+`GET /api/items?view=stale` answers by them. Defaults:
 - active missions, 14 days;
 - draft missions, 30 days;
 - inbox items, 7 days.

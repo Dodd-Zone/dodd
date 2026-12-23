@@ -4,6 +4,7 @@ import { ReviewQueue } from "@/components/review/ReviewQueue";
 import { RecordTitle } from "@/components/shell/RecordTitle";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { getReviewIndex } from "@/lib/data/review";
+import { workspaceTimeZone } from "@/lib/data/tasks";
 import { pageMeta } from "@/lib/page-titles";
 import { loadReviewPage } from "@/lib/pages/review";
 import { FILTER_ORDER, type ReviewFilter } from "@/lib/review-index";
@@ -17,7 +18,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   if (one(params.tab) === "history") {
     const kind = FILTER_ORDER.find((k): k is ReviewFilter => k === one(params.kind)) ?? null;
-    return <ReviewScreen index={await getReviewIndex()} kind={kind} item={one(params.item) ?? null} />;
+    return <ReviewScreen index={await getReviewIndex()} kind={kind} item={one(params.item) ?? null} timeZone={workspaceTimeZone()} />;
   }
   return (
     <>

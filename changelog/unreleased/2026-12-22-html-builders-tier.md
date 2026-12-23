@@ -1,8 +1,9 @@
 ---
 type: Changed
-summary: "The review tier counts the files of `@dodd/ui` that build HTML from data as critical (T1)."
+summary: "For people who work on Dodd: a change to a file that builds HTML from data now needs a full review."
 ---
 
 ## What changed
-`.github/path-map.json` has a rule for them. The self-test of the review tier looks at what is in the files, so most new
-ones under another name fail there until the rule names them. A component that only calls `isSafeHref` stays T2.
+This covers those files of `@dodd/ui`. `.github/path-map.json` has a rule for them. The self-test of the review tool
+looks at what is in the files, so most new ones under another name fail there until the rule names them. A component
+that only calls `isSafeHref` is not one of them.
