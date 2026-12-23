@@ -289,6 +289,22 @@ export function withRuns(data: ScriptResult): ScriptResult {
   return Array.isArray(data) ? data.map(attach) : attach(data);
 }
 
+/** Whether a folder is there; null: no answer within a second. A network share that is away must not hold up the dashboard. */
+const folderThere = (dir: string): Promise<boolean | null> => Promise.race([
+  fs.promises.access(dir).then(() => true, () => false),
+  new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_000).unref()),
+]);
+
+/** A kept list, with each folder it calls there looked at again: a resume command must not lead into one that is gone. */
+async function stillThere(data: ScriptResult): Promise<ScriptResult> {
+  if (!Array.isArray(data)) return data;
+  const rows = data as ({ cwd?: unknown; cwdExists?: unknown } | null)[];
+  const folders = [...new Set(rows.flatMap((r) => (r?.cwdExists === true && typeof r.cwd === "string" ? [r.cwd] : [])))];
+  const there = await Promise.all(folders.map(folderThere));
+  const gone = new Set<unknown>(folders.filter((_, i) => there[i] === false));
+  return gone.size ? rows.map((r) => (r?.cwdExists === true && gone.has(r.cwd) ? { ...r, cwdExists: false } : r)) : data;
+}
+
 /** The fast list (no --filter / --detail), cached for 30 s per agent and argument set.
  *  Only Claude Code sessions can be scheduled runs. */
 export async function cachedSessionList(args: string[], timeoutMs = SCRIPT_TIMEOUT_MS, agent: SessionAgentId = "claude"): Promise<ScriptResult> {
@@ -296,7 +312,7 @@ export async function cachedSessionList(args: string[], timeoutMs = SCRIPT_TIMEO
   const homes = sessionHomes(agent, workspaceScoped);
   const key = JSON.stringify([agent, workspaceScoped, homes.length === 1 ? homes[0] : homes, args]);
   const hit = fastCache.get(key);
-  if (hit && Date.now() - hit.at < FAST_CACHE_MS) return hit.data;
+  if (hit && Date.now() - hit.at < FAST_CACHE_MS) return stillThere(hit.data);
   let raw: ScriptResult;
   if (homes.length === 1) {
     raw = await runSessionsScript(args, timeoutMs, agent, homes[0], workspaceScoped);
@@ -437,11 +453,11 @@ export function sessionToolOf(id: string): "claude" | "codex" | null {
 }
 
 /** Whether the session's folder is there is not a property of its transcript: it is looked at on every request. */
-function withFolder(data: ScriptResult, transcripts: string[]): ScriptResult {
+async function withFolder(data: ScriptResult, transcripts: string[]): Promise<ScriptResult> {
   const d = data as { cwd?: unknown; cwdExists?: unknown } | null;
   // Without a folder of its own a reader names the transcript's, which is not one to resume in.
   if (!d || typeof d.cwd !== "string" || typeof d.cwdExists !== "boolean" || transcripts.some((f) => path.dirname(f) === d.cwd)) return data;
-  return { ...d, cwdExists: fs.existsSync(d.cwd) };
+  return { ...d, cwdExists: (await folderThere(d.cwd)) ?? d.cwdExists };
 }
 
 /** The reader's --detail output for one session, cached by the transcript's size and mtime (`cwdExists` is not). */

@@ -11,6 +11,10 @@ export function firstNames(names: readonly string[], most = 3): string {
 /** "1 task", "2 tasks". */
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
+/** Session logs that can't be read, for a list of what wasn't checked: the first by name, then how many more. */
+export const unreadLogNames = (logs: readonly string[], most = 3): string[] =>
+  [...logs.slice(0, most).map((rel) => `content/${rel}`), ...(logs.length > most ? [counted(logs.length - most, "more session log")] : [])];
+
 /** The id in the address of a record's own page. Next hands it over as it stands there: "%20" for a space. */
 export function idOf(part: string): string {
   try {

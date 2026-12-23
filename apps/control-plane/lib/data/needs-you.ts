@@ -15,6 +15,7 @@ import { getLessonsState } from "@/lib/data/lessons";
 import { releasesWaiting } from "@/lib/data/install";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
 import { SessionReaderTimeout, unreadableAgents, untrackedSessions } from "@/lib/data/sessions";
+import { unreadLogNames } from "@/lib/pages/words";
 import { schedulerRunning, schedulerState } from "@/lib/scheduler-state";
 import { allJobsPaused } from "@/lib/jobs";
 import { timed } from "@/lib/perf";
@@ -100,7 +101,7 @@ export async function loadNeedsYou() {
   if (sessionsFailed) unchecked.push("sessions");
   // A session log that can't be read is named: its session may be counted as untracked.
   try {
-    unchecked.push(...sessionTracking().unreadLogs.map((rel) => `content/${rel}`));
+    unchecked.push(...unreadLogNames(sessionTracking().unreadLogs));
   } catch {
     if (!sessionsFailed) unchecked.push("sessions");
   }

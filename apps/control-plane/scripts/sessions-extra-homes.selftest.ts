@@ -59,7 +59,7 @@ async function main() {
     fs.mkdirSync(path.join(workspace, ".dodd"), { recursive: true });
 
     const { GET } = await import("../app/api/sessions/route");
-    const { sessionAgentOf, sessionResumeInfo, sessionAgentTabs, untrackedSessions } = await import("../lib/data/sessions");
+    const { cachedSessionList, sessionAgentOf, sessionResumeInfo, sessionAgentTabs, untrackedSessions } = await import("../lib/data/sessions");
     const get = (query = "") => GET(new Request("http://localhost/api/sessions" + query));
     const rows = async (query = "") => (await (await get(query)).json()) as Array<{ sessionId: string; root?: string; tracked?: boolean }>;
     const ids = async (query = "") => (await rows(query)).map((r) => r.sessionId).sort();
@@ -173,8 +173,11 @@ async function main() {
       claudeTranscript(claudeA, moved, "delta", project);
       claudeTranscript(claudeA, homeless, "echo", null);
       const there = async (id: string) => (await sessionResumeInfo(id))?.cwdExists;
-      assert.equal(await there(moved), true);
+      // The list Today shows is kept for half a minute. (Its own limit: nothing before this asked for it.)
+      const inList = async () => ((await cachedSessionList(["--since", "7d", "--limit", "32"])) as { sessionId: string; cwdExists?: boolean }[]).find((r) => r.sessionId === moved)?.cwdExists;
+      assert.deepEqual([await there(moved), await inList()], [true, true]);
       fs.rmdirSync(project);
+      assert.equal(await inList(), false, "nor from a list that was kept");
       assert.equal(await there(moved), false, "the folder is gone: a resume command must not lead into it");
       assert.equal((await (await get("?detail=" + moved)).json()).cwdExists, false, "nor on the Sessions page");
       fs.mkdirSync(project);

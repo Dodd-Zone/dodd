@@ -365,7 +365,7 @@ stays Interrupted when another session's summary sits in the same folder. It nev
 write succeeded, and is off when the session's folder is gone. Nothing here starts an agent. A
 harness whose sessions cannot be read, or whose home exists but cannot be listed, is named
 ("Could not read: Codex."), never shown as an empty week. A session log that cannot be read is named
-the same way, by its file; its session stays in the list, without what that log would say.
+the same way, by its file (three of them, then how many more); its session stays in the list, without what that log would say.
 Needs you names a session log like that too, and says "sessions" or "releases" when their check
 fails (a session reader that only ran into its short time limit is not said). Reported-against-verified
 claims (contract-activity rule 3) are not drawn: no session records one yet.

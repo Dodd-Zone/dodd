@@ -9,17 +9,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
 async function readOne() {
-  // Stand-ins that only this check of this process asks for.
-  const { FAIL_RELEASES: failing, SLOW_READER: slow } = process.env;
-  if (failing) registerHooks({ resolve: (name, context, next) => (name === "@/lib/data/install" ? { url: pathToFileURL(failing).href, shortCircuit: true } : next(name, context)) });
+  const { SLOW_READER: slow } = process.env;
   if (slow) process.env.NODE_OPTIONS = `--require ${JSON.stringify(slow)}`; // for the processes this one starts
   const { GET } = await import("../app/api/brief/route");
   const { loadNeedsYou } = await import("../lib/data/needs-you");
@@ -163,14 +160,26 @@ async function main() {
     shut(path.join(ws, log), () => { assert.deepEqual(sources(read(ws, { CLAUDE_CONFIG_DIR: claude() }).unchecked), [log], "not allowed"); });
   });
 
+  await check("many session logs that can't be read: three are named, the rest are counted, and the brief stays whole", () => {
+    const ws = workspace({ "content/missions/2026-12-01-harbour/README.md": '---\ntype: mission\nstatus: active\n---\n\n# Mission: Rebuild the harbour page\n' });
+    asked(ws, "Ship on Friday?");
+    const log = (n: number) => `content/missions/general/sessions/2026-12-14-a-session-with-quite-a-long-name-of-its-own-${100 + n}/summary.md`;
+    for (let n = 0; n < 45; n++) fs.mkdirSync(path.join(ws, log(n)), { recursive: true });
+    const { brief, unchecked } = read(ws, { CLAUDE_CONFIG_DIR: claude() });
+    assert.deepEqual([sources(unchecked).length, unchecked.at(-1)], [3, "42 more session logs"]);
+    for (const part of [/Ship on Friday\?/, /^## Jobs$/m, /^## Sessions/m, /Rebuild the harbour page/, /^Not checked: .*42 more session logs\.$/m]) assert.match(brief, part);
+  });
+
   await check("a check of the sessions that fails is named as not checked", () => {
     // A file where the folder of the dismissed sessions should be.
     const damaged = read(workspace({ ".dodd/sessions/dismissed": "" }), { CLAUDE_CONFIG_DIR: claude() });
     assert.ok(damaged.unchecked.includes("sessions") && said(damaged.brief, "sessions"), damaged.brief);
+    assert.doesNotMatch(damaged.brief, /^Every session this week/m);
     const dir = claude();
     shut(path.join(dir, "projects"), () => {
       const { brief, unchecked } = read(workspace(), { CLAUDE_CONFIG_DIR: dir });
       assert.ok(unchecked.includes("sessions") && said(brief, "sessions"), brief);
+      assert.doesNotMatch(brief, /^Every session this week/m);
     });
   });
 
@@ -183,8 +192,8 @@ async function main() {
   });
 
   await check("a check of the releases that fails is named as not checked", () => {
-    const failing = script("install.cjs", 'exports.releasesWaiting = () => Promise.reject(new Error("made up"));\n');
-    const { brief, unchecked } = read(workspace(), { FAIL_RELEASES: failing });
+    // No git call is answered: the tags of the core can't be listed.
+    const { brief, unchecked } = read(workspace(), { GIT_DIR: path.join(home, "no-repository") });
     assert.ok(unchecked.includes("releases") && said(brief, "releases"), brief);
   });
 

@@ -9,6 +9,7 @@ import { CONTENT_ROOT } from "@/lib/config";
 import { sessionTracking } from "@/lib/data/tasks";
 import { cachedSessionList, sessionAgentTabs, unreadableAgents, withTracking, type SessionTrackingFields } from "@/lib/data/sessions";
 import { logFilesFor } from "@/lib/data/session-log-files";
+import { unreadLogNames } from "@/lib/pages/words";
 import { SESSION_AGENTS } from "@/lib/session-agents";
 import { CONTINUITY_DAYS, type ContinuityInput } from "@/lib/data/today-continuity";
 import type { SessionListRow } from "@/lib/types";
@@ -28,7 +29,7 @@ export async function recentSessions(timeoutMs = 4_000): Promise<RecentSessions>
   // A log that can't be read takes its mission from its session, not the session from the list.
   if (agents.length) {
     try {
-      unreadable.push(...sessionTracking().unreadLogs.map((rel) => `content/${rel}`));
+      unreadable.push(...unreadLogNames(sessionTracking().unreadLogs));
     } catch {
       /* the same failure names the agents below */
     }

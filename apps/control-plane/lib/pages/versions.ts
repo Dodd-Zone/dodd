@@ -80,8 +80,8 @@ export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, co
   const { roots, unread } = sources;
   partial.push(...sources.errors);
   // A checkout whose changes nobody could count is named: it is not the same as a clean one.
-  const unchecked = s ? [{ name: "Dodd core", dir: ROOT, uncommitted: s.uncommitted }, ...s.packs].filter((c) => c.uncommitted === null) : [];
-  partial.push(...unchecked.map(({ name, dir }) => ({ name, reason: bare(`Its local changes are not known: \`git status\` failed or took more than 5 seconds in ${dir}. Run it there, then retry.`) })));
+  const unchecked = s ? [{ name: "Dodd core", uncommitted: s.uncommitted }, ...s.packs].filter((c) => c.uncommitted === null) : [];
+  partial.push(...unchecked.map(({ name }) => ({ name, reason: "Its local changes are not known: `git status` failed or took more than 5 seconds. Run it in that checkout, then retry." })));
   if (s?.migrationsError) partial.push({ name: "Migrations", reason: `Which migrations wait is not known. The system says: ${bare(s.migrationsError)}` });
 
   // The install status has what concerns an update; a file of a module or a job that is not right belongs here as much.

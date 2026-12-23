@@ -215,11 +215,16 @@ async function main() {
       const blind = await loadVersionsPage();
       assert.deepEqual([changes(blind), unknown(blind)], [null, ["Dodd core", "legacy-pack"]]);
       assert.ok(!blind.core.some((d) => /no local changes/.test(d.value ?? "")), "the core's panel does not call itself clean");
-      assert.ok(!JSON.stringify(blind.partial).includes(JSON.stringify(ws).slice(1, -1)), "without the folders of this PC");
+      assert.deepEqual(blind.partial.filter((e) => /local changes are not known/.test(e.reason) && /[\\/]/.test(e.reason)), [], "without the folders of this PC");
     } finally {
       delete process.env.GIT_INDEX_FILE;
     }
     fs.rmSync(index);
+    // Tags that can't be listed are not "no release waits".
+    const { releasesWaiting } = await import("../lib/data/install");
+    assert.ok(Array.isArray(await releasesWaiting()));
+    fs.writeFileSync(path.join(checkout, ".git", "packed-refs"), "not a ref\n");
+    await assert.rejects(releasesWaiting(), /can't be listed/);
     fs.rmSync(path.join(checkout, ".git"), { recursive: true, force: true });
 
     // One store that can't be read is named, and the rest is shown.

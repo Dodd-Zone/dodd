@@ -81,6 +81,8 @@ export interface PackRelease {
   version: string | null;
   /** A release newer than `version`, or null. */
   newerRelease: string | null;
+  /** Its tags could not be listed, so `newerRelease` says nothing. */
+  tagsUnread?: true;
   /** HEAD is exactly at this release tag (prod takes only releases). */
   atTag: string | null;
   /** As for the core: null is not known. */
@@ -189,6 +191,7 @@ export async function packReleases(moduleRoots: string[]): Promise<PackRelease[]
         dir,
         version,
         newerRelease: version && latest && compareVersions(latest, version) > 0 ? latest : null,
+        ...(tags === null ? { tagsUnread: true as const } : {}),
         atTag: at ? at.replace(/^v/, "") : null,
         uncommitted: changesIn(dirty),
         revision,
@@ -349,15 +352,20 @@ export async function getInstallStatus(): Promise<InstallStatus> {
 }
 
 /** Releases waiting for this install, from local tags only (release-check fetches
- *  them): what Needs you shows. Cheap: no migrate.mjs run. Staging gets none. */
+ *  them): what Needs you shows. Cheap: no migrate.mjs run. Staging gets none.
+ *  Throws when the tags of a checkout can't be listed: "none waits" is then not known. */
 export async function releasesWaiting(): Promise<{ name: string; from: string; to: string }[]> {
   if (isStaging()) return [];
   const out: { name: string; from: string; to: string }[] = [];
   const version = coreVersion(ROOT);
-  const releases = artifactCore() ? [] : versionsOf(await git(["tag", "-l", "v*"]));
-  const latest = artifactCore() ? artifactLatest() : releases[releases.length - 1];
+  const artifact = artifactCore();
+  const tags = artifact ? null : await git(["tag", "-l", "v*"]);
+  const latest = artifact ? artifactLatest() : versionsOf(tags).at(-1);
   if (version && latest && compareVersions(latest, version) > 0) out.push({ name: "Dodd core", from: version, to: latest });
   const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
-  for (const p of await packReleases(moduleRoots)) if (p.newerRelease && p.version) out.push({ name: p.name, from: p.version, to: p.newerRelease });
+  const packs = await packReleases(moduleRoots);
+  // A core folder without git has no tags to list.
+  if ((!artifact && tags === null && fs.existsSync(path.join(ROOT, ".git"))) || packs.some((p) => p.tagsUnread)) throw new Error("The releases of a checkout can't be listed.");
+  for (const p of packs) if (p.newerRelease && p.version) out.push({ name: p.name, from: p.version, to: p.newerRelease });
   return out;
 }
