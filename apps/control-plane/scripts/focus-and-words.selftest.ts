@@ -59,16 +59,27 @@ const parts = (async () => {
     const place = document.body.appendChild(document.createElement("div"));
     const root = createRoot(place);
     forms.push({ unmount: () => { root.unmount(); place.remove(); } });
+    const render = (what: ReactNode) => root.render(
+      React.createElement(AppRouterContext.Provider, { value: router as never },
+        React.createElement(PathnameContext.Provider, { value: at.pathname },
+          React.createElement(SearchParamsContext.Provider, { value: at.searchParams }, what))),
+    );
     return {
       place,
       draw: (what: ReactNode) => act(async () => {
-        root.render(
-          React.createElement(AppRouterContext.Provider, { value: router as never },
-            React.createElement(PathnameContext.Provider, { value: at.pathname },
-              React.createElement(SearchParamsContext.Provider, { value: at.searchParams }, what))),
-        );
+        render(what);
         await later();
       }),
+      /** As a browser draws what came from elsewhere: the effects that come after painting come after the microtasks too, unlike in `act`. */
+      drawAsBrowser: async (what: ReactNode) => {
+        Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+        try {
+          render(what);
+          await new Promise((r) => setTimeout(r, 30));
+        } finally {
+          Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+        }
+      },
     };
   };
   return { React, h: React.createElement, act, later, open };
@@ -123,11 +134,12 @@ test("a record that is not there is said by the panel's status line", async () =
   const first = line();
   await draw("missing", "T-0009");
   assert.equal(line(), first, "the line was there before its words");
-  assert.equal(line().textContent, "No task called “T-0009”.");
+  assert.equal(line().textContent, "Record not found");
+  assert.equal(panel.place.textContent!.split("No task called “T-0009”.").length - 1, 1, "the sentence of the notice stands once");
   await draw("loading", "T-0010");
   assert.equal(line().textContent, "");
   await draw("missing", "T-0010");
-  assert.equal(line().textContent, "No task called “T-0010”.");
+  assert.equal(line().textContent, "Record not found");
 });
 
 test("a page of a record that is missing from the start says so too", async () => {
@@ -135,7 +147,7 @@ test("a page of a record that is missing from the start says so too", async () =
   const { SidePanel } = await import("@dodd/ui");
   const panel = await open();
   await panel.draw(h(SidePanel, { record: "T-0009", form: "page", title: "T-0009", state: "missing" }));
-  assert.equal(panel.place.querySelector('.dodd-panel > [data-part="spoken"]')!.textContent, "This record is not there any more. It may have been moved or deleted.");
+  assert.equal(panel.place.querySelector('.dodd-panel > [data-part="spoken"]')!.textContent, "Record not found");
 });
 
 // 8: how many were found.
@@ -234,6 +246,72 @@ test("a new title is said once it is saved, and one that failed is not", async (
   assert.deepEqual(said(), []);
 });
 
+// What is said after a save is what was sent: never the value from before, never a change of somebody else.
+
+test("a saved status is said as it was sent, also when the record can't be read again", async () => {
+  const { h, open } = await parts;
+  const { MissionStatus } = await import("@/components/missions/MissionStatus");
+  const { AppDialogHost } = await import("@/components/shell/AppDialog");
+  const at = await open("/missions?mission=payouts");
+  const mission = { slug: "payouts", title: "Payouts", statuses: ["active", "complete", "on-hold"] };
+  const draw = (status: string) => at.draw(h("div", null, h(AppDialogHost), h(MissionStatus, { mission: mission as never, status })));
+  await draw("active");
+  await press(at.place.querySelector('[aria-label="Status"]'));
+  await press([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent!.includes("Complete")));
+  await press(button("Make it Complete"));
+  await waiting("/api/missions/move").answer({ ok: true }); // and the record stays as it was
+  assert.deepEqual(said(), ["Status: Complete"]);
+  await draw("on-hold");
+  assert.ok(said().every((words) => words === "Status: Complete"), `a change from elsewhere: ${said().join(" | ")}`);
+});
+
+test("a saved title is said as it was sent, also when the record can't be read again", async () => {
+  const { h, open } = await parts;
+  const { RecordHeader } = await import("@dodd/ui");
+  const at = await open();
+  const draw = (title: string, renaming = false) => at.draw(h(RecordHeader, { record: "T-1", title, renaming, onRename: () => {} }));
+  await draw("Old");
+  await press(at.place.querySelector('[data-part="rename"]'));
+  await type(at.place.querySelector("textarea")!, "New");
+  await key(at.place.querySelector("textarea")!, "Enter");
+  await draw("Old", true);
+  await draw("Old");
+  assert.deepEqual(said(), ["Title: New"]);
+  await draw("Theirs");
+  assert.ok(said().every((words) => words === "Title: New"), `a change from elsewhere: ${said().join(" | ")}`);
+});
+
+test("a saved due date is said as it was sent, also when the record can't be read again", async () => {
+  const { h, act, later, open } = await parts;
+  const { DEFAULT_SETTINGS } = await import("@dodd/tasks");
+  const { TaskProperties } = await import("@/components/tasks/task/TaskProperties");
+  const panel = await open();
+  const task = (due?: string) => ({ id: "T-0002", title: "Mine", status: "todo", owner: "me", body: "", updated: "2026-12-01T08:00:00.000Z", ...(due ? { due } : {}) });
+  const draw = (due?: string) => panel.draw(h(TaskProperties, { fixed: false, record: { task: task(due), statuses: DEFAULT_SETTINGS.statuses, priorities: DEFAULT_SETTINGS.priorities, projects: [], project: null, today: "2026-12-20", asOf: "2026-12-20T10:00:00.000Z" } as never }));
+  await draw();
+  const field = panel.place.querySelector<HTMLInputElement>(".dodd-task-due input")!;
+  await type(field, "2026-12-27");
+  await key(field, "Enter");
+  await act(later);
+  assert.ok(said().some((words) => words.startsWith("Saving Due: ")), `on its way: ${said().join(" | ")}`);
+  await waiting("/api/tasks/T-0002").answer(task("2026-12-27")); // and the record stays as it was
+  const after = said();
+  assert.ok(after.length === 1 && /^Due: .*27/.test(after[0]!), `saved: ${after.join(" | ")}`);
+  await draw("2026-12-30");
+  assert.ok(said().every((words) => words === after[0]), `a change from elsewhere: ${said().join(" | ")}`);
+});
+
+test("a chip that does not know what was sent says nothing after the save", async () => {
+  const { h, open } = await parts;
+  const { PropertyChip } = await import("@dodd/ui");
+  const at = await open();
+  const draw = (state: "idle" | "saving") => at.draw(h(PropertyChip, { label: "Priority", value: "P1", state, onChoose: () => {} }));
+  await draw("idle");
+  await draw("saving");
+  await draw("idle");
+  assert.deepEqual(said(), []);
+});
+
 const report = (name: string, more: object = {}) => ({ id: `ops-runs/${name}.md`, kind: "report", title: name, at: Date.parse("2026-12-19T10:00:00Z"), reviewed: false, ...more });
 
 test("Mark all read says how many were marked", async () => {
@@ -247,6 +325,19 @@ test("Mark all read says how many were marked", async () => {
   await press(button("Mark read"));
   await waiting("/api/bulk-read").answer({ marked: 2, failed: [] });
   assert.ok(said().includes("2 reports marked read"), said().join(" | "));
+});
+
+test("Mark all read says nothing as done when none was marked", async () => {
+  const { h, open } = await parts;
+  const { LibraryList } = await import("@/components/library/LibraryList");
+  const { ShellUIProvider } = await import("@/components/shell/shell-context");
+  const at = await open("/library");
+  const view = { rows: [report("one")], headers: [], partial: [], counts: { unread: 1 }, asOf: "2026-12-20T10:00:00.000Z" };
+  await at.draw(h(ShellUIProvider, null, h(LibraryList, { view: view as never })));
+  await press(button("Mark all read"));
+  await press(button("Mark read"));
+  await waiting("/api/bulk-read").answer({ marked: 0, failed: [] });
+  assert.deepEqual(said().filter((words) => words.includes("marked read")), []);
 });
 
 /** The open report beside the Library list, as far as the key `m` needs it: its text stays on its way. */
@@ -322,6 +413,30 @@ test("a retry that works on a roadmap's page leaves the focus in the page", asyn
   assert.ok(focused() && at.place.contains(focused()), "not on the body");
 });
 
+test("a retry that works in a record that is already drawn does not scroll to its title", async () => {
+  const { h, open } = await parts;
+  const { SidePanel } = await import("@dodd/ui");
+  const panel = await open();
+  const drawn = (state: "ready" | "loading" | "error") => h(SidePanel, { record: "T-1", title: "Mine", state, onRetry: () => {}, onClose: () => {}, children: h("p", null, "read") });
+  await panel.draw(drawn("ready"));
+  await panel.draw(drawn("error"));
+  await press(button("Retry"));
+  // jsdom scrolls nothing: what a browser would do is in what the focus is asked for.
+  const scrolled: string[] = [];
+  const focus = page.HTMLElement.prototype.focus;
+  page.HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
+    if (!options?.preventScroll) scrolled.push(this.tagName);
+    focus.call(this, options);
+  };
+  try {
+    await panel.drawAsBrowser(drawn("loading"));
+  } finally {
+    page.HTMLElement.prototype.focus = focus;
+  }
+  assert.equal(focused()?.tagName, "H2");
+  assert.deepEqual(scrolled, []);
+});
+
 test("a dialog that closes over an alert gives the focus back by itself", async () => {
   const { h, open } = await parts;
   const { InlineAlert } = await import("@dodd/ui");
@@ -365,11 +480,34 @@ test("a mission's row says which mission an agent works on", async () => {
   const { h, open } = await parts;
   const { MissionRow, RowList } = await import("@dodd/ui");
   const at = await open("/missions");
-  const row = (title: string) => h(MissionRow, { key: title, title, href: `/missions?mission=${title}`, progress: { total: 0, done: 0 }, session: { startedAt: 0, href: `/sessions?session=${title}` }, now: 0, timeZone: "UTC" });
+  const row = (title: string) => h(MissionRow, { key: title, title, href: `/missions?mission=${title}`, progress: { total: 0, done: 0 }, session: { startedAt: 0, href: `/sessions?session=${title}` }, waiting: { count: 1, href: "/review" }, now: 0, timeZone: "UTC" });
   await at.draw(h(RowList, { label: "Missions", children: [row("Payouts"), row("Webhooks")] }));
   const links = names("a.dodd-working-now");
   assert.equal(new Set(links).size, 2, links.join(" | "));
   assert.match(links[0]!, /^Agent working now.*: Payouts$/);
+  assert.deepEqual(names('a[data-part="fact"]'), ["1 waiting: Payouts", "1 waiting: Webhooks"]);
+});
+
+test("a project's overview says which record an agent works on", async () => {
+  const { h, open } = await parts;
+  const { ProjectPageContext } = await import("@/components/projects/project-context");
+  const { OverviewTab } = await import("@/app/projects/[key]/tabs/overview/OverviewTab");
+  const at = await open("/projects/ATLAS?tab=overview");
+  const asOf = "2026-12-20T10:00:00.000Z";
+  const read = (more: object) => Promise.resolve({ partial: [], counts: {}, asOf, rows: [], ...more });
+  const tree = (branch: string) => ({ repo: "core", branch, path: `/w/${branch}`, usedBy: { href: `/sessions?session=${branch}` }, changedAt: null, missing: false, merged: false, removable: false, changed: 0, unpushed: 0 });
+  const view = {
+    facts: read({ facts: [], feeds: false }), missions: read({}), roadmaps: read({ others: 0 }), tasks: read({ statuses: [] }), activity: read({}),
+    worktrees: read({ worktrees: { rows: [tree("fix/a"), tree("fix/b")], total: 2, state: "ok" } }),
+  };
+  const working = [
+    { session: "a1", task: { id: "T-1", key: null, title: "Retry payouts" }, branch: null, href: "/sessions?session=a1", startedAt: asOf },
+    { session: "a2", task: null, branch: "fix/b", href: "/sessions?session=a2", startedAt: asOf },
+  ];
+  const state = { clock: { now: Date.parse(asOf), timeZone: "UTC" }, ties: { working, missions: {}, partial: [], counts: {}, asOf }, refresh: () => {}, refreshing: false };
+  await at.draw(h(ProjectPageContext.Provider, { value: state as never }, h(OverviewTab, { project: { key: "ATLAS" } as never, view: view as never })));
+  assert.deepEqual(names('[data-part="agents"] a.dodd-working-now'), ["Agent working now: Retry payouts", "Agent working now: Branch fix/b"]);
+  assert.deepEqual(names('[data-part="worktrees"] a[href^="/sessions"]'), ["Agent working now: core, fix/a", "Agent working now: core, fix/b"]);
 });
 
 const missionRecord = (tasks: number) => ({
