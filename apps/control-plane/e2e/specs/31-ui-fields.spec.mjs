@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
 
 const FAMILY = ["colour-field", "editable-collection"];
+const check = checkOn(...FAMILY);
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 const keys = async (page, ...names) => { for (const name of names) await page.keyboard.press(name); };
 /** Time stands still, so a slow machine can't change the gap between two presses; `later` is longer than a double click takes. */
