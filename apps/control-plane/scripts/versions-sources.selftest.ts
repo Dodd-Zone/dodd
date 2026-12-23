@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { loadVersionsPage as Load } from "../lib/pages/versions";
 // @ts-expect-error plain ESM fixture without type declarations
@@ -38,7 +39,7 @@ const noAdvice = (page: Page) => assert.ok(!JSON.stringify(page.install?.packNot
 async function main() {
   const fx = installContractPack("dodd-versions-sources-");
   const ws: string = fx.ws;
-  const beside = `${ws}-beside`; // a pack stands beside the workspace, as docs/setup.md puts it
+  const beside = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-beside-")); // a pack stands beside the workspace, as docs/setup.md puts it
   const prior = process.env.DODD_HOME;
   let close = () => {};
   try {
@@ -105,7 +106,8 @@ async function main() {
             assert.equal(row(page, CONTRACT_PACK_ID)?.installed, "1.0.0", `${label}: the other packs stay`);
             assert.equal(page.about[CONTRACT_PACK_ID]?.kind, "pack", `${label}: with what they hold`);
           }
-          assert.ok(!JSON.stringify([page.partial, page.install?.alerts]).includes(path.basename(ws)), `${label}: without the folders of this PC: ${JSON.stringify([page.partial, page.install?.alerts])}`);
+          const said = JSON.stringify([page.partial, page.install?.alerts]);
+          for (const dir of [ws, beside]) assert.ok(!said.includes(path.basename(dir)), `${label}: without the folders of this PC: ${said}`);
           assert.equal(new Set(page.partial.map((p) => p.name)).size, page.partial.length, `${label}: named once`);
         } finally {
           if (how === "rights") fs.chmodSync(file, mode);

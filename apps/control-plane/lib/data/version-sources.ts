@@ -29,7 +29,9 @@ export function bare(text: string): string {
   const folders = [[STATE_ROOT, "the state folder"], [WORKSPACE_ROOT, "the workspace"], [ROOT, "the core"], ...packs.flatMap((dir) => [[dir, `the pack ${path.basename(dir)}`], [real(dir), `the pack ${path.basename(dir)}`]])] as [string, string][];
   return folders
     .sort(([a], [b]) => b.length - a.length)
-    .reduce((t, [dir, name]) => t.replaceAll(dir, name).replaceAll(dir.replaceAll("\\", "/"), name), text)
+    .flatMap(([dir, name]) => [[dir, name], [dir.replaceAll("\\", "/"), name]] as const)
+    // Only the whole folder: "ws" is not the beginning of "ws-packs".
+    .reduce((t, [dir, name]) => t.replace(new RegExp(`${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-]|\\.\\w)`, "g"), () => name), text)
     .split("\n")[0]!;
 }
 
