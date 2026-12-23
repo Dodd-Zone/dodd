@@ -1,6 +1,4 @@
-/* Tasks page (/tasks), Atlas / Coral: Today groups, the board
-   (columns and cards) and the task inspector's content, with its comments. The list is the page kit's
-   (dodd-page.css). Layout from the design bundle (screens.css, "tasks"); tokens from tokens.css. */
+/* Tasks, Atlas / Coral: the task settings. The list, the board and the panel are dodd-page.css and dodd-tasks.css. Layout from the design bundle (screens.css, "tasks"); tokens from tokens.css. */
 
 .tk-link { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .tk-link:hover { color: var(--accent); }
@@ -8,124 +6,7 @@
 /* Late and overdue are amber everywhere (DS13: "a coral Late fails"); coral is for blocked and failed. */
 .tk-late { color: var(--warn); }
 .tk-dim { color: var(--fg-3); font-size: var(--text-meta); }
-.tk-count { font-size: 12px; color: var(--fg-3); }
 .tk-error { display: flex; gap: 8px; align-items: center; color: var(--danger); font-size: 13px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--danger) 60%, transparent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--danger) 12%, var(--surface-1)); }
-.tk-empty { color: var(--fg-3); font-size: 13px; margin: var(--space-3) 0; }
-.tk-empty-big { font-size: var(--text-body); margin-top: var(--space-6); }
-.tk-clear { color: var(--fg-3); font-size: 13px; margin: 0; }
-.tk-spacer { flex: 1; }
-
-/* The tag shape is shared with StatusTag in components.css. */
-.tk-chip { min-width: 0; color: var(--fg-3); }
-.tk-chip .i { width: 13px; height: 13px; }
-/* Chips an installed package adds to a task (task detail and Work rows). */
-.tk-pack-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-/* A long project slug ends in an ellipsis inside its card (the title has it whole). */
-.tk-chip-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-/* A label chip keeps its 1 px line border so it never reads as a status tag (DS 3.4, v0.61 N6). */
-.tk-chip.tk-label { box-sizing: border-box; border: 1px solid var(--line); }
-.tk-chip[data-tone="accent"] { color: var(--accent); background: var(--accent-weak); }
-.tk-chip[data-tone="danger"] { color: var(--danger); background: var(--danger-weak); }
-.tk-chip[data-tone="warn"] { color: var(--warn); background: var(--warn-weak); }
-
-/* Rows (Today, List) */
-.tk-rows { display: flex; flex-direction: column; }
-/* A register row (frames 0153, 0117): key and status tag with the checklist count on the right, the title,
-   then the facts line. Three lines at every width; the facts wrap inside the row, so nothing runs past the list (B24). */
-button.tk-row {
-  all: unset; box-sizing: border-box; cursor: pointer; display: grid; align-items: center; column-gap: 12px; row-gap: 4px; min-height: 48px; width: 100%;
-  grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head steps" "title title" "meta meta";
-  padding: 12px 14px;
-}
-button.tk-row > .tk-row-head { grid-area: head; display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-button.tk-row > .tk-row-steps { grid-area: steps; font: 12px var(--font-mono); color: var(--fg-3); }
-button.tk-row > .tk-row-title { grid-area: title; }
-button.tk-row > .tk-meta { grid-area: meta; }
-.tk-rows > button.tk-row + button.tk-row { border-top: 1px solid var(--line); }
-button.tk-row:hover { background: var(--surface-2); }
-button.tk-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-button.tk-row[data-selected="true"] { background: var(--surface-2); }
-button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="dropped"] .tk-row-title { color: var(--fg-3); text-decoration: line-through; }
-.tk-row-id { font: 600 12px var(--font-mono); color: var(--technical); }
-.tk-row-title { color: var(--fg); font-weight: 500; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
-.tk-meta { display: flex; gap: 4px 0; align-items: center; flex-wrap: wrap; min-width: 0; font: 12px var(--font-mono); color: var(--fg-3); }
-.tk-meta > * { margin-right: 10px; }
-.tk-meta-item { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; color: var(--fg-3); font: 12px var(--font-mono); white-space: nowrap; }
-.tk-meta-item + .tk-meta-item::before, .tk-meta-item + .badge::before { content: none; }
-.tk-meta-item[data-tone="danger"] { color: var(--danger); }
-.tk-meta-item[data-tone="warn"] { color: var(--warn); }
-.tk-meta-item[data-tone="accent"] { color: var(--accent); }
-
-/* Today groups: a group is a panel; a late or due group edges in its signal color. */
-.tk-today { display: flex; flex-direction: column; gap: var(--tile-gap); }
-.tk-group {
-  background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile);
-  padding: 14px 16px; display: flex; flex-direction: column; gap: var(--space-4);
-}
-.tk-group[data-tone="danger"] { border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
-.tk-group[data-tone="warn"] { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
-.tk-group[data-tone="accent"] { border-color: var(--accent-line); }
-.tk-group-head {
-  all: unset; cursor: pointer; display: flex; gap: var(--space-4); align-items: baseline;
-  font: 500 13px var(--font-mono); color: var(--fg-3); padding: 0 var(--space-2);
-}
-.tk-group-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
-.tk-group[data-tone="danger"] .tk-group-head { color: var(--danger); }
-.tk-group[data-tone="warn"] .tk-group-head { color: var(--warn); }
-
-/* Board (frame 0152): one grid. The status heads run across the top once; a lane (project, priority, owner) is a
-   band across all columns; each cell is a drop target. It scrolls sideways when the columns do not fit. */
-.tk-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tk-board-wrap { display: flex; flex-direction: column; gap: var(--space-4); min-height: 0; }
-/* An edge fade on each side that has more columns (BoardView sets data-more-*), so a cut column reads as "scroll". */
-.tk-board-scroll { position: relative; min-width: 0; }
-.tk-board-scroll::before, .tk-board-scroll::after {
-  content: ""; position: absolute; top: 1px; bottom: 1px; width: 40px; z-index: 2; pointer-events: none; opacity: 0; transition: opacity 120ms;
-}
-.tk-board-scroll::before { left: 1px; background: linear-gradient(to right, var(--surface-0), transparent); }
-.tk-board-scroll::after { right: 1px; background: linear-gradient(to left, var(--surface-0), transparent); }
-.tk-board-scroll[data-more-left]::before, .tk-board-scroll[data-more-right]::after { opacity: 1; }
-.tk-board {
-  display: grid; overflow-x: auto; align-items: stretch; gap: 1px; border: 1px solid var(--line); border-radius: var(--radius-tile);
-  background: var(--line); /* the 1px gaps are the grid's rules */
-}
-.tk-col-head {
-  display: flex; align-items: center; gap: 8px; padding: 10px 12px;
-  font: 500 12px var(--font-mono); color: var(--fg-2); position: sticky; top: 0; background: var(--surface-1); z-index: 1;
-}
-.tk-col-head[data-cat="active"] { color: var(--info); }
-.tk-col-head[data-cat="waiting"] { color: var(--warn); }
-.tk-col-head[data-cat="blocked"] { color: var(--danger); }
-.tk-col-head[data-cat="closed"] { color: var(--ok); }
-.tk-col-head .tk-count { font: inherit; color: inherit; letter-spacing: 0; text-transform: none; }
-.tk-col-head .tk-count:last-child { margin-left: auto; }
-.tk-lane-head {
-  grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--surface-0);
-  font: 500 12px var(--font-mono); color: var(--tk-lane, var(--fg-2));
-}
-.tk-lane-head .tk-pdot { margin-right: 0; }
-.tk-lane-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tk-lane-head .tk-count { font: inherit; color: inherit; }
-.tk-col {
-  display: flex; flex-direction: column; gap: 8px; min-height: 96px; padding: 10px; min-width: 0;
-  background: var(--surface-0);
-}
-.tk-col[data-drop="true"] { background: var(--accent-weak); }
-.tk-card {
-  background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-lg);
-  padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; cursor: grab; min-width: 0;
-}
-.tk-card:hover { border-color: var(--line-strong); }
-.tk-card:active { cursor: grabbing; }
-.tk-card[data-selected="true"] { border-color: var(--accent); }
-.tk-card-top { display: flex; align-items: center; gap: 8px; }
-.tk-card-top .tk-card-prio { margin-left: auto; display: inline-flex; }
-.tk-card-open { all: unset; cursor: pointer; display: block; }
-.tk-card-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
-.tk-card-title { color: var(--fg); font-weight: 500; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
-.tk-card-foot { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; font: 12px var(--font-mono); color: var(--fg-3); min-width: 0; }
-.tk-drop { border: 1px dashed var(--accent); border-radius: var(--radius-lg); min-height: 48px; display: grid; place-items: center; color: var(--accent); font: 12px var(--font-mono); background: var(--accent-weak); }
-.tk-board-hint { margin: 0; font-family: var(--font-mono); }
 
 /* A row of controls (Task settings) */
 
@@ -136,155 +17,36 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 }
 .tk-filters input { min-width: 220px; }
 
-/* Task panel: always inside the page frame's Inspector, where tk-detail--inspector drops this frame. */
-.tk-detail {
-  margin: 14px 28px 14px 0;
-  border: 1px solid var(--line); border-radius: var(--radius-tile); background: var(--surface-1);
-  min-height: 0; overflow: auto;
-  padding: 16px 18px; display: flex; flex-direction: column; gap: var(--space-5); font-size: var(--text-body);
-}
-.tk-save { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ok); }
-.tk-save[data-state="saving"] { color: var(--fg-3); }
-.tk-save[data-state="dirty"] { color: var(--warn); }
-.tk-save[data-state="invalid"] { color: var(--danger); }
+/* The close button and the fields of a dialog. */
 .tk-close { width: 40px; min-height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--fg-3); cursor: pointer; }
 .tk-close:hover { color: var(--fg); }
 .tk-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
-.tk-title-input {
-  font: 600 18px/22px var(--font-display); color: var(--fg); background: var(--field-ground); width: 100%; box-sizing: border-box;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 6px 12px; min-height: var(--field-height);
-}
-.tk-title-input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-line); }
-.tk-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
 .tk-field { display: flex; flex-direction: column; gap: 3px; margin: 5px 0; font-size: 13px; color: var(--fg-3); min-width: 0; }
 .tk-field input, .tk-field select, .tk-field .sel {
   font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); min-height: var(--field-height);
   border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 0 10px; min-width: 0; color-scheme: dark;
 }
 .tk-field input:focus, .tk-field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.tk-field input::placeholder { color: var(--fg-3); }
-.tk-date { display: flex; flex-direction: column; gap: 4px; align-items: stretch; } /* the hint goes under the field: inline it was clipped ("Fr") */
-.tk-date em { font-style: normal; font-size: 12px; }
-.tk-seg { display: flex; width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-1); }
-.tk-seg button { all: unset; box-sizing: border-box; flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 0 12px; cursor: pointer; font-size: 13px; color: var(--fg-3); border-right: 1px solid var(--line); }
-.tk-seg button:last-child { border-right: 0; }
-.tk-seg button[data-on="true"] { background: var(--surface-0); color: var(--fg); }
-.tk-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.tk-ai {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; color: var(--fg); padding: 10px 12px;
-  background: var(--accent-weak); border: 1px solid var(--accent); border-radius: var(--radius-lg);
-}
-.tk-ai > .i { color: var(--accent); }
-.tk-ai > span { flex: 1; min-width: 180px; }
-.tk-field-label { font: 500 12px var(--font-mono); color: var(--fg-3); margin-bottom: 6px; }
-.tk-checklist { display: flex; flex-direction: column; gap: 2px; }
-.tk-check { display: flex; gap: 10px; align-items: center; min-height: 36px; font-size: 14px; color: var(--fg); cursor: pointer; }
-.tk-check input { width: 18px; height: 18px; accent-color: var(--accent); }
-.tk-notes textarea {
-  width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: 13px; line-height: 1.5;
-  color: var(--fg); background: var(--field-ground); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 8px 10px; resize: vertical;
-}
-.tk-notes textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.tk-notes-bar { display: flex; gap: 8px; margin-top: var(--space-3); }
-.tk-conflict { flex-wrap: wrap; align-items: flex-start; margin-top: var(--space-3); }
-.tk-conflict-text { flex: 1 1 240px; }
-.tk-conflict pre { white-space: pre-wrap; max-height: 12em; overflow: auto; color: var(--fg); font: 12px var(--font-mono); }
-.tk-conflict-actions { display: flex; gap: 8px; }
+.tk-field input::placeholder { color: var(--fg-3); } /* the hint goes under the field: inline it was clipped ("Fr") */
 .tk-error .abtn { flex: none; white-space: nowrap; }
-.tk-field-error { color: var(--danger); font-size: 12px; line-height: 16px; }
-.tk-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
-.tk-facts dt { color: var(--fg-3); font: 500 12px/20px var(--font-mono); }
-.tk-facts dd { margin: 0; color: var(--fg); font-size: 13px; word-break: break-word; }
-.tk-facts code { font: 12px var(--font-mono); }
-.tk-facts a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 
-/* Read mode (TaskRead): the task as text, links you can open or copy. */
-.tk-read { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
-.tk-read-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.tk-read-section { min-width: 0; }
-.tk-read-section .tx { font-size: 14px; color: var(--fg); }
-.tk-read-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .tk-link {
   display: inline-flex; align-items: center; gap: 5px; max-width: 100%; color: var(--fg); font: inherit; font-size: 13px;
   text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; overflow-wrap: anywhere;
 }
 .tk-link .i { color: var(--fg-3); flex: none; }
-.tk-link-path { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; max-width: 100%; cursor: copy; color: var(--fg); font-size: 13px; font-family: var(--font-mono); border-bottom: 1px dashed var(--line-strong); overflow-wrap: anywhere; }
-.tk-link-path:hover { border-bottom-color: var(--accent); }
-.tk-link:focus-visible, .tk-link-path:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
-.tk-toast { position: sticky; bottom: 0; display: flex; justify-content: flex-end; pointer-events: none; min-height: 0; }
-.tk-toast > span {
-  display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ok); background: var(--surface-0);
-  border: 1px solid color-mix(in srgb, var(--ok) 60%, transparent); border-radius: var(--radius-full); padding: 4px 12px;
-  pointer-events: auto; user-select: text; overflow-wrap: anywhere;
-}
-.tk-toast > span[data-ok="false"] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); border-radius: var(--radius-lg); }
-
-/* The inspector's column is narrow wherever it sits, so a phone is the only width that stacks the fields. */
-@media (max-width: 760px) {
-  .tk-fields { grid-template-columns: minmax(0, 1fr); }
-  .tk-seg button { min-height: 42px; }
-}
-
-/* ---- Comments (TaskComments.tsx): you in the accent, agents in grey ---- */
-.tc { display: flex; flex-direction: column; gap: 8px; }
-.tc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.tc-item { padding: 10px 12px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid transparent; min-width: 0; }
-.tc-item[data-author="me"] { background: color-mix(in srgb, var(--accent) 8%, var(--surface-2)); border-color: var(--accent-line); }
-.tc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
-.tc-who { font-size: 12px; font-weight: 600; color: var(--fg); }
-.tc-item[data-author="me"] .tc-who { color: var(--accent); }
-.tc-kind { color: var(--fg-3); }
-.tc-when { font-size: 12px; color: var(--fg-faint); }
-.tc-session { font-family: var(--font-mono); font-size: 12px; color: var(--accent); margin-left: auto; }
-.tc-item .tx { font-size: 13px; }
-/* A sticky box stops short of the scroller's own padding, so the panel's bottom padding (--tk-inset) is added back. */
-.tc-composer { position: sticky; bottom: calc(-1 * var(--tk-inset, 0px)); z-index: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 calc(8px + var(--tk-inset, 0px)); background: var(--tk-sticky, var(--surface-0)); }
-.c-inspector { --tk-sticky: var(--surface-1); --tk-inset: 14px; }
-.rg-inspector { --tk-sticky: var(--surface-0); }
-.rg-inspector[data-mode="sheet"] { --tk-sticky: var(--surface-1); }
-.tc-compose { display: flex; gap: 8px; align-items: flex-end; }
-.tc-compose textarea {
-  flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); resize: vertical;
-  border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 8px 10px; color-scheme: dark;
-}
-.tc-compose textarea:focus { outline: none; border-color: var(--accent); }
-.tc-empty { margin: 0; }
+.tk-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius); }
 
 /* A project's color mark. */
 .tk-pdot { display: inline-block; width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--fg-4); margin-right: 6px; vertical-align: middle; }
-.tk-chip .tk-pdot { margin-right: 0; }
 
-/* Labels and project as chips inside one field (components/tasks/Pickers.tsx). */
-.tk-tags {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: var(--field-height); padding: 4px 8px; box-sizing: border-box;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--field-ground); cursor: text; min-width: 0;
-}
-.tk-tags[data-focus] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.tk-field .tk-tags input, .tk-tags input {
-  flex: 1 1 80px; min-width: 60px; min-height: 26px; padding: 0 2px; border: 0; background: transparent; box-shadow: none;
-  font: inherit; font-size: 13px; color: var(--fg); outline: none;
-}
+/* A picked path as a chip (components/tasks/PathPicker.tsx). */
 .tk-tag { color: var(--fg); padding-right: 3px; }
 .tk-tag em { font-style: normal; font-size: 12px; color: var(--fg-3); }
 .tk-tag button { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg-3); cursor: pointer; }
 .tk-tag button:hover { color: var(--fg); background: var(--surface-0); }
 .tk-tag button:focus-visible { outline: 2px solid var(--accent); }
 .sel-option[data-action] .sel-option-label { color: var(--accent); display: inline-flex; align-items: center; gap: 6px; }
-
-/* Group sections (Today, List) and board lanes. */
-.tk-gsec { display: flex; flex-direction: column; gap: var(--space-3); }
-.tk-gsec-head {
-  display: flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; background: transparent; color: var(--fg); cursor: pointer; text-align: left;
-  font: 600 14px var(--font-display);
-}
-.tk-gsec-head > .i { transition: transform 120ms; transform: rotate(90deg); }
-.tk-gsec-head[aria-expanded="false"] > .i { transform: none; }
-.tk-gsec-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
-.tk-gsec-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tk-gsec-body { display: flex; flex-direction: column; gap: var(--space-3); }
-
-.tk-field em { font-style: normal; font-size: 12px; }
 
 /* Tasks, Settings (/tasks/settings). */
 /* Frame 0155: the sections in a side list, each section a panel, and a save bar pinned to the bottom while there is
@@ -340,64 +102,18 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .ts-up { transform: rotate(-90deg); }
 .ts-down { transform: rotate(90deg); }
 
-/* A chip never widens the task panel: its text is cut with an ellipsis and
-   shown whole on hover (title). */
-.tk-tags { min-width: 0; max-width: 100%; }
+/* A chip never widens its dialog: its text is cut with an ellipsis and shown whole on hover (title). */
 .tk-tag { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .tk-tag > .tk-pdot, .tk-tag > button, .tk-tag > em { flex: 0 0 auto; }
 .tk-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tk-detail { overflow-x: hidden; }
-.tk-title-input { min-width: 0; text-overflow: ellipsis; }
 
-/* The task inside the Inspector: the Inspector is the frame, so the panel's own border, margin and scroll go. */
-.tk-detail.tk-detail--inspector { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; overflow: visible; }
-.c-inspector-actions .tk-save { margin-left: auto; }
+/* The actions of the old Inspector. */
 .c-inspector-actions .abtn { min-height: 36px; }
 @media (max-width: 760px) {
   .c-inspector-actions .abtn { min-height: 44px; }
 }
 
-/* A session on the task: its id, its agent, and the copy-only resume command (errata E1). */
-.tk-session { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
-.tk-session .tk-dim { font-size: 12px; }
-
-/* The weekly plan (WeekPlan): one column per day that has something on it. */
-.wk { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.wk-sum { margin: 0; display: flex; align-items: baseline; gap: 6px; color: var(--fg-3); font-size: 13px; }
-.wk-sum .i { flex: none; align-self: center; }
-.wk-sum--apart { margin-top: calc(-1 * var(--space-2)); padding-left: 20px; }
-.wk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(220px, calc((100% - 6 * var(--space-3)) / 7)), 1fr)); gap: var(--space-3); align-items: start; }
-.wk-apart { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
-.wk-apart-h { margin: 0; font: 600 14px var(--font-display); color: var(--fg); }
-.wk-grid--apart { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-.wk-col { scroll-margin-top: var(--space-4); }
-.wk-col { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-4); border-radius: var(--radius-tile); background: var(--surface-0); border: 1px solid var(--line); }
-.wk-col-h { display: flex; align-items: baseline; gap: 6px; margin: 0 0 2px; font: 500 var(--text-label) var(--font-mono); color: var(--fg-3); }
-.wk-col-h .s-count { margin-left: auto; }
-/* Overdue: an amber edge, no tint (DS5, DS13, v0.61 N2 and S5). */
-.wk-col[data-kind="overdue"] { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
-.wk-col[data-kind="overdue"] .wk-col-h { color: var(--warn); }
-.wk-col[data-kind="today"] { border-color: var(--accent-line); }
-.wk-col[data-kind="today"] .wk-col-h { color: var(--accent); }
-.wk-col[data-kind="later"], .wk-col[data-kind="none"] { border-style: dashed; }
-.wk-col-note, .wk-col-empty { margin: 0; font-size: 12px; color: var(--fg-faint); }
-.wk-task {
-  --c: var(--fg-4); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; width: 100%; box-sizing: border-box; min-height: 36px;
-  padding: 6px 10px; border-radius: var(--radius); background: var(--surface-1); border: 1px solid transparent; box-shadow: inset 3px 0 0 var(--c);
-  font: inherit; font-size: 13px; color: var(--fg-2); cursor: pointer; text-align: left;
-}
-.wk-task:hover { border-color: var(--line-strong); color: var(--fg); }
-.wk-task:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.wk-task[aria-current="true"] { border-color: var(--accent); color: var(--fg); }
-.wk-task-ref { font: 12px var(--font-mono); color: var(--fg-faint); }
-.wk-task-title { min-width: 0; max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.wk-task-facts { font-size: 12px; color: var(--fg-3); }
-@media (max-width: 760px) {
-  .wk-grid, .wk-grid--apart { grid-template-columns: minmax(0, 1fr); }
-  .wk-task { min-height: 44px; }
-}
-
-/* Paths: task references and project directories (PathList, PathPicker). */
+/* Paths: project directories (PathList, PathPicker). */
 .tk-paths { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .tk-paths ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .tk-paths li { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 4px; border-radius: var(--radius); color: var(--fg); font-size: 13px; }
@@ -407,7 +123,6 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .tk-paths li > .i { flex: 0 0 auto; color: var(--fg-3); }
 .tk-path-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 13px; }
 .tk-paths-add { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
-.tk-refs { display: flex; flex-direction: column; gap: 4px; }
 .ts-subrow td { padding-top: 0; }
 .ts-dirs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 0 8px 38px; }
 .ts-dirs-label { display: block; font-size: 12px; color: var(--fg-3); margin-bottom: 4px; }
@@ -444,10 +159,6 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
 .ts-registered { margin: 0; }
 .ts-registered code { overflow-wrap: anywhere; }
 
-@media (max-width: 760px) {
-  .tk-quick-row { gap: 8px; }
-}
-
 @media (max-width: 1100px) {
   .ts-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
   /* The side list becomes one chip row that scrolls sideways (0156). */
@@ -465,30 +176,12 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
   .ts-icon { width: 44px; height: 44px; }
 }
 
-/* The task editor on a phone: every control is a 44px target (B19). A label's remove button keeps its small
+/* On a phone every control is a 44px target (B19). A chip's remove button keeps its small
    look; its box is 44px and its negative margins keep the tag one line tall. */
 @media (max-width: 760px) {
-  .tk-seg button { min-height: 44px; }
-  .tk-tags { padding-top: 0; padding-bottom: 0; }
-  .tk-field .tk-tags input, .tk-tags input { min-height: 44px; }
   .tk-tag button { width: 44px; height: 44px; margin: -13px -13px -13px -12px; border-radius: 0; background: transparent; }
   .tk-tag button:hover { background: transparent; }
-  .tc-compose .btn.tiny, .tc-compose button { min-height: 44px; }
 }
-
-/* An engine placeholder (Q87): what a later release adds, drawn as a dashed note, never a control. */
-.tk-engine { margin: 0; padding: 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius); text-align: center; font: 12px var(--font-mono); color: var(--fg-3); }
-/* The status in the inspector reads like the register's tag (square, its category's colour). */
-.tk-pill[data-cat="active"] { color: var(--info); background: var(--info-weak); }
-.tk-pill[data-cat="waiting"] { color: var(--warn); background: var(--warn-weak); }
-.tk-pill[data-cat="blocked"] { color: var(--danger); background: var(--danger-weak); }
-.tk-pill[data-cat="closed"] { color: var(--ok); background: var(--ok-weak); }
-
-/* Today's groups are register panels: the heading, then rows edge to edge (frame 0113). */
-.tk-group { padding: 12px 0 0; gap: var(--space-3); overflow: hidden; }
-.tk-group-head { padding: 0 14px; font: 500 12px var(--font-mono); }
-.tk-group > .tk-rows { border-top: 1px solid var(--line); }
-.tk-group > .tk-empty { padding: 0 14px 12px; margin: 0; }
 
 /* Phone Task settings (0156): each row is a compact card of two columns; long values take the full width. */
 @media (max-width: 760px) {
@@ -496,10 +189,4 @@ button.tk-row[data-status="done"] .tk-row-title, button.tk-row[data-status="drop
   .ts-table td[data-label="Name"], .ts-table td[data-label="Description"], .ts-table td[data-label="About"], .ts-table td[data-label="Label"], .ts-table td.ts-actions { grid-column: 1 / -1; }
   .ts-table tr.ts-subrow { padding-top: 0; }
   .ts-table td[data-label="On the board"] input { width: 22px; height: 22px; }
-}
-
-.tk-narrow-only { display: none; }
-@media (max-width: 760px) {
-  .tk-narrow-only { display: inline; }
-  .tk-wide-only { display: none; }
 }
