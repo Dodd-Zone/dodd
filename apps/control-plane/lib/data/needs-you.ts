@@ -5,7 +5,7 @@ import "server-only";
 // its own; one that fails is named in `unchecked` instead of read as "nothing
 // wrong".
 
-import { listDecisions } from "@dodd/tasks";
+import { readDecisions, type Decision } from "@dodd/tasks";
 import type { JobWithState } from "@dodd/jobs";
 import { STATE_ROOT } from "@/lib/config";
 import { contributions } from "@/lib/data/contributions";
@@ -28,7 +28,7 @@ function offReason(s: ReturnType<typeof schedulerState>): string | null {
 
 export async function loadNeedsYou() {
   const contrib = contributions();
-  const [reports, inbound, jobs, tasks, untracked, questions, lessons, releases] = await Promise.allSettled([
+  const [reports, inbound, jobs, tasks, untracked, decisions, lessons, releases] = await Promise.allSettled([
     getReports(),
     getInbound(),
     getJobs(),
@@ -37,11 +37,15 @@ export async function loadNeedsYou() {
     // The session reader is a child process; a short limit keeps a slow
     // transcript folder from holding anything up (there is then no notice).
     timed("untracked sessions", () => untrackedSessions(4_000)),
-    Promise.resolve().then(() => timed("decisions", () => listDecisions(STATE_ROOT, { open: true }))),
+    Promise.resolve().then(() => timed("decisions", () => readDecisions(STATE_ROOT, { open: true }))),
     Promise.resolve().then(() => timed("lessons", () => getLessonsState())),
     // Local tags only (release-check fetches them), so no network here.
     releasesWaiting(),
   ]);
+
+  // The questions that could be read; `unchecked` says when one of them couldn't.
+  const questions: PromiseSettledResult<Decision[]> = decisions.status === "fulfilled" ? { status: "fulfilled", value: decisions.value.decisions } : decisions;
+  const questionsShort = decisions.status === "rejected" || decisions.value.unread.length > 0;
 
   const jobList: JobWithState[] = jobs.status === "fulfilled" ? jobs.value.states : [];
   const attention = buildAttention({
@@ -77,7 +81,7 @@ export async function loadNeedsYou() {
 
   // Which sources could not be consulted. Named explicitly so an
   // all-clear is never claimed over data we failed to read.
-  const unchecked = (
+  const unchecked: string[] = (
     [
       ["jobs", jobs],
       ["reports", reports],
@@ -88,6 +92,7 @@ export async function loadNeedsYou() {
   )
     .filter(([, r]) => r.status === "rejected")
     .map(([name]) => name);
+  if (questionsShort) unchecked.push("questions");
 
   return { contrib, reports, inbound, jobs, tasks, untracked, questions, lessons, releases, jobList, attention, unchecked };
 }

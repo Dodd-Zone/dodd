@@ -1,0 +1,138 @@
+// @selftest react-server
+// GET /api/brief and the loader behind it and Needs you (lib/data/needs-you.ts) on made-up workspaces: a job
+// history or a question that can't be read is named as not checked, and nothing is then called fine. Only what is
+// missing is empty; damaged and not allowed are said. Temp folders only. Each workspace is read in its own
+// process, as a fresh dashboard would: the run history is opened once per process.
+//
+//   node --conditions=react-server --import tsx scripts/brief.selftest.ts
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SELF = fileURLToPath(import.meta.url);
+
+async function readOne() {
+  const { GET } = await import("../app/api/brief/route");
+  const { loadNeedsYou } = await import("../lib/data/needs-you");
+  const brief = await (await GET(new Request("http://localhost/api/brief"))).text();
+  const { unchecked, jobList } = await loadNeedsYou();
+  process.stdout.write(`\nBRIEF ${JSON.stringify({ brief, unchecked, jobs: jobList.length })}\n`);
+  process.exit(0);
+}
+
+const made: string[] = [];
+const temp = (name: string) => { const dir = fs.mkdtempSync(path.join(tmpdir(), `dodd-brief-${name}-`)); made.push(dir); return dir; };
+const put = (ws: string, rel: string, text: string) => {
+  fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+  fs.writeFileSync(path.join(ws, rel), text);
+};
+const workspace = (files: Record<string, string> = {}) => {
+  const ws = temp("ws");
+  put(ws, "dodd.config.yaml", "moduleRoots: []\n");
+  fs.mkdirSync(path.join(ws, "content"));
+  for (const [rel, text] of Object.entries(files)) put(ws, rel, text);
+  return ws;
+};
+const home = temp("home");
+const gh = path.join(home, "fake-gh.mjs");
+fs.writeFileSync(gh, 'console.log("[]");\n');
+
+const read = (ws: string): { brief: string; unchecked: string[]; jobs: number } => {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env, DODD_HOME: ws, DODD_SCHEDULER: "0", DODD_GH_BIN: gh,
+    HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CODEX_HOME: path.join(home, ".codex"), AGY_HOME: path.join(home, ".agy"), ANTIGRAVITY_HOME: path.join(home, ".antigravity"),
+  };
+  for (const key of ["DODD_STAGING", "DODD_WORKSPACE", "DODD_GH_ACCOUNTS"]) delete env[key];
+  const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF, "read"], { env, encoding: "utf8" });
+  const line = run.stdout.split("\n").find((l) => l.startsWith("BRIEF "));
+  assert.ok(line, `no answer: ${run.stderr.slice(-800)}`);
+  return JSON.parse(line.slice(6));
+};
+
+let passed = 0;
+let failed = 0;
+const check = async (name: string, fn: () => unknown) => {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`OK   ${name}`);
+  } catch (err) {
+    failed += 1;
+    console.log(`FAIL ${name}\n${String((err as Error)?.stack ?? err).split("\n").slice(0, 8).join("\n")}`);
+  }
+};
+/** `fn` while the file or folder may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
+const shut = (file: string, fn: () => void) => {
+  const mode = fs.statSync(file).mode;
+  fs.chmodSync(file, 0);
+  try {
+    let open = true;
+    try { if (fs.statSync(file).isDirectory()) fs.readdirSync(file); else fs.readFileSync(file); } catch { open = false; }
+    if (open) console.log(`  --  ${path.basename(file)} can't be shut here`);
+    else fn();
+  } finally {
+    fs.chmodSync(file, mode);
+  }
+};
+
+async function main() {
+  const { askDecision } = await import("@dodd/tasks");
+  const asked = (ws: string, question: string) => askDecision(path.join(ws, ".dodd"), { question, options: ["yes", "no"], asked_by: { kind: "session", ref: "made-up-session" } });
+  const said = (brief: string, name: string) => new RegExp(`^Not checked: .*\\b${name}\\b`, "m").test(brief) && new RegExp(`could not read: .*\\b${name}\\b`).test(brief);
+
+  await check("missing is empty: no questions folder and no run history yet", () => {
+    const { brief, unchecked } = read(workspace());
+    assert.deepEqual(unchecked.filter((n) => n === "jobs" || n === "questions"), []);
+    assert.doesNotMatch(brief, /Health unknown|Questions waiting|Not checked: .*(jobs|questions)/);
+  });
+
+  await check("a damaged question is named as not checked, and the others are still listed", () => {
+    const ws = workspace({ ".dodd/decisions/Q-damaged1.json": "{" });
+    const alone = read(ws);
+    assert.ok(alone.unchecked.includes("questions") && said(alone.brief, "questions"), alone.brief);
+    assert.match(alone.brief, /^Questions waiting for an answer: unknown/m);
+    assert.doesNotMatch(alone.brief, /^Nothing\.$/m);
+    asked(ws, "Ship on Friday?");
+    const both = read(ws);
+    assert.match(both.brief, /^Questions waiting for an answer: at least 1 \(not all could be read\)$/m);
+    assert.match(both.brief, /Ship on Friday\?/);
+    assert.ok(said(both.brief, "questions"), both.brief);
+  });
+
+  await check("a question, or the questions folder, that may not be opened is named the same way", () => {
+    const ws = workspace();
+    const q = asked(ws, "Which port?");
+    for (const rel of [`.dodd/decisions/${q.id}.json`, ".dodd/decisions"]) {
+      shut(path.join(ws, rel), () => {
+        const { brief, unchecked } = read(ws);
+        assert.ok(unchecked.includes("questions") && said(brief, "questions"), brief);
+        assert.match(brief, /^Questions waiting for an answer: unknown/m);
+        assert.doesNotMatch(brief, /^Nothing\.$/m);
+      });
+    }
+  });
+
+  await check("a run history that is damaged or may not be opened: job health is unknown, never all healthy", () => {
+    const history = ".dodd/jobs/run-state.db";
+    const damaged = workspace({ [history]: "this is not a database, and long enough to be read as one\n".repeat(20) });
+    const ws = workspace({ [history]: "" });
+    const answers = [read(damaged)];
+    shut(path.join(ws, history), () => { answers.push(read(ws)); });
+    for (const { brief, unchecked, jobs } of answers) {
+      assert.ok(unchecked.includes("jobs") && said(brief, "jobs"), brief);
+      assert.match(brief, /^Health unknown: job data could not be read\.$/m);
+      assert.doesNotMatch(brief, /all healthy|^Nothing\.$/m);
+      assert.equal(jobs, 0);
+    }
+  });
+
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+  console.log(`\nbrief selftest: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+if (process.argv[2] === "read") void readOne();
+else void main();

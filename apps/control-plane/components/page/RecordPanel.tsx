@@ -37,8 +37,8 @@ export interface RecordKind<T extends object, R = never> {
   from: string;
   /** The list, for a record's page that has nothing to show: { href: "/missions", label: "All missions" }. */
   all: Crumb;
-  /** The address of its own page. */
-  page?: (id: string) => string;
+  /** The address of its own page. `query`: that of the list, for what goes along: its filter, the open part of the record. */
+  page?: (id: string, query: URLSearchParams) => string;
   /** The id of a row's record. */
   of: (row: R) => string;
   /** What the row knows already, shown while the rest is read. */
@@ -111,10 +111,11 @@ const within = (form: "sheet" | undefined, panel: ReactNode) => (form ? <div cla
 function RecordPanel<T extends object>({ kind, id, form, listHref, takeFocus, onClose }: { kind: RecordKind<T>; id: string; form?: "sheet"; listHref: string; takeFocus: boolean; onClose: () => void }) {
   const { list, rows, asOf } = useContext(ListContext);
   const read = useRecord<T>(kind.from, id, { listAsOf: asOf, follow: kind.follow });
+  const query = useSearchParams();
   const covers = usePanelForm(form) === "page";
   usePhoneBack(covers ? listHref : null, onClose);
   const row = (rows as never[]).find((r) => kind.of(r) === id);
-  return <RecordFrame kind={kind} id={id} read={read} known={row && kind.known?.(row)} panel={{ form, list, takeFocus, onClose, as: Link, fullPage: read.state === "missing" || read.gone ? undefined : kind.page?.(id) }} />;
+  return <RecordFrame kind={kind} id={id} read={read} known={row && kind.known?.(row)} panel={{ form, list, takeFocus, onClose, as: Link, fullPage: read.state === "missing" || read.gone ? undefined : kind.page?.(id, new URLSearchParams(query)) }} />;
 }
 
 /** The record in the Side panel, in all its states. Without `panel` it is a part of its own page. */

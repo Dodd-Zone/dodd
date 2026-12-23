@@ -31,14 +31,14 @@ export function RecordPage<T extends object>({ kind, id, view, trail, events, ov
   // The stream stays open while the page is read again (`pageAsOf` is empty then): a change in that time would be lost.
   const { changed } = usePageRefresh(read.pageAsOf, read.asOf ? events : undefined, view);
   useAdoptedEntries();
-  // What opens over the record, and the sections' clocks, go by when the record was read.
-  const host = useMemo(() => ({ rows: [], asOf: read.asOf, changed }), [read.asOf, changed]);
+  // What opens over the record, and the sections' clocks, go by when the page was read.
+  const host = useMemo(() => ({ rows: [], asOf: read.pageAsOf, changed }), [read.pageAsOf, changed]);
   return (
     <>
       <PageTitle inPage title={(read.record && kind.header(read.record).title) || id} trail={trail(read.record)} />
       <div className="dodd-page dodd-record">
         <ListContext.Provider value={host}><RecordFrame kind={kind} id={id} read={read} />{over}</ListContext.Provider>
-        {read.state === "missing" ? <p data-part="all"><TextLink as={Link} href={kind.all.href} label={kind.all.label} /></p> : null}
+        {read.state === "missing" || read.gone ? <p data-part="all"><TextLink as={Link} href={kind.all.href} label={kind.all.label} /></p> : null}
       </div>
     </>
   );

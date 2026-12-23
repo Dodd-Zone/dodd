@@ -82,6 +82,32 @@ void (async () => {
     assert.equal(row?.date, "2026-01-11");
   });
 
+  await check("an inbox note's age is counted in the workspace's days, east and west of UTC", AHEAD, async () => {
+    const { contentHealth } = await import("../lib/data/content-health");
+    const { bumpContentGeneration } = await import("../lib/content-watch");
+    const note = (day: string) => fs.writeFileSync(path.join(root, "content", "inbox", `${day}-note.md`), `---\ncaptured: "${day}"\n---\n\nBody.\n`);
+    const realNow = Date.now;
+    /** The age of the note written on `day`, with the clock at `at`; absent: not old yet (14 days or less). */
+    const age = async (zone: string, at: string, day: string) => {
+      process.env.TZ = zone;
+      bumpContentGeneration(); // no list kept from before: the clock here is another one
+      Date.now = () => Date.parse(at);
+      try {
+        return (await contentHealth(() => [])).staleInbox.find((r) => r.id.endsWith(`${day}-note.md`))?.ageDays;
+      } finally {
+        Date.now = realNow;
+      }
+    };
+    note("2026-12-05");
+    note("2026-12-06");
+    // Kiritimati, 20 December, 00:30: UTC still says the 19th.
+    assert.equal(await age(AHEAD, "2026-12-19T10:30:00Z", "2026-12-05"), 15, "east, after its midnight");
+    // Pago Pago, 19 December, 13:30, shortly after UTC's midnight: UTC already says the 20th.
+    assert.equal(await age(BEHIND, "2026-12-20T00:30:00Z", "2026-12-05"), undefined, "west, after UTC's midnight: 14 days");
+    // Pago Pago, 21 December, 00:30.
+    assert.equal(await age(BEHIND, "2026-12-21T11:30:00Z", "2026-12-06"), 15, "west, after its midnight");
+  });
+
   fs.rmSync(root, { recursive: true, force: true });
   console.log(`local-day: ${passed} passed, ${failed.length} failed`);
   process.exit(failed.length ? 1 : 0);

@@ -15,6 +15,7 @@ import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } fr
 import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
 import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewAction, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
 import { readStoredUpdate, readUpdate } from "@/lib/review-reader";
+import { visible } from "@/lib/unseen";
 
 type Fact = [label: string, value: string | number | null | undefined | false];
 interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; facts?: { label: string; value: string | null; href?: string | null }[]; texts?: { label: string; value: string | null; code?: boolean }[]; revision: Fact[]; changes?: { label: string; before: string; after: string }[]; remark?: string; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
@@ -41,7 +42,7 @@ export async function loadReviewItem(id: string): Promise<ReviewItemView> {
       return { status: "unread", id, reason: "Its record is damaged, so it can't be shown." };
     }
   }
-  const reasons = [...stores.notices.map((n) => `${n.title}. ${n.effect}`), ...stores.unread.filter((u) => u.source === kind && !(NAMED[kind]?.test(u.reason) && !u.reason.includes(ref))).map((u) => u.reason)];
+  const reasons = [...stores.notices.map((n) => `${n.title}. ${n.why} ${n.effect}`), ...stores.unread.filter((u) => u.source === kind && !(NAMED[kind]?.test(u.reason) && !u.reason.includes(ref))).map((u) => u.reason)];
   if (!reasons.length || !WAITS_AGAIN.includes(kind)) {
     try {
       const at = decidedAt(kind, ref, stores);
@@ -52,14 +53,6 @@ export async function loadReviewItem(id: string): Promise<ReviewItemView> {
 }
 
 const iso = (v: string | null): string | null => { const ms = Date.parse(v ?? ""); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
-/** What belongs to the writing: a joiner between two letters of a script that needs it, and the joiner and the style mark inside an emoji. */
-const LETTER = `(?=[\\p{L}\\p{M}])[${"Arab Syrc Nkoo Mong Deva Beng Guru Gujr Orya Taml Telu Knda Mlym Sinh Khmr Mymr".split(" ").map((s) => `\\p{Script=${s}}`).join("")}]`;
-const EMOJI = String.raw`\p{Extended_Pictographic}`;
-const WRITTEN = String.raw`(?<=${LETTER})\p{Join_Control}(?=${LETTER})|(?<=${EMOJI}[\u{FE0F}\p{Emoji_Modifier}]?)\u{200D}(?=${EMOJI})|(?<=${EMOJI})\u{FE0F}|(?<=[0-9#*])\u{FE0F}(?=\u{20E3})`;
-const UNSEEN = new RegExp(String.raw`${WRITTEN}|((?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}])`, "gu");
-/** The text as it is stored; what a reader couldn't see is written out, because the owner approves this text. */
-const visible = (s: string) => s.replace(/\r\n?/g, "\n").replace(UNSEEN, (c, unseen?: string) => (unseen ? `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]` : c));
-
 function waiting(item: ReviewQueueItem, p: Panel, { kind, record }: ReviewRecord): ReviewItemView {
   const actions = ADAPTERS[kind].actions as (r: unknown) => ReviewAction[];
   /** The words of the same action, asked for this target. */
