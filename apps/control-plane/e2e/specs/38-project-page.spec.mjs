@@ -136,7 +136,7 @@ flow("project.tabs", { server: "empty" }, async ({ page, phone, go }) => {
   await page.getByRole("link", { name: /Payments platform/ }).first().click();
   await tabs(page).waitFor();
   assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
-  for (const [name, id, said] of [["Tasks", "tasks", /Open in Tasks/], ["Missions", "missions", /Payout rounding/], ["Roadmaps", "roadmaps", /Payments 2027/], ["Context", "context", /Sources/], ["Settings", "settings", /Lifecycle/], ["Weekly report", "weekly", /reports\/weekly\.html/], ["Gone report (unavailable)", "gone", /can't be read/]]) {
+  for (const [name, id, said] of [["Tasks", "tasks", /Open in Tasks/], ["Missions", "missions", /Payout rounding/], ["Roadmaps", "roadmaps", /Payments 2027/], ["Context", "context", /Sources/], ["Settings", "settings", /Lifecycle/], ["Weekly report", "weekly", /report from the project folder/], ["Gone report (unavailable)", "gone", /This report file is missing: reports\/gone\.html/]]) {
     await tab(page, name).click();
     await opened(page, name, id);
     await eventually(async () => assert.match(await text(body(page)), said, name));
@@ -206,8 +206,9 @@ flow("project.addresses", desktop, async ({ page, go }) => {
   // An own page under the name of another tab is not lost without a word, and Settings opens only when somebody asks for it.
   await changed("content/projects/shadow/project.yaml", "version: 1\nkey: SHADOW\nname: Shadow\nui:\n  defaultTab: settings\n  nav:\n    - {id: missions, label: Plan, path: reports/plan.html}\n", async () => {
     await go(url("SHADOW"));
-    await eventually(async () => assert.match(await text(alerts(page).first()), /The page reports\/plan\.html has no tab: “missions”/));
+    await eventually(async () => assert.match(await text(alerts(page).first()), /“missions” is now one of Dodd's own tabs, so the page reports\/plan\.html has the id “missions-page”/));
     assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
+    assert.equal((await tabs(page).getByRole("link").allInnerTexts()).at(-1), "Plan (unavailable)");
   });
   // A link to one task opens it, also a finished one that the filters leave out.
   await changed("content/tasks/T-9996-finished.md", "---\nid: T-9996\ntitle: Finished long ago\nstatus: done\nowner: me\nproject: ATLAS\ncreated: \"2026-12-01T00:00:00Z\"\nupdated: \"2026-12-01T00:00:00Z\"\n---\n", async () => {

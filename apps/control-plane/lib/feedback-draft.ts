@@ -32,7 +32,7 @@ export const emptyDraft = (about: About | null): FeedbackDraft => ({ kind: "look
 export const isTyped = (draft: FeedbackDraft): boolean => !!draft.happened || !!draft.expected || draft.details !== null;
 
 /** The parameters of an address that name the open record. */
-const RECORD_PARAMS = ["task", "mission", "item", "note", "record", "job", "lesson", "session", "report", "pack", "id"];
+const RECORD_PARAMS = ["task", "mission", "item", "note", "record", "job", "lesson", "session", "report", "pack", "problem", "id"];
 const RECORD_PATHS = new Set(["projects", "missions", "roadmaps", "tasks"]);
 const decoded = (part: string) => {
   try {

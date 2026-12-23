@@ -49,6 +49,13 @@ interface Common {
   counts: { unreadReports: number | null; activeMissions: number | null } | null;
 }
 
+/** What the number beside a page of More counts, by the page's id. */
+const COUNTED: Record<string, (n: number) => string> = {
+  waiting: () => "waiting for a decision",
+  inbound: () => "waiting in Inbound",
+  versions: (n) => (n === 1 ? "release waiting" : "releases waiting"),
+};
+
 const count = (n: number | null, one: string, many: string) => (n == null ? `? ${many}` : `${n} ${n === 1 ? one : many}`);
 
 export function MoreSheet({
@@ -143,7 +150,12 @@ export function MoreSheet({
                     <Link href={e.href} className="phone-more-row" aria-current={here ? "page" : undefined} onClick={onClose}>
                       <Icon name={e.icon} />
                       <span>{e.label}</span>
-                      {n != null && n > 0 ? <span className="nav-badge" title={`${n}`}>{n > 99 ? "99+" : n}</span> : null}
+                      {n != null && n > 0 ? (
+                        <span className="nav-badge" title={`${n}`}>
+                          <span aria-hidden="true">{n > 99 ? "99+" : n}</span>
+                          <span className="sr-only">{`${n} ${COUNTED[e.id]?.(n) ?? "new"}`}</span>
+                        </span>
+                      ) : null}
                     </Link>
                   </li>
                 );
@@ -262,6 +274,8 @@ export function PhoneTabs({
               {...shared}
               data-action={t.id}
               data-current={(t.id === "more" && moreCurrent) || undefined}
+              // The page is one of those behind it.
+              aria-current={t.id === "more" && moreCurrent ? "true" : undefined}
               aria-haspopup={t.id === "more" ? "dialog" : undefined}
               aria-expanded={t.id === "more" ? moreOpen : undefined}
               onClick={() => (t.id === "capture" ? onCapture() : setMoreOpen(true))}

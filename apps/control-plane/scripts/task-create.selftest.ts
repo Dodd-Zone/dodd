@@ -123,14 +123,15 @@ test("with a default project the form shows the project that the file gets", asy
   }
 });
 
-test("with damaged task settings the task keeps what was typed, and what only they know is refused at its field", async () => {
+test("with damaged task settings no task is made, and the project's field says which file to repair", async () => {
   workspace();
   put("content/tasks/settings.yaml", "projects: [\n");
-  const made = await post({ title: "New", owner: "me", project: "ATLAS", due: "2027-01-02" });
-  assert.equal(made.code, 201);
-  assert.match(fs.readFileSync(at(`content/tasks/${files().find((name) => name.startsWith(made.id))}`), "utf8"), /project: ATLAS/);
   const before = files();
-  const no = await post({ title: "Second", status: "one-of-ours" });
-  assert.deepEqual([no.code, no.issues?.map((i) => i.field)], [400, ["status"]]);
+  // With and without a project: the default would be missing, or the key would be lost. The form keeps what was typed.
+  for (const project of ["ATLAS", undefined]) {
+    const no = await post({ title: "New", owner: "me", project, due: "2027-01-02" });
+    assert.deepEqual([no.code, no.issues?.map((i) => i.field)], [400, ["project"]], String(project));
+    assert.match(no.issues![0].message, /content\/tasks\/settings\.yaml/);
+  }
   assert.deepEqual(files(), before);
 });

@@ -24,6 +24,7 @@ const cases: [string, string, string][] = [
   ["/sessions?id=9f2c", "Sessions", "Sessions · 9f2c"],
   ["/sessions/codex?id=9f2c", "Sessions", "Sessions · 9f2c"],
   ["/review?item=question:Q-12", "Waiting", "Waiting · Q-12"],
+  ["/library/health?problem=old-note", "Health", "Health · old-note"],
 ];
 for (const [address, page, name] of cases) {
   const about = aboutOf(address, nav);

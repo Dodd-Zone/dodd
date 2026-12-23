@@ -40,10 +40,11 @@ function FactValue({ fact: { label, state, value, unit, asOf } }: { fact: Fact }
 
 function Agent({ agent: { task, branch, href, startedAt }, tasks }: { agent: TieAgent; tasks: (id: string) => string }) {
   const { clock } = useProjectPage();
+  const title = task?.title ?? (branch ? `Branch ${branch}` : "No task");
   return (
     <Row
-      as={Link} recordKey={task ? task.key ?? task.id : null} title={task?.title ?? (branch ? `Branch ${branch}` : "No task")} href={task ? tasks(task.id) : null}
-      meta={[<WorkingNow key="mark" {...clock} as={Link} startedAt={startedAt} href={href} />]}
+      as={Link} recordKey={task ? task.key ?? task.id : null} title={title} href={task ? tasks(task.id) : null}
+      meta={[<WorkingNow key="mark" {...clock} as={Link} startedAt={startedAt} href={href} of={title} />]}
     />
   );
 }
@@ -63,7 +64,7 @@ function Worktree({ row }: { row: WorktreeRow }) {
     <Row
       title={repo} lead={null} note={<Tag kind="source" label={branch} />}
       meta={[
-        usedBy ? <Link key="used" className="dodd-focus" href={usedBy.href}><Status kind="running" label="Agent working now" /></Link> : null,
+        usedBy ? <Link key="used" className="dodd-focus" href={usedBy.href} aria-label={`Agent working now: ${repo}, ${branch ?? "no branch"}`}><Status kind="running" label="Agent working now" /></Link> : null,
         <RowFact key="state" {...worktreeWords(row)} />,
         changedAt ? <Time key="at" value={changedAt} {...clock} format="ago" exact="row" /> : null,
       ]}

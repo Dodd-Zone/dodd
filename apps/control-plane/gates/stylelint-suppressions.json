@@ -79,11 +79,8 @@
     }
   },
   "apps/control-plane/app/styles/projects.css": {
-    "function-disallowed-list": {
-      "count": 1
-    },
     "selector-disallowed-list": {
-      "count": 34
+      "count": 15
     }
   },
   "apps/control-plane/app/styles/reader-extras.css": {
