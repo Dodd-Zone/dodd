@@ -16,7 +16,8 @@ import { cleanQuery, fold, prepareName, searchNames, type NameKind, type NameRec
 
 const CHILD = process.env.NAMES_ASK;
 const workspace = CHILD ? process.env.DODD_HOME! : fs.mkdtempSync(path.join(tmpdir(), "dodd-names-"));
-Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0" });
+// The sessions are the workspace's own, never this PC's.
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", DODD_SESSION_SOURCE: "workspace" });
 for (const key of ["DODD_WORKSPACE", "DODD_STAGING", "DODD_GH_ACCOUNTS"]) delete process.env[key];
 
 const at = (rel: string) => path.join(workspace, rel);
@@ -38,6 +39,13 @@ const check = async (name: string, fn: () => unknown) => {
   }
 };
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** The sessions are kept by age, not by file dates: move the clock on, so that the next question reads them again. */
+const realNow = Date.now;
+let ahead = 0;
+Date.now = () => realNow() + ahead;
+const age = () => { ahead += 11_000; };
+
 /** The child's part: the same question twice, and how many calls had failed after the first. */
 async function ask(kind: NameKind) {
   const { loadNames } = await import("../lib/data/names");
@@ -45,8 +53,12 @@ async function ask(kind: NameKind) {
   const one = await loadNames({ q: "zebra", kind }), log = process.env.DODD_FAULT_LOG;
   const calls = log && fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length - 1 : 0;
   const two = await loadNames({ q: "zebra", kind });
-  // What waits is read again beside the answer: the third question has it.
-  if (kind === "review") await new Promise((r) => setTimeout(r, 1_500));
+  // What waits and the sessions are read again beside the answer: the question after that has it.
+  if (kind === "session") {
+    age();
+    await loadNames({ q: "zebra", kind });
+  }
+  if (kind === "review" || kind === "session") await pause(2_000);
   const three = await loadNames({ q: "zebra", kind });
   closeContentWatchers();
   process.stdout.write(`\n${JSON.stringify([one, two, calls, three])}\n`);
@@ -111,7 +123,10 @@ async function pure() {
 
 const MISSION = "2026-01-01-zebra-walk";
 const job = (name: string) => `name: ${name}\nplatform: claude-cowork\nfrequency: daily\ntime: "10:00"\ntimezone: UTC\nmodel: none\noutput: content/ops-runs/${name}/x.md\nrequired_connectors: []\ncreated: 2026-01-01\ndisplay:\n  name: Zebra count ${name.slice(-1)}\n  label: ZC\n  color: "#000000"\n  summary: Counts.\nrunner: node\nexec: {command: node, args: [run.mjs], base: job}\ntimeoutMin: 5\nenabled: false\ningestsExternalContent: false\ntrustedFixedPrompt: false\nmanagedBy: jobs\n`;
-const doc = (title: string, more = "") => `---\nstatus: active\n${more}---\n\n# ${title}\n`;
+const doc = (title: string) => `---\nstatus: active\n---\n\n# ${title}\n`;
+const SESSION = "11111111-1111-4111-8111-111111111111", SECOND = "22222222-2222-4222-8222-222222222222";
+const transcript = (id: string) => `.dodd/provider-homes/claude/projects/C--work/${id}.jsonl`;
+const session = (id: string, title: string) => put(transcript(id), `${JSON.stringify({ sessionId: id, cwd: workspace, entrypoint: "cli", timestamp: "2026-01-03T10:00:00.000Z", type: "user", message: { role: "user", content: title } })}\n`);
 
 /** The same old date everywhere: what was read may be kept. */
 const then = new Date(Date.now() - 60_000);
@@ -136,6 +151,7 @@ async function main() {
   put("content/roadmaps/zebra-road/README.md", doc("Zebra road"));
   put("content/vault/lessons/zebra-rule/README.md", doc("Zebra rule"));
   put("content/vault/learnings/zebra-note/README.md", doc("Zebra note"));
+  session(SESSION, "Zebra session");
 
   const tasks = await import("@dodd/tasks");
   const stateDir = at(".dodd"), store = tasks.openTaskStore({ contentDir: at("content"), stateDir });
@@ -166,7 +182,10 @@ async function main() {
     ["library", "vault/learnings/zebra-note/README.md", "Zebra note", "/library?item=vault%2Flearnings%2Fzebra-note%2FREADME.md", ["vault/learnings/zebra-note/readme.md", "zebra-note"]],
     ["lesson", "zebra-rule", "Zebra rule", "/library/lessons?lesson=zebra-rule", ["zebra-rule"]],
     ["job", "zebra-count-a", "Zebra count a", "/system?job=zebra-count-a", ["zebra-count-a"]],
+    ["session", `claude-code:${SESSION}`, "Zebra session", `/sessions?session=claude-code%3A${SESSION}`, [SESSION, `claude-code:${SESSION}`]],
   ];
+  /** Without the sessions, which go by age and have a check of their own. */
+  const FILED = EXPECTED.filter(([kind]) => kind !== "session");
 
   await check("each kind is found by its title, key and id, and leads to its address", async () => {
     const all = await next();
@@ -218,7 +237,7 @@ async function main() {
     fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("Paint the zebra?", "Paint the quagga?"));
     const found = await next("quagga");
     assert.deepEqual(
-      EXPECTED.map(([kind]) => titles(found, kind)),
+      FILED.map(([kind]) => titles(found, kind)),
       [["Quagga stripes"], ["Quagga crossing"], ["Quagga walk"], ["Quagga road"], ["Paint the quagga?"], ["Quagga note"], ["Quagga rule"], ["Quagga count a"]],
     );
   });
@@ -234,7 +253,7 @@ async function main() {
     const second = question("Feed the okapi?");
     const found = await next("okapi");
     assert.deepEqual(
-      EXPECTED.map(([kind]) => titles(found, kind)),
+      FILED.map(([kind]) => titles(found, kind)),
       [["Okapi task"], ["Okapi project"], ["Okapi mission"], ["Okapi road"], ["Feed the okapi?"], ["Okapi note"], ["Okapi lesson"], ["Okapi count b"]],
     );
     store.trash(made.id);
@@ -242,6 +261,25 @@ async function main() {
     for (const dir of ["content/missions/2026-02-01-okapi", "content/roadmaps/okapi", "content/vault/lessons/okapi", "content/vault/learnings/okapi", "mods/demo/jobs/okapi-count-b"]) fs.rmSync(at(dir), { recursive: true });
     fs.rmSync(at(`.dodd/decisions/${second.id}.json`));
     assert.deepEqual((await next("okapi")).groups, []);
+  });
+
+  await check("a renamed, new and deleted session is right once the old names are 10 seconds old: the question after that", async () => {
+    /** The first question after the age still answers with the old names and reads beside it. */
+    const later = async (q: string) => {
+      age();
+      await loadNames({ q, kind: "session" });
+      await pause(2_000);
+      return titles(await loadNames({ q, kind: "session" }), "session");
+    };
+    session(SESSION, "Quagga session");
+    assert.deepEqual(titles(await next("quagga", "session"), "session"), [], "not before the age");
+    assert.deepEqual(await later("quagga"), ["Quagga session"]);
+    session(SECOND, "Okapi session");
+    assert.deepEqual(await later("okapi"), ["Okapi session"]);
+    fs.rmSync(at(transcript(SECOND)));
+    assert.deepEqual(await later("okapi"), []);
+    session(SESSION, "Zebra session");
+    assert.deepEqual(await later("zebra"), ["Zebra session"]);
   });
 
   await check("two questions one after the other open no file again", async () => {
@@ -263,7 +301,7 @@ async function main() {
       const one = await loadNames({ q: "quagga" }), two = await loadNames({ q: "quag" });
       assert.deepEqual(opened, []);
       assert.equal(one.groups.length, two.groups.length);
-      assert.equal(one.groups.length, EXPECTED.length);
+      assert.equal(one.groups.length, FILED.length);
     } finally {
       Object.assign(fs, real);
       syncBuiltinESMExports();
@@ -284,13 +322,18 @@ async function main() {
   const kindsOf = (found: NameSearch) => found.groups.map((g) => g.kind).sort();
   const ALL = EXPECTED.map(([kind]) => kind).sort();
   const without = (...gone: NameKind[]) => ALL.filter((k) => !gone.includes(k));
-  const fresh = async () => {
+  const fresh = async (sessions = false) => {
     closeContentWatchers();
+    if (sessions) {
+      age();
+      await loadNames({ q: "zebra" });
+      await pause(2_000);
+    }
     return next();
   };
-  const whole = async (note = "") => {
-    const found = await fresh();
-    assert.deepEqual([found.unread, kindsOf(found)], [[], ALL], note);
+  const whole = async (sessions = false) => {
+    const found = await fresh(sessions);
+    assert.deepEqual([found.unread, kindsOf(found)], [[], ALL]);
   };
   await check("the workspace is whole again", () => whole());
 
@@ -305,13 +348,14 @@ async function main() {
     ["content/vault/lessons", ["lesson"]],
     ["mods", ["job"]],
     [".dodd/decisions", ["review"]],
+    [".dodd/provider-homes/claude", ["session"]],
   ];
   for (const [file, gone] of MISSING) {
     await check(`missing: ${file}`, async () => {
       closeContentWatchers();
       fs.renameSync(at(file), at(`${file}.away`));
       try {
-        const now = await fresh();
+        const now = await fresh(gone.includes("session"));
         assert.deepEqual(now.unread, []);
         // Project files and settings each name the project on their own.
         assert.deepEqual(kindsOf(now), without(...gone));
@@ -319,7 +363,7 @@ async function main() {
         closeContentWatchers();
         fs.renameSync(at(`${file}.away`), at(file));
       }
-      await whole();
+      await whole(gone.includes("session"));
     });
   }
 
@@ -332,7 +376,7 @@ async function main() {
       if (folder) fs.renameSync(full, `${full}.was`);
       put(file, content ?? "not a folder");
       try {
-        const now = await fresh();
+        const now = await fresh(source === "session");
         assert.ok(now.unread.some((u) => u.source === source), JSON.stringify(now.unread));
         noPath(now);
         assert.deepEqual(kindsOf(now).filter((k) => !gone.includes(k)), without(...gone));
@@ -342,7 +386,7 @@ async function main() {
         if (folder) fs.renameSync(`${full}.was`, full);
         else if (was) fs.writeFileSync(full, was);
       }
-      await whole();
+      await whole(source === "session");
     });
   };
   await broken("a task file", "content/tasks/T-0099-bad.md", "---\n: [\n", "task");
@@ -361,6 +405,8 @@ async function main() {
   await broken("the module root", "mods", null, "job", ["job"]);
   await broken("a question", ".dodd/decisions/Q-zzzzzzzz.json", "{", "review");
   await broken("the questions folder", ".dodd/decisions", null, "review", ["review"]);
+  // The list over all agents keeps the names of the last time for a home that can't be read now.
+  await broken("the sessions folder", ".dodd/provider-homes/claude/projects", null, "session");
 
   // ---- not allowed: the calls on a path fail as they do without the right to it, then work again
   const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1])).href;
@@ -380,8 +426,8 @@ async function main() {
       assert.ok(one.unread.some((u) => u.source === kind), JSON.stringify(one.unread));
       [one, two, three].forEach(noPath);
       assert.equal(hits(one, kind).length, keeps, `hits while refused: ${JSON.stringify(one.groups)}`);
-      // What waits answers with the old read first.
-      const after = kind === "review" ? three : two;
+      // What waits, and the sessions, answer with the old read first.
+      const after = kind === "review" || kind === "session" ? three : two;
       assert.deepEqual([after.unread, hits(after, kind).length], [[], 1], JSON.stringify(after));
     });
   };
@@ -399,6 +445,7 @@ async function main() {
   await refused("a Library item's folder", "library", "readdirSync", "content/vault/learnings", 1, 0);
   await refused("a job's folder", "job", "statSync", "mods/demo/jobs/zebra-count-a/config.yaml", 1, 1);
   await refused("the questions folder", "review", "readdirSync", ".dodd/decisions", 2, 0);
+  await refused("the sessions folder", "session", "readdirSync", ".dodd/provider-homes/claude/projects", 1, 0);
 
   closeContentWatchers();
   try {

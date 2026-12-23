@@ -5,7 +5,7 @@ import "server-only";
 //
 // A question is asked on every keystroke, so the names are kept in memory: a source is read again when the dates of its
 // files change (lib/content-watch.ts for the content tree), and what couldn't be read is asked for again. What waits
-// for the owner is slow to read, so an old answer of it is replaced beside the question, not before the answer.
+// for the owner and the sessions are slow to read: an old answer of them is replaced beside the question, not before it.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -17,17 +17,21 @@ import { CONTENT_ROOT, itemRoot, ROOT, STATE_ROOT, VAULT_DIRS, WORKSPACE_ROOT } 
 import { bumpContentGeneration, reuseWhileUnchanged } from "@/lib/content-watch";
 import { readDoc } from "@/lib/data/doc-cache";
 import { loadReviewQueue } from "@/lib/data/review-queue";
+import { loadSessionList } from "@/lib/data/session-list";
 import { taskStore } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 import { cleanQuery, fold, prepareName, searchNames, type NameKind, type NameQuery, type NameRecord, type NameSearch, type NameUnread, type PreparedName } from "@/lib/names";
 import { reviewStamp } from "@/lib/review-reader";
 import { buildItem, classifyItem, itemRoots, loadJobsConfig, type Item } from "@/lib/scan";
+import { LOADER_LIMIT, type SessionRow } from "@/lib/session-list";
 
 /** A file written this shortly before a read may change again under the same date, as in lib/review-index.ts. */
 const SETTLE_MS = 2_000;
 /** Not every change of what waits, or of a pack's jobs, shows in a file date. Checked when somebody asks: no timer. */
 const MAX_AGE_MS = 30_000;
+/** Transcripts are written all the time, so their names go by age: as old as the session list keeps them itself. */
+const SESSIONS_AGE_MS = 10_000;
 
 /** `again`: something couldn't be read, so the next question reads once more: a right can come back without a new date. */
 interface Loaded { records: PreparedName[]; unread: NameUnread[]; again: boolean }
@@ -392,6 +396,31 @@ function readReview(): Promise<Loaded> {
   }, { behind: true, maxAge: MAX_AGE_MS });
 }
 
+// ---- sessions, from the list over all agents (it masks the titles)
+
+function readSessions(): Promise<Loaded> {
+  return kept("session", new Stamp(), async () => {
+    try {
+      const rows: SessionRow[] = [];
+      let before: string | undefined, sources: { where: string; reason: string }[];
+      do {
+        const page = await loadSessionList({ by: "all", limit: LOADER_LIMIT, before });
+        rows.push(...page.rows);
+        sources = page.sources;
+        before = page.next ?? undefined;
+      } while (before);
+      return loaded(
+        rows.map((r) => ({ kind: "session", id: r.id, title: r.title, hint: r.where, href: address("/sessions", "session", r.id), keys: [r.id.slice(r.id.indexOf(":") + 1), r.id], closed: false, at: Date.parse(r.lastAt ?? r.startedAt ?? "") || 0 })),
+        // A session log that can't be read takes the missions from the list, no name from here.
+        sources.filter((u) => u.where !== "logs").map((u) => ({ source: "session", reason: `Sessions (${u.where}): ${u.reason}` })),
+        false,
+      );
+    } catch {
+      return loaded([], [{ source: "session", reason: "The sessions can't be read." }]);
+    }
+  }, { behind: true, maxAge: SESSIONS_AGE_MS });
+}
+
 // ---- the search
 
 const SOURCES: { kinds: NameKind[]; read: () => Loaded | Promise<Loaded> }[] = [
@@ -401,6 +430,7 @@ const SOURCES: { kinds: NameKind[]; read: () => Loaded | Promise<Loaded> }[] = [
   { kinds: ["roadmap"], read: readRoadmaps },
   { kinds: ["review"], read: readReview },
   { kinds: ["job"], read: readJobs },
+  { kinds: ["session"], read: readSessions },
 ];
 
 export async function loadNames(query: NameQuery): Promise<NameSearch> {
