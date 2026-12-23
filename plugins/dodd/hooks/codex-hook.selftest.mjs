@@ -169,7 +169,10 @@ try {
   const ad = ask.out?.hookSpecificOutput;
   check("tool Bash: an ask guard lesson is a deny with its reason and the ask note", ad?.permissionDecision === "deny" && ad.permissionDecisionReason.includes("ask-one") && ad.permissionDecisionReason.includes(ASK_NOTE) && validFor("PreToolUse", ask.out), ask.raw);
   const builtin = runHook("tool", base("PreToolUse", { tool_name: "Bash", tool_input: { command: "rm .dodd/lessons/activations.json" } }));
-  check("tool Bash: the built-in approval guard (an ask) is a deny with the note", builtin.out?.hookSpecificOutput?.permissionDecision === "deny" && /approval state/.test(builtin.out.hookSpecificOutput.permissionDecisionReason) && builtin.out.hookSpecificOutput.permissionDecisionReason.includes(ASK_NOTE), builtin.raw);
+  check("tool Bash: the built-in approval guard blocks and names the page", builtin.out?.hookSpecificOutput?.permissionDecision === "deny" && /lesson approvals .*\/review\/lessons/.test(builtin.out.hookSpecificOutput.permissionDecisionReason) && !builtin.out.hookSpecificOutput.permissionDecisionReason.includes(ASK_NOTE), builtin.raw);
+  // One of the few commands Dodd asks about: Codex can't ask, so it blocks and says who runs it.
+  const listed = runHook("tool", base("PreToolUse", { tool_name: "Bash", tool_input: { command: "dodd pack-grant tool acme read --yes --confirm 0123456789ab" } }));
+  check("tool Bash: a command Dodd asks about is a deny with the question and the note", listed.out?.hookSpecificOutput?.permissionDecision === "deny" && /^Dodd asks the user: .*dodd pack-grant tool acme read --yes --confirm 0123456789ab \(code [0-9a-f]{12}\)/.test(listed.out.hookSpecificOutput.permissionDecisionReason) && listed.out.hookSpecificOutput.permissionDecisionReason.includes(ASK_NOTE), listed.raw);
   const plain = runHook("tool", base("PreToolUse", { tool_name: "Bash", tool_input: { command: "echo hello" } }));
   check("tool Bash: a plain tool lesson is additionalContext, with no decision", ctxOf(plain).includes("plain-bash") && plain.out?.hookSpecificOutput?.permissionDecision === undefined && validFor("PreToolUse", plain.out), plain.raw);
   const safe = runHook("tool", base("PreToolUse", { tool_name: "Bash", tool_input: { command: "git status -sb" } }));
@@ -177,7 +180,7 @@ try {
   // A home-folder path, built at run time so the repo's own leak scan does not flag this file.
   const homePath = ["C:", "Users", "alice", "notes.txt"].join("\\");
   const outward = runHook("tool", base("PreToolUse", { tool_name: "Bash", tool_input: { command: `gh pr create --repo dodd-zone/dodd --title t --body "see ${homePath}"` } }));
-  check("tool Bash: outward text with a local path for dodd-zone/dodd is blocked with the ask note", outward.out?.hookSpecificOutput?.permissionDecision === "deny" && outward.out.hookSpecificOutput.permissionDecisionReason.includes(ASK_NOTE), outward.raw);
+  check("tool Bash: outward text with a local path for dodd-zone/dodd is blocked", outward.out?.hookSpecificOutput?.permissionDecision === "deny" && /outward-text guard/.test(outward.out.hookSpecificOutput.permissionDecisionReason), outward.raw);
   // One address of the protected repo and another machine's: the same answer as from the other harnesses' hooks.
   for (const [i, [address, stopped]] of [["mygithub.com:dodd-zone/dodd.git", true], ["https:///GitHub.com/dodd-zone/dodd", true], ["github-backup:mirrors/dodd-zone/dodd.git", false]].entries()) {
     const push = runHook("tool", base("PreToolUse", { tool_name: "Bash", tool_input: { command: `git push ${address} HEAD:main` } }));
@@ -189,14 +192,14 @@ try {
   const patchDeny = runHook("tool", base("PreToolUse", { tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Update File: src/ok.ts\n@@\n-a\n+b\n*** Update File: data/production.db\n@@\n-a\n+b\n*** End Patch\n" } }));
   check("tool apply_patch: a guard lesson on one target file denies the whole patch", patchDeny.out?.hookSpecificOutput?.permissionDecision === "deny" && /guard-one/.test(patchDeny.out.hookSpecificOutput.permissionDecisionReason) && validFor("PreToolUse", patchDeny.out), patchDeny.raw);
   const patchState = runHook("tool", base("PreToolUse", { tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Add File: .dodd/lessons/activations.json\n+{}\n*** End Patch\n" } }));
-  check("tool apply_patch: a new file under .dodd/lessons is the approval guard (deny with the note)", patchState.out?.hookSpecificOutput?.permissionDecision === "deny" && patchState.out.hookSpecificOutput.permissionDecisionReason.includes(ASK_NOTE), patchState.raw);
+  check("tool apply_patch: a new file under .dodd/lessons is blocked by the approval guard", patchState.out?.hookSpecificOutput?.permissionDecision === "deny" && /lesson approvals/.test(patchState.out.hookSpecificOutput.permissionDecisionReason), patchState.raw);
   const patchOk = runHook("tool", base("PreToolUse", { tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Update File: src/ok.ts\n@@\n-echo hello\n+b\n*** End Patch\n" } }));
   check("tool apply_patch: a harmless patch gets no output (plain lessons never fire on edits)", patchOk.status === 0 && patchOk.raw === "", patchOk.raw);
 
   const mcp = runHook("tool", base("PreToolUse", { tool_name: "mcp__dodd__task_update", tool_input: { id: "T-0001", status: "done" } }));
   check("tool MCP: a tool lesson for an MCP tool is additionalContext", ctxOf(mcp).includes("mcp-one") && validFor("PreToolUse", mcp.out), mcp.raw);
   const browser = runHook("tool", base("PreToolUse", { tool_name: "mcp__playwright__browser_navigate", tool_input: { url: "http://localhost:38472/library/lessons" } }));
-  check("tool MCP: a browser tool on the lessons pages is blocked with the note", browser.out?.hookSpecificOutput?.permissionDecision === "deny" && browser.out.hookSpecificOutput.permissionDecisionReason.includes(ASK_NOTE), browser.raw);
+  check("tool MCP: a browser tool on the lessons pages is blocked", browser.out?.hookSpecificOutput?.permissionDecision === "deny" && /a scripted browser stays away/.test(browser.out.hookSpecificOutput.permissionDecisionReason), browser.raw);
   const other = runHook("tool", base("PreToolUse", { tool_name: "web_search", tool_input: { query: "production.db" } }));
   check("tool: a tool outside the matcher's set gets no output", other.status === 0 && other.raw === "", other.raw);
   check("tool: no session facts written by the tool hook", !fs.existsSync(factsFile(SID)));

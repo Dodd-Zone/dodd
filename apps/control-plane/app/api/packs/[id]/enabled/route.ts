@@ -1,6 +1,6 @@
 // POST /api/packs/<id>/enabled { enabled: boolean } — turn a contract pack on or off for this machine
 // (lib/pack-state.ts). Only the dashboard page itself may send it: a same-origin browser request
-// (sameOriginBrowserRequest); the lessons hook's guard asks before an agent's tools call it. A process that forges
+// (sameOriginBrowserRequest); the lessons hook's guard blocks a call from an agent's tools. A process that forges
 // the browser headers can still call it, the accepted limit shared with the lesson and knowledge routes. The answer also says
 // which supervised services were restarted, which missed fires were recorded as skipped, and what waits for the
 // next Dodd start (applySwitchEffects).

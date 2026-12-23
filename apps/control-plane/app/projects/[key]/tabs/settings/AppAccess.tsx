@@ -12,8 +12,9 @@ import { Button, FormSection, InlineAlert, InlineConfirm, LinkButton, Status } f
 import { useChange } from "@/components/page/record-context";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { accessRows, nextGrant, type AccessRow } from "@/lib/project-access";
-import type { ViewCapabilitiesResult } from "@/lib/project-app-api";
+import type { ReadCapabilities, ViewCapabilitiesResult } from "@/lib/project-app-api";
 import { pausedLine } from "@/lib/review-paused";
+import { useNewest } from "./use-newest";
 
 type Closed = Exclude<ViewCapabilitiesResult["app"]["status"], "ok">;
 /** Why nothing can be granted, and whether this app's own approval can change that. */
@@ -45,12 +46,10 @@ function Capability({ row, app, version, busy, waits, onSend }: { row: AccessRow
   );
 }
 
-export function AppAccess({ project: { key }, access: read }: { project: TabProject; access: ViewCapabilitiesResult }) {
+export function AppAccess({ project: { key }, access: read }: { project: TabProject; access: ReadCapabilities }) {
   const { change, busy, error } = useChange();
   const [sent, setSent] = useState("");
-  /** What was granted here stands until the page has read it. */
-  const [own, setOwn] = useState<{ access: ViewCapabilitiesResult; over: ViewCapabilitiesResult } | null>(null);
-  const access = own?.over === read ? own.access : read;
+  const [access, setAccess] = useNewest(read);
   const { app, revision, storeError, capabilities, earlier } = access;
   const at = `/api/projects/${encodeURIComponent(key)}/app`;
   if (app.status !== "ok") {
@@ -73,7 +72,7 @@ export function AppAccess({ project: { key }, access: read }: { project: TabProj
       if (!res.ok) throw new Error(`Nothing was changed. ${res.status === 409 ? "The app or its access changed meanwhile. This is how it stands now." : String((await res.json().catch(() => ({}))).error ?? "The dashboard gave no reason.")}`);
       // It is saved. If this doesn't arrive, the page reads it by itself.
       const now = await fetch(`${at}/capabilities`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null), () => null).catch(() => null);
-      if (now) setOwn({ access: now, over: read });
+      if (now) setAccess(now);
     });
   };
   return (
