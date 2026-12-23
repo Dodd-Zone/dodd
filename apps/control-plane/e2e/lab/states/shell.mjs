@@ -56,7 +56,7 @@ export const S01 = {
         await button(page.locator(".dodd-rail"), "Feedback").focus();
         await page.waitForFunction(() => document.querySelector(".dodd-rail").scrollTop > 0);
       },
-      expect: (page) => page.locator(".dodd-rail .dodd-rail-feedback:focus"),
+      expect: (page) => button(page.locator(".dodd-rail"), "Feedback").and(page.locator(":focus")),
     },
   },
 };
