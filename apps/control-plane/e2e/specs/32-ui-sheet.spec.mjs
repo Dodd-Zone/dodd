@@ -7,7 +7,7 @@ import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack, LARGE } from "../lib/device.mjs";
 import { checkOn, style } from "../lib/examples.mjs";
 
-const check = checkOn("select", "combobox", "sheet", "close-request", "menu");
+const check = checkOn("select", "multi-select", "combobox", "sheet", "close-request", "menu");
 
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 const expanded = (control) => control.getAttribute("aria-expanded");
