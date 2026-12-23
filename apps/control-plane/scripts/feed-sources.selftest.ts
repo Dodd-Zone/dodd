@@ -205,6 +205,13 @@ async function main() {
   }
   refused("the folder of session logs, not listed,", logged, notListed(logged.folders[0]!));
 
+  // A name that can't be read is asked for once in an answer, however many rows and spans of time need it.
+  for (const [type, file, words] of [["mission", "content/missions/2026-12-01-launch/README.md", "an old name or no project"], ["inbox", note.id.replace(/^inbox\//, "content/inbox/"), "an old name"]] as const) {
+    const [got] = spawn([{ op: "readFileSync", match: file, code: "EACCES", times: 1e6 }], 1, { type: [type] });
+    const reads = fs.readFileSync(log, "utf8").split("\n").filter(Boolean).length;
+    expect(`${type}: a file that can't be read is tried once, and the words say what is missing`, reads === 1 && got!.words.includes(words), [reads, got!.words]);
+  }
+
   // A file in the place of a folder of session logs is damage, not "none". A process of its own: the logs are reused for a moment.
   const logs = at(path.posix.dirname(path.posix.dirname(SESSION_LOG)));
   fs.renameSync(logs, `${logs}.kept`);

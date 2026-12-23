@@ -174,7 +174,7 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   await page.goBack();
   await eventually(() => assert.equal(query(page), ""));
   const choose = async (filter, value) => {
-    await page.getByRole("button", { name: new RegExp(`^${filter}`) }).click();
+    await page.getByRole("combobox", { name: filter, exact: true }).click();
     await page.getByRole("option", { name: value, exact: true }).click();
   };
   await choose("Project", "ORBIT");
@@ -194,7 +194,7 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   // Several projects and statuses from a link, cleared one by one and all at once.
   await go(url("?project=ATLAS,NOVA&status=doing,waiting&label=urgent"));
   assert.deepEqual(await expectCount(page), [2, 61]);
-  await page.getByRole("button", { name: /^Project.*ATLAS, NOVA/ }).waitFor();
+  await page.getByRole("combobox", { name: "Project", exact: true }).filter({ hasText: "ATLAS, NOVA" }).waitFor();
   await page.getByRole("button", { name: "Label: urgent, remove this filter" }).click();
   await eventually(() => assert.equal(query(page), "?project=ATLAS,NOVA&status=doing,waiting"));
   await choose("Project", "All");
@@ -311,6 +311,79 @@ flow("tasks.narrower", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await panel(page).getAttribute("role"), role));
     assert.deepEqual(await comment.evaluate((e) => [e.value, e === document.activeElement, e.selectionStart]), ["Half a sent", true, 10], `at ${width}px`);
   }
+});
+
+// What is typed and not sent stays with its task: another row, Back, closing and a reload. A field that saves when it is left saves on Back, too.
+flow("tasks.typed", { server: "empty" }, async ({ page, phone, go }) => {
+  const comment = page.getByPlaceholder(/Add a comment/i);
+  const open = async (key) => {
+    await row(page, key).locator("a").first().click();
+    await panel(page).getByText(`Notes of ${key}`).waitFor();
+  };
+  await go("about:blank");
+  await go(url());
+  await open("ATLAS-154");
+  await comment.fill("Half a sentence");
+  if (!phone) {
+    await open("ATLAS-157");
+    assert.equal(await comment.inputValue(), "", "another task has its own");
+    await open("ATLAS-154");
+    assert.equal(await comment.inputValue(), "Half a sentence", "another row and back");
+  }
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+  await open("ATLAS-154");
+  assert.equal(await comment.inputValue(), "Half a sentence", "Back");
+  await panel(page).getByRole("button", { name: /^(Close|Back)$/ }).first().click();
+  await panel(page).waitFor({ state: "detached" });
+  await page.reload();
+  await settle(page);
+  await open("ATLAS-154");
+  await eventually(async () => assert.equal(await comment.inputValue(), "Half a sentence", "closing and a reload"));
+
+  const file = path.join(ws, "content", "tasks", `${id("ATLAS-154")}-task.md`);
+  await panel(page).getByRole("button", { name: "Edit", exact: true }).click();
+  await panel(page).getByLabel("Estimate").fill(phone ? "3h" : "2h");
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+  await eventually(() => assert.match(fs.readFileSync(file, "utf8"), phone ? /estimate: 3h/ : /estimate: 2h/));
+
+  // Sent: nothing is left of it.
+  await open("ATLAS-154");
+  await afterWrite(page, dashboard.base, () => panel(page).getByRole("button", { name: "Comment", exact: true }).click());
+  await eventually(async () => assert.equal(await comment.inputValue(), ""));
+  await panel(page).getByText("Half a sentence", { exact: true }).first().waitFor();
+  await page.goBack();
+  await open("ATLAS-154");
+  assert.equal(await comment.inputValue(), "");
+  await page.goBack();
+  await panel(page).waitFor({ state: "detached" });
+
+  // The line for a new task: closed by its button, and another page.
+  const create = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
+  const line = page.getByRole("combobox", { name: /^Add a task/ });
+  await create.click();
+  await line.fill("Call the bank #money");
+  await create.click();
+  await line.waitFor({ state: "detached" });
+  await go(`${dashboard.base}/inbox`);
+  await go(url());
+  await create.click();
+  assert.equal(await line.inputValue(), "Call the bank #money");
+  await line.fill("");
+});
+
+// By due date the project with the earliest one stands first; in any other order the projects stand as in the settings.
+flow("tasks.group-order", desktop, async ({ page, go }) => {
+  await go("about:blank");
+  await go(url());
+  assert.deepEqual(await headers(page), ["ATLAS · 9", "NOVA · 7", "ORBIT · 8"]);
+  writeTask(ws, numbers["ORBIT-74"], { key: "ORBIT-74", title: "Collect feedback on the event browser", project: "ORBIT", priority: "p3", due: -30 });
+  await eventually(async () => assert.deepEqual(await headers(page), ["ORBIT · 8", "ATLAS · 9", "NOVA · 7"]));
+  assert.match(await rows(page).first().innerText(), /ORBIT-74/);
+  await go(url("?sort=title"));
+  assert.deepEqual(await headers(page), ["ATLAS · 9", "NOVA · 7", "ORBIT · 8"]);
+  assert.equal(writeTasks(ws)["ORBIT-74"], numbers["ORBIT-74"]); // as it was
 });
 
 // Check 7: groups stay open or closed in this browser, and a link to a task in a closed one shows it.

@@ -11,7 +11,9 @@
 .feed .dodd-row [data-as='key'] { margin-inline-end: calc(var(--dodd-space-xs) / 2); }
 /* Here all who did something look the same; the mark itself draws an agent fainter. */
 .feed .dodd-owner-mark[data-owner] { color: var(--dodd-color-text-secondary); }
-.feed .dodd-row time { min-width: calc(var(--dodd-space-xxl) + var(--dodd-space-sm)); }
+/* The kit's words are "today 09:41"; the day stands above the rows. In a mono font the clock is the last five characters. */
+.feed .dodd-row .dodd-time { min-width: calc(var(--dodd-space-xxl) + var(--dodd-space-sm)); }
+.feed .dodd-row time { display: flex; justify-content: end; width: 5ch; overflow: hidden; white-space: nowrap; }
 .feed .dodd-disclosure > [data-part='header'] > [data-part='label'] { font: var(--dodd-type-section-title-weight) var(--dodd-type-section-title-size) / var(--dodd-type-section-title-line) var(--dodd-type-section-title-family); }
 
 /* A failed run: the cross leads the sentence, the word stays in its place. */
@@ -19,12 +21,15 @@
 .feed [data-part='name'] > .dodd-status { display: contents; font: inherit; }
 .feed [data-part='name'] > .dodd-status > [data-part='glyph'] { order: -1; align-self: center; }
 
+/* A search is on its way. The words stand beside the first day and take no room, so nothing moves. */
+.feed .dodd-toolbar { position: relative; }
+.feed .feed-searching { position: absolute; z-index: 1; inset: calc(100% + var(--dodd-space-md)) var(--dodd-space-md) auto auto; white-space: nowrap; color: var(--dodd-color-text); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+
 /* The place of a reader is kept by components/activity/use-feed-place.ts. */
 .feed [data-part='rows'] { overflow-anchor: none; }
 /* Under the kit's empty text, which has no place for it. */
 .feed > .feed-clear { display: flex; width: fit-content; margin: var(--dodd-space-md) auto 0; }
-/* The filters look as those of the other lists (.dodd-filter); "All" is a choice, too. */
-.feed .dodd-select > [data-part='control']:not([aria-expanded='true']) { border-color: var(--dodd-color-separator); }
+/* "All" is a choice, too. */
 .feed .dodd-select > [data-none] [data-part='value'] { color: var(--dodd-color-text); }
 .feed .dodd-select > [data-none] [data-part='value']::before { color: var(--dodd-color-text-secondary); content: var(--filter-name); white-space: pre; }
 /* A number without "of" is only for the screen reader. */
