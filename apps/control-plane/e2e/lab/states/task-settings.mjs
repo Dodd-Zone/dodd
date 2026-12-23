@@ -24,7 +24,7 @@ export const P09 = {
     "status-in-use": { act: ({ page }) => removeBlocked(page), expect: ["Used by 14 tasks", "Unsaved: Blocked removed; its 14 tasks move to Waiting"] },
     "not-in-the-list": { change: ({ ws }) => writeTask(ws, 200, { title: "By hand", status: "parked" }), expect: "1 task has the status parked, which is not in this list" },
     leaving: {
-      act: async ({ page }) => { await rename(page); await page.getByRole("link", { name: "Projects", exact: true }).first().press("Enter"); },
+      act: async ({ page }) => { await rename(page); await page.getByRole("link", { name: "Overview", exact: true }).first().press("Enter"); },
       expect: ["Leave without saving?", "Not saved: statuses."],
     },
     "wrong-input": { act: async ({ page }) => { await nameOf(page, 1).fill(""); await save(page); }, expect: ["A status needs a name", "Could not save: see the statuses"] },
@@ -50,7 +50,7 @@ export const P09 = {
     },
     "change-fails": "the same as save-fails",
     offline: { act: async ({ page, ctx }) => { await rename(page); await ctx.setOffline(true); await save(page); }, expect: "The dashboard did not answer." },
-    loading: { hold: "On the board", expect: "Loading the task settings", never: "On the board" },
+    loading: { hold: "Backlog", expect: "Loading the task settings", never: "On the board" },
     empty: "the same as empty-trash: there are always statuses",
     "no-match": "not on this page: nothing is searched here",
     "source-unreadable": { change: ({ block }) => block("content/.trash/inbox"), expect: ["Some of this page can't be read: The deleted notes", "ATLAS-118"] },

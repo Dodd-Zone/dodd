@@ -140,6 +140,7 @@ test("a status that somebody added elsewhere is never removed by a save from her
 
 test("the Save bar names each change", () => {
   assert.deepEqual(words(typed("statuses", patch("todo", { label: "Next" }))), ["To do renamed to Next"]);
+  assert.deepEqual(words(typed("statuses", patch("todo", { label: " " }))), ["To do has no name"]);
   assert.deepEqual(words(typed("statuses", patch("todo", { board: false }))), ["To do changed"]);
   assert.deepEqual(words(typed("priorities", (rows) => rows.toReversed())), ["order of priorities"]);
   assert.deepEqual(words({ ...before, defaultProject: "" }), ["default project"]);

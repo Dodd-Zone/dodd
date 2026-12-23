@@ -173,7 +173,7 @@ export function changesOf(settings: TaskSettings, draft: Draft, usage: Record<Li
       const was = stored.get(row.key);
       if (!was) words.push(`${named(row, list)} added`);
       else if (stays(row)) {
-        if (row.label.trim() !== was.label) words.push(`${was.label} renamed to ${named(row, list)}`);
+        if (row.label.trim() !== was.label) words.push(row.label.trim() ? `${was.label} renamed to ${row.label.trim()}` : `${was.label} has no name`);
         else if (textOfRows([row]) !== textOfRows([was])) words.push(`${was.label} changed`);
       } else {
         const n = usage?.[list][row.key];
