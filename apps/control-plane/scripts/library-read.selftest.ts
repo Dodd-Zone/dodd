@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: what the Library reads and writes (lib/pages/library.ts and the routes it calls), over a made-up workspace.
 //   - every document once, with its own project or that of its mission, and only what a row needs;
 //   - what can't be read is named, without a path of this PC, and the rest stays; opening writes nothing;

@@ -173,6 +173,11 @@ const send = (name: string) => {
   emit(`save ${name}`);
   return new Promise<'saved' | 'conflict' | 'error'>((end, fail) => { (globalThis as { doddSend?: (how: string) => void }).doddSend = (how) => (how === 'broken' ? fail(new Error(how)) : end(how as 'saved')); });
 };
+/** So does the comparison. */
+const compare = (mine: string) => {
+  emit(`compare ${mine}`);
+  return new Promise<{ stored: string; chosen: string } | null>((end) => { Object.assign(globalThis, { doddCompare: end }); });
+};
 const bars: Example[] = [
   bar('clean', { state: 'clean' }),
   bar('dirty', { state: 'dirty', change: CHANGE }),
@@ -188,7 +193,7 @@ const bars: Example[] = [
   { component: 'Save bar', name: 'across a page', frame: 'ex-full', node: <SaveBar layout="page" state="dirty" change={CHANGE} saveLabel="Save changes" onSave={nothing} onDiscard={nothing} /> },
   { component: 'Save bar', name: 'live', frame: 'ex-full', node: <LiveForm name="live" /> },
   { component: 'Save bar', name: 'submits its form', frame: 'ex-full', node: <LiveForm name="submits" submits /> },
-  { component: 'Save bar', name: 'the form of the README', frame: 'ex-full', node: <div className="ex-form"><ProjectName send={send} compare={() => emit('compare')} /></div> },
+  { component: 'Save bar', name: 'the form of the README', frame: 'ex-full', node: <div className="ex-form"><ProjectName send={send} compare={compare} /></div> },
 ];
 
 export const feedbackExamples: readonly Example[] = [...toasts, ...alerts, ...freshness, ...forms, ...bars];

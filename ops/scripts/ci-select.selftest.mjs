@@ -14,6 +14,7 @@ import { CI_GROUPS, ruleFor, selectGroups } from './lib/ci-paths.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { gitIn, reusablePushRun, trainCandidate } from './lib/release-flow.mjs';
 import { buildPackageSuites } from './ci-parallel-packages.mjs';
+import { buildSuites, coverage } from '../../apps/control-plane/scripts/run-by-name.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -224,10 +225,13 @@ const walkDir = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
   if (SKIP.test(`${rel(p)}/`)) return [];
   return e.isDirectory() ? walkDir(p) : CODE.test(e.name) ? [p] : [];
 });
-// Runners that build their suite list at run time (from package.json), which the
+// Runners that build their suite list at run time (from package.json, or by file name), which the
 // static import walk cannot see. Each maps to the files it will actually run.
 const suiteFiles = (suites) => suites.map((s) => (typeof s === 'string' ? path.resolve(HERE, s) : path.resolve(s.cwd, s.args.at(-1))));
-const RUNTIME_SUITES = { 'ops/scripts/ci-parallel-packages.mjs': () => suiteFiles(buildPackageSuites()) };
+const RUNTIME_SUITES = {
+  'ops/scripts/ci-parallel-packages.mjs': () => suiteFiles(buildPackageSuites()),
+  'apps/control-plane/scripts/run-by-name.mjs': () => suiteFiles(buildSuites()),
+};
 // Every run-time suite must resolve to a real file, or it would drop out of the guard silently.
 for (const [runner, list] of Object.entries(RUNTIME_SUITES)) {
   const missing = list().filter((f) => !fs.existsSync(f) || !fs.statSync(f).isFile());
@@ -245,7 +249,7 @@ function roots(command) {
   if (verb === 'exec') return [path.join(dir, rest.at(-1))];
   if (verb === 'build') return walkDir(dir);
   const script = pkgJson[filter[1]].scripts?.[verb] ?? '';
-  return [...script.matchAll(/(\S+\.(?:mjs|js|ts|tsx))/g)].map((m) => path.join(dir, m[1]));
+  return [...script.matchAll(/(\S+\.(?:mjs|js|ts|tsx))/g)].map((m) => path.join(dir, m[1])).flatMap((f) => [f, ...(RUNTIME_SUITES[rel(f)]?.() ?? [])]);
 }
 const reach = new Map();
 function closure(command) {
@@ -267,6 +271,17 @@ function closure(command) {
   for (const f of ['services/jobs/src/selftest.ts', 'services/mcp/src/selftest.ts', 'packages/content-index/src/selftest.ts', 'packages/core-lib/src/quotas.selftest.mjs']) {
     check(`the import guard follows the package runner into ${f}`, pkgClosure.includes(f));
   }
+}
+// The dashboard's self-tests are found by name, so here is where one that nobody runs is noticed. This file is a
+// step of its own in ci.yml: the comparison runs even when a merge brings an old version of a list back.
+{
+  const known = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0');
+  const { files, problems } = coverage(ROOT, known);
+  check('every self-test of the dashboard runs in exactly one job', problems.length === 0, problems);
+  console.log(`dashboard self-tests: Git knows ${files.length}, ${buildSuites().length} of them run by name`);
+  const nav = 'apps/control-plane/scripts/nav.selftest.ts';
+  check('the import guard follows the runner by name into a self-test', [...closure('pnpm --filter @dodd/control-plane selftest')].map(rel).includes(nav));
+  check('a new self-test of the dashboard selects its job', selectGroups(['apps/control-plane/scripts/new-page.selftest.ts']).groups.includes(stepGroup('pnpm --filter @dodd/control-plane selftest')));
 }
 const gaps = new Map();
 for (const j of HEAVY) {

@@ -210,17 +210,19 @@ export function writeState(ws, state) {
   writeFileAtomic(stateFile(ws), text);
 }
 
-/** Restore requests and observed checks. Never authority: a bad file reads as empty. */
-export function readRequests(ws) {
-  const empty = { schema: REQUESTS_SCHEMA, restores: {}, checks: {} };
+/** requests.json as it is: undefined when there is none, null when it can't be read or has the wrong shape. */
+function parseRequests(ws) {
   try {
     const v = JSON.parse(readPrivate(requestsFile(ws), LIMITS.stateBytes));
-    if (!exactKeys(v, ["schema", "restores", "checks"]) || v.schema !== REQUESTS_SCHEMA || !isObj(v.restores) || !isObj(v.checks)) return empty;
-    return v;
-  } catch {
-    return empty;
+    return exactKeys(v, ["schema", "restores", "checks"]) && v.schema === REQUESTS_SCHEMA && isObj(v.restores) && isObj(v.checks) ? v : null;
+  } catch (error) {
+    return error?.code === "ENOENT" ? undefined : null;
   }
 }
+/** Restore requests and observed checks. Never authority: a bad file reads as empty. */
+export const readRequests = (ws) => parseRequests(ws) ?? { schema: REQUESTS_SCHEMA, restores: {}, checks: {} };
+/** True when requests.json is there but readRequests can't give what it holds. A missing file is normal: nothing was recorded. */
+export const requestsDamaged = (ws) => parseRequests(ws) === null;
 export const writeRequests = (ws, r) => writeFileAtomic(requestsFile(ws), JSON.stringify(r, null, 1));
 
 // ---------------------------------------------------------------- objects

@@ -3,8 +3,9 @@
 //   - it lets the page go out before it reads;
 //   - the fields of a list say which rows match, and a link with several projects or a value that no record has still works;
 //   - a list is drawn as empty, filtered away, failed or read in part, and never one for the other;
+//   - a record says whether it is there, missing, failed or read in part, and each looks different;
 //   - the example page is no route of a normal build.
-// The rest is in e2e/specs/27-page-kit.spec.mjs. Run: node --import tsx scripts/page-kit.selftest.ts
+// The rest is in e2e/specs/27-page-kit.spec.mjs and 31-page-kit-record.spec.mjs. Run: node --import tsx scripts/page-kit.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
@@ -12,6 +13,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NONE, readFilters } from "../lib/filter-params";
 import { ALL, choose, everything, isSet, linked, matching, order, pick, search, specOf } from "../lib/pages/list-spec";
 import { pageLoader, sinceYesterday, type PageView } from "../lib/pages/page-view";
+import { idOf, recordLoader, recordRoute } from "../lib/pages/record-view";
 
 interface Item { title: string; project: string; state: string }
 const ITEMS: Item[] = [
@@ -103,6 +105,53 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   assert.match(part.html, /2 items can&#x27;t be read/);
   assert.equal(part.rows, 2);
   assert.doesNotMatch(draw({ rows: [], partial: [{ name: "a.md", reason: "bad header", item: true }] }).html, /No items/);
+});
+
+const loadItem = recordLoader<Item>("item", async (id) => {
+  if (id === "locked") throw new Error("The file is locked");
+  const found = ITEMS.find((r) => r.title === id);
+  return found ? { ...found, partial: found.project === "BOREAL" ? [{ name: "steps.yaml", reason: "bad header" }] : [] } : null;
+});
+
+test("a record is there, missing, failed or read in part", async () => {
+  const [good, gone, bad] = [await loadItem(ITEMS[0]!.title), await loadItem("x"), await loadItem("locked")];
+  assert.deepEqual([good.project, good.missing, good.error], ["ATLAS", undefined, undefined]);
+  assert.deepEqual([gone.missing, gone.error], [true, undefined]);
+  assert.deepEqual([bad.missing, bad.error], [undefined, { name: "item", reason: "The file is locked" }]);
+  const asked = await recordRoute(loadItem)(new Request("http://x/read?id=Write%20the%20notes"));
+  assert.equal(asked.headers.get("cache-control"), "no-store");
+  assert.deepEqual((await asked.json()).partial, [{ name: "steps.yaml", reason: "bad header" }]);
+  assert.deepEqual([idOf("a%20b"), idOf("100%")], ["a b", "100%"]);
+});
+
+test("each of them looks different, on the record's own page", async () => {
+  (globalThis as { React?: unknown }).React = await import("react");
+  const { RecordPage } = await import("../components/page/RecordPage");
+  const { PanelSection } = await import("@dodd/ui");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const { SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
+  const kind = {
+    noun: "item", param: "item", from: "/read", all: { href: "/items", label: "All items" }, of: () => "",
+    header: (r: Item) => ({ title: r.title }), sections: (r: Item, at: { level: 2 | 3 }) => h(PanelSection, { title: "Project", ...at }, r.project),
+  };
+  const draw = async (id: string) => {
+    const page = h(RecordPage<Item>, { kind, id, view: await loadItem(id), trail: (r) => [{ href: "/items", label: r ? r.project : "Items" }] });
+    return renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(SearchParamsContext.Provider, { value: new URLSearchParams() as never }, page)));
+  };
+  const good = await draw("Retry failed payouts");
+  assert.match(good, /<h1[^>]*>.*Retry failed payouts/s);
+  assert.equal(good.match(/<h1/g)!.length, 1, "the record's own title is the page's");
+  assert.match(good, /<h2[^>]*>.*Project/s);
+  assert.match(good, /aria-label="Location".*ATLAS.*aria-current="page">Retry failed payouts/s, "the trail ends with it");
+  assert.doesNotMatch(good, /role="alert"|All items/);
+  assert.match(await draw("Write the notes"), /Some of this item can(?:'|&#x27;)t be read.*steps\.yaml.*BOREAL/s);
+  const gone = await draw("x");
+  assert.match(gone, /No item called “x”.*href="\/items"[^>]*>.*All items/s);
+  assert.doesNotMatch(gone, /Retry|Project/);
+  const bad = await draw("locked");
+  assert.match(bad, /This item can(?:'|&#x27;)t be read.*The file is locked/s);
+  assert.match(bad, /Retry/);
 });
 
 test("the example page is no route of a normal build", async () => {

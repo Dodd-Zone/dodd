@@ -15,6 +15,7 @@
 
 import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, runOutcome } from "./service.ts";
 import { renderPrompt } from "./render.ts";
+import { withActivityActor } from "@dodd/tasks";
 import { resolveCapabilities } from "./capabilities.ts";
 import { localDateInTz } from "./execute.ts";
 import { planRuns } from "./catchup.ts";
@@ -138,7 +139,7 @@ async function main(): Promise<void> {
         break;
       }
       try {
-        const r = setJobEnabled(svc, name, cmd === "enable");
+        const r = withActivityActor("cli", () => setJobEnabled(svc, name, cmd === "enable"));
         console.log(`${r.job}: enabled=${r.enabled}${r.skippedCatchup ? " (the fire that had just passed is recorded as skipped, not run)" : ""}`);
       } catch (e) {
         console.error((e as Error).message);

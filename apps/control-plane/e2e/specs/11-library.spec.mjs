@@ -1,5 +1,5 @@
 // Case 11, library: the pages of the Library render without clipping, an item opens beside the list with a URL,
-// and Back closes it. (A missing item is case 1, B13; the list itself is 35-library-list.) What the Library
+// and Back closes it. (A missing item is case 1, B13; the list itself is 37-library-list.) What the Library
 // changes itself, or is asked to refresh, shows in the open document without a reload; the list counts days in the workspace's zone.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

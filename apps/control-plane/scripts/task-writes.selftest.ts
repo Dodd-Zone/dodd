@@ -1,3 +1,4 @@
+// @selftest react-server
 // Every way the dashboard writes a task, against every state its file can be in while the page is open. A broken file
 // stays as it is, byte for byte, and the page gets a reason; what the owner wrote while repairing it is never lost.
 import assert from "node:assert/strict";

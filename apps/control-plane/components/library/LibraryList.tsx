@@ -1,7 +1,7 @@
 "use client";
 
 // The Library list (frame 0058): every document of the workspace, and which reports wait to be read. A row opens the document beside the
-// list. Pinned by scripts/library-list.selftest.ts and e2e/specs/35-library-list.spec.mjs.
+// list. Pinned by scripts/library-list.selftest.ts and e2e/specs/37-library-list.spec.mjs.
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useReducer, useState, type MouseEvent } from "react";
@@ -145,9 +145,9 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
           meta={[d.project ? <Key key="project" value={d.project} /> : null, <Time key="at" value={d.at} {...clock} format="ago" exact={false} />]}
         />
       )}
-      panel={held ? ({ rows, ...read }) => (
+      panel={held ? ({ rows, partial, asOf }) => (
         <DocumentPanel
-          key={held} id={held} row={rows.find((d) => d.id === held)} unread={(read as PageView<LibraryPage>).partial.find((p) => `${placeOf(held)}/`.startsWith(`${p.name}/`))?.reason} now={Date.parse((read as PageView<LibraryPage>).asOf)} again={again}
+          key={held} id={held} row={rows.find((d) => d.id === held)} unread={partial.find((p) => `${placeOf(held)}/`.startsWith(`${p.name}/`))?.reason} now={Date.parse(asOf)} again={again}
           onClose={close} onOpen={(to) => window.history.pushState(null, "", recordHref("item", to))} onMoved={(to) => goTo(recordHref("item", to))} onChanged={readAll} onGone={readList} onReread={() => void reread().then(readAll, readAll)}
         />
       ) : undefined}

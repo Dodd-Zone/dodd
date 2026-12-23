@@ -90,8 +90,8 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   Next steps, Project context and Health (`/library/<section>`). The old Knowledge
   tab (`/library/knowledge`) is the second half of Health now and redirects there.
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
-- **System**: Jobs (`/system`), Dodd status (`/status`) and Packs (`/packs`, every
-  installed pack; a pack's pages are under it).
+- **System**: Jobs (`/system`), Dodd status (`/status`), Packs (`/packs`, every
+  installed pack; a pack's pages are under it) and Providers (`/system?tab=providers`).
 - The rail follows the address: a mission's page marks Work, whatever project it
   belongs to. Old addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to
   Feed (with `?days=` and `?area=`).
@@ -222,7 +222,8 @@ The look is Carbon, the v0.50 design system.
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
   browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
   and these) keeps Tab inside it, closes on Escape and gives focus back to the
-  control that opened it (`lib/use-modal-focus.ts`). The Inspector does the same where it
+  control that opened it (`lib/use-modal-focus.ts`). One that comes up while the reader types
+  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread. The Inspector does the same where it
   is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
   open or focus is in a text field) and returns focus to the row. The Sessions detail is the
   shared Inspector too.
@@ -230,7 +231,7 @@ The look is Carbon, the v0.50 design system.
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
   `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
   the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
-  first choice is made with the arrow keys or the Inbox's Process; switching to another
+  first choice is made with the arrow keys; switching to another
   record replaces it, so one Back still returns to the list. The ✕ and Escape go
   back to the page of the dashboard you came from: the list, or the mission a task was
   opened from. They stay on the page and only drop the record when the entry before is the
@@ -481,6 +482,56 @@ sandbox; default-src 'none'`, `nosniff` and `Cross-Origin-Resource-Policy: same-
 directly cannot run script. `fonts.display|body|mono` may name a font the dashboard ships (Space Grotesk,
 Inter, JetBrains Mono) or a generic family; anything else falls back. A field that cannot be used falls
 back alone and is listed on the Settings tab; branding never fails a page.
+
+### Lists and their records: the page kit
+
+A page with a list is a `ListPage` (`components/page/`); its data comes from one `pageLoader`
+(`lib/pages/page-view.ts`). A record that opens from it is described once, in a `RecordKind`, and
+stands beside the list from 1241px, as a sheet from 761px, as the page itself on a phone, and at an
+address of its own:
+
+```tsx
+// lib/pages/missions.ts, and app/api/missions/record/route.ts: export const GET = recordRoute(loadMission);
+export const loadMission = recordLoader("mission", (slug) => …); // null: there is no such mission
+
+const MISSION: RecordKind<Mission, MissionRow> = {
+  noun: "mission", param: "mission", from: "/api/missions/record", page: (slug) => `/missions/${slug}`,
+  all: { href: "/missions", label: "All missions" },
+  of: (row) => row.slug, known: (row) => ({ title: row.title }), header: (m) => ({ title: m.title, recordKey: m.project }),
+  sections: (m, at) => <PanelSection title="Checkpoints" {...at}>…</PanelSection>,
+};
+const mission = useRecordPanel(MISSION);
+<ListPage … row={(m, clock) => <MissionRow key={m.slug} {...clock} {...mission.link(m.slug)} />} record={mission.record} panel={mission.panel} />
+
+// The same sections at an address of their own. A server page can't pass functions, so this stands in the client file beside MISSION:
+export const MissionPage = ({ slug, view }: { slug: string; view: Loading<Mission> }) =>
+  <RecordPage kind={MISSION} id={slug} view={view} trail={(m) => [{ href: "/missions", label: "Missions" }, …]} />;
+// app/missions/[slug]/page.tsx
+const slug = idOf((await params).slug); // Next hands "%20" over as it stands
+return <MissionPage slug={slug} view={loadMission(slug)} />;
+```
+
+- **The kit does the rest:** the address and Back, the open row, ↑/↓ (which replace the history entry), focus and scroll,
+  and loading, missing, failed and partly read. The record is read again whenever its list is.
+- **A change** goes through `useChange()`: `await change(() => moveMission(…))`. Afterwards the record, its row and the
+  counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
+  edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
+  is the title that stood there when the editing began, for the route to refuse when it is another one by now.
+- **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
+  so that it can call `useChange()`.
+- **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.
+- **A form** is `const { values, set, save, bar } = useDraft(stored, names, (changed, from) => …)` with a `<DraftBar bar={bar} />`: `stored` is
+  what was read, `names` what the bar calls each field, `changed` only the fields that were changed. **Every page passes `from`
+  on**, which is what stood in those fields when somebody began to type, and its route refuses when something else stands there by now
+  (`if_updated` for a task, `expected` elsewhere). Without that a save replaces what another window or an agent wrote, and nobody sees it.
+- What is typed stays through every reading, a failed save and a record that is gone, a field that was
+  changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
+  window. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+- **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page.
+- **A toast** is `toast("Archived")` from `components/shell/ToastHost.tsx`, on any page.
+
+`app/page-kit-record` is the example, with made-up records, and `e2e/lib/record.mjs` has the checks that the
+browser test of every such page runs.
 
 ### Roadmaps `/roadmaps`, `/roadmaps/<slug>`
 
@@ -857,43 +908,35 @@ See [shipping.md](shipping.md), "Ideas from sessions".
 
 ### Inbox `/inbox`
 
-Work > Inbox (frames `0115`, `0116`, `0132`, `0157`): the brain-dump notes nobody has
-processed yet, **newest captured first** (the order of the dates the rows show; a note
-with no `captured` date counts by its file time), as a register, with the open note
-beside it. The heading says how many are waiting and that items from outside are in
-Inbound, which is separate. A row is its note's file key (`note-5`), its captured
-date and time on the workspace's clock (the zone is in the row's tooltip and the open note's heading,
-"2026-12-15 18:16 GMT+4"), its title and the start of its text.
-- **Quick capture** (the panel above the list; desktop only, a phone uses the tab
-  bar's Capture) saves one line to the Inbox, the same call as the top bar
-  (`POST /api/inbox`). It makes no task.
-- **Search the Inbox** matches every word, in a note's title or text (`?q=`).
-- A row opens the note in the inspector (`?note=<id>`): a side panel above 1240px
-  (the first note is open until another is chosen; the list and the inspector share the height
-  left under the capture and search rows, each scrolling on its own, so the note's buttons stay
-  on screen; on a window too short for that the register keeps 360px and the page scrolls), a sheet below that, and a full
-  page with Back on a phone. A link to a note that has since been archived or deleted
-  says so instead of opening nothing. Opening a note changes nothing. A note that
-  cannot be read (a hand-written title with an unquoted colon, say) is skipped on its
-  own: one warning row on Inbox names the file, and the other notes still show.
-- **Process note** turns the inspector into the preview: the original text, **Process
-  as** (Task, or another kind), **Resulting task title**, and a sentence saying nothing
-  is made yet. **Create task** (or File item) is the one committing action; the
-  result then replaces the preview: Processed, the display key, internal id and
-  source, and the counts after the change (Inbox, Open tasks), with **Open T-nnnn**
-  (`POST /api/inbox/triage`, `POST /api/items/move-inbox`). It is idempotent: pressing
-  it twice, a stale list or a second tab returns the task the note already became
-  and creates nothing more, and a reload of `?note=<id>` for a processed note shows
-  the same result again ("Already processed"). The Library's note editor still opens
-  the shell's process dialog, which makes the same calls.
-- **Archive note** asks first, then moves the note to `inbox/triaged/` with the
-  reason "Archived from the Inbox without creating a task" (`POST
-  /api/inbox/archive`). No task is created.
+Work > Inbox lists the captured notes on the page kit, **newest captured first** (a note with no `captured` date counts
+by its file time): one row per note with its first line, how long ago it was captured and its source. **Capture** is a
+note from your own capture fields and the widget, **Agent** one from an agent that names itself or its session; a note
+that names no source has no tag. `status` (Waiting first, then Processed and Archived), `q` (every word, in the title or
+the text) and `note`, the open one, are in the address. The list reads again by itself when a note is captured,
+processed, archived or deleted (`GET /api/inbox/events`), and no note opens by itself.
+
+- **What is listed:** the notes in `content/inbox/`, and the ones in `inbox/triaged/`: *processed* became one or more
+  tasks, *archived* did not. A note filed as another kind is no longer a note and is in no list.
+- **A note that can't be read** (a hand-written title with an unquoted colon, say) is named above the rows with the
+  reason; the others still show. An Inbox that can't be read at all is an error with **Retry**, never an empty list.
+- **The open note** (`?note=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page with
+  Back on a phone. Its address stays the same after it was processed or archived: then it shows the tasks it became, or
+  the reason, and when. A link to a note that was deleted or filed as another kind says that it is no longer in the
+  Inbox, and one to a note that can't be read says that. Opening a note changes nothing.
+- **Process note** turns the panel into the preview: the original text, **Process as** (Task, or another kind),
+  **Resulting task title**, and a sentence saying nothing is made yet. What you type there stays while the list is read
+  again, filtered or shown at another width, and while another note is open; Cancel or closing the note ends it. **Create task** (or File item) is the one committing action; the result
+  then takes its place: the display key, internal id and source, and the counts after the change (Inbox, Open tasks),
+  with **Open T-nnnn** (`POST /api/inbox/triage`, `POST /api/items/move-inbox`). Pressing it twice or in a second tab
+  returns the task the note already became and creates nothing more. The Library's note editor still opens the shell's
+  process dialog, which makes the same calls.
+- **Archive note** asks first, then moves the note to `inbox/triaged/` with the reason "Archived from the Inbox without
+  creating a task" (`POST /api/inbox/archive`). No task is created.
+- **Delete** asks first, then moves the note to the trash; Tasks, Settings, Trash restores it.
 - **Edit the note in the Library** opens the inbox editor on it.
 
-`/library?view=inbox` redirects here, keeping `?item=` when it is an inbox note.
-The list shows 200 notes at most; the search narrows the rest. The page is a Work
-tab (id `inbox` in `display.pages`).
+`/library?view=inbox` redirects here, keeping `?item=` when it is an inbox note. The page is a Work tab (id `inbox` in
+`display.pages`).
 
 ### Inbound `/inbound`
 
@@ -1242,6 +1285,22 @@ the lesson words). Nothing is applied from the list. A source that could not be 
 in full, or a listing cut at 500 or at the engine's read limit, is named above the
 list, so an empty list is never taken for "nothing waiting".
 
+`GET /api/review/queue` gives the list the next Review page is built on (no page uses it
+yet): questions, lesson candidates, lesson changes, knowledge updates, activation, ideas
+from sessions and Inbound requests in one list, oldest first, an item without a date last.
+Each item says what is asked, who asked, its project and what the main choice does, and
+carries the calls that decide it: routes that exist, bound to the digest, revision or answer
+state it shows, so a choice about an old state is refused. `count` is the items that can be
+decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
+(`ownerActions`) and the paused notices are given beside the list and never counted.
+`unread` names what had to be left out, and `partial` then says that the count is "at
+least": a store or an Inbound source that can't be read, a damaged question, candidate, idea
+or knowledge update, an undecided knowledge update whose file was moved or whose project was
+renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
+what one read takes. A roadmap that can't be read in full is named without `partial`, because
+owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
+neither listed nor named here. Reading the list decides and writes nothing.
+
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
 dashboard while it runs. It is kept until something it depends on changes: the
@@ -1330,6 +1389,24 @@ closes the detail; a name with no job shows "Job not found".
 - Module sources with `page: pulse` render below the rows. (`pulse` is the config value;
   it means System > Jobs.)
 
+**Providers** (`/system?tab=providers`): which agent tools Dodd reads, and from which homes. A home is the folder
+where a tool keeps its data. The page only reads, and opening it writes nothing.
+
+- **One group for each tool** (Claude Code, Codex, Antigravity) with its number of homes. The default home comes first, then
+  the further ones in the order of `extraHomes` in `.dodd/machine.yaml` (above, "Sessions").
+- **Each row**: the name ("Default", or the last two parts of the folder, more where two would be the same), the folder, how many
+  sessions were found, the last change of one, and the state. "Folder missing": it does not exist. "Not a session folder": it
+  exists without the tool's session folder. "Can't be read": it is there and can't be listed, or it did not answer within 5 seconds,
+  as a network folder that is gone. "Not used here": a default home that does not exist, which is no fault; one that a variable such
+  as `CLAUDE_CONFIG_DIR` puts at another place is "Folder missing". A count that is not known is "–", never 0.
+- **Each home is read by a process of its own** (`scripts/read-home.cjs`), so one that hangs holds up neither the other rows nor the
+  dashboard. Four are read at a time. A row says "Checking" until its home has answered, or has had its 5 seconds.
+- **Counts** are session files, as the tabs of Sessions count them: folders are listed and no transcript is opened.
+- **Alerts** above the list: `.dodd/machine.yaml` can't be read (the default homes still show), entries of the lists that were
+  skipped (not an absolute path, a repeat, more than 10) and homes of which a part can't be read.
+- **Folders are shown short**: `~/…` inside your home folder, from the workspace when it reads only homes of its own, else the last
+  three parts. Full paths never reach the browser.
+
 **Feed** (`/activity`, Activity's second tab; the empty window uses the state kit's empty block): up to 1000 events: task, inbox, decision, session,
 job and mission changes from `.dodd/activity/`, plus job runs from run-state, as one
 table grouped by day: time, area (a failed or degraded run says so in words), the
@@ -1340,6 +1417,23 @@ Filter with:
 - `?days=1|7|30|90` and `?area=task|inbox|decision|session|job|mission`, two joined
   controls with a count per area;
 - `?q=`, the text filter.
+
+**The feed's read** (`GET /api/feed`, for the redesigned Feed, Overview and a project's page; today's page doesn't
+use it): `?type=` (task, mission, roadmap, review, inbox, session, job, release), `?project=` (keys; `none` is a row
+without one), `?who=me|agent|job`, `?since=24h|7d|30d|90d`, `?q=`, `?before=` (the `next` of the page before) and
+`?limit=` (50, at most 100; the page's own loader takes 500). It answers `{rows, next, partial, unread}`; a row is
+`{id, at, type, title, detail, who, whoLabel, project, href}`, and its `id` is the same at the next load. A store that
+can't be read is named in `unread`.
+
+- **Who.** `me` is only what the dashboard's own page sent: such a line carries `via: "page"`. An MCP tool call is
+  `agent`, a job's run or script is `job`. A script, the command line, a call of the API without the page, an
+  installed update and every line written before this can't show it are `null`.
+- **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
+  question withdrawn without a numbered claim (`decision.withdrawn`; a numbered one is logged as
+  `decision.answered`) and a roadmap step that changed its status (`roadmap.step`). Job runs,
+  agents' sessions and installed releases are read from the stores that keep them.
+- **Rows.** A burst of edits to one task is one row (15 minutes from the first). Clean scheduled runs of a job fold
+  by six hours of the clock. The log is read a month at a time, and a month again only after its file changed.
 
 
 ## Capture
@@ -1437,7 +1531,8 @@ and the sample app before serving. If generation fails, stop and start a fresh
 run. Never infer the newest run from a PID or wildcard, reuse another run's
 root, or clear state after a directory change. Ctrl-C lets the runner clean
 up its own copy. To test the generator alone, run
-`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`.
+`node apps/control-plane/e2e/fixtures/examples.selftest.mjs`; CI runs it with the other
+self-tests of the dashboard.
 
 **The workspaces.** `full` has 3 projects and 16 tasks, owner questions (two with long answer
 options, one copied from a real phone screenshot), 15 inbox notes, missions and roadmaps, lessons
@@ -1490,7 +1585,9 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Today. Its own server and workspace |
 | 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
 | 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
-| 35 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
+| 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
+| 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
+| 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -1634,6 +1731,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `PATCH /inbox/note` | Edit or rename a note: `{id, ifMtime, name?, title?, body?, fields?}`. A rename rewrites links in other documents. |
 | `POST /inbox/triage` | Create tasks and move the note to `triaged/`. Answers `counts` (`inbox`, `openTasks`); the same note again returns its tasks with `repeated: true` and creates nothing. |
 | `POST /inbox/archive` | Move the note to `triaged/` without tasks. |
+| `GET /inbox/events` | An event stream: one message a moment after a note changed on disk. |
 | `DELETE /inbox/note?id=` | Move the note to the trash. |
 
 **Tasks**
@@ -1689,6 +1787,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
+| `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |

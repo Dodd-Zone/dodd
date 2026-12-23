@@ -24,6 +24,7 @@ import { contentView } from "@/lib/content-model-client";
 import { useShellUI } from "@/components/shell/shell-context";
 import { useModalFocus } from "@/lib/use-modal-focus";
 import { showNotice } from "@/components/shell/AppDialog";
+import { leave } from "@/components/shell/leave-guard";
 import { Select } from "@/components/primitives/Select";
 
 export function CaptureModal() {
@@ -110,6 +111,9 @@ export function CaptureModal() {
     }
   }
 
+  /** To what was just captured. The page behind the dialog may hold something typed: then it asks first. */
+  const goTo = (href: string) => leave(() => router.push(href), new URL(href, window.location.href));
+
   async function submit() {
     if (!ready || busy) return;
     if (isInbox) {
@@ -119,7 +123,7 @@ export function CaptureModal() {
         await captureToInbox(title.trim(), "capture", project || undefined);
         closeCapture();
         fireRefresh();
-        router.push("/inbox");
+        goTo("/inbox");
       } catch (err) {
         void showNotice((err as Error).message, { title: "Not saved" });
       } finally {
@@ -138,7 +142,7 @@ export function CaptureModal() {
       const result = await createItem(payload);
       closeCapture();
       fireRefresh();
-      router.push(`/library?item=${encodeURIComponent(result.id)}`);
+      goTo(`/library?item=${encodeURIComponent(result.id)}`);
     } catch (err) {
       void showNotice((err as Error).message, { title: "Create failed" });
     } finally {

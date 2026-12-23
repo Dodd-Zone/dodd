@@ -1,4 +1,4 @@
-// A made-up workspace with the documents of frame 0058, for e2e/specs/35-library-list.spec.mjs: 14 reports (12 unread), 4 missions
+// A made-up workspace with the documents of frame 0058, for e2e/specs/37-library-list.spec.mjs: 14 reports (12 unread), 4 missions
 // (2 active) with a session each, a few decisions, learnings and notes, and enough other documents for a second page of rows.
 import fs from "node:fs";
 import path from "node:path";

@@ -3,7 +3,7 @@
 //   - the ready-made filters carry the number they show, and a number that is not known is not drawn;
 //   - an old address of the Library becomes the filters that show the same, or stays, and then the page says so;
 //   - what is typed in a note is kept until it is saved or discarded, also where the browser's storage is closed.
-// What is read is in library-read.selftest.ts, the rest in e2e/specs/35-library-list.spec.mjs.
+// What is read is in library-read.selftest.ts, the rest in e2e/specs/37-library-list.spec.mjs.
 // Run: node --import tsx scripts/library-list.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
