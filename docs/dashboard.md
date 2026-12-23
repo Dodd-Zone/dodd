@@ -812,6 +812,20 @@ destination's tabs (Library, Lessons, Proposals, Next steps, Project context, He
 - **Old addresses:** `?view=` and `?kind=` become the filters that show the same. A view that no filter can say, such as
   Today or Stale watch, shows everything and says so. `?layout=feed` is the list itself.
 
+**The document** has these tools: a status picker for missions (it edits the `status:` frontmatter in place); Copy path;
+Mark read for reports (or `m`); Process, Edit and Delete for the notes that wait in the Inbox.
+
+Its details fold holds properties, links out and linked from. Hovering a `[[wiki-link]]` shows a preview. A broken link
+offers to create the missing item.
+A `[[name]]` matches an item's path, slug, file name, title, session or mission
+folder, or one of its frontmatter `aliases:`. When several items match, the one
+whose own slug, file name or title it is wins, then one that lists it as an alias,
+then the most recently changed.
+- **Sources:** an item with `sources:` in its frontmatter shows them, each opening
+  its item. One that is missing, out of range or changed since it was cited is
+  marked ([lessons.md](lessons.md), "Source citations").
+- **Cited by:** the lessons and vault items whose `sources:` cite this item.
+
 **Kept across starts.** What the lists need of each document (its header, first
 heading and first paragraph) is kept in `.dodd/cache/kept/documents-<port>.json`, so
 the first page after a start opens only the documents that changed. Every file's
@@ -833,20 +847,6 @@ time. Windows says when a file system has no change date (FAT, exFAT); macOS and
 Linux give the modification date for it, and some network mounts (sshfs, for example)
 have no real change date either, so there a file replaced by one of the same size and
 date is not seen until it changes again. The number beside Review is not kept.
-
-**The document** has these tools: a status picker for missions (it edits the `status:` frontmatter in place); Copy path;
-Mark read for reports (or `m`); Process, Edit and Delete for the notes that wait in the Inbox.
-
-Its details fold holds properties, links out and linked from. Hovering a `[[wiki-link]]` shows a preview. A broken link
-offers to create the missing item.
-A `[[name]]` matches an item's path, slug, file name, title, session or mission
-folder, or one of its frontmatter `aliases:`. When several items match, the one
-whose own slug, file name or title it is wins, then one that lists it as an alias,
-then the most recently changed.
-- **Sources:** an item with `sources:` in its frontmatter shows them, each opening
-  its item. One that is missing, out of range or changed since it was cited is
-  marked ([lessons.md](lessons.md), "Source citations").
-- **Cited by:** the lessons and vault items whose `sources:` cite this item.
 
 **The inbox editor** edits a brain-dump note: its file name, title, properties,
 content and links.

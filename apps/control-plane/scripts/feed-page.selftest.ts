@@ -24,7 +24,13 @@ const put = (rel: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
   fs.writeFileSync(path.join(ws, rel), text);
 };
-process.on("exit", () => fs.rmSync(root, { recursive: true, force: true }));
+process.on("exit", () => {
+  try {
+    fs.rmSync(root, { recursive: true, force: true });
+  } catch (err) {
+    if (process.platform !== "win32") throw err; // Windows keeps a watched folder until the process has ended
+  }
+});
 
 test("what the Feed page says", async (t) => {
   put("dodd.config.yaml", "moduleRoots: []\n");
@@ -168,6 +174,7 @@ test("what the Feed page says", async (t) => {
       ["decision.closed", "Freeze when?", { detail: "Friday" }, 'Question "Freeze when?" closed'],
       ["review.approved", "Confirm signatures", { detail: "approved", ref: "lesson:confirm" }, 'Approved lesson "Confirm signatures"'],
       ["review.applied", "Retry policy", { ref: "update:ATLAS/u1" }, 'Applied knowledge update "Retry policy"'],
+      ["review.declined", "Record the port", { detail: "declined", ref: "update:ATLAS/u2" }, 'Declined knowledge update "Record the port"'],
       ["review.rejected", "Retry policy", { ref: "proposal:p-1" }, 'Rejected proposal "Retry policy"'],
       ["review.merged", "Confirm signatures", { ref: "candidate:c-1" }, 'Merged suggested lesson "Confirm signatures"'],
       ["review.done", "Turn it on", { ref: "activation:a-1" }, 'Marked "Turn it on" as done'],
@@ -228,7 +235,10 @@ test("what the Feed page says", async (t) => {
         .filter((text) => text.includes("recordActivity("))
         .flatMap((text) => [...text.matchAll(/\bkind: ?["'`]([a-z]+)\.([a-z]+)["'`]/g)].filter((m) => areas.has(m[1])).map((m) => `${m[1]}.${m[2]}`)));
     assert.ok(written.length > 10, `${written.length} kinds found`);
-    assert.deepEqual([...new Set(written)].filter((event) => !Object.hasOwn(SENTENCES, event)), []);
+    // Review writes "review." and the outcome, so its kinds stand in the type.
+    const outcomes = /\boutcome: ((?:"[a-z]+"(?: \| )?)+);/.exec(fs.readFileSync(path.join(repo, "apps/control-plane/lib/review-record.ts"), "utf8"))?.[1]?.match(/[a-z]+/g) ?? [];
+    assert.ok(outcomes.includes("declined"), `${outcomes.length} outcomes found`);
+    assert.deepEqual([...new Set([...written, ...outcomes.map((outcome) => `review.${outcome}`)])].filter((event) => !Object.hasOwn(SENTENCES, event)), []);
   });
 
   await t.test("a line of the log can't lead elsewhere, nor say a path", async () => {
