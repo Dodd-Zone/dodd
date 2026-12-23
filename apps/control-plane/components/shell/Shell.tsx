@@ -180,9 +180,9 @@ function ShellInner({
   }, [nav]);
   // What waits for a decision, in the menu and on the phone's tab: nothing before the first answer, hidden at 0, "–" when the count failed.
   const waiting = arrived ? { review: { count: arrived.reviewItems, partial: arrived.reviewPartial } } : {};
-  // Live counts of pages (their tabs, More): Inbound = actionable feed size, Dodd status = releases
-  // waiting to be installed. Hidden when null (source failed) or 0.
-  const badges: Record<string, number | null> = { inbound: signals.inboundItems, status: signals.releasesWaiting };
+  // Live counts of pages (their tabs, More): Inbound = actionable feed size, Versions and updates = releases
+  // waiting to be installed, Waiting = the menu's number of Review. Hidden when null (source failed) or 0.
+  const badges: Record<string, number | null> = { waiting: signals.reviewItems, inbound: signals.inboundItems, versions: signals.releasesWaiting };
   // Every entry for the palette's "Go to": the destinations, then their pages.
   const pages: NavPage[] = nav.flatMap(({ children, ...d }) => [d, ...children]);
 
@@ -245,7 +245,7 @@ function ShellInner({
       <div className="canvas">
         {/* ============== TOP BAR + DESTINATION TABS ============== */}
         <TopBar title={fallbackTitle(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
-        <DestinationTabs nav={nav} address={here} badges={badges} awaiting={arrived ? undefined : "inbound"} />
+        <DestinationTabs nav={nav} address={here} badges={badges} atLeast={signals.reviewPartial ? "waiting" : undefined} awaiting={arrived ? [] : ["waiting", "inbound"]} />
         {/* ============== PAGES ============== */}
         <main id="main-content" className="page-container" tabIndex={-1}>{children}</main>
       </div>

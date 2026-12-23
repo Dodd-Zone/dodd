@@ -1,6 +1,7 @@
 // System > Jobs (/system): the scheduled jobs, and under them the health data that modules declare for this page (page: pulse) and that
 // no pack page lists. What the address holds (?q=, ?status=, ?source=, ?runner=, the open ?job=) is the list's. Older addresses lead
 // here: /pulse (app/pulse/page.tsx), ?tab=jobs and the filters' former names (lib/old-addresses.ts); ?tab=activity is Activity > Feed.
+// System > Versions and updates (/system?tab=versions): the core and every pack (components/versions/).
 // System > Providers (/system?tab=providers): from which homes Dodd reads the agents' sessions.
 
 import { redirect } from "next/navigation";
@@ -8,6 +9,7 @@ import { Suspense } from "react";
 import { JobsList } from "@/components/jobs/JobsList";
 import { PageUpdated } from "@/components/page/PageUpdated";
 import { ProvidersList } from "@/components/providers/ProvidersList";
+import { VersionsView } from "@/components/versions/VersionsView";
 import { HealthSources } from "@/components/pulse/HealthSources";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { buildPulseSources } from "@/lib/data/inbound";
@@ -33,6 +35,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   const query = await searchParams;
   const moved = systemTabRedirect(query);
   if (moved) redirect(moved);
+  if (query.tab === "versions") return <VersionsView />;
   if (isProviders(query)) return <ProvidersList view={loadProvidersPage()} expected={expectedHomes()} />;
   const renamed = renamedQuery("/system", new URLSearchParams(Object.entries(query).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v]))));
   if (renamed !== null) redirect(renamed ? `/system?${renamed}` : "/system");
@@ -47,5 +50,6 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
 }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Query> }) {
-  return pageMeta("/system", isProviders(await searchParams) ? { tab: "providers" } : {});
+  const query = await searchParams;
+  return pageMeta("/system", query.tab === "versions" ? query : isProviders(query) ? { tab: "providers" } : {});
 }
