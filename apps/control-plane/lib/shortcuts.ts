@@ -81,9 +81,10 @@ export function singleKeyAllowed(e: KeyLike, storage: KeyStorage | null = browse
 /**
  * For a page's own key handler (Inbound, Library): a single-character key is a shortcut and goes through
  * singleKeyAllowed, so the switch turns it off; a named key (Enter, Escape) stays on, but is still not taken
- * from a field or from a press with a modifier.
+ * from a field, from a dialog above the page or from a press with a modifier.
  */
 export function pageKeyAllowed(e: KeyLike & { key: string }, storage: KeyStorage | null = browserStorage()): boolean {
+  if ((e.target as Partial<Element> | null)?.closest?.(".modal-backdrop")) return false;
   if (e.key.length === 1) return singleKeyAllowed(e, storage);
   return !(e.ctrlKey || e.metaKey || e.altKey) && !isTypingTarget(e.target);
 }

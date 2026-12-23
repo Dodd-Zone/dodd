@@ -12,12 +12,16 @@ import {
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
 } from "@dodd/ui";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { asChips, everything, isSet, matching, type ListFields, type ListValues } from "@/lib/pages/list-spec";
+import { asChips, everything, isSet, matching, wordsOf, type ListFields, type ListValues } from "@/lib/pages/list-spec";
+import type { PageView } from "@/lib/pages/page-view";
 import { firstNames } from "@/lib/pages/words";
 import { FilterSelect } from "./FilterSelect";
 import { refuseSecondPress } from "./second-press";
+import { useGroupFolds } from "./use-group-folds";
 import { useListAddress } from "./use-list-address";
 import { useListFocus } from "./use-list-focus";
+import { useListSteps, type OpenRecord } from "./use-list-steps";
+import { usePhone } from "./use-phone";
 import { usePageRefresh } from "./use-page-refresh";
 import { usePageView, type Loading } from "./use-page-view";
 
@@ -28,6 +32,18 @@ export interface RowClock {
 }
 
 type RowOf<V extends { rows: unknown[] }> = V["rows"][number];
+
+/**
+ * `head` gets every row of the group, also those the filters hide, so its progress does not change with them, and the ones that are found.
+ * `order`: the groups that have a place of their own; the others come after them, as their rows do. `keep`: the name under which this
+ * browser keeps which groups are closed.
+ */
+export interface ListGroups<R> {
+  of: (row: R) => string;
+  head: (id: string, rows: R[], found: R[]) => Omit<GroupHeaderProps, "children">;
+  order?: readonly string[];
+  keep?: string;
+}
 
 /** `V`: what the page's loader returns: its rows, and whatever else its choices come from. */
 export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
@@ -40,29 +56,36 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   /** A function where the choices come from the data, such as the projects of the rows. It gets nothing until that is read. */
   fields: ListFields<R> | ((view: V | undefined) => ListFields<R>);
   /** A Row with a `key`. */
-  row: (row: R, clock: RowClock) => ReactElement;
+  row: (row: R, clock: RowClock, view: V) => ReactElement;
   /** Fields held at a value, for the same list inside a project: no control, not in the address, and "of M" counts inside it. */
   fixed?: Record<string, string>;
-  /** `head` gets every row of the group, also those the filters hide, so its progress does not change with them. */
-  groups?: { of: (row: R) => string; head: (id: string, rows: R[]) => Omit<GroupHeaderProps, "children"> };
+  /** A function where the groups come from the data, as `fields`. */
+  groups?: ListGroups<R> | ((view: V) => ListGroups<R> | undefined);
   /** An event stream that says when to read again. */
   events?: string;
   /** What else the page has to say above its rows: an InlineAlert, or several. */
   notes?: (view: V) => ReactNode;
-  /** What stands in place of the rows when there is no record at all. Default: "No roadmaps yet". */
+  /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". */
   none?: string;
+  /** The button under it that makes the first record. */
+  start?: ReactNode;
   pageSize?: number;
-  /** The rows without content of the first load: about as many as come, and `note` if they have a second line. */
-  skeleton?: Pick<SkeletonOptions, "rows" | "note">;
+  /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
+  skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
   /** What else stands in the toolbar. */
   toolbar?: Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
-  /** The open record, beside the list on a wide screen. */
-  panel?: ReactNode;
+  /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
+  draw?: (rows: R[], view: V) => ReactNode;
+  /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
+  panel?: ReactNode | ((view: PageView<V>) => ReactNode);
+  /** Which row is the open one, where a row opens beside the list: it is always drawn, and the keys move from row to row. */
+  record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups, events, notes, none, pageSize = 50, skeleton = { rows: 12 }, toolbar, panel }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, notes, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
+  const phone = usePhone();
   const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
   // The last view stays until the next one is there, and a refresh that fails keeps the rows that were read before, under the alert.
   const [view, setView] = useState(arrived);
@@ -72,6 +95,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
 
   const fields = typeof of === "function" ? of(good ?? undefined) : of;
   const layout = typeof columns === "function" ? columns(good ?? undefined) : columns;
+  const groups = typeof grouping === "function" ? good && grouping(good) : grouping;
   const { values, set } = useListAddress(fields, fixed, Boolean(good));
   const { now, refreshing, refresh } = usePageRefresh(view?.asOf, view ? events : undefined);
   const { list, limit, setLimit, watch } = useListFocus(pageSize, Boolean(good));
@@ -86,13 +110,22 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     const id = groups?.of(r) ?? "";
     grouped.set(id, [...(grouped.get(id) ?? []), r]);
   }
+  const order = groups?.order ?? [];
+  const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  const inOrder = [...grouped].sort(([a], [b]) => place(a) - place(b));
+  const opened = record?.id ? found.find((r) => record.of(r) === record.id) : undefined;
+  const { isOpen, fold } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined);
+  // The rows of a closed group are all there, for a search in the page, and use up none of the limit: what comes after them stays in reach.
+  const needed = opened ? inOrder.flatMap(([id, all]) => (isOpen(id) ? all : [])).indexOf(opened) + 1 : 0;
+  if (needed > limit) setLimit(Math.ceil(needed / pageSize) * pageSize);
   let left = limit;
-  const drawn = [...grouped].map(([id, all]) => {
-    const rows = all.slice(0, left);
-    left -= rows.length;
+  const drawn = (draw ? [] : inOrder).map(([id, all]) => {
+    const rows = isOpen(id) ? all.slice(0, left) : all;
+    if (isOpen(id)) left -= rows.length;
     return { id, rows };
   }).filter(({ rows }) => rows.length);
-  const shown = Math.min(limit, found.length);
+  const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
+  useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
@@ -106,42 +139,66 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     };
   });
   const box = free.find(([, field]) => field.kind === "search");
-  const rowList = (label: string, rows: R[]) => <RowList key="" label={label} layout={layout}>{rows.map((r) => row(r, { now, timeZone }))}</RowList>;
+  const links = changed.filter(([, field]) => field.kind === "link").map(([name, field]) => ({ name, words: `${field.label}: ${wordsOf(field.options, values[name]!)}` }));
+  const rowList = (label: string, rows: R[]) => <RowList key="" label={label} layout={layout}>{rows.map((r) => row(r, { now, timeZone }, good!))}</RowList>;
   const partial = good?.partial ?? [];
   const alert = { onRetry: refresh, retrying: refreshing || !arrived, focusAfter: list };
 
+  // While the first read is on its way the panel has its place already, so the rows don't move when it comes.
+  const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
+
   return (
-    <div className="dodd-page" data-panel={panel ? "" : undefined}>
+    <div className="dodd-page" data-panel={beside ? "" : undefined}>
       <div data-part="list">
         <RegisterToolbar
           label={`Filter ${many}`}
-          search={box ? <SearchField ref={search} label={box[1].label} placeholder={box[1].label} value={String(values[box[0]])} onChange={(e) => set({ [box[0]]: e.target.value })} /> : undefined}
+          search={box ? <SearchField ref={search} label={box[1].label} placeholder={phone ? "Search" : box[1].label} value={String(values[box[0]])} onChange={(e) => set({ [box[0]]: e.target.value })} /> : undefined}
           filters={control("filter")}
           sort={control("sort")[0]?.control}
           active={changed.filter(([, field]) => field.kind === "filter").length}
           onClear={changed.length ? () => set(first) : undefined}
-          shown={good ? shown : view ? null : undefined}
+          shown={draw ? undefined : good ? shown : view ? null : undefined}
           total={good ? scope.length : null}
           {...toolbar}
         />
+        {links.length ? (
+          <div data-part="links">
+            {links.map(({ name, words }) => (
+              <Button key={name} icon="x" aria-label={`${words}, remove this filter`} onClick={(e) => {
+                refuseSecondPress(e.nativeEvent);
+                set({ [name]: "" });
+                list.current?.focus({ preventScroll: true });
+              }}>
+                {words}
+              </Button>
+            ))}
+          </div>
+        ) : null}
         {view?.error ? (
-          <InlineAlert key="error" tone="error" text={good ? `${Many} could not be read again. These are the ones from before.` : `${Many} could not be read`} sources={[view.error]} {...alert} />
+          <InlineAlert key="error" tone="error" text={good ? `${Many} can't be read now. These are the ones from before.` : `${Many} can't be read`} sources={[view.error]} {...alert} />
         ) : null}
         {good ? notes?.(good) : null}
         {partial.length && !view?.error ? (
-          <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} could not be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
+          <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} can't be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
         ) : null}
-        {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...skeleton} />}
+        {!view && headed ? <div data-part="head" aria-hidden="true" /> : null}
+        {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...empty} />}
         <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch}>
           {drawn.map(({ id, rows }) => {
             if (!groups) return rowList(Many, rows);
-            const head = groups.head(id, scope.filter((r) => groups.of(r) === id));
-            return <GroupHeader key={id} {...head}>{rowList(String(head.label), rows)}</GroupHeader>;
+            const head = groups.head(id, scope.filter((r) => groups.of(r) === id), grouped.get(id)!);
+            const folds = groups.keep ? { open: isOpen(id), onOpenChange: (open: boolean) => {
+              fold(id, open);
+              // Its rows count again, or no longer do: the others stay as they are.
+              setLimit(open ? limit + grouped.get(id)!.length : Math.max(pageSize, limit - grouped.get(id)!.length));
+            } } : {};
+            return <GroupHeader key={id} {...head} {...folds}>{rowList(String(head.label), rows)}</GroupHeader>;
           })}
-          {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} /> : null}
+          {draw && good && found.length ? draw(found, good) : null}
+          {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length ? (
             <EmptyState
-              text={`No ${many} match these filters`}
+              text={none && !changed.length && !partial.length ? none : `No ${many} match these filters`}
               action={
                 <Button onClick={(e) => {
                   refuseSecondPress(e.nativeEvent);
@@ -154,9 +211,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
             />
           ) : null}
         </div>
-        {found.length > pageSize ? <ShowMore state={shown < found.length ? "idle" : "end"} count={Math.min(pageSize, found.length - shown)} onMore={() => setLimit(limit + pageSize)} /> : null}
+        {!draw && found.length > pageSize ? <ShowMore state={shown < found.length ? "idle" : "end"} count={Math.min(pageSize, found.length - shown)} onMore={() => setLimit(limit + pageSize)} /> : null}
       </div>
-      {panel ? <div data-part="panel">{panel}</div> : null}
+      {beside ? <div data-part="panel">{beside.body}</div> : null}
     </div>
   );
 }

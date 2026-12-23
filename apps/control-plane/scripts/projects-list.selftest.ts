@@ -57,7 +57,7 @@ test("the Projects list", async () => {
   const many = draw("", { labels: ["A", "B", "C", "D"].map((label) => ({ label, open: 1 })) }).html;
   assert.match(many, /4 tasks use [^<]*: A, B, C and 1 more<[\s\S]*Details[\s\S]*4 labels/);
   assert.deepEqual([...many.split("4 labels")[1]!.matchAll(/project=(\w)"/g)].map((m) => m[1]), ["A", "B", "C", "D"], "every label has its link in the fold");
-  assert.match(draw("", { partial: [{ name: "KITE", reason: "content/projects/kite/project.yaml is not valid", item: true }] }).html, /1 project could not be read: KITE</);
+  assert.match(draw("", { partial: [{ name: "KITE", reason: "content/projects/kite/project.yaml is not valid", item: true }] }).html, /1 project can&#x27;t be read: KITE</);
   assert.deepEqual([firstNames([]), firstNames(["A"]), firstNames(["A", "B", "C", "D", "E"])], ["", "A", "A, B, C and 2 more"]);
 
   const none = draw("", { rows: [] });

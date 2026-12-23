@@ -10,12 +10,14 @@ const HOLD_MS = 700;
 
 flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go }) => {
   const stamp = `${kind} ${Date.now() % 100000}`;
-  let failNext = false;
+  let refusal = null; // the next save is refused once this resolves
+  const refuseNext = () => { let now; refusal = new Promise((r) => { now = r; }); return now; };
   await page.route("**/api/inbox", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
-    if (failNext) {
-      failNext = false;
-      await new Promise((r) => setTimeout(r, HOLD_MS));
+    if (refusal) {
+      const due = refusal;
+      refusal = null;
+      await due;
       return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "E2E refused." }) });
     }
     const answer = await route.fetch();
@@ -53,29 +55,58 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   });
 
   // A failed save puts the note back in front of what was typed since, and the notice quotes it.
-  failNext = true;
+  let refuse = refuseNext();
   await box.fill(`E2E lost ${stamp}`);
   const failed = posted();
   await box.press("Enter");
   await box.pressSequentially(`E2E after ${stamp}`);
+  refuse();
   await failed;
   const notice = page.getByRole("dialog").filter({ hasText: "Not saved" });
   await notice.filter({ hasText: `E2E lost ${stamp}` }).first().waitFor();
   await notice.getByRole("button", { name: "OK" }).first().click();
   assert.equal(await box.inputValue(), `E2E lost ${stamp}\nE2E after ${stamp}`, "the note that failed to save is gone from the box");
-  if (phone) return; // the Inbox's own capture field is hidden on a phone
 
-  // The Inbox's own capture field, the same way.
-  await go("/inbox");
-  const field = page.locator("#ib-capture-text");
-  await field.fill(`E2E inline ${stamp}`);
-  const third = posted();
-  await field.press("Enter");
-  await field.pressSequentially(`E2E inline next ${stamp}`);
-  await third;
+  // The notice can come up while the reader is still typing: the next space or Enter doesn't close it unread.
+  refuse = refuseNext();
+  await box.fill(`E2E again ${stamp}`);
+  await box.press("Enter");
+  await box.pressSequentially("and then");
+  refuse();
+  await notice.filter({ hasText: `E2E again ${stamp}` }).waitFor();
+  await page.keyboard.type(" some more ");
+  await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
-  assert.equal(await field.inputValue(), `E2E inline next ${stamp}`, "the inline field after the save is not just what was typed after it");
-  await eventually(async () => assert.equal(await count(`E2E inline ${stamp}`), 1, "the inline note is saved once"));
+  assert.equal(await notice.filter({ hasText: `E2E again ${stamp}` }).count(), 1, "typing on closed the notice that a save failed");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await notice.waitFor({ state: "detached" });
+  assert.equal(await box.inputValue(), `E2E again ${stamp}\nand then`, "the box after the second refusal");
+  if (phone) return; // no keyboard to type on with
+
+  // A question that comes up while the reader types isn't answered by the keys meant for the field, a held Enter included.
+  await go("/inbox");
+  await page.getByRole("link", { name: `E2E first ${stamp}` }).click();
+  const archive = page.locator(".c-inspector").getByRole("button", { name: "Archive note", exact: true });
+  await archive.waitFor();
+  await page.getByRole("searchbox", { name: "Search notes" }).focus();
+  await archive.evaluate((b) => b.click()); // the focus stays in the field
+  const question = page.getByRole("alertdialog").filter({ hasText: "Archive this note?" });
+  await question.waitFor();
+  for (let i = 0; i < 3; i += 1) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await page.keyboard.type(" on ");
+  await page.waitForTimeout(300);
+  assert.equal(await question.count(), 1, "typing on answered a question");
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
+
+  // After a press of the button it opens on Cancel, as before.
+  await archive.click();
+  await question.waitFor();
+  await eventually(async () => assert.equal(await question.getByRole("button", { name: "Cancel" }).evaluate((b) => b === document.activeElement), true, "a question after a press doesn't open on Cancel"));
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "detached" });
 });
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {

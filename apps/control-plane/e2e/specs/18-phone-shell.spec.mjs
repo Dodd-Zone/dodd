@@ -76,7 +76,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
 
 flow("phone.table-headers", phone, async ({ page, go }) => {
   for (const [path, table, expected] of [
-    ["/tasks?view=list", "Tasks", ["Task", "Status"]],
     ["/packs", "Installed packs", ["Pack", "Version", "State"]],
     ["/library", "Library documents", ["Document", "Type", "Status", "Updated", "Actions"]],
   ]) {
@@ -113,7 +112,6 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
   for (const url of [
     "/?task=T-0003",
     "/tasks?task=T-0003",
-    "/tasks?view=list&task=T-0003",
     "/missions?mission=2026-12-03-orbit-release-train",
     "/sessions?id=c1a0de00-0000-4000-8000-000000000004",
   ]) {
@@ -148,7 +146,7 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
     assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert");
   });
   // Widening the window with the sheet open puts the record beside the list: nothing stays inert.
-  await go("/tasks?view=list&task=T-0003");
+  await go("/tasks?task=T-0003");
   await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
   assert.ok((await page.locator("[inert]").count()) > 0, "the open sheet marks the page behind it inert");
   await page.setViewportSize({ width: 1440, height: 900 });

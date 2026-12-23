@@ -90,8 +90,8 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   Next steps, Project context and Health (`/library/<section>`). The old Knowledge
   tab (`/library/knowledge`) is the second half of Health now and redirects there.
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
-- **System**: Jobs (`/system`), Dodd status (`/status`) and Packs (`/packs`, every
-  installed pack; a pack's pages are under it).
+- **System**: Jobs (`/system`), Dodd status (`/status`), Packs (`/packs`, every
+  installed pack; a pack's pages are under it) and Providers (`/system?tab=providers`).
 - The rail follows the address: a mission's page marks Work, whatever project it
   belongs to. Old addresses redirect: `/pulse` to Jobs, `/system?tab=activity` to
   Feed (its `?days=` and `?area=` become `?since=` and `?type=`).
@@ -222,7 +222,8 @@ The look is Carbon, the v0.50 design system.
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
   browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
   and these) keeps Tab inside it, closes on Escape and gives focus back to the
-  control that opened it (`lib/use-modal-focus.ts`). The Inspector does the same where it
+  control that opened it (`lib/use-modal-focus.ts`). One that comes up while the reader types
+  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread. The Inspector does the same where it
   is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
   open or focus is in a text field) and returns focus to the row. The Sessions detail is the
   shared Inspector too.
@@ -230,7 +231,7 @@ The look is Carbon, the v0.50 design system.
   address: `/tasks?task=`, `/inbox?note=`, `/missions?mission=`, `/review/activation?group=`,
   `/sessions?id=`, `/system?job=`, and `?task=` on Today and a roadmap. Opening one from
   the list adds a history entry, so Back (a phone's back gesture) closes it, also when the
-  first choice is made with the arrow keys or the Inbox's Process; switching to another
+  first choice is made with the arrow keys; switching to another
   record replaces it, so one Back still returns to the list. The ✕ and Escape go
   back to the page of the dashboard you came from: the list, or the mission a task was
   opened from. They stay on the page and only drop the record when the entry before is the
@@ -246,8 +247,8 @@ The look is Carbon, the v0.50 design system.
   parameters once and reads and writes them through the module: several values are comma
   separated, `project=none` is the unfiled tasks, a default is left out, an unknown value is
   dropped, and a change replaces the address (no history entry) and keeps the open record.
-  No page uses it yet; the rebuilt pages do. `lib/old-addresses.ts` holds the old
-  queries of Tasks and the other pages with their new names; a page calls it once it is rebuilt.
+  The rebuilt pages use it. `lib/old-addresses.ts` holds the old queries with their new
+  names; Tasks calls it, and each other page does once it is rebuilt.
 - **Wrap, don't clip.** A shared button (`.s-btn`) wraps a long label inside its column, and a
   machine value in a facts list (`dd > .t-mono`, a folder path) wraps instead of being cut; a
   long path has a copy button beside it (`components/primitives/CopyValue.tsx`). The page
@@ -328,8 +329,7 @@ open status, with a planned day on or before today, never cut to the top picks),
 "2 waiting · 0 blocked", from the same `waiting` and `blocked` scopes as the Board's
 columns), each with its count, and "Open Tasks" for the full list. Under the switch,
 the week in one line (`horizon` in `lib/data/today-plan.ts`: overdue, today, later
-this week, dated after the window) links to the weekly plan,
-which lives on Tasks (Tasks > Week). Under All open:
+this week, dated after the window) links to Tasks, to what is due this week. Under All open:
 - **Now**: the task to start with (the first overdue, else the first started, else the
   first pick), with Mark as Doing, Reschedule and Skip, and the tasks a Claude session is working
   on (presence, active in the last 10 minutes).
@@ -523,38 +523,29 @@ them on a timer.
 
 ### Tasks `/tasks`
 
-The page uses the shared page frame (frames 0113 and 0117): the heading row with the
-open, overdue and ready counts under the title, then the view tabs (Today, Board, List:
-links, so `?view=` and every filter stay in the address; a fourth, Week, is the weekly plan
-below) with quick add on one row, then the filter bar and the register: two control rows above the first task, whether or not a task is open. A list row reads status, key, title, then priority, project, labels,
-checklist progress and due date; on a phone the key sits on the first line, the title
-under it and the facts under that. A task opens in the page frame's inspector
-beside the register (`?task=`): a side panel above 1240px, a sheet over the page below
-that, a full page with Back on a phone. The old `?full=1` is ignored.
+The list (`components/tasks/TasksList.tsx`, frames 0035 and 0036) is built with the page kit: one toolbar row, the
+tasks in groups, and the open task beside them (`?task=`): a panel above 1240px, a sheet over the page below that, the
+whole screen with Back on a phone. The line beside the title says how many tasks are overdue, due today and due this
+week (on a phone and a small tablet only the first two), and each number opens exactly those tasks.
 
-| View | Shows |
-| --- | --- |
-| Today (default) | Overdue, Doing, Due this week (a deadline within 7 days), Planned for today, Blocked, Ready for an agent, Up next (10), Waiting on others. Each task appears once, in the Today page's order (deadline first, plan second). The buckets follow the status categories. |
-| Board | A column per status in the task settings (closed ones show the last 14 days). Drag a card to change its status; grouped, each group is a lane, and dragging a card to another lane moves it to that project, priority or owner. |
-| List | Open, finished or all, in sections when grouped. |
+A row shows the key, the title, the owner, when it is due, its priority and its status. A task that is not started and
+past its day says **Late**; one that waits keeps saying Waiting. A finished task has no date. A task file that can't be
+read is a row of its own before all others ("File can't be read", with its path). Nobody knows its project, owner or
+status, so no filter counts it: where one is set, a line above the rows names the file instead.
 
-**The filter bar** above every view is one row: the scope chips (Open, Overdue, Ready, with
-counts), the search box (keys, titles and notes) and a **Filters** button with the count of what
-is set inside it. Filters opens the rest in place: the full scope menu, project (or "No
-project"), label, owner, grouping by project, status (not on the board), priority or owner,
-the List's Open, Finished or All, and Clear filters. The search is written to the address as you type
-(`?q=`), so a view switch, a task opening or a reload keeps it; the box needs no Enter. Clear filters also resets the List's Finished or All. On a phone one **Add & filter** button opens quick
-add and all of it under the views. Rows and cards show a task's key (`CSA-12`) and
-its project's name and color.
+The groups are by project; **More** in the toolbar groups by status, priority or owner, or not at all, and leads to
+Task settings. A header gives all open tasks of its group and how many of the group are done, also while a filter hides
+some of them. Which groups are closed is kept in the browser; a link to a task in a closed one opens it. 50 rows are
+drawn at first, then Show more.
 
-The List's Plan / Due column shows while the list pane is 800px wide or more; beside the inspector,
-when it is narrower, the due or late text goes under the title instead. The Board's columns are at least
-200px wide; when they still do not fit, an edge fade and a line of text under the board say it scrolls sideways.
+With a task open, ↑ and ↓ (from a row) and j and k (from anywhere but a field, while single-key shortcuts are on) go to
+the next or previous task and replace the address. Without one, they move the focus only. **Create task** shows
+the add line with its shortcuts.
 
-The counts for open, overdue and ready-for-an-agent tasks open the corresponding
-filtered list and keep the current project, label, owner and search filters.
-Tasks counts overdue records in all open statuses, including waiting and blocked.
-Under any other scope the overdue and ready counts are left out, since no one scope matches them.
+**Board** (`?view=board`) draws the same found tasks as a column per status in the task settings (closed ones show the
+last 14 days). Drag a card to change its status; with `?group=`, each group is a lane, and dragging a card to another
+lane moves it to that project, priority or owner. The columns are at least 200px wide; when they do not fit, an edge
+fade and a line of text under the board say it scrolls sideways.
 
 **Work scopes.** One module, `@dodd/tasks/selectors` (`packages/tasks/src/selectors.ts`), says which tasks
 each displayed count stands for. A scope is a rule over one task and today's date, never over what another list
@@ -579,30 +570,34 @@ add's `today` and weekdays, Inbox capture times and the Sessions day groups all 
 | `overdue-ready` | Overdue and ready. |
 
 Open tasks per project (the project table on Tasks, Settings, the brief's "Open by project" line) count the
-`open` scope; the table's link is `?scope=open&project=<key>`, and its tooltip gives the total with finished tasks.
+`open` scope; the table's link is `scopeHref("open", { project })`, and its tooltip gives the total with finished tasks.
 A project's count, its filter, its group lane and MCP `task_list` `project` go through one resolver
 (`projectResolver` in `packages/tasks/src/settings.ts`, `projectKeyOfChoices` in the browser): a label a
 registered project claims as its name or an alias (a former key such as `OLDAPP` under `APP`) counts and
 lists under that project's key. A label whose project identity is broken (an invalid manifest), or that
 matches more than one project, stays as stored. Tasks with no project are their own row ("(no project)" in
-the brief) with their own parameter, `?unfiled=1` (MCP `unfiled: true`); a project named `none` is a project.
+the brief) with their own parameter, `?project=none` (MCP `unfiled: true`).
 
-URL parameters:
-- `?view=today|week|board|list`;
-- `?task=T-0042` opens a task in the inspector;
-- `?scope=` one of the work scopes above (`open`, `overdue`, `overdue-workable`, `due-today`, `due-week`, `in-progress`, `waiting`, `blocked`, `planned`, `ready`, `overdue-ready`) filters the records by task scope;
-- `?project=CSA` (aliases included), `?unfiled=1` (no project), `?label=`, `?owner=me|ai`, `?q=`, `?group=project|status|priority|owner`;
-- `?show=done|all` is the List's Finished or All tasks (open tasks when it is absent), so a reload or a shared link keeps the list a task was chosen from.
+URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left out):
 
-**Week** (`?view=week`, `components/tasks/WeekPlan.tsx`): the weekly plan, the plan Today
-counts, over the tasks the filter bar lets through. A dated grid of at most seven columns
-(Overdue, Today, each later day with something on it up to seven days ahead) is followed by a
-labelled section, **Not on a day**: Later (dated beyond that), Waiting or blocked
-(every waiting or blocked task, dated or not, with its status; it is not work for a day) and
-No dates (open, no deadline, no planned day). The summary line links each of those counts to its
-column. Every open task is in exactly one column, so they add up to the open count under the title. A task sits on its deadline when it is close,
-else on its planned day (marked "planned day"). Nothing is capped; the page scrolls. A task button opens it in the inspector. A phone gets one
-column.
+| Parameter | Values |
+| --- | --- |
+| `view` | `list` (first), `board` |
+| `group` | `project` (first), `status`, `priority`, `owner`, `none` |
+| `project` | one or more keys, comma separated, aliases included; `none` for tasks without a project |
+| `owner` | `me`, `agent` |
+| `status` | `open` (first), `closed` (every closed status), `all`, or one or more status ids |
+| `sort` | `due` (first), `priority`, `updated`, `created`, `title` |
+| `q` | words in the id, key, title, project, labels or notes |
+| `task` | the open task |
+| `due` | `overdue`, `today`, `week` (today to 7 days ahead), `none` |
+| `closed` | `7d`, `14d`, `30d`: closed in the last days, with `status=closed` |
+| `label` | one label |
+| `only` | `ready` (has a `## Brief` for an agent), `planned` (planned for today or earlier) |
+
+`due`, `closed`, `label` and `only` have no control: a link sets them, and the page shows each as a chip that takes it
+away. Addresses from before (`scope=`, `show=`, `unfiled=1`, `view=today`, `view=week`, `owner=ai`) lead to these, with
+the workspace's own statuses (`lib/old-addresses.ts`), and the list shows as many tasks as the count beside the link says.
 
 **The task inspector** (the shared Inspector, `components/ui/Inspector.tsx`): the title and
 the key, id and status under it; the fields, notes, comments and facts in the body; Edit
@@ -865,44 +860,35 @@ See [shipping.md](shipping.md), "Ideas from sessions".
 
 ### Inbox `/inbox`
 
-Work > Inbox (frames `0115`, `0116`, `0132`, `0157`): the brain-dump notes nobody has
-processed yet, **newest captured first** (the order of the dates the rows show; a note
-with no `captured` date counts by its file time), as a register, with the open note
-beside it. The heading says how many are waiting and that items from outside are in
-Inbound, which is separate. A row is its note's file key (`note-5`), its captured
-date and time on the workspace's clock (the zone is in the row's tooltip and the open note's heading,
-"2026-12-15 18:16 GMT+4"), its title and the start of its text.
-- **Quick capture** (the panel above the list; desktop only, a phone uses the tab
-  bar's Capture) saves one line to the Inbox, the same call as the top bar
-  (`POST /api/inbox`). It makes no task.
-- **Search the Inbox** matches every word, in a note's title or text (`?q=`).
-- A row opens the note in the inspector (`?note=<id>`): a side panel above 1240px
-  (the first note is open until another is chosen; the list and the inspector share the height
-  left under the capture and search rows, each scrolling on its own, so the note's buttons stay
-  on screen; on a window too short for that the register keeps 360px and the page scrolls), a sheet below that, and a full
-  page with Back on a phone. A link to a note that has since been archived or deleted
-  says so instead of opening nothing. Opening a note changes nothing. A note that
-  cannot be read (a hand-written title with an unquoted colon, say) is skipped on its
-  own: one warning row names the file, on Inbox and on Tasks, and the other notes
-  still show.
-- **Process note** turns the inspector into the preview: the original text, **Process
-  as** (Task, or another kind), **Resulting task title**, and a sentence saying nothing
-  is made yet. **Create task** (or File item) is the one committing action; the
-  result then replaces the preview: Processed, the display key, internal id and
-  source, and the counts after the change (Inbox, Open tasks), with **Open T-nnnn**
-  (`POST /api/inbox/triage`, `POST /api/items/move-inbox`). It is idempotent: pressing
-  it twice, a stale list or a second tab returns the task the note already became
-  and creates nothing more, and a reload of `?note=<id>` for a processed note shows
-  the same result again ("Already processed"). The Library's note editor still opens
-  the shell's process dialog, which makes the same calls.
-- **Archive note** asks first, then moves the note to `inbox/triaged/` with the
-  reason "Archived from the Inbox without creating a task" (`POST
-  /api/inbox/archive`). No task is created.
+Work > Inbox lists the captured notes on the page kit, **newest captured first** (a note with no `captured` date counts
+by its file time): one row per note with its first line, how long ago it was captured and its source. **Capture** is a
+note from your own capture fields and the widget, **Agent** one from an agent that names itself or its session; a note
+that names no source has no tag. `status` (Waiting first, then Processed and Archived), `q` (every word, in the title or
+the text) and `note`, the open one, are in the address. The list reads again by itself when a note is captured,
+processed, archived or deleted (`GET /api/inbox/events`), and no note opens by itself.
+
+- **What is listed:** the notes in `content/inbox/`, and the ones in `inbox/triaged/`: *processed* became one or more
+  tasks, *archived* did not. A note filed as another kind is no longer a note and is in no list.
+- **A note that can't be read** (a hand-written title with an unquoted colon, say) is named above the rows with the
+  reason; the others still show. An Inbox that can't be read at all is an error with **Retry**, never an empty list.
+- **The open note** (`?note=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page with
+  Back on a phone. Its address stays the same after it was processed or archived: then it shows the tasks it became, or
+  the reason, and when. A link to a note that was deleted or filed as another kind says that it is no longer in the
+  Inbox, and one to a note that can't be read says that. Opening a note changes nothing.
+- **Process note** turns the panel into the preview: the original text, **Process as** (Task, or another kind),
+  **Resulting task title**, and a sentence saying nothing is made yet. What you type there stays while the list is read
+  again, filtered or shown at another width, and while another note is open; Cancel or closing the note ends it. **Create task** (or File item) is the one committing action; the result
+  then takes its place: the display key, internal id and source, and the counts after the change (Inbox, Open tasks),
+  with **Open T-nnnn** (`POST /api/inbox/triage`, `POST /api/items/move-inbox`). Pressing it twice or in a second tab
+  returns the task the note already became and creates nothing more. The Library's note editor still opens the shell's
+  process dialog, which makes the same calls.
+- **Archive note** asks first, then moves the note to `inbox/triaged/` with the reason "Archived from the Inbox without
+  creating a task" (`POST /api/inbox/archive`). No task is created.
+- **Delete** asks first, then moves the note to the trash; Tasks, Settings, Trash restores it.
 - **Edit the note in the Library** opens the inbox editor on it.
 
-`/library?view=inbox` redirects here, keeping `?item=` when it is an inbox note.
-The list shows 200 notes at most; the search narrows the rest. The page is a Work
-tab (id `inbox` in `display.pages`).
+`/library?view=inbox` redirects here, keeping `?item=` when it is an inbox note. The page is a Work tab (id `inbox` in
+`display.pages`).
 
 ### Inbound `/inbound`
 
@@ -1355,6 +1341,24 @@ closes the detail; a name with no job shows "Job not found".
 - Module sources with `page: pulse` render below the rows. (`pulse` is the config value;
   it means System > Jobs.)
 
+**Providers** (`/system?tab=providers`): which agent tools Dodd reads, and from which homes. A home is the folder
+where a tool keeps its data. The page only reads, and opening it writes nothing.
+
+- **One group for each tool** (Claude Code, Codex, Antigravity) with its number of homes. The default home comes first, then
+  the further ones in the order of `extraHomes` in `.dodd/machine.yaml` (above, "Sessions").
+- **Each row**: the name ("Default", or the last two parts of the folder, more where two would be the same), the folder, how many
+  sessions were found, the last change of one, and the state. "Folder missing": it does not exist. "Not a session folder": it
+  exists without the tool's session folder. "Can't be read": it is there and can't be listed, or it did not answer within 5 seconds,
+  as a network folder that is gone. "Not used here": a default home that does not exist, which is no fault; one that a variable such
+  as `CLAUDE_CONFIG_DIR` puts at another place is "Folder missing". A count that is not known is "–", never 0.
+- **Each home is read by a process of its own** (`scripts/read-home.cjs`), so one that hangs holds up neither the other rows nor the
+  dashboard. Four are read at a time. A row says "Checking" until its home has answered, or has had its 5 seconds.
+- **Counts** are session files, as the tabs of Sessions count them: folders are listed and no transcript is opened.
+- **Alerts** above the list: `.dodd/machine.yaml` can't be read (the default homes still show), entries of the lists that were
+  skipped (not an absolute path, a repeat, more than 10) and homes of which a part can't be read.
+- **Folders are shown short**: `~/…` inside your home folder, from the workspace when it reads only homes of its own, else the last
+  three parts. Full paths never reach the browser.
+
 **Feed** (`/activity`, Activity's second tab, on the page kit): what changed, newest first, and who did it. It only reads.
 The rows stand under their day (Today, Yesterday, "19 Dec", in the workspace's time zone). A row is the clock time, the
 type, one sentence and who (Me, Agent, Job, or the name the record has); all of it is one link to the record. A failed job
@@ -1547,6 +1551,8 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 27 | `page-kit.*` | What every list page does, on the kit's example page: address, count, states, focus, widths |
 | 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Today. Its own server and workspace |
 | 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
+| 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
+| 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -1688,6 +1694,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `PATCH /inbox/note` | Edit or rename a note: `{id, ifMtime, name?, title?, body?, fields?}`. A rename rewrites links in other documents. |
 | `POST /inbox/triage` | Create tasks and move the note to `triaged/`. Answers `counts` (`inbox`, `openTasks`); the same note again returns its tasks with `repeated: true` and creates nothing. |
 | `POST /inbox/archive` | Move the note to `triaged/` without tasks. |
+| `GET /inbox/events` | An event stream: one message a moment after a note changed on disk. |
 | `DELETE /inbox/note?id=` | Move the note to the trash. |
 
 **Tasks**
