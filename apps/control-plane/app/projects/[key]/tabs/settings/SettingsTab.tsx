@@ -18,6 +18,7 @@ import { LogoField } from "./LogoField";
 import { Places } from "./Places";
 import { RemoveProject } from "./RemoveProject";
 import { ToAnchor } from "./ToAnchor";
+import { useNewest } from "./use-newest";
 import type { SettingsView } from ".";
 
 const STATUS = [{ value: "active", label: "Active" }, { value: "paused", label: "Paused" }, { value: "archived", label: "Archived" }];
@@ -26,12 +27,6 @@ const EFFECT: Record<string, string> = {
   paused: "The list of projects shows it only under Paused. Its tasks, missions and files stay as they are.",
   archived: "The list of projects shows it only under Archived. Its tasks, missions and files stay as they are, and nothing is deleted.",
 };
-
-/** What was saved here stands until the page has read it. */
-function useNewest(read: ProjectSettingsForm): [ProjectSettingsForm, (form: ProjectSettingsForm) => void] {
-  const [own, setOwn] = useState<{ form: ProjectSettingsForm; over: ProjectSettingsForm } | null>(null);
-  return [own?.over === read ? own.form : read, (form) => setOwn({ form, over: read })];
-}
 
 export function SettingsTab({ project, view }: { project: TabProject; view: PageView<SettingsView> }) {
   const { hint, first, widgets, unused, access, removal } = view;
@@ -113,7 +108,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
         {may("defaultTab") ? (
           <FormSection title="Presentation">
             <Field {...field("defaultTab", "Default tab")} help="The project opens with it">
-              <Select options={tabs.some((t) => t.value === values.defaultTab) ? tabs : [{ value: values.defaultTab, label: `${values.defaultTab} (not there now)` }, ...tabs]} value={values.defaultTab} onValueChange={(v) => change("defaultTab", v)} />
+              <Select options={tabs.some((t) => t.value === values.defaultTab) ? tabs : [{ value: values.defaultTab, label: values.defaultTab === "settings" ? "Settings (the project opens with Overview)" : `${values.defaultTab} (not there now)` }, ...tabs]} value={values.defaultTab} onValueChange={(v) => change("defaultTab", v)} />
             </Field>
             <dl data-part="shown">
               <dt>Widgets shown</dt>
