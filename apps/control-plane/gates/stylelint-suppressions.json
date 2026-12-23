@@ -146,7 +146,7 @@
   },
   "apps/control-plane/app/styles/text.css": {
     "selector-disallowed-list": {
-      "count": 36
+      "count": 35
     }
   },
   "apps/control-plane/app/styles/today.css": {
