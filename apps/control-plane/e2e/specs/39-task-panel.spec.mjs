@@ -128,7 +128,7 @@ flow("task.change", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await count(page), "24 of 61"));
 
   const answer = await hold(page, "ATLAS-148");
-  await choose(page, "Priority", "P3 (low)");
+  await choose(page, "Priority", "P3");
   await choose(page, "Project", "NOVA");
   assert.equal(await panel(page).getByText("Saved", { exact: true }).count(), 0);
   await answer();
@@ -224,6 +224,8 @@ flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {
 
   // Two quick ticks both arrive.
   await go(url(`?task=${MINE}`));
+  await panel(page).getByText("2 of 5").waitFor();
+  await settled(page);
   for (const name of ["Add unit test for 429 Retry-After header", "Verify dead-letter queue alert threshold"]) await panel(page).getByRole("checkbox", { name }).click();
   await panel(page).getByText("4 of 5").waitFor();
   await eventually(() => assert.equal(fs.readFileSync(fileOf(ws, 4), "utf8").match(/- \[x\]/g).length, 4));

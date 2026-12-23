@@ -84,6 +84,7 @@ flow("address.close", { server: "rw" }, async ({ page, ctx, phone, base, go }) =
   await go("/tasks?sort=created&group=none");
   await rows(page).filter({ hasText: title }).click();
   await opened();
+  await settled(page);
   const search = page.getByRole("searchbox", { name: "Search tasks" });
   await search.fill(title);
   await eventually(() => assert.equal(new URL(page.url()).searchParams.get("q"), title));

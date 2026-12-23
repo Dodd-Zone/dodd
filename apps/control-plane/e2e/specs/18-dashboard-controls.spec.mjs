@@ -76,7 +76,7 @@ flow("The agenda changes only the owner's tasks and keeps the waiting queue reac
   // The first one is an agent's: it can be opened here, not changed.
   assert.match(await now.innerText(), /cold start/);
   assert.equal(await now.getByRole("button", { name: /^(Mark as|Done|Reschedule)/ }).count(), 0);
-  const mine = page.getByRole("group", { name: /Reconcile the Q4 staging deploy checklist/ });
+  const mine = page.getByRole("group", { name: /Write the runbook section/ });
   // They show under the mouse.
   await mine.hover();
   assert.equal(await mine.getByRole("button", { name: /^(Mark as Doing|Done)$/ }).count(), 2);

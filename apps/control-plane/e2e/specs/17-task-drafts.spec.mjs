@@ -32,9 +32,10 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   };
   const patched = (id) => page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/api/tasks/${id}`));
   const state = () => page.locator(DETAIL).last().locator(".tk-save").innerText();
-  const done = () => page.getByRole("button", { name: /^Done$/ });
-  const away = async () => { await page.keyboard.press("Escape"); await page.locator(DETAIL).last().waitFor({ state: "detached" }); };
-  const readMode = () => page.getByRole("button", { name: /^Edit$/ }).waitFor({ timeout: 6_000 });
+  const done = () => page.locator(DETAIL).last().getByRole("button", { name: /^Done$/ });
+  /** Leaves the field, which saves it, and closes the editor. */
+  const away = async () => { await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press("Escape"); await page.locator(DETAIL).last().waitFor({ state: "detached" }); };
+  const readMode = () => page.locator(DETAIL).last().getByRole("button", { name: /^Edit$/ }).waitFor({ timeout: 6_000 });
 
   // V60-11: notes typed while a save is out stay a draft, and Done saves them.
   {
