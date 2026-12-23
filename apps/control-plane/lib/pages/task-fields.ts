@@ -53,6 +53,14 @@ export function groupOf(view: Pick<TasksView, "projects">, by: TaskGroup): (task
   return (t) => (t.broken ? UNREADABLE : (by === "project" ? keyOf(t.project) : t[by]) || NONE);
 }
 
+/** The groups of `tasks` by their earliest date. On the same date, and without one, they keep the place they have in `order`. */
+export function groupsByDate(order: readonly string[], tasks: Task[], of: (task: Task) => string): string[] {
+  const first = new Map<string, string>();
+  for (const t of tasks) if (t.due && t.due < (first.get(of(t)) ?? "~")) first.set(of(t), t.due);
+  const at = (id: string) => first.get(id) ?? "~";
+  return [...order].sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
+}
+
 /** A closed task's day, in the workspace's zone. "" when it can't be read. */
 const closedOn = (t: Task, timeZone?: string) => {
   const at = t.done_at ?? t.updated;
