@@ -149,7 +149,7 @@ describe("Board", { concurrency: true }, () => {
     assert.deepEqual(found.violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.html).join(" | ")}`), []);
   });
 
-  check("phone: a handle is as large as a finger, a finger on it moves the card, and one on the card scrolls", async ({ page, ex, events }) => {
+  for (let nr = 1; nr <= 8; nr += 1) check(`${nr} phone: a handle is as large as a finger, a finger on it moves the card, and one on the card scrolls`, async ({ page, ex, events }) => {
     const board = ex("board", "by-status");
     await expectTargets(page, { min: 44, scope: '[data-component="board"]', allow: "a[data-part=title]" }); // the title's link covers its whole card
     assert.ok((await board.locator("[data-card=orbit-31]").boundingBox()).height >= 44);
