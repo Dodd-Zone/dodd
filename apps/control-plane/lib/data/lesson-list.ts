@@ -6,14 +6,14 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  ACTIVATION_PROBLEM_ID, LESSONS_DIR as FOLDER, RUNGS, currentLesson, escalationReport, loadLessons, parseFrontmatter, readQueue, rungOf,
+  ACTIVATION_PROBLEM_ID, LESSONS_DIR as FOLDER, currentLesson, escalationReport, loadLessons, parseFrontmatter, readQueue, rungOf,
   type ActivationRecord, type ActivationStatus, type Queue,
 } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { contentRef, lessonSourceRefs, type SourceRef } from "@/lib/data/source-paths";
 import { deliveryOf } from "@/lib/lesson-delivery";
 import type { PageError } from "@/lib/pages/page-view";
-import { counted } from "@/lib/pages/words";
+import { counted, inTimes } from "@/lib/pages/words";
 
 /** `waiting`: no session gets it before you approve it. `inactive`: superseded or retired. `unknown`: what decides it can't be read. */
 export type LessonState = "waiting" | "recurring" | "working" | "unused" | "inactive" | "unknown";
@@ -25,7 +25,7 @@ export interface ListedLesson {
   state: LessonState;
   /** "superseded" or "retired", for one that is not in use. */
   status: string;
-  /** How strongly it is delivered, 1 to 5 (RUNGS in @dodd/lessons), and in words how sessions get it. */
+  /** How strongly it is delivered, 1 to 5 (`rungOf` in @dodd/lessons), and in words how sessions get it. */
   rung: number;
   delivery: string;
   /** How often sessions got it in 14 days, and when last. `null`: not known. */
@@ -34,11 +34,13 @@ export interface ListedLesson {
   /** How often its problem came back since it was last strengthened, each with the session log that says so. `null`: not known. */
   recurrences: number | null;
   cases: { what: string; date: string | null; href: string }[];
-  /** What would make it stronger, and the rung that one press can apply. */
-  proposal?: { text: string; apply?: number };
+  /** The rung that would make it stronger, why, and whether one press can apply it. */
+  proposal?: { next: number; reason: string; auto: boolean };
   verified?: string;
   /** A change of it, or that it is gone, waits for your approval. */
   waits?: "change" | "removal";
+  /** Its file is there, can be read and is valid. Only then can a press change it: Verified and Escalate write into the file. */
+  writable: boolean;
   /** What is wrong with its file or its approval: "Its file has a problem: title is required". */
   problem?: string;
   file: SourceRef;
@@ -135,6 +137,15 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
 
   const wrong = new Map(problems.map(({ id, errors: [error], warnings }) => [id, error?.startsWith(APPROVAL) ? "Its approval on this machine is damaged" : `Its file has a problem: ${error ?? warnings[0]}`]));
   for (const [id, reason] of closed) wrong.set(id, `Its file can't be read: ${reason}`);
+  // @dodd/lessons names a lesson twice when its file and its approval are both wrong. Here it is one lesson with two faults.
+  const faults = new Map<string, { file: string[]; approval: boolean }>();
+  for (const { id, errors } of problems) {
+    if (!errors.length) continue;
+    const was = faults.get(id) ?? { file: [], approval: false };
+    const file = errors.filter((e) => !e.startsWith(APPROVAL));
+    faults.set(id, { file: [...was.file, ...file], approval: was.approval || file.length < errors.length });
+  }
+  const gone = new Set(pending.filter((p) => p.kind === "removal").map((p) => p.id));
   const rowOf = (id: string, record: ActivationRecord, sources: unknown, over: Partial<ListedLesson> = {}): ListedLesson => {
     const { deliveries = 0, last = null } = got.get(id) ?? {};
     const e = back.get(id);
@@ -145,7 +156,8 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
       id, title: record.title, summary: record.summary, category: record.category, status: record.status, state, rung, delivery: deliveryOf(record).text,
       deliveries: log || (bad && !deliveries) ? null : deliveries, last, recurrences: queue ? e?.recurrences ?? (record.status === "active" ? 0 : cases.length) : null,
       cases: cases.map((r) => ({ what: r.what, date: r.date, href: logHref(r.path) })),
-      proposal: e?.proposal ? { text: `${RUNGS[e.proposal.next]}: ${e.proposal.reason}`, apply: e.proposal.auto ? e.proposal.next : undefined } : undefined,
+      proposal: e?.proposal ? { next: e.proposal.next, reason: inTimes(e.proposal.reason), auto: e.proposal.auto } : undefined,
+      writable: !closed.has(id) && !gone.has(id) && !faults.get(id)?.file.length,
       problem: wrong.get(id), file: contentRef(`vault/lessons/${id}/README.md`), sources: lessonSourceRefs(sources), ...over,
     };
   };
@@ -157,12 +169,13 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
 
   const listed = new Set(rows.map((r) => r.id));
   for (const [id, reason] of closed) unreadable.push({ name: id, reason: `${LESSONS}/${id}/README.md can't be read: ${reason}. ${listed.has(id) ? "Sessions get the approved version." : "No session gets it."} Check the file, then retry.`, item: true });
-  for (const { id, errors } of problems) {
-    if (!errors.length || id === ACTIVATION_PROBLEM_ID || id.startsWith(".") || listed.has(id) || closed.has(id)) continue;
+  for (const [id, { file, approval }] of faults) {
+    if (id === ACTIVATION_PROBLEM_ID || id.startsWith(".") || listed.has(id) || closed.has(id)) continue;
+    const also = approval ? " Its approval in .dodd/lessons/activations.json is damaged, too." : "";
     unreadable.push({
       name: id, item: true,
-      reason: errors[0]!.startsWith(APPROVAL) ? `Its approval in .dodd/lessons/activations.json is damaged, so no session gets it. Approve it again in Review, then retry.`
-        : `${LESSONS}/${id}/README.md is not a valid lesson, so no session gets it: ${errors.join("; ")}. Correct the file, then retry.`,
+      reason: file.length ? `${LESSONS}/${id}/README.md is not a valid lesson, so no session gets it: ${file.join("; ")}.${also} Correct the file, ${approval ? "approve it again in Review, " : ""}then retry.`
+        : `Its approval in .dodd/lessons/activations.json is damaged, so no session gets it. Approve it again in Review, then retry.`,
     });
   }
   return {

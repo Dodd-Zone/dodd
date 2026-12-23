@@ -189,6 +189,8 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await panel(page).getByText("2026-12-01", { exact: true }).waitFor({ state: "detached" });
     assert.match(await said(page, PRS), /Working$/, "a check changes nothing else");
     assert.ok(await button(page, "Verified").evaluate((e) => e === document.activeElement), "focus after the check");
+    // Again, with the date of today: nothing on the page changes, so a word says it.
+    await page.locator(".dodd-toasts").getByText("Verified today").first().waitFor();
 
     await row(page, CUTOFF).click();
     await eventually(() => assert.equal(query(page), `?lesson=${CUTOFF}`));
@@ -197,6 +199,12 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await button(page, "Escalate: Always").click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).press("Enter");
     assert.match(await said(page, CUTOFF), /Recurring$/, "Cancel changes nothing");
+    await panel(page).getByText("Proposed: Always, because it recurred 1 time after it was injected: the reminder alone is not enough.").waitFor();
+    // An answer that the change waits: the page says so.
+    await page.route("**/api/lessons/*", (r) => r.fulfill({ json: { approved: false, pending: true } }), { times: 1 });
+    await button(page, "Escalate: Always").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Always", exact: true }).press("Enter");
+    await page.locator(".dodd-toasts").getByText("The change to Always is saved. It now waits for your approval.").waitFor();
     await button(page, "Escalate: Always").click();
     await afterWrite(page, dashboard.base, () => page.getByRole("alertdialog").getByRole("button", { name: "Always", exact: true }).press("Enter"));
     await eventually(async () => assert.match(await said(page, CUTOFF), /Always 18 deliveries 0 recurrences 2h ago Working$/));
@@ -222,6 +230,11 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       await go(url());
       await page.getByText("1 lesson can't be read: no-summary").waitFor();
       assert.match(await said(page, PRS), /Its file has a problem .*Working$/, "sessions still get the approved version");
+      await row(page, PRS).click();
+      await panel(page).getByText(/^Its file has a problem: /).waitFor();
+      assert.equal(await button(page, "Verified").count(), 0, "no press that can't work");
+      await page.keyboard.press("Escape");
+      await panel(page).waitFor({ state: "detached" });
       await page.getByText("Details").click();
       await page.getByText("content/vault/lessons/no-summary/README.md is not a valid lesson").waitFor();
       await expectAccessible(page);

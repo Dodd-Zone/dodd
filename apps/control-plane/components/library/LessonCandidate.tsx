@@ -13,6 +13,7 @@ import { useRefresh } from "@/components/page/use-refresh";
 import { Select } from "@/components/primitives/Select";
 import { SourcePath, type SourcePathProps } from "@/components/library/SourcePath";
 import { askConfirm } from "@/components/shell/AppDialog";
+import { toast } from "@/components/shell/ToastHost";
 
 const SUMMARY_MAX = 240;
 const CATEGORIES = ["action", "topic", "behaviour", "preference", "reference"] as const;
@@ -231,11 +232,14 @@ export function LessonActions({ id, escalateTo, escalateLabel }: { id: string; e
     setError(null);
     try {
       const r = await fetch(`/api/lessons/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const data = (await r.json().catch(() => ({}))) as { error?: string };
+      const data = (await r.json().catch(() => ({}))) as { error?: string; approved?: boolean };
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
       setState("idle");
       // Escalate goes away now that it is applied; Verified stays.
       if (confirmText) verified.current?.focus();
+      // The page shows neither: the date can be today's already, and a change that waits looks like one that was refused.
+      if (!confirmText) toast("Verified today");
+      else if (data.approved === false) toast(`The change to ${escalateLabel} is saved. It now waits for your approval.`);
       refresh();
     } catch (e) {
       setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message);

@@ -13,14 +13,14 @@ import type { LessonsPage, ListedLesson } from "../lib/pages/lessons";
 const NOW = Date.parse("2026-12-15T10:00:00Z");
 const lesson = (id: string, over: Partial<ListedLesson> = {}): ListedLesson => ({
   id, title: `Title of ${id}`, summary: `Summary of ${id}.`, category: "action", state: "working", status: "active", rung: 2, delivery: "Injected as advice when a prompt matches (1).",
-  deliveries: 18, last: new Date(NOW - 2 * 3600_000).toISOString(), recurrences: 0, cases: [], verified: "2026-12-01", file: { label: `vault/lessons/${id}/README.md`, abs: null }, sources: [], ...over,
+  deliveries: 18, last: new Date(NOW - 2 * 3600_000).toISOString(), recurrences: 0, cases: [], verified: "2026-12-01", writable: true, file: { label: `vault/lessons/${id}/README.md`, abs: null }, sources: [], ...over,
 });
 const ROWS = [
   lesson("new-one", { state: "waiting", deliveries: 0, last: null, category: "topic" }),
-  lesson("came-back", { state: "recurring", recurrences: 1, rung: 4, cases: [{ what: "Bank B timeout", date: "2026-12-20", href: "/library?item=a" }, { what: "", date: null, href: "/library?item=b" }], proposal: { text: "guard: it came back", apply: 5 } }),
+  lesson("came-back", { state: "recurring", recurrences: 1, rung: 4, cases: [{ what: "Bank B timeout", date: "2026-12-20", href: "/library?item=a" }, { what: "", date: null, href: "/library?item=b" }], proposal: { next: 5, reason: "recurred 1 time", auto: true } }),
   lesson("works", { deliveries: 1, rung: 5 }),
-  lesson("changed", { waits: "change", proposal: { text: "guard", apply: 5 } }),
-  lesson("broken", { problem: "Its file has a problem: title: missing" }),
+  lesson("changed", { waits: "change", proposal: { next: 5, reason: "recurred 1 time", auto: true } }),
+  lesson("broken", { problem: "Its file has a problem: title: missing", writable: false, proposal: { next: 4, reason: "recurred 1 time", auto: true } }),
   lesson("not-known", { state: "unknown", deliveries: null, last: null, recurrences: null }),
   lesson("never", { state: "unused", deliveries: 0, last: null, rung: 1 }),
   lesson("old", { state: "inactive", status: "superseded", deliveries: 0 }),
@@ -66,13 +66,20 @@ test("the Lessons list and its panel", async () => {
   assert.ok(!draw("", { activation: "none", rows: [] }).list.includes("paused"), "without a lesson nothing is paused");
 
   const back = draw("lesson=came-back").panel;
-  for (const words of ["Title of came-back", "came-back · Recurring", "Summary of came-back.", "18 deliveries", "2 recurrences, 1 since it was made stronger", "Bank B timeout · 2026-12-20", "Session log", "Proposed: guard: it came back.", "Verified", "Escalate: Guard"]) assert.ok(back.includes(words), `${words}: ${back}`);
+  for (const words of ["Title of came-back", "came-back · Recurring", "Summary of came-back.", "18 deliveries", "2 recurrences, 1 since it was made stronger", "Bank B timeout · 2026-12-20", "Session log", "Proposed: Guard, because it recurred 1 time.", "Verified", "Escalate: Guard"]) assert.ok(back.includes(words), `${words}: ${back}`);
   assert.ok(!back.includes("Review"));
   const waits = draw("lesson=new-one");
   assert.ok(waits.panel.includes("No session gets it before you approve it.") && !waits.panel.includes("Verified"), waits.panel);
   assert.ok(waits.html.includes('href="/review/lessons?lesson=new-one"'));
-  assert.ok(!draw("lesson=changed").panel.includes("Escalate"), "a lesson with a change that waits can't be made stronger");
+  const changed = draw("lesson=changed").panel;
+  assert.ok(changed.includes("Verified") && changed.includes("Review") && !changed.includes("Escalate"), "a lesson with a change that waits can be verified, but not made stronger");
+  // No press that can't work: the file is not valid, can't be read, or is gone.
+  for (const [what, over, review] of [["broken", {}, false], ["works", { writable: false, problem: "Its file can't be read: the system says EACCES" }, false], ["works", { writable: false, waits: "removal" }, true]] as const) {
+    const { panel } = draw(`lesson=${what}`, { rows: ROWS.map((r) => (r.id === what ? { ...r, ...over } : r)) });
+    assert.deepEqual([panel.includes("Verified"), panel.includes("Escalate:"), panel.includes("Review")], [false, false, review], panel);
+  }
   assert.ok(draw("lesson=broken").panel.includes("Its file has a problem: title: missing"));
+  assert.ok(draw("lesson=broken").panel.includes("Proposed: Always, because"));
   assert.ok(draw("lesson=nothing-like-it").panel.includes("There is no lesson with this name."));
   const shut = draw("lesson=shut", { partial: [{ name: "shut", reason: "why", item: true }] });
   assert.ok(shut.panel.includes("This lesson can't be read. See the message above the list.") && shut.list.includes("1 lesson can't be read: shut"), shut.list);

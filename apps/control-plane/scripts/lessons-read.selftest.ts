@@ -39,9 +39,9 @@ test("the lessons are read once and as they are", async () => {
   assert.deepEqual([page.counts, page.waiting], [{ lessons: 11, deliveries: 139 }, { candidates: 2, approvals: 2 }]);
   const lesson = (id: string, rows = page.rows) => rows.find((l) => l.id === id)!;
   assert.deepEqual([lesson("check-eu-vat-rounding").waits, lesson("check-eu-vat-rounding").rung], ["change", 2], "sessions get the approved version, so that is shown");
-  assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { text: "always on: recurred 1 time(s) after it was injected: the reminder alone is not enough", apply: 4 });
+  assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { next: 4, reason: "recurred 1 time after it was injected: the reminder alone is not enough", auto: true });
   assert.equal(lesson("check-bank-cutoff-times").cases[0]!.href, "/library?item=missions%2F2026-12-01-payouts%2Fsessions%2Fcase-0%2Fsummary.md");
-
+  assert.ok(page.rows.every((l) => l.writable), "each file can be changed, also the one whose change waits");
 
   // Each source broken once, and repaired. `held`: takes the right to read it away; root may read everything.
   const now = Date.now();
@@ -119,16 +119,38 @@ test("the lessons are read once and as they are", async () => {
     assert.deepEqual([names(read), lesson(PRS, read.lessons).state, lesson(PRS, read.lessons).problem], [[], "waiting", "Its approval on this machine is damaged"]);
   });
 
+  // Its file is wrong, too: one lesson with two faults, so the page counts one.
+  const twice = lessonFile(ws, PRS);
+  const wasFile = fs.readFileSync(twice);
+  fs.writeFileSync(twice, "---\ntype: lesson\n---\n");
+  const putBack = text(JSON.stringify(record))(approvals!);
+  broken("the file and the approval are damaged", () => (putBack(), fs.writeFileSync(twice, wasFile)), (read) => {
+    assert.deepEqual([names(read), read.lessons.some((l) => l.id === PRS)], [[PRS], false]);
+    assert.match(read.unreadable[0]!.reason, /is not a valid lesson, so no session gets it: .*summary is required.*\. Its approval in \S+ is damaged, too\. Correct the file, approve it again in Review, then retry\.$/);
+  });
+
+  // Verified works on a lesson whose change waits, and leaves it waiting.
+  const { verifyLesson } = await import("@dodd/lessons");
+  const change = lessonFile(ws, "check-eu-vat-rounding");
+  const undo = text(fs.readFileSync(change, "utf8"))(change);
+  verifyLesson(ws, "check-eu-vat-rounding");
+  broken("a change is verified", undo, (read) => {
+    const l = lesson("check-eu-vat-rounding", read.lessons);
+    assert.deepEqual([l.verified! > "2026-12-01", l.waits, l.writable], [true, "change", true]);
+  });
+
   // The file of a lesson, or its folder. Sessions still get an approved one, and nobody removed or changed it.
-  broken("the file is gone", missing(lessonFile(ws, PRS)), (read) => assert.deepEqual([names(read), lesson(PRS, read.lessons).waits], [[], "removal"]));
-  broken("the file is damaged", text("---\ntitle: a: b\n---\n")(lessonFile(ws, PRS)), (read) => {
+  broken("the file is gone", missing(lessonFile(ws, PRS)), (read) => assert.deepEqual([names(read), lesson(PRS, read.lessons).waits, lesson(PRS, read.lessons).writable], [[], "removal", false]));
+  broken("the folder of the lesson is gone", missing(path.dirname(lessonFile(ws, PRS))), (read) => assert.deepEqual([names(read), lesson(PRS, read.lessons).waits, lesson(PRS, read.lessons).writable], [[], "removal", false]));
+  for (const words of ["---\ntitle: a: b\n---\n", "No frontmatter.\n", "---\ntype: lesson\n---\n"]) broken("the file is damaged", text(words)(lessonFile(ws, PRS)), (read) => {
+    assert.equal(lesson(PRS, read.lessons).writable, false);
     assert.match(lesson(PRS, read.lessons).problem!, /^Its file has a problem: /);
     assert.equal(lesson(PRS, read.lessons).state, "working");
   });
   const places = (id: string) => [...shut.map((put) => put.bind(null, lessonFile(ws, id))), ...(root ? [] : [held.bind(null, path.dirname(lessonFile(ws, id)))])];
   for (const put of places(PRS)) broken("an approved lesson is shut", put(), (read) => {
     const l = lesson(PRS, read.lessons);
-    assert.deepEqual([names(read), read.waiting.approvals, l.state, l.waits, l.deliveries], [[PRS], 2, "working", undefined, 41]);
+    assert.deepEqual([names(read), read.waiting.approvals, l.state, l.waits, l.deliveries, l.writable], [[PRS], 2, "working", undefined, 41, false]);
     assert.match(l.problem!, /^Its file can't be read: the system says E[A-Z]+$/);
     assert.match(read.unreadable[0]!.reason, /^content\/vault\/lessons\/prefer-small-prs\/README\.md can't be read: the system says E[A-Z]+\. Sessions get the approved version\. Check the file, then retry\.$/);
   });

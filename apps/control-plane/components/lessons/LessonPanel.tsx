@@ -27,15 +27,16 @@ export function LessonPanel({ id, lesson: l, unreadable, onClose }: { id: string
     );
   }
   const review = l.state === "waiting" || l.waits;
-  const inUse = l.state !== "waiting" && l.state !== "inactive";
+  // Both presses write into the file, so they are there only where that works. A change that waits stays waiting when it is verified.
+  const canChange = l.writable && l.state !== "waiting" && l.state !== "inactive";
   return (
     <OldPanel
       title={l.title} meta={`${l.id} · ${STATE[l.state].label}`} open onClose={onClose} closeLabel="Back"
-      actions={review || inUse ? (
+      actions={review || canChange ? (
         <div className="ib-actions">
           <div className="ib-buttons">
             {review ? <Link className="c-btn c-btn--open c-btn--lg" href={`/review/lessons?lesson=${encodeURIComponent(l.id)}`}>Review</Link> : null}
-            {inUse ? <LessonActions id={l.id} escalateTo={l.waits ? undefined : l.proposal?.apply} escalateLabel={l.proposal?.apply === 5 ? "Guard" : "Always"} /> : null}
+            {canChange ? <LessonActions id={l.id} {...(l.proposal?.auto && !l.waits ? { escalateTo: l.proposal.next, escalateLabel: RUNG[l.proposal.next] } : {})} /> : null}
           </div>
         </div>
       ) : undefined}
@@ -56,7 +57,7 @@ export function LessonPanel({ id, lesson: l, unreadable, onClose }: { id: string
             {l.cases.map((c, i) => <li key={i}><Link className="s-link" href={c.href}>{c.what || "Session log"}</Link>{c.date ? ` · ${c.date}` : ""}</li>)}
           </Lines>
         ) : null}
-        {l.proposal ? <p className="ib-effect">Proposed: {l.proposal.text}.</p> : null}
+        {l.proposal ? <p className="ib-effect">Proposed: {RUNG[l.proposal.next]}, because it {l.proposal.reason}.</p> : null}
         <Lines name="Sources">{[l.file, ...l.sources].map((s, i) => <li key={i}><SourcePath {...s} /></li>)}</Lines>
       </div>
     </OldPanel>
