@@ -266,9 +266,11 @@ const follow = async (page, go, at) => {
 flow("feed.place-after-more", { server: "empty" }, ({ page, phone, go }) => restoring(async () => {
   await follow(page, go);
   await total(page, 50);
-  await page.getByRole("button", { name: "Show more" }).press("Enter");
-  await total(page, 100);
+  const more = page.getByRole("button", { name: "Show more" });
+  await more.scrollIntoViewIfNeeded();
   await page.waitForTimeout(300); // the browser's own scroll events are over
+  await more.press("Enter");
+  await total(page, 100);
   const was = await inView(page, phone);
   await arrive(page, 1, "After more");
   assert.deepEqual(await inView(page, phone), was);
