@@ -34,14 +34,14 @@ function RowStatus({ row, asOf }: { row: VersionRow; asOf?: string }) {
 }
 const header = (row: VersionRow, asOf?: string) => ({ title: row.name, status: <RowStatus row={row} asOf={asOf} />, facts: [row.installed ? `Version ${row.installed}` : "Version not known"] });
 
-/** At the end of a row that leads to a page. */
-const onward = [<Icon key="on" name="chevron-right" />];
+/** A row that leads to a page: an arrow at its end, also on a phone. */
+const onward = { className: "dodd-version-on", actions: <Icon name="chevron-right" /> };
 
 /** What a pack says of itself is plain text with marks for code. */
 const inCode = (text: string) => text.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 
 /** What was just switched, else why it does not run, else what keeps it from being up to date. */
-function Said({ version: { row, kind, why, asOf }, away }: { version: Shown; away: boolean }) {
+function Said({ version: { row, kind, why, words, asOf }, away }: { version: Shown; away: boolean }) {
   const press = useContext(PressesContext)[row.id];
   const after = afterSwitch(row, asOf, press);
   const back = away ? <TextLink as={Link} href={`${VERSIONS.href}&pack=${encodeURIComponent(row.id)}`} kind="filter" label={`Open ${VERSIONS.label}`} /> : undefined;
@@ -49,7 +49,7 @@ function Said({ version: { row, kind, why, asOf }, away }: { version: Shown; awa
   // The switch says something else than what was read: the next reading is on its way.
   if (after.row !== row) return null;
   if (kind === "off") return <InlineAlert tone="info" text={`This pack is turned off. It keeps its settings, caches and history, and shows no pages and runs no jobs until it is turned on again.${away ? " Its switch is in Versions and updates." : ""}`} action={back} />;
-  if (kind === "held") return <InlineAlert tone="warning" text={`This pack is installed, and it does not run. ${why ?? ""}`.trim()} action={back} />;
+  if (kind === "held") return <InlineAlert tone="warning" text={`This pack is installed, and it does not run. ${why ?? ""}`.trim()} sources={words ? [{ name: "The check", reason: words }] : undefined} action={back} />;
   if (kind === "unread") return <InlineAlert tone="warning" text={`This pack is installed, and what it holds is not loaded. ${why ?? ""}`.trim()} action={back} />;
   return row.reasons.length ? <InlineAlert tone="warning" text={`${row.reasons.join(". ")}.`} /> : null;
 }
@@ -62,7 +62,7 @@ function Jobs({ version: { row, jobs, asOf }, ...at }: { version: Shown } & At) 
     <PanelSection title="Jobs" {...at}>
       {jobs ? (
         <>
-          <RowList label="Jobs"><Row as={Link} href={`/system?source=${encodeURIComponent(row.id)}`} title={`${jobs.filter((j) => j.enabled).length} of ${jobs.length} on`} meta={onward} /></RowList>
+          <RowList label="Jobs"><Row as={Link} href={`/system?source=${encodeURIComponent(row.id)}`} title={`${jobs.filter((j) => j.enabled).length} of ${jobs.length} on`} {...onward} /></RowList>
           <Disclosure className="dodd-stream" label="Each job" count={jobs.length}>
             <RowList label="Each job" layout={{ cells: [{ width: 88, end: true }], status: 72 }}>
               {jobs.map((j) => (
@@ -129,7 +129,7 @@ function Pack({ version, ...at }: { version: Shown } & At) {
     <>
       {pages.length ? (
         <PanelSection title="Pages" {...at}>
-          <RowList label="Pages">{pages.map((p) => <Row key={p.id} as={Link} href={p.href} title={p.label} note={p.description} meta={onward} />)}</RowList>
+          <RowList label="Pages">{pages.map((p) => <Row key={p.id} as={Link} href={p.href} title={p.label} note={p.description} {...onward} />)}</RowList>
         </PanelSection>
       ) : null}
       {version.kind === "pack" ? <Jobs version={version} {...at} /> : null}

@@ -8,7 +8,7 @@ import type { PackJob } from "@/lib/data/pack-about";
 import { identityOf } from "@/lib/data/packs";
 import { isPackOff } from "@/lib/pack-row";
 import type { Detail } from "@/lib/version-history";
-import { CHECK_FAILED, NOT_CHECKED, releaseTagText, type VersionRow } from "@/lib/version-rows";
+import { CHECK_FAILED, NOT_CHECKED, releaseTagText, whyStopped, type VersionRow } from "@/lib/version-rows";
 import { recordLoader } from "./record-view";
 import { FULL_CHECK, placeOf, readVersions } from "./versions";
 
@@ -25,8 +25,10 @@ export interface VersionRecord {
   kind: "core" | "pack" | "off" | "held" | "unread";
   /** What it says of itself. */
   description: string | null;
-  /** Why it does not run, or is not loaded, in the words of the check. */
+  /** Why it does not run, or is not loaded. */
   why: string | null;
+  /** The words of the check about it, where `why` is a sentence of ours. */
+  words: string | null;
   release: Detail[];
   /** Null for the core. */
   dir: string | null;
@@ -66,7 +68,7 @@ export const loadVersion = recordLoader<VersionRecord>("This version", async (id
     return null;
   }
   const { row, dir } = place;
-  const none = { description: null, why: null, dir: null, pages: [], jobs: [], modules: [] };
+  const none = { description: null, why: null, words: null, dir: null, pages: [], jobs: [], modules: [] };
   /** Only what concerns this one: that another pack can't be read is on the page. */
   const concerning = (its: (of: UnreadSource["of"]) => boolean) => unread.filter(({ of }) => of === "all" || its(of)).map(({ name, reason }) => ({ name, reason }));
   if (dir === null) return { ...none, row, kind: "core", release: coreRelease(row, s), partial: concerning(() => false) };
@@ -81,7 +83,11 @@ export const loadVersion = recordLoader<VersionRecord>("This version", async (id
     release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Release", value: release ? releaseText(release) : sentence(releaseTagText(null)) }, { label: "Updates", value: "With the core and every other pack, in one update" }],
     partial: concerning((of) => of === "packs" || (of === "running" && !stopped) || (typeof of === "object" && sameFolder(of.dir, dir))),
   };
-  if (stopped) return { ...base, kind: isPackOff(stopped) ? "off" : "held", why: stopped.reasons.map((r) => bare(r.message)).join(" ") || null };
+  if (stopped) {
+    if (isPackOff(stopped)) return { ...base, kind: "off" };
+    const why = stopped.reasons.map((r) => whyStopped(r, "It can't be loaded.").replace(/[.]?$/, ".")).join(" ");
+    return { ...base, kind: "held", why: why || null, words: stopped.reasons.map((r) => bare(r.message)).join(" ") || null };
+  }
   if (!pack) {
     const why = faults.length ? faults.map((f) => (f.reason.includes(f.name) ? f.reason : `${f.name}: ${f.reason}`)).join(" ") : `The full check says why: ${FULL_CHECK} in the folder of the core.`;
     return { ...base, kind: "unread", why: contentsRead ? why : null };

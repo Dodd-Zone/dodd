@@ -43,5 +43,9 @@
 .dodd-version-details dt, .dodd-version-details :is(h3, h4) { overflow-wrap: anywhere; }
 .dodd-version-details dt code { color: inherit; }
 .dodd-version-details .dodd-facts > div { align-items: baseline; }
+/* The text of the path stands under the other values; its button reaches out to the left. */
+.dodd-version-details .dodd-path { margin-inline-start: calc(-1 * var(--dodd-space-sm)); }
+.dodd-row.dodd-version-on { flex-wrap: nowrap; }
+.dodd-row.dodd-version-on > [data-part='main'] { flex: 1 1 0; }
 .dodd-version-details section { margin-top: var(--dodd-space-lg); }
 .dodd-version-details :is(h3, h4) { margin: 0 0 var(--dodd-space-sm); color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }

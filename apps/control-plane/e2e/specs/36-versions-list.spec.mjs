@@ -166,6 +166,15 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await details.evaluate((d) => d.open), false, "the folder and the settings come last, and folded");
   await details.locator("summary").press("Enter");
   assert.match(await words(details), /keepDays 14 .*FX_TREES_TOKEN/);
+  const left = (at) => at.evaluate((e) => Math.round(e.getBoundingClientRect().left));
+  assert.equal(await left(details.locator(".dodd-path [data-part='text']")), await left(details.locator("dd > code").first()), "the folder stands under the other values");
+  for (const name of ["Pages", "Jobs"]) {
+    const at = await section(page, name).getByRole("listitem").first().evaluate((li) => {
+      const [r, t, i] = [li, li.querySelector("a"), li.querySelector("svg")].map((e) => e.getBoundingClientRect());
+      return { fromRight: r.right - i.right, offLine: Math.abs((t.top + t.bottom - i.top - i.bottom) / 2) };
+    });
+    assert.ok(at.fromRight < 24 && at.offLine < 6, `the arrow of ${name} ends the line of its title: ${JSON.stringify(at)}`);
+  }
   await expectNotClipped(page);
   await expectAccessible(page);
   if (phone) await expectTargets(page, { scope: ".dodd-panel", allow: ".dodd-row" });
@@ -175,7 +184,9 @@ flow("versions.open", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("This pack is turned off. It keeps its settings, caches and history").waitFor();
   assert.equal(await panel(page).getByRole("link", { name: "Open Versions and updates" }).count(), 0, "nothing beside the list leads back to it");
   await go(url("&pack=maps"));
-  await panel(page).getByText(/This pack is installed, and it does not run\. .*outside the tested range/).waitFor();
+  await panel(page).getByText(/This pack is installed, and it does not run\. It is made for core >=9\.0\.0, and this is /).waitFor();
+  await press(panel(page).locator(".dodd-alert summary"));
+  await panel(page).locator(".dodd-alert").getByText(/outside the tested range/).waitFor();
   await expectAccessible(page);
 
   // The commands of the core can be scrolled and copied with the keys.
@@ -228,7 +239,7 @@ flow("versions.stopped", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL((u) => u.search === "?tab=versions&pack=notes");
   await heading(page).filter({ hasText: "notes" }).waitFor();
   await go(`${dashboard.base}/packs/maps/anything`);
-  await page.getByText(/it does not run\. .*outside the tested range/).waitFor();
+  await page.getByText(/it does not run\. It is made for core >=9\.0\.0/).waitFor();
 });
 
 flow("versions.widths", desktop, async ({ page, go }) => {
@@ -326,6 +337,8 @@ flow("versions.unreadable", desktop, async ({ page, go }) => {
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no path of this computer");
     // An open pack can't be told from one that is gone, so that is not said.
     await go(url("&pack=worktrees"));
+    await panel(page).getByText("This version can't be read").waitFor();
+    await press(panel(page).locator(".dodd-alert summary"));
     await panel(page).getByText('Whether "worktrees" is installed is not known: dodd.config.yaml.').waitFor();
     assert.equal(await panel(page).getByText("There is no pack").count(), 0);
     await go(url());

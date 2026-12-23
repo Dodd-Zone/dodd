@@ -79,12 +79,12 @@ export function versionState(f: VersionFacts, now?: number): Pick<VersionRow, "s
   return reasons.length ? is("attention", "Check is old") : is("done", "Up to date");
 }
 
-/** Why a pack does not run, in a sentence for its row. The words of the check are in its panel. */
-function whyStopped({ code, message }: PackStateRow["reasons"][number]): string {
+/** Why a pack does not run, in a sentence. The words of the check are in its panel. `unknown`: for words that we have no sentence for. */
+export function whyStopped({ code, message }: PackStateRow["reasons"][number], unknown = "It can't be loaded. Its panel says why."): string {
   if (code === "overrides-unreadable") return "Which packs are on is not known, so none is loaded";
   if (code === "lock-invalid") return "The shared list of packs can't be read, so none is loaded";
   const core = /^core (\S+) is outside the tested range (.+)$/.exec(message);
-  return core ? `It is made for core ${core[2]}, and this is ${core[1]}` : sentence(plainProblem(message, "It can't be loaded. Its panel says why.").lead);
+  return core ? `It is made for core ${core[2]}, and this is ${core[1]}` : sentence(plainProblem(message, unknown).lead);
 }
 
 /** The state of a pack that does not run. */

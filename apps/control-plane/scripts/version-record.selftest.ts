@@ -101,11 +101,14 @@ test("a pack that does not run says why, and keeps its folder and its version", 
   assert.deepEqual([off.pages, off.jobs, off.modules], [[], [], []]);
   assert.equal(path.basename(off.dir!), "fx-off");
   const ahead = await loadVersion("fx-ahead");
-  assert.match(ahead.why ?? "", /outside the tested range >=9\.0\.0/);
+  assert.match(ahead.why ?? "", /^It is made for core >=9\.0\.0, and this is \d+\.\d+\.\d+\.$/);
+  assert.equal(ahead.why, `${ahead.row.reasons.join(". ")}.`, "in the words of its row");
+  assert.match(ahead.words ?? "", /outside the tested range >=9\.0\.0/, "and those of the check");
+  assert.deepEqual([off.why, off.words], [null, null], "the owner turned it off, and that is all");
   const damaged = await loadVersion("fx-damaged");
   assert.match(damaged.why ?? "", /fx-damaged/);
   for (const record of [off, ahead, damaged]) assert.equal(fact(record, "Installed"), "1.0.0");
-  assert.ok(!`${ahead.why}${damaged.why}`.includes(path.basename(ws)), "without the folders of this PC");
+  assert.ok(!`${ahead.why}${ahead.words}${damaged.why}`.includes(path.basename(ws)), "without the folders of this PC");
 });
 
 test("the core, and one that is not there", async () => {
