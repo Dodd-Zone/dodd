@@ -1,8 +1,10 @@
 // The task made from an Inbound item ("Promote to task"): the mark that ties the two, and what of the item's text
 // goes into the task. The item's text is text of others: it becomes a title and a quote, never anything else.
-// Pure (node:crypto only). Selftest: scripts/inbound-promote.selftest.ts.
+// Pure. Selftest: scripts/inbound-promote.selftest.ts.
 
 import { createHash } from "node:crypto";
+
+import { inboundDecisionId } from "@dodd/core-lib/inbound-contract";
 
 /** What a row of the Inbound read says about its task. `key` is null for a task in no registered project. */
 export interface InboundTask {
@@ -18,10 +20,10 @@ const SOURCE_MAX = 200; // the same, for a task's `source`
 const TEXT_MAX = 2000;
 const LINK_MAX = 200;
 
-/** A task's `source` for one item: "inbound:<source>/<key>". A key that a task file can't hold as it is (too long,
+/** A task's `source` for one item: "inbound:<source>:<key>". A key that a task file can't hold as it is (too long,
  *  blank ends, characters YAML reads as line breaks) is named by its digest; a source id has no "#". */
 export function taskSourceOf(source: string, key: string): string {
-  const plain = `inbound:${source}/${key}`;
+  const plain = inboundDecisionId(source, key);
   if (plain.length <= SOURCE_MAX && plain === plain.trim() && !/[\u0080-\u009f\u2028\u2029\ufeff\p{Surrogate}]/u.test(plain)) return plain;
   return `inbound:${source}#${createHash("sha256").update(key).digest("hex")}`;
 }

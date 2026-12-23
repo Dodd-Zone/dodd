@@ -917,7 +917,7 @@ content digest: Inbound shows what the source reports now.
 
 **Promote to task** (a call for the redesigned page; today's page has no button) makes one task
 from one item: `POST /api/inbound/promote`. Each row of `GET /api/inbound` then names it in `task`
-(`{id, key, title, status, href}`, else `null`). The task's `source` (`inbound:<source>/<key>`, or
+(`{id, key, title, status, href}`, else `null`). The task's `source` (`inbound:<source>:<key>`, or
 `inbound:<source>#<sha256 of the key>` when the key doesn't fit) is the only record, so a task moved
 to another project or finished stays the item's, and one in the trash doesn't count. The title is the
 item's in one line, at most 200 characters; the notes quote the item's text as text of others, at most
@@ -1649,7 +1649,7 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /inbound` | Every `page: inbound` source and its rows, each with its `task` or `null`. |
 | `POST /inbound/archive` | Archive (done) or restore one row. |
-| `POST /inbound/promote` | `{id: "<source>/<key>", title?, project?}`, the dashboard's own page only (403 `browser-only`). 201 `{task: {id, key, title, href}, created: true}`; 200 with `created: false` when the item has a task. 404 the item isn't loaded; 409 `reason: busy` while the task store is locked, `reason: unreadable` when the source, the tasks or their settings can't be read; 400 an id or a project that isn't valid. The project is the one sent, else the item's own when Dodd knows it, else the task settings' default, else none. |
+| `POST /inbound/promote` | `{id, title?, project?}` with the row's `id`, the dashboard's own page only (403 `browser-only`). 201 `{task: {id, key, title, href}, created: true}`; 200 with `created: false` when the item has a task. 404 the item isn't loaded; 409 `reason: busy` while the task store is locked, `reason: unreadable` when the source, the tasks or their settings can't be read; 400 an id or a project that isn't valid. The project is the one sent, else the item's own when Dodd knows it, else the task settings' default, else none. |
 
 **Tasks**
 

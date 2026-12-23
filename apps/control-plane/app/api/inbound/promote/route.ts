@@ -1,5 +1,5 @@
 // POST /api/inbound/promote — "Promote to task" for one Inbound item.
-// Body: { id: "<source>/<key>", title?, project? }. Only the dashboard's own page may call it (403 `browser-only`).
+// Body: { id, title?, project? }, `id` as the row has it ("<source>:<key>"). Only the dashboard's own page may call it (403 `browser-only`).
 // 201 { task: { id, key, title, href }, created: true }; 200 the same with created: false when the item has a task.
 // 404 the item isn't loaded; 409 { reason: "busy" } while the task store is locked, { reason: "unreadable" } when
 // a source can't be read. The row is read from its source here: the request only names it, and may give the task
@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { NextResponse } from "next/server";
 
-import { inboundItemId } from "@dodd/core-lib/inbound-contract";
+import { parseInboundItemId } from "@dodd/core-lib/inbound-contract";
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import { StoreBusyError, TaskValidationError } from "@dodd/tasks";
 
@@ -79,14 +79,9 @@ export async function POST(req: Request): Promise<NextResponse> {
   } catch {
     return answer({ error: "body must be JSON" }, 400);
   }
-  const id = typeof body.id === "string" ? body.id : "";
-  const at = id.indexOf("/");
-  const source = id.slice(0, Math.max(at, 0)), key = id.slice(at + 1);
-  try {
-    inboundItemId(source, key);
-  } catch {
-    return answer({ error: 'id must be "<source>/<key>"' }, 400);
-  }
+  const named = parseInboundItemId(body.id);
+  if (!named) return answer({ error: 'id must be a row\'s id, "<source>:<key>"' }, 400);
+  const { source, key } = named;
   const given = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
   if ([body.title, body.project].some((v) => v != null && typeof v !== "string")) return answer({ error: "title and project must be text" }, 400);
   try {

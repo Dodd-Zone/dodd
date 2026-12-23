@@ -107,7 +107,7 @@ async function main() {
   const tasks = await import("@dodd/tasks");
   const store = tasks.openTaskStore({ contentDir: at("content"), stateDir: at(".dodd") });
   const made = async (key: string, extra: Record<string, unknown> = {}) => {
-    const a = await promote(`feed/${key}`, extra);
+    const a = await promote(`feed:${key}`, extra);
     assert.equal(a.status, 201, `${key}: ${JSON.stringify(a.body)}`);
     return store.get(a.body.task!.id)!;
   };
@@ -115,11 +115,11 @@ async function main() {
   // ---- check 1
   await check("the task and the row name each other", async () => {
     assert.equal((await rowOf("one")).task, null);
-    const a = await promote("feed/one");
+    const a = await promote("feed:one");
     assert.equal(a.status, 201, JSON.stringify(a.body));
     const task = store.get(a.body.task!.id)!;
     assert.deepEqual(a.body, { task: { id: task.id, key: null, title: "Item one", href: `/tasks?task=${task.id}` }, created: true });
-    assert.deepEqual([task.source, task.links, task.project, task.labels], ["inbound:feed/one", ["https://example.org/one"], undefined, undefined]);
+    assert.deepEqual([task.source, task.links, task.project, task.labels], ["inbound:feed:one", ["https://example.org/one"], undefined, undefined]);
     assert.match(task.body.trimStart(), /^Made from an Inbound item of The feed\./);
     const f = await feed(), link = { id: task.id, key: null, title: "Item one", status: "todo", href: `/tasks?task=${task.id}` };
     assert.deepEqual(f.sources.feed.rows.find((r) => r.key === "one")!.task, link);
@@ -131,9 +131,9 @@ async function main() {
   // ---- check 2
   await check("twice in a row and twice at once: one task", async () => {
     const before = taskFiles().length;
-    const again = await promote("feed/one");
+    const again = await promote("feed:one");
     assert.deepEqual([again.status, again.body.created, again.body.task!.title], [200, false, "Item one"]);
-    const both = await Promise.all([promote("feed/two"), promote("feed/two")]);
+    const both = await Promise.all([promote("feed:two"), promote("feed:two")]);
     assert.deepEqual(both.map((a) => a.status).sort(), [200, 201]);
     assert.equal(both[0].body.task!.id, both[1].body.task!.id);
     assert.equal(taskFiles().length, before + 1);
@@ -156,10 +156,10 @@ async function main() {
     const next = await made("three");
     assert.notEqual(next.id, task.id);
     store.update(next.id, { status: "done" });
-    assert.equal((await promote("feed/three")).body.task!.id, next.id);
+    assert.equal((await promote("feed:three")).body.task!.id, next.id);
     assert.equal((await rowOf("three")).task!.status, "done");
     const moved = store.update(next.id, { project: "BB" });
-    assert.deepEqual([(await promote("feed/three")).status, (await rowOf("three")).task!.key], [200, moved.key]);
+    assert.deepEqual([(await promote("feed:three")).status, (await rowOf("three")).task!.key], [200, moved.key]);
     store.restore(task.id); // both there again: the newer one is the item's
     assert.equal((await rowOf("three")).task!.id, next.id);
   });
@@ -194,7 +194,7 @@ async function main() {
     for (const key of ODD_KEYS) {
       const task = await made(key);
       assert.ok(task.source!.startsWith("inbound:feed") && task.source!.length <= 200, key);
-      const again = await promote(`feed/${key}`);
+      const again = await promote(`feed:${key}`);
       assert.deepEqual([again.status, again.body.task!.id], [200, task.id], key);
       assert.equal((await rowOf(key)).task!.id, task.id, key);
     }
@@ -203,15 +203,15 @@ async function main() {
   // ---- check 5
   await check("an unknown item, a bad id and a locked store", async () => {
     const before = taskFiles().length;
-    for (const id of ["feed/none", "nobody/one"]) assert.equal((await promote(id)).status, 404, id);
-    for (const id of ["feed", "/one", "feed/", "feed:one", 7]) assert.equal((await promote(id)).status, 400, String(id));
-    assert.equal((await promote("feed/five", { title: 3 })).status, 400);
+    for (const id of ["feed:none", "nobody:one"]) assert.equal((await promote(id)).status, 404, id);
+    for (const id of ["feed", ":one", "feed:", "feed/one", 7]) assert.equal((await promote(id)).status, 400, String(id));
+    assert.equal((await promote("feed:five", { title: 3 })).status, 400);
     const { loadSqlite } = await import("@dodd/core-lib/scheduler-lease");
     fs.mkdirSync(at(".dodd/run"), { recursive: true });
     const lock = new (loadSqlite()!.DatabaseSync)(at(".dodd/run/task-writes.sqlite"));
     lock.exec("BEGIN IMMEDIATE");
     try {
-      const busy = await promote("feed/five");
+      const busy = await promote("feed:five");
       assert.deepEqual([busy.status, busy.body.reason], [409, "busy"]);
     } finally {
       lock.close();
@@ -233,7 +233,7 @@ async function main() {
     for (const remoteWrites of [undefined, "1"]) {
       if (remoteWrites) process.env.DODD_ALLOW_REMOTE_WRITES = remoteWrites;
       for (const [who, headers, host] of callers) {
-        const a = await promote("feed/five", {}, headers, host);
+        const a = await promote("feed:five", {}, headers, host);
         assert.deepEqual([a.status, a.body.code], [403, "browser-only"], who);
       }
     }
@@ -261,12 +261,12 @@ async function main() {
     })();
     await moved("content/tasks", "not a folder", async () => {
       assert.equal((await feed()).tasksUnread, "The task folder can't be read.");
-      refusedAsUnreadable(await promote("feed/five"), /task/);
+      refusedAsUnreadable(await promote("feed:five"), /task/);
     })();
     const [bad, good] = inChild(fault("readdirSync", "content/tasks"), [["feed"], ["feed"]]);
     assert.deepEqual([bad.tasksUnread, bad.tasks], ["The task folder can't be read.", []]);
     assert.deepEqual([good.tasksUnread, good.tasks], [null, linked]);
-    const [refused, again] = inChild(fault("readdirSync", "content/tasks"), [["promote", "feed/one"], ["promote", "feed/one"]]);
+    const [refused, again] = inChild(fault("readdirSync", "content/tasks"), [["promote", "feed:one"], ["promote", "feed:one"]]);
     refusedAsUnreadable(refused, /task folder/);
     assert.deepEqual([again.status, again.body.task.id], [200, one.id]);
   });
@@ -279,14 +279,14 @@ async function main() {
       const f = await feed();
       assert.match(f.tasksUnread ?? "", /^A task file can't be read \(content\/tasks\/T-/, name);
       assert.deepEqual(f.sources.feed.rows.filter((r) => r.task).map((r) => r.key), linked.filter((k) => k !== "one"), name);
-      refusedAsUnreadable(await promote("feed/one"), /Repair it first/);
-      assert.equal((await promote("feed/two")).status, 200, `${name}: a task that can be read is still found`);
+      refusedAsUnreadable(await promote("feed:one"), /Repair it first/);
+      assert.equal((await promote("feed:two")).status, 200, `${name}: a task that can be read is still found`);
     }
     fs.writeFileSync(at(rel), text);
     assert.equal((await feed()).tasksUnread, undefined);
     put("content/tasks/T-0900-other.md", "<<<<<<< ours\n---\nid: T-0900\n---\n");
     assert.equal((await feed()).tasksUnread, undefined, "a broken task that names no item hides none");
-    assert.equal((await promote("feed/six")).status, 201);
+    assert.equal((await promote("feed:six")).status, 201);
     fs.rmSync(at("content/tasks/T-0900-other.md"));
 
     const now = (await feed()).sources.feed.rows.filter((r) => r.task).map((r) => r.key);
@@ -296,16 +296,16 @@ async function main() {
   });
 
   await check("task settings and project manifests: damaged and not allowed refuse; missing is the defaults", async () => {
-    await moved("content/tasks/settings.yaml", null, async () => assert.equal((await promote("feed/one")).status, 200))();
-    await moved("content/tasks/settings.yaml", "projects: [", async () => refusedAsUnreadable(await promote("feed/seven"), /settings/))();
+    await moved("content/tasks/settings.yaml", null, async () => assert.equal((await promote("feed:one")).status, 200))();
+    await moved("content/tasks/settings.yaml", "projects: [", async () => refusedAsUnreadable(await promote("feed:seven"), /settings/))();
     put("content/projects", "not a folder");
-    refusedAsUnreadable(await promote("feed/seven"), /project manifest/);
+    refusedAsUnreadable(await promote("feed:seven"), /project manifest/);
     fs.rmSync(at("content/projects"));
     put("content/projects/cc/project.yaml", "version: [");
-    assert.equal((await promote("feed/seven")).status, 201, "one bad manifest doesn't stop an item outside its project");
+    assert.equal((await promote("feed:seven")).status, 201, "one bad manifest doesn't stop an item outside its project");
     for (const [op, match] of [["readFileSync", "tasks/settings.yaml"], ["readdirSync", "content/projects"]]) {
       const key = op === "readFileSync" ? "eight" : "nine";
-      const [refused, again] = inChild(fault(op, match), [["promote", `feed/${key}`], ["promote", `feed/${key}`]]);
+      const [refused, again] = inChild(fault(op, match), [["promote", `feed:${key}`], ["promote", `feed:${key}`]]);
       refusedAsUnreadable(refused, /settings or a project manifest/);
       assert.equal(again.status, 201, match);
     }
@@ -314,34 +314,34 @@ async function main() {
 
   const { recheckContributions } = await import("../lib/data/contributions");
   await check("the item's cache: missing is not loaded; damaged and not allowed are named", async () => {
-    await moved(".dodd/cache/feed.json", null, async () => assert.equal((await promote("feed/one")).status, 404))();
-    await moved(".dodd/cache/feed.json", "{", async () => refusedAsUnreadable(await promote("feed/one"), /^The feed can't be read\.$/))();
-    const [file, again] = inChild(fault("readFileSync", "cache/feed.json"), [["promote", "feed/one"], ["promote", "feed/one"]]);
+    await moved(".dodd/cache/feed.json", null, async () => assert.equal((await promote("feed:one")).status, 404))();
+    await moved(".dodd/cache/feed.json", "{", async () => refusedAsUnreadable(await promote("feed:one"), /^The feed can't be read\.$/))();
+    const [file, again] = inChild(fault("readFileSync", "cache/feed.json"), [["promote", "feed:one"], ["promote", "feed:one"]]);
     refusedAsUnreadable(file, /^The feed can't be read/);
     assert.equal(again.status, 200);
-    const [stat] = inChild(fault("statSync", "cache/sub"), [["promote", "deep/d1"]]);
+    const [stat] = inChild(fault("statSync", "cache/sub"), [["promote", "deep:d1"]]);
     refusedAsUnreadable(stat, /^The deep one can't be read/);
-    const [folder] = inChild(fault("statSync", "cache/sub"), [["promote", "deep/d1"]], { HIDDEN_FOLDER: "cache/sub" });
+    const [folder] = inChild(fault("statSync", "cache/sub"), [["promote", "deep:d1"]], { HIDDEN_FOLDER: "cache/sub" });
     refusedAsUnreadable(folder, /^The deep one can't be read/);
-    assert.equal((await promote("deep/d1")).status, 201);
+    assert.equal((await promote("deep:d1")).status, 201);
   });
 
   await check("the module and the config that declare the source: missing is unknown; damaged and not allowed are named", async () => {
     fs.renameSync(at("mods/feed"), at("feed-away")); // out of the scanned folder: not installed
     recheckContributions();
-    assert.equal((await promote("feed/one")).status, 404);
+    assert.equal((await promote("feed:one")).status, 404);
     fs.renameSync(at("feed-away"), at("mods/feed"));
     const manifest = fs.readFileSync(at("mods/feed/dodd.module.yaml"), "utf8");
     fs.writeFileSync(at("mods/feed/dodd.module.yaml"), "name: [");
     recheckContributions();
-    refusedAsUnreadable(await promote("feed/one"), /list of Inbound sources/);
+    refusedAsUnreadable(await promote("feed:one"), /list of Inbound sources/);
     fs.writeFileSync(at("mods/feed/dodd.module.yaml"), manifest);
     recheckContributions();
-    assert.equal((await promote("feed/one")).status, 200);
-    await moved("dodd.config.yaml", "moduleRoots: [", async () => { recheckContributions(); refusedAsUnreadable(await promote("feed/one"), /list of Inbound sources/); })();
+    assert.equal((await promote("feed:one")).status, 200);
+    await moved("dodd.config.yaml", "moduleRoots: [", async () => { recheckContributions(); refusedAsUnreadable(await promote("feed:one"), /list of Inbound sources/); })();
     recheckContributions();
     for (const [op, match] of [["readFileSync", "mods/feed/dodd.module.yaml"], ["readdirSync", "/mods"], ["readFileSync", "dodd.config.yaml"]]) {
-      const [refused] = inChild(fault(op, match, 1000), [["promote", "feed/one"]]);
+      const [refused] = inChild(fault(op, match, 1000), [["promote", "feed:one"]]);
       refusedAsUnreadable(refused, /list of Inbound sources/);
     }
   });
