@@ -22,6 +22,14 @@ function pinDates(data: Record<string, unknown>): void {
   }
 }
 
+function isFolderIn(parent: string, name: unknown): boolean {
+  try {
+    return fs.readdirSync(parent, { withFileTypes: true }).some((e) => e.isDirectory() && e.name === name);
+  } catch {
+    return false;
+  }
+}
+
 // Change a mission's lifecycle status. Missions are flat (content/missions/<slug>/);
 // status lives in README frontmatter, so a status change is a frontmatter edit — the
 // folder never moves. The current status is read from the file; `fromStatus`, when given,
@@ -45,7 +53,9 @@ export async function POST(req: Request) {
   }
   // The old regex accepted "." and "..", which resolve to missions/ or the content root itself.
   // directChild also requires the slug to resolve to a direct child folder of its parent.
-  const slugDir = directChild(path.join(CONTENT_ROOT, "missions"), slug);
+  // A folder that is there may have a name it refuses (a space, another alphabet): it is taken from the listing, so it leads nowhere else.
+  const missions = path.join(CONTENT_ROOT, "missions");
+  const slugDir = directChild(missions, slug) ?? (isFolderIn(missions, slug) ? path.join(missions, slug) : null);
   if (!slugDir) {
     return NextResponse.json({ error: "invalid slug" }, { status: 400 });
   }
@@ -60,7 +70,8 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json({ error: `failed to read ${noun} frontmatter: ${(err as Error).message}` }, { status: 500 });
   }
-  const fromStatus = (parsed.data.status as string) || null;
+  // Read as the pages read it, so that the status they show is the one compared here.
+  const fromStatus = typeof parsed.data.status === "string" ? parsed.data.status.trim() || null : null;
   if (fromStatus === toStatus) {
     return NextResponse.json({ error: `${noun} is already ${toStatus}` }, { status: 400 });
   }

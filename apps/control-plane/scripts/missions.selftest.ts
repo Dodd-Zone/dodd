@@ -114,6 +114,26 @@ check("the list and a mission, with what belongs to them", async () => {
   for (const gone of ["nobody", "no-readme", "../payouts", ""]) assert.equal((await loadMission(gone)).missing, true, gone || "no name");
 });
 
+check("a folder name with a space or in another alphabet, and an open step without a task", async () => {
+  const slugs = ["With space", "проект"];
+  for (const slug of slugs) put(`missions/${slug}/README.md`, mission("title: Odd name\nstatus: 'active '"));
+  put("roadmaps/odd/README.md", "---\ntype: roadmap\ntitle: Odd\n---\n");
+  put("roadmaps/odd/streams/s.yaml", "stream: s\ntitle: Odd\nmission: missions/With space\nphases:\n  - id: \"1\"\n    title: Work\n    items:\n      - { id: a, title: Open, status: todo, owner: me, due: \"2030-01-01\" }\n      - { id: b, title: Closed, status: done, owner: me, due: \"2030-01-01\" }\n      - { id: c, title: At its task, task: ATLAS-1, due: \"2030-01-01\" }\n");
+  try {
+    const { list } = await both();
+    const { loadMission } = await load();
+    const { POST } = await import("../app/api/missions/move/route");
+    assert.deepEqual([list.partial, list.rows.filter((m) => slugs.includes(m.slug)).map((m) => [m.slug, m.status])], [[], slugs.map((slug) => [slug, "active"])]);
+    assert.deepEqual((await loadMission("With space")).streams[0]!.steps.map((s) => [s.owner, s.due]), [["me", "2030-01-01"], [undefined, undefined], [undefined, undefined]]);
+    for (const slug of slugs) {
+      const res = await POST(new Request("http://localhost/api/missions/move", { method: "POST", body: JSON.stringify({ slug, fromStatus: "active", toStatus: "complete" }) }));
+      assert.deepEqual([res.status, (await loadMission(slug)).status], [200, "complete"], `${slug}: ${await res.text()}`);
+    }
+  } finally {
+    for (const file of [...slugs.map((slug) => `missions/${slug}`), "roadmaps/odd"]) fs.rmSync(at(file), { recursive: true });
+  }
+});
+
 check("search, filters and sort", async () => {
   const { missionFields, statusMark } = await import("../lib/pages/mission-fields");
   const { matching, specOf } = await import("../lib/pages/list-spec");

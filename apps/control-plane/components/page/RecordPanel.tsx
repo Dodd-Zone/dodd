@@ -33,7 +33,7 @@ export interface RecordKind<T extends object, R = never> {
   of: (row: R) => string;
   /** What the row knows already, shown while the rest is read. */
   known?: (row: R) => RecordHeaderProps;
-  header: (record: T) => RecordHeaderProps;
+  header: (record: RecordView<T>) => RecordHeaderProps;
   /** What saves a new title, or nothing for a record that keeps its own: `(task) => (task.owner === "me" ? (title, before) => renameTask(task, title, before) : undefined)`. `before`: the title that stood there when the editing began. Where another one stands there by now, refuse. */
   rename?: (record: T) => ((title: string, before: string) => Promise<unknown>) | undefined;
   /** PanelSections, each with `{...at}`, the level of its heading. A control in them changes the record with useChange(), and a form is a useDraft() with a <DraftBar>. */

@@ -17,7 +17,7 @@ import { getRoadmap } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadOpenItems, someRefused } from "@/lib/data/counts";
 import { taskStore } from "@/lib/data/tasks";
-import { buildTies, type TieRecord, type Ties, type TieUnread } from "@/lib/ties";
+import { buildTies, missionHomes, type TieRecord, type Ties, type TieUnread } from "@/lib/ties";
 
 /** The date and kind of a path, none when it isn't there (on Linux also a file on the way to it); any other failure
  *  is thrown: what isn't allowed isn't missing. */
@@ -170,9 +170,11 @@ export async function loadTies(): Promise<Ties> {
   // The settings' reader answers a damaged file with the defaults and takes one it may not look at for none.
   const noSettings = "The task settings can't be read.";
   read("tasks", noSettings, undefined, () => statOf(path.join(tasksDir, "settings.yaml")));
+  let homes: ReturnType<typeof missionHomes> = new Map();
   const projectKey = read<(label: string | undefined) => string | null>("tasks", noSettings, () => null, () => {
     const settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
     if (settings.error) unread.push({ source: "tasks", reason: noSettings });
+    homes = missionHomes(settings.projects);
     // projectResolver gives back a label it doesn't know; here that is no project.
     return (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
   });
@@ -220,5 +222,5 @@ export async function loadTies(): Promise<Ties> {
     return rows;
   });
 
-  return buildTies({ items: open.items, foundIn: open.foundIn, tasks: listed ?? [], projectKey, missions, steps: steps.byTask, repos, presence, unread });
+  return buildTies({ items: open.items, foundIn: open.foundIn, tasks: listed ?? [], projectKey, missions, homes, steps: steps.byTask, repos, presence, unread });
 }

@@ -43,13 +43,15 @@ export const loadMissionsPage = pageLoader<MissionsView, []>("Missions", { rows:
 });
 
 export const loadMission = recordLoader<MissionRecord>("Mission", async (slug) => {
-  const found = readMission(slug);
+  // Only a name from the folder itself: any other could lead out of it.
+  const slugs = missionSlugs();
+  const found = slugs.includes(slug) ? readMission(slug) : null;
   if (!found) return null;
   const partial: PageError[] = [];
   const file = readmeOf(slug);
   if ("unread" in found) partial.push({ name: `content/${file}`, reason: found.unread });
   const known = "unread" in found ? { slug, title: slug, status: null } : { slug, title: found.title, status: found.status, project: found.project };
-  const { tasksOf, streamsOf, statuses } = readAround(missionSlugs(), partial);
+  const { tasksOf, streamsOf, statuses } = readAround(slugs, partial);
   const today = workspaceToday();
   const streams = streamsOf(slug);
   return {

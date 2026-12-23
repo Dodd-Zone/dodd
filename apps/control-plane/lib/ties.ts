@@ -67,6 +67,7 @@ export interface TiesInput {
   projectKey: (label: string | undefined) => string | null;
   /** The slugs of the missions there are. */
   missions: ReadonlySet<string>;
+  homes: ReturnType<typeof missionHomes>;
   /** By task id, the steps that use it, as Ties.steps keys them. */
   steps: ReadonlyMap<string, readonly string[]>;
   /** By repository ("owner/name", lower case), the keys of the projects that list it. */
@@ -76,20 +77,25 @@ export interface TiesInput {
   unread: readonly TieUnread[];
 }
 
+/** By the key of a task project, the mission it is about: the mission of its tasks that name none themselves. */
+export const missionHomes = (projects: readonly { key: string; link?: string }[]): ReadonlyMap<string, string> =>
+  new Map(projects.flatMap((p) => { const slug = /^missions\/([^/]+)\/?$/.exec(p.link ?? "")?.[1]; return slug ? [[p.key, slug] as const] : []; }));
+
 const line = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 200 ? `${t.slice(0, 199)}…` : t; };
 
 export function buildTies(input: TiesInput): Ties {
-  const { projectKey, missions, steps, repos, presence } = input;
+  const { projectKey, missions, homes, steps, repos, presence } = input;
   const tasks = input.tasks.filter((t) => !t.broken);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const found = { projects: new Map<string, Tie>(), missions: new Map<string, Tie>(), steps: new Map<string, Tie>() };
   const missionsOf = (t: Task) => [...slugsNamedBy(t)].filter((s) => missions.has(s));
+  const placesOf = (t: Task) => { const own = missionsOf(t); return own.length ? own : [homes.get(t.project ?? "") ?? []].flat().filter((s) => missions.has(s)); };
 
   /** Puts one thing at each of its places, once each. */
   function place(projects: readonly (string | null)[], of: readonly Task[], folders: readonly string[], add: (tie: Tie) => void) {
     const keys = {
       projects: projects.filter((k): k is string => !!k),
-      missions: [...of.flatMap(missionsOf), ...folders.filter((f) => missions.has(f))],
+      missions: [...of.flatMap(placesOf), ...folders.filter((f) => missions.has(f))],
       steps: of.flatMap((t) => steps.get(t.id) ?? []),
     };
     for (const where of ["projects", "missions", "steps"] as const) {

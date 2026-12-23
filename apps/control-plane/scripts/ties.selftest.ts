@@ -248,6 +248,20 @@ async function main() {
       fs.rmSync(at("content/projects/urls"), { recursive: true });
     }
   });
+  await check("a task that names no mission is of the one its project is about, one that names another is not", async () => {
+    const settings = "content/tasks/settings.yaml", before = fs.readFileSync(at(settings), "utf8");
+    fs.writeFileSync(at(settings), before.replace("name: Beacon}", `name: Beacon, link: missions/${BETA}}`));
+    const [plain, named] = [[], [`[[${ALPHA}]]`]].map((links) => store.create({ title: "Of the project", project: "BB", links }));
+    const asked = [plain, named].map((t) => tasks.askDecision(stateDir, { question: `Which way for ${t.id}?`, options: ["Yes", "No"], asked_by: { kind: "task", ref: t.id } }, { resolveTask: tasks.taskResolver(store) }));
+    try {
+      const now = await fresh();
+      assert.deepEqual(asked.map((q) => places(`question:${q.id}`, now)), [[`missions/${BETA}`, "projects/BB"], [`missions/${ALPHA}`, "projects/BB"]]);
+    } finally {
+      fs.writeFileSync(at(settings), before);
+      for (const q of asked) fs.rmSync(at(`.dodd/decisions/${q.id}.json`));
+      for (const t of [plain, named]) fs.rmSync(at(`content/${store.get(t.id)!.path}`));
+    }
+  });
   await check("a link in the roadmaps folder is no roadmap, and a dangling one costs no other its steps", async () => {
     put("elsewhere/roadmap.json", { title: "linked", phases: [{ id: "1", title: "One", items: [{ id: "l", title: "L", status: "todo", task: asking.id }] }] });
     const linked = at("content/roadmaps/linked"), dangling = at("content/roadmaps/dangling");

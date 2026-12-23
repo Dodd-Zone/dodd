@@ -265,6 +265,7 @@ flow("missions.unread", desktop, async ({ page, go }) => {
     assert.equal(await row(page, title).count(), 0);
     await panel(page).getByText("Some of this mission can't be read").waitFor();
     assert.equal(await button(page).count(), 0, "a status that isn't known can't be changed");
+    assert.equal(await section(page, "Open tasks").locator("[data-part='count']").count(), 0, "what can't be read is not a zero");
     await panel(page).locator(".dodd-status", { hasText: "Unknown" }).first().waitFor();
     writeMission(ws, title, { project: "KITE" });
     await row(page, title).waitFor();
@@ -278,6 +279,7 @@ flow("missions.unread", desktop, async ({ page, go }) => {
     await alert.filter({ hasText: "Some of this page can't be read" }).waitFor();
     for (const name of ["content/roadmaps/payments-2027", "content/tasks/T-0173-task.md"]) assert.match(await alert.first().textContent(), new RegExp(name));
     await section(page, "Checkpoints by stream").getByText("None that can be read.").waitFor();
+    await panel(page).locator(".dodd-record-header").getByText("No checkpoints that can be read").waitFor();
     assert.equal(await section(page, "Open tasks").locator("[data-part='count']").textContent(), "8");
     fs.writeFileSync(RETRIES(ws), whole);
     fs.writeFileSync(taskFile(ws, 173), task);

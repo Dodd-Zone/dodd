@@ -15,7 +15,7 @@ import { displayTitle } from "@/lib/format/display";
 import { deriveCard } from "@/lib/fs-utils";
 import { streamsByMission, type MissionStream } from "@/lib/mission-checkpoints";
 import type { PageError } from "@/lib/pages/page-view";
-import { isSafeSlug } from "@/lib/safe-slug";
+import { missionHomes } from "@/lib/ties";
 import { someRefused } from "./counts";
 import { cantRead, codeOf, withoutPath } from "./read-error";
 import { loadRoadmap } from "./roadmaps";
@@ -41,19 +41,21 @@ export interface AroundMissions {
 
 const at = (file: string) => path.join(CONTENT_ROOT, file);
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+/** The status in a mission's file. */
+export const missionStatusOf = (value: unknown) => text(value) || "draft";
 export const readmeOf = (slug: string) => `missions/${slug}/README.md`;
 
-/** A mission; `null` where there is none, and the reason where its file can't be read. */
+/** A mission; `null` where there is none, and the reason where its file can't be read. `slug`: one of missionSlugs(). */
 export function readMission(slug: string): Mission | { unread: string } | null {
   const file = readmeOf(slug);
   try {
-    const stat = isSafeSlug(slug) ? statOf(at(file)) : undefined;
+    const stat = statOf(at(file));
     if (!stat) return null;
     const { data, body } = splitFrontmatter(fs.readFileSync(at(file), "utf8"));
     const project = text(data.project);
     return {
       slug, title: displayTitle({ title: text(data.title) || (deriveCard(body).h1 ?? ""), slug }), changed: stat.mtimeMs,
-      status: text(data.status) || "draft", ...(/^[A-Z][A-Z0-9]{1,9}$/.test(project) ? { project } : {}),
+      status: missionStatusOf(data.status), ...(/^[A-Z][A-Z0-9]{1,9}$/.test(project) ? { project } : {}),
     };
   } catch (err) {
     return codeOf(err) === "ENOENT" ? null : { unread: cantRead(file, err) };
@@ -91,8 +93,7 @@ export function sessionsChanged(slug: string, partial: PageError[]): number {
 
 interface Store {
   tasks: Task[];
-  /** By the key of a task project, the mission it is about: the mission of its tasks that name none themselves. */
-  homes: Map<string, string>;
+  homes: ReturnType<typeof missionHomes>;
   statuses: TaskStatusDef[];
   /** One of the files may not be read. That can change without a change of its date, so nothing that came of it is kept. */
   refused: boolean;
@@ -111,7 +112,7 @@ function readStore(partial: PageError[]): Store | null {
   }
   const error = settings.error && withoutPath(settings.error.split("\n")[0]!).replace(/[:.]$/, "");
   if (error) partial.push({ name: `content/${file}`, reason: `${error}. A mission may miss the tasks of its project here.` });
-  const homes = new Map(settings.projects.flatMap((p) => { const slug = /^missions\/([^/]+)\/?$/.exec(p.link ?? "")?.[1]; return slug ? [[p.key, slug] as const] : []; }));
+  const homes = missionHomes(settings.projects);
   try {
     entriesIn(at("tasks")); // the store takes a folder that it may not look into for an empty one
     const all = taskStore().list(), broken = all.filter((t) => t.broken);

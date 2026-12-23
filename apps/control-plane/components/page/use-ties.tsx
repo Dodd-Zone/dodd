@@ -8,6 +8,12 @@ import { createContext, useCallback, useEffect, useRef, useState, type RefObject
 import { InlineAlert } from "@dodd/ui";
 import type { Ties } from "@/lib/ties";
 
+/** What a source is called on the page. */
+const SOURCES: Record<string, string> = {
+  presence: "Working agents", review: "Review", question: "Questions", candidate: "Lessons to approve", lesson: "Lessons", activation: "Skills and checks to approve",
+  proposal: "Knowledge updates", inbound: "Inbound", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
+};
+
 /** An agent begins and ends without a file of the page changing. */
 const AGAIN_MS = 60_000;
 
@@ -52,5 +58,5 @@ export function TiesNote({ ties: { now, error, reading, read }, asOf, named = []
   const retry = { onRetry: read, retrying: reading, focusAfter };
   if (error) return <InlineAlert tone="error" text={`What waits for you and which agents work can't be read${now ? " now. What you see of it is from before." : ""}`} sources={[{ name: "Waiting and working", reason: error }]} {...retry} />;
   const lost = now?.unread.filter((u) => !named.includes(u.source)) ?? [];
-  return lost.length ? <InlineAlert tone="partial" text="More may wait for you, or be worked on, than the rows say" sources={lost.map((u) => ({ name: `Source: ${u.source}`, reason: u.reason }))} {...retry} /> : null;
+  return lost.length ? <InlineAlert tone="partial" text="More may wait for you, or be worked on, than the rows say" sources={lost.map((u) => ({ name: SOURCES[u.source] ?? u.source, reason: u.reason }))} {...retry} /> : null;
 }

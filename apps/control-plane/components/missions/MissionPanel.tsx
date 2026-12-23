@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useContext, useState } from "react";
-import { Button, Disclosure, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, type StatusName } from "@dodd/ui";
+import { Button, Disclosure, Key, PanelSection, Progress, Row, RowList, Status, TaskRow, TextLink, Time, WorkingNow, timeWords, type StatusName } from "@dodd/ui";
 import { LinkedRecords } from "@/components/page/LinkedRecords";
 import { ListContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -39,12 +39,15 @@ function useTie(slug: string) {
   return { waiting, working, clock: { now: Math.max(...times), timeZone } };
 }
 
-/** Under the title: how far it is, and the agents that work on it now. */
-function Ahead({ mission: { slug, progress } }: { mission: Pick<ListedMission, "slug" | "progress"> }) {
+/**
+ * Under the title: how far it is, and the agents that work on it now. `none`: what stands there without a checkpoint. The row of the list doesn't
+ * know if there are none or if they can't be read, so its line stays empty.
+ */
+function Ahead({ mission: { slug, progress }, none = "\u00a0" }: { mission: Pick<ListedMission, "slug" | "progress">; none?: string }) {
   const { working, clock } = useTie(slug);
   return (
     <div className="dodd-ahead">
-      {progress.total ? <span aria-hidden="true">{progress.done} of {progress.total} checkpoints</span> : <span>No checkpoints</span>}
+      {progress.total ? <span aria-hidden="true">{progress.done} of {progress.total} checkpoints</span> : <span>{none}</span>}
       {progress.total ? <Progress label="Checkpoints" figure="of" {...progress} /> : null}
       {working.map((w) => <WorkingNow key={w.session} as={Link} {...clock} startedAt={w.startedAt ?? clock.now} href={w.href} />)}
     </div>
@@ -67,11 +70,15 @@ function WaitingOnMe({ slug, ...at }: { slug: string } & At) {
   ) : null;
 }
 
-/** What a step says beside its status: that it can begin, what it waits on, or that its task says something else. */
-const noteOf = ({ ready, waitsOn, drift }: Checkpoint) => [ready ? "Ready to start" : null, waitsOn.length ? `Waits on ${waitsOn.join(", ")}` : null, drift].filter(Boolean).join(" · ") || null;
+/** What a step says beside its status: that it can begin, what it waits on, that its task says something else, and without a task whose it is and by when. */
+const noteOf = ({ ready, waitsOn, drift, owner, due }: Checkpoint, clock: { now: number; timeZone: string }) => [
+  ready ? "Ready to start" : null, waitsOn.length ? `Waits on ${waitsOn.join(", ")}` : null, drift,
+  owner && (owner === "me" ? "Me" : "Agent"), due && timeWords({ ...clock, value: due, format: "due" })?.text,
+].filter(Boolean).join(" · ") || null;
 
 /** Each stream is a fold. The first with work left is open: the next step is in it. */
-function Checkpoints({ mission: { streams, partial }, ...at }: { mission: RecordView<MissionRecord> } & At) {
+function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: RecordView<MissionRecord> } & At) {
+  const { clock } = useTie(slug);
   const counts = streams.map((s) => progressOf(s.steps));
   const next = counts.findIndex((n) => n.done < n.total);
   return (
@@ -81,7 +88,7 @@ function Checkpoints({ mission: { streams, partial }, ...at }: { mission: Record
         <Disclosure key={`${s.roadmap}/${s.id}`} className="dodd-stream" label={`${s.title} · ${counts[i]!.done} of ${counts[i]!.total}`} defaultOpen={i === next}>
           <RowList label={s.title}>
             {s.steps.map((c) => (
-              <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} href={c.task && taskHref(c.task.id)} note={noteOf(c)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
+              <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} href={c.task && taskHref(c.task.id)} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
             ))}
           </RowList>
           <TextLink as={Link} kind="more" href={streamHref(s)} label={`Open in ${s.roadmapTitle}`} />
@@ -95,7 +102,7 @@ function OpenTasks({ mission: { slug, tasks, partial }, ...at }: { mission: Reco
   const [all, setAll] = useState(false);
   const { clock } = useTie(slug);
   return (
-    <PanelSection title="Open tasks" count={tasks.length} {...at}>
+    <PanelSection title="Open tasks" count={tasks.length || !partial.length ? tasks.length : undefined} {...at}>
       {tasks.length ? (
         <RowList label="Open tasks" layout={TASK_COLUMNS}>
           {tasks.slice(0, all ? undefined : FIRST_TASKS).map((t) => <TaskRow key={t.id} as={Link} {...clock} href={taskHref(t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={t.due} status={t.state} />)}
@@ -114,7 +121,7 @@ export const MISSION: RecordKind<MissionRecord, ListedMission> = {
   of: (row) => row.slug,
   known: (row) => ({ title: row.title, recordKey: row.project, status: <StillStatus status={row.status} />, details: <Ahead mission={row} /> }),
   header: (mission) => ({
-    title: mission.title, recordKey: mission.project, details: <Ahead mission={mission} />,
+    title: mission.title, recordKey: mission.project, details: <Ahead mission={mission} none={mission.partial.length ? "No checkpoints that can be read" : "No checkpoints"} />,
     status: mission.status === null ? null : <MissionStatus mission={mission} status={mission.status} />,
   }),
   sections: (mission, at) => (
