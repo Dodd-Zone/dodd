@@ -16,6 +16,7 @@
     "./selectors": "./src/selectors.ts",
     "./decisions": "./src/decisions.ts",
     "./counts": "./src/counts.ts",
+    "./feedback": "./src/feedback.ts",
     "./feed": "./src/feed.ts"
   },
   "scripts": {

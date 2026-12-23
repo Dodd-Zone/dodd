@@ -66,13 +66,18 @@ const web = (url: string | null | undefined) => (url && /^https?:\/\//i.test(url
 
 type Given = Pick<ReviewHistoryRow, "title" | "outcome"> & Partial<Pick<ReviewHistoryRow, "detail" | "target" | "decidedBy" | "project" | "canRestore">> & { decidedAt: string | null | undefined };
 
+/** The whole title and detail of a row, for q: the row itself shows them cut. */
+const uncut = new WeakMap<ReviewHistoryRow, string>();
+
 function row(kind: ReviewKind, ref: string, r: Given): ReviewHistoryRow {
-  return {
+  const made: ReviewHistoryRow = {
     id: `${kind}:${ref}`, kind, title: line(r.title, kind === "question" ? 500 : 200), outcome: r.outcome,
     detail: r.detail ? line(r.detail) || null : null,
     target: r.target ? { label: line(r.target.label, 80), href: r.target.href } : null,
     decidedBy: r.decidedBy ?? null, decidedAt: iso(r.decidedAt), project: r.project ?? null, canRestore: r.canRestore ?? false,
   };
+  uncut.set(made, line([r.title, r.detail].filter(Boolean).join(" "), Infinity));
+  return made;
 }
 
 const taskHref = (id: string) => `/tasks?${new URLSearchParams({ task: id })}`;
@@ -164,6 +169,25 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
 
 export interface ArchivedRequest { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; archivedAt: string }
 
+/** A file a decision applied. `null`: it wasn't there before, or after. */
+export interface ReviewHistoryFile { path: string; before: string | null; after: string | null }
+
+/** One decided item, for the panel of the page. */
+export interface ReviewHistoryItem {
+  row: ReviewHistoryRow;
+  /** What was asked or proposed, in the store's words (Markdown); null when the row says all that is kept. */
+  summary: string | null;
+  /** The files the decision applied; null when it applied none, or when they aren't kept (`filesGone` then says so). */
+  files: ReviewHistoryFile[] | null;
+  filesGone: string | null;
+}
+
+/** A longer text for the panel: its line breaks stay, control characters go, and it is cut. */
+export function document(parts: (string | null | undefined)[]): string | null {
+  const text = parts.filter(Boolean).join("\n\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
+  return (text.length > 8000 ? `${text.slice(0, 7999)}…` : text) || null;
+}
+
 export function inboundRow(r: ArchivedRequest): ReviewHistoryRow {
   const url = web(r.url);
   return row("inbound", `${r.source}/${r.key}`, {
@@ -229,7 +253,7 @@ export function buildReviewHistory(found: ReviewHistoryRow[], unread: ReviewHist
   const q = (query.q ?? "").trim().toLowerCase();
   const matching = rows.filter((r) =>
     (!kinds || kinds.includes(r.kind)) && (!projects || projects.includes(r.project ?? "none")) &&
-    (!q || [r.title, r.detail, r.project, r.target?.label].some((v) => v?.toLowerCase().includes(q))));
+    (!q || [r.title, r.detail, r.project, r.target?.label, uncut.get(r)].some((v) => v?.toLowerCase().includes(q))));
   const before = query.before ? decodeCursor(query.before) : null;
   if (query.before && !before) throw new Error("not a cursor");
   const after = before ? matching.filter((r) => compare(r, before) > 0) : matching;
