@@ -65,7 +65,7 @@ export function feedbackTitle(happened: string): string {
 }
 
 /** The address as a browser resolves it, or null when it isn't a page of the dashboard. */
-function dashboardAddress(s: string): string | null {
+export function dashboardAddress(s: string): string | null {
   if (!s.startsWith("/") || s.replace(UNSEEN, "") !== s) return null;
   // A made-up host: what resolves to another one leaves the dashboard.
   const url = URL.parse(s, "http://dodd.invalid");

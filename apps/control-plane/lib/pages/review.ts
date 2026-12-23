@@ -46,6 +46,8 @@ export interface OpenedItem {
   /** The whole text in its store's words. */
   text: CleanHtml | null;
   evidence: ReviewEvidence;
+  facts: Waiting["facts"];
+  texts: Waiting["texts"];
   changes: Waiting["changes"];
   remark: string | null;
   revision: Waiting["revision"];
@@ -55,13 +57,13 @@ export interface OpenedItem {
   shown: string;
 }
 
-const NOTHING: Omit<OpenedItem, "item" | "decided"> = { text: null, evidence: { references: [], sessions: [] }, changes: [], remark: null, revision: [], files: [], targets: [], shown: "" };
+const NOTHING: Omit<OpenedItem, "item" | "decided"> = { text: null, evidence: { references: [], sessions: [] }, facts: [], texts: [], changes: [], remark: null, revision: [], files: [], targets: [], shown: "" };
 
 /** The revision on the page. Not in it: the id of one click, which is new with every reading; who asked and since when; the note of the
  *  owner, which changes nothing in the item; and the targets, of which each carries a digest of its own. */
-function revisionOf({ item, summary, evidence, changes, revision, files }: Waiting): string {
+function revisionOf({ item, summary, evidence, facts, texts, changes, revision, files }: Waiting): string {
   const { askedBy: _asked, waitingSince: _since, changesAsked: _note, ...read } = item;
-  return createHash("sha256").update(JSON.stringify([read, summary, evidence, changes, revision, files], (key, value: unknown) => (key === "request_id" ? undefined : value))).digest("hex");
+  return createHash("sha256").update(JSON.stringify([read, summary, evidence, facts, texts, changes, revision, files], (key, value: unknown) => (key === "request_id" ? undefined : value))).digest("hex");
 }
 
 /** One item, or null where nothing waits under this address and nothing says that it was decided. */
@@ -72,6 +74,6 @@ export const loadOpenedItem = recordLoader<OpenedItem>("This item", async (id) =
   if (view.status === "decided") return { ...NOTHING, item: null, decided: { at: view.decidedAt } };
   return {
     item: view.item, decided: null, text: view.summary === null ? null : renderMarkdown(view.summary),
-    evidence: view.evidence, changes: view.changes, remark: view.remark, revision: view.revision, files: view.files, targets: view.mergeTargets, shown: revisionOf(view),
+    evidence: view.evidence, facts: view.facts, texts: view.texts, changes: view.changes, remark: view.remark, revision: view.revision, files: view.files, targets: view.mergeTargets, shown: revisionOf(view),
   };
 });
