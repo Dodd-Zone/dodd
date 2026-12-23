@@ -13,8 +13,10 @@ const idSchema = z.string().regex(/^Q-[0-9a-z]{6,20}$/);
 export const preconditionSchema = z.string().regex(/^(?:unanswered|legacy:[a-f0-9]{64}|(?:r|damaged):[1-9]\d*:[a-f0-9]{64})$/)
   .refine(value => !value.includes(":") || value.startsWith("legacy:") || Number.isSafeInteger(Number(value.split(":")[1])), "a safe revision");
 const requestId = z.string().regex(/^[A-Za-z0-9_-]{8,80}$/);
-export const claimAnswerSchema = z.object({ expected: preconditionSchema, requestId, choice: z.string().trim().min(1).max(1000), note: z.string().trim().max(1000).optional() }).strict();
-export const claimWithdrawalSchema = z.object({ expected: preconditionSchema, requestId, reason: z.string().trim().min(1).max(120) }).strict();
+/** shownQuestionDigest of the question the answer was given to. Compared, never stored: the claim's format stays as it is. */
+const shown = z.string().regex(/^[a-f0-9]{64}$/).optional();
+export const claimAnswerSchema = z.object({ expected: preconditionSchema, requestId, shown, choice: z.string().trim().min(1).max(1000), note: z.string().trim().max(1000).optional() }).strict();
+export const claimWithdrawalSchema = z.object({ expected: preconditionSchema, requestId, shown, reason: z.string().trim().min(1).max(120) }).strict();
 /** A task claim names the task that receives it (a task id, or null when the asker's
  *  ref named no task); job and session claims carry no target. */
 export const TASK_ID = /^T-\d{4,}$/;
@@ -118,6 +120,12 @@ export function answerPreconditionOf(q: Decision): string {
     return `r:${q.answer.rev}:${q.answer.claim_digest}`;
   }
   return `legacy:${digest(JSON.stringify({ choice: q.answer.choice, note: q.answer.note, at: q.answer.at }))}`;
+}
+
+/** What was asked, and who gets the answer, as stored: an answer that carries it applies to this question only
+ *  as it was shown. The answer state is answerPreconditionOf's part. */
+export function shownQuestionDigest(q: Decision): string {
+  return digest(JSON.stringify([q.id, q.question, q.options, q.allow_other, q.context ?? null, q.references ?? null, q.sessions ?? null, q.asked_by.kind, q.asked_by.ref, q.task_id ?? null, q.created ?? null]));
 }
 
 function flushDirectory(dir: string): void {

@@ -17,7 +17,7 @@ import {
 import { discoverJobDefinitions } from "@dodd/jobs";
 import { externalModuleRoots } from "./pack-roots";
 import { classifyPath, contentModel } from "./content-model";
-import { readDoc } from "./data/doc-cache";
+import { readDoc, readListing } from "./data/doc-cache";
 import { makeLogger } from "./logger";
 import { reuseWhileUnchanged } from "./content-watch";
 
@@ -216,8 +216,8 @@ function scanReports(): Report[] {
   }
   const reports: Report[] = files.map((filePath): Report | null => {
     const id = path.relative(OPS_RUNS_DIR, filePath).split(path.sep).join("/");
-    // Same mtime-keyed parse cache as buildItem — see lib/data/doc-cache.ts.
-    const doc = readDoc(filePath);
+    // Same parse cache as buildItem — see lib/data/doc-cache.ts.
+    const doc = readListing(filePath);
     if (!doc) return null;
     const { data, card } = doc;
     const job = (data.job as string) || id.split("/")[0];
@@ -277,11 +277,11 @@ export function buildItem(
   relPath: string,
   classification: Classification,
 ): Item | null {
-  // readDoc caches the read + frontmatter parse + H1/lead derivation,
-  // keyed by path AND mtime, so an unchanged document is parsed once and
-  // then reused across requests. See lib/data/doc-cache.ts — this is the
-  // bulk of what /api/items used to spend on every single call.
-  const doc = readDoc(filePath);
+  // The read + frontmatter parse + H1/lead derivation is cached by path and
+  // file stamp, and kept across starts, so an unchanged document is parsed
+  // once. See lib/data/doc-cache.ts — this is the bulk of what /api/items
+  // used to spend on every single call.
+  const doc = readListing(filePath);
   if (!doc) return null;
   const { data, card } = doc;
   const date = normalizeDate(data.date) || normalizeDate(data.started) || normalizeDate(data.captured) || extractDateFromName(relPath);
@@ -315,11 +315,25 @@ export function buildItem(
   };
 }
 
-function walkMarkdownToItems(dir: string, relPrefix: string, acc: Item[]): void {
+/** A document or a folder that could not be read, or a document whose header could not (`header`: it is among the items all the same). */
+export interface ScanProblem {
+  id: string;
+  reason: string;
+  header?: boolean;
+}
+interface ItemScan {
+  items: Item[];
+  problems: ScanProblem[];
+}
+
+function walkMarkdownToItems(dir: string, relPrefix: string, acc: ItemScan): void {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    // Only the code: the message names the folder with its full path.
+    const { code } = err as NodeJS.ErrnoException;
+    if (code !== "ENOENT") acc.problems.push({ id: relPrefix, reason: `The folder can't be read (${code ?? "unknown error"})` });
     return;
   }
   for (const entry of entries) {
@@ -332,7 +346,10 @@ function walkMarkdownToItems(dir: string, relPrefix: string, acc: Item[]): void 
       const classification = classifyItem(relP);
       if (!classification) continue;
       const item = buildItem(absP, relP, classification);
-      if (item) acc.push(item);
+      if (item) acc.items.push(item);
+      else if (fs.existsSync(absP)) acc.problems.push({ id: relP, reason: "The file can't be read" });
+      const header = item && readListing(absP)?.headerError;
+      if (header) acc.problems.push({ id: relP, reason: header, header: true });
     }
   }
 }
@@ -347,22 +364,28 @@ export function itemRoots(): { dir: string; prefix: string }[] {
 /** Every Library item. The walk (~110 ms of stat calls on Windows before any
  *  parsing) is reused until a watched folder changes (lib/content-watch.ts). */
 export function itemsList(): Item[] {
-  const roots = itemRoots();
-  return reuseWhileUnchanged("items", roots.map((r) => r.dir), () => scanItems(roots));
+  return readItems().items;
 }
 
-function scanItems(roots: { dir: string; prefix: string }[]): Item[] {
-  const out: Item[] = [];
+/** The items, and what of them could not be read. That a file can be read again is no change that is seen: Retry says it (POST /api/library/events). */
+export function readItems(): ItemScan {
+  const roots = itemRoots();
+  const { items, problems } = reuseWhileUnchanged("items", roots.map((r) => r.dir), () => scanItems(roots));
+  return { items: [...items], problems };
+}
+
+function scanItems(roots: { dir: string; prefix: string }[]): ItemScan {
+  const scan: ItemScan = { items: [], problems: [] };
   // relPrefix stays logical (the root name); the physical base is CONTENT_ROOT
   // for content dirs. Packs checked out outside the code root come last (their
   // job prompts, as ops-job items).
-  for (const r of roots) walkMarkdownToItems(r.dir, r.prefix, out);
-  out.sort((a, b) => {
+  for (const r of roots) walkMarkdownToItems(r.dir, r.prefix, scan);
+  scan.items.sort((a, b) => {
     const d = (b.date || "").localeCompare(a.date || "");
     if (d !== 0) return d;
     return b.mtime - a.mtime;
   });
-  return out;
+  return scan;
 }
 
 // ---------- Views ----------

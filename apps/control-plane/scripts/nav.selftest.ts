@@ -161,7 +161,8 @@ check("every page the menu shows has a page file; one that is not built shows no
   const app = new URL("../app/", import.meta.url);
   for (const p of pages) {
     const at = p.href === "/" ? "(today)" : p.href.split("?")[0].slice(1);
-    assert.ok([at, `${at}/(list)`, `${at}/(directory)`, `(health)/${at}`].some((dir) => fs.existsSync(new URL(`${dir}/page.tsx`, app))), `${p.href} has no page`);
+    // The Library's list and Health stand beside its other pages, outside their layout: app/(library)/library, app/(health)/library/health.
+    assert.ok([at, `${at}/(list)`, `${at}/(directory)`, `(${at})/${at}`, `(${p.id})/${at}`].some((dir) => fs.existsSync(new URL(`${dir}/page.tsx`, app))), `${p.href} has no page`);
   }
   const waiting = [...CORE_PAGES, ...WORKSPACE_PAGES].filter((p) => p.ready === false);
   assert.deepEqual(waiting.map((p) => p.id), ["versions", "feedback"]);

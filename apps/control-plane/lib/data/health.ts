@@ -102,8 +102,27 @@ const unreadableFolder = (source: string, reason: string, ids: CheckId[]): Gap[]
   { source, reason, ids: ids.filter((id) => id === "activation"), whole: false },
 ];
 
+/** The folders where something could not be read the last time. */
+let closed = new Set<string>();
+let known = "";
+/** The watcher doesn't hear of a folder's new rights, or of one that took another's place (lib/content-watch.ts): when that happened
+ *  to a folder of content/, or to one that was closed, the scans are done anew. */
+function noticeFolders(): void {
+  const now = ["", ...Object.keys(FOLDERS), ...closed].map((folder) => {
+    try {
+      const { ino, ctimeMs } = fs.statSync(path.join(CONTENT_ROOT, folder));
+      return `${ino} ${process.platform === "win32" ? "" : ctimeMs}`; // there a read may move it
+    } catch {
+      return "";
+    }
+  }).join("\n");
+  if (now !== known) bumpContentGeneration();
+  known = now;
+}
+
 function findGaps(): Gap[] {
   const gaps: Gap[] = [];
+  closed = new Set();
   const all = [...new Set([...Object.values(FOLDERS).flat(), ...LINKS])];
   try {
     fs.readdirSync(CONTENT_ROOT);
@@ -116,8 +135,10 @@ function findGaps(): Gap[] {
     if (!readers.length && !classifyItem(rel)) return;
     const source = /\/(README|summary|interaction-log)\.md$/.test(rel) ? path.posix.dirname(rel) : rel;
     const doc = readDoc(path.join(CONTENT_ROOT, rel));
-    if (!doc) gaps.push({ source, reason: "This file can't be read.", ids: [...readers, "wiki-links"], whole: false });
-    else if (readers.length && damaged(doc.raw, doc.data)) {
+    if (!doc) {
+      closed.add(path.posix.dirname(rel));
+      gaps.push({ source, reason: "This file can't be read.", ids: [...readers, "wiki-links"], whole: false });
+    } else if (readers.length && damaged(doc.raw, doc.data)) {
       gaps.push({ source, reason: "The front matter of this file is damaged.", ids: readers, whole: false });
     }
   };
@@ -130,6 +151,7 @@ function findGaps(): Gap[] {
       } catch (e) {
         // A folder that isn't there is empty, not unreadable.
         if (notThere(e, path.join(CONTENT_ROOT, rel))) return;
+        closed.add(rel);
         if (rel === folder) gaps.push(...unreadableFolder(folder, `The folder content/${folder} can't be read.`, ids));
         else gaps.push({ source: rel, reason: "This folder can't be read.", ids, whole: false });
         return;
@@ -143,16 +165,14 @@ function findGaps(): Gap[] {
     };
     walk(folder);
   }
-  // The watcher doesn't hear that a folder may be read again: nothing read beside a gap is used a second time.
-  if (gaps.length) bumpContentGeneration();
   return gaps;
 }
 
 /** Not there: also what would lie under a file, which Linux calls ENOTDIR and Windows ENOENT. Something that is
- *  there, such as a file where a folder belongs, can't be read. */
+ *  there, such as a file where a folder belongs or a link to nothing, can't be read. */
 function notThere(e: unknown, abs: string): boolean {
   const code = (e as NodeJS.ErrnoException).code;
-  if (code !== "ENOTDIR") return code === "ENOENT";
+  if (code !== "ENOENT" && code !== "ENOTDIR") return false;
   try {
     fs.lstatSync(abs);
     return false;
@@ -327,6 +347,7 @@ function projectFiles(): HealthItem[] {
 
 export async function loadHealth(now = new Date()): Promise<Health> {
   const found: Partial<Record<CheckId, HealthItem[] | null>> = {};
+  noticeFolders();
   const gaps = reuseWhileUnchanged("health-unread", [CONTENT_ROOT], findGaps);
   const failed = (source: string, reason: string, ...ids: CheckId[]) => gaps.push({ source, reason, ids, whole: true });
   let titles = new Map<string, string>();

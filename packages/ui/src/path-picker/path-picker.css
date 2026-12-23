@@ -1,0 +1,9 @@
+/* Path picker: a Combobox whose list goes through folders. Needs combobox.css and what that needs. No knobs.
+   Parts: frame, control, missing; the list has those of Select, and in a sheet also search. */
+.dodd-path-picker { display: flex; flex-direction: column; gap: calc(var(--dodd-space-xs) + var(--dodd-space-xs) / 2); }
+.dodd-path-picker.dodd-combobox > [data-part='frame'] > svg { transform: none; }
+.dodd-path-picker > [data-part='frame'][data-missing] { border-color: var(--dodd-color-amber); }
+.dodd-path-picker > [data-part='frame'][data-missing],
+.dodd-path-picker.dodd-combobox > [data-part='frame'][data-missing] > svg,
+.dodd-path-picker > [data-part='missing'] { color: var(--dodd-color-amber); }
+.dodd-path-picker > [data-part='missing'] { font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }

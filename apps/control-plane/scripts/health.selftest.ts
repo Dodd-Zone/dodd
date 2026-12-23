@@ -185,6 +185,15 @@ async function main() {
     assert.deepEqual(h.unread.map((u) => u.source), ["vault"]);
   });
 
+  await check("a link to nothing is there and can't be read: each one is named, once", () => {
+    const ws = workspace({ "CLAUDE.md": "Rules.\n" });
+    for (const rel of ["content/vault", "content/ops-runs", ".claude/skills"]) unreadable(ws, rel);
+    unreadable(home, path.join(".claude", "projects", memoryDirFor(ws, {}).split(path.sep).at(-2)!, "memory", "MEMORY.md"));
+    const h = read(ws);
+    assert.deepEqual(h.unread.map((u) => u.source).sort(), [".claude/skills", "MEMORY.md", "ops-runs", "vault"]);
+    for (const id of ["reports-unread", "vault-sources", "activation", "loaded-size"]) assert.notEqual(byId(h, id).group, "passing", id);
+  });
+
   await check("a file that can't be read, or with damaged front matter, keeps its check from passing and is named", () => {
     const damagedMd = "---\ntitle: [never closed\n---\nText.\n";
     const ws = workspace({

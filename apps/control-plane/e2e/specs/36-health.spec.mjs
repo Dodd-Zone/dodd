@@ -84,7 +84,7 @@ flow("health.affected", { server: "empty" }, async ({ page, go }) => {
   for (const words of ["Reports from more than a week ago that are not marked read.", "You read them or mark them read in the Library."]) await panel(page).getByText(words).waitFor();
   assert.deepEqual(await sections(page), ["What it means", "Who fixes it", "Affected 3"]);
   assert.deepEqual(await affected(page).evaluateAll((all) => all.map((r) => [r.querySelector("a").textContent, r.querySelector("time").textContent])), [["Backup report", "12 days ago"], ["Daily brief for NOVA", "9 days ago"], ["Weekly review of ATLAS", "8 days ago"]], "the oldest first");
-  assert.equal(await panel(page).getByRole("link", { name: "All unread reports" }).getAttribute("href"), "/library?view=reading");
+  assert.equal(await panel(page).getByRole("link", { name: "All unread reports" }).getAttribute("href"), "/library?type=report&status=unread");
 
   // Every item leads to a page that has it.
   for (const id of ["reports-unread", "wiki-links", "mission-status", "inbox-old", "roadmaps", "lessons", "known-issues", "project-files"]) {
@@ -160,7 +160,9 @@ flow("health.broken", desktop, async ({ page, go }) => {
     await panel(page).waitFor({ state: "detached" });
 
     open();
+    const looked = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/library/events");
     await alert(page).getByRole("button", { name: "Retry" }).press("Enter");
+    assert.equal((await looked).status(), 204, "Retry looks at every file again");
     await alert(page).waitFor({ state: "detached" });
     assert.equal(await said(page, stopped[0]), "2 affected | Warning");
     await eventually(async () => assert.equal(await focused(page), "Checks", "focus goes on to the list"));

@@ -6,7 +6,8 @@
 // and train.mjs read it. All GitHub access goes through lib/gh.mjs, so the self-tests run
 // against a fake gh (DODD_GH_BIN).
 import { spawnSync } from 'node:child_process';
-import { runGh } from './gh.mjs';
+import { runGh, waitAtMost } from './gh.mjs';
+import { SMALL_CHANGE } from './review-gate.mjs';
 
 export const COUNCIL_CONTEXT = 'dodd/council';
 export const SHA_RE = /^[0-9a-f]{40}$/;
@@ -57,15 +58,38 @@ export function parseBinding(description) {
   return m ? { pr: Number(m[1]), branch: m[2], baseSha: m[3] } : null;
 }
 
+/** The whole status text for a small change: the words and the binding, nothing else. */
+export const smallChangeText = (pr, baseSha) => `${SMALL_CHANGE}${bindingSuffix(pr, INTEGRATION_BRANCH, baseSha)}`;
+
 /**
- * The current `dodd/council` status of <sha>: { state, description, target_url, creator, creatorId } or null.
+ * The current `dodd/council` status of <sha>: { id, state, description, target_url, creator, creatorId } or null.
  * Read from the list endpoint (newest first, with the creator; the combined status has none):
  * the newest status of the context is the current one, the way GitHub resolves it.
  */
 export function councilStatusOf(repo, sha, env) {
   const list = ghApi(`repos/${repo}/commits/${sha}/statuses?per_page=100`, { env });
   const hit = (Array.isArray(list) ? list : []).find((s) => s.context === COUNCIL_CONTEXT);
-  return hit ? { state: hit.state, description: hit.description ?? '', target_url: hit.target_url ?? null, creator: hit.creator?.login ?? null, creatorId: hit.creator?.id != null ? String(hit.creator.id) : null } : null;
+  return hit ? { id: hit.id ?? null, state: hit.state, description: hit.description ?? '', target_url: hit.target_url ?? null, creator: hit.creator?.login ?? null, creatorId: hit.creator?.id != null ? String(hit.creator.id) : null } : null;
+}
+
+/** The pauses before a status that was just posted is looked for again: GitHub can need some seconds to show it. */
+const LOOK_AGAIN_MS = [1000, 2000, 4000, 6000];
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * The `dodd/council` status that stands on <sha> after a post, or null when GitHub doesn't show a new one yet: that says nothing about who
+ * posted it. <before> is the status that stood there right before the post (councilStatusOf; null for none): the same one again is not the
+ * new one. <time> = { ms } is what all calls that share it may wait together; it is counted down. Throws when a lookup fails.
+ */
+export function postedStatusOf(repo, sha, env, { before = null, time = { ms: 7_000 }, pause = sleep } = {}) {
+  for (let i = 0; ; i++) {
+    const cur = councilStatusOf(repo, sha, env);
+    if (cur && !(before && cur.id === before.id)) return cur;
+    const ms = LOOK_AGAIN_MS[i];
+    if (ms === undefined || ms > time.ms) return null;
+    time.ms -= ms;
+    pause(ms);
+  }
 }
 
 // --- The council app: who may post `dodd/council`
@@ -84,13 +108,13 @@ export function councilStatusOf(repo, sha, env) {
 //                                 when it equals DODD_COUNCIL_APP_ID (all we can detect cheaply)
 //   DODD_COUNCIL_REPO             owner/name for the scheduled reporter
 // A job run by the scheduler gets the same through its module config (DODD_MODULE_CONFIG: councilAppId,
-// councilAppBotId, councilAppBot, councilAppTokenCommand (a list), councilAuthorAppId, councilRepo); a
+// councilAppBotId, councilAppBot, councilAppTokenCommand (a list), councilAuthorAppId, councilRepo, councilSmallChanges); a
 // variable in the environment wins. The token is never printed or put on a command line: it is read from
 // the command's stdout and handed to gh as GH_TOKEN in the child's environment.
 
 const idOf = (v) => (/^[1-9]\d{0,15}$/.test(String(v ?? '').trim()) ? String(v).trim() : null);
 
-/** { appId, botId, bot, authorAppId, tokenCmd (array or null), repo } from the environment and the module config. */
+/** { appId, botId, bot, authorAppId, tokenCmd (array or null), smallChanges, repo } from the environment and the module config. */
 export function councilConfig(env = process.env) {
   let mod = {};
   try {
@@ -114,6 +138,8 @@ export function councilConfig(env = process.env) {
     bot: String(env.DODD_COUNCIL_APP_BOT || mod.councilAppBot || '').trim() || null,
     authorAppId: idOf(env.DODD_COUNCIL_AUTHOR_APP_ID || mod.councilAuthorAppId),
     tokenCmd,
+    // May the reporter approve small changes without a review (council-small.mjs)? Off unless exactly this is set.
+    smallChanges: env.DODD_COUNCIL_SMALL_CHANGES ? env.DODD_COUNCIL_SMALL_CHANGES === '1' : mod.councilSmallChanges === true,
     repo: String(env.DODD_COUNCIL_REPO || mod.councilRepo || '').trim() || null,
   };
 }
@@ -142,7 +168,7 @@ export function requireCouncilApp(cfg) {
 /** The installation token printed by the token command. Throws (without the token) when it cannot be had. */
 export function appToken(cfg) {
   if (!cfg.tokenCmd) throw new Error('no council app token command is configured (DODD_COUNCIL_APP_TOKEN_CMD: a JSON array that prints an installation token)');
-  const r = spawnSync(cfg.tokenCmd[0], cfg.tokenCmd.slice(1), { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  const r = spawnSync(cfg.tokenCmd[0], cfg.tokenCmd.slice(1), { encoding: 'utf8', timeout: waitAtMost(60_000), windowsHide: true });
   if (r.error || r.status !== 0) throw new Error(`the council app token command failed (${r.error ? r.error.message : `exit ${r.status}`})`);
   const token = String(r.stdout).trim();
   if (!/^[A-Za-z0-9_.-]{10,2048}$/.test(token)) throw new Error('the council app token command printed something that is not a token');
@@ -171,7 +197,7 @@ export function verifyBot(cfg, authEnv) {
 }
 
 /**
- * Is this status a trusted council PASS for PR <pr>? { ok, reason }. Success, created by a user id in
+ * Is this status a trusted approval of PR <pr>, a council PASS or exactly the text of a small change? { ok, reason, small }. Success, created by a user id in
  * `posters` (the council app's bot, trustedPosters()) whose login is not the Actions bot, and bound to this PR into `stage` (its description names
  * them). Fails closed: no allowlist, no creator, no binding, any other state.
  */
@@ -186,7 +212,9 @@ export function trustedCouncilPass(status, posters, pr) {
   if (!b) return { ok: false, reason: 'its dodd/council status is not bound to a PR and base (no "pr=<n> base=stage@<sha>")' };
   if (b.pr !== Number(pr)) return { ok: false, reason: `its dodd/council status was given to PR #${b.pr}, not #${pr}` };
   if (b.branch !== INTEGRATION_BRANCH) return { ok: false, reason: `its dodd/council status was given against ${b.branch}, not ${INTEGRATION_BRANCH}` };
-  return { ok: true, reason: '', binding: b };
+  const small = status.description === smallChangeText(b.pr, b.baseSha);
+  if (!small && !/^PASS\b/.test(status.description)) return { ok: false, reason: 'its dodd/council status is neither a PASS nor the text for a small change' };
+  return { ok: true, reason: '', binding: b, small };
 }
 
 /**

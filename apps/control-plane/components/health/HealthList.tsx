@@ -26,7 +26,10 @@ function statusOf({ count, severity, group }: ListedProblem): { kind: StatusName
 const amount = ({ count, incomplete }: ListedProblem) => (count === null ? null : incomplete ? `at least ${count}` : count);
 
 /** The page that shows all of them, where the items are only the ones that waited too long. */
-const ALL: Partial<Record<CheckId, { href: string; label: string }>> = { "reports-unread": { href: "/library?view=reading", label: "All unread reports" } };
+const ALL: Partial<Record<CheckId, { href: string; label: string }>> = { "reports-unread": { href: "/library?type=report&status=unread", label: "All unread reports" } };
+
+/** What could not be read is looked at again with the next read. */
+const reread = () => fetch("/api/library/events", { method: "POST" });
 
 /** What a check found, each at the place where it is read or repaired. */
 function Affected({ id, count, items, more }: HealthProblem) {
@@ -97,6 +100,7 @@ export function HealthList({ view }: { view?: Loading<HealthPage> }) {
           status={statusOf(check)}
         />
       )}
+      reread={reread}
       record={problem.record}
       panel={problem.panel}
     />

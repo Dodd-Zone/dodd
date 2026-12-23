@@ -47,6 +47,7 @@ async function main() {
   registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   writeHealth(ws, path.join(root, "outside"));
   const { loadHealthPage, loadHealthProblem } = await import("../lib/pages/health");
+  const { bumpContentGeneration } = await import("../lib/content-watch");
   let passed = 0;
   const check = async (name: string, fn: () => unknown) => { await fn(); passed += 1; console.log(`OK   ${name}`); };
   const load = async () => {
@@ -162,6 +163,22 @@ async function main() {
       assert.deepEqual([said(after), after.partial], [sound, []], "right again after the repair");
     });
   }
+
+  // One deeper down: Retry finds it (POST /api/library/events), and that it can be read again is seen without that.
+  if (RIGHTS) await check("the folder of one mission: not allowed", async () => {
+    const [lock, open] = locked(path.posix.dirname(ATLAS), 0);
+    lock();
+    try {
+      bumpContentGeneration();
+      await heard();
+      assert.match((await load()).partial.map((p) => p.name).join(), /^missions\/atlas-payments$/);
+    } finally {
+      open();
+    }
+    await heard();
+    const after = await load();
+    assert.deepEqual([said(after), after.partial], [sound, []], "right again after the repair");
+  });
 
   // Single files. With a file that is damaged or locked a check has more to say, or can't say that all is well.
   const some = "2+"; // the two links of ATLAS, and maybe more

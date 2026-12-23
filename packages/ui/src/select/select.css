@@ -1,7 +1,7 @@
 /* Select and Multi-select: a button with what is chosen, and the list that every choice opens, beside it or in the sheet of a phone.
    Needs tokens.css, focus.css, text-field.css (the button's box), sheet.css and button.css. Knobs: --select-max-width (of a button that
    holds its own name), --select-list-height. Parts: control, line, name, between, value, count, spoken; of the list: box, list, option,
-   tick, key, text, hint, note, said, and in a sheet body, and search in that of a Combobox. */
+   tick, lead, key, text, hint, note, said, and in a sheet body, and search in that of a Combobox. */
 .dodd-select {
   position: relative;
   display: flex;
@@ -92,6 +92,7 @@
 .dodd-options [data-part='list']:empty { display: none; }
 
 .dodd-options [data-part='option'] {
+  position: relative;
   display: flex;
   align-items: center;
   gap: calc(var(--dodd-space-sm) + var(--dodd-space-xs) / 2);
@@ -111,6 +112,9 @@
   overflow-wrap: anywhere;
 }
 .dodd-options [data-part='option'] > svg { flex: none; visibility: hidden; color: var(--dodd-color-emerald); }
+.dodd-options [data-part='lead'] { display: inline-flex; flex: none; color: var(--dodd-color-text-secondary); }
+.dodd-options [data-part='lead']:last-child { color: var(--dodd-color-text-muted); }
+.dodd-options [data-part='text'][data-code] { font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 .dodd-options [aria-selected='true'] { color: var(--dodd-color-text); }
 .dodd-options [aria-selected='true'] > svg { visibility: visible; }
 .dodd-options [data-active] { background: var(--dodd-color-selected); color: var(--dodd-color-text); }

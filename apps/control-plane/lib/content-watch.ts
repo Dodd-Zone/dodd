@@ -42,6 +42,11 @@ export function bumpContentGeneration(): void {
   state().lastChangeAt = Date.now();
 }
 
+/** A number that moves when something under a watched root changes. */
+export function lastContentChange(): number {
+  return state().lastChangeAt;
+}
+
 /** Close every active watcher and clear memoized scans (used before tearing down watched roots). */
 export function closeContentWatchers(): void {
   const s = state();
@@ -105,36 +110,22 @@ function watching(roots: string[]): boolean {
   return ok;
 }
 
-/** What stands in the roots, and when each changed. The watcher says nothing of a folder's new rights, or of one that took another's
- *  place. null: a root that can't be read. */
-function topOf(roots: string[]): string | null {
-  const at = (file: string) => {
-    const st = fs.statSync(file, { throwIfNoEntry: false });
-    return st && `${file}:${st.ino}:${st.mtimeMs}:${process.platform === "win32" ? "" : st.ctimeMs}`;
-  };
-  try {
-    return roots.flatMap((root) => [at(root), ...fs.readdirSync(root).map((name) => at(path.join(root, name)))]).join("\n");
-  } catch {
-    return null;
-  }
-}
-
-const memo = new Map<string, { startedAt: number; top: string | null; value: unknown }>();
+const memo = new Map<string, { startedAt: number; value: unknown }>();
 
 /** `compute()`, reused while nothing under `roots` changed since it started
  *  (and for at most 30 s). Arrays come back as a fresh copy so a caller
  *  sorting or filtering in place cannot change what the next request sees. */
-export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T): T {
+export function reuseWhileUnchanged<T>(key: string, roots: string[], compute: () => T, keep: (value: T) => boolean = () => true): T {
   const fresh = (v: T) => (Array.isArray(v) ? ([...v] as T) : v);
   if (!watching(roots)) return compute();
   const hit = memo.get(key);
   const now = Date.now();
-  const top = topOf(roots);
-  if (hit && top !== null && top === hit.top && state().lastChangeAt < hit.startedAt && now - hit.startedAt < MAX_AGE_MS) return fresh(hit.value as T);
+  if (hit && state().lastChangeAt < hit.startedAt && now - hit.startedAt < MAX_AGE_MS) return fresh(hit.value as T);
   // A change while computing has an mtime after startedAt, so the next call
   // computes again.
   const startedAt = now;
   const value = compute();
-  memo.set(key, { startedAt, top, value });
+  if (keep(value)) memo.set(key, { startedAt, value });
+  else memo.delete(key);
   return fresh(value);
 }

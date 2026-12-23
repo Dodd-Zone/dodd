@@ -89,6 +89,8 @@
   color: var(--dodd-color-text-secondary);
   font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
 }
+/* Nothing that can be done here: a word on its own, with its sign, not a box. */
+.dodd-button > [data-part='reason'][data-blocked] { display: flex; align-items: center; gap: var(--dodd-space-sm); padding: 0; border: 0; background: none; color: var(--dodd-color-amber); }
 
 /* Four base steps a turn; the motion tokens are 0 for visitors who ask for less motion, so it stands still. */
 .dodd-spinner {

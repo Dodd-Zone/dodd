@@ -81,9 +81,14 @@ function resolveCid(part) {
   if (hits.length === 1) return hits[0].cid;
   fail(hits.length ? `"${part}" matches ${hits.length} proposals; be more specific` : `no proposal matches "${part}"`);
 }
+const asked = (i) => {
+  const c = i.status === 'pending' ? L.changesAskedOf('proposal', i) : null;
+  return c ? `\n         the user asks for changes (${c.at.slice(0, 10)}): ${c.note.replace(/\s+/g, ' ')}` : '';
+};
 const line = (i) =>
   `${i.status.padEnd(8)} ${i.draft.layer.padEnd(9)} ${i.draft.title}${i.mentions?.length ? `  (+${i.mentions.length} mention${i.mentions.length === 1 ? '' : 's'})` : ''}${i.openIssue ? `  [open issue ${i.openIssue}]` : ''}\n         ${i.cid}` +
   (i.suggestion ? `\n         suggested: ${i.suggestion.action}${i.suggestion.target ? ` -> ${i.suggestion.target}` : ''}: ${i.suggestion.note}` : '') +
+  asked(i) +
   (i.status === 'done' && (i.outcome?.ref || i.outcome?.note) ? `\n         done: ${[i.outcome.ref, i.outcome.note].filter(Boolean).join(' · ')}` : '');
 
 if (cmd === 'intake') {
@@ -153,8 +158,12 @@ if (cmd === 'intake') {
   const r = L.mergeProposal(WS, resolveCid(rest[0]), resolveCid(rest[1]));
   console.log(`Merged into "${r.draft.title}" (${r.mentions.length} mention(s) now).`);
 } else if (cmd === 'reject') {
-  L.rejectProposal(WS, resolveCid(rest[0]), opt('--note') ?? '');
-  console.log('Rejected.');
+  try {
+    L.rejectProposal(WS, resolveCid(rest[0]), opt('--note') ?? '');
+    console.log('Rejected.');
+  } catch (e) {
+    fail(e.message);
+  }
 } else if (cmd === 'done') {
   try {
     const r = L.markProposalDone(WS, resolveCid(rest[0]), { ref: opt('--ref') ?? '', note: opt('--note') ?? '' });
