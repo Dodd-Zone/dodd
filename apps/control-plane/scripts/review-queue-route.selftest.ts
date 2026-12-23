@@ -184,7 +184,7 @@ async function main() {
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
       "@dodd/activation": ["PendingGroup", "SKILL_ROOTS", "currentSetPreview", "pendingGroups", "sha256"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
-      "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore"],
+      "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore", "workspaceTimeZone"], "@/lib/zone-time": ["dateInZone"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"],
       "@/lib/review-reader": ["ReviewSources", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
@@ -1350,6 +1350,38 @@ async function main() {
     assert.equal((await send(reviewRequest(before.actions[0]))).status, 403);
     assert.equal((await send(reviewRequest(item.actions[0]))).status, 200);
     assert.ok(q.items.filter((i) => i.kind === "proposal").every((i) => !i.actions.some((a) => a.id.startsWith("issue"))), "and nothing can be posted");
+    restore(clean);
+  });
+  await check("revision details say the day in the workspace's time zone, east and west of UTC; a day without a time stays", () => {
+    const clean = snapshot();
+    const asked = (created: string) => {
+      const q = tasks.askDecision(stateDir, { question: `Asked at ${created}?`, options: ["Yes", "No"], asked_by: { kind: "session", ref: SESSION } });
+      const file = `.dodd/decisions/${q.id}.json`;
+      put(file, { ...JSON.parse(read(file)), created });
+      return `question:${q.id}`;
+    };
+    const feed = JSON.parse(read(".dodd/cache/feed.json"));
+    feed.rows[0].age_iso = "2026-12-09";
+    put(".dodd/cache/feed.json", feed);
+    const ids = [asked("2026-12-10T20:00:00.000Z"), asked("2026-12-10T05:00:00.000Z"), "inbound:feed/deploy-1"];
+    // A process of its own for each zone: the dashboard resolves its zone once.
+    const days = (zone: string) => {
+      const code = `import("./lib/data/review-item.ts").then(async (m) => {
+        const days = [];
+        for (const id of JSON.parse(process.env.IDS)) {
+          const v = await (m.loadReviewItem ?? m.default.loadReviewItem)(id);
+          days.push(v.revision?.find((f) => f.label === "Asked" || f.label === "Last activity")?.value ?? v.status);
+        }
+        console.log("DAYS " + JSON.stringify(days));
+        process.exit(0);
+      })`;
+      const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "-e", code], { cwd: APP, env: { ...process.env, TZ: zone, IDS: JSON.stringify(ids) }, encoding: "utf8" });
+      const line = run.stdout.split("\n").find((l) => l.startsWith("DAYS "));
+      assert.ok(line, `no answer: ${run.stderr.slice(-800)}`);
+      return JSON.parse(line.slice(5));
+    };
+    assert.deepEqual(days("Pacific/Kiritimati"), ["2026-12-11", "2026-12-10", "2026-12-09"], "UTC+14");
+    assert.deepEqual(days("Pacific/Pago_Pago"), ["2026-12-10", "2026-12-09", "2026-12-09"], "UTC-11");
     restore(clean);
   });
   closeContentWatchers();

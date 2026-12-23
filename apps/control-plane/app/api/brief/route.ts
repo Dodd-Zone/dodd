@@ -56,7 +56,7 @@ export async function GET(req: Request) {
         : null,
     paused,
     untracked:
-      ny.untracked.status === "fulfilled"
+      ny.untracked.status === "fulfilled" && !ny.unchecked.includes("sessions")
         ? { count: ny.untracked.value.length, labels: ny.untracked.value.map((u) => u.label || u.sessionId.slice(0, 8)) }
         : null,
     nextActions: presenceNextActions(STATE_ROOT),

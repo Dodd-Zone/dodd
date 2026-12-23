@@ -13,11 +13,13 @@ import { dashboardAddress, getFeedback } from "@dodd/tasks/feedback";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { readArchive } from "@/lib/data/inbound-archive";
 import { getProposalsState } from "@/lib/data/proposals";
+import { workspaceTimeZone } from "@/lib/data/tasks";
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
 import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
 import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewAction, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
 import { readStoredUpdate, readUpdate } from "@/lib/review-reader";
 import { visible } from "@/lib/unseen";
+import { dateInZone } from "@/lib/zone-time";
 
 type Fact = [label: string, value: string | number | null | undefined | false];
 interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; facts?: { label: string; value: string | null; href?: string | null }[]; texts?: { label: string; value: string | null; code?: boolean }[]; revision: Fact[]; changes?: { label: string; before: string; after: string }[]; remark?: string; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
@@ -116,7 +118,11 @@ function decidedAt(kind: ReviewKind, ref: string, { shared }: ReviewStores): str
 }
 
 const list = (values: unknown) => (Array.isArray(values) ? values.map(String).join(", ") : "");
-const day = (at: string | null | undefined) => iso(at ?? null)?.slice(0, 10);
+/** The day in the workspace's time zone; a day written without a time stays as written. */
+const day = (at: string | null | undefined) => {
+  const moment = iso(at ?? null);
+  return !moment ? undefined : /^\d{4}-\d{2}-\d{2}$/.test(at!) ? at! : dateInZone(moment, workspaceTimeZone());
+};
 
 /** What agents get of a lesson, and when, one fact each. */
 const lessonFacts = (r: ActivationRecord): Record<string, string> => {
