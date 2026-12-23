@@ -2,7 +2,8 @@
 // (docs/dashboard.md, "Review"). Pure; the reads are in lib/data/review-history.ts.
 //
 // A row has the id its item had while it waited (lib/review-queue.ts). One item can be decided more than
-// once (a group approved again, a restore), so a row's key is `id` and `decidedAt` together.
+// once (a group approved again, a restore), so a row's key is `id` and `decidedAt` together. In an address
+// the last decision has the `id` alone, so that a link needs no time (`keyed`, `readKey`).
 // Nothing is guessed: a store that doesn't say who decided or when gives null.
 
 import type { Receipt } from "@dodd/activation";
@@ -12,6 +13,7 @@ import type { Decision } from "@dodd/tasks";
 import type { FeedbackReport } from "@dodd/tasks/feedback";
 import { groupName, KIND_WORD } from "@/lib/activation-view";
 import { REVIEW_KINDS, type ReviewKind } from "@/lib/review-queue";
+import { visible } from "@/lib/unseen";
 
 export type ReviewOutcome = "answered" | "approved" | "applied" | "rejected" | "kept" | "withdrawn" | "merged" | "declined" | "task" | "lesson" | "issue" | "done" | "archived";
 
@@ -56,9 +58,9 @@ export interface ReviewHistoryQuery {
 }
 
 const PAGE = 50;
-/** What the route allows, and what the page's own loader allows (its "Show more" raises the limit). */
+/** What the route allows, and what the page's own loader allows: the page filters and draws in steps what it got, and says when there is more. */
 export const ROUTE_LIMIT = 100;
-export const LOAD_LIMIT = 500;
+export const LOAD_LIMIT = 2000;
 
 const line = (s: string, max = 300) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 const iso = (v: string | null | undefined): string | null => { const ms = Date.parse(v ?? ""); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
@@ -68,6 +70,8 @@ type Given = Pick<ReviewHistoryRow, "title" | "outcome"> & Partial<Pick<ReviewHi
 
 /** The whole title and detail of a row, for q: the row itself shows them cut. */
 const uncut = new WeakMap<ReviewHistoryRow, string>();
+/** That text, where the row doesn't show all of it. */
+export const wholeWords = (r: ReviewHistoryRow): string | null => { const all = uncut.get(r); return all && all !== [r.title, r.detail].filter(Boolean).join(" ") ? all : null; };
 
 function row(kind: ReviewKind, ref: string, r: Given): ReviewHistoryRow {
   const made: ReviewHistoryRow = {
@@ -122,7 +126,7 @@ export function currentSetRow(kind: "lesson" | "activation", at: string): Review
   const what = kind === "lesson" ? "lessons" : "skills, checks and apps";
   return row(kind, `${kind === "lesson" ? "lessons" : "activation"}-paused`, {
     title: `The current set of ${what}`, outcome: "approved", detail: "The first approval on this computer", decidedAt: at, decidedBy: "me",
-    target: kind === "lesson" ? { label: "Lessons", href: "/library/lessons?tab=lessons" } : { label: "Activation", href: "/review/activation" },
+    target: kind === "lesson" ? { label: "Lessons", href: "/library/lessons?tab=lessons" } : null,
   });
 }
 
@@ -133,7 +137,7 @@ export function activationRow(r: Receipt, project: string | null): ReviewHistory
   return row("activation", r.action === "restore" ? `${r.group}|restore` : r.group, {
     title: `${KIND_WORD[r.kind]} ${name}${r.to ? `, revision ${r.to.revision}` : ""}`, project,
     outcome: "approved", detail: !r.to ? "Removal approved" : r.action === "restore" ? `Restored as revision ${r.to.revision}` : `Revision ${r.to.revision} approved`,
-    target: { label: name, href: `/review/activation?${new URLSearchParams({ group: r.group })}` }, decidedAt: r.at, decidedBy: "me",
+    decidedAt: r.at, decidedBy: "me",
   });
 }
 
@@ -144,7 +148,6 @@ export function updateRow(u: AppliedUpdate, project: string | null): ReviewHisto
   return row("update", `${u.project}/${u.id}`, {
     title: u.reason, project: project ?? u.project, outcome: "applied", decidedAt: u.appliedAt, canRestore: u.canRestore,
     detail: u.paths.length === 1 ? u.paths[0] : `${u.paths.length} files: ${u.paths.join(", ")}`,
-    target: { label: "Applied change", href: `/review/updates?${new URLSearchParams({ project: u.project, proposalId: u.id })}` },
   });
 }
 
@@ -154,7 +157,6 @@ export interface DeclinedUpdate { id: string; project: string; reason: string; d
 export function declinedRow(u: DeclinedUpdate, project: string | null): ReviewHistoryRow {
   return row("update", `${u.project}/${u.id}`, {
     title: u.reason, project: project ?? u.project, outcome: "declined", decidedAt: u.declinedAt, decidedBy: u.decidedBy === "me" ? "me" : null, detail: u.why,
-    target: { label: "Declined change", href: `/review/updates?${new URLSearchParams({ project: u.project, proposalId: u.id })}` },
   });
 }
 
@@ -169,7 +171,7 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
     issue: { detail: ref ? `issue ${ref}` : null, target: url ? { label: "Issue", href: url } : null },
     task: { detail: ref ? `task ${found?.label ?? ref}` : null, target: to },
     lesson: { detail: "To the lesson candidates", target: { label: "Lesson candidates", href: "/review?kind=candidate" } },
-    merged: { detail: merged ? `into "${merged}"` : null, target: ref ? { label: merged, href: `/library/proposals?${new URLSearchParams({ idea: ref })}` } : null },
+    merged: { detail: merged ? `into "${merged}"` : null, target: ref ? { label: merged, href: `/review?${new URLSearchParams({ item: `proposal:${ref}` })}` } : null },
     rejected: { detail: outcome.note ?? null, target: null },
     done: { detail: outcome.note || ref || null, target: to ?? (url ? { label: "Where it is built", href: url } : null) },
   };
@@ -188,21 +190,27 @@ export interface ArchivedRequest { source: string; sourceLabel: string; key: str
 /** A file a decision applied. `null`: it wasn't there before, or after. */
 export interface ReviewHistoryFile { path: string; before: string | null; after: string | null }
 
+/** What a restore is bound to: the files as they are now. */
+export interface ReviewRestore { action: "restore" | "propose-related-restore"; project: string; proposalId: string; expectedDigest: string }
+
 /** One decided item, for the panel of the page. */
 export interface ReviewHistoryItem {
   row: ReviewHistoryRow;
   /** What was asked or proposed, in the store's words (Markdown); null when the row says all that is kept. */
   summary: string | null;
-  /** The files the decision applied; null when it applied none, or when they aren't kept (`filesGone` then says so). */
+  facts: { label: string; value: string; href: string | null }[];
+  /** What was said to it: the answer, the reason, the texts of a report. Whole, line by line, and not Markdown. */
+  texts: { label: string; value: string; code: boolean }[];
+  /** Puts the files of an applied update back, as a new update that waits. null: nothing can be put back. */
+  restore: ReviewRestore | null;
+  /** The files the decision applied; null when it applied none, or when they aren't kept. */
   files: ReviewHistoryFile[] | null;
-  filesGone: string | null;
+  /** What isn't kept, or can't be read now. */
+  gone: string | null;
 }
 
-/** A longer text for the panel: its line breaks stay, control characters go, and it is cut. */
-export function document(parts: (string | null | undefined)[]): string | null {
-  const text = parts.filter(Boolean).join("\n\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
-  return (text.length > 8000 ? `${text.slice(0, 7999)}…` : text) || null;
-}
+/** A text for the panel, whole; what a reader couldn't see is written out. */
+export const document = (text: string | null | undefined): string | null => visible((text ?? "").trim()) || null;
 
 export function inboundRow(r: ArchivedRequest): ReviewHistoryRow {
   const url = web(r.url);
@@ -226,6 +234,21 @@ export function outcomeRow(o: Outcome): ReviewHistoryRow | null {
 }
 
 // ---- the list
+
+/** The rows, newest first, each with its name in an address. */
+export function keyed<T extends ReviewHistoryRow>(rows: T[]): (T & { key: string })[] {
+  const seen = new Set<string>();
+  return rows.map((r) => {
+    const key = seen.has(r.id) ? `${r.id}@${r.decidedAt ?? "undated"}` : r.id;
+    seen.add(r.id);
+    return { ...r, key };
+  });
+}
+/** What a key names. `decidedAt`: undefined for the last decision, null for one without a date. */
+export function readKey(key: string): { id: string; decidedAt?: string | null } {
+  const at = /^(.*)@(\d{4}-\d\d-\d\dT[\d:.]+Z|undated)$/s.exec(key);
+  return at ? { id: at[1]!, decidedAt: at[2] === "undated" ? null : at[2] } : { id: key };
+}
 
 type Position = Pick<ReviewHistoryRow, "id" | "decidedAt">;
 

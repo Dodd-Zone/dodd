@@ -91,6 +91,7 @@ export const ROUTES: readonly string[] = [
   "reports/render",
   "review/ask-for-changes",
   "review/history",
+  "review/history/record",
   "review/item",
   "review/queue",
   "review/record",

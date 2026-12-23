@@ -21,7 +21,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import playwright from "playwright-core";
 import { buildDashboardAsync, dashboardEnv, launchBrowser } from "../../../ops/scripts/lib/dashboard-harness.mjs";
-import { APP, DIST, MOST, openState, SIZES, STEADY } from "./lab/open.mjs";
+import { APP, DIST, isAt, openState, SIZES, STEADY } from "./lab/open.mjs";
 import { find, LAB } from "./lab/rows.mjs";
 import { collect, dataOf, report } from "./lab/texts.mjs";
 
@@ -48,7 +48,11 @@ const wrong = widths.filter((w) => !SIZES[w]);
 if (wrong.length) stop(`no such width: ${wrong.join(", ")}. There are ${Object.keys(SIZES).join(", ")}`);
 const [, part, parts] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(values.part)?.map(Number) ?? [];
 if (!(part <= parts)) stop(`--part ${values.part} is not <n>/<of>, for example 2/3`);
-const jobs = chosen.flatMap((row) => row.names.map((name) => ({ row, name, spec: row.states[name].spec }))).filter((_, i) => i % parts === part - 1);
+const asked = chosen.flatMap((row) => row.names.map((name) => ({ row, name, spec: row.states[name].spec, at: widths.filter((w) => isAt(row.page, row.states[name].spec, w)) })));
+const nowhere = asked.filter((job) => !job.at.length);
+if (nowhere.length) console.log(`lab: not at ${widths.join(", ")}px, so left out: ${nowhere.map((job) => `${job.row.row} ${job.name}`).join(", ")}`);
+if (nowhere.length === asked.length) stop("none of these states is at these widths");
+const jobs = asked.filter((job) => job.at.length).filter((_, i) => i % parts === part - 1);
 if (!jobs.length) stop(`--part ${values.part} has no state: there are fewer than that`);
 const out = path.resolve(values.out ?? path.join(APP, "screenshots", "lab"));
 
@@ -120,7 +124,7 @@ const one = async (job) => {
   if (command === "pictures") for (const width of widths) fs.rmSync(fileOf(width), { force: true }); // an old picture must not pass for this one
   try {
     // A state that changes files while the page is open needs a workspace for each width.
-    for (const some of job.spec.once ? widths.map((w) => [w]) : [widths]) await use(job, async (state) => {
+    for (const some of job.spec.once ? job.at.map((w) => [w]) : [job.at]) await use(job, async (state) => {
       for (const width of some) {
         if (command === "pictures") {
           files.push([fileOf(width), await state.picture(width)]);
@@ -133,7 +137,7 @@ const one = async (job) => {
       cut.push(...state.cut);
       for (const error of state.errors) errors.add(error);
     });
-    console.log(`ok   ${row.row} ${name} (${Math.round(performance.now() - from)} ms)${cut.length ? `, the page goes on below the picture's ${MOST}px at ${cut.join(", ")}px` : ""}${errors.size ? `, with an error in the browser: ${[...errors].join("; ")}` : ""}`);
+    console.log(`ok   ${row.row} ${name} (${Math.round(performance.now() - from)} ms)${cut.length ? `, the page goes on below its picture at ${cut.join(", ")}px` : ""}${errors.size ? `, with an error in the browser: ${[...errors].join("; ")}` : ""}`);
   } catch (e) {
     if (ended) return;
     failed.push(`${row.row} ${name}`);
