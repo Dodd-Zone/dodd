@@ -29,16 +29,21 @@ test("lab.pages: each page shows its usual state, and that is none of its others
   }));
 });
 
-test("lab.same: the same state is the same picture, and only of that state", { timeout: 120_000 }, async () => {
-  const own = await launchBrowser(playwright, process.env.E2E_BROWSER, STEADY); // the one of the other specs draws round corners a little differently each time
-  const row = pages.find((r) => r.row === "P16");
+const projects = pages.find((r) => r.row === "P16");
+
+test("lab.same: the same state is the same picture, also while the page loads", { timeout: 120_000 }, async () => {
+  // The browser of the other specs draws round corners a little differently each time.
+  const own = await launchBrowser(playwright, process.env.E2E_BROWSER, STEADY);
   try {
     for (const name of ["loading", "source-unreadable"]) {
-      const { spec } = row.states[name];
-      const [one, two] = [await using(row, name, spec, (s) => s.picture(1920), own), await using(row, name, spec, (s) => s.picture(1920), own)];
+      const { spec } = projects.states[name];
+      const [one, two] = [await using(projects, name, spec, (s) => s.picture(1920), own), await using(projects, name, spec, (s) => s.picture(1920), own)];
       assert.ok(one.equals(two), `${name}: two runs, one picture`);
     }
-    const { expect } = row.states["source-unreadable"].spec;
-    await using(row, "healthy", { expect }, (s) => assert.rejects(s.picture(1920), /P16 healthy at 1920px: the page does not show "Some of this page can't be read: Decisions"/), own);
   } finally { await own.close(); }
+});
+
+test("lab.refuses: there is no picture of a page that does not show the state", { timeout: 60_000 }, async () => {
+  const { expect } = projects.states["source-unreadable"].spec;
+  await using(projects, "healthy", { expect }, (s) => assert.rejects(s.picture(1920), /P16 healthy at 1920px: the page does not show "Some of this page can't be read: Decisions"/));
 });
