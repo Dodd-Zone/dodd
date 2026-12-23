@@ -21,6 +21,7 @@ import { loadReviewQueue } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { getJobsService } from "@/lib/jobs";
 import { buildReviewIndex, isOpen, type ReviewInput } from "@/lib/review-index";
+import type { ReviewQueueItem } from "@/lib/review-queue";
 import { readReviewInput, reviewStamp, UPDATE_LIMIT } from "@/lib/review-reader";
 
 const DAY_MS = 86_400_000;
@@ -70,8 +71,11 @@ function readJobs(now: Date): CountsInput["jobs"] {
 
 // ---- waiting
 
-/** `failed`: a whole source couldn't be read, so the next call reads again. */
-interface Waiting { source: CountsInput["waiting"]; failed: boolean }
+/** The queue's open items as the read found them; `foundIn`: the content paths of an item's sources, by item id. */
+interface OpenItems { items: ReviewQueueItem[]; foundIn: ReadonlyMap<string, string[]>; unread: CountsUnread[] }
+
+/** `failed`: a whole source, a task file or a mission's sessions couldn't be read, so the next call reads again. */
+interface Waiting { source: CountsInput["waiting"]; open: OpenItems; failed: boolean }
 
 /** Not every write shows in the stamp (another file of a skill or an app, a new project.yaml), so a result is read
  *  again after this long. Checked when somebody asks: there is no timer. */
@@ -117,6 +121,25 @@ function waitingStamp() {
   return { key: `${review.key}|${times.join(",")}|${inbound}`, newest: Math.max(review.newest, ...times) };
 }
 
+/** Task files that can't be opened, by the word the file system gives. The right to read one can come back without a
+ *  new date, so nothing read meanwhile is kept. A damaged one gets a new date with its repair. */
+export const someRefused = (tasks: readonly Task[]) => tasks.some((t) => /^E[A-Z]+: /.test(t.broken ?? ""));
+
+/** The missions whose session logs can't be looked at: what their sessions ask is then missing at the mission. */
+function shutSessions(): CountsUnread[] {
+  const root = join(CONTENT_ROOT, "missions");
+  return entries(root).flatMap((mission) => {
+    try {
+      const dir = join(mission, "sessions"), [one] = readdirSync(dir);
+      if (one) statSync(join(dir, one)); // it can be listed, and still be shut
+      return [];
+    } catch (error) {
+      // No sessions yet, or a file beside the missions.
+      return ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "") ? [] : [{ source: "mission", reason: `The sessions of the mission ${basename(mission)} can't be read.` }];
+    }
+  });
+}
+
 const dates = (files: string[]) => files.map((f) => mtime(join(CONTENT_ROOT, f)));
 
 /** The read that is going, or the last one while no file it came from looks changed: never one older than 30
@@ -145,6 +168,11 @@ async function listUpdates(): Promise<Pick<ProjectContextService, "listAllUpdate
   }
 }
 
+/** The open items behind the waiting numbers, from the same kept read (lib/data/ties.ts). */
+export async function loadOpenItems(now = new Date()): Promise<OpenItems> {
+  return (await cachedWaiting(now.getTime())).open;
+}
+
 async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
   const unread: CountsUnread[] = [];
   const started = Date.now();
@@ -157,16 +185,19 @@ async function readWaiting(now: Date, into: Kept): Promise<Waiting> {
     into.dates = times.join();
     if (Math.max(0, ...times) >= started - SETTLE_MS) into.trusted = false;
     await turn();
-    const queue = await loadReviewQueue({ inbound: "cached", shared, itemsOnly: true, storeFailed: () => { failed = true; } });
+    const foundIn = new Map<string, string[]>();
+    const queue = await loadReviewQueue({ inbound: "cached", shared, itemsOnly: true, storeFailed: () => { failed = true; }, onSource: (id, file) => foundIn.set(id, [...(foundIn.get(id) ?? []), file.replaceAll("\\", "/")]) });
     const open = queue.items.filter((i) => i.decidable).map((i): CountWaiting => ({ kind: i.kind, project: i.project, opened: i.waitingSince }));
     unread.push(...queue.unread);
     await turn();
     const closed = closedWaiting(shared, now, unread);
     await turn();
+    const shut = shutSessions();
     // Lesson changes, activation and Inbound keep nothing of what is closed.
-    return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, failed: failed || shared.failed || closed.failed };
+    return { source: { items: [...open, ...closed.items], unread, dropsClosed: true }, open: { items: queue.items, foundIn, unread: [...queue.unread, ...shut] }, failed: failed || shared.failed || closed.failed || shut.length > 0 };
   } catch {
-    return { source: { items: null, unread: [{ source: "waiting", reason: "What waits for you can't be read." }] }, failed: true };
+    const reason = "What waits for you can't be read.";
+    return { source: { items: null, unread: [{ source: "waiting", reason }] }, open: { items: [], foundIn: new Map(), unread: [{ source: "review", reason }] }, failed: true };
   }
 }
 
@@ -189,6 +220,7 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
     const store = taskStore(), settings = store.settings(), resolve = projectResolver(settings), known = new Set(settings.projects.map((p) => p.key));
     projectKey = (label) => { const key = resolve(label); return key && known.has(key) ? key : null; };
     tasks = store.list();
+    failed = someRefused(tasks);
   } catch { failed = true; /* named with the tasks: a question then has no project */ }
 
   read("question", "Past questions can't be read.", () => {
