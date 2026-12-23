@@ -50,7 +50,7 @@
   },
   "apps/control-plane/app/styles/library-health.css": {
     "selector-disallowed-list": {
-      "count": 72
+      "count": 35
     }
   },
   "apps/control-plane/app/styles/library-lessons.css": {
@@ -63,7 +63,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 149
+      "count": 141
     }
   },
   "apps/control-plane/app/styles/library.css": {

@@ -1,0 +1,11 @@
+---
+type: Changed
+summary: "Knowledge > Health is one list of what is structurally wrong, in the groups Needs you, Agents can fix and For information."
+---
+
+## What changed
+- A row opens its check beside the list: what it means, who fixes it, and the affected items, each a link to where it is read or repaired.
+- A check that could not run, or read only a part, says so, and the page names what could not be read. A check that finds nothing has no row.
+- The Next steps page is gone, with "Make a task". Its address leads to Tasks, and `/library/knowledge` to Health.
+- The Repair button of a broken wiki-link is gone; the monthly maintenance repairs links. The routes `POST /api/links/repair` and `POST /api/next-steps/task` are removed.
+- A file or folder whose rights change is read again at once, on macOS and Linux. Before, pages could show the old state for up to 30 seconds.

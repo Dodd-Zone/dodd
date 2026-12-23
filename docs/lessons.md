@@ -414,7 +414,7 @@ reported and skipped, in every kind of log.
 
 Older logs (no `schema: 2` or `3`) are read tolerantly by the full validator.
 Intake reports malformed YAML and invalid candidate/recurrence fields in every
-source, including older logs, instead of silently discarding candidates. Check a log with `lessons.mjs logs --file <log>`; `/library/knowledge`
+source, including older logs, instead of silently discarding candidates. Check a log with `lessons.mjs logs --file <log>`; `/library/health`
 lists v2 and v3 logs that fail.
 
 ### Session facts
@@ -968,7 +968,7 @@ so you edit the file. Only recurrences recorded after the last escalation count.
 
 ## Knowledge health
 
-The Library's Knowledge tab (`/library/knowledge`) and the monthly
+The Library's Health page (`/library/health`) and the monthly
 `maintenance-review` report check whether what sessions learn from is still
 true, findable and loadable.
 
@@ -982,7 +982,7 @@ true, findable and loadable.
   - `CLAUDE.md` and its `@` imports, with sizes and whether external imports are
     approved;
   - `MEMORY.md` against its 200-line / 25 KB load limit;
-  - the always-loaded total.
+  - the always-loaded total (the report only).
 
 ## The monthly maintenance review
 

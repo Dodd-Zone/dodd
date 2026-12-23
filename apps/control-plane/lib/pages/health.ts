@@ -3,7 +3,7 @@
 // lib/data/health.ts. Pinned by scripts/health-page.selftest.ts.
 
 import { loadHealth } from "@/lib/data/health";
-import type { CheckId, Health, HealthCheck, HealthGroup } from "@/lib/health-checks";
+import type { CheckId, Health, HealthCheck } from "@/lib/health-checks";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 
@@ -18,9 +18,6 @@ export interface HealthPage {
 }
 /** One check, also one that finds nothing (any more): a link to it stays good. */
 export interface HealthProblem extends ListedProblem, Pick<HealthCheck, "meaning" | "fixes" | "items" | "more"> {}
-
-/** The groups in the order of the page. A check that finds nothing is in none of them. */
-export const GROUPS: Record<Exclude<HealthGroup, "passing">, string> = { "needs-you": "Needs you", agents: "Agents can fix", info: "For information" };
 
 async function run(): Promise<Health> {
   try {

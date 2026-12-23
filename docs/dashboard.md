@@ -87,8 +87,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
 - **Work**: Tasks, Missions, Roadmaps, Inbox and Inbound. Work opens Tasks
   (Missions when Tasks is hidden).
 - **Knowledge**: the Library's sections: Library (`/library`), Lessons, Proposals,
-  Next steps, Project context and Health (`/library/<section>`). The old Knowledge
-  tab (`/library/knowledge`) is the second half of Health now and redirects there.
+  Project context and Health (`/library/<section>`).
 - **Activity**: Sessions (`/sessions`) and Feed (`/activity`, the activity feed).
 - **System**: Jobs (`/system`), Dodd status (`/status`), Packs (`/packs`, every
   installed pack; a pack's pages are under it) and Providers (`/system?tab=providers`).
@@ -778,7 +777,7 @@ Activity view). From 1241px the reader is a split beside the list and the first 
 open; below that, opening a row replaces the list with the reader. The reader's
 revision, restore and citation parts are a placeholder until the document engine
 exists (Q87). The sections are the Knowledge destination's tabs (Library, Lessons,
-Proposals, Next steps, Project context, Health); Dodd's own install is Dodd status.
+Proposals, Project context, Health); Dodd's own install is Dodd status.
 
 **Narrow windows and phones.** The title is the top bar and the tabs scroll sideways.
 At 1240px and under, opening an item replaces the list with the reader, and "Back to
@@ -824,38 +823,33 @@ content and links.
 
 URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.
 
-**Health** (`/library/health`) is one page (Q97, frame 0170): a summary line, a
-Content band, a Knowledge band, and a preview of the open next steps with "All in
-Next steps". The Content band lists:
-- broken wiki-links, with a Repair button when there is a likely target;
-- missions without a valid status;
-- session folders without a `summary.md` (the lean log is `summary.md` alone;
-  `learnings.md` and `interaction-log.md` are the optional full log), in every
-  mission's session folders;
-- reports unread for more than 14 days;
-- inbox notes older than 14 days.
+**Health** (`/library/health`) shows what is structurally wrong and who fixes it. It writes nothing. Its rows stand in
+three groups that open and close: **Needs you**, **Agents can fix** and **For information**. A row is one check that
+found something, with how many things it found and how serious it is; a check that finds nothing has no row, and with
+nothing at all the page says "Nothing is wrong". A row opens its check in the panel (`?problem=<check>`): what it means,
+who fixes it and how, and the affected items (at most 200, the oldest first), each a link to where it is read or
+repaired.
 
-**Next steps** (`/library/next`) lists unchecked `- [ ]` lines from mission READMEs
-and session summaries, grouped by their mission. Each line
-has "Make a task" (the task's project is that mission); the
-file is not changed.
+| Group | Checks (`?problem=`) |
+| --- | --- |
+| Needs you | Reports unread for more than 7 days (`reports-unread`), lessons not verified for 90 days (`lessons-unverified`) |
+| Agents can fix | Broken wiki-links (`wiki-links`) and links between files (`file-links`), missions without a valid status (`mission-status`), session logs missing or incomplete (`session-logs`), vault sources that don't resolve (`vault-sources`), lesson problems (`lessons`), inbox notes older than 14 days (`inbox-old`), roadmap problems (`roadmaps`), project files that can't be read (`project-files`) |
+| For information | Known issues open but unseen for 90 days (`known-issues`), what loads into every session (`loaded-size`: a missing import, outside imports that aren't approved, `MEMORY.md` over its load limit), activation not delivered (`activation`) |
 
-The Knowledge band (it was the Knowledge tab, `/library/knowledge`, which redirects here) lists:
-- lesson errors, dead sources and duplicates;
-- lessons not verified for 90 days;
-- known issues open but unseen for 90 days;
-- v2 session logs that fail the schema;
-- vault sources that do not resolve;
-- what loads into every session (`CLAUDE.md` and its imports, whether external
-  imports are approved, and `MEMORY.md` against its load limit).
+A check that could not run stays in its group with "–" and "Could not run" and is in no count; one that read only a part
+says "May be incomplete" and "at least 3". The alert above the rows names what could not be read, with the checks it
+concerns. The page is read again on Retry and when it is opened.
 
-The monthly `maintenance-review` report includes these checks
-([lessons.md](lessons.md), "Knowledge health").
+`/library/next` and `?tab=next` lead to [Tasks](#tasks-tasks), `/library/knowledge` and `?tab=knowledge` to Health and
+`?tab=install` to Dodd status. The list of open next steps and the Repair button of a broken link are gone: a step that
+is to be done is a task, and links are repaired in the monthly maintenance.
 
-`GET /api/health/content` lists the same checks as Needs you, Agents can fix, For information or Passing, with each
-one's items and their addresses (no page uses it yet). It adds two: reports more than 7 days old that are not marked
-read, and relative links between Markdown files that lead to a missing file, to one spelled with other upper and lower
-case, or to a missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
+The monthly `maintenance-review` report includes these checks ([lessons.md](lessons.md), "Knowledge health").
+
+`GET /api/health/problem?id=` answers with one check for the panel. `GET /api/health/content` lists all of them as Needs
+you, Agents can fix, For information or Passing, with each one's items and their addresses. Relative links between
+Markdown files count as broken when they lead to a missing file, to one spelled with other upper and lower case, or to a
+missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
 (copies of outside material), report files the content rules leave out and links that lead out of the workspace are not
 checked (no file call follows those); snapshot copies such as `*.before.md` are. The dashboard does this check in short
 pieces, so other pages are answered meanwhile. `doctor.mjs` warns with the same number of broken links.
@@ -1095,8 +1089,7 @@ of the conversation itself is shown as written.
 
 This install itself, System's Dodd status tab (with a count while a release of
 the core or a pack is waiting). It was the Library Health page's Install tab;
-`/library/health?tab=install` redirects here, as `?tab=next` and `?tab=knowledge`
-do to their Library tabs. It shows:
+`/library/health?tab=install` redirects here. It shows:
 - this core's version and instance, how far it is behind `origin/main` (as of the
   last fetch; the page never fetches), a newer release tag, and a branch or local
   edits that would stop `upgrade.mjs`. In the versions layout (the core runs from
@@ -1721,10 +1714,11 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
 | `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
-| `POST /links/repair` | Rewrite a broken `[[target]]` in a document. |
 | `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. |
 | `GET /tags` | Tags in use. |
+| `GET /health/content` | The checks of Knowledge > Health, with their items. |
+| `GET /health/problem?id=` | One of them, for its panel. |
 | `GET /views` | The Library views. |
 
 **Reports**
@@ -1767,7 +1761,6 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /fs` | The path picker: `{op: "list", path?}` (a folder's sub-folders and files, and the places to start from; 403 outside the browsable places) or `{op: "stat", paths}` (folder, file, missing or outside). Names only. |
 | `GET /tasks/:id/comments` | Comments. |
 | `POST /tasks/:id/comments` | Add a comment. The author is "me" from the dashboard, else the `x-dodd-actor` header, else "api". |
-| `POST /next-steps/task` | Make a task from an open next step. |
 
 **Sessions**
 

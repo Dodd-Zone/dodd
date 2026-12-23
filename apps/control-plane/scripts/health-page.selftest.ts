@@ -31,6 +31,7 @@ process.on("uncaughtException", (err: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 
+const GROUPS: Record<string, string> = { "needs-you": "Needs you", agents: "Agents can fix", info: "For information" };
 const at = (rel: string) => path.join(ws, rel);
 /** Every file with its time and size, but for the cache of the parsed lessons (@dodd/lessons writes that on any read of them). */
 const tree = () => fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory() && e.name !== "index.json").map((e) => {
@@ -45,7 +46,7 @@ async function main() {
   // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
   registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   writeHealth(ws, path.join(root, "outside"));
-  const { GROUPS, loadHealthPage, loadHealthProblem } = await import("../lib/pages/health");
+  const { loadHealthPage, loadHealthProblem } = await import("../lib/pages/health");
   let passed = 0;
   const check = async (name: string, fn: () => unknown) => { await fn(); passed += 1; console.log(`OK   ${name}`); };
   const load = async () => {
@@ -61,7 +62,7 @@ async function main() {
   const first = await load();
   const sound = said(first);
   await check("a check that found something has a row in its group, with the number", () => {
-    assert.deepEqual(first.rows.map((r) => [GROUPS[r.group as keyof typeof GROUPS], r.title, r.count]), WRONG);
+    assert.deepEqual(first.rows.map((r) => [GROUPS[r.group], r.title, r.count]), WRONG);
     assert.deepEqual([first.partial, first.rows.filter((r) => r.incomplete)], [[], []]);
     assert.ok(!("items" in first.rows[0]!), "the list sends no items");
   });

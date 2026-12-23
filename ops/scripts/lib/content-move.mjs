@@ -217,7 +217,7 @@ export function stateRewriter(moves) {
   return out;
 }
 
-// The dashboard's next-step key (apps/control-plane/lib/data/content-health.ts stepKey):
+// The dashboard's next-step key of a task made on the old Next steps page:
 // sha1 of "<content path>\n<step text>", 12 hex characters.
 const STEP_RE = /^\s*[-*+]\s+\[ \]\s+(.+?)\s*$/gm;
 const stepKey = (id, text) => crypto.createHash('sha1').update(`${id}\n${text.trim()}`).digest('hex').slice(0, 12);

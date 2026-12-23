@@ -5,7 +5,7 @@
 // page's Install tab; /library/health?tab=install redirects here.
 
 import { PageHeading } from "@/components/ui/PageFrame";
-import { settle } from "@/components/library/health-sections";
+import { settle } from "@/components/primitives/settle";
 import { DoddStatus, statusLine } from "@/components/system/DoddStatus";
 import { ShortcutsSwitch } from "@/components/system/ShortcutsSwitch";
 import { getInstallStatus } from "@/lib/data/install";
