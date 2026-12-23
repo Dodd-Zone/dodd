@@ -20,12 +20,14 @@ const failed = { state: "failed", phase: "prepare", error: "No space left on the
 
 export const P28 = {
   url: "/system?tab=versions",
-  // Each pack is a git repository: its commits are from the time of the workspace too.
+  // Each pack is a git repository: its commits are from the time of the workspace too, and git doesn't tidy up behind a commit, which would
+  // change files while the workspace is already being read.
   write: ({ ws }) => {
-    const { GIT_AUTHOR_DATE, GIT_COMMITTER_DATE } = process.env;
-    Object.assign(process.env, { GIT_AUTHOR_DATE: ago(0), GIT_COMMITTER_DATE: ago(0) });
+    const env = { GIT_AUTHOR_DATE: ago(0), GIT_COMMITTER_DATE: ago(0), GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "maintenance.auto", GIT_CONFIG_VALUE_0: "false", GIT_CONFIG_KEY_1: "gc.auto", GIT_CONFIG_VALUE_1: "0" };
+    const was = Object.keys(env).map((key) => [key, process.env[key]]);
+    Object.assign(process.env, env);
     try { writeVersions(ws); } finally {
-      for (const [key, was] of Object.entries({ GIT_AUTHOR_DATE, GIT_COMMITTER_DATE })) if (was === undefined) delete process.env[key]; else process.env[key] = was;
+      for (const [key, value] of was) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   },
   states: {
