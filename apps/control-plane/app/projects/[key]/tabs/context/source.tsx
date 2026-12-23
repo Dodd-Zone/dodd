@@ -44,8 +44,9 @@ function Views({ children }: { children: ReactNode }) {
 function Revision({ source: { at, digest, owner, origin, review, library } }: { source: OpenedSource }) {
   const { clock } = useProjectPage();
   return (
-    <Disclosure label="Source revision" detail={at ? <Time value={at} {...clock} format="ago" /> : undefined}>
+    <Disclosure label="Source revision" detail={at ? <Time value={at} {...clock} format="ago" exact={false} /> : undefined}>
       <dl data-part="facts">
+        {at ? <><dt>Changed</dt><dd><Time value={at} {...clock} format="ago" /></dd></> : null}
         {digest ? <><dt>Revision</dt><dd data-part="digest"><code>{digest.slice(0, 12)}</code> <CopyButton value={digest} label="Copy the whole revision" words="Copy" /></dd></> : null}
         <dt>Belongs to</dt><dd>{owner === "shared" ? "Several projects" : owner}</dd>
         <dt>Why it is here</dt><dd>{origin}</dd>

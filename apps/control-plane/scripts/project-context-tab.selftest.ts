@@ -168,7 +168,7 @@ async function main() {
       assert.equal(gone.source!.html, null, "never an empty document");
     });
     const shut = ask(search, [{ op: "openSync", match: retryFile }, { op: "readFileSync", match: retryFile }]);
-    assert.deepEqual(shut.view.partial.map((p) => p.name), ["Retry policy for payouts"]);
+    assert.deepEqual([shut.view.partial.map((p) => p.name), row(shut)], [["Retry policy for payouts"], "Can't be opened"]);
     assert.match(shut.source!.why!, /can't be opened/);
     changed(retryFile, Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]), () => assert.match(ask({ source: RETRY }).source!.why!, /not UTF-8/));
     changed(retryFile, "a".repeat(1024 * 1024 + 1), () => assert.match(ask({ source: RETRY }).source!.why!, /over 1 MB/));

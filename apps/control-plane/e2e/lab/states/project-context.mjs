@@ -21,7 +21,7 @@ export const P19 = {
     loading: "not on this page: it is over too soon: only files of this PC are read",
     empty: "the same as no-context",
     "no-match": { url: at("&q=nothing-like-this"), expect: "No source holds “nothing-like-this”" },
-    "source-unreadable": { url: at("&q=bank"), change: ({ block }) => block(RETRY), expect: ["Some of this page can't be read: Retry policy for payouts", "Who to ask at the banks"] },
+    "source-unreadable": { url: at("&q=bank"), change: ({ block }) => block(RETRY), expect: ["Some of this page can't be read: Retry policy for payouts", "Can't be opened", "Who to ask at the banks"] },
     unreadable: "the same as context-unreadable",
     "old-data": "waits for a tab that keeps its last good content: today a tab that can't be read says so in its place",
     "unknown-record": { url: at("&item=no-such-source"), expect: "ATLAS has no such source" },

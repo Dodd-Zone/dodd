@@ -23,6 +23,9 @@ import { mainTag, sourceKind, tagOf, WaitingRow } from "./source";
 const enc = encodeURIComponent;
 const BY = { me: "by me", agent: "by an agent", job: "by a job" } as const;
 
+/** Whose it is, "Main" and its age: the same columns in every list of sources. */
+const COLUMNS = { cells: [64, 48, { width: 88, end: true }] } as const;
+
 type Open = ReturnType<typeof useRecordPanel<never, ContextSource>>["link"];
 function SourceRow({ source, link, note }: { source: ContextSource; link: Open; note?: string }) {
   const { clock } = useProjectPage();
@@ -38,7 +41,7 @@ function Group({ label, sources, link }: { label: string; sources: ContextSource
   if (!sources.length) return null;
   return (
     <GroupHeader label={label} count={sources.length} level={3} defaultOpen>
-      <RowList label={`${label} sources`}>{sources.map((s) => <SourceRow key={s.id} source={s} link={link} />)}</RowList>
+      <RowList label={`${label} sources`} layout={COLUMNS}>{sources.map((s) => <SourceRow key={s.id} source={s} link={link} />)}</RowList>
     </GroupHeader>
   );
 }
@@ -89,7 +92,7 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
             {found ? (
               <section aria-label="Matching evidence" data-part="found">
                 <SectionHeader level={2} title="Matching evidence" count={found.total} action={<TextLink as={Link} kind="filter" href={at(address.toString(), query, !wholeWord)} label={wholeWord ? "Parts of words, too" : "Whole words only"} />} />
-                {found.rows.length ? <RowList label="Matching evidence">{found.rows.map((s: FoundSource) => <SourceRow key={s.id} source={s} link={link} note={s.words} />)}</RowList>
+                {found.rows.length ? <RowList label="Matching evidence" layout={COLUMNS}>{found.rows.map((s: FoundSource) => <SourceRow key={s.id} source={s} link={link} note={s.words} />)}</RowList>
                   : partial.length ? null : <EmptyState text={`No source holds “${query}”${wholeWord ? " as a whole word" : ""}`} />}
                 {found.total > found.rows.length ? <p data-part="more">The first {found.rows.length} of {found.total}. More words find fewer.</p> : null}
               </section>

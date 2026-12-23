@@ -109,15 +109,18 @@ export function readKnowledge(root: string, key: string, { query = "", wholeWord
     if (discoveryTruncated) unread.push({ name: "Some documents", reason: "A folder can't be opened, or there are more documents than are looked through. Which ones are missing here isn't known." });
     for (const id of unresolvedPrimary) unread.push({ name: id, reason: "project-context.yaml names it as a main source, but this project can't see it." });
     let found: ProjectKnowledge["found"] = null;
+    /** The list only looks whether a file is there. The search reads it, and what it finds out goes on the row, too. */
+    const unreadable = new Map<string, SourceStatus>();
     if (query) {
       const hits = service.search({ project: key, query: query.slice(0, 500), wholeWord, limit: 50, maxChars: PAGE });
       found = { rows: hits.results.map((hit) => ({ ...sourceOf(hit.source), words: wordsAround(hit, hit.source.title) })), total: hits.totalMatches };
       unread.push(...hits.unavailable.map((s) => ({ name: s.title, reason: TROUBLE[s.status]?.[1] ?? "It can't be read." })));
+      for (const s of hits.unavailable) unreadable.set(s.id, s.status);
       const more = hits.unavailableCount - hits.unavailable.length;
       if (more > 0) unread.push({ name: `${more} more`, reason: "They can't be read either." });
     }
     return {
-      purpose: project.purpose || project.description || null, folders: areas, sources: sources.map(sourceOf).sort(newestFirst), total: totalSources, found, unread,
+      purpose: project.purpose || project.description || null, folders: areas, sources: sources.map((s) => sourceOf({ ...s, status: unreadable.get(s.id) ?? s.status })).sort(newestFirst), total: totalSources, found, unread,
       related: relationships.map((r) => {
         const other = r.from === key ? r.to : r.from;
         return { key: other, name: names.get(other) ?? null, why: whyRelated(r, key) };

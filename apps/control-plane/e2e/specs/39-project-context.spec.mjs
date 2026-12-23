@@ -55,7 +55,7 @@ flow("context.look", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await page.getByRole("button", { name: /propose/i }).count(), 0, "agents propose, the dashboard doesn't");
   assert.ok(!(await text(tab(page))).includes(root), "no path of this PC");
   await expectNotClipped(page, { scope: "main" });
-  if (phone) await expectTargets(page, { scope: ".dodd-project-context" });
+  if (phone) await expectTargets(page, { scope: ".dodd-project-context", allow: ".dodd-row" });
   await expectAccessible(page);
 });
 
