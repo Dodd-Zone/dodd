@@ -3,7 +3,8 @@
 //   - every job of the core and the packs, with its state, by source, purpose and name; nothing is written;
 //   - a definition that can't be used is named, without a path of this PC, and the rest stays, as it does without dodd.config.yaml;
 //   - without the run history the jobs stay in their groups with what their definitions say, and what is not known is not said;
-//   - folders that can't be read are an error, not an empty page.
+//   - folders that can't be read are an error, not an empty page;
+//   - a definition that takes effect only after a restart says so, and nothing else does.
 // Run: node --conditions=react-server --import tsx scripts/jobs-read.selftest.ts
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -100,4 +101,23 @@ test("the Jobs page reads what is there", async () => {
   fs.rmSync(modules);
   fs.renameSync(`${modules}-away`, modules);
   assert.equal((await loadJobsPage()).rows.length, 18);
+
+  // What waits for a restart. All that came before is as it was, and what the workspace sets needs none.
+  const waiting = async () => (await loadJobsPage()).rows.filter((j) => j.restart).map((j) => [j.id, j.restart, j.state?.cron ?? null]);
+  assert.deepEqual([[view, set].map((v) => v.rows.filter((j) => j.restart).length), await waiting()], [[0, 0], []]);
+  assert.ok(blind.rows.every((j) => j.restart === null), "not known without the run history");
+  assert.equal(broken.rows.find((j) => j.invalid)!.restart, null, "one that can't be used has its reason instead");
+  const cron = view.rows.find((j) => j.id === "lessons-digest")!.state!.cron;
+  const folder = path.dirname(file);
+  fs.writeFileSync(path.join(path.dirname(definition(root, "content-review")), "prompt.md"), "Another text.\n");
+  assert.deepEqual(await waiting(), [], "a prompt is read at each run");
+  fs.writeFileSync(file, `${good}\nmaxTurns: 7\n`);
+  assert.deepEqual(await waiting(), [["lessons-digest", "changed", cron]], "the state is still the one that runs");
+  const other = path.join(path.dirname(folder), "a-new-one");
+  fs.cpSync(folder, other, { recursive: true });
+  fs.writeFileSync(path.join(other, "config.yaml"), good.replace(/^name: .*$/m, "name: a-new-one"));
+  fs.writeFileSync(file, `# A comment changes nothing.\n${good}`);
+  assert.deepEqual(await waiting(), [["a-new-one", "added", null]]);
+  fs.rmSync(other, { recursive: true });
+  assert.deepEqual(await waiting(), []);
 });

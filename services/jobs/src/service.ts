@@ -5,6 +5,7 @@
 // in one app) — these functions are its logic, minus a speculative HTTP surface.
 
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { configFileOf, repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
 import cron from "node-cron";
 import { CronExpressionParser } from "cron-parser";
@@ -80,6 +81,31 @@ export function openJobsService(opts: JobsServiceOptions = {}): JobsService {
     stateDir: opts.stateDir ?? ws.stateDir,
     close: () => store.close(),
   };
+}
+
+/** The definitions the scheduler in this process runs. On globalThis, because Next loads this file once for the start
+ *  and once more for the pages. */
+const scheduled = globalThis as typeof globalThis & { __doddScheduledJobs?: Pick<JobsService, "workspaceRoot" | "jobs"> };
+
+/** Called by the scheduler: with its service when it starts, with null once it has stopped. */
+export function noteScheduledJobs(svc: Pick<JobsService, "workspaceRoot" | "jobs"> | null): void {
+  scheduled.__doddScheduledJobs = svc ? { workspaceRoot: svc.workspaceRoot, jobs: svc.jobs } : undefined;
+}
+
+export type RestartReason = "changed" | "added";
+
+/**
+ * Why a definition, as it is on the disk now, only takes effect after a restart: it isn't among the ones that were read
+ * at the start ("added"), or its config.yaml has changed since ("changed"). Null: what runs is what is there. Asks this
+ * service and the scheduler of this process, which may have been opened at different times; the scheduler of another
+ * process can't be asked.
+ */
+export function restartReason(svc: Pick<JobsService, "workspaceRoot" | "jobs">, now: JobConfig): RestartReason | null {
+  const running = scheduled.__doddScheduledJobs;
+  const lists = [svc.jobs, ...(running?.workspaceRoot === svc.workspaceRoot ? [running.jobs] : [])];
+  const read = lists.map((jobs) => jobs.find((j) => j.name === now.name));
+  if (read.includes(undefined)) return "added";
+  return read.every((cfg) => isDeepStrictEqual(cfg, now)) ? null : "changed";
 }
 
 /**

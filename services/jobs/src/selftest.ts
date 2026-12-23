@@ -43,6 +43,7 @@ import {
   liveRunJob,
   reconcileStaleManualRuns,
   cleanupNotVerified,
+  restartReason,
   type JobsService,
 } from "./service.ts";
 import { createSerialQueue, runOne, sweepShouldFire, startScheduler, SCHEDULE_SYNC_MS } from "./scheduler.ts";
@@ -281,6 +282,18 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     syncSchedules?.();
     check("a running scheduler registers a job again, once, when only its zone changed", JSON.stringify(zones) === '["Asia/Yerevan","Europe/London"]', JSON.stringify(zones));
     check("...and starts no run for it", handle.svc.store.recentRuns(cfg.name, 100).filter((r) => r.status !== "skipped").length === 1);
+
+    // A page opens its own service later than the scheduler, after an edit: it has read the new definition, the scheduler hasn't.
+    const define = (extra: object) => writeFileSync(join(defDir, "config.yaml"), JSON.stringify({ ...cfg, type: "cache-writer", outputs: [".dodd/cache/handled-only.json"], ...extra }));
+    const page = () => ({ workspaceRoot: ws, jobs: discoverJobDefinitions(code, ws).jobs });
+    const why = (svc: ReturnType<typeof page>) => restartReason(svc, page().jobs[0]);
+    check("a definition that is as it was at the start needs no restart, also after a new zone in the settings", why(page()) === null, String(why(page())));
+    define({ timeoutMin: 7 });
+    check("a definition edited since the scheduler started needs one, also when the page read it afterwards", why(page()) === "changed", String(why(page())));
+    check("...the scheduler of another workspace doesn't count", restartReason({ ...page(), workspaceRoot: `${ws}-other` }, page().jobs[0]) === null);
+    check("a definition that wasn't there at the start is an added one", restartReason({ ...page(), jobs: [] }, page().jobs[0]) === "added");
+    await handle.stop();
+    check("a scheduler that stopped isn't asked any more", why(page()) === null, String(why(page())));
   } finally {
     globalThis.setInterval = realInterval;
     reuser.kill("SIGKILL");
