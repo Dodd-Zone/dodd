@@ -20,7 +20,6 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
   const [error, setError] = useState<string | null>(null);
   const goal = others.find((p) => p.key === to);
   const them = tasks === 1 ? "Its task goes" : `Its ${tasks} tasks go`;
-  const leftBehind = `${name} was removed, but not all of its tasks were moved. They still name it.`;
 
   /** The settings are written first and the tasks after that, so a failure can leave the project removed. */
   const gone = () => fetch("/api/tasks/settings", { cache: "no-store" }).then(async (res) => {
@@ -41,12 +40,12 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       const names = Object.fromEntries([key, name, ...aliases, ...labels].map((label) => [label, goal?.key ?? ""]));
       const { moved, notMoved } = await saveTaskSettings(rest, settings.mtime, { projects: names }, settings.identityRevision);
       // A save goes through also when a task could not be moved: the answer names it.
-      if (notMoved.some((task) => task.moves.some((move) => move.kind === "project"))) toast(leftBehind, { tone: "error" });
+      if (notMoved.some((task) => task.moves.some((move) => move.kind === "project"))) toast(`${name} was removed, but not all of its tasks were moved. They still name it.`, { tone: "error" });
       else toast(`${name} was removed${moved ? `, ${counted(moved, "task")} moved to ${goal?.name ?? "no project"}` : ""}`);
       router.push("/projects");
     } catch (err) {
       if (await gone()) {
-        toast(leftBehind, { tone: "error" });
+        toast(`${name} was removed.${tasks && goal ? ` It is not known whether ${tasks === 1 ? "its task" : `all of its ${tasks} tasks`} moved to ${goal.name}: look in Tasks for what is still under ${name} or ${key}.` : ""}`, tasks && goal ? { tone: "error" } : undefined);
         return router.push("/projects");
       }
       setError(err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err as Error).message);

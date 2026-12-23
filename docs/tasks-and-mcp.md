@@ -871,9 +871,14 @@ append-only lines in `<workspace>/.dodd/notices/<YYYY-MM>.jsonl`
 - `DODD_NOTICES=0` turns delivery off. It needs the presence feed, so
   `DODD_PRESENCE=0` turns it off too.
 - **Merges during a release** (decision C-N3): with a `release.hold` in force
-  for a repo (no `release.done` after it), the git guard **asks** before an
+  for a repo (no `release.done` after it), the git guard checks an
   agent's `gh pr merge` on that repo (`--repo`/`-R`, or the repo of the directory
-  it runs in). It never denies. `wt land` prints a warning, and the release PR's
+  it runs in). It looks up with `gh` which branch the pull request goes into. Into `main` it
+  **asks** the user. Into `stage` it asks when the session holds the release, and
+  **denies** any other session: the pull request waits for `release.done`. Into another
+  branch the merge goes through, without `--auto` and `--admin`. All this needs
+  `gh pr merge <number> --repo <owner>/<name> --merge` alone in one call; any other form,
+  or a branch that can't be looked up, is denied with the right form. `wt land` prints a warning, and the release PR's
   checklist states the hold for merges made in the GitHub UI, which no hook sees.
 - **Cross-session messages** (decision C-N5): `wt land` lists the other
   sessions on the repo from the presence feed, so the agent may tell them with

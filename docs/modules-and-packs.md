@@ -588,9 +588,10 @@ has it; the writer never reads `.dodd/machine.yaml`.
 
 `dodd packs lock --write --expected-plan <planId> [--adopt <id>@<hash>]... [--remove <id>]...`
 writes the plan the preview showed, with the same flags. Writing the lock is the owner's
-confirmation: the Dodd plugin's guard asks before an agent runs it or edits
-`dodd.packs.lock.json` directly, as it does for the pack switch (in Claude Code and Antigravity;
-it is a speed bump with the same gaps as that guard, and Codex has no tool hook). The guard
+confirmation: when an agent runs this command alone in its call, the Dodd plugin's guard asks
+the user, and it blocks an agent's direct edit of `dodd.packs.lock.json`, as it blocks the pack
+switch (it is a speed bump with the same gaps as that guard; in Codex, which can't ask, the
+command is blocked too). The guard
 also covers the pack trust record, `dodd.packs.trust.json` ([lessons.md](lessons.md), "The guard").
 
 1. It takes `.dodd/updates/packs-write.lock` for the whole write, so a second writer is refused
@@ -1073,7 +1074,7 @@ Held packs, and lock entries for packs not installed here, show in install statu
   identity, has a switch; a switch that could not change whether the pack runs (a pack that
   cannot run for another reason) is shown disabled with the reason. The switch accepts only
   a same-origin request from the dashboard page. In Claude Code and Antigravity the lessons
-  hook's guard asks before an agent's tool calls the route, writes `.dodd/machine.yaml`, or
+  hook's guard blocks an agent's tool call that posts to the route, writes `.dodd/machine.yaml`, or
   clicks the switch in a browser tool. Like the lesson and knowledge guards it is a speed
   bump: a local process that forges the browser headers, scripts written to a file and then
   run, and Codex sessions (no tool hook) are accepted gaps. The writer keeps every section of

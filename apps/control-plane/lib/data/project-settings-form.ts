@@ -105,7 +105,7 @@ function isFolder(dir: string): boolean | undefined {
   }
 }
 
-function formOf(key: string, found: Found): ProjectSettingsForm {
+function formOf(key: string, found: Found): Omit<ProjectSettingsForm, "readAt"> {
   const blocked = found.kind === "settings" && found.broken;
   const editable = blocked ? [] : EDITABLE[found.kind].filter((field) => !found.unreadable.length || (field !== "name" && field !== "aliases"));
   const unread: ProjectSettingsForm["unread"] = blocked
@@ -141,8 +141,8 @@ function formOf(key: string, found: Found): ProjectSettingsForm {
 }
 
 export function loadProjectSettings(key: string): ProjectSettingsForm | null {
-  const found = find(key);
-  return found && formOf(key, found);
+  const readAt = new Date().toISOString(), found = find(key);
+  return found && { ...formOf(key, found), readAt };
 }
 
 /** Whether project.yaml names this image; yes when that can't be told. */

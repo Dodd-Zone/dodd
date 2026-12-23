@@ -161,10 +161,13 @@ void (async () => {
 
   await check("each editable field of a project.yaml is saved and read back; comments stay", async () => {
     const values = { name: "Atlas Maps", description: "Maps, # not a comment:\nand a second line", status: "paused", color: "#000000", aliases: ["AM"], defaultTab: "tasks" };
+    const earlier = (await get("ATL")).body;
+    await new Promise((later) => setTimeout(later, 5));
     const res = await save("ATL", { patch: values });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.deepEqual(res.body.warnings, []);
     const now = (await get("ATL")).body;
+    assert.ok(earlier.readAt < res.body.readAt && res.body.readAt <= now.readAt, "the page can tell which form is the later one");
     assert.deepEqual(now.values, { ...values, aliases: ["Atlas", "AM"] });
     assert.equal(now.revision, res.body.revision);
     for (const line of ["# Atlas, by hand\n", "name: Atlas Maps  # shown on the page\n", "  fonts: {display: serif}  # kept\n", "  - id: app\n    remote: sample/app\n"]) assert.ok(read(ATLAS).includes(line), line);

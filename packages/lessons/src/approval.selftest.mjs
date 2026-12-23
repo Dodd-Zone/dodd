@@ -279,32 +279,32 @@ try {
   // ---- the built-in approval guard (not a lesson: it holds with a damaged state too)
   {
     const gw = path.join(root, "corrupt");
-    const ask = (tool, input, mode = "tool") => runHook(mode === "edit" ? ["tool", "--guards-only"] : "tool", { session_id: "sg", cwd: gw, tool_name: tool, tool_input: input }).out?.hookSpecificOutput?.permissionDecision;
-    check("the guard asks before a shell write to the approval state", ask("Bash", { command: "echo {} > .dodd/lessons/activations.json" }) === "ask");
-    check("the guard asks before a file edit of the approval state", ask("Write", { file_path: path.join(gw, ".dodd", "lessons", "activations.json"), content: "{}" }, "edit") === "ask");
-    check("the guard asks before a request to the approve route", ask("Bash", { command: `curl -X POST http://127.0.0.1:38472/api/lessons/x -d '{"action":"approve"}'` }) === "ask");
-    check("the guard leaves reads with Grep alone", ask("Grep", { pattern: "x", path: ".dodd/lessons/activations.json" }) === undefined);
-    check("the guard leaves other edits alone", ask("Edit", { file_path: path.join(gw, "notes.md"), old_string: "a", new_string: "b" }, "edit") === undefined);
+    const decisionOf = (tool, input, mode = "tool") => runHook(mode === "edit" ? ["tool", "--guards-only"] : "tool", { session_id: "sg", cwd: gw, tool_name: tool, tool_input: input }).out?.hookSpecificOutput?.permissionDecision;
+    check("the guard blocks a shell write to the approval state", decisionOf("Bash", { command: "echo {} > .dodd/lessons/activations.json" }) === "deny");
+    check("the guard blocks a file edit of the approval state", decisionOf("Write", { file_path: path.join(gw, ".dodd", "lessons", "activations.json"), content: "{}" }, "edit") === "deny");
+    check("the guard blocks a request to the approve route", decisionOf("Bash", { command: `curl -X POST http://127.0.0.1:38472/api/lessons/x -d '{"action":"approve"}'` }) === "deny");
+    check("the guard leaves reads with Grep alone", decisionOf("Grep", { pattern: "x", path: ".dodd/lessons/activations.json" }) === undefined);
+    check("the guard leaves other edits alone", decisionOf("Edit", { file_path: path.join(gw, "notes.md"), old_string: "a", new_string: "b" }, "edit") === undefined);
     // File tools are checked by the file they write, not by the text they write.
-    check("a report that only mentions the approval file is not stopped", ask("Write", { file_path: path.join(gw, "content", "report.md"), content: "Checked .dodd/lessons/activations.json and POST /api/lessons/x approve." }, "edit") === undefined);
-    check("an edit whose new text mentions the approval file is not stopped", ask("Edit", { file_path: path.join(gw, "notes.md"), old_string: "a", new_string: "see activations.json" }, "edit") === undefined);
+    check("a report that only mentions the approval file is not stopped", decisionOf("Write", { file_path: path.join(gw, "content", "report.md"), content: "Checked .dodd/lessons/activations.json and POST /api/lessons/x approve." }, "edit") === undefined);
+    check("an edit whose new text mentions the approval file is not stopped", decisionOf("Edit", { file_path: path.join(gw, "notes.md"), old_string: "a", new_string: "see activations.json" }, "edit") === undefined);
     const inContent = (tool, input) => runHook(["tool", "--guards-only"], { session_id: "sg", cwd: path.join(gw, "content"), tool_name: tool, tool_input: input }).out?.hookSpecificOutput?.permissionDecision;
-    check("a relative path with .. that reaches the approval file asks", inContent("Write", { file_path: "../.dodd/lessons/activations.json", content: "{}" }) === "ask");
-    check("the approval file's lock and temp siblings ask", ask("Write", { file_path: path.join(gw, ".dodd", "lessons", "activations.json.lock"), content: "" }, "edit") === "ask");
+    check("a relative path with .. that reaches the approval file is blocked", inContent("Write", { file_path: "../.dodd/lessons/activations.json", content: "{}" }) === "deny");
+    check("the approval file's lock and temp siblings are blocked", decisionOf("Write", { file_path: path.join(gw, ".dodd", "lessons", "activations.json.lock"), content: "" }, "edit") === "deny");
     if (process.platform === "win32" || process.platform === "darwin") {
-      check("a different-case path to the approval file asks (case-insensitive file system)", ask("Write", { file_path: path.join(gw, ".DODD", "Lessons", "ACTIVATIONS.JSON"), content: "{}" }, "edit") === "ask");
+      check("a different-case path to the approval file is blocked (case-insensitive file system)", decisionOf("Write", { file_path: path.join(gw, ".DODD", "Lessons", "ACTIVATIONS.JSON"), content: "{}" }, "edit") === "deny");
     }
     // A link to the state folder: a junction on Windows (no privilege needed), a symlink elsewhere.
     const link = path.join(gw, "state-link");
     fs.symlinkSync(path.join(gw, ".dodd", "lessons"), link, process.platform === "win32" ? "junction" : "dir");
     try {
-      check("a path through a link to the state folder asks", ask("Write", { file_path: path.join(link, "activations.json"), content: "{}" }, "edit") === "ask");
+      check("a path through a link to the state folder is blocked", decisionOf("Write", { file_path: path.join(link, "activations.json"), content: "{}" }, "edit") === "deny");
     } finally {
       // Remove only the link itself before anything else deletes this tree.
       fs.unlinkSync(link);
     }
     check("the link is gone and the state folder is intact", !fs.existsSync(link) && fs.existsSync(path.join(gw, ".dodd", "lessons", "activations.json")));
-    check("an MCP write is checked by its path, not its content", ask("mcp__fs__write_file", { path: path.join(gw, "notes.md"), content: "activations.json" }) === undefined && ask("mcp__fs__write_file", { path: path.join(gw, ".dodd", "lessons", "activations.json"), content: "{}" }) === "ask");
+    check("an MCP write is checked by its path, not its content", decisionOf("mcp__fs__write_file", { path: path.join(gw, "notes.md"), content: "activations.json" }) === undefined && decisionOf("mcp__fs__write_file", { path: path.join(gw, ".dodd", "lessons", "activations.json"), content: "{}" }) === "deny");
   }
 
   // ---- 11. lessons.mjs approve writes nothing and points at Review
@@ -455,9 +455,9 @@ try {
     check("B2: the guard lesson still gates after the cache was forged", t.out?.hookSpecificOutput?.permissionDecision === "deny", JSON.stringify(t.out));
 
     // B2/B3: the guard covers everything under .dodd/lessons/, the baseline record and the approval API by name.
-    const askIn = (wsx, tool, input, mode = "tool") => runHook(mode === "edit" ? ["tool", "--guards-only"] : "tool", { session_id: "sg2", cwd: wsx, tool_name: tool, tool_input: input }).out?.hookSpecificOutput?.permissionDecision;
-    check("B2: a file edit of the lesson cache asks", askIn(cw, "Write", { file_path: path.join(cw, ".dodd", "lessons", "index.json"), content: "{}" }, "edit") === "ask");
-    check("B1: a file edit of the approval state asks", askIn(cw, "Write", { file_path: path.join(cw, ".dodd", "lessons", "activations.json"), content: "{}" }, "edit") === "ask");
+    const decisionIn = (wsx, tool, input, mode = "tool") => runHook(mode === "edit" ? ["tool", "--guards-only"] : "tool", { session_id: "sg2", cwd: wsx, tool_name: tool, tool_input: input }).out?.hookSpecificOutput?.permissionDecision;
+    check("B2: a file edit of the lesson cache is blocked", decisionIn(cw, "Write", { file_path: path.join(cw, ".dodd", "lessons", "index.json"), content: "{}" }, "edit") === "deny");
+    check("B1: a file edit of the approval state is blocked", decisionIn(cw, "Write", { file_path: path.join(cw, ".dodd", "lessons", "activations.json"), content: "{}" }, "edit") === "deny");
     // A workspace with no guard lessons, so a lesson's own deny cannot answer for the built-in guard.
     const sw = makeWorkspace("shell-guard");
     writeLesson(sw, "plain");
@@ -471,9 +471,9 @@ try {
       ["the 8.3 short name", "copy empty.json .dodd\\lessons\\ACTIVA~1.JSO"],
       ["a script importing the approval API", "node -e \"import('./packages/lessons/src/activation.mjs').then(m => m.approveLesson(ws, 'x', {}))\""],
       ["calling approveLesson by name", "node scripts/x.mjs approveLesson"],
-    ]) check(`B3: the shell guard asks for ${name}`, askIn(sw, "Bash", { command }) === "ask", command);
-    check("B3: a commit message about activation does not ask", askIn(sw, "Bash", { command: "git commit -m \"Explain lesson activation records\"" }) === undefined);
-    check("B3: listing other .dodd state does not ask", askIn(sw, "Bash", { command: "ls .dodd/presence" }) === undefined);
+    ]) check(`B3: the shell guard blocks ${name}`, decisionIn(sw, "Bash", { command }) === "deny", command);
+    check("B3: a commit message about activation is not blocked", decisionIn(sw, "Bash", { command: "git commit -m \"Explain lesson activation records\"" }) === undefined);
+    check("B3: listing other .dodd state is not blocked", decisionIn(sw, "Bash", { command: "ls .dodd/presence" }) === undefined);
 
 
     // ---- review round 3 (#238)
@@ -488,45 +488,45 @@ try {
     check("B1: with all of .dodd deleted after an approval, nothing is served", wiped.activation.status === "none" && wiped.lessons.length === 0, JSON.stringify(wiped.activation));
     const wst = runHook("session-start", { session_id: "s-wiped", cwd: xw, source: "startup" });
     check("B1: session start after .dodd was deleted says lessons are paused, without the migration", /lessons are paused on this machine/.test(wst.context) && !/migrate\.mjs/.test(wst.context) && !wst.context.includes("Title kept"), wst.context);
-    check("B1: deleting all of .dodd does not ask (it fails closed instead)", askIn(sw, "Bash", { command: "rm -rf .dodd" }) === undefined);
+    check("B1: deleting all of .dodd is not blocked (it fails closed instead)", decisionIn(sw, "Bash", { command: "rm -rf .dodd" }) === undefined);
 
     // B2: a file-tool path of any length is resolved.
     const longPath = "./".repeat(600) + ".dodd/lessons/activations.json";
-    check("B2: a file edit with a 1200-character path to the state asks", askIn(cw, "Write", { file_path: longPath, content: "{}" }, "edit") === "ask");
-    check("B2: an MCP argument with that path asks", askIn(cw, "mcp__fs__write_file", { path: longPath, content: "{}" }) === "ask");
+    check("B2: a file edit with a 1200-character path to the state is blocked", decisionIn(cw, "Write", { file_path: longPath, content: "{}" }, "edit") === "deny");
+    check("B2: an MCP argument with that path is blocked", decisionIn(cw, "mcp__fs__write_file", { path: longPath, content: "{}" }) === "deny");
 
     // Non-blocker 1: the lessons route without a trailing slash.
-    check("NB1: curl posting rebaseline to /api/lessons asks", askIn(sw, "Bash", { command: "curl -X POST http://127.0.0.1:38472/api/lessons -H 'content-type: application/json' -d '{\"action\":\"rebaseline\",\"confirmed\":true}'" }) === "ask");
-    check("NB1: node fetch posting rebaseline to /api/lessons asks", askIn(sw, "Bash", { command: "node -e \"fetch('http://127.0.0.1:38472/api/lessons', { method: 'POST', body: JSON.stringify({ action: 'rebaseline' }) })\"" }) === "ask");
+    check("NB1: curl posting rebaseline to /api/lessons is blocked", decisionIn(sw, "Bash", { command: "curl -X POST http://127.0.0.1:38472/api/lessons -H 'content-type: application/json' -d '{\"action\":\"rebaseline\",\"confirmed\":true}'" }) === "deny");
+    check("NB1: node fetch posting rebaseline to /api/lessons is blocked", decisionIn(sw, "Bash", { command: "node -e \"fetch('http://127.0.0.1:38472/api/lessons', { method: 'POST', body: JSON.stringify({ action: 'rebaseline' }) })\"" }) === "deny");
 
-    // Non-blocker 2: commands that open the user's browser ask; --print and --plan do not.
-    check("NB2: lessons.mjs approve without --print asks", askIn(sw, "Bash", { command: "node ops/scripts/lessons.mjs approve two" }) === "ask");
-    check("NB2: lessons.mjs approve --print does not ask", askIn(sw, "Bash", { command: "node ops/scripts/lessons.mjs approve two --print" }) === undefined);
-    check("NB2: dodd.mjs open asks", askIn(sw, "Bash", { command: "node ops/scripts/dodd.mjs open --ws . --path /library/lessons?tab=pending" }) === "ask");
-    check("NB2: dodd.mjs open --plan does not ask", askIn(sw, "Bash", { command: "node ops/scripts/dodd.mjs open --plan --json --ws ." }) === undefined);
+    // Non-blocker 2: commands that open the user's browser are blocked; --print and --plan are not.
+    check("NB2: lessons.mjs approve without --print is blocked", decisionIn(sw, "Bash", { command: "node ops/scripts/lessons.mjs approve two" }) === "deny");
+    check("NB2: lessons.mjs approve --print is not blocked", decisionIn(sw, "Bash", { command: "node ops/scripts/lessons.mjs approve two --print" }) === undefined);
+    check("NB2: dodd.mjs open is blocked", decisionIn(sw, "Bash", { command: "node ops/scripts/dodd.mjs open --ws . --path /library/lessons?tab=pending" }) === "deny");
+    check("NB2: dodd.mjs open --plan is not blocked", decisionIn(sw, "Bash", { command: "node ops/scripts/dodd.mjs open --plan --json --ws ." }) === undefined);
     writeLesson(sw, "waiting");
     const nb2 = runHook("session-start", { session_id: "s-nb2", cwd: sw, source: "startup" }).context;
     check("NB2: session start tells the agent to print the link, not open it", /lessons\.mjs approve <id> --print` and give the user the link; never open it in their browser/.test(nb2) && !/opens that page/.test(nb2), nb2);
 
-    // Non-blocker 3: browser tools on the lessons pages or API ask.
-    check("NB3: a browser tool navigating to the Lessons page asks", askIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/library/lessons?tab=pending" }) === "ask");
-    check("NB3: a browser tool on lesson approval under Review asks", askIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/review/lessons" }) === "ask");
+    // Non-blocker 3: browser tools on the lessons pages or API are blocked.
+    check("NB3: a browser tool navigating to the Lessons page is blocked", decisionIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/library/lessons?tab=pending" }) === "deny");
+    check("NB3: a browser tool on lesson approval under Review is blocked", decisionIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/review/lessons" }) === "deny");
     const pathVariants = (p) => {
         const cut = p.lastIndexOf("/");
         return [["//", p.slice(0, cut) + "//" + p.slice(cut + 1)], ["/./", p.slice(0, cut) + "/./" + p.slice(cut + 1)], ["/x/../", p.slice(0, cut) + "/x/../" + p.slice(cut + 1)], ["\\", p.replace(/\//g, "\\")]];
       };
     for (const page of ["/review/lessons", "/library/lessons"]) {
-      for (const [form, p] of pathVariants(page)) check(`NB3: a browser tool on ${page} written with ${form} asks`, askIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: `http://localhost:38472${p}?tab=pending` }) === "ask", p);
+      for (const [form, p] of pathVariants(page)) check(`NB3: a browser tool on ${page} written with ${form} is blocked`, decisionIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: `http://localhost:38472${p}?tab=pending` }) === "deny", p);
     }
-    check("NB3: a preview tool on the lessons API asks", askIn(sw, "mcp__t3-code__preview_evaluate", { expression: "fetch('/api/lessons/x', { method: 'POST' })" }) === "ask");
-    check("NB3: a browser tool elsewhere does not ask", askIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/tasks" }) === undefined);
+    check("NB3: a preview tool on the lessons API is blocked", decisionIn(sw, "mcp__t3-code__preview_evaluate", { expression: "fetch('/api/lessons/x', { method: 'POST' })" }) === "deny");
+    check("NB3: a browser tool elsewhere is not blocked", decisionIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/tasks" }) === undefined);
 
-    // Non-blocker 6: reads, commit messages and deletes outside .dodd/lessons do not ask.
+    // Non-blocker 6: reads, commit messages and deletes outside .dodd/lessons are not blocked.
     for (const command of ["ls .dodd/lessons", "grep activation.mjs .", "git commit -m 'fix approveLesson docs'", "rm .dodd/presence/x.json", "rm -rf .dodd/jobs/old", "mv build.log .dodd/", "git rm -r --cached .dodd", "cat .dodd/lessons/activations.json | head -5", "git log -- packages/lessons/src/activation.mjs"]) {
-      check(`NB6: no ask for ${command}`, askIn(sw, "Bash", { command }) === undefined, command);
+      check(`NB6: no block for ${command}`, decisionIn(sw, "Bash", { command }) === undefined, command);
     }
-    check("NB6: a write in a pipeline still asks", askIn(sw, "Bash", { command: "echo {} | tee .dodd/lessons/activations.json" }) === "ask");
-    check("NB6: a redirect into the state still asks", askIn(sw, "Bash", { command: "echo {} > .dodd/lessons/activations.json" }) === "ask");
+    check("NB6: a write in a pipeline is still blocked", decisionIn(sw, "Bash", { command: "echo {} | tee .dodd/lessons/activations.json" }) === "deny");
+    check("NB6: a redirect into the state is still blocked", decisionIn(sw, "Bash", { command: "echo {} > .dodd/lessons/activations.json" }) === "deny");
 
     // Non-blocker 7: an edit that lands between the escalation's check and its write is never merged.
     const rw = makeWorkspace("escalate-seam");
@@ -555,7 +555,7 @@ try {
       ["cmd start on the dashboard", "cmd /c start http://127.0.0.1:38472/"],
       ["xdg-open on the dashboard", "xdg-open http://localhost:38472/"],
       ["explorer on the dashboard", "explorer.exe http://localhost:38472/library/lessons"],
-    ]) check(`R4 guard: asks before ${name}`, askIn(sw, "Bash", { command }) === "ask", command);
+    ]) check(`R4 guard: blocks ${name}`, decisionIn(sw, "Bash", { command }) === "deny", command);
     for (const [name, command] of [
       ["a command substitution", "echo $(rm .dodd/lessons/activations.json)"],
       ["backticks", "echo `rm -rf .dodd/lessons`"],
@@ -564,14 +564,14 @@ try {
       ["xargs", "ls .dodd/lessons | xargs rm"],
       ["a pipe into Remove-Item's alias", "gci .dodd/lessons | ri"],
       ["a glob in the folder name", "rm .dodd/les*/act*"],
-    ]) check(`R4 guard: asks for ${name}`, askIn(sw, "Bash", { command }) === "ask", command);
+    ]) check(`R4 guard: blocks ${name}`, decisionIn(sw, "Bash", { command }) === "deny", command);
     for (const [name, command] of [
       ["npm start with a local URL", "npm start & curl http://localhost:3000"],
       ["DODD_NO_BROWSER=1 as the command's assignment", "DODD_NO_BROWSER=1 node ops/scripts/dodd.mjs open --ws ."],
       ["reading the state folder", "cd .dodd/lessons && ls"],
-    ]) check(`R4 guard: no ask for ${name}`, askIn(sw, "Bash", { command }) === undefined, command);
-    check("R4 guard: a percent-encoded Lessons URL in a browser tool asks", askIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/library%2Flessons?tab=pending" }) === "ask");
-    check("R4 guard: a doubly encoded one asks too", askIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/library%252Flessons" }) === "ask");
+    ]) check(`R4 guard: no block for ${name}`, decisionIn(sw, "Bash", { command }) === undefined, command);
+    check("R4 guard: a percent-encoded Lessons URL in a browser tool is blocked", decisionIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/library%2Flessons?tab=pending" }) === "deny");
+    check("R4 guard: a doubly encoded one is blocked too", decisionIn(sw, "mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/library%252Flessons" }) === "deny");
 
     // ---- review round 4: while lessons are paused, a recurrence of a lesson on disk still counts
     {
@@ -615,8 +615,8 @@ try {
       ["destination_path", { destination_path: state }],
       ["nested edits[].path", { edits: [{ path: state, text: "{}" }] }],
       ["nested files[].file_path", { files: [{ file_path: state }] }],
-    ]) check(`NB1: an MCP call with ${name} under .dodd/lessons asks`, askIn(cw, "mcp__fs__write", input) === "ask", JSON.stringify(input));
-    check("NB1: MCP text that mentions the file across lines does not ask", askIn(cw, "mcp__fs__write", { path: path.join(cw, "notes.md"), content: "Report:\n.dodd/lessons/activations.json was checked." }) === undefined);
+    ]) check(`NB1: an MCP call with ${name} under .dodd/lessons is blocked`, decisionIn(cw, "mcp__fs__write", input) === "deny", JSON.stringify(input));
+    check("NB1: MCP text that mentions the file across lines is not blocked", decisionIn(cw, "mcp__fs__write", { path: path.join(cw, "notes.md"), content: "Report:\n.dodd/lessons/activations.json was checked." }) === undefined);
 
     // Non-blockers 2 and 4: session start says what each kind means.
     const kw = makeWorkspace("kinds");
