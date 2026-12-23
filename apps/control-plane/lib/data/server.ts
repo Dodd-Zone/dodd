@@ -10,7 +10,7 @@ import { timed } from "@/lib/perf";
 // `Record<string, unknown> | null` in the other). Unifying them is its own
 // cleanup — until then, server code uses the producer's types.
 import {
-  itemsList,
+  readItems,
   reportsList,
   loadViewsConfig,
   applyView,
@@ -51,7 +51,10 @@ import { loadCounts } from "@/lib/data/counts";
 // handled underneath by the mtime-keyed parse cache in doc-cache.ts, which
 // invalidates itself correctly no matter who wrote the file.
 
-export const getItems = cache(async (): Promise<Item[]> => timed("items scan", () => itemsList()));
+/** The items, and what of them could not be read: the scan goes on and returns normally. */
+export const getItemScan = cache(async () => timed("items scan", () => readItems()));
+
+export const getItems = cache(async (): Promise<Item[]> => (await getItemScan()).items);
 
 export const getReports = cache(async (): Promise<Report[]> => timed("reports scan", () => reportsList()));
 
@@ -90,15 +93,11 @@ export const getInbound = cache(
 export const getJobs = cache(async () => {
   const config = loadJobsConfig();
   // jobsWithState reads the run-state SQLite store and is synchronous. It
-  // throws when the store is cold or locked; a dead run-state must degrade
-  // the job cards, not the whole page.
-  let states: ReturnType<typeof jobsWithState> = [];
-  try {
-    states = timed("jobs with state", () => jobsWithState());
-  } catch {
-    states = [];
-  }
-  return { config, states };
+  // throws when the store is cold, locked, damaged or not allowed, and so does
+  // this: an empty list would say all is well. A dead run-state must degrade
+  // the job cards, not the whole page, so every caller settles this on its own
+  // (lib/data/needs-you.ts).
+  return { config, states: timed("jobs with state", () => jobsWithState()) };
 });
 
 /** Items filtered through a named view from views.yaml. Shares the single

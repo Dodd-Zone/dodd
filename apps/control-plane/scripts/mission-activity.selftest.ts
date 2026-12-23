@@ -30,6 +30,8 @@ const redate = (dir: string, when: Date) => {
 };
 after(async () => {
   (await import("../lib/content-watch")).closeContentWatchers();
+  // The projects ask the shared counter, which opens the run history. Windows deletes no folder with an open file in it.
+  (await import("../lib/jobs")).getJobsService().close();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 

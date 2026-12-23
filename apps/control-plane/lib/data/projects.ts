@@ -1,24 +1,83 @@
 import "server-only";
 
 // Server side of /projects and /projects/[key]: reads the project manifests, the task store, the
-// mission items and the open questions, and builds the model (lib/projects-model.ts). Nothing is
-// written: opening a project page changes no file.
+// mission items, the open questions and the shared counter of what waits, and builds the model
+// (lib/projects-model.ts). No content file is written: opening a project page changes none. The counter
+// keeps the caches it keeps for every page (lib/data/counts.ts).
 
 import fs from "node:fs";
 import path from "node:path";
-import { listDecisions, loadTaskSettings, projectResolver } from "@dodd/tasks";
+import { cache } from "react";
+import { loadTaskSettings, projectResolver, readDecisions, type ProjectKeyOf, type Task, type UnreadDecision } from "@dodd/tasks";
+import type { Counts } from "@dodd/tasks/counts";
 import { readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { WORKSPACE_ROOT, CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
+import { loadCounts } from "@/lib/data/counts";
 import { missionRecorded, missionSlugs } from "@/lib/data/missions";
-import { getItems } from "@/lib/data/server";
+import { getItemScan } from "@/lib/data/server";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
 import { lastActivityOf, loggedAt, tasksByMission } from "@/lib/mission-activity";
-import { buildProjects } from "@/lib/projects-model";
+import { whyUnread } from "@/lib/pages/unread";
+import { firstNames } from "@/lib/pages/words";
+import { buildProjects, type ProjectCard } from "@/lib/projects-model";
+import { classifyItem } from "@/lib/scan";
 import { missionHomes } from "@/lib/ties";
 
-/** `unread`: why a part is missing from the model. Its numbers are then too low, so a page must not show them as they are. */
-export type ProjectsRead = { ok: true; model: ReturnType<typeof buildProjects>; records: ManifestRecord[]; unread: { questions?: string; items?: string; settings?: string } } | { ok: false; error: string };
+/**
+ * `unread`: why a part is missing from the model. Its numbers are then too low, so a page must not show them as they are.
+ * `questions`: no question could be read; `questionFiles`: these couldn't. `items`: no mission or session could be listed;
+ * `activity`: some couldn't be read. `waiting`: why a number of what waits is not known.
+ */
+export type ProjectsRead =
+  | { ok: true; model: ReturnType<typeof buildProjects>; records: ManifestRecord[]; unread: { questions?: string; questionFiles?: UnreadDecision[]; items?: string; activity?: string; waiting?: string[]; settings?: string } }
+  | { ok: false; error: string };
+
+/** One read of the shared counter for a request; null: it failed as a whole. */
+const counter = cache(() => loadCounts().catch(() => null));
+
+/** The stores whose items belong to projects: with one of them read in part, none found is not none. */
+const OF_PROJECTS = new Set(["waiting", "update", "activation", "roadmap", "project"]);
+
+/** The project that asked a question which was skipped; null: none did; undefined: any may have, the file or the task can't say. */
+function askedIn({ asker }: UnreadDecision, tasks: Task[], projectOf: ProjectKeyOf): string | null | undefined {
+  if (!asker) return undefined;
+  if (asker.asked_by.kind !== "task") return null;
+  const ref = asker.task_id !== undefined ? asker.task_id : asker.asked_by.ref.trim().toUpperCase();
+  if (ref === null) return null;
+  const task = tasks.find((t) => t.id === ref || t.key === ref);
+  return !task || task.broken ? undefined : (projectOf(task.project) ?? null);
+}
+
+/**
+ * What waits in each project: the number of the shared counter (GET /api/counts), which the project's page shows too.
+ * It is null, not 0, where what can't be read could hold something: the counter, the tasks, the folder of the questions,
+ * another store of a project's items, or a question this project could have asked. What belongs to no project that is
+ * there (`elsewhere`) says nothing about one.
+ */
+function waitingIn(counted: Counts | null, shut: string | null | undefined, asked: (string | null | undefined)[]) {
+  const unread = counted?.unread.filter((u) => OF_PROJECTS.has(u.source) && !u.elsewhere) ?? [];
+  const failed = !counted || counted.total.waiting.now === null ? "What waits for you can't be read." : shut;
+  const rows = new Map(counted?.projects.map((p) => [p.key, p.waiting]));
+  return {
+    why: failed ? [failed] : [...new Set(unread.map((u) => u.reason))],
+    of: (key: string): Pick<ProjectCard, "questions" | "atLeast"> => {
+      if (failed) return { questions: null };
+      const row = rows.get(key), found = row?.now ?? 0;
+      const short = unread.length > 0 || asked.some((p) => p === undefined || p === key);
+      return { questions: found || !short ? found : null, ...(row?.partial || short ? { atLeast: true } : {}) };
+    },
+  };
+}
+
+/** What of the missions and their sessions the scan could not read. Another file of a mission's folder says nothing about them. */
+function ofMissions({ id, header }: { id: string; header?: boolean }): boolean {
+  if (!id.endsWith(".md")) return /^missions(\/[^/]+(\/sessions(\/[^/]+)?)?)?$/.test(id);
+  if (!id.startsWith("missions/")) return false;
+  const kind = classifyItem(id)?.kind;
+  // A session's header holds nothing that is counted here.
+  return kind === "mission" || (kind === "session" && !header);
+}
 
 /** The registry says which key is used twice, but not by which files. A file this can't read is not one of them: the registry did read those. */
 function sharedKey(): string | undefined {
@@ -44,13 +103,25 @@ export async function loadProjects(): Promise<ProjectsRead> {
     const unread: Extract<ProjectsRead, { ok: true }>["unread"] = settings.error && settings.error !== settings.identityError ? { settings: settings.error } : {};
     const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
     const tasks = taskStore().list();
-    const items = await getItems().catch((err) => {
+    const { items, problems } = await getItemScan().catch((err) => {
       unread.items = reason(err);
-      return [];
+      return { items: [], problems: [] };
     });
+    const lost = problems.filter(ofMissions);
+    if (lost.length) unread.activity = firstNames(lost.map((p) => `content/${p.id}: ${p.reason}`));
+    let skipped: UnreadDecision[] = [];
     const questions = (() => {
-      try { return listDecisions(STATE_ROOT, { open: true }); } catch (err) { unread.questions = reason(err); return []; }
+      try {
+        const found = readDecisions(STATE_ROOT, { open: true });
+        skipped = found.unread;
+        return found.decisions;
+      } catch (err) { unread.questions = reason(err); return []; }
     })();
+    if (skipped.length) unread.questionFiles = skipped;
+    const projectOf = projectResolver(settings);
+    // Without the folder of the questions no number is right: the project's page says so for every project.
+    const waiting = waitingIn(await counter(), unread.questions ? "The questions can't be read." : whyUnread("tasks"), skipped.map((u) => askedIn(u, tasks, projectOf)));
+    if (waiting.why.length) unread.waiting = waiting.why;
     const timeZone = workspaceTimeZone();
     const sessions = items.flatMap((i) => {
       const [, mission, folder] = (i.kind === "session" && /^missions\/([^/]+)\/sessions\/([^/]+)\/summary\.md$/.exec(i.id)) || [];
@@ -73,7 +144,8 @@ export async function loadProjects(): Promise<ProjectsRead> {
         invalid: settings.manifestIssues?.invalid ?? invalid,
         settingsProjects: settings.projects,
         tasks,
-        projectOf: projectResolver(settings),
+        projectOf,
+        waiting: waiting.of,
         statusLabels: Object.fromEntries(settings.statuses.map((s) => [s.id, s.label])),
         missions: missions.map((m) => ({ ...m, lastActivity: lastActivityOf(m.mtime, sessions.filter((s) => s.mission === m.slug).map((s) => s.mtime), tasksOf.get(m.slug) ?? []) })),
         sessions,
