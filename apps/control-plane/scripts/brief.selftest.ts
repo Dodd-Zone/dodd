@@ -1,20 +1,26 @@
 // @selftest react-server
 // GET /api/brief and the loader behind it and Needs you (lib/data/needs-you.ts) on made-up workspaces: a job
-// history or a question that can't be read is named as not checked, and nothing is then called fine. Only what is
-// missing is empty; damaged and not allowed are said. Temp folders only. Each workspace is read in its own
+// history or a question that can't be read is named as not checked, and nothing is then called fine. So are the
+// check of the sessions, the check of the releases and a session log. Only what is missing is empty; damaged and
+// not allowed are said. Temp folders only. Each workspace is read in its own
 // process, as a fresh dashboard would: the run history is opened once per process.
 //
 //   node --conditions=react-server --import tsx scripts/brief.selftest.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 
 async function readOne() {
+  // Stand-ins that only this check of this process asks for.
+  const { FAIL_RELEASES: failing, SLOW_READER: slow } = process.env;
+  if (failing) registerHooks({ resolve: (name, context, next) => (name === "@/lib/data/install" ? { url: pathToFileURL(failing).href, shortCircuit: true } : next(name, context)) });
+  if (slow) process.env.NODE_OPTIONS = `--require ${JSON.stringify(slow)}`; // for the processes this one starts
   const { GET } = await import("../app/api/brief/route");
   const { loadNeedsYou } = await import("../lib/data/needs-you");
   const brief = await (await GET(new Request("http://localhost/api/brief"))).text();
@@ -40,12 +46,13 @@ const home = temp("home");
 const gh = path.join(home, "fake-gh.mjs");
 fs.writeFileSync(gh, 'console.log("[]");\n');
 
-const read = (ws: string): { brief: string; unchecked: string[]; jobs: number } => {
+const read = (ws: string, more: NodeJS.ProcessEnv = {}): { brief: string; unchecked: string[]; jobs: number } => {
   const env: NodeJS.ProcessEnv = {
     ...process.env, DODD_HOME: ws, DODD_SCHEDULER: "0", DODD_GH_BIN: gh,
     HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CODEX_HOME: path.join(home, ".codex"), AGY_HOME: path.join(home, ".agy"), ANTIGRAVITY_HOME: path.join(home, ".antigravity"),
   };
   for (const key of ["DODD_STAGING", "DODD_WORKSPACE", "DODD_GH_ACCOUNTS"]) delete env[key];
+  Object.assign(env, more);
   const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF, "read"], { env, encoding: "utf8" });
   const line = run.stdout.split("\n").find((l) => l.startsWith("BRIEF "));
   assert.ok(line, `no answer: ${run.stderr.slice(-800)}`);
@@ -127,6 +134,58 @@ async function main() {
       assert.doesNotMatch(brief, /all healthy|^Nothing\.$/m);
       assert.equal(jobs, 0);
     }
+  });
+
+  const sources = (names: string[]) => names.filter((n) => n === "sessions" || n === "releases" || n.startsWith("content/"));
+  /** A home of its own for Claude Code, with a transcript folder, so the session reader runs. */
+  const claude = () => {
+    const dir = temp("claude");
+    fs.mkdirSync(path.join(dir, "projects"));
+    return dir;
+  };
+  const script = (name: string, text: string) => {
+    const file = path.join(temp("script"), name);
+    fs.writeFileSync(file, text);
+    return file;
+  };
+
+  await check("a session log that can't be read is named, and neither the sessions nor the releases count as failed", () => {
+    const log = "content/missions/general/sessions/2026-12-14-broken/summary.md";
+    const ws = workspace();
+    fs.mkdirSync(path.join(ws, path.dirname(log)), { recursive: true });
+    assert.deepEqual(sources(read(ws, { CLAUDE_CONFIG_DIR: claude() }).unchecked), [], "a folder without a summary is nothing to say");
+    fs.mkdirSync(path.join(ws, log)); // a folder where the file should be fails on every system
+    const damaged = read(ws, { CLAUDE_CONFIG_DIR: claude() });
+    assert.deepEqual(sources(damaged.unchecked), [log]);
+    assert.ok(damaged.brief.includes(log), damaged.brief);
+    fs.rmdirSync(path.join(ws, log));
+    put(ws, log, "---\nsession_id: 11111111-2222-4333-8444-555555555555\n---\n");
+    shut(path.join(ws, log), () => { assert.deepEqual(sources(read(ws, { CLAUDE_CONFIG_DIR: claude() }).unchecked), [log], "not allowed"); });
+  });
+
+  await check("a check of the sessions that fails is named as not checked", () => {
+    // A file where the folder of the dismissed sessions should be.
+    const damaged = read(workspace({ ".dodd/sessions/dismissed": "" }), { CLAUDE_CONFIG_DIR: claude() });
+    assert.ok(damaged.unchecked.includes("sessions") && said(damaged.brief, "sessions"), damaged.brief);
+    const dir = claude();
+    shut(path.join(dir, "projects"), () => {
+      const { brief, unchecked } = read(workspace(), { CLAUDE_CONFIG_DIR: dir });
+      assert.ok(unchecked.includes("sessions") && said(brief, "sessions"), brief);
+    });
+  });
+
+  await check("a session reader that only ran into its time limit is not named", () => {
+    const slow = script("slow.cjs", 'if (/claude-sessions\\.cjs$/.test(process.argv[1] ?? "")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);\n');
+    const started = Date.now();
+    const { unchecked } = read(workspace(), { CLAUDE_CONFIG_DIR: claude(), SLOW_READER: slow });
+    assert.ok(Date.now() - started >= 4_000, "the reader was held to its limit");
+    assert.deepEqual(sources(unchecked), []);
+  });
+
+  await check("a check of the releases that fails is named as not checked", () => {
+    const failing = script("install.cjs", 'exports.releasesWaiting = () => Promise.reject(new Error("made up"));\n');
+    const { brief, unchecked } = read(workspace(), { FAIL_RELEASES: failing });
+    assert.ok(unchecked.includes("releases") && said(brief, "releases"), brief);
   });
 
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });

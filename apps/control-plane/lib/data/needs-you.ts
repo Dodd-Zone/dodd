@@ -13,8 +13,8 @@ import { getInbound, getJobs, getReports } from "@/lib/data/server";
 import { buildAttention } from "@/lib/data/attention";
 import { getLessonsState } from "@/lib/data/lessons";
 import { releasesWaiting } from "@/lib/data/install";
-import { taskStore } from "@/lib/data/tasks";
-import { untrackedSessions } from "@/lib/data/sessions";
+import { sessionTracking, taskStore } from "@/lib/data/tasks";
+import { SessionReaderTimeout, unreadableAgents, untrackedSessions } from "@/lib/data/sessions";
 import { schedulerRunning, schedulerState } from "@/lib/scheduler-state";
 import { allJobsPaused } from "@/lib/jobs";
 import { timed } from "@/lib/perf";
@@ -88,11 +88,22 @@ export async function loadNeedsYou() {
       ["inbound", inbound],
       ["tasks", tasks],
       ["lessons", lessons],
+      ["releases", releases],
     ] as const
   )
     .filter(([, r]) => r.status === "rejected")
     .map(([name]) => name);
   if (questionsShort) unchecked.push("questions");
+  // A reader that only ran into its short time limit is slow, not broken: there is then no notice, as the limit means.
+  // A home that can't be listed answers "no sessions", so it is asked about too (untrackedSessions reads Claude Code's).
+  const sessionsFailed = untracked.status === "rejected" ? !(untracked.reason instanceof SessionReaderTimeout) : unreadableAgents().includes("claude");
+  if (sessionsFailed) unchecked.push("sessions");
+  // A session log that can't be read is named: its session may be counted as untracked.
+  try {
+    unchecked.push(...sessionTracking().unreadLogs.map((rel) => `content/${rel}`));
+  } catch {
+    if (!sessionsFailed) unchecked.push("sessions");
+  }
 
   return { contrib, reports, inbound, jobs, tasks, untracked, questions, lessons, releases, jobList, attention, unchecked };
 }

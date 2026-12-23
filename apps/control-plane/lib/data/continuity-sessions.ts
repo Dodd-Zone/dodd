@@ -6,6 +6,7 @@ import "server-only";
 // its state stays unknown (lib/data/today-continuity.ts).
 
 import { CONTENT_ROOT } from "@/lib/config";
+import { sessionTracking } from "@/lib/data/tasks";
 import { cachedSessionList, sessionAgentTabs, unreadableAgents, withTracking, type SessionTrackingFields } from "@/lib/data/sessions";
 import { logFilesFor } from "@/lib/data/session-log-files";
 import { SESSION_AGENTS } from "@/lib/session-agents";
@@ -14,7 +15,7 @@ import type { SessionListRow } from "@/lib/types";
 
 export interface RecentSessions {
   sessions: ContinuityInput[];
-  /** Harnesses whose sessions could not be read (named, never read as "none"). */
+  /** Harnesses whose sessions could not be read, and session logs that couldn't (named, never read as "none"). */
   unreadable: string[];
 }
 
@@ -24,6 +25,14 @@ export async function recentSessions(timeoutMs = 4_000): Promise<RecentSessions>
   const agents = sessionAgentTabs().filter((t) => t.count > 0);
   // A home that exists but cannot be listed counts as no files above; name it, so it is not an empty week.
   for (const id of unreadableAgents()) unreadable.push(SESSION_AGENTS.find((a) => a.id === id)?.label ?? id);
+  // A log that can't be read takes its mission from its session, not the session from the list.
+  if (agents.length) {
+    try {
+      unreadable.push(...sessionTracking().unreadLogs.map((rel) => `content/${rel}`));
+    } catch {
+      /* the same failure names the agents below */
+    }
+  }
   await Promise.all(
     agents.map(async (tab) => {
       try {
