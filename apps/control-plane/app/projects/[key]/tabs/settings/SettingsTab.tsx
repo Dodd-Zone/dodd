@@ -18,6 +18,7 @@ import { LogoField } from "./LogoField";
 import { Places } from "./Places";
 import { RemoveProject } from "./RemoveProject";
 import { ToAnchor } from "./ToAnchor";
+import { useNewest } from "./use-newest";
 import type { SettingsView } from ".";
 
 const STATUS = [{ value: "active", label: "Active" }, { value: "paused", label: "Paused" }, { value: "archived", label: "Archived" }];
@@ -26,12 +27,6 @@ const EFFECT: Record<string, string> = {
   paused: "The list of projects shows it only under Paused. Its tasks, missions and files stay as they are.",
   archived: "The list of projects shows it only under Archived. Its tasks, missions and files stay as they are, and nothing is deleted.",
 };
-
-/** What was saved here stands until the page has read it. */
-function useNewest(read: ProjectSettingsForm): [ProjectSettingsForm, (form: ProjectSettingsForm) => void] {
-  const [own, setOwn] = useState<{ form: ProjectSettingsForm; over: ProjectSettingsForm } | null>(null);
-  return [own?.over === read ? own.form : read, (form) => setOwn({ form, over: read })];
-}
 
 export function SettingsTab({ project, view }: { project: TabProject; view: PageView<SettingsView> }) {
   const { hint, first, widgets, unused, access, removal } = view;
