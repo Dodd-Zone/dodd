@@ -118,11 +118,13 @@ flow("context.source", { server: "empty" }, async ({ page, phone, go }) => {
   await expectNotClipped(page, { scope: ".dodd-project-context .dodd-panel" });
   if (phone) await expectTargets(page, { scope: ".dodd-project-context .dodd-panel" });
   await expectAccessible(page);
+  await page.waitForTimeout(600); // a panel refuses presses in its first half second: the second one of a double click isn't meant for it
   await panel(page).getByRole("tab", { name: "Raw" }).click();
   await says(panel(page), /status: agreed/);
   assert.equal(query(page).get("view"), "raw");
   await page.reload();
   await says(panel(page), /status: agreed/);
+  await page.waitForTimeout(600);
   await panel(page).getByRole("tab", { name: "Formatted" }).click();
   await panel(page).locator("summary").filter({ hasText: "Source revision" }).press("Enter");
   await says(panel(page), /Why it is here Listed in project-context\.yaml/);

@@ -6,10 +6,12 @@
 // reject, or done (already built). It shows where the idea came from (each path with
 // copy and "show in Explorer"), its detail, and a suggestion when dodd:improve left one
 // ("Apply" runs it). An idea already sent to an issue or a task offers only Done.
+// An edited title or summary asks before it is left, as the fields of a form do (page/use-draft.ts).
 // POSTs to /api/proposals.
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useDraft } from "@/components/page/use-draft";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { MergePicker } from "@/components/library/MergeTargets";
 import { SourcePath, type SourcePathProps } from "@/components/library/SourcePath";
@@ -55,11 +57,17 @@ export interface ProposalCardProps {
 
 type Action = "issue" | "task" | "lesson" | "merge" | "reject" | "done";
 
+const FIELDS = { title: "title", summary: "summary" };
+/** What in the address says which idea stands here: its name, or else the filters that pick the first one. */
+const WHERE = ["idea", "layer", "suggested", "source"];
+
 export function ProposalCard(p: ProposalCardProps) {
   const router = useRouter();
   const sent = p.status !== "pending";
-  const [title, setTitle] = useState(p.title);
-  const [summary, setSummary] = useState(p.summary);
+  /** The words that a decision has taken: from then on nothing is unsaved. */
+  const [taken, setTaken] = useState<{ title: string; summary: string } | null>(null);
+  const draft = useDraft(taken ?? { title: p.title, summary: p.summary }, FIELDS, async () => {}, { at: WHERE });
+  const { title, summary } = draft.values;
   const [into, setInto] = useState(p.suggestion?.action === "merge" ? (p.suggestion.target ?? "") : "");
   const [doneNote, setDoneNote] = useState(p.suggestion?.action === "done" ? p.suggestion.note : "");
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">("idle");
@@ -88,8 +96,9 @@ export function ProposalCard(p: ProposalCardProps) {
     });
   }
 
-  async function send(action: Action, force = false, target = into) {
-    if (action === "issue" && !force && !(await confirmIssue())) return;
+  /** `again`: the id of an earlier attempt without a recorded result, once the owner has confirmed another. */
+  async function send(action: Action, force = false, target = into, again?: string) {
+    if (action === "issue" && !force && !again && !(await confirmIssue())) return;
     if (action === "reject" && !(await askConfirm(`"${title}"\n\nIt stays in the queue as rejected and is not offered again.`, { title: "Reject this proposal?", confirmLabel: "Reject" }))) return;
     if (action === "merge" && !target) {
       setState("error");
@@ -103,17 +112,24 @@ export function ProposalCard(p: ProposalCardProps) {
       const r = await fetch("/api/proposals", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cid: p.cid, action, title, summary, into: action === "merge" ? target : undefined, note: action === "done" ? doneNote : undefined, force }),
+        body: JSON.stringify({ cid: p.cid, action, title, summary, into: action === "merge" ? target : undefined, note: action === "done" ? doneNote : undefined, force, again }),
       });
-      const data = (await r.json().catch(() => ({}))) as { error?: string; needsConfirm?: boolean; outcome?: { ref?: string } };
+      const data = (await r.json().catch(() => ({}))) as { error?: string; needsConfirm?: boolean; again?: string; outcome?: { ref?: string } };
+      if (r.status === 409 && data.again) {
+        setState("idle");
+        if (await askConfirm(String(data.error), { title: "Is it on GitHub already?", confirmLabel: "Post again" })) return send("issue", force, target, data.again);
+        setMessage(String(data.error));
+        return;
+      }
       if (r.status === 409 && data.needsConfirm) {
         setState("idle");
-        if (await askConfirm(String(data.error), { title: "Post it anyway?", confirmLabel: "Post anyway" })) return send("issue", true);
+        if (await askConfirm(String(data.error), { title: "Post it anyway?", confirmLabel: "Post anyway" })) return send("issue", true, target, again);
         setMessage("Not posted. Edit the text and try again.");
         return;
       }
       if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
       setState("done");
+      setTaken({ title, summary });
       const ref = data.outcome?.ref ?? "";
       setMessage(
         action === "issue"
@@ -179,11 +195,11 @@ export function ProposalCard(p: ProposalCardProps) {
       <div className="ll-grid">
         <label className="ll-field ll-wide">
           <span>Title</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} disabled={busy || sent} />
+          <input value={title} onChange={(e) => draft.set("title", e.target.value)} maxLength={160} disabled={busy || sent} />
         </label>
         <label className="ll-field ll-wide">
           <span>Summary</span>
-          <textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={2} maxLength={600} disabled={busy || sent} />
+          <textarea value={summary} onChange={(e) => draft.set("summary", e.target.value)} rows={2} maxLength={600} disabled={busy || sent} />
         </label>
         {p.detail ? (
           <details className="ll-why ll-wide">
