@@ -352,6 +352,7 @@ flow("tasks.typed", { server: "empty" }, async ({ page, phone, go }) => {
   await open("ATLAS-154");
   await afterWrite(page, dashboard.base, () => panel(page).getByRole("button", { name: "Comment", exact: true }).click());
   await eventually(async () => assert.equal(await comment.inputValue(), ""));
+  await panel(page).getByText("Half a sentence", { exact: true }).first().waitFor();
   await page.goBack();
   await open("ATLAS-154");
   assert.equal(await comment.inputValue(), "");

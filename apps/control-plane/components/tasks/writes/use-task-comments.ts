@@ -31,15 +31,15 @@ export function useTaskComments(taskId: string) {
     return () => clearInterval(t);
   }, [load]);
 
-  async function send() {
-    const v = text.trim();
+  async function send(typed = text) {
+    const v = typed.trim();
     if (!v || busy) return;
     setBusy(true);
     setError(null);
     try {
       const c = await addTaskComment(taskId, v);
       setComments((cs) => [...(cs ?? []), c]);
-      setText((now) => (now === text ? "" : now)); // what was typed since is another comment
+      setText((now) => (now === typed ? "" : now)); // what was typed since is another comment
       setTimeout(() => endRef.current?.scrollIntoView({ block: "nearest" }), 0);
     } catch (e) {
       setError(`Not saved: ${(e as Error).message}. Your text is still here.`);
