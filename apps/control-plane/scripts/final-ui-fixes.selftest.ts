@@ -1,6 +1,6 @@
 // Self-test: the fixes from the final v0.52 UI review (S2, S6).
 //   - S2: one hand-written inbox note with an unquoted colon in its title is skipped and named; the other notes
-//     are still listed, so Tasks and Inbox are not blanked; the warning row names the file.
+//     are still listed, so Tasks and Inbox are not blanked.
 //   - S6: a provider table that fails validation reads as a sentence, never as the schema's raw JSON; a message
 //     that already ends in a period does not get a second one.
 // Run: node --import tsx scripts/final-ui-fixes.selftest.ts
@@ -8,16 +8,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createElement as h } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { captureNote, listNotes, readNotes } from "@dodd/tasks";
 import { describeIssues, parseDashboardTable, parseTaskChip } from "../lib/dashboard-table";
 import { joinMessages } from "../lib/page-format";
 
 void (async () => {
-(globalThis as { React?: unknown }).React = await import("react");
-const { SkippedNotes } = await import("../components/inbox/SkippedNotes");
-
 let passed = 0;
 const failed: string[] = [];
 const check = (name: string, fn: () => void) => {
@@ -50,14 +45,6 @@ try {
     assert.equal(listNotes(content).length, 2);
   });
 
-  check("the warning row is one row that names the file; nothing is drawn when every note was read", () => {
-    const row = renderToStaticMarkup(h(SkippedNotes, { skipped: ["inbox/2026-12-13-ledger.md"] }));
-    assert.match(row, /1 note could not be read: <code>2026-12-13-ledger\.md<\/code>/);
-    assert.equal(row.match(/role="status"/g)?.length, 1);
-    const two = renderToStaticMarkup(h(SkippedNotes, { skipped: ["inbox/a.md", "inbox/b.md"] }));
-    assert.match(two, /2 notes could not be read: <code>a\.md, b\.md<\/code>/);
-    assert.equal(renderToStaticMarkup(h(SkippedNotes, { skipped: [] })), "");
-  });
 } finally {
   fs.rmSync(content, { recursive: true, force: true });
 }

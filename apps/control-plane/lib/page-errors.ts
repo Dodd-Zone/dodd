@@ -38,6 +38,8 @@ export const ROUTES: readonly string[] = [
   "inbox/archive",
   "inbox/events",
   "inbox/note",
+  "inbox/record",
+  "inbox/restore",
   "inbox/triage",
   "install/history",
   "install/update",

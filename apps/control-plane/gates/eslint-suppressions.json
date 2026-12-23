@@ -174,24 +174,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/inbox/NotePanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 10
-    }
-  },
-  "apps/control-plane/components/inbox/NoteProcess.tsx": {
-    "dodd/legacy-class": {
-      "count": 15
-    },
-    "dodd/raw-input": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/inbox/SkippedNotes.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/library/DeleteNoteButton.tsx": {
     "dodd/raw-button": {
       "count": 1
@@ -430,17 +412,6 @@
     },
     "dodd/raw-button": {
       "count": 4
-    }
-  },
-  "apps/control-plane/components/shell/ProcessModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 26
-    },
-    "dodd/raw-button": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 2
     }
   },
   "apps/control-plane/components/shell/Shell.tsx": {

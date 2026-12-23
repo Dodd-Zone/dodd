@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// POST /api/items/move-inbox reads an inbox item, copies it into a typed home and deletes it.
+// POST /api/items/move-inbox reads an inbox item, copies it into a typed home and moves it to the archive.
 // The id may name only a Markdown file directly in content/inbox, whatever the platform: the
 // Windows separator, "..", drive letters and colons must not reach another folder, and the
 // code checkout is not a valid home for an inbox item.

@@ -38,7 +38,7 @@ interface Common {
   current: string;
   /** The page inside it, when there is one. */
   currentPage: string;
-  /** Live counts per page id (Inbound, Versions and updates); hidden when null or 0. */
+  /** Live counts per page id (Inbox, Inbound, Versions and updates); hidden when null or 0. */
   badges: Record<string, number | null>;
   packs: PhonePackGroup[];
   /** The workspace owner's name (identity card). */

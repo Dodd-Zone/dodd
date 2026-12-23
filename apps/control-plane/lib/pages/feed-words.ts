@@ -109,7 +109,7 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
   "inbox.edited": ofNote("changed ", (row) => fields(row, { name: "file name" })),
   "inbox.archived": ofNote("archived ", ({ detail }) => after(detail)),
   "inbox.deleted": ofNote("", () => " moved to the trash"),
-  "inbox.restored": ofNote("", () => " restored from the trash"),
+  "inbox.restored": ofNote("", ({ detail }) => (detail === "back from the archive" ? " moved back to the Inbox" : " restored from the trash")),
   "inbox.triaged": ({ title, detail }) => {
     const tasks = /^became (.+)$/.exec(detail ?? "")?.[1]?.split(", ") ?? [];
     return tasks.length ? [`Note ${quoted(title)} became `, ...tasks.flatMap((id, i) => [...(i ? [", "] : []), key(id)])] : [`Note ${quoted(title)} processed`];
