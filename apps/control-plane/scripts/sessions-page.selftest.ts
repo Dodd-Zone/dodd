@@ -38,7 +38,7 @@ test("the Sessions page", async (t) => {
     forgetSessions();
     return load(address);
   };
-  const { foundIn, lengthWords, listed, rowOf, sessionAddress } = await import("../lib/pages/session-fields");
+  const { foundIn, lengthWords, listed, rowOf, sessionAddress, tellsMore } = await import("../lib/pages/session-fields");
   const titles = async (address: string) => (await loadSessionsPage(address)).rows.map((r) => r.title);
 
   await t.test("begins with the owner's own, newest first", async () => {
@@ -103,6 +103,7 @@ test("the Sessions page", async (t) => {
     assert.deepEqual(foundIn("The timeouts of a time-out", "time timeout"), ["The ", "timeout", "s of a ", "time", "-out"]);
     assert.deepEqual(foundIn("Overtime (a+b)", "time a+b"), ["Overtime (", "a+b", ")"], "words are found where they begin");
     assert.deepEqual(foundIn("nothing", "?"), ["nothing"]);
+    assert.deepEqual(["Queue worker", "… worker socket …", "The worker waits"].map((text) => tellsMore(text, "Queue worker socket timeout")), [false, false, true]);
   });
 
   await t.test("Show more asks for the next ones", async () => {

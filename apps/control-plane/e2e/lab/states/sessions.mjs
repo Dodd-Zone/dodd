@@ -13,24 +13,24 @@ export const P25 = {
   url: "/sessions",
   write: ({ ws, root }) => ({ env: writeSessions(ws, homes(root)) }),
   states: {
-    default: { expect: [NEWEST, LOG, "ATLAS ATLAS-142", "2 subagents", "Working now"], never: AGENTS },
+    default: { expect: [NEWEST, LOG, "ATLAS ATLAS-142", "2 subagents", "Working now", "48 min"], never: AGENTS },
     unfolded: {
       act: async ({ page }) => page.getByRole("button", { name: /^2 subagents/ }).click(),
-      expect: [...SUBAGENTS, "Done"],
+      expect: [...SUBAGENTS, "Done", "19 min"],
     },
     "by-me": "the same as default: the list begins with the owner's own",
-    "by-agents": { url: "/sessions?by=agents", expect: [...AGENTS, "Job"], never: OWN },
+    "by-agents": { url: "/sessions?by=agents", expect: [...AGENTS, "Job", "26 min"], never: OWN },
     all: { url: "/sessions?by=all", expect: [...AGENTS, "10 of 10 shown", NEWEST] },
     live: { url: "/sessions?status=active", expect: ["Working now", "1 of 10 shown"], never: LOG },
     "words-found": { url: "/sessions?q=timeout", expect: [(page) => page.locator(".dodd-session-excerpt mark"), "5 of 10 shown"], never: "NOVA rates refresh" },
     "stopped-early": {
-      // The file of a subagent can't be read, so its session is never searched to the end.
-      change: ({ root }) => { const { scan } = files(homes(root)); fs.rmSync(scan); fs.mkdirSync(scan); },
-      url: "/sessions?q=timeout", expect: [/^Searched \d of 7 sessions$/],
+      // A file stands where the search keeps its index.
+      change: ({ block }) => block(".dodd/cache/sessions-index"),
+      url: "/sessions?q=timeout", expect: ["Searched 0 of 7 sessions", "Nothing found, but not every session could be searched"],
     },
-    open: { url: `/sessions?session=${RETRY}`, expect: [NEWEST, "The worker hits a hard request timeout"] },
+    open: { url: `/sessions?session=${RETRY}`, expect: [NEWEST, "48 min", "The worker hits a hard request timeout"] },
     "very-long": {
-      change: ({ root }) => writeClaude(homes(root), claudeId(1), [NEWEST, ...Array.from({ length: 700 }, (_, i) => `Part ${i + 1} is done.`)], { ago: 60_000, minutes: 600 }),
+      change: ({ root }) => writeClaude(homes(root), claudeId(1), [NEWEST, ...Array.from({ length: 700 }, (_, i) => `Part ${i + 1} is done.`)], { ago: 60_000, minutes: 600, talk: true }),
       url: `/sessions?session=${RETRY}`, expect: [NEWEST, /messages? in the middle are not shown/],
     },
     "session-gone": { url: `/sessions?session=claude-code:${claudeId(999)}`, expect: ["Session not found", NEWEST] },

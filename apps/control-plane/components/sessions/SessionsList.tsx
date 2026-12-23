@@ -16,7 +16,7 @@ import { writeFilters } from "@/lib/filter-params";
 import { notThere, specOf } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
 import {
-  filtersOf, foundIn, isNarrowed, lengthWords, limitSpec, listed, MOST, PAGE, readSessionsAddress, rowOf, sessionFields, WHERE,
+  filtersOf, foundIn, isNarrowed, lengthWords, tellsMore, limitSpec, listed, MOST, PAGE, readSessionsAddress, rowOf, sessionFields, WHERE,
   type ListedSession, type SessionValues,
 } from "@/lib/pages/session-fields";
 import type { SessionsPage } from "@/lib/pages/sessions";
@@ -41,8 +41,8 @@ const write = (patch: Partial<typeof CLEAR>) => {
   writeFilters(Object.fromEntries(Object.entries(spec).filter(([name]) => name in patch)), patch as Record<string, string>);
 };
 
-/** Reads the page again by itself while somebody looks at it. */
-function useReadAgain(asOf: string | undefined, soon: boolean, read: () => void) {
+/** Reads the page again by itself while somebody looks at it. `reads`: how often it was read, so that each answer sets the clock anew. */
+function useReadAgain(asOf: string | undefined, reads: number, soon: boolean, read: () => void) {
   const latest = useRef(read);
   useEffect(() => { latest.current = read; });
   useEffect(() => {
@@ -57,7 +57,7 @@ function useReadAgain(asOf: string | undefined, soon: boolean, read: () => void)
       clearInterval(clock);
       document.removeEventListener("visibilitychange", back);
     };
-  }, [asOf, soon]);
+  }, [asOf, reads, soon]);
 }
 
 function Excerpt({ text, words }: { text: string; words: string }) {
@@ -87,7 +87,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
   const more = values.limit !== read?.limit;
   const { reading, failed, retry } = useFeedRead(query.toString(), wanted, view?.read, more);
   const building = Boolean(view?.search?.building);
-  useReadAgain(last?.asOf, building || (reads < EARLY_READS && Boolean(view?.rows.some((s) => s.activeMs === null))), retry);
+  useReadAgain(last?.asOf, reads, building || (reads < EARLY_READS && Boolean(view?.rows.some((s) => s.activeMs === null))), retry);
   const filtering = reading && filtersOf(wanted!) !== filtersOf(view!.read);
 
   const [folds, setFolds] = useState<Record<string, boolean>>({});
@@ -101,7 +101,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
   const unfinished = search && search.searched < search.of ? search : null;
   const none = !narrowed ? (view?.all ? "You have not started a session yet" : "No sessions yet. Sessions of Claude Code and Codex on this computer appear here by themselves.")
     : read?.where.includes("antigravity") ? "Sessions of Antigravity are not in this list"
-    : unfinished?.building ? "Nothing found so far. The search is still being prepared."
+    : unfinished ? (unfinished.building ? "Nothing found so far. The search is still being prepared." : "Nothing found, but not every session could be searched")
     : `No sessions match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`;
   const start = narrowed || view?.all ? (
     <Button onClick={(e) => {
@@ -122,7 +122,7 @@ export function SessionsList({ view: given }: { view?: Loading<SessionsPage> }) 
       className={s.parent === null ? undefined : "dodd-subagent"}
       lead={s.parent === null ? <Tag label={WHERE[s.where]} kind="kind" /> : "Subagent"}
       recordKey={s.parent === null ? [s.project, s.taskKey].filter(Boolean).join(" ") || undefined : undefined}
-      note={s.excerpt ? <Excerpt text={s.excerpt} words={read?.q ?? ""} /> : undefined}
+      note={s.excerpt && tellsMore(s.excerpt, s.title) ? <Excerpt text={s.excerpt} words={read?.q ?? ""} /> : undefined}
       meta={[<Time key="at" value={s.lastAt} {...clock} format="ago" exact="row" />, lengthWords(s.activeMs)]}
       status={statusOf(s)}
       actions={s.parent === null && s.subagents ? (

@@ -25,6 +25,6 @@
   .dodd-page[data-list='sessions'] .dodd-row.dodd-subagent { margin-inline-start: var(--dodd-space-lg); }
   .dodd-page[data-list='sessions'] .dodd-row.dodd-subagent > [data-part='lead'] { margin-inline-start: 0; order: -3; }
   .dodd-row.dodd-subagent > [data-part='main'] { padding-inline-start: 0; }
-  /* The arrow ends where the tag above it does. */
-  .dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] { margin-inline-end: calc(-1 * var(--dodd-space-md)); }
+  /* The arrow ends where the tag above it does, and what is pressed is higher than the line it stands on. */
+  .dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] { margin: calc(-1 * var(--dodd-space-md)) calc(-1 * var(--dodd-space-md)) calc(-1 * var(--dodd-space-md)) auto; }
 }

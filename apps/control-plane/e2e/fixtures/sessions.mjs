@@ -29,17 +29,16 @@ export const SUBAGENTS = ["Bank B log scan", "Idempotency key check"];
 
 const homesOf = (root) => ({ claude: path.join(root, "claude"), codex: path.join(root, "codex") });
 const claudeFile = (root, id) => path.join(homesOf(root).claude, "projects", "atlas-api", `${id}.jsonl`);
-/** The files of one session and its subagents, for a spec or a state that changes them. */
+/** The file of the live session and the folder of Codex, for a spec or a state that changes them. */
 export const files = (root) => ({
   retry: claudeFile(root, claudeId(1)),
-  scan: path.join(homesOf(root).claude, "projects", "atlas-api", claudeId(1), "subagents", `${SCAN}.jsonl`),
   codexHome: path.join(homesOf(root).codex, "sessions"),
 });
 
-/** One line of a transcript every ten minutes, from the first message to the last. */
-function timed(end, minutes, said) {
+/** One line of a transcript every ten minutes, from the first message to the last. `talk`: the two take turns; else all but the first is the agent's. */
+function timed(end, minutes, said, talk) {
   const n = Math.max(said.length, Math.ceil(minutes / 10) + 1);
-  return Array.from({ length: n }, (_, i) => ({ at: new Date(end - Math.round((minutes * (n - 1 - i)) / (n - 1 || 1)) * MINUTE).toISOString(), me: i === 0, text: said[i] ?? `Step ${i} is done.` }));
+  return Array.from({ length: n }, (_, i) => ({ at: new Date(end - Math.round((minutes * (n - 1 - i)) / (n - 1 || 1)) * MINUTE).toISOString(), me: talk ? i % 2 === 0 : i === 0, text: said[i] ?? `Step ${i} is done.` }));
 }
 function write(file, lines, end) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -51,8 +50,8 @@ const claudeLines = (id, cwd, lines, more = {}) => lines.map(({ at, me, text }) 
   message: me ? { role: "user", content: text } : { role: "assistant", model: "claude-sonnet-5-5", stop_reason: "end_turn", content: [{ type: "text", text }], usage: { input_tokens: 900, output_tokens: 200 } },
 }));
 
-export function writeClaude(root, id, said, { ago = 0, minutes = 20, entrypoint = "cli", end = Date.now() - ago } = {}) {
-  write(claudeFile(root, id), claudeLines(id, path.join(root, "atlas-api"), timed(end, minutes, said), { entrypoint }), end);
+export function writeClaude(root, id, said, { ago = 0, minutes = 20, entrypoint = "cli", talk = false, end = Date.now() - ago } = {}) {
+  write(claudeFile(root, id), claudeLines(id, path.join(root, "atlas-api"), timed(end, minutes, said, talk), { entrypoint }), end);
 }
 function writeSubagent(root, parent, name, description, said, { ago, minutes, finished }) {
   const base = path.join(homesOf(root).claude, "projects", "atlas-api", parent, "subagents", name);

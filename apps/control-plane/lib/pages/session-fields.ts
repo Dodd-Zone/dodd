@@ -96,6 +96,9 @@ export function lengthWords(ms: number | null): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")} min`;
 }
 
+/** The place that the search found is not just the title again. */
+export const tellsMore = (excerpt: string, title: string) => !title.includes(excerpt.replace(/^…|…$/g, "").trim());
+
 /** The text in pieces, where every second one begins a word with something that was searched for. */
 export function foundIn(text: string, words: string): string[] {
   const terms = words.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
