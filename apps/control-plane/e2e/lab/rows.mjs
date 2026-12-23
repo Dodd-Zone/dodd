@@ -63,7 +63,8 @@ const ROWS = [
  */
 export async function pagesIn(folder, rows) {
   const from = {}, pages = {};
-  for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".mjs")).sort()) {
+  for (const file of fs.readdirSync(folder).sort()) {
+    if (!file.endsWith(".mjs")) throw new Error(`${file} is no .mjs file, so nothing in it would be found`);
     const found = Object.entries(await import(pathToFileURL(path.join(folder, file)).href));
     if (!found.length) throw new Error(`${file} exports no row`);
     for (const [row, page] of found) {
