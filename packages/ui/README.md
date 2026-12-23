@@ -90,7 +90,7 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 | **Key** | `value` (missing: "–") | `--key-width` | none |
 | **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
 | **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
-| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as` | `--working-now-gap` | `glyph`, `label` |
+| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as`, `of` | `--working-now-gap` | `glyph`, `label` |
 | **Risk mark** (React only) | `risk` (`public`, `outside`) | `--risk-mark-gap` | `label` |
 | **Time** | `value`, `now`, `timeZone`, `format`, `exact` | `--time-height` | `control`, `text`, `exact`, `tip` |
 
@@ -494,7 +494,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | --- | --- | --- | --- |
 | **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `tags`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `tags`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
-| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
+| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as`, `of` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions` (reads "2 waiting"; with its `atLeast`, "2+ waiting"), `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
 | **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `urgent` (a larger label, and the count as a Count badge: what needs the owner; also needs `count-badge.css`), `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |

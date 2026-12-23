@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { OwnerMark, type OwnerMarkProps } from '../owner-mark/OwnerMark.tsx';
 import type { ProgressOptions } from '../progress/tree.ts';
 import { Tag } from '../tag/Tag.tsx';
-import { countOf, NO_TEXT } from '../text.ts';
+import { countOf, NO_TEXT, textOf } from '../text.ts';
 import { Time } from '../time/Time.tsx';
 import type { TimeInput } from '../time/words.ts';
 import { WorkingNow, type WorkingNowProps } from '../working-now/WorkingNow.tsx';
@@ -96,7 +96,7 @@ export function MissionRow({ progress, session, lastActivity, waiting, now, time
       {...row}
       progress={progress.total === 0 ? null : { ...progress, label: 'Checkpoints', figure: 'of' }}
       meta={[
-        session ? <WorkingNow {...session} now={now} timeZone={timeZone} as={row.as} /> : null,
+        session ? <WorkingNow {...session} now={now} timeZone={timeZone} as={row.as} of={textOf(row.title)} /> : null,
         time(lastActivity, 'ago', { now, timeZone }),
         waiting && waiting.count !== 0 ? <RowFact text={`${countOf(waiting.count) ?? NO_TEXT} waiting`} href={waiting.href} tone="attention" as={row.as} /> : null,
       ]}

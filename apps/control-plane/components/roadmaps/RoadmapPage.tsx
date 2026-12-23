@@ -124,9 +124,9 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
       note={notes.length ? notes.join(" · ") : null}
       meta={[
         tie.waiting.length ? (
-          <RowFact key="decide" as={Link} tone="attention" text="Decide in Review" href={question!.href} />
+          <RowFact key="decide" as={Link} tone="attention" text="Decide in Review" href={question!.href} of={step.title} />
         ) : tie.working.length ? (
-          <WorkingNow key="working" as={Link} {...clock} startedAt={tie.working[0]!.startedAt ?? clock.now} href={tie.working[0]!.href} />
+          <WorkingNow key="working" as={Link} {...clock} startedAt={tie.working[0]!.startedAt ?? clock.now} href={tie.working[0]!.href} of={step.title} />
         ) : late ? (
           <RowFact key="late" tone="attention" text={`${late} ${late === 1 ? "day" : "days"} late`} />
         ) : null,
