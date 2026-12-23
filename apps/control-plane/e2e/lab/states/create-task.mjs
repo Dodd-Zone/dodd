@@ -3,7 +3,7 @@ import path from "node:path";
 import { writeAround, writeTasks } from "../../fixtures/tasks.mjs";
 
 const dialog = (page) => page.getByRole("dialog", { name: "Create task" });
-const text = (page, name) => dialog(page).getByRole("textbox", { name, exact: true });
+const text = (page, name) => dialog(page).getByRole("textbox", { name: new RegExp(`^${name}( \\(required\\))?$`) });
 const submit = (page) => dialog(page).getByRole("button", { name: "Create task", exact: true }).press("Enter");
 const TITLE = "Ask the bank for its retry window";
 const filled = async (page) => {

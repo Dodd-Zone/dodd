@@ -404,7 +404,7 @@ const making = (page) => {
   const opener = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
   return {
     dialog, button, opener,
-    text: (name) => dialog.getByRole("textbox", { name, exact: true }),
+    text: (name) => dialog.getByRole("textbox", { name: new RegExp(`^${name}( \\(required\\))?$`) }),
     box: (name) => dialog.getByRole("combobox", { name, exact: true }),
     submit: () => button("Create task").press("Enter"),
     open: async () => {
