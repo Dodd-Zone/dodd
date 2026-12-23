@@ -10,7 +10,7 @@
 .dodd-session-excerpt > mark { border-radius: var(--dodd-radius-sm); background: var(--dodd-color-tint-amber); color: var(--dodd-color-text); }
 
 /* The arrow stands after the number, as in frame 0056. */
-.dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] button { white-space: nowrap; }
+.dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] [data-part='label'] { display: inline-flex; align-items: center; gap: var(--dodd-space-xs); white-space: nowrap; }
 .dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] button[aria-expanded='true'] svg { rotate: 180deg; }
 
 /* A search is on its way. The words stand over the first row and take no room, so nothing moves. */
@@ -25,4 +25,6 @@
   .dodd-page[data-list='sessions'] .dodd-row.dodd-subagent { margin-inline-start: var(--dodd-space-lg); }
   .dodd-page[data-list='sessions'] .dodd-row.dodd-subagent > [data-part='lead'] { margin-inline-start: 0; order: -3; }
   .dodd-row.dodd-subagent > [data-part='main'] { padding-inline-start: 0; }
+  /* The arrow ends where the tag above it does. */
+  .dodd-page[data-list='sessions'] .dodd-row > [data-part='actions'] { margin-inline-end: calc(-1 * var(--dodd-space-md)); }
 }

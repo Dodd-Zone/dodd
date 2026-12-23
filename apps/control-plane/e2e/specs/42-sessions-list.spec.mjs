@@ -46,7 +46,7 @@ const said = async (page, words) => (await row(page, words).innerText()).replace
 const search = (page) => page.getByRole("searchbox", { name: "Search sessions" });
 const total = (page, n) => eventually(async () => assert.equal(await rows(page).count(), n));
 const titles = (page) => links(page).allTextContents();
-const panel = (page) => page.locator(".dodd-page .rg-inspector, [role='dialog']").last();
+const panel = (page) => page.locator(".c-inspector");
 const toggle = (page) => page.getByRole("button", { name: `2 subagents of ${NEWEST}` });
 /** The search answers from an index that a program of its own builds after the first question. */
 const searched = (page) => eventually(async () => assert.equal(await page.getByText(/^Searched \d+ of/).count(), 0), { timeout: 30_000 });
@@ -83,11 +83,15 @@ flow("sessions.list", { server: "empty" }, async ({ page, phone, go }) => {
 flow("sessions.started-by", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url());
   await total(page, 7);
-  if (phone) await page.getByRole("button", { name: /^Filters/ }).click();
-  const by = page.getByRole("combobox", { name: /^Started by/ });
-  await by.click();
-  assert.deepEqual(await page.getByRole("option").allTextContents(), ["Me", "Agents", "All"]);
-  await page.getByRole("option", { name: "Agents", exact: true }).click();
+  if (phone) {
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    assert.equal(await page.getByRole("radio", { name: "Me", exact: true }).isChecked(), true);
+    await page.getByRole("radio", { name: "Agents", exact: true }).check();
+  } else {
+    await page.getByRole("combobox", { name: /^Started by/ }).click();
+    assert.deepEqual(await page.getByRole("option").allTextContents(), ["Me", "Agents", "All"]);
+    await page.getByRole("option", { name: "Agents", exact: true }).click();
+  }
   await total(page, 3);
   assert.equal(query(page), "?by=agents");
   assert.deepEqual((await titles(page)).sort(), [...AGENTS].sort());

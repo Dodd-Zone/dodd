@@ -44,7 +44,7 @@ flow("phone.filters", phone, async ({ page, go }) => {
   await page.getByRole("option", { name: "Codex", exact: true }).click();
   await page.waitForURL((url) => url.searchParams.get("where") === "codex");
   await settle(page);
-  assert.match(await filters.innerText(), /1/);
+  assert.match(await filters.innerText(), /2/, "with Started by, which begins at Me");
   // At 320px the search keeps its room beside the button.
   await page.setViewportSize({ width: 320, height: 640 });
   await eventually(async () => {

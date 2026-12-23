@@ -82,7 +82,7 @@ export function writeNoSessions(ws, root) {
   put(path.join(ws, "dodd.config.yaml"), "moduleRoots: []\nidentity:\n  name: Avery Lane\n");
   put(path.join(ws, "content", "tasks", "settings.yaml"), `projects:\n${["ATLAS", "HELIX", "NOVA", "ORBIT", "PULSE", "VERGE"].map((key) => `  - { key: ${key}, name: ${key} }`).join("\n")}\n`);
   const { claude, codex } = homesOf(root);
-  for (const dir of [claude, codex]) fs.mkdirSync(dir, { recursive: true });
+  for (const dir of [claude, codex, path.join(root, "atlas-api"), path.join(root, "helix")]) fs.mkdirSync(dir, { recursive: true });
   return { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex };
 }
 
