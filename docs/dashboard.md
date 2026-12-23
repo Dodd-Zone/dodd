@@ -653,7 +653,7 @@ URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left o
 | `project` | one or more keys, comma separated, aliases included; `none` for tasks without a project |
 | `owner` | `me`, `agent` |
 | `status` | `open` (first), `closed` (every closed status), `all`, or one or more status ids |
-| `sort` | `due` (first), `priority`, `updated`, `created`, `title` |
+| `sort` | `due` (first; the projects then stand by their earliest date), `priority`, `updated`, `created`, `title` |
 | `q` | words in the id, key, title, project, labels or notes |
 | `task` | the open task |
 | `due` | `overdue`, `today`, `week` (today to 7 days ahead), `none` |
