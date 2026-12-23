@@ -126,6 +126,31 @@ async function main() {
     assert.equal((await rows("?agent=codex&all=true")).find((r) => r.sessionId === ID.codexB)?.root, codexB);
     assert.equal((await (await get("?agent=codex&detail=" + ID.codexB)).json()).sessionId, ID.codexB);
 
+    // Whose sessions: chosen in every root before the cap, so newer worker sessions of one root hide nothing of the other.
+    {
+      const workers = [1, 2, 3].map((n) => `c1aude00-0000-4000-8000-0000000000e${n}`);
+      workers.forEach((id, i) => {
+        claudeTranscript(i ? claudeB : claudeA, id, "whale");
+        const file = path.join(i ? claudeB : claudeA, "projects", "C--fixture", id + ".jsonl");
+        fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("Why does the", '[T3 Code: the agent in T3 thread \\"0a1b\\" sent this message, not the user.] Why does the'));
+        const later = new Date(Date.now() + 60_000);
+        fs.utimesSync(file, later, later);
+      });
+      const mine = [ID.onlyA, ID.onlyB, ID.dup].sort();
+      assert.deepEqual(await ids("?limit=3"), workers, "without by the newest are listed, and those are the worker sessions");
+      assert.deepEqual(await ids("?limit=3&by=me"), mine);
+      assert.deepEqual(await ids("?limit=4&by=agents"), workers);
+      assert.deepEqual(await ids("?limit=30&by=all"), [...mine, ...workers].sort());
+      assert.deepEqual(await ids("?filter=worker&by=me"), mine, "a search too");
+      assert.deepEqual(await ids("?filter=worker&by=agents"), workers);
+      assert.equal((await get("?by=nobody")).status, 400, "an unknown value is refused");
+      // By its address a worker session opens, whatever the list shows. (Its own limit: the plain list was cached before these files.)
+      assert.deepEqual(await ids("?limit=31&by=me&id=" + workers[0]), [workers[0]]);
+      const opened = await (await get("?by=me&detail=" + workers[1])).json();
+      assert.deepEqual([opened.sessionId, opened.startedBy, opened.ranIn], [workers[1], "agent", null]);
+      workers.forEach((id, i) => fs.rmSync(path.join(i ? claudeB : claudeA, "projects", "C--fixture", id + ".jsonl")));
+    }
+
     // Unreadable or removed key: back to the primary home only.
     fs.writeFileSync(machine, "version: 1\nagentHomes: [not, a, mapping]\n");
     assert.deepEqual(await ids(), [ID.onlyA, ID.dup].sort(), "an invalid registry adds no root");
