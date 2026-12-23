@@ -9,7 +9,7 @@ import { ApiError, createTask, dueLabel, parseQuickAdd, type Task } from "@/lib/
 import { useWorkspaceToday } from "@/components/shell/WorkspaceClock";
 import { Icon } from "@/components/ui/Icon";
 import { Combobox } from "@/components/primitives/Combobox";
-import { useTyped } from "@/lib/typed-text";
+import { afterSending, useTyped } from "@/lib/typed-text";
 
 export function QuickAdd({
   projects,
@@ -48,7 +48,7 @@ export function QuickAdd({
         ...(parsed.due ? { due: parsed.due } : {}),
         ...(parsed.scheduled ? { scheduled: parsed.scheduled } : {}),
       });
-      setLine("");
+      setLine(afterSending(line, ""));
       onCreated(t);
     } catch (e) {
       setError(e instanceof ApiError && e.issues.length ? e.issues.map((i) => `${i.field}: ${i.message}`).join("; ") : (e as Error).message);
