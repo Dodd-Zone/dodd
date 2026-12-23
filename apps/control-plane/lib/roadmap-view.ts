@@ -37,6 +37,8 @@ export interface Step {
   prs: PrLink[];
   /** Its other links. */
   links: { href: string; label: string }[];
+  /** Links that are no address, such as a file of the workspace: shown as text. */
+  files: string[];
 }
 export interface Section {
   id: string;

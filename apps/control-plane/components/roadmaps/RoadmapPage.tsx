@@ -49,8 +49,8 @@ const FIELDS: ListFields<Step> = {
   status: { kind: "filter", label: "Status", param: one(STEP_FILTERS.map((f) => f.value), "open"), options: STEP_FILTERS },
 };
 const EMPTY_TIE: Tie = { waiting: [], working: [] };
-/** What the page names itself where it can't read it (its streams and its steps' tasks), and what hides nothing of its steps. */
-const NAMED = ["tasks", "roadmap", "mission", "project", "inbound"];
+/** What can say something of a step here and that the page doesn't name itself. */
+const TIED = ["presence", "review", "question", "candidate", "proposal"];
 
 interface Clock {
   now: number;
@@ -93,6 +93,7 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
     step.drift,
     step.unproven ? "No proof: the note does not say what was checked" : null,
     step.note,
+    ...step.files,
   ].filter(Boolean);
   const ago = (iso: string) => timeWords({ ...clock, value: iso, format: "ago" })?.text ?? "earlier";
   return (
@@ -111,7 +112,7 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
                 <Tag label={prWords(pr, clock.now, ago)} />
               </a>
             ))}
-            {step.links.map((l) => <TextLink key={l.href} href={l.href} label={l.label} kind="external" />)}
+            {step.links.map((l) => <span key={l.href} className="rp-link"><TextLink href={l.href} label={l.label} kind="external" /></span>)}
           </>
         ) : null
       }
@@ -172,6 +173,8 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   const q = String(values.q).trim();
   const status = values.status as StepStatusFilter;
   const filtered = Boolean(q) || status !== "open";
+  // "All" without a search hides nothing, also not a stream without steps.
+  const narrowed = Boolean(q) || (status !== "open" && status !== "all");
 
   const search = useRef<HTMLInputElement>(null);
   useSearchFocus(search);
@@ -182,7 +185,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     stream,
     phases: stream.phases.map((phase) => ({ phase, steps: phase.steps.filter((s) => matches(s, status, q)) })).filter((p) => p.steps.length),
   }));
-  const shown = kept.filter(({ stream, phases }) => stream.error || phases.length || !filtered);
+  const shown = kept.filter(({ stream, phases }) => stream.error || phases.length || !narrowed);
 
   // Which streams are open. Decided when a stream is first drawn under a filter and kept from then on, so that a change on disk
   // folds nothing under the reader.
@@ -208,8 +211,13 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     const stream = view.streams.find((s) => s.anchor === target || s.phases.some((p) => p.anchor === target));
     if (!stream) return setTarget(null);
     const phase = stream.phases.find((p) => p.anchor === target);
+    // A phase without steps is never drawn: the link leads to its stream.
+    if (phase && !phase.steps.length) return setTarget(stream.anchor);
     const drawn = shown.find((s) => s.stream === stream);
-    if (!drawn || (phase && !drawn.phases.some((p) => p.phase === phase))) return set({ status: "all", q: "" });
+    if (!drawn || (phase && !drawn.phases.some((p) => p.phase === phase))) {
+      // Once: what "All" without a search doesn't draw, nothing draws.
+      return status === "all" && !q ? setTarget(null) : set({ status: "all", q: "" });
+    }
     if (!open[stream.id]) return fold(stream.id, true);
     const at = document.getElementById(target);
     if (!at) return;
@@ -229,6 +237,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
   useListSteps(list, { id: panel.id, of: (row: never) => row, open: panel.open }, linked);
 
   const streams = view.streams;
+  const unread = view.damaged && !streams.length;
   const closedByHand = view.status === "complete" && view.done < view.total;
   const openSteps = view.total - view.done;
   const trail = view.project
@@ -246,7 +255,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           recordKey={view.project}
           status={STATUS[view.status] ?? view.status}
           facts={[
-            <span key="updated">{view.updated ? <>Updated <Time {...clock} value={view.updated} format="ago" /> · </> : null}{view.total ? `${view.pct}% done` : "No steps yet"}</span>,
+            unread ? null : <span key="updated">{view.updated ? <>Updated <Time {...clock} value={view.updated} format="ago" /> · </> : null}{view.total ? `${view.pct}% done` : "No steps yet"}</span>,
             view.drift ? (
               <Tooltip key="drift" text={driftTip(view.drift)} press="toggle">
                 <Button variant="quiet" className="rp-drift" icon="alert-triangle" aria-label={`${driftWords(view.drift)}. ${driftTip(view.drift)}`}>
@@ -257,7 +266,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
             closedByHand ? <span key="closed">Closed by hand, {openSteps} {openSteps === 1 ? "step" : "steps"} still open</span> : null,
             view.unproven ? <span key="proof">{view.unproven} done without proof</span> : null,
           ]}
-          aside={view.prLine ? <PullRequestRefresh slug={view.slug} summary={view.prLine} onDone={changed} /> : null}
+          aside={view.prLine ? <PullRequestRefresh slug={view.slug} summary={view.prLine} /> : null}
           details={
             view.summary || streams.length > 1 ? (
               <>
@@ -291,11 +300,11 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           }]}
           active={status !== "open" ? 1 : 0}
           onClear={filtered ? () => set({ q: "", status: "open" }) : undefined}
-          view={<span className="rp-total">{totalWords(streams, openSteps)}</span>}
+          view={unread ? null : <span className="rp-total">{totalWords(streams, openSteps)}</span>}
         />
         <div className="rp-body">
           {failed}
-          <TiesNote ties={ties} asOf={view.asOf} named={NAMED} focusAfter={list} />
+          <TiesNote ties={ties} asOf={view.asOf} sources={TIED} focusAfter={list} />
           {view.partial.length ? <InlineAlert tone="partial" text="Some of this roadmap can't be read" sources={view.partial} onRetry={refresh} retrying={refreshing} focusAfter={list} /> : null}
           <div ref={list} data-part="rows" className="dodd-focus rp-streams" role="group" aria-label="Steps" tabIndex={-1}>
             {shown.map(({ stream, phases }) => (
@@ -321,7 +330,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
                       {stream.summary ? <p className="rp-summary">{stream.summary}</p> : null}
                       {stream.stale ? <p className="rp-note">Not updated since <Time {...clock} value={stream.stale} format="date" />.</p> : null}
                       {phases.map(({ phase, steps }) => <PhaseRows key={phase.anchor} stream={stream} phase={phase} steps={steps} slug={view.slug} ties={ties.now?.steps} today={view.today} clock={clock} panel={panel} />)}
-                      {phases.length ? null : <p className="rp-note">{filtered ? "No step matches." : stream.total ? "Every step is done." : "No steps yet."}</p>}
+                      {phases.length ? null : <p className="rp-note">{narrowed ? "No step matches." : stream.total ? "Every step is done." : "No steps yet."}</p>}
                       {stream.next ? <Text html={stream.next} /> : null}
                       <Sections sections={stream.sections} />
                     </Disclosure>
@@ -333,7 +342,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
             {streams.length && !shown.length ? (
               <EmptyState text="No steps match these filters" action={<Button onClick={() => { set({ q: "", status: "open" }); search.current?.focus(); }}>Clear filters</Button>} />
             ) : null}
-            {streams.length ? null : <EmptyState text="This roadmap has no streams yet" />}
+            {streams.length || unread ? null : <EmptyState text="This roadmap has no streams yet" />}
           </div>
           <Sections sections={view.sections} />
         </div>

@@ -45,7 +45,7 @@ export function writeRoadmapPage(ws) {
   stream(ws, SLUG, "payouts", "Payouts", [
     ["1", "Retries", [
       step("1.1", "Retry failed payouts", "doing", { task: "T-0001", links: [PR] }),
-      step("1.2", "Alert on stuck payouts", "todo", { task: "T-0002" }),
+      step("1.2", "Alert on stuck payouts", "todo", { task: "T-0002", links: ["https://example.com/runbook"] }),
       step("1.3", "Choose the retry limit", "waiting", { task: "T-0003" }),
       step("1.4", "Old dashboard", "dropped"),
     ]],

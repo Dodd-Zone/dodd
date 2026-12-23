@@ -84,6 +84,9 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
   await expectAccessible(page);
   await expectNotClipped(page, { scope: "main" });
   if (phone) await expectTargets(page, { scope: ".dodd-roadmap", allow: ".dodd-row a[data-part=title]" }); // the title's link covers its whole row
+  // What drift means shows on a press, too.
+  await page.getByRole("button", { name: /^Drifting/ }).click();
+  await page.getByRole("tooltip").filter({ hasText: "says something else" }).waitFor();
 
   await go(url(SLUG, "?status=all"));
   assert.equal(await rows(page).count(), 12);
@@ -132,6 +135,47 @@ flow("roadmap.links", { server: "empty" }, async ({ page, go }) => {
   await eventually(async () => assert.equal(await isOpen(page, "Ledger"), true));
   await eventually(async () => assert.match(await focused(page), /Ledger/));
   await shows(region(page, "Ledger"), /Every step is done\./);
+});
+
+// A stream and a phase that have no step yet: a link to them opens the stream under every filter, and the page comes to rest.
+flow("roadmap.empty-target", { server: "empty" }, async ({ page, go }) => {
+  const file = path.join(ws, "content", "roadmaps", SLUG, "streams", "planned.yaml");
+  put(ws, `content/roadmaps/${SLUG}/streams/planned.yaml`, 'stream: planned\ntitle: Planned\nphases:\n  - id: "1"\n    title: Later\n    items: []\n');
+  try {
+    for (const status of ["all", "done"]) {
+      await go(url(SLUG, `?status=${status}`));
+      await cards(page).getByRole("link", { name: "Planned" }).click();
+      await eventually(async () => assert.equal(await isOpen(page, "Planned"), true));
+      await eventually(async () => assert.match(await focused(page), /Planned/));
+    }
+    await go(url(SLUG, "#phase-planned-1"));
+    await eventually(async () => assert.equal(await isOpen(page, "Planned"), true));
+    await search(page).fill("atlas-2");
+    await eventually(async () => assert.equal(await rows(page).count(), 1));
+    assert.equal(await search(page).inputValue(), "atlas-2");
+  } finally {
+    fs.rmSync(file);
+  }
+});
+
+// What waits is said after the page: no row moves when it arrives, also where a row is a card.
+flow("roadmap.late-ties", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
+  const tie = { waiting: [{ id: "question:Q-late", kind: "question", title: "Which one?", href: "/review?item=question%3AQ-late", since: null, askedBy: null }], working: [] };
+  let answer;
+  const held = new Promise((done) => { answer = done; });
+  const steps = Object.fromEntries(["payouts:1.1", "payouts:1.2", "payouts:1.3"].map((step) => [`${SLUG}/${step}`, tie]));
+  await page.route("**/api/ties**", async (route) => {
+    await held;
+    await route.fulfill({ json: { projects: {}, missions: {}, steps, partial: false, unread: [] } });
+  });
+  await go(url());
+  await row(page, "Write the refund rules").waitFor();
+  const tops = () => rows(page).evaluateAll((all) => all.map((r) => Math.round(r.getBoundingClientRect().top + window.scrollY)));
+  const before = await tops();
+  answer();
+  await eventually(async () => assert.equal(await page.getByRole("link", { name: "Decide in Review" }).count(), 3));
+  assert.deepEqual(await tops(), before, "no row moves under a thumb");
+  await expectTargets(page, { scope: ".dodd-roadmap", allow: ".dodd-row a[data-part=title]" });
 });
 
 flow("roadmap.filter", desktop, async ({ page, go }) => {

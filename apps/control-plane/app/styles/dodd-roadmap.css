@@ -81,10 +81,13 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
 @container (max-width: 750px) {
   .rp-phase .dodd-rows > .dodd-row { margin-top: 0; border-block-start-width: 0; border-inline-width: 0; border-radius: 0; background: transparent; }
   .rp-phase .dodd-row [data-part='cell']:has(> .rp-open) { display: none; }
+  /* What waits or works is said late: it stands on the mark's line and adds none, so that no row moves under a thumb. */
+  .rp-phase .dodd-row > [data-part='lead'] { order: -2; }
+  .rp-phase .dodd-row > [data-part='meta'] { order: -1; justify-content: flex-end; align-items: center; height: var(--dodd-type-meta-line); }
 }
-/* A pull request's link is a thumb's size on a touch screen, and the row of one line stays as high as the others. */
+/* A step's links are a thumb's size on a touch screen, and the row of one line stays as high as the others. */
 @container (min-width: 751px) {
-  .rp-phase .rp-pr { margin-block: calc(-1 * var(--dodd-space-md)); }
+  .rp-phase :is(.rp-pr, .rp-link) { margin-block: calc(-1 * var(--dodd-space-md)); }
 }
 
 @media (max-width: 760px) {
@@ -93,5 +96,5 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
   .rp-mission-room, .rp-mission > a { max-width: 140px; }
 }
 @media (max-width: 760px), (pointer: coarse) {
-  .rp-mission > a, .rp-pr { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+  .rp-mission > a, .rp-pr, .rp-link > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
 }

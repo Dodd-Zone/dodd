@@ -23,7 +23,7 @@ const put = (rel: string, text: string) => {
   fs.writeFileSync(path.join(root, rel), text);
 };
 
-const step = (status: Step["status"], extra: Partial<Step> = {}): Step => ({ tie: null, title: "Retry payouts", status, ready: false, unproven: false, waitsOn: [], prs: [], links: [], ...extra });
+const step = (status: Step["status"], extra: Partial<Step> = {}): Step => ({ tie: null, title: "Retry payouts", status, ready: false, unproven: false, waitsOn: [], prs: [], links: [], files: [], ...extra });
 
 function counting() {
   const today = "2026-12-23";
@@ -67,7 +67,9 @@ function write() {
     '      - { step: "1.4", title: Shelved, status: dropped }',
     "",
   ].join("\n"), "mission: content/missions/2026-12-01-payouts/README.md\nnext: [Ship it]\n");
-  stream("beta", '      - { step: "1.1", title: Other, status: todo }\n');
+  stream("beta", '      - { step: "1.1", title: Other, status: todo, links: ["content/notes.md", "javascript:alert(1)", "https://example.com/a"] }\n');
+  put("content/roadmaps/flat/README.md", "---\ntype: roadmap\ntitle: Flat\n---\n");
+  put("content/roadmaps/flat/roadmap.yaml", "streams: [\n");
 }
 
 async function loading() {
@@ -88,7 +90,13 @@ async function loading() {
   const steps = stepsOf(alpha!);
   assert.match(steps[0]!.drift ?? "", /T-0001/);
   assert.match(steps[1]!.task?.lost ?? "", /can't be read/);
-  assert.match(steps[2]!.task?.lost ?? "", /no such task/);
+  // Not found by its reference, while a task file can't be read: it may be that one.
+  assert.match(steps[2]!.task?.lost ?? "", /some task files can't be read/);
+  const [other] = stepsOf(beta!);
+  assert.deepEqual([other!.links.map((l) => l.href), other!.files], [["https://example.com/a"], ["content/notes.md"]]);
+  // A roadmap whose own file is damaged says so: it isn't empty.
+  const flat = await loadRoadmapPage("flat");
+  assert.deepEqual([flat.damaged, flat.streams.length, flat.partial.length], [true, 0, 1]);
   assert.equal((await loadRoadmapPage("nope")).missing, true);
 
   // A damaged stream is named, without a path of this computer, and the other one stands.
@@ -122,6 +130,10 @@ function notAllowed() {
   assert.equal(stream.streams!.find(([id]) => id === "alpha")![1], "");
   const folder = ask("readdirSync", "roadmaps/pay/streams");
   assert.ok(folder.error && !folder.missing, "a folder that may not be listed is no empty roadmap");
+  assert.match(folder.error.reason, /^content\/roadmaps\/pay\/streams can't be read: the system says EACCES\./);
+  assert.ok(!folder.error.reason.includes(root), "no path of this computer");
+  const tasks = ask("readdirSync", "content/tasks");
+  assert.ok(tasks.error && !tasks.error.reason.includes(root), tasks.error?.reason ?? "the tasks folder");
 }
 
 void (async () => {

@@ -415,6 +415,8 @@ function baseStatus(it: RoadmapStreamItem, resolveTask: TaskResolver): RoadmapIt
 }
 
 /** A dropped blocker will never be done, and nobody said the step can go without it: a person decides. */
+/** A status as a person says it. */
+const inWords = (status: string) => (status === "todo" ? "to do" : status);
 const DROPPED_BLOCKER = "was dropped; if this step can go on without it, remove it from the list";
 
 const normRef = (s: string) => s.trim().toLowerCase();
@@ -729,9 +731,9 @@ function readRoadmapDir(
         if (linked) {
           const isClosed = linked.category === "closed";
           if (isClosed && it.status !== effectiveStatus) {
-            drift = `Task ${linked.id} is ${linked.status}, stream says ${it.status}`;
+            drift = `Task ${linked.id} is ${inWords(linked.status)}, but the plan says ${inWords(it.status)}`;
           } else if (!isClosed && (it.status === "dropped" ? !taskHeld.has(linked.id) : it.status === "done" && (taskUse.get(linked.id) ?? 0) < 2)) {
-            drift = `Stream says ${it.status}, task ${linked.id} is still ${linked.status}`;
+            drift = `The plan says ${inWords(it.status)}, but task ${linked.id} is still ${inWords(linked.status)}`;
           } else if (it.status === "dropped" && isClosed && taskStatusToRoadmap(linked) === "done" && !taskHeld.has(linked.id)) {
             // Dropped by hand, or by a sync before the task was reopened and finished: the file can't tell, so a person decides.
             drift = `Task ${linked.id} is ${linked.status}, but this step is dropped: mark it done with proof, or remove the task from it`;

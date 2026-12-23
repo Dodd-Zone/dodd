@@ -34,6 +34,8 @@ export interface RoadmapTaskMeta {
 
 export interface RoadmapPageView {
   slug: string;
+  /** The roadmap's own file can't be read. */
+  damaged?: true;
   title: string;
   project?: string;
   status: string;
@@ -75,6 +77,7 @@ function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<str
   const id = it.id ?? it.step;
   const prs: Step["prs"] = [];
   const links: Step["links"] = [];
+  const files: string[] = [];
   for (const raw of it.links ?? []) {
     const href = safeHref(raw);
     const pr = PR_URL_RE.exec(raw);
@@ -82,10 +85,11 @@ function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<str
       const known = it.linkStates?.[raw];
       prs.push({ href: raw.trim(), number: Number(pr[2]), ...(known ? { state: known.state, draft: known.draft, checkedAt: known.checkedAt } : {}) });
     } else if (href) links.push({ href, label: shortLink(href) });
+    else if (!/^\s*[a-z][a-z0-9+.-]*:/i.test(raw)) files.push(raw.trim()); // a file of the workspace: nothing to follow from here
   }
   const task = it.linkedTask
     ? { id: it.linkedTask.id, key: it.linkedTask.key, ...(broken.has(it.linkedTask.id) ? { lost: broken.get(it.linkedTask.id)! } : {}) }
-    : it.task ? { id: it.task, lost: "There is no such task." } : undefined;
+    : it.task ? { id: it.task, lost: broken.size ? "Not found, and some task files can't be read." : "There is no such task." } : undefined;
   const due = it.linkedTask?.due ?? it.due;
   return {
     tie: id ? `${stream}:${id}` : null,
@@ -98,9 +102,10 @@ function stepOf(stream: string, it: ResolvedRoadmapItem, broken: ReadonlyMap<str
     note: it.note,
     drift: it.drift,
     unproven: asksForProof && !!it.unproven,
-    waitsOn: (it.blockers ?? []).filter((b) => !b.resolved).map((b) => b.title ?? (b.reason ? `${b.ref} (${b.reason})` : b.ref)),
+    waitsOn: (it.blockers ?? []).filter((b) => !b.resolved).map((b) => b.reason ? `${b.title ?? b.ref} (${b.reason})` : b.title ?? b.ref),
     prs,
     links,
+    files,
   };
 }
 
@@ -131,6 +136,16 @@ function streamOf(s: ResolvedRoadmapStream, broken: ReadonlyMap<string, string>,
   };
 }
 
+/** A failure of the whole reading: the file or folder as the workspace names it, never a path of this computer. */
+function unreadable(slug: string, err: unknown): Error {
+  const at = (err as NodeJS.ErrnoException).path ?? "";
+  const place = ([[CONTENT_ROOT, "content"], [STATE_ROOT, ".dodd"]] as const).flatMap(([root, name]) => {
+    const rel = at ? path.relative(root, at).replace(/\\/g, "/") : "..";
+    return rel.startsWith("..") || path.isAbsolute(rel) ? [] : [rel ? `${name}/${rel}` : name];
+  })[0] ?? `content/roadmaps/${slug}`;
+  return new Error(`${place} can't be read: ${reasonOf((err as Error).message)}. Check it, then retry.`);
+}
+
 /** `loadRoadmap` says null both for a folder that isn't there and for one that may not be looked into. */
 function read(slug: string): ResolvedRoadmap | null {
   const found = loadRoadmap(slug);
@@ -145,6 +160,14 @@ function read(slug: string): ResolvedRoadmap | null {
 }
 
 export const loadRoadmapPage = recordLoader<RoadmapPageView>("Roadmap", async (slug) => {
+  try {
+    return pageOf(slug);
+  } catch (err) {
+    throw unreadable(slug, err);
+  }
+});
+
+function pageOf(slug: string) {
   const loaded = read(slug);
   if (!loaded) return null;
   const { roadmap, prs } = withPrStates(STATE_ROOT, loaded);
@@ -159,6 +182,7 @@ export const loadRoadmapPage = recordLoader<RoadmapPageView>("Roadmap", async (s
   return {
     partial,
     slug,
+    ...(roadmap.error ? { damaged: true as const } : {}),
     title: roadmap.title,
     ...(roadmap.project ? { project: roadmap.project } : {}),
     status: roadmap.status,
@@ -175,4 +199,4 @@ export const loadRoadmapPage = recordLoader<RoadmapPageView>("Roadmap", async (s
     ...(prs.total ? { prLine: prSummary(prs, ago) } : {}),
     meta: { ...loadRoadmapTaskMeta(), chips: taskChipsFor(tasks) },
   };
-});
+}
