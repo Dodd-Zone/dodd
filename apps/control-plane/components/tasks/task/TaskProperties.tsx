@@ -82,8 +82,9 @@ export function TaskProperties({ record: { task, statuses, priorities, projects,
   return (
     <PropertiesLine label={`Properties of ${task.key ?? task.id}`}>
       <Property task={task} name="status" label="Status" options={statuses.map((s) => ({ value: s.id, label: s.label, status: s.id === "dropped" ? "skipped" : MARK[s.category] }))} />
+      {/* The key: a question that is already open goes away as soon as something is typed, else its answer would hand the task over without that. */}
       <Property
-        task={task} name="owner" label="Owner"
+        key={dirty ? "typed" : "saved"} task={task} name="owner" label="Owner"
         options={[{ value: "me", label: "Me" }, { value: "ai", label: "Agent", ...(dirty ? { disabled: true, hint: "Save your changes first" } : {}), confirm: { question: "Give this task to an agent? Only agents can change it then.", confirmLabel: "Give it to an agent" } }]}
       />
       <Property task={task} name="priority" label="Priority" text={priority} options={[...priorities.map((p) => ({ value: p.id, label: priorityWords(p) })), { value: "", label: "No priority" }]} />

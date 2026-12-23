@@ -238,10 +238,16 @@ flow("task.handed-over", { server: "empty" }, async ({ page, go }) => {
   await go(url());
   await open(page, "ATLAS-154");
   await press(page, "Edit");
+  const agent = page.getByRole("option", { name: /Agent/ });
+  // The question is open, and then something is typed: it goes away, for the answer would hand the task over without the text.
+  await chip(page, "Owner").click();
+  await agent.click();
+  const asks = page.getByText("Give this task to an agent? Only agents can change it then.");
+  await asks.waitFor();
   await notes(page).fill("My own words");
+  await asks.waitFor({ state: "detached" });
   await settled(page);
   await chip(page, "Owner").click();
-  const agent = page.getByRole("option", { name: /Agent/ });
   await agent.waitFor();
   assert.equal(await agent.getAttribute("aria-disabled"), "true");
   await agent.getByText("Save your changes first").waitFor();
