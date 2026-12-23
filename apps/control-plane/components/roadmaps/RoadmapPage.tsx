@@ -1,0 +1,358 @@
+"use client";
+
+// One roadmap (frame 0055): where the plan stands, stream by stream. It reads, and writes nothing of the workspace: a step opens its
+// task beside the page, and what waits for the owner is decided in Review. The state of the toolbar is in the address; which streams
+// are folded is not kept. Styles: app/styles/dodd-roadmap.css. Pinned by e2e/specs/39-roadmap-page.spec.mjs.
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  Button, ChoiceChips, Disclosure, Document, EmptyState, Icon, InlineAlert, Key, Progress, RecordHeader, RegisterToolbar, Row, RowFact,
+  RowList, SearchField, Status, Tag, TextLink, Time, Tooltip, WorkingNow, timeWords, type RowLayout, type StatusName,
+} from "@dodd/ui";
+import type { CleanHtml } from "@dodd/ui/document/html";
+import { FilterSelect } from "@/components/page/FilterSelect";
+import { useListAddress } from "@/components/page/use-list-address";
+import { useListSteps } from "@/components/page/use-list-steps";
+import { useOpenRecord } from "@/components/page/use-open-record";
+import { usePageRefresh } from "@/components/page/use-page-refresh";
+import { usePhone } from "@/components/page/use-phone";
+import { useRefresh } from "@/components/page/use-refresh";
+import { useSearchFocus } from "@/components/page/use-search-focus";
+import { TiesNote, useTies } from "@/components/page/use-ties";
+import { PageTitle } from "@/components/shell/TopBar";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { TaskDetail } from "@/components/tasks/TaskDetail";
+import { one, text } from "@/lib/filter-params";
+import { watchPictures } from "@/lib/outside-pictures";
+import type { ListFields } from "@/lib/pages/list-spec";
+import type { RecordView } from "@/lib/pages/record-view";
+import type { RoadmapPageView } from "@/lib/pages/roadmap";
+import {
+  barOf, driftTip, driftWords, isOpenStep, lateDays, markOf, matches, prWords, stepsOf, STEP_FILTERS, totalWords,
+  type Phase, type Section, type Step, type StepMark, type StepStatusFilter, type Stream,
+} from "@/lib/roadmap-view";
+import type { Tie } from "@/lib/ties";
+import { PullRequestRefresh } from "./PullRequestRefresh";
+
+const MARK: Record<StepMark, { kind: StatusName; label: string }> = {
+  done: { kind: "done", label: "Done" }, doing: { kind: "running", label: "Doing" }, waiting: { kind: "waiting", label: "Waiting" },
+  late: { kind: "late", label: "Late" }, blocked: { kind: "blocked", label: "Blocked" }, todo: { kind: "todo", label: "To do" }, dropped: { kind: "skipped", label: "Dropped" },
+};
+const STATUS: Record<string, { kind: StatusName; label: string }> = {
+  active: { kind: "active", label: "Active" }, draft: { kind: "todo", label: "Draft" }, complete: { kind: "done", label: "Complete" },
+  "on-hold": { kind: "waiting", label: "On hold" }, archived: { kind: "off", label: "Archived" },
+};
+const COLUMNS: RowLayout = { cells: [{ width: 0, end: true }, 16] };
+const FIELDS: ListFields<Step> = {
+  q: { kind: "search", label: "Search steps", param: text(), options: [] },
+  status: { kind: "filter", label: "Status", param: one(STEP_FILTERS.map((f) => f.value), "open"), options: STEP_FILTERS },
+};
+const EMPTY_TIE: Tie = { waiting: [], working: [] };
+/** What can say something of a step here and that the page doesn't name itself. */
+const TIED = ["presence", "review", "question", "candidate", "proposal"];
+
+interface Clock {
+  now: number;
+  timeZone: string;
+}
+
+/** A task that is there opens beside the page, also one whose file can't be read: the panel says why. */
+const opens = (step: Step) => Boolean(step.task && (!step.task.lost || step.task.key));
+
+/** The address of a section of this page, as a link to it from elsewhere writes it. */
+const hashTarget = () => {
+  const id = window.location.hash.slice(1);
+  return /^(stream|phase)-/.test(id) ? id : null;
+};
+
+/** Text of the roadmap's files; a picture from another website waits for a press. */
+function Text({ html }: { html: CleanHtml }) {
+  const at = useRef<HTMLElement>(null);
+  useEffect(() => (at.current ? watchPictures(at.current) : undefined), [html]);
+  return <Document ref={at} html={html} headingLevel={3} />;
+}
+
+function Sections({ sections }: { sections: Section[] }) {
+  return sections.map((s) => (
+    <Disclosure key={s.id} label={s.title} detail={s.file} defaultOpen={s.open}>
+      {s.error ? <InlineAlert tone="error" text={`This section can't be read: ${s.error}`} /> : s.html ? <Text html={s.html} /> : null}
+    </Disclosure>
+  ));
+}
+
+function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; today: string; clock: Clock; link?: ReturnType<ReturnType<typeof useOpenRecord>["link"]> }) {
+  const question = tie.waiting[0];
+  // A step that a question holds is waiting, whatever its file says.
+  const mark = question && isOpenStep(step) ? "waiting" : markOf(step, today);
+  const late = lateDays(step, today);
+  const notes = [
+    step.task?.lost ? `Task ${step.task.key ?? step.task.id}: ${step.task.lost}` : null,
+    step.ready ? "Ready to start" : null,
+    step.waitsOn.length ? `Waits on ${step.waitsOn.join(", ")}` : null,
+    step.drift,
+    step.unproven ? "No proof: the note does not say what was checked" : null,
+    step.note,
+    ...step.files,
+  ].filter(Boolean);
+  const ago = (iso: string) => timeWords({ ...clock, value: iso, format: "ago" })?.text ?? "earlier";
+  return (
+    <Row
+      as={Link}
+      {...link}
+      lead={<Status className="rp-mark" {...MARK[mark]} />}
+      title={step.title}
+      tags={
+        step.task?.key || step.prs.length || step.links.length || step.owner === "me" ? (
+          <>
+            {step.task?.key ? <Key value={step.task.key} /> : null}
+            {step.owner === "me" && isOpenStep(step) ? <Tag label="Me" /> : null}
+            {step.prs.map((pr) => (
+              <a key={pr.href} className="dodd-focus rp-pr" data-state={pr.state ?? "unknown"} href={pr.href} target="_blank" rel="noopener noreferrer">
+                <Tag label={prWords(pr, clock.now, ago)} />
+              </a>
+            ))}
+            {step.links.map((l) => <span key={l.href} className="rp-link"><TextLink href={l.href} label={l.label} kind="external" /></span>)}
+          </>
+        ) : null
+      }
+      note={notes.length ? notes.join(" · ") : null}
+      meta={[
+        tie.waiting.length ? (
+          <RowFact key="decide" as={Link} tone="attention" text="Decide in Review" href={question!.href} />
+        ) : tie.working.length ? (
+          <WorkingNow key="working" as={Link} {...clock} startedAt={tie.working[0]!.startedAt ?? clock.now} href={tie.working[0]!.href} />
+        ) : late ? (
+          <RowFact key="late" tone="attention" text={`${late} ${late === 1 ? "day" : "days"} late`} />
+        ) : null,
+        link ? <span key="open" className="rp-open"><Icon name="chevron-right" /></span> : null,
+      ]}
+    />
+  );
+}
+
+function PhaseRows({ stream, phase, steps, ...row }: { stream: Stream; phase: Phase; steps: Step[]; slug: string; ties: Record<string, Tie> | undefined; today: string; clock: Clock; panel: ReturnType<typeof useOpenRecord> }) {
+  return (
+    <div className="rp-phase" id={phase.anchor} tabIndex={-1}>
+      {phase.title ? <h3 className="rp-phase-title">{phase.title}</h3> : null}
+      <RowList label={phase.title ? `${stream.title}, ${phase.title}` : stream.title} layout={COLUMNS}>
+        {steps.map((step, i) => (
+          <StepRow
+            key={step.tie ?? i} step={step} today={row.today} clock={row.clock} tie={(step.tie && row.ties?.[`${row.slug}/${step.tie}`]) || EMPTY_TIE}
+            link={opens(step) ? row.panel.link(step.task!.id) : undefined}
+          />
+        ))}
+      </RowList>
+    </div>
+  );
+}
+
+/** A reading that fails keeps what was read before, under the alert; without one there is only the alert. */
+export function RoadmapPage({ view }: { view: RecordView<RoadmapPageView> }) {
+  const [good, setGood] = useState(view.error ? null : view);
+  if (!view.error && view !== good) setGood(view);
+  const [refreshing, refresh] = useRefresh();
+  const alert = view.error ? (
+    <InlineAlert tone="error" text={good ? "The roadmap can't be read now. What you see is from before." : "The roadmap can't be read"} sources={[view.error]} onRetry={refresh} retrying={refreshing} />
+  ) : null;
+  return good ? <Loaded view={good} failed={alert} /> : (
+    <>
+      <PageTitle title="Roadmap" trail={[{ href: "/roadmaps", label: "Roadmaps" }]} />
+      <div className="dodd-page dodd-roadmap">{alert}</div>
+    </>
+  );
+}
+
+function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: ReactNode }) {
+  const timeZone = useWorkspaceZone() ?? "UTC";
+  const phone = usePhone();
+  const { now, changed, refresh, refreshing } = usePageRefresh(view.asOf, "/api/roadmaps/events", view);
+  const clock = { now, timeZone };
+  const ties = useTies(`roadmap=${encodeURIComponent(view.slug)}`);
+  const { values, set } = useListAddress(FIELDS, {}, true);
+  const q = String(values.q).trim();
+  const status = values.status as StepStatusFilter;
+  const filtered = Boolean(q) || status !== "open";
+  // "All" without a search hides nothing, also not a stream without steps.
+  const narrowed = Boolean(q) || (status !== "open" && status !== "all");
+
+  const search = useRef<HTMLInputElement>(null);
+  useSearchFocus(search);
+  const list = useRef<HTMLDivElement>(null);
+
+  // What is drawn: under a search only the streams that have a match; a stream that can't be read always.
+  const kept = view.streams.map((stream) => ({
+    stream,
+    phases: stream.phases.map((phase) => ({ phase, steps: phase.steps.filter((s) => matches(s, status, q)) })).filter((p) => p.steps.length),
+  }));
+  const shown = kept.filter(({ stream, phases }) => stream.error || phases.length || !narrowed);
+
+  // Which streams are open. Decided when a stream is first drawn under a filter and kept from then on, so that a change on disk
+  // folds nothing under the reader.
+  const key = `${status}\n${q}`;
+  const [folds, setFolds] = useState<{ key: string; open: Record<string, boolean> }>({ key, open: {} });
+  const open = folds.key === key ? folds.open : {};
+  const fresh = shown.filter(({ stream }) => !(stream.id in open));
+  if (folds.key !== key || fresh.length) {
+    setFolds({ key, open: { ...open, ...Object.fromEntries(fresh.map(({ stream, phases }) => [stream.id, Boolean(stream.error) || (filtered ? phases.length > 0 : stepsOf(stream).some(isOpenStep))])) } });
+  }
+  const fold = useCallback((id: string, to: boolean) => setFolds((was) => ({ ...was, open: { ...was.open, [id]: to } })), []);
+
+  // A link to a stream or a phase opens it, takes the filter away where that hides it, and puts the focus there.
+  const [target, setTarget] = useState<string | null>(null);
+  useEffect(() => {
+    const go = () => setTarget(hashTarget());
+    go();
+    window.addEventListener("hashchange", go);
+    return () => window.removeEventListener("hashchange", go);
+  }, []);
+  useEffect(() => {
+    if (!target) return;
+    const stream = view.streams.find((s) => s.anchor === target || s.phases.some((p) => p.anchor === target));
+    if (!stream) return setTarget(null);
+    const phase = stream.phases.find((p) => p.anchor === target);
+    // A phase without steps is never drawn: the link leads to its stream.
+    if (phase && !phase.steps.length) return setTarget(stream.anchor);
+    const drawn = shown.find((s) => s.stream === stream);
+    if (!drawn || (phase && !drawn.phases.some((p) => p.phase === phase))) {
+      // Once: what "All" without a search doesn't draw, nothing draws.
+      return status === "all" && !q ? setTarget(null) : set({ status: "all", q: "" });
+    }
+    if (!open[stream.id]) return fold(stream.id, true);
+    const at = document.getElementById(target);
+    if (!at) return;
+    setTarget(null);
+    at.scrollIntoView({ block: "start" });
+    (phase ? at : at.querySelector("summary"))?.focus({ preventScroll: true });
+  });
+  const go = (anchor: string) => (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    window.history.replaceState(null, "", `#${anchor}`);
+    setTarget(anchor);
+  };
+
+  const panel = useOpenRecord("task");
+  const linked = shown.flatMap(({ phases }) => phases.flatMap((p) => p.steps.flatMap((s) => (opens(s) ? [s.task!.id] : []))));
+  useListSteps(list, { id: panel.id, of: (row: never) => row, open: panel.open }, linked);
+
+  const streams = view.streams;
+  const unread = view.damaged && !streams.length;
+  const closedByHand = view.status === "complete" && view.done < view.total;
+  const openSteps = view.total - view.done;
+  const trail = view.project
+    ? [{ href: "/projects", label: "Projects" }, { href: `/projects/${encodeURIComponent(view.project)}`, label: view.project }]
+    : [{ href: "/roadmaps", label: "Roadmaps" }];
+
+  return (
+    <>
+      <PageTitle inPage title={view.title} trail={trail} />
+      <div className="dodd-page dodd-roadmap">
+        <RecordHeader
+          level={1}
+          record={view.slug}
+          title={view.title}
+          recordKey={view.project}
+          status={STATUS[view.status] ?? view.status}
+          facts={[
+            unread ? null : <span key="updated">{view.updated ? <>Updated <Time {...clock} value={view.updated} format="ago" /> · </> : null}{view.total ? `${view.pct}% done` : "No steps yet"}</span>,
+            view.drift ? (
+              <Tooltip key="drift" text={driftTip(view.drift)} press="toggle">
+                <Button variant="quiet" className="rp-drift" icon="alert-triangle" aria-label={`${driftWords(view.drift)}. ${driftTip(view.drift)}`}>
+                  {driftWords(view.drift)}
+                </Button>
+              </Tooltip>
+            ) : null,
+            closedByHand ? <span key="closed">Closed by hand, {openSteps} {openSteps === 1 ? "step" : "steps"} still open</span> : null,
+            view.unproven ? <span key="proof">{view.unproven} done without proof</span> : null,
+          ]}
+          aside={view.prLine ? <PullRequestRefresh slug={view.slug} summary={view.prLine} /> : null}
+          details={
+            view.summary || streams.length > 1 ? (
+              <>
+                {view.summary ? <p className="rp-summary">{view.summary}</p> : null}
+                {streams.length > 1 ? (
+                  <nav aria-label="Streams">
+                    <p className="rp-cards-title" aria-hidden="true">Streams</p>
+                    <ul className="rp-cards">
+                      {streams.map((s) => (
+                        <li key={s.id}>
+                          <a className="dodd-focus rp-card" href={`#${s.anchor}`} data-finished={s.total > 0 && s.done === s.total ? "" : undefined} onClick={go(s.anchor)}>
+                            <span className="rp-card-name" aria-hidden={s.error ? undefined : true}>{s.title}</span>
+                            {s.error ? <Status kind="failed" label="Can't be read" /> : <Progress label={s.title} figure="of" {...barOf(s, view.today)} />}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </nav>
+                ) : null}
+              </>
+            ) : null
+          }
+        />
+        <RegisterToolbar
+          label="Filter steps"
+          search={<SearchField ref={search} label="Search steps" placeholder={phone ? "Search" : "Search steps"} value={String(values.q)} onChange={(e) => set({ q: e.target.value })} />}
+          filters={[{
+            id: "status", label: "Status",
+            control: <FilterSelect label="Status" options={STEP_FILTERS} value={status} onChange={(value) => set({ status: value })} />,
+            chips: <ChoiceChips options={STEP_FILTERS} value={status} onValueChange={(value) => set({ status: value })} />,
+          }]}
+          active={status !== "open" ? 1 : 0}
+          onClear={filtered ? () => set({ q: "", status: "open" }) : undefined}
+          view={unread ? null : <span className="rp-total">{totalWords(streams, openSteps)}</span>}
+        />
+        <div className="rp-body">
+          {failed}
+          <TiesNote ties={ties} asOf={view.asOf} sources={TIED} focusAfter={list} />
+          {view.partial.length ? <InlineAlert tone="partial" text="Some of this roadmap can't be read" sources={view.partial} onRetry={refresh} retrying={refreshing} focusAfter={list} /> : null}
+          <div ref={list} data-part="rows" className="dodd-focus rp-streams" role="group" aria-label="Steps" tabIndex={-1}>
+            {shown.map(({ stream, phases }) => (
+              <section key={stream.id} id={stream.anchor} className="rp-stream" aria-label={stream.title}>
+                {stream.error ? (
+                  <>
+                    <h2 className="rp-stream-title" tabIndex={-1}>{stream.title}</h2>
+                    <InlineAlert tone="error" text={`${stream.title} can't be read. Correct its file, then retry.`} sources={[{ name: stream.title, reason: stream.error }]} onRetry={refresh} retrying={refreshing} focusAfter={list} />
+                  </>
+                ) : (
+                  <>
+                    <Disclosure
+                      variant="box" level={2} label={stream.title} open={open[stream.id] ?? false} onOpenChange={(to) => fold(stream.id, to)}
+                      detail={
+                        <span className="rp-head">
+                          <span className="rp-count">{stream.done} of {stream.total}</span>
+                          <Progress label={stream.title} figure="of" {...barOf(stream, view.today)} />
+                          {/* Keeps the room of the link, which lies over it: a control can't be inside the header of a fold. */}
+                          {stream.mission ? <span className="rp-mission-room" aria-hidden="true">{stream.mission.title}</span> : null}
+                        </span>
+                      }
+                    >
+                      {stream.summary ? <p className="rp-summary">{stream.summary}</p> : null}
+                      {stream.stale ? <p className="rp-note">Not updated since <Time {...clock} value={stream.stale} format="date" />.</p> : null}
+                      {phases.map(({ phase, steps }) => <PhaseRows key={phase.anchor} stream={stream} phase={phase} steps={steps} slug={view.slug} ties={ties.now?.steps} today={view.today} clock={clock} panel={panel} />)}
+                      {phases.length ? null : <p className="rp-note">{narrowed ? "No step matches." : stream.total ? "Every step is done." : "No steps yet."}</p>}
+                      {stream.next ? <Text html={stream.next} /> : null}
+                      <Sections sections={stream.sections} />
+                    </Disclosure>
+                    {stream.mission ? <span className="rp-mission"><TextLink as={Link} href={stream.mission.href} label={stream.mission.title} /></span> : null}
+                  </>
+                )}
+              </section>
+            ))}
+            {streams.length && !shown.length ? (
+              <EmptyState text="No steps match these filters" action={<Button onClick={() => { set({ q: "", status: "open" }); search.current?.focus(); }}>Clear filters</Button>} />
+            ) : null}
+            {streams.length || unread ? null : <EmptyState text="This roadmap has no streams yet" />}
+          </div>
+          <Sections sections={view.sections} />
+        </div>
+        {panel.id ? (
+          <TaskDetail
+            key={panel.id} id={panel.id} initial={null} projects={view.meta.projects} chips={view.meta.chips?.[panel.id]} labels={view.meta.labels}
+            statuses={view.meta.statuses} priorities={view.meta.priorities} onClose={panel.close} onChanged={changed} open overlay
+          />
+        ) : null}
+      </div>
+    </>
+  );
+}

@@ -21,7 +21,7 @@ import { codeOf } from "@/lib/data/read-error";
 import { allJobsPaused, getJobsService } from "@/lib/jobs";
 import type { PageError } from "@/lib/pages/page-view";
 import { schedulerRunning } from "@/lib/scheduler-state";
-import { streamAnchor } from "@/lib/stream-anchor";
+import { streamAnchor } from "@/lib/roadmap-view";
 
 export type Unread = PageError[];
 

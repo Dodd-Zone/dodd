@@ -153,11 +153,6 @@
       "count": 10
     }
   },
-  "apps/control-plane/app/roadmaps/[slug]/not-found.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/components/inbound/InboundBoard.tsx": {
     "dodd/legacy-class": {
       "count": 26
@@ -492,40 +487,6 @@
   "apps/control-plane/components/register/RegisterSplit.tsx": {
     "dodd/legacy-class": {
       "count": 10
-    }
-  },
-  "apps/control-plane/components/roadmaps/CompletionBar.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/roadmaps/RoadmapDetailView.tsx": {
-    "dodd/legacy-class": {
-      "count": 83
-    },
-    "dodd/raw-button": {
-      "count": 2
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/roadmaps/RoadmapLive.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/roadmaps/RoadmapStatusBadge.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/roadmaps/TaskChip.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    },
-    "dodd/raw-button": {
-      "count": 1
     }
   },
   "apps/control-plane/components/sessions/CopyResume.tsx": {

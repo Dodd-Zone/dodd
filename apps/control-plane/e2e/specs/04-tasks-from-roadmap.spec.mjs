@@ -1,22 +1,22 @@
-// Case 4, tasks.from-roadmap: a task opened from a roadmap chip is the same inspector as /tasks?task=: one frame, full screen on the
+// Case 4, tasks.from-roadmap: a task opened from a roadmap is the same inspector as /tasks?task=: one frame, full screen on the
 // phone, a URL, focus, Escape and Back. A task opened from Overview is on the Tasks page itself (36-overview.spec.mjs).
 import assert from "node:assert/strict";
 import { expectDetailPattern, expectSingleFrame } from "../lib/assertions.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const DETAIL = ".c-inspector,[role=dialog],.rm-modal";
+const DETAIL = ".c-inspector,[role=dialog]";
 const url = "/roadmaps/2026-q4-atlas-recovery";
-const openIn = (page) => () => page.locator("button.rm-chip").first().click();
+const openIn = (page) => () => page.locator(".dodd-roadmap .dodd-row a[data-part='title']").first().click();
 
 flow("tasks.from-roadmap", { parallel: true }, async ({ page, phone, go, bug }) => {
   const open = openIn(page);
   await go(url);
-  await bug("B02", "a task opened from a roadmap chip follows the detail pattern", async () => {
+  await bug("B02", "a task opened from a roadmap follows the detail pattern", async () => {
     await expectDetailPattern(page, { open, reset: () => go(url), param: "task", detail: DETAIL, phone });
   }, { reason: /detail pattern: / });
   await go(url);
-  await bug("B02", "a task opened from a roadmap chip is drawn in one frame", async () => {
+  await bug("B02", "a task opened from a roadmap is drawn in one frame", async () => {
     await open();
     await page.locator(DETAIL).first().waitFor();
     await expectSingleFrame(page, { scope: DETAIL });

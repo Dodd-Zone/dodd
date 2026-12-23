@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./types": "./src/types.ts",
-    "./waiting": "./src/waiting.ts"
+    "./waiting": "./src/waiting.ts",
+    "./pr-states": "./src/pr-states.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

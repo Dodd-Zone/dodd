@@ -14,7 +14,7 @@ import { agentPath, sessionAgent } from "@/lib/session-agents";
 import { NONE } from "@/lib/filter-params";
 import { MOST, readFeedAddress, sentence, SENTENCES, type Part } from "./feed-words";
 import { pageLoader } from "./page-view";
-import { streamAnchor } from "@/lib/stream-anchor";
+import { streamAnchor } from "@/lib/roadmap-view";
 
 export interface FeedEvent {
   id: string;
