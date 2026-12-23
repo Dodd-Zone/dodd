@@ -3,7 +3,7 @@ import "server-only";
 // Module sources drawn as sections with their freshness (System > Jobs under
 // the job table, and a pack's pages): read the sources, then one section each.
 
-import type { PulseHealthSource } from "@/components/pulse/PulseView";
+import type { PulseHealthSource } from "@/components/pulse/HealthSources";
 import type { SourceResult } from "@/lib/data/inbound";
 import type { SourceTab } from "@/components/inbound/sources";
 import { describeFreshness } from "@/lib/format/freshness";

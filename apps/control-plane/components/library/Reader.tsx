@@ -1,6 +1,6 @@
 "use client";
 
-// Library right column: rendered markdown + extras (mission sessions / session
+// A document in the Library's side panel (DocumentPanel.tsx reads it): rendered markdown + extras (mission sessions / session
 // nav) + metadata panel (frontmatter, links, backlinks, session files) +
 // superseded banner + report read-toggle + mission status-changer. Contract
 // hooks preserved: #reader, .reader-toolbar, .markdown, .extras, .backlinks-list,
@@ -11,32 +11,28 @@
 // data-broken-name>) — we attach click handlers via event delegation on the
 // rendered container rather than re-deriving them.
 
-import { useEffect, useRef, useState } from "react";
-import { KindChip, StatusBadge } from "@/components/ui/Chips";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { StatusBadge } from "@/components/ui/Chips";
 import { LinkPreview } from "@/components/library/LinkPreview";
 import { MetaPanel, type ReaderExtras } from "@/components/library/MetaPanel";
-import { InboxEditor } from "@/components/library/InboxEditor";
 import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
 import { SafeMarkdown } from "@/components/ui/SafeMarkdown";
 import { markReportRead, moveMission } from "@/lib/api-client";
 import { plainText } from "@/lib/format/display";
 import { contentView } from "@/lib/content-model-client";
-import type { Item, RenderResponse } from "@/lib/types";
+import type { ListedDocument } from "@/lib/pages/library";
+import type { RenderResponse } from "@/lib/types";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import { DeleteNoteButton } from "@/components/library/DeleteNoteButton";
-import { EmptyBlock } from "@/components/ui/StateBlocks";
 
 // The capture dialog takes a slug; a broken link carries the name as written.
 function captureSlug(name: string): string {
   return name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
 }
 
-
 interface ReaderProps {
-  item: Item | null; // list-row item (may be undefined for palette deep-links)
-  render: RenderResponse | null;
-  loading: boolean;
-  error: string | null;
+  item?: ListedDocument; // its row in the list; a file of a session's folder has none
+  render: RenderResponse;
   // navigation: open another item by id (wiki-links, backlinks, sessions, breadcrumb)
   onOpen: (id: string) => void;
   // open the capture modal preset to a broken wiki-link name
@@ -47,18 +43,16 @@ interface ReaderProps {
   onReload: () => void;
   // the mission's status was saved
   onStatusChanged: (id: string) => void;
-  // the id in the address (?item=), named when nothing is found there
-  requested?: string | null;
+  onEdit: () => void;
+  /** The Edit button, which gets the focus back from the editor. */
+  editRef?: RefObject<HTMLButtonElement | null>;
+  onProcess: () => void;
 }
 
-export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, onMutated, onReload, onStatusChanged, requested }: ReaderProps) {
+export function Reader({ item, render, onOpen, onCaptureBroken, onMutated, onReload, onStatusChanged, onEdit, editRef, onProcess }: ReaderProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  // Brain dump notes are edited in place (InboxEditor); another item closes it.
-  const [editing, setEditing] = useState(false);
-  const renderId = render?.id;
-  useEffect(() => setEditing(false), [renderId]);
 
   // Delegate clicks on wiki-links inside the rendered markdown.
   useEffect(() => {
@@ -96,7 +90,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
   // focuses nor announces as a link, so keyboard users could not reach them or
   // their previews. Its title attribute moves to data-title: the native tooltip
   // would otherwise stack on top of the preview card.
-  const html = render?.html ?? "";
+  const { html } = render;
   useEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
@@ -111,41 +105,6 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
     }
   }, [html]);
 
-  // A link to an item that is not there (moved, renamed, deleted): say so, rather than "Select an item".
-  if (!item && !render && error && /HTTP 404$/.test(error)) {
-    return (
-      <section id="reader">
-        <EmptyBlock title="Item not found">
-          Nothing is at <code>{requested ?? "this address"}</code> any more. It may have been moved, renamed or deleted; search the Library for it.
-        </EmptyBlock>
-      </section>
-    );
-  }
-
-  if (!item && !render && !loading && !error) {
-    return (
-      <section id="reader">
-        <ReaderEmpty />
-      </section>
-    );
-  }
-
-  if (loading) {
-    return (
-      <section id="reader">
-        <div className="placeholder">Loading…</div>
-      </section>
-    );
-  }
-
-  if (error || !render) {
-    return (
-      <section id="reader">
-        <div className="placeholder">Failed to load item.</div>
-      </section>
-    );
-  }
-
   const fm = render.frontmatter || {};
   const title = (fm.title as string) || item?.title || render.relPath;
   const kind = item?.kind;
@@ -158,6 +117,8 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
   const parent = extras?.parent;
   const supersededBy = extras?.supersede?.supersededBy ?? [];
   const captureName = (name: string) => onCaptureBroken(captureSlug(name));
+  // Only notes still in the inbox can be changed: triaged ones (inbox/triaged/...) are a record.
+  const isWaiting = /^inbox\/[^/]+\.md$/.test(render.relPath);
   const isInbox = render.relPath.startsWith("inbox/") && render.markdown !== undefined;
   // [[name]] in a note, resolved the way the link index resolved it.
   const resolved = new Map((extras?.outgoing ?? []).map((r) => [r.name.toLowerCase(), r]));
@@ -189,7 +150,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
   }
 
   function copyPath() {
-    navigator.clipboard.writeText(render!.relPath);
+    navigator.clipboard.writeText(render.relPath);
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
   }
@@ -202,24 +163,27 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
             ← {parent.title}
           </a>
           <span className="breadcrumb-sep">/</span>
-          <span className="breadcrumb-cur">{item?.session || ""}</span>
+          <span className="breadcrumb-cur">{render.relPath.split("/").at(-2)}</span>
         </div>
       )}
 
       <div className="reader-toolbar">
-        {kind && <KindChip kind={kind} />}
         {status && kind !== "report" && kind !== "ops-job" ? (
           isMission ? (
-            <span
-              id="status-changer"
-              className={`status-badge ${String(status).toLowerCase()}`}
-              title="Click to change status"
-              style={{ cursor: "pointer", position: "relative" }}
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              {status} ▾
+            <span style={{ position: "relative" }}>
+              <button
+                type="button"
+                id="status-changer"
+                className={`status-badge ${String(status).toLowerCase()}`}
+                title="Change the status"
+                aria-label={`Status: ${status}. Change it`}
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                {status} ▾
+              </button>
               {menuOpen && (
-                <div className="status-menu" onClick={(e) => e.stopPropagation()}>
+                <div className="status-menu">
                   {contentView().statuses.filter((s) => s !== status).map((s) => (
                     <button key={s} data-status={s} onClick={() => changeStatus(s)}>
                       {s}
@@ -242,36 +206,20 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
               {reviewed ? "Mark unread" : "Mark read"}
             </button>
           )}
-          {/* Only notes still in the inbox: triaged ones (inbox/triaged/...) are a record. */}
-          {isInbox && !editing && /^inbox\/[^/]+\.md$/.test(render.relPath) && (
-            <button className="btn" onClick={() => setEditing(true)} title="Edit the name, properties, content and links">
-              Edit
-            </button>
-          )}
-          {isInbox && !editing && /^inbox\/[^/]+\.md$/.test(render.relPath) && (
-            <DeleteNoteButton id={render.relPath} title={item?.title ?? render.relPath} className="btn" onDeleted={onMutated} />
+          {isWaiting && (
+            <>
+              <button className="btn" onClick={onProcess} title="Make a task or another document out of it">
+                Process
+              </button>
+              <button ref={editRef} className="btn" onClick={onEdit} title="Edit the name, properties, content and links">
+                Edit
+              </button>
+              <DeleteNoteButton id={render.relPath} title={item?.title ?? title} className="btn" onDeleted={onMutated} />
+            </>
           )}
         </div>
       </div>
 
-      {editing ? (
-        <div className="reader-body">
-          <InboxEditor
-            id={render.relPath}
-            backlinks={extras?.backlinks ?? []}
-            onCancel={() => setEditing(false)}
-            onLinked={onReload}
-            onSaved={(newId) => {
-              setEditing(false);
-              if (newId === render.relPath) onReload();
-              else {
-                onMutated();
-                onOpen(newId);
-              }
-            }}
-          />
-        </div>
-      ) : (
       <div className="reader-body">
         <div className="reader-layout">
           <div className="reader-main">
@@ -303,7 +251,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
                 ) : (
                   <p className="inbox-empty">
                     No content yet, only a title.{" "}
-                    <button type="button" className="tx-more" onClick={() => setEditing(true)}>
+                    <button type="button" className="tx-more" onClick={onEdit}>
                       Add some
                     </button>
                   </p>
@@ -322,8 +270,7 @@ export function Reader({ item, render, loading, error, onOpen, onCaptureBroken, 
           />
         </div>
       </div>
-      )}
-      {!editing && !isInbox ? <LinkPreview containerRef={bodyRef} html={render.html} /> : null}
+      {!isInbox ? <LinkPreview containerRef={bodyRef} html={render.html} /> : null}
     </section>
   );
 }
@@ -440,46 +387,4 @@ function Extras({
   }
 
   return <>{blocks}</>;
-}
-
-function ReaderEmpty() {
-  return (
-    <div style={{ display: "grid", placeItems: "center", height: "100%", padding: "30px" }}>
-      <div style={{ textAlign: "center" }}>
-        <div style={{ fontSize: "14px", color: "var(--fg-dim)", marginBottom: "16px" }}>
-          Select an item to read.
-        </div>
-        <div
-          style={{
-            display: "flex",
-            gap: "18px",
-            flexWrap: "wrap",
-            justifyContent: "center",
-            fontFamily: "var(--font-mono)",
-            fontSize: "12px",
-            color: "var(--fg-soft)",
-          }}
-        >
-          <span>
-            <kbd>j</kbd>/<kbd>k</kbd> navigate
-          </span>
-          <span>
-            <kbd>m</kbd> toggle read
-          </span>
-          <span>
-            <kbd>b</kbd> toggle sidebar
-          </span>
-          <span>
-            <kbd>/</kbd> search
-          </span>
-          <span>
-            <kbd>Ctrl</kbd>+<kbd>k</kbd> quick open
-          </span>
-          <span>
-            <kbd>r</kbd> refresh
-          </span>
-        </div>
-      </div>
-    </div>
-  );
 }

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 
-/** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. A folder that isn't there is not watched. */
-export function folderEvents(req: Request, folders: readonly string[]): Response {
+/** An event stream (Server-Sent Events) with one message a moment after a data file in `folders` changed, until the page goes away. A folder that isn't there is not watched. `files`: which ones count. `wait`: for folders where something changes all the time, one message at most in so many ms. */
+export function folderEvents(req: Request, folders: readonly string[], { files = /\.(yaml|yml|json|jsonl|md)$/i, wait }: { files?: RegExp; wait?: number } = {}): Response {
   const encoder = new TextEncoder();
   const dirs = folders.filter((d) => fs.existsSync(d));
 
@@ -47,14 +47,18 @@ export function folderEvents(req: Request, folders: readonly string[]): Response
       };
 
       const schedule = () => {
+        if (timer && wait) return;
         if (timer) clearTimeout(timer);
-        timer = setTimeout(() => send(`data: ${Date.now()}\n\n`), 400);
+        timer = setTimeout(() => {
+          timer = null;
+          send(`data: ${Date.now()}\n\n`);
+        }, wait ?? 400);
       };
 
       for (const dir of dirs) {
         try {
           const w = fs.watch(dir, { recursive: true, persistent: false }, (_ev, file) => {
-            if (!file || /\.(yaml|yml|json|jsonl|md)$/i.test(String(file))) schedule();
+            if (!file || files.test(String(file))) schedule();
           });
           w.on("error", () => {
             /* ignore watcher errors */

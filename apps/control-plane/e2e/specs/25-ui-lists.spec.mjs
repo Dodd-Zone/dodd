@@ -1,7 +1,9 @@
 // What stands around the rows of @dodd/ui in a real browser: toolbar, Show more, Empty state, loading skeleton.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("register-toolbar", "show-more", "row-preset", "loading-skeleton", "empty-state");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height }; });
 const focused = (page) => page.evaluate(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? e.textContent; });

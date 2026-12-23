@@ -1,9 +1,6 @@
-// System > Jobs grouping: by source (the core, then each pack by name), and
-// inside each source by group: the context, the jobs that belong together
-// (jobs.<name>.group in dodd.config.yaml, else display.group, else the job's
-// module; @dodd/jobs fills display.group). "Other" without one. Category (the
-// kind of work) stays a label and a filter; it does not group. Pure, so the
-// selftest drives it.
+// Where a job comes from and what it is for: System > Jobs groups by the source (the core, then each pack by name) and inside
+// it by the purpose, the job's category (jobs.<name>.category in dodd.config.yaml, else display.category), "Other" without
+// one. Pure, so the selftest drives it.
 //
 // The source comes from where the job definition was found: a defDir inside a
 // pack's folder (lib/data/packs.ts: the nearest folder above a module root with
@@ -20,7 +17,7 @@ export interface JobSource {
   kind: "core" | "pack";
 }
 
-export const CORE_SOURCE: JobSource = { id: "core", label: "Dodd core", kind: "core" };
+export const CORE_SOURCE: JobSource = { id: "core", label: "Core", kind: "core" };
 export const OTHER_GROUP = "Other";
 
 // No node:path: System > Jobs imports this file in the browser. Both paths are
@@ -46,42 +43,17 @@ export function groupName(group: string | null | undefined): string {
   return group?.trim() || OTHER_GROUP;
 }
 
-export interface SourceSection<T> {
+interface Placed {
+  name: string;
   source: JobSource;
-  /** Every job of this source before filtering (for the heading's "n of m"). */
-  total: number;
-  groups: { name: string; jobs: T[] }[];
+  about: { display: { category?: string } } | null;
 }
 
-/**
- * Jobs as sections: the core first, then packs by label; inside each, groups by
- * name with "Other" last. `keep` is the filter; a group with no kept job is
- * dropped, and so is a source with no group left. Job order inside a group is
- * the input order (the caller sorts by health).
- */
-export function groupJobs<T>(
-  jobs: T[],
-  by: { source: (j: T) => JobSource; group: (j: T) => string | null | undefined; keep?: (j: T) => boolean },
-): SourceSection<T>[] {
-  const sections = new Map<string, { source: JobSource; total: number; groups: Map<string, T[]> }>();
-  for (const j of jobs) {
-    const src = by.source(j);
-    let s = sections.get(src.id);
-    if (!s) sections.set(src.id, (s = { source: src, total: 0, groups: new Map() }));
-    s.total += 1;
-    if (by.keep && !by.keep(j)) continue;
-    const g = groupName(by.group(j));
-    const list = s.groups.get(g);
-    if (list) list.push(j);
-    else s.groups.set(g, [j]);
-  }
-  const byName = (a: string, b: string) => Number(a === OTHER_GROUP) - Number(b === OTHER_GROUP) || a.localeCompare(b);
-  return [...sections.values()]
-    .filter((s) => s.groups.size > 0)
-    .sort((a, b) => Number(b.source.kind === "core") - Number(a.source.kind === "core") || a.source.label.localeCompare(b.source.label))
-    .map((s) => ({
-      source: s.source,
-      total: s.total,
-      groups: [...s.groups.keys()].sort(byName).map((name) => ({ name, jobs: s.groups.get(name)! })),
-    }));
+/** What a job is for: its category. */
+export const purposeOf = (job: Pick<Placed, "about">): string => groupName(job.about?.display.category);
+
+/** Core first, then the packs by name; inside each the purposes by name, "Other" last; then the jobs by name. */
+export function inJobOrder<T extends Placed>(jobs: readonly T[]): T[] {
+  const places = (job: T) => [Number(job.source.kind !== "core"), job.source.label, job.source.id, Number(purposeOf(job) === OTHER_GROUP), purposeOf(job), job.name].map(String);
+  return jobs.map((job) => ({ job, at: places(job) })).sort((a, b) => a.at.map((x, n) => x.localeCompare(b.at[n]!)).find(Boolean) ?? 0).map(({ job }) => job);
 }

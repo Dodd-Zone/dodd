@@ -64,6 +64,7 @@
 // Without --phase an apply runs every phase in one go, with the dashboard stopped, as before. An
 // apply needs a workspace (the journal lives there). A failed switch, migration run (V3) or check of
 // the to-core's gate (V2) rolls back before this command exits.
+import './lib/no-background-compile.mjs'; // first: it starts this command again
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';

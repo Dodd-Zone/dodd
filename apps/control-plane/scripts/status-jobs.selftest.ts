@@ -1,18 +1,12 @@
-// Self-test for Dodd status's version tone (lib/version-tone.ts) and System >
-// Jobs grouping (lib/job-groups.ts). Both are pure: fixtures only, no workspace,
-// no git, no run-state. The module default and the jobs.<name>.group override are
-// resolved in @dodd/jobs (its selftest covers them); here a job carries the
-// group the service resolved.
+// Self-test for Dodd status's version tone (lib/version-tone.ts), its rows, and the next run a job's panel names.
+// Pure: fixtures only, no workspace, no git, no run-state. The Jobs list has scripts/jobs-list.selftest.ts.
 // Run: pnpm --filter @dodd/control-plane selftest (or node --import tsx this file).
 import assert from "node:assert/strict";
 import { CHECK_STALE_MS, versionFactsOf, versionHealth, type VersionFacts } from "../lib/version-tone.ts";
 import type { InstallStatus, PackRelease, ReleaseCheckRepo, UnreleasedOnBranch } from "../lib/data/install.ts";
 import { unreleasedEmptyText, unreleasedRows } from "../lib/unreleased.ts";
-import { CORE_SOURCE, OTHER_GROUP, groupJobs, sourceForDir } from "../lib/job-groups.ts";
 import { checkCaption, releaseTagText, versionRows } from "../lib/version-rows.ts";
-import { healthOf } from "../lib/job-health.ts";
-import type { JobSummary } from "../lib/types.ts";
-import { nextDueLabel, nextRunFact } from "../lib/pulse-format.ts";
+import { nextDueLabel } from "../lib/pulse-format.ts";
 import type { PackStateRow } from "../lib/pack-state.ts";
 import { POLL_IDLE_MS, POLL_RUNNING_MS, pollIntervalMs, shouldRefreshForRun } from "../lib/release-check-refresh.ts";
 
@@ -120,53 +114,6 @@ check("staging: a dev clone off its tag, on a branch and dirty is still ok", () 
 });
 check("staging: still warns on a stale release check", () => {
   assert.equal(versionHealth({ ...prod, staging: true, check: null }, NOW).tone, "warn");
-});
-
-// ------------------------------------------------------------ grouping
-const PACKS = [
-  { id: "acme", label: "acme-pack", dir: "C:\\org\\packages\\acme-pack" },
-  { id: "beta", label: "beta-pack", dir: "C:/org/packages/beta-pack/" },
-];
-type J = { id: string; defDir: string; group?: string; category?: string; on: boolean };
-const jobs: J[] = [
-  { id: "release-check", defDir: "C:\\org\\core\\modules\\updates\\jobs\\release-check", group: "Updates", category: "Maintenance", on: true },
-  { id: "legacy-job", defDir: "C:\\org\\core\\services\\jobs\\definitions\\legacy-job", on: true },
-  // Two jobs of one module, different categories: one group (the module default).
-  { id: "ci-sync", defDir: "C:\\org\\packages\\acme-pack\\modules\\teamcity-ci\\jobs\\ci-sync", group: "Teamcity CI", category: "CI & monitoring", on: true },
-  { id: "teamcity-connect", defDir: "c:/ORG/packages/acme-pack/modules/teamcity-ci/jobs/teamcity-connect", group: "Teamcity CI", category: "Integrations & auth", on: false },
-  // An explicit display.group (or a workspace override) puts a job of another module in it too.
-  { id: "tc-health", defDir: "C:\\org\\packages\\acme-pack\\modules\\health\\jobs\\tc-health", group: "Teamcity CI", category: "Reports & digests", on: true },
-  { id: "beta-pulse", defDir: "C:\\org\\packages\\beta-pack\\modules\\beta\\jobs\\beta-pulse", group: "Beta", on: false },
-  // A pack folder whose name only starts like another pack's is not inside it.
-  { id: "lookalike", defDir: "C:\\org\\packages\\acme-pack-old\\modules\\x\\jobs\\lookalike", on: true },
-];
-const by = (keep?: (j: J) => boolean) => ({ source: (j: J) => sourceForDir(j.defDir, PACKS), group: (j: J) => j.group, keep });
-
-check("sourceForDir: the core, each pack (any case and separator), and no prefix match", () => {
-  assert.equal(sourceForDir(jobs[0].defDir, PACKS), CORE_SOURCE);
-  assert.equal(sourceForDir(jobs[3].defDir, PACKS).id, "acme");
-  assert.equal(sourceForDir(jobs[5].defDir, PACKS).id, "beta");
-  assert.equal(sourceForDir(jobs[6].defDir, PACKS), CORE_SOURCE);
-  assert.equal(sourceForDir(null, PACKS), CORE_SOURCE);
-});
-check("groupJobs: core first, then packs by label; a job without a group goes to Other, last", () => {
-  const s = groupJobs(jobs, by());
-  assert.deepEqual(s.map((x) => x.source.id), ["core", "acme", "beta"]);
-  assert.deepEqual(s[0].groups.map((g) => g.name), ["Updates", OTHER_GROUP]);
-  assert.deepEqual(s[0].groups[1].jobs.map((j) => j.id), ["legacy-job", "lookalike"]);
-});
-check("groupJobs: one module's jobs with different categories, and an explicit group, share one group", () => {
-  const acme = groupJobs(jobs, by()).find((x) => x.source.id === "acme")!;
-  assert.deepEqual(acme.groups.map((g) => g.name), ["Teamcity CI"]);
-  assert.deepEqual(acme.groups[0].jobs.map((j) => j.id), ["ci-sync", "teamcity-connect", "tc-health"]);
-});
-check("groupJobs: a filter that empties a group drops it, and a source left empty drops too", () => {
-  const s = groupJobs(jobs, by((j) => j.on));
-  assert.deepEqual(s.map((x) => x.source.id), ["core", "acme"]);
-  const acme = s.find((x) => x.source.id === "acme")!;
-  assert.equal(acme.total, 3);
-  assert.deepEqual(acme.groups[0].jobs.map((j) => j.id), ["ci-sync", "tc-health"]);
-  assert.deepEqual(groupJobs(jobs, by(() => false)), []);
 });
 
 // ------------------------------------------- refresh after a release-check run
@@ -364,23 +311,10 @@ check("Jobs: a switched-on job has no next run while the scheduler is off or pau
   const st = { enabled: true, managedBy: "jobs", nextDueAt: soon };
   assert.match(nextDueLabel(st), /^in /);
   assert.equal(nextDueLabel(st, { off: true }), "not scheduled");
-  // The row's fact: a tracked job with no next due time has none; without run state it is unknown.
-  assert.equal(nextRunFact({ ...st, nextDueAt: null }), "none");
-  assert.equal(nextRunFact(null), "unavailable");
-  assert.equal(nextRunFact({ ...st, nextDueAt: null }, { off: true }), "not scheduled");
   assert.equal(nextDueLabel(st, { paused: true }), "paused");
   assert.equal(nextDueLabel({ ...st, enabled: false }, { off: true }), "off");
   assert.equal(nextDueLabel({ ...st, managedBy: "cron" }, { off: true }), "runs on cron's scheduler");
   assert.equal(nextDueLabel({ ...st, late: true, nextDueAt: new Date(Date.now() - 86400_000).toISOString() }, { off: true }), "not scheduled");
-});
-
-check("Jobs: a job past its grace period is Late only while the scheduler is dispatching", () => {
-  const job = { id: "j", name: "j", invalid: false, state: { managedBy: "jobs", enabled: true, late: true, lastRun: { status: "success" }, consecutiveFailures: 0 } } as unknown as JobSummary;
-  assert.equal(healthOf(job).word, "Late");
-  assert.equal(healthOf(job, true).word, "Late");
-  assert.equal(healthOf(job, false).word, "On");
-  const failed = { ...job, state: { ...job.state, lastRun: { status: "failed" } } } as unknown as JobSummary;
-  assert.equal(healthOf(failed, false).word, "Failed");
 });
 
 console.log(`status-jobs selftest: ${passed} checks ok`);
