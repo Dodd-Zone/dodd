@@ -538,7 +538,7 @@ flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
     await page.keyboard.press("Escape");
   }
   await eventually(() => assert.equal(query(page), ""));
-  for (const [job, run] of [["content-health", 999999], ["session-index", old]]) {
+  for (const [job, run] of [["content-health", 999999], ["content-health", "abc"], ["session-index", old]]) {
     await go(url(`?job=${job}&run=${run}`));
     await linked.getByText(`There is no run ${run} of ${job}.`).waitFor();
   }

@@ -21,20 +21,10 @@ import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { whyNot, type TypedJob, type TypeJob } from "@/components/jobs/use-typed-jobs";
 import { draftOf, ScheduleEditor } from "@/components/pulse/ScheduleEditor";
 import { purposeOf } from "@/lib/job-groups";
-import { CHECK_RESULT, jobIsLate, jobStatus, jobSummary } from "@/lib/job-health";
+import { CHECK_RESULT, jobIsLate, jobStatus, jobSummary, runsLine } from "@/lib/job-health";
 import { scheduleWords } from "@/lib/job-schedule";
 import type { ListedJob } from "@/lib/pages/jobs";
 import { formatCost, formatDuration, formatTokens, nextDueLabel, relativeTime } from "@/lib/pulse-format";
-
-// Completed, failed, interrupted, refused and missed work kept apart (plan 2.5),
-// for example ": 5 completed, 1 interrupted. Not started: 2 missed". Empty when nothing counts. The first ones add up to the number of runs.
-const RAN = ["completed", "failed", "interrupted"] as const;
-const NOT_STARTED = ["refused", "missed", "skipped"] as const;
-function outcomeSummary(outcomes: Partial<Record<string, number>> | undefined): string {
-  const say = (which: readonly string[]) => which.filter((o) => (outcomes?.[o] ?? 0) > 0).map((o) => `${outcomes![o]} ${o}`).join(", ");
-  const [ran, not] = [say(RAN), say(NOT_STARTED)];
-  return `${ran ? `: ${ran}` : ""}${not ? `. Not started: ${not}` : ""}`;
-}
 
 /** A run's state as a chip: failed is critical, a degraded success attention, a success success. */
 function runChip(r: Pick<JobRunRow, "status" | "degraded">): { severity: Severity; label: string } {
@@ -44,11 +34,11 @@ function runChip(r: Pick<JobRunRow, "status" | "degraded">): { severity: Severit
   return { severity: "notice", label: r.status };
 }
 
-/** "Dec 7, 03:30" in the viewer's time zone. */
+/** "Dec 7, 03:30" in the viewer's time zone, with the year when it is another one. */
 function when(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
 
 function AgentSettings({ agent, jobName }: { agent: NonNullable<import("@/lib/types").JobState["agent"]>; jobName: string }) {
@@ -72,25 +62,28 @@ function RunSays({ run, log }: { run: JobRunRow; log?: LogState }) {
   return (
     <div className="jd-run-body">
       {run.error ? <pre className="err-pre">{run.error}</pre> : null}
-      {log?.loading ? <span className="pulse-dim">Loading the log…</span> : log?.error ? <span className="pulse-late">{log.error}</span> : log?.text ? <pre className="log">{log.text}</pre> : <span className="pulse-dim">The log is empty or gone.</span>}
+      {!run.logPath ? <span className="pulse-dim">This run kept no log.</span> : log?.loading ? <span className="pulse-dim">Loading the log…</span> : log?.error ? <span className="pulse-late">{log.error}</span> : log?.text ? <pre className="log">{log.text}</pre> : <span className="pulse-dim">The log is empty or gone.</span>}
     </div>
   );
 }
 
-/** The run that a link names (?run=), however old, with its log: first in the panel, because it is what was asked for. */
-function LinkedRun({ job, id, isClaude }: { job: string; id: string; isClaude: boolean }) {
+/**
+ * The run that a link names (?run=), however old, with its log: first in the panel, because it is what was asked for. It is read again when
+ * `last`, the job's last run, changes: it can be that one, and still running.
+ */
+function LinkedRun({ job, id, last, isClaude }: { job: string; id: string; last: string; isClaude: boolean }) {
   const [read, setRead] = useState<{ id: string; run?: JobRunRow; log: string | null; error?: string } | null>(null);
   const [turn, setTurn] = useState(0);
   useEffect(() => {
     let cancelled = false;
     const say = (answer: Omit<NonNullable<typeof read>, "id">) => !cancelled && setRead({ id, ...answer });
-    getJobDetail(job, 200, Number(id))
+    getJobDetail(job, 200, id)
       .then((d) => say({ run: d.run, log: d.logTail }))
       .catch((e) => say({ log: null, error: (e as Error).message }));
     return () => {
       cancelled = true;
     };
-  }, [job, id, turn]);
+  }, [job, id, last, turn]);
   const now = read?.id === id ? read : null;
   const run = now?.run;
   return (
@@ -356,7 +349,7 @@ export function JobDetail({ job, run, away, panel, typed, onType, onChanged, sch
             {gone ? "This job is no longer in the workspace. What you typed is still here." : `${job.invalid ? "The definition of this job can't be used now" : "The state of this job can't be read now"}. What stands here was read before.`}
           </p>
         ) : null}
-        {run ? <LinkedRun job={job.id} id={run} isClaude={isClaude} /> : null}
+        {run ? <LinkedRun job={job.id} id={run} last={`${lastRun?.id} ${lastRun?.status}`} isClaude={isClaude} /> : null}
         {about ? (
           <section className="dodd-job-about" aria-label="What this job does">
             <p>{about}</p>
@@ -415,19 +408,7 @@ export function JobDetail({ job, run, away, panel, typed, onType, onChanged, sch
               <dt>Last success</dt>
               <dd>{relativeTime(st.lastSuccessAt)}</dd>
               <dt>30 days</dt>
-              <dd>
-                {w && (w.runs || outcomeSummary(w.outcomes)) ? (
-                  <>
-                    {w.runs} run{w.runs === 1 ? "" : "s"}
-                    {w.outcomes ? outcomeSummary(w.outcomes) : w.failed ? `, ${w.failed} failed` : ""}
-                    {w.degraded ? `, ${w.degraded} to check` : ""}
-                    {w.cleanupNotVerified ? `, ${w.cleanupNotVerified} stopped with process cleanup not verified (leftover processes may still run)` : ""}
-                    {isClaude ? `, ${formatCost(w.costUsd)}${w.costUnknown ? ` (+${w.costUnknown} unknown)` : ""}` : ""}
-                  </>
-                ) : (
-                  "no runs"
-                )}
-              </dd>
+              <dd>{runsLine(w, w && isClaude ? `${formatCost(w.costUsd)}${w.costUnknown ? ` (+${w.costUnknown} unknown)` : ""}` : undefined)}</dd>
             </dl>
             {st.scheduleError ? <p className="pulse-late">Not scheduled: {st.scheduleError}</p> : null}
             {typed?.schedule ? (
