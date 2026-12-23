@@ -1,8 +1,8 @@
 // A pack page (/packs/<pack>/<page>): one a pack's module declares in
 // contributes.pages, in the host frame (0188, 0181): the trail to Versions and updates and the pack, and
 // About and its pages as one switch. It shows the module sources it lists, drawn as
-// on System, or the snapshot the pack wrote. A pack that is turned off or
-// unavailable says so in the same frame; an unknown pack or page is this segment's 404.
+// on System, or the snapshot the pack wrote. In place of a page of a pack that does not run
+// stands what Versions and updates says of it; an unknown pack or page is this segment's 404.
 // The source tables' filter links carry `?tab=<source>&filter=<id>`; the page reads them
 // (the first value of each wins, as on Inbound).
 
@@ -10,7 +10,8 @@ import { notFound } from "next/navigation";
 import { HealthSources } from "@/components/pulse/HealthSources";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
-import { PackAboutBody, PackHostBar } from "@/components/system/PackAbout";
+import { PackHostBar } from "@/components/packs/PackHostBar";
+import { StoppedPack } from "@/components/versions/version-kind";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { listPacks } from "@/lib/data/packs";
 import { packStates } from "@/lib/pack-state";
@@ -18,6 +19,7 @@ import { readPackSnapshot, snapshotDocument } from "@/lib/data/pack-snapshot";
 import { buildPackSources } from "@/lib/data/inbound";
 import { toHealthSources } from "@/lib/data/health-sources";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
+import { loadVersion } from "@/lib/pages/version";
 
 export const dynamic = "force-dynamic";
 
@@ -29,21 +31,9 @@ export default async function PackPage({ params, searchParams }: { params: Promi
   const query = (await searchParams) ?? {};
   const pack = listPacks().find((p) => p.id === packId);
   if (!pack) {
-    const row = packStates(ROOT, WORKSPACE_ROOT).find((p) => p.id === packId);
-    if (!row) notFound();
-    return (
-      <div className="sys">
-        <PageHeading title={row.id} sub={row.state === "disabled" ? "Turned off" : "Unavailable"} trail={[{ href: "/system?tab=versions", label: "Versions and updates" }]} />
-        <div className="sys-body">
-          <div className="pulse-page pk-hosted">
-            <PackHostBar pack={{ id: row.id, label: row.id, version: row.version, pages: [] }} current={pageId} />
-            <div className="pk-about-page">
-              <PackAboutBody data={{ kind: "unavailable", row }} />
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    if (!packStates(ROOT, WORKSPACE_ROOT).some((p) => p.id === packId)) notFound();
+    // Read before the page goes out, so that why the pack does not run stands in the first HTML.
+    return <StoppedPack id={packId} view={await loadVersion(packId)} />;
   }
   const page = pack.pages.find((p) => p.id === pageId);
   if (!page) notFound();

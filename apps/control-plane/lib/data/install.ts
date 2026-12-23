@@ -260,7 +260,8 @@ function artifactLatest(): string | undefined {
   return typeof core?.latest === "string" ? core.latest : undefined;
 }
 
-export async function getInstallStatus(): Promise<InstallStatus> {
+/** `withMigrations: false` starts no program for them, and names none: for who needs the versions only. */
+export async function getInstallStatus({ withMigrations = true } = {}): Promise<InstallStatus> {
   const version = coreVersion(ROOT);
   // A release folder (versions/<name>@<version>, ops/scripts/lib/versions.mjs) is detached
   // at its tag and fetches only tags; a -legacy folder is the checkout from before.
@@ -275,7 +276,7 @@ export async function getInstallStatus(): Promise<InstallStatus> {
     artifact ? noGit() : git(["rev-list", "--left-right", "--count", "HEAD...origin/main"]),
     artifact ? noGit() : git(["tag", "-l", "v*"]),
     artifact ? noGit() : git(["status", "--porcelain"]),
-    migrations(),
+    withMigrations ? migrations() : { rows: [], error: null },
     artifact ? Promise.resolve(installedRevision(ROOT).revision) : git(["rev-parse", "HEAD"]),
     artifact ? noGit() : git(["describe", "--tags", "--exact-match", "HEAD"]),
     // Peeled: release tags are annotated, so the tag object itself is not HEAD.
