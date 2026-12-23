@@ -73,6 +73,7 @@ export interface Stream {
 }
 
 export const anchorPart = (id: string) => id.replace(/[^a-zA-Z0-9_-]+/g, "-");
+/** Where a stream stands on this page: the id of its section, and the end of an address that leads there. */
 export const streamAnchor = (id: string) => `stream-${anchorPart(id)}`;
 export const phaseAnchor = (stream: string, phase: string) => `phase-${anchorPart(stream)}-${anchorPart(phase)}`;
 

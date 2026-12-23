@@ -169,7 +169,7 @@ const footOf = async (page) => {
 
 // Routes with a loading boundary. A route without one (/packs, a project, a roadmap, Sessions) sends its
 // frame together with its page, so there the frame also waits for the page's own work.
-for (const [route, title] of [["/", "Today"], ["/inbox", "Work"], ["/system", "System"]]) {
+for (const [route, title] of [["/", "Overview"], ["/inbox", "Work"], ["/system", "System"]]) {
   test(`the menu and the title of ${route} are sent before a slow counter source is asked`, async () => {
     const name = `frame${route.replaceAll("/", "-")}`;
     const server = await start(name, {}); // its own, so the first read below is the first page it renders
