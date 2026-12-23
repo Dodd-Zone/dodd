@@ -47,7 +47,7 @@ const served = (files: string[], pathname: string) =>
 const ADDRESSES: [string, string, string][] = [
   ["/tasks", "", ""],
   ["/tasks/settings", "", ""],
-  ["/tasks/T-0008", "/tasks?task=T-0008", ""],
+  ["/tasks/T-0008", "", ""],
   ["/missions/2026-12-03-orbit", "/missions?mission=2026-12-03-orbit", ""],
   ["/library/item/missions/2026-12-03-orbit/README.md", "/library?item=missions%2F2026-12-03-orbit%2FREADME.md", ""],
   ["/review", "", ""],
