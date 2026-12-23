@@ -647,8 +647,8 @@ A Claude Code session counts as **tracked** when any of these holds:
 - it was dismissed (`.dodd/sessions/dismissed/<id>`);
 - it is a scheduled job run.
 
-Interactive sessions from the last 7 days that are none of these show as
-**untracked**, at most 200, on the Sessions page and in Needs you.
+The sessions that you started in the last 7 days and that are none of these count as
+**untracked**, at most 200, in Needs you and `dodd_brief`. Those that agents started never do.
 
 ### Finding work from a previous session (`session_find`)
 

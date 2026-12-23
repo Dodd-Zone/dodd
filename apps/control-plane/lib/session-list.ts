@@ -31,11 +31,15 @@ export interface SessionRow {
   startedAt: string | null;
   lastAt: string | null;
   live: boolean;
+  /** "failed": the run of a job that failed. */
+  outcome: "failed" | null;
   /** The time between messages, pauses over 30 minutes left out; null: unknown. */
   activeMs: number | null;
   /** Links that exist: the task that lists the session, the mission whose log names it, and the project of either. */
   project: string | null;
   task: string | null;
+  /** What the owner calls the task: its key, where it has one. */
+  taskKey: string | null;
   mission: string | null;
   /** Always null in the list: a subagent stands only below its parent. */
   parent: string | null;

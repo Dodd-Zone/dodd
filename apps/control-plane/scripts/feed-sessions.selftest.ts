@@ -56,7 +56,7 @@ test("the names of sessions in the Feed", async () => {
     assert.deepEqual([view.error, view.partial], [undefined, []]);
     return view.rows.map((r) => `${plain(r.say)} | ${r.href ?? "-"}`).reverse();
   };
-  const page = (n: number) => `/sessions?id=${id(n)}`;
+  const page = (n: number) => `/sessions?session=claude-code:${id(n)}`;
   const titled = [`"Reconcile the ledger with the file of the bank" started | ${page(1)}`, `"Fix the flaky test" started | ${page(2)}`, `"Payout limits for new shops" started | /library?item=${encodeURIComponent(`${log}/summary.md`)}`];
   const all = await says("");
   assert.deepEqual(all.slice(0, 3), titled);
