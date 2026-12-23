@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,6 +105,11 @@ async function main() {
   const idea = (cid: string, title: string) => ({ cid, status: "pending", source, draft: { title, summary: `${title}.`, layer: "core", evidence: [] }, mentions: [], created: DAY(2) });
   put(".dodd/proposals/queue.json", { version: 1, seen: {}, backfilled: null, items: ["task", "issue", "lesson", "merge", "reject", "done"].map((n) => idea(`p-${n}`, `Idea ${n}`)) });
 
+  const feedback = await import("@dodd/tasks/feedback");
+  const report = (happened: string, who = "agent", more: object = {}) => feedback.addFeedback(stateDir, feedback.parseNewFeedback({ kind: "missing", happened, ...more }), { who, label: null, session: null } as never).id;
+  const keptReport = report("The filter is missing\nOn the phone.", "agent", { expected: "It is there.", details: "made-up-details" }), rejected = report("Made-up nonsense"), waits = report("Still waits");
+  report("My own", "me");
+
   for (const id of ["alpha", "beta"]) lessonFile(id);
   const lessons = await import("@dodd/lessons");
   lessons.createBaseline(workspace, (id) => read(`content/vault/lessons/${id}/README.md`), { now: new Date(DAY(20)) });
@@ -158,7 +164,7 @@ async function main() {
     [`update:AA/${single.id}`, null], [`update:AA/${back.id}`, null], [`update:BB/${set.id}`, null],
     ["activation:skill:claude/two|restore", null], ["activation:skill:claude/one", null], ["activation:check:AA/main", null],
     ["proposal:p-task", "task"], ["proposal:p-merge", "merge"], ["proposal:p-issue", "issue"], ["proposal:p-lesson", "lesson"], ["proposal:p-reject", "reject"], ["proposal:p-done", "done"],
-    ["inbound:feed/deploy-1", "archive"],
+    ["inbound:feed/deploy-1", "archive"], [`feedback:${keptReport}`, "keep"], [`feedback:${rejected}`, "reject"],
   ];
   const inputs = { reviewed: true, confirm: true, reason: "Not now", note: "#12", text: "Later" };
   /** What the owner chose to merge into, bound to the state it was shown in. */
@@ -184,7 +190,7 @@ async function main() {
 
   await check("an id that waited in the queue has the same id after the decision", () => {
     assert.deepEqual(history.unread, []);
-    for (const [id] of decisions) assert.ok(by.has(id), id);
+    for (const [id] of decisions) assert.equal(by.has(id), id !== `feedback:${rejected}`, `${id}: a rejected report is deleted, and no row says what it was`);
   });
 
   const taskMade = store.list().find((t) => t.title === "Idea task")!;
@@ -219,6 +225,7 @@ async function main() {
       ["proposal:p-reject", "Idea reject", "rejected", "Not now", null, "me", null],
       ["proposal:p-done", "Idea done", "done", "#12", null, null, null],
       ["inbound:feed/deploy-1", "Approve the deploy", "archived", "Approve", { label: "The feed", href: "https://example.org/deploy/1" }, null, null],
+      [`feedback:${keptReport}`, "The filter is missing", "kept", null, null, "me", null],
     ];
     for (const [id, title, outcome, detail, target, decidedBy, project, canRestore = false] of wanted) {
       const row = by.get(id);
@@ -227,6 +234,7 @@ async function main() {
       assert.deepEqual(rest, { id, kind: id.split(":")[0], title, outcome, detail, target, decidedBy, project, canRestore }, id);
       assert.equal(new Date(decidedAt!).toISOString(), decidedAt, id);
     }
+    assert.equal(history.rows.filter((r) => r.kind === "feedback").length, 1, "the kept report once: neither the owner's own nor one that waits");
     assert.deepEqual([...by.keys()].sort(), wanted.map((w) => w[0]).sort(), "one row for each decision: no row for the accepted candidate's lesson, none for the baseline's groups, none for plain mail");
     assert.deepEqual([by.get("lesson:lessons-paused")!.decidedAt, by.get("activation:activation-paused")!.decidedAt], [DAY(20), DAY(21)]);
     assert.deepEqual(history.rows.map((r) => r.decidedAt), history.rows.map((r) => r.decidedAt).sort().reverse(), "newest first");
@@ -275,6 +283,7 @@ async function main() {
       "@dodd/core-lib/inbound-contract": ["parseInboundItemId"], "@/lib/data/inbound-archive": ["asArchivedDecision"],
       "@dodd/lessons": ["activationsFile", "entryProblem", "readActivationState", "readProposals", "readQueue", "ProposalItem", "QueueItem"],
       "@dodd/project-context": ["createProjectContextService"], "@dodd/tasks": ["projectResolver", "readDecisions", "taskResolver", "Task", "Decision"],
+      "@dodd/tasks/feedback": ["FeedbackReport", "feedbackTitle", "getFeedback", "readFeedback"],
       "@/lib/data/inbound": ["buildInboundFeed"], "@/lib/data/tasks": ["taskStore"], "@/lib/data/review-history": ["loadReviewHistory"],
     };
     for (const rel of ["lib/review-history.ts", "lib/data/review-history.ts", "app/api/review/history/route.ts"]) {
@@ -309,6 +318,9 @@ async function main() {
       ["update", "1 decided knowledge update can't be read.", [`update:AA/${single.id}`], () => put(`.dodd/knowledge-updates/${single.id}.json`, "{")],
       ["update", "Which applied updates can be restored can't be checked.", [], () => put("project-context.yaml", "version: [")],
       ["inbound", "The Inbound archive can't be read.", ofKind("inbound"), () => put(".dodd/inbound/archive.json", "{")],
+      ["feedback", `The feedback report ${keptReport} can't be shown: it is damaged or from a newer Dodd.`, [`feedback:${keptReport}`], () => put(`.dodd/feedback/${keptReport}/report.json`, "{")],
+      ["feedback", `The feedback report ${waits} can't be shown: it is damaged or from a newer Dodd.`, [], () => put(`.dodd/feedback/${waits}/report.json`, "{")],
+      ["feedback", "The feedback reports can't be read.", ofKind("feedback"), () => { fs.rmSync(at(".dodd/feedback"), { recursive: true }); put(".dodd/feedback", "in the way"); }],
       // What the archive recorded stands in for the rows the feed can't send.
       ["inbound", "The feed can't be read.", [], () => put(".dodd/cache/feed.json", "{")],
     ];
@@ -554,6 +566,39 @@ async function main() {
     assert.deepEqual(await listed(), damaged);
     fs.rmSync(at(`${revs}/99999999999999999999`));
     assert.deepEqual(await listed(), [true, []]);
+  }));
+
+  await check("a kept report says what it said, without the technical details; keeping, damage, a refused access and a deleted folder are seen at once", () => alone(async () => {
+    const opened = await loadReviewHistoryItem(`feedback:${keptReport}`);
+    assert.match(JSON.stringify(opened), /On the phone\..*Expected: It is there\./);
+    assert.doesNotMatch(JSON.stringify(opened), /made-up-details/);
+    const listed = async () => { const q = await loadReviewHistory({ kind: ["feedback"] }); return [q.rows.map((r) => r.id).sort(), q.unread.map((u) => u.reason)]; };
+    const file = `.dodd/feedback/${keptReport}/report.json`, text = read(file), one = [[`feedback:${keptReport}`], []], none = [[], []];
+    age();
+    assert.deepEqual([await listed(), await listed()], [one, one]);
+    feedback.decideFeedback(stateDir, waits, "keep", feedback.feedbackDigest(feedback.getFeedback(stateDir, waits)!)); // in its own folder: the one above keeps its date
+    assert.deepEqual(await listed(), [[`feedback:${keptReport}`, `feedback:${waits}`].sort(), []]);
+    fs.rmSync(at(`.dodd/feedback/${waits}`), { recursive: true });
+    age();
+    assert.deepEqual(await listed(), one);
+    fs.writeFileSync(at(file), "{"); // in place
+    assert.deepEqual(await listed(), [[], [`The feedback report ${keptReport} can't be shown: it is damaged or from a newer Dodd.`]]);
+    fs.writeFileSync(at(file), text);
+    age();
+    // Refused: the date of the file says nothing about it, before and after.
+    const { readFileSync } = fs;
+    fs.readFileSync = ((f: fs.PathOrFileDescriptor, ...rest: []) => { if (path.resolve(String(f)) === path.resolve(at(file))) throw Object.assign(new Error("EACCES: made up"), { code: "EACCES" }); return readFileSync(f, ...rest); }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    fs.utimesSync(at(file), 1, 1);
+    try {
+      assert.deepEqual(await listed(), [[], [`The feedback report ${keptReport} can't be shown: it can't be read.`]]);
+    } finally {
+      fs.readFileSync = readFileSync;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(await listed(), one, "allowed again");
+    fs.rmSync(at(".dodd/feedback"), { recursive: true });
+    assert.deepEqual(await listed(), none, "no folder: no report, and nothing is wrong");
   }));
 
   // ---- what is read again
