@@ -14,7 +14,7 @@ import { usePhoneBack } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
 import { useDetailParam } from "@/lib/use-detail-param";
 import { ListContext, RecordContext, useChangeOf } from "./record-context";
-import { useRecord, type ReadRecord } from "./use-record";
+import { useRecord, type Follow, type ReadRecord } from "./use-record";
 
 /** `T`: what the record's loader returns. `R`: a row of its list. */
 export interface RecordKind<T extends object, R = never> {
@@ -22,6 +22,12 @@ export interface RecordKind<T extends object, R = never> {
   noun: string;
   /** Its name in the list's address: ?mission=<id>. */
   param: string;
+  /** What else in the address belongs to the open record, such as its tab. It goes when another one opens, and when it closes. */
+  parts?: readonly string[];
+  /** In place of the words for one that was never there (`missing`), and for one that has gone while it was open (`gone`). */
+  words?: { missing: string; gone: string };
+  /** What a new reading leaves of the last one. */
+  follow?: Follow<T>;
   /** The route that reads one, made with recordRoute(). */
   from: string;
   /** The list, for a record's page that has nothing to show: { href: "/missions", label: "All missions" }. */
@@ -44,7 +50,7 @@ export interface RecordKind<T extends object, R = never> {
  * The kind is one object outside the component.
  */
 export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
-  const { value: id, open, close } = useDetailParam(kind.param, { shallow: true });
+  const { value: id, open, close } = useDetailParam(kind.param, { shallow: true, parts: kind.parts });
   const path = usePathname();
   const query = useSearchParams();
   // The focus stays where it is for a record that was in the address from the start, and while the keys move through the list.
@@ -59,13 +65,24 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
   };
   const hrefWith = (next?: string) => {
     const q = new URLSearchParams(query);
+    for (const part of kind.parts ?? []) q.delete(part);
     if (next) q.set(kind.param, next);
     else q.delete(kind.param);
     const words = q.toString().replace(/%2C/g, ",");
     return words ? `${path}?${words}` : path;
   };
+  const onClose = () => leave(() => {
+    // Focus on something that goes away with the record (Back on a phone), or on the page around a sheet that was pressed beside:
+    // without this it would stay there, and the panel would not give it back to the row.
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && !at.closest(".dodd-panel, .dodd-page [data-part='rows']")) at.blur();
+    close();
+  });
   return {
     record: { id, of: kind.of, open: (next: string) => show(next, true) },
+    /** Opens another record, or none, in place of the one that is open: after a decision, for example. The panel takes the focus. */
+    go: (next: string) => show(next, false),
+    close: onClose,
     link: (next: string) => ({
       href: hrefWith(next),
       selected: next === id,
@@ -78,19 +95,13 @@ export function useRecordPanel<T extends object, R>(kind: RecordKind<T, R>) {
         },
       },
     }),
-    panel: id ? <RecordPanel kind={kind} id={id} listHref={hrefWith()} takeFocus={!stepped} onClose={() => leave(() => {
-      // Focus on something that goes away with the record (Back on a phone), or on the page around a sheet that was pressed beside:
-      // without this it would stay there, and the panel would not give it back to the row.
-      const at = document.activeElement;
-      if (at instanceof HTMLElement && !at.closest(".dodd-panel, .dodd-page [data-part='rows']")) at.blur();
-      close();
-    })} /> : null,
+    panel: id ? <RecordPanel kind={kind} id={id} listHref={hrefWith()} takeFocus={!stepped} onClose={onClose} /> : null,
   };
 }
 
 function RecordPanel<T extends object>({ kind, id, listHref, takeFocus, onClose }: { kind: RecordKind<T>; id: string; listHref: string; takeFocus: boolean; onClose: () => void }) {
   const { list, rows, asOf } = useContext(ListContext);
-  const read = useRecord<T>(kind.from, id, { listAsOf: asOf });
+  const read = useRecord<T>(kind.from, id, { listAsOf: asOf, follow: kind.follow });
   const covers = usePanelForm() === "page";
   usePhoneBack(covers ? listHref : null, onClose);
   // For dodd-record.css: the width of the page's scrollbar.
@@ -117,7 +128,8 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const { noun } = kind;
   const header = record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
-  const context = useMemo(() => ({ id, title, param, read: again, footer }), [id, title, param, again, footer]);
+  const current = state === "ready";
+  const context = useMemo(() => ({ id, title, param, read: again, current, footer }), [id, title, param, again, current, footer]);
   const renaming = useChangeOf(context);
   const rename = record ? kind.rename?.(record) : undefined;
   const [renamed, setRenamed] = useState<string | null>(null);
@@ -144,7 +156,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: renaming.error && `Could not save the title: ${renaming.error}` } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
-        message={state === "missing" ? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
+        message={state === "missing" ? kind.words?.missing ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? kind.words?.gone ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
         sources={error && [error]}
         footer={<div ref={setFooter} data-part="slot" />}
       >

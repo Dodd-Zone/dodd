@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { toast } from "@/components/shell/ToastHost";
 
-/** What a page tells the record on it. ListPage and RecordPage provide it. `changed`: something was changed, read the page again. */
-export const ListContext = createContext<{ list?: RefObject<HTMLElement | null>; rows: readonly unknown[]; asOf?: string; changed?: () => void }>({ rows: [] });
+/** What a page tells the record on it. ListPage and RecordPage provide it. `found`: the rows that the filters leave, in the order on the page.
+ *  `changed`: something was changed, read the page again. */
+export const ListContext = createContext<{ list?: RefObject<HTMLElement | null>; rows: readonly unknown[]; found?: readonly unknown[]; asOf?: string; changed?: () => void }>({ rows: [] });
 
 interface OpenedRecord {
   id: string;
@@ -14,6 +15,8 @@ interface OpenedRecord {
   /** Its name in the address, where it stands beside a list. */
   param?: string;
   read: () => Promise<void>;
+  /** False while what stands here is from before: the record is gone, or can't be read now. Nothing may then be decided from it. */
+  current: boolean;
   /** The record's pinned footer, once it is there. */
   footer: HTMLElement | null;
 }

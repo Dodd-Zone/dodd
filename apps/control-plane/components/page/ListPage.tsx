@@ -65,6 +65,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   events?: string;
   /** What else the page has to say above its rows: an InlineAlert, or several. */
   notes?: (view: V) => ReactNode;
+  /** The rows that "4 of 9" counts, where a group stands under the list for information only. All of them, if left out. */
+  counts?: (row: R) => boolean;
   /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". */
   none?: string;
   /** The button under it that makes the first record. */
@@ -78,11 +80,13 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   draw?: (rows: R[], view: V) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
   panel?: ReactNode | ((view: PageView<V>) => ReactNode);
+  /** The panel holds texts to compare, and takes about half of a large screen. */
+  widePanel?: boolean;
   /** Which row is the open one, where a row opens beside the list: it is always drawn, and the keys move from row to row. */
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, notes, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, notes, counts = () => true, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, widePanel, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -125,8 +129,12 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
+  const counted = drawn.reduce((n, { rows }) => n + rows.filter(counts).length, 0);
+  const inRow = inOrder.flatMap(([, all]) => all);
+  const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
   useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
-  const host = useMemo(() => ({ list, rows: good?.rows ?? [], asOf: good?.asOf, changed: again }), [list, good, again]);
+  // The same rows in the same order are the same `found`: a letter in the search that changes nothing draws no record again.
+  const host = useMemo(() => ({ list, rows: good?.rows ?? [], found: inRow, asOf: good?.asOf, changed: again }), [list, good, again, foundIds]); // eslint-disable-line react-hooks/exhaustive-deps -- `inRow` by its ids
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
@@ -149,7 +157,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
 
   return (
-    <div className="dodd-page" data-panel={beside ? "" : undefined}>
+    <div className="dodd-page" data-panel={beside ? (widePanel ? "wide" : "") : undefined}>
       <div data-part="list">
         <RegisterToolbar
           label={`Filter ${many}`}
@@ -158,8 +166,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           sort={control("sort")[0]?.control}
           active={changed.filter(([, field]) => field.kind === "filter").length}
           onClear={changed.length ? () => set(first) : undefined}
-          shown={draw ? undefined : good ? shown : view ? null : undefined}
-          total={good ? scope.length : null}
+          shown={draw ? undefined : good ? counted : view ? null : undefined}
+          total={good ? scope.filter(counts).length : null}
           {...toolbar}
         />
         {links.length ? (

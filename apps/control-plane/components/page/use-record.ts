@@ -27,16 +27,22 @@ export interface ReadRecord<T> {
   read: () => Promise<void>;
 }
 
+/** What a new reading leaves of the last good one: "it was decided" takes nothing away from what is on the page. */
+export type Follow<T> = (was: RecordView<T>, now: RecordView<T>) => RecordView<T>;
+
 /**
  * One record, read from the route `from` (recordRoute). It is read again when the list beside it was (`listAsOf`), so both say the
- * same. `first`: what the record's own page has read on the server.
+ * same. `first`: what the record's own page has read on the server. `follow` is a function outside the component.
  */
-export function useRecord<T extends object>(from: string, id: string, { first, listAsOf }: { first?: Loading<T>; listAsOf?: string } = {}): ReadRecord<T> {
+export function useRecord<T extends object>(from: string, id: string, { first, listAsOf, follow }: { first?: Loading<T>; listAsOf?: string; follow?: Follow<T> } = {}): ReadRecord<T> {
   const [kept, setKept] = useState<Kept<T> | null>(null);
   const [reading, setReading] = useState(false);
   const take = useCallback((view: RecordView<T>) => {
-    setKept((was) => ({ id, view, good: view.missing || view.error ? (was?.id === id ? was.good : null) : view }));
-  }, [id]);
+    setKept((was) => {
+      const before = was?.id === id ? was.good : null;
+      return { id, view, good: view.missing || view.error ? before : before && follow ? follow(before, view) : view };
+    });
+  }, [id, follow]);
 
   const given: RecordView<T> | null = usePageView<T>(first, {} as T);
   const [seen, setSeen] = useState<RecordView<T> | null>(null);
