@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Button, CodeBlock, Combobox, CompareFiles, DecisionBar, Disclosure, Field, InlineAlert, LocalTabs, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, Time, timeWords,
+  Button, CodeBlock, Combobox, CompareFiles, DecisionBar, Disclosure, Field, InlineAlert, LinkButton, LocalTabs, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, Time, timeWords,
   type ComparedFile, type Decision, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -19,6 +19,7 @@ import { toast } from "@/components/shell/ToastHost";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
+import { itemHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
 import { ADVICE, COUNTED, KIND_NAMES, type ReviewFile, type ReviewGroup, type ReviewQueueItem } from "@/lib/review-queue";
@@ -60,6 +61,7 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   },
   from: "/api/review/record",
   all: { href: "/review", label: "What waits" },
+  page: itemHref,
   of: (row) => row.id,
   known: (row) => (row.item ? headerOf(row.item) : { title: row.action.title }),
   header: ({ item, files }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : { title: "Already decided" }),
@@ -93,10 +95,14 @@ function Panes({ files, children }: { files: readonly ReviewFile[]; children: Re
 
 function Decided({ at }: { at: string | null }) {
   useNothingTyped(useContext(RecordContext)!.id, true);
+  const { queue } = useContext(DecisionsContext)!;
   return (
     <div className="dodd-panel-section">
       <p className="rq-line">{at ? <>It was decided <Since value={at} format="ago" />.</> : "It was decided. When isn't recorded."}</p>
-      <p className="rq-line"><TextLink as={Link} href="/review?tab=history" label="Open History" /></p>
+      <p className="rq-line rq-ways">
+        {queue ? <TextLink as={Link} href={queue} label="What waits" /> : null}
+        <TextLink as={Link} href="/review?tab=history" label="Open History" />
+      </p>
     </div>
   );
 }
@@ -320,7 +326,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
           for (let box = document.querySelector(".dodd-panel"); box; box = box.parentElement) if (box.scrollTop > 0) return box.scrollTo({ top: 0 });
         }}
         onCheck={() => void (async () => { decisions.set(id, { state: "busy", message: "Looking up what became of it…" }); await end(await lookUp(id)); })()}
-        after={{ waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
+        after={{ waiting: left.length || (others || atLeast || !opened.decided ? undefined : 0), onNext: next, action: decisions.queue ? <LinkButton as={Link} href={decisions.queue} label="What waits" /> : undefined, onAnnounced: sent && !sent.heed ? () => setAnnounced(true) : undefined }}
       >
         {bar.picks ? (
           <Field label="Merge into" help={target ? undefined : "Choose one, and what merging does stands beside its button."}>

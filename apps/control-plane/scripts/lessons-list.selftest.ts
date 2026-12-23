@@ -69,7 +69,7 @@ test("the Lessons list and its panel", async () => {
   assert.match(intake, /1 session log or report could not be read for new lessons\. Correct what is named, and the next intake reads it again .*missions\/a\/summary\.md.*title is required/);
   assert.ok(!all.list.includes("could not be read"));
   assert.ok(!all.list.includes("paused"));
-  for (const activation of ["none", "corrupt"] as const) assert.match(draw("", { activation }).list, /Lessons are paused: .* Review/);
+  for (const activation of ["none", "corrupt"] as const) assert.match(draw("", { activation }).list, /Lessons are paused on this machine\. .* Review/);
   assert.ok(!draw("", { activation: "none", rows: [] }).list.includes("paused"), "without a lesson nothing is paused");
 
   const { LESSON } = await import("../components/lessons/LessonPanel");

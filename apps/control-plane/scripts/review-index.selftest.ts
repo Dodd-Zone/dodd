@@ -111,9 +111,9 @@ check("a paused machine is exactly one item, first, and stands for every held-ba
   assert.equal(needs.filter((i) => i.kind === "lessons-paused").length, 1);
   assert.equal(needs.filter((i) => i.kind === "lesson").length, 0, "individual approvals are folded into the paused item");
   assert.equal(needs[0].key, "lessons-paused");
-  assert.equal(needs[0].word, "Lessons paused: not approved on this machine");
+  assert.equal(needs[0].word, "No lesson is approved here yet.");
   assert.equal(needs[0].href, "/review/lessons");
-  assert.match(needs[0].detail, /Approving again restores lesson delivery\./);
+  assert.equal(needs[0].detail, "Agents get no lesson until you approve the current set.");
   assert.equal(needs.length, 1 + 4, "the paused item plus the four open updates");
 });
 
@@ -121,7 +121,7 @@ check("a damaged approval state is the same single item and says so", () => {
   const { needs } = buildReviewIndex({ ...mixed, lessons: { paused: -1, approvals: [] } });
   const p = needs.filter((i) => i.kind === "lessons-paused");
   assert.equal(p.length, 1);
-  assert.equal(p[0].word, "Lessons paused: the approval state is damaged");
+  assert.equal(p[0].word, "The record of approved lessons is damaged or can't be read.");
 });
 
 check("not paused: no paused item, and a machine with no lessons adds nothing", () => {
@@ -235,7 +235,7 @@ check("the History tab: heading, one list, the kind filter; a row opens its rece
 
 check("a row keeps its selectors and says what kind of record it is", () => {
   const out = renderToStaticMarkup(h(ReviewList, { items: buildReviewIndex({ ...mixed, lessons: { paused: 3, approvals: [] } }).needs, empty: "x", label: "Needs decision" }));
-  assert.match(out, /<li class="rv-row" data-kind="lessons-paused" data-item-id="lessons-paused"><span class="rv-row-kind"><span class="rv-tag" data-kind="notice">Notice<\/span><\/span><a class="rv-row-title" href="\/review\/lessons">Lessons paused on this machine<\/a>/);
+  assert.match(out, /<li class="rv-row" data-kind="lessons-paused" data-item-id="lessons-paused"><span class="rv-row-kind"><span class="rv-tag" data-kind="notice">Notice<\/span><\/span><a class="rv-row-title" href="\/review\/lessons">Lessons are paused on this machine<\/a>/);
   assert.match(out, /<span class="rv-tag" data-kind="update">Knowledge update<\/span>/);
   for (const kind of ["update", "lesson", "lessons-paused", "inbound"] as const) assert.ok(KIND_LABEL[kind], `${kind} has a label`);
 });

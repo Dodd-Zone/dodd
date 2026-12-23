@@ -26,13 +26,13 @@ export function RecordPage<T extends object>({ kind, id, view, trail, events }: 
 }) {
   const read = useRecord<T>(kind.from, id, { first: view, follow: kind.follow });
   const { changed } = usePageRefresh(read.pageAsOf, read.pageAsOf ? events : undefined, view);
-  const host = useMemo(() => ({ rows: [], changed }), [changed]);
+  const host = useMemo(() => ({ rows: [], asOf: read.pageAsOf, changed }), [read.pageAsOf, changed]);
   return (
     <>
       <PageTitle inPage title={(read.record && kind.header(read.record).title) || id} trail={trail(read.record)} />
       <div className="dodd-page dodd-record">
         <ListContext.Provider value={host}><RecordFrame kind={kind} id={id} read={read} /></ListContext.Provider>
-        {read.state === "missing" ? <p data-part="all"><TextLink as={Link} href={kind.all.href} label={kind.all.label} /></p> : null}
+        {read.state === "missing" || read.gone ? <p data-part="all"><TextLink as={Link} href={kind.all.href} label={kind.all.label} /></p> : null}
       </div>
     </>
   );

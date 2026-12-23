@@ -106,9 +106,10 @@ flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
 
 flow("review.first-run", { server: "empty" }, async ({ page, go }) => {
   await go("/review");
-  // Before the first approval nothing is an item of the queue; the page says what is paused, and leads to the set.
+  // Before the first approval nothing is an item of the queue; the page says what is paused, and shows the set.
   const notice = page.locator(".dodd-page .dodd-alert").filter({ hasText: "Activation is paused on this machine" });
   await notice.waitFor({ state: "visible" });
-  await notice.getByRole("link", { name: "Look at the set" }).click();
-  await page.waitForURL(/\/review\/activation/);
+  assert.equal(await page.getByRole("button", { name: "Approve current set" }).count(), 0, "nothing can be approved unread");
+  await notice.getByRole("button", { name: "Look at the set" }).click();
+  await page.getByRole("region", { name: "What would be approved: Activation is paused on this machine" }).waitFor();
 });
