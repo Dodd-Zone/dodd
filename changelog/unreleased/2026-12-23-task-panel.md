@@ -12,4 +12,4 @@ summary: "A task opens in a new panel and at an address of its own: change it in
 - A priority is written "P1" everywhere, also as the name of a group.
 
 ## Upgrade steps
-- **Automatic:** Notes that were typed and not saved before the upgrade open in the new form.
+- **Automatic:** Notes that were typed and not saved before the upgrade open in the new form, and on an agent's task as "Typed and not saved", to copy or discard.
