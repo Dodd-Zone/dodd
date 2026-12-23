@@ -10,7 +10,7 @@ flow("typed.capture", { server: "rw" }, async ({ page, phone, go }) => {
   const box = page.locator("#capture-text");
   const title = page.locator("#capture-title-input");
   const dialog = page.locator("#capture");
-  const asks = page.getByRole("dialog", { name: "Discard what you typed?" });
+  const asks = page.getByRole("alertdialog", { name: "Discard what you typed?" });
   const open = () => (phone ? page.locator(".dodd-phone-tabs").getByRole("button", { name: /capture/i }) : page.getByRole("button", { name: "Capture", exact: true })).click();
   const closed = () => dialog.waitFor({ state: "detached" });
   await go("/inbox");
