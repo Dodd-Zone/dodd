@@ -38,7 +38,7 @@ function Capability({ row, app, busy, waits, onSend }: { row: AccessRow; app: st
       <Status kind={granted ? "done" : "todo"} label={granted ? "Granted" : "Not granted"} />
       {onSend ? <InlineConfirm
         question={granted ? `Revoke “${title}”? ${app} can't do it any more.` : `Grant “${title}” to ${app}?`} confirmLabel={act} tone={granted ? "destructive" : "plain"}
-        busy={busy} busyLabel="Saving…" onConfirm={onSend} trigger={<Button variant="secondary" busy={waits} aria-label={`${act}: ${title}`}>{granted ? "Revoke" : "Grant"}</Button>}
+        busy={busy} busyLabel="Saving…" onConfirm={onSend} trigger={<Button variant="secondary" busy={waits} aria-label={`${act}: ${title}`}>{granted ? "Revoke" : act}</Button>}
       /> : null}
     </li>
   );

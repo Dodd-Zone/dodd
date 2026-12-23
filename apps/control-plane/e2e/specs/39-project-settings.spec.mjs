@@ -215,7 +215,7 @@ flow("settings.unread", desktop, async ({ page, go }) => {
   assert.equal((await go(url("NOPE"))).status(), 404);
 });
 
-flow("settings.access", desktop, async ({ page, go }) => {
+flow("settings.access", desktop, async ({ page, go, shot }) => {
   const access = section(page, "App access");
   await go(url("ATLAS", "#pj-access"));
   await says(access, /Project apps are paused on this PC until you approve the current ones/);
@@ -237,7 +237,27 @@ flow("settings.access", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.id), "pj-access", "the address leads there"));
   const row = access.getByRole("listitem").filter({ hasText: "Read project tasks" });
   await says(access, /Atlas workspace asks for these.*Read feeds.*Not granted.*Read project tasks.*Not granted.*Read the feed “btc”.*Not granted/);
-  await row.getByRole("button", { name: "Grant selected capabilities: Read project tasks" }).click();
+  const grant = row.getByRole("button", { name: "Grant selected capabilities: Read project tasks" });
+  let sent = 0;
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/app/grants")) sent++; });
+  // The focus of the question is on Cancel: Enter, and Enter again, grants nothing. The row also holds on a phone's width.
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNotClipped(page, { scope: "#pj-access" });
+    if (width === 390) await shot("access-390");
+    await grant.press("Enter");
+    await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
+    await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Cancel"));
+    await expectNotClipped(page, { scope: "#pj-access" });
+    if (width === 390) { await expectTargets(page, { scope: "#pj-access" }); await shot("access-390-question"); }
+    await page.keyboard.press("Enter");
+    await eventually(async () => assert.equal(await grant.count(), 1, "the question is closed"));
+    await says(row, /Not granted Grant selected capabilities$/);
+  }
+  await go(url("ATLAS", "#pj-access"));
+  await says(row, /Not granted Grant selected capabilities$/);
+  assert.equal(sent, 0, "Enter alone sends nothing");
+  await grant.click();
   await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
   assert.equal(fs.existsSync(path.join(ws, ".dodd/project-grants.json")), false, "a question grants nothing");
   await row.getByRole("button", { name: "Grant selected capabilities", exact: true }).press("Enter");
