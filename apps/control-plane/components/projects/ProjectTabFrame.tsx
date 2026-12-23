@@ -22,7 +22,7 @@ export function TabContent({ name, error, partial, none, children }: { name: str
   return (
     <>
       {error ? <InlineAlert key="error" tone="error" text={good ? `${name} can't be read now. This is from before.` : `${name} can't be read`} sources={[error]} {...retry} /> : null}
-      {partial.length ? <InlineAlert key="partial" tone="partial" text={`Some of ${name} can't be read: ${firstNames([...new Set(partial.map((p) => p.name))])}`} sources={partial} {...retry} /> : null}
+      {partial.length ? <InlineAlert key="partial" tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(partial.map((p) => p.name))])}`} sources={partial} {...retry} /> : null}
       {none && !partial.length ? <EmptyState text={none} /> : null}
       {none ? null : error ? good : children}
     </>
