@@ -1248,21 +1248,38 @@ Everything that waits for the owner's decision is in one list, and each item is 
 Two tabs: **Waiting**, with its count, and **History** (`?tab=history`).
 
 **Waiting** (frame 0037, phone 0039) lists questions, lesson candidates, lesson changes, knowledge updates,
-activation, ideas, Inbound requests and the feedback reports of agents, the one that waits longest on top. A row has the kind, what is asked, what the
-main choice does, the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
+activation, ideas, Inbound requests and the feedback reports of agents, the one that waits longest on top. A row has the kind, what is asked, a line under it
+(the answers of a question, or what the main choice does and to what), the risk, who asked, since when and the project. Search, **Kind** and **Project** narrow it
 (`?q=`, `?kind=lesson,question`, `?project=ORBIT`, `none` for items without one). An Inbound request says where it is
 ("acme/orbit#17"). Under the queue stand the **Owner actions of roadmaps** (Kind: Owner action). They are counted and found like the rest, at the project
 of their task or else of their roadmap, and lead there, as they are done there. Three groups are for
 information and are not counted: **Can't be applied** (a knowledge update whose file has changed or gone, or that is too large or can't be read
 here: it can be declined, and often sent back with a note), **Can't be decided yet** (the row says why) and **Held back** (lesson candidates over the
-weekly limit), which is folded at first. While lessons or activation have
-no approved set, an alert says that they are paused and leads to `/review/lessons` or `/review/activation`. A store that
+weekly limit), which is folded at first. A store that
 can't be read is named above the list, the other kinds stay, and the count says "at least" ("9+").
+
+**Several at once.** **Select** puts a box before each lesson candidate and idea, the only kinds that can be rejected
+together. **Reject 2** takes one reason and sends it for each of them, as it was shown when it was chosen
+(`apps/control-plane/lib/review-several.ts`). What didn't go through is named with its reason. What can be tried again stays chosen;
+one that was changed or decided meanwhile doesn't, so it is read before it is chosen again. The reason stays until all are through,
+and is kept in this browser. Under **Can't be applied**, **Decline all 3** closes the updates that the filter shows after a
+question, each with its own request; one that fails is named and stays.
+
+**Paused.** While lessons or activation have no approved set on this machine, or the record of it is damaged, an alert says so. **Look
+at the set** lists what would be approved, a check with its commands in full, and only there, with the box ticked, is **Approve current
+set**. It approves exactly the texts that were listed; a set that changed meanwhile is listed again and needs a new tick. Every page that
+names this fault takes its words from `apps/control-plane/lib/review-paused.ts`.
 
 **The panel** (`?item=<kind>:<id>`, frames 0037 to 0040) has two tabs. **Summary** shows the text, the fields that
 change, the files, the evidence and, closed, the revision details. **Compare files** (`?pane=compare&file=2`) shows each
 file before and after. The Decision bar stays at the bottom: each choice says what it does, or what it still needs. On a
-phone the item is a page of its own, with Back.
+phone the panel fills the screen, with Back.
+
+**An item's own page** (`/review/<kind>/<id>`) shows and decides the same, from the same code. **Open full page** in the panel leads
+there and keeps the filter and the open tab; "What waits" and the trail lead back to the queue with that filter. An id is one part of the
+address, so a "/" in it is written `%2F`. After a decision nothing else opens by itself. An address of nothing that waits says that it
+was decided and when, that nothing records what became of it, or, for an item that goes away while it is open, that it doesn't wait any more. A
+kind that doesn't exist shows "Page not found", with HTTP 200, because the loading screen was already sent.
 
 - The panel offers what the item's `actions` say and nothing else; it knows no kind. `apps/control-plane/lib/review-decision.ts` turns
   the actions into choices, and `scripts/review-page.selftest.ts` holds every kind to it.
@@ -1271,6 +1288,11 @@ phone the item is a page of its own, with Back.
   decided elsewhere, the panel says when, and that nothing was written again.
 - An activation group is approved with the digests of the texts that were shown. A file that can't be shown (it isn't
   text, or it is too large) blocks the approval, and the panel says so.
+- **Evidence** is one part for every kind: sessions, files and what an agent wrote. A path is a link where a page shows that file.
+- A lesson candidate that the monthly review would word differently shows both texts. **Accept** takes the original wording, **Accept as
+  suggested** the other one, and says which suggested fields can't be taken.
+- **Ask for changes** sends a lesson candidate, a knowledge update or an idea back with a note. Lesson changes and activation have no such
+  route: the panel says how to get them changed.
 - A lesson change shows the fields that change and both versions of the file. Approval covers the fields; agents read the text
   from the file, so a change of the text alone doesn't wait in Review ([lessons.md](lessons.md), "What needs approval").
 - An issue on GitHub is posted in two steps: **Open an issue** shows the exact title and text with the result of the leak
@@ -1283,7 +1305,7 @@ phone the item is a page of its own, with Back.
   stayed as it was, the copy for agents couldn't be updated), it says so and the next item waits for **Next**.
 - An item that goes away while it is open is "decided" only when it was decided on this page or a store says so after the
   item was read. The lessons store keeps nothing of an approved removal, and a rejected feedback report is deleted, so a link to one says that nothing records it.
-- What was typed is kept in this browser with its item, through an error, another item, another page and a reload, until the item is decided. Leaving asks nothing. When no answer comes, nothing is sent twice: **Check again** reads what
+- What was typed is kept in this browser with its item, through an error, another item, another page and a reload, until the item is decided or gone. Leaving asks nothing. When no answer comes, nothing is sent twice: **Check again** reads what
   became of it.
 - Opening and reading an item writes nothing.
 
@@ -1349,7 +1371,7 @@ interrupted update is finished first. Only an interrupted update of one file tha
 finish any more, because the file holds neither the old nor the new text or is out of reach, is
 offered Decline too, and its `effect` says that part of it may be written.
 
-**Reject several** is `POST /api/review/reject-several` with `{ items: [{ id, expected }], reason }`:
+**Reject several** (the page: "Several at once", above) is `POST /api/review/reject-several` with `{ items: [{ id, expected }], reason }`:
 1 to 50 lesson candidates and ideas (`rejectTogether` on the item), each with the `expected` of its
 own Reject. It is as many single decisions as items. The answer names the ones that are `done` and
 the `refused` ones, each with `reason` (`changed`, `decided` or `error`) and a sentence in
@@ -1931,7 +1953,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
 | 36 | `overview.*` | Overview: its numbers and where they lead, quiet, late and unread, changes that show without a reload, new entries, keys, widths, old addresses. Its own servers and workspaces |
 | 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
-| 38 | `review.list` and the other `review.*` of that file | The Review queue and its panel: every kind read and decided, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
+| 38 | `review.list` and the other `review.*` of that file | The Review queue, its panel and an item's own page: every kind read and decided, several rejected or declined at once and in part, a paused set shown and approved, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
