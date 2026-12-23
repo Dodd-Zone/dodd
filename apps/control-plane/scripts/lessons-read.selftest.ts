@@ -47,6 +47,11 @@ test("the lessons are read once and as they are", async () => {
   assert.ok(all11.lessons.every((l) => l.writable), "each file can be changed, also the one whose change waits");
   assert.ok(!("cases" in page.rows[0]!) && !("sources" in page.rows[0]!), "the list sends only what its rows say");
 
+  const none = { words: [], tools: [], inputs: [], folders: [] };
+  assert.deepEqual(["check-bank-cutoff-times", "use-idempotency-keys-refunds", "check-eu-vat-rounding", "prefer-small-prs", "split-dead-letter-replays"].map((id) => lesson(id).setOff), [
+    { ...none, words: ["payout", "bank"] }, { ...none, tools: ["^Bash$"], inputs: ["deploy"] }, { ...none, words: ["payout", "bank"] }, none, none,
+  ], "what sets it off: as approved, and nothing for one that every session or that no session gets");
+
   // One lesson in full.
   const now1 = files();
   const open = await loadLesson("check-bank-cutoff-times");
@@ -201,7 +206,7 @@ test("the lessons are read once and as they are", async () => {
   broken("the folder of the lesson is gone", missing(path.dirname(lessonFile(ws, PRS))), (read) => assert.deepEqual([names(read), lesson(PRS, read.lessons).waits, lesson(PRS, read.lessons).writable], [[], "removal", false]));
   for (const words of ["---\ntitle: a: b\n---\n", "No frontmatter.\n", "---\ntype: lesson\n---\n"]) broken("the file is damaged", text(words)(lessonFile(ws, PRS)), (read) => {
     assert.equal(lesson(PRS, read.lessons).writable, false);
-    assert.match(lesson(PRS, read.lessons).problem!, /^Its file has a problem: /);
+    assert.match(lesson(PRS, read.lessons).problem!, words.includes("type: lesson") ? /^Its file has a problem: id must equal the folder name/ : /^Its file has a problem: the fields at its top are missing or damaged$/);
     assert.equal(lesson(PRS, read.lessons).state, "working");
   });
   const places = (id: string) => [...shut.map((put) => put.bind(null, lessonFile(ws, id))), ...(root ? [] : [held.bind(null, path.dirname(lessonFile(ws, id)))])];

@@ -76,7 +76,7 @@ export interface ReviewSources extends ReviewInput {
   activation: (Pick<NonNullable<ReviewInput["activation"]>, "status" | "receipts"> & { groups: PendingGroup[] }) | null;
   /** `unchecked` by kind, plus what the stores leave out of their lists: records they had to skip, undecided updates nobody can
    *  decide, damaged requests for checks and restores. No reason holds a path. */
-  unread: { source: "update" | "lesson" | "activation"; reason: string }[];
+  unread: { source: "update" | "lesson" | "activation"; reason: string; elsewhere?: boolean }[];
 }
 
 export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectContextService, "listAllUpdates">): ReviewSources {
@@ -95,7 +95,7 @@ export function readReviewInput(workspaceRoot: string, service?: Pick<ProjectCon
     const { unavailable = 0, unregistered = 0, interrupted = 0 } = r.undecided ?? {};
     if (unavailable) unread.push({ source: "update", reason: `${unavailable} undecided knowledge update${several(unavailable)} can't be shown: ${unavailable === 1 ? "its record is" : "their records are"} damaged.` });
     if (interrupted) unread.push({ source: "update", reason: `${interrupted} interrupted knowledge update${several(interrupted)} can't be shown: a file of ${interrupted === 1 ? "it" : "each"} can't be read here now. Bring it back, then reconcile the update.` });
-    if (unregistered) unread.push({ source: "update", reason: `${unregistered} undecided knowledge update${several(unregistered)} can't be shown: the project was renamed or removed.` });
+    if (unregistered) unread.push({ source: "update", reason: `${unregistered} undecided knowledge update${several(unregistered)} can't be shown: the project was renamed or removed.`, elsewhere: true });
   } catch {
     unchecked.push("knowledge updates");
     unread.push({ source: "update", reason: "The knowledge updates can't be read." });

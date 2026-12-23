@@ -17,8 +17,8 @@ export const statusOf = ({ state, status }: Pick<ListedLesson, "state" | "status
 /** How strongly a lesson is delivered, by its rung. */
 export const RUNG: Record<number, string> = { 1: "No trigger", 2: "On prompt", 3: "Before tool", 4: "Always", 5: "Guard" };
 
-/** What makes a lesson stronger with one press, by the rung it gets: what the button does, and what becomes of it then. */
-export const STRONGER: Record<number, { label: string; then: string }> = {
-  4: { label: "Give it to every session", then: "Every session on this machine then gets it at its start." },
-  5: { label: "Ask before matching tool calls", then: "A tool call that matches it then waits until you allow it." },
+/** What makes a lesson stronger with one press, by the rung it gets: what the button does, and what becomes of it then. `folders`: it is for some folders only. */
+export const STRONGER: Record<number, { label: string; then: (folders: boolean) => string }> = {
+  4: { label: "Give it to every session", then: (folders) => `Every session ${folders ? "in one of its folders" : "on this machine"} then gets it at its start.` },
+  5: { label: "Ask before matching tool calls", then: () => "A tool call that matches it then waits until you allow it." },
 };
