@@ -8,6 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { NOW, writeState } from "../lab/open.mjs";
 import { COMMON, find, LAB, pagesIn } from "../lab/rows.mjs";
+import { scenario } from "./lab-size.mjs";
+import { writeVersions } from "./versions.mjs";
 
 // ---- the list -------------------------------------------------------------------------------------------
 const number = (n) => String(n).padStart(2, "0");
@@ -40,6 +42,21 @@ try {
   await assert.rejects(finding("no-row", { "a.mjs": `${one}\nexport const P99 = {};` }), /a\.mjs exports "P99", which is no row of the acceptance list/);
   await assert.rejects(finding("nothing", { "a.mjs": "const P01 = {};" }), /a\.mjs exports no row/);
   await assert.rejects(finding("other-file", { "a.mjs": one, "b.js": one }), /b\.js is no \.mjs file/);
+
+  // Started from a git hook, where the environment leads to the repository of the hook, the made-up packs still are repositories of their own.
+  const hook = { GIT_DIR: path.join(tmp, "hook", ".git"), GIT_WORK_TREE: path.join(tmp, "hook"), GIT_INDEX_FILE: path.join(tmp, "hook", "index") };
+  fs.mkdirSync(hook.GIT_WORK_TREE);
+  Object.assign(process.env, hook);
+  try {
+    const ws = path.join(tmp, "packs-of-their-own");
+    writeVersions(ws);
+    const tools = path.join(ws, "packs", "studio-tools");
+    fs.mkdirSync(tools);
+    fs.writeFileSync(path.join(tools, "README.md"), "# Studio tools\n");
+    await scenario("release-waits", ws, NOW);
+    for (const { name } of fs.readdirSync(path.join(ws, "packs"), { withFileTypes: true }).filter((d) => d.isDirectory())) assert.ok(fs.existsSync(path.join(ws, "packs", name, ".git", "HEAD")), `${name} is a repository of its own`);
+    assert.deepEqual(fs.readdirSync(hook.GIT_WORK_TREE), [], "nothing is written into the repository of the hook");
+  } finally { for (const name of Object.keys(hook)) delete process.env[name]; }
 
   const print = (page, spec) => {
     const root = path.join(tmp, "same"); // some files hold their own place
