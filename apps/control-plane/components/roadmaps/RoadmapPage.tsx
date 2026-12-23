@@ -216,6 +216,15 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
   }, []);
+  // A change of only the section makes a history entry that Next did not write, and Next ignores Back onto such an entry: a
+  // task's panel would stay open. Writing the address again, unchanged, hands the entry to Next.
+  useEffect(() => {
+    const adopt = () => {
+      if (window.history.state === null) window.history.replaceState(null, "", window.location.href);
+    };
+    window.addEventListener("popstate", adopt);
+    return () => window.removeEventListener("popstate", adopt);
+  }, []);
   useEffect(() => {
     if (!target) return;
     const stream = view.streams.find((s) => s.anchor === target || s.phases.some((p) => p.anchor === target));
