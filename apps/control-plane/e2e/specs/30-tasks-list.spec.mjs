@@ -528,6 +528,31 @@ flow("tasks.create-late", desktop, async ({ page, go }) => {
   fs.rmSync(path.join(ws, "content", "tasks", made));
 });
 
+// Back while the task is on its way, with the dialog still open: the answer doesn't bring the page of the tasks back.
+flow("tasks.create-left", desktop, async ({ page, go }) => {
+  const { button, text, submit, open } = making(page);
+  await go(`${dashboard.base}/projects`);
+  await page.getByRole("navigation").getByRole("link", { name: "Tasks" }).first().click();
+  await page.waitForURL("**/tasks");
+  await open();
+  await text("Title").fill("Answered elsewhere");
+  let answer;
+  const gate = new Promise((done) => { answer = done; });
+  await page.route(isNew, async (route) => { await gate; await route.continue().catch(() => {}); });
+  await submit();
+  await button("Creating…").waitFor();
+  // Both in one turn: the address is the other page's, and the page of the tasks is still drawn.
+  await page.evaluate(() => { window.addEventListener("popstate", () => { window.left = true; }, { once: true }); history.back(); });
+  await page.waitForFunction(() => window.left);
+  answer();
+  await page.getByText(/^Created T-\d+/).first().waitFor();
+  await page.getByRole("heading", { name: "Projects" }).first().waitFor();
+  assert.deepEqual([new URL(page.url()).pathname, asked(page, "task")], ["/projects", null]);
+  await page.unroute(isNew);
+  const tasks = path.join(ws, "content", "tasks");
+  for (const name of fs.readdirSync(tasks)) if (fs.readFileSync(path.join(tasks, name), "utf8").includes("title: Answered elsewhere")) fs.rmSync(path.join(tasks, name));
+});
+
 // By due date the project with the earliest one stands first; in any other order the projects stand as in the settings.
 flow("tasks.group-order", desktop, async ({ page, go }) => {
   await go("about:blank");

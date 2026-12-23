@@ -85,12 +85,15 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
     setBusy(true);
     setFailed(null);
     setWrong({});
+    // Back changes the address at once, and this page is still there until the other one is drawn.
+    const from = window.location.pathname;
+    const stays = () => shown.current && window.location.pathname === from;
     try {
       const task = await createTask(fieldsOf(form, usual));
       setForm(afterSending(form, NEW_TASK));
       const label = `Created ${task.key ?? task.id} · ${view.statuses.find((s) => s.id === task.status)?.label ?? task.status}`;
       if (task.stepError) toast(`${label}. Its roadmap step was not linked: ${task.stepError}`, { tone: "error" });
-      if (shown.current) {
+      if (stays()) {
         if (!task.stepError) toast(label);
         onCreated(task);
       } else {
@@ -102,7 +105,7 @@ export function CreateTask({ open, view, project, onClose, onCreated }: { open: 
     } catch (err) {
       const { fields: at, rest } = problemsOf(err instanceof ApiError ? err.issues : []);
       const known = Object.values(at), name = `“${form.title.trim()}”`;
-      if (!shown.current) {
+      if (!stays()) {
         toast(err instanceof TypeError ? `The dashboard did not answer, so it is not known whether ${name} was created.` : `${name} was not created: ${[...known, ...rest].join("; ") || (err as Error).message}`, { tone: "error" });
         return;
       }

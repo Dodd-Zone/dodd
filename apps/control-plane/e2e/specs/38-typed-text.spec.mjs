@@ -98,7 +98,7 @@ flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go 
     await page.unroute(pattern);
   };
 
-  await go("/inbox");
+  await go("/projects");
   const title = page.locator("#capture-title-input");
   const dialog = page.locator("#capture");
   const open = () => page.getByRole("button", { name: "Capture", exact: true }).click();
@@ -111,9 +111,13 @@ flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go 
     await open();
     await title.fill("The second note");
   });
+  // The answer to the first one is no reason to close the second one or to go anywhere.
+  await page.getByText("Saved “The first note”").first().waitFor();
+  assert.deepEqual([await title.inputValue(), new URL(page.url()).pathname], ["The second note", "/projects"]);
+  await title.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  await open();
-  assert.equal(await title.inputValue(), "The second note");
+  await page.locator("[data-part=toast]").getByRole("button", { name: "Open", exact: true }).first().press("Enter");
+  await page.waitForURL("**/inbox");
 
   // The form of a new task is locked while it is sent, but not on the page you come back to.
   await go("/tasks");
