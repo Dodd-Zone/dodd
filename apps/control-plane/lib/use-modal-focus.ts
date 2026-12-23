@@ -147,3 +147,6 @@ export function useModalFocus<T extends HTMLElement>(
 
   return ref;
 }
+
+/** The control that last had the focus outside every modal: where focus goes back when an opener has gone, such as a row of the palette. */
+export const lastOutsideFocus = (): HTMLElement | null => (lastOutside?.isConnected ? lastOutside : null);

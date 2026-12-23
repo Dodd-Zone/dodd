@@ -1,7 +1,7 @@
 "use client";
 
 // Shell-level UI context. The persistent modals (Ctrl-K palette, capture,
-// process-inbox) live in the shell so every page can trigger them, and the
+// feedback, process-inbox) live in the shell so every page can trigger them, and the
 // Library list can re-fetch after a capture/process/move write. Pages register
 // a refresh callback; the modals call it on success.
 
@@ -27,6 +27,10 @@ interface ShellUI {
   processId: string | null;
   openProcess: (id: string) => void;
   closeProcess: () => void;
+  // feedback: the address it was opened from, null while closed
+  feedbackFrom: string | null;
+  openFeedback: () => void;
+  closeFeedback: () => void;
   // refresh hook — pages register their reload fn; modals fire it after a write
   registerRefresh: (fn: () => void) => void;
   fireRefresh: () => void;
@@ -46,6 +50,7 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
   const [capturePreset, setCapturePreset] = useState<CapturePreset>({});
   const [processOpen, setProcessOpen] = useState(false);
   const [processId, setProcessId] = useState<string | null>(null);
+  const [feedbackFrom, setFeedbackFrom] = useState<string | null>(null);
 
   const refreshRef = useRef<(() => void) | null>(null);
 
@@ -67,6 +72,9 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
     setProcessId(null);
   }, []);
 
+  const openFeedback = useCallback(() => setFeedbackFrom(window.location.pathname + window.location.search), []);
+  const closeFeedback = useCallback(() => setFeedbackFrom(null), []);
+
   const registerRefresh = useCallback((fn: () => void) => {
     refreshRef.current = fn;
   }, []);
@@ -86,6 +94,9 @@ export function ShellUIProvider({ children }: { children: ReactNode }) {
     processId,
     openProcess,
     closeProcess,
+    feedbackFrom,
+    openFeedback,
+    closeFeedback,
     registerRefresh,
     fireRefresh,
   };
