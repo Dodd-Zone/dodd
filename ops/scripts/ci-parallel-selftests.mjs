@@ -63,6 +63,7 @@ const suites = [
   { name: '@dodd/job-config pack identity selftest', cwd: '../../packages/job-config', args: ['--import', 'tsx', 'src/pack-identity.selftest.ts'] },
   { name: '@dodd/roadmaps selftest', cwd: '../../packages/roadmaps', args: ['--import', 'tsx', 'src/selftest.ts'] },
   '../../packages/core-lib/src/outward-action.selftest.mjs',
+  '../../packages/core-lib/src/write-whole.selftest.mjs',
   'dashboard-extension-stop.selftest.mjs',
   '../../packages/core-lib/src/pack-commands.selftest.mjs',
   { name: '@dodd/jobs pack fire selftest', cwd: '../../services/jobs', args: ['--import', 'tsx', 'src/pack-fire.selftest.ts'] },
