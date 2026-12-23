@@ -1,6 +1,6 @@
 // What the Tasks list can be searched, filtered, sorted and grouped by, over what its loader read (lib/pages/tasks.ts).
 // Pure, for the server and the browser; every date is read against the workspace's day and zone that the loader sent.
-// Pinned by scripts/tasks-list.selftest.ts, and for the links of Today by scripts/today.selftest.ts.
+// Pinned by scripts/tasks-list.selftest.ts, and for the links of the week plan by scripts/today.selftest.ts.
 
 import { addDays, categoryOfTask, CLOSE_DAYS, compareTasks, isOpen, isReadyForAgent, isScheduledNow, type TaskCategory } from "@dodd/tasks/derive";
 import { projectKeyOfChoices } from "@dodd/tasks/selectors";
