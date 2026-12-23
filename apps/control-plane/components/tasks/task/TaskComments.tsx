@@ -2,11 +2,12 @@
 
 // The conversation on a task: the owner's comments, written here, and the agents'. The owner can write on every task: that is how to talk
 // to an agent about its own. What is typed stays in this browser until it is sent, and one on its way stands in the list, not in the field.
+// Where no answer came, a new reading of the task says whether it was saved; until one succeeds, the list says that it isn't known.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Button, Document, Field, InlineAlert, PanelSection, Textarea, TextLink, Time } from "@dodd/ui";
-import { useChange } from "@/components/page/record-context";
+import { RecordContext, useChange } from "@/components/page/record-context";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
@@ -15,8 +16,8 @@ import { LOST_MS, tabId, useTyped } from "@/lib/typed-text";
 
 /** The tasks with a comment on its way from this window. One that a reload has cut off is on no way any more. */
 const sending = new Set<string>();
-/** A comment on its way: from which tab and since when, and how many with the same words there were before it. */
-const NONE = { text: "", tab: "", since: 0, before: 0 };
+/** A comment on its way: from which tab and since when, how many with the same words there were before it, and when that was read. */
+const NONE = { text: "", tab: "", since: 0, before: 0, seen: "" };
 export function TaskComments({ record: { task, comments, asOf }, ...at }: { record: RecordView<TaskRecord>; level: 2 | 3 }) {
   const { change, busy, error, forget } = useChange();
   const timeZone = useWorkspaceZone() ?? "UTC";
@@ -31,6 +32,12 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     setText((since) => (since.trim() ? `${sent}\n\n${since}` : sent));
   };
   const [, lookAgain] = useState(0);
+  const record = useContext(RecordContext);
+  const current = record?.current ?? true;
+  /** The comment that a new reading was asked for. */
+  const askedFor = useRef(0);
+  /** Nobody waits for its answer here, and the task can't be read. */
+  const unknown = Boolean(out.text) && !sending.has(task.id) && (!current || comments === null);
   // The answer never came: it was written if it is in the list, and is typed text again if not.
   useEffect(() => {
     if (!out.text || sending.has(task.id) || !comments) return;
@@ -38,6 +45,15 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
     if (wait > 0) {
       const later = setTimeout(() => lookAgain((n) => n + 1), wait);
       return () => clearTimeout(later);
+    }
+    // Only a reading that succeeded says so, and only one from after the list it was sent from.
+    if (!current) return;
+    if (!(asOf > out.seen)) {
+      if (askedFor.current !== out.since) {
+        askedFor.current = out.since;
+        void record?.read();
+      }
+      return;
     }
     if (same(out.text) > out.before) {
       setOut(NONE);
@@ -47,9 +63,10 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
 
   const send = async () => {
     const words = text.trim();
-    if (!words || out.text) return;
+    if (out.text) return void (unknown && record?.read()); // the one before is decided first
+    if (!words) return;
     sending.add(task.id);
-    setOut({ text: words, tab: tabId(), since: Date.now(), before: same(words) });
+    setOut({ text: words, tab: tabId(), since: Date.now(), before: same(words), seen: asOf });
     setText("");
     const sent = await change(() => addTaskComment(task.id, words), `Your comment on “${task.title}” was not saved`);
     sending.delete(task.id);
@@ -72,7 +89,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
               <Document html={c.html} headingLevel={4} />
             </li>
           ))}
-          {out.text ? <li data-part="out"><p data-part="who"><strong>Me</strong><span role="status">Sending…</span></p><p data-part="text">{out.text}</p></li> : null}
+          {out.text ? <li data-part="out"><p data-part="who"><strong>Me</strong><span role="status">{unknown ? "Not known if it was saved: the task can’t be read" : "Sending…"}</span></p><p data-part="text">{out.text}</p></li> : null}
         </ol>
       ) : null}
       <div className="dodd-task-form">
@@ -87,8 +104,8 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
             }}
           />
         </Field>
-        {error && !busy ? <InlineAlert tone="error" text={`Not saved: ${error.replace(/\.$/, "")}. Your text is in the field again.`} /> : null}
-        <div><Button busy={Boolean(out.text)} busyLabel="Sending…" onClick={() => void send()}>Comment</Button></div>
+        {error && !busy && !out.text ? <InlineAlert tone="error" text={`Not saved: ${error.replace(/\.$/, "")}. Your text is in the field again.`} /> : null}
+        <div><Button busy={Boolean(out.text) && !unknown} busyLabel="Sending…" onClick={() => void send()}>Comment</Button></div>
       </div>
     </PanelSection>
   );
