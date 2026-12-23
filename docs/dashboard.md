@@ -97,7 +97,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   Feed (its `?days=` and `?area=` become `?since=` and `?type=`), `/status` and `/packs` to
   Versions and updates.
 - An address that moves is one row in `lib/redirects.mjs`. A row can wait for a page
-  file: `/missions/<slug>` opens `/missions?mission=<slug>` until that page exists, and `/pulse`
+  file: `/library/item/<id>` opens `/library?item=<id>` until that page exists, and `/pulse`
   opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
 - `display.pages` hides workspace pages from the tabs and More
@@ -414,7 +414,17 @@ folder's name. So a copy, a fresh checkout or an edit of many files at once make
   belongs to its roadmap's one mission, when the roadmap names exactly one). Nothing is stored: they are the steps `/roadmaps` shows. The
   first stream with work left is open. A step says whether it can begin, or what it waits on;
   an open one without a task also whose it is and by when.
-- **Open tasks**, the most urgent first, and **Linked records**: the project, the roadmaps and the README in the Library.
+- **Open tasks**, the most urgent first, eight of them with a link to the rest, and **Linked records**: the project, the roadmaps and the
+  README on the mission's page.
+
+**A mission's page** (`/missions/<slug>`, frame `0054`, `components/missions/MissionPage.tsx`) is where "Open full page" leads:
+- Under the title when it started, its last activity and an agent that works on it now. Three numbers lead to their sections:
+  checkpoints done, open tasks (yours and the agents') and what waits on you.
+- **Waiting on me**, **Checkpoints** by stream (a stream with work left is open, its roadmap is a link in its header) and **Tasks**,
+  the finished ones folded. A link to `#waiting`, `#checkpoints`, `#tasks` or `#readme` leads to that section.
+- **README**: the file as it stands, without the heading that the title repeats, with its frontmatter folded as "Details" and its path
+  to copy. It stands beside the work where the window is wide.
+- A task opens over the page (`?task=<id>`), and closing it leads back to the mission.
 
 **What belongs to a mission.**
 - A task belongs to a mission when its `links` has `[[<the mission's folder

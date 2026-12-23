@@ -7,6 +7,7 @@ import { PageTitle } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
 import type { RecordView } from "@/lib/pages/record-view";
 import { ListContext } from "./record-context";
+import { useAdoptedEntries } from "./use-adopted-entries";
 import { RecordFrame, type RecordKind } from "./RecordPanel";
 import { usePageRefresh } from "./use-page-refresh";
 import type { Loading } from "./use-page-view";
@@ -27,7 +28,9 @@ export function RecordPage<T extends object>({ kind, id, view, trail, events, ov
   over?: ReactNode;
 }) {
   const read = useRecord<T>(kind.from, id, { first: view, follow: kind.follow });
-  const { changed } = usePageRefresh(read.pageAsOf, read.pageAsOf ? events : undefined, view);
+  // The stream stays open while the page is read again (`pageAsOf` is empty then): a change in that time would be lost.
+  const { changed } = usePageRefresh(read.pageAsOf, read.asOf ? events : undefined, view);
+  useAdoptedEntries();
   // What opens over the record, and the sections' clocks, go by when the record was read.
   const host = useMemo(() => ({ rows: [], asOf: read.asOf, changed }), [read.asOf, changed]);
   return (
