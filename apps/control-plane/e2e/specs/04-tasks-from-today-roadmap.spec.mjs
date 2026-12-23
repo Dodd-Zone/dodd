@@ -66,3 +66,21 @@ flow("tasks.focus-while-loading", { parallel: true }, async ({ page, go }) => {
     }
   }
 });
+
+// B02, the same as in the list (task.focus in 39-task-panel): ten of ten on a phone, with the task read late, and Back every time.
+flow("tasks.focus-ten-of-ten", { parallel: true, kinds: ["phone"] }, async ({ page, go }) => {
+  await page.route((u) => u.pathname === "/api/tasks/record", async (route) => {
+    await new Promise((done) => setTimeout(done, 300));
+    await route.continue().catch(() => {});
+  });
+  for (const { name, url, open } of surfacesOf(page)) {
+    await go(url);
+    for (let i = 1; i <= 10; i++) {
+      await open();
+      await page.locator(`${DETAIL}[data-state="ready"]`).waitFor();
+      assert.ok(await panel(page).evaluate((el) => el.contains(document.activeElement)), `${name}, ${i}: the focus is outside the task`);
+      await page.goBack();
+      await panel(page).waitFor({ state: "detached" });
+    }
+  }
+});
