@@ -69,6 +69,8 @@ const ADDRESSES: [string, string, string][] = [
   ["/library/lessons?tab=queue", "/review?tab=queue&kind=candidate", "/review?tab=queue&kind=candidate"],
   ["/library/lessons?tab=queue&candidate=c1", "/review?tab=queue&candidate=c1&kind=candidate&item=candidate%3Ac1", "/review?tab=queue&candidate=c1&kind=candidate&item=candidate%3Ac1"],
   ["/library/lessons?candidate=c1", "/review?candidate=c1&kind=candidate&item=candidate%3Ac1", "/review?candidate=c1&kind=candidate&item=candidate%3Ac1"],
+  // As the intake names them, with a folder that has a sign of its own in the name.
+  ["/library/lessons?candidate=log%3Amissions%2Fa%26b%2Fsummary.md%23draft-1f", "/review?candidate=log%3Amissions%2Fa%26b%2Fsummary.md%23draft-1f&kind=candidate&item=candidate%3Alog%3Amissions%2Fa%26b%2Fsummary.md%23draft-1f", "/review?candidate=log%3Amissions%2Fa%26b%2Fsummary.md%23draft-1f&kind=candidate&item=candidate%3Alog%3Amissions%2Fa%26b%2Fsummary.md%23draft-1f"],
   ["/review/lessons", "", "/review?kind=lesson"],
   ["/review/lessons?lesson=quote-paths", "", "/review?lesson=quote-paths&kind=lesson&item=lesson%3Aquote-paths"],
   ["/review/updates", "", "/review?kind=update"],

@@ -109,9 +109,9 @@ test("the lessons are read once and as they are", async () => {
   });
 
   // What the last intake could not read: each file once, with all that is wrong with it. An entry of another shape hides nothing.
-  const errors = [{ path: "missions/a/summary.md", error: "title is required" }, { path: "missions/b/summary.md", error: "Could not read source" }, { path: "missions/a/summary.md", error: "summary is required" }, null];
+  const errors = [{ path: "missions/a/summary.md", error: "title is required" }, { path: "missions/b/summary.md", error: "Could not read source" }, { path: "missions/a/summary.md", error: "summary is required" }, null, { path: "missions/c/summary.md" }];
   broken("an intake with errors", text(JSON.stringify({ ...JSON.parse(fs.readFileSync(queue!, "utf8")), intake: { at: new Date().toISOString(), errors } }))(queue!), (read) => {
-    assert.deepEqual([names(read), read.waiting.candidates, read.intake], [[], ["c1", "c2"], [{ name: "missions/a/summary.md", reason: "title is required; summary is required" }, { name: "missions/b/summary.md", reason: "Could not read source" }]]);
+    assert.deepEqual([names(read), read.waiting.candidates, read.intake], [[], ["c1", "c2"], [{ name: "missions/a/summary.md", reason: "title is required; summary is required" }, { name: "missions/b/summary.md", reason: "Could not read source" }, { name: "missions/c/summary.md", reason: "it could not be read" }]]);
   });
 
   // The approvals: without them no session gets a lesson, and each one is there and waits, with its true numbers.

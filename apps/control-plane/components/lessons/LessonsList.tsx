@@ -74,7 +74,7 @@ export function LessonsList({ view }: { view?: Loading<LessonsPage> }) {
           status={l.state === "inactive" ? { kind: "skipped", label: word(l.status) } : l.state === "waiting" ? { kind: "waiting", label: "Waiting" } : STATE[l.state]}
         />
       )}
-      panel={id ? ({ rows, partial }) => <LessonPanel key={id} id={id} lesson={rows.find((l) => l.id === id)} unreadable={partial.some((p) => p.item && p.name === id)} onClose={close} /> : undefined}
+      panel={id ? ({ rows, partial, activation }) => <LessonPanel key={id} id={id} lesson={rows.find((l) => l.id === id)} paused={activation !== "ok"} unreadable={partial.some((p) => p.item && p.name === id)} onClose={close} /> : undefined}
     />
   );
 }

@@ -21,7 +21,7 @@ import { watchPictures } from "@/lib/outside-pictures";
 import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
-import { KIND_NAMES, type ReviewFile, type ReviewQueueItem } from "@/lib/review-queue";
+import { ADVICE, KIND_NAMES, type ReviewFile, type ReviewQueueItem } from "@/lib/review-queue";
 import type { ReviewRole } from "@/lib/review-state";
 import { AtLeast, DecisionsContext } from "./decisions";
 
@@ -138,7 +138,7 @@ function Summary({ opened: { text, evidence: { references, sessions }, facts, te
   const clock = useClock();
   const pictures = useRef<HTMLElement>(null);
   useEffect(() => (pictures.current ? watchPictures(pictures.current) : undefined), [text]);
-  const advised = suggested && item.actions.find((a) => a.id === suggested.action);
+  const advised = suggested && (item.actions.find((a) => a.id === suggested.action)?.label ?? ADVICE[suggested.action]);
   return (
     <>
       {item.decidable ? null : <div className="dodd-panel-section"><InlineAlert tone="warning" text={item.effect} /></div>}
@@ -168,7 +168,7 @@ function Summary({ opened: { text, evidence: { references, sessions }, facts, te
       ) : null}
       {suggested && advised ? (
         <PanelSection title="Suggested by the monthly review" level={level}>
-          <p className="rq-line">{`${advised.label}${suggested.target ? `: ${suggested.target.title}` : ""}`}</p>
+          <p className="rq-line">{`${advised}${suggested.target ? `: ${suggested.target.title}` : ""}`}</p>
           {suggested.note ? <p className="rq-line">{suggested.note}</p> : null}
           {suggested.edits?.length ? <dl className="rq-facts">{suggested.edits.map((e) => <div key={e.label}><dt>{e.label}</dt><dd>{e.value}</dd></div>)}</dl> : null}
         </PanelSection>

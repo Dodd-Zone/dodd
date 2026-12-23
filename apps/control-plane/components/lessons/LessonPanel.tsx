@@ -18,8 +18,8 @@ const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div
 
 const Lines = ({ name, children }: { name: string; children: ReactNode }) => <div><p className="ib-label">{name}</p><ul className="ll-evidence">{children}</ul></div>;
 
-/** `lesson`: what the list has under this id now; nothing where there is no such lesson, or where it can't be read. */
-export function LessonPanel({ id, lesson: l, unreadable, onClose }: { id: string; lesson?: ListedLesson; unreadable: boolean; onClose: () => void }) {
+/** `lesson`: what the list has under this id now; nothing where there is no such lesson, or where it can't be read. `paused`: the whole set is approved at once. */
+export function LessonPanel({ id, lesson: l, paused, unreadable, onClose }: { id: string; lesson?: ListedLesson; paused: boolean; unreadable: boolean; onClose: () => void }) {
   if (!l) {
     return (
       <OldPanel title="Lesson" meta={id} open onClose={onClose} closeLabel="Back">
@@ -36,7 +36,7 @@ export function LessonPanel({ id, lesson: l, unreadable, onClose }: { id: string
       actions={review || canChange ? (
         <div className="ib-actions">
           <div className="ib-buttons">
-            {review ? <Link className="c-btn c-btn--open c-btn--lg" href={reviewHref("lesson", [l.id])}>Review</Link> : null}
+            {review ? <Link className="c-btn c-btn--open c-btn--lg" href={paused ? "/review/lessons" : reviewHref("lesson", [l.id])}>Review</Link> : null}
             {canChange ? <LessonActions id={l.id} {...(l.proposal?.auto && !l.waits ? { escalateTo: l.proposal.next, escalateLabel: RUNG[l.proposal.next] } : {})} /> : null}
           </div>
         </div>

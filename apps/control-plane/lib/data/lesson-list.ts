@@ -184,6 +184,6 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
   return {
     lessons: rows, activation: activation.status, unreadable,
     waiting: { candidates: queue ? queue.items.filter((i) => i.status === "pending").map((i) => i.cid) : null, approvals: pending.map((p) => p.id) },
-    intake: [...new Set(faulty.map((e) => e.path))].map((name) => ({ name, reason: faulty.filter((e) => e.path === name).map((e) => e.error).join("; ") })),
+    intake: [...new Set(faulty.map((e) => e.path))].map((name) => ({ name, reason: faulty.filter((e) => e.path === name).map((e) => (typeof e.error === "string" && e.error) || "it could not be read").join("; ") })),
   };
 }

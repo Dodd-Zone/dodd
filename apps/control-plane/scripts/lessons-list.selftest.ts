@@ -73,6 +73,9 @@ test("the Lessons list and its panel", async () => {
   assert.ok(!back.includes("Review"));
   const waits = draw("lesson=new-one");
   assert.ok(waits.panel.includes("No session gets it before you approve it.") && !waits.panel.includes("Verified"), waits.panel);
+  const toReview = (html: string) => /href="([^"]*)"[^>]*>Review</.exec(html.split('data-part="panel"')[1]!)?.[1];
+  assert.equal(toReview(waits.html), "/review?kind=lesson&amp;item=lesson%3Anew-one");
+  for (const activation of ["none", "corrupt"] as const) assert.equal(toReview(draw("lesson=new-one", { activation }).html), "/review/lessons", "while lessons are paused Review has no single one");
   assert.ok(waits.html.includes('href="/review?kind=lesson&amp;item=lesson%3Anew-one"'));
   const changed = draw("lesson=changed").panel;
   assert.ok(changed.includes("Verified") && changed.includes("Review") && !changed.includes("Escalate"), "a lesson with a change that waits can be verified, but not made stronger");
