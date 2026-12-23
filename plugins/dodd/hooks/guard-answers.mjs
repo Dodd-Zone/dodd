@@ -28,7 +28,7 @@ export const TEXTS = {
   lessons: "Dodd: lesson approvals (.dodd/lessons) change only by the user's click on Review (/review/lessons). For a change, run `lessons.mjs approve <id> --print` and give the user the link.",
   activation: "Dodd: approvals of skills, checks and apps (.dodd/activation) change only by the user's click on Review (/review/activation). For a change, run `activation.mjs approve --print` and give the user the link.",
   knowledge: "Dodd: an agent proposes a knowledge update, only the user applies it. For a change, use knowledge_propose_update and give the user the page /review/updates.",
-  registry: "Dodd: .dodd/machine.yaml turns packs on and off, and only the user does that, on the page Dodd status. For a change, give the user that page.",
+  registry: "Dodd: .dodd/machine.yaml turns packs on and off, and only the user does that, on System > Versions and updates. For a change, give the user the page /system?tab=versions.",
   projectGrant: "Dodd: what a project app may do, and what it sends, is the user's click on the project's page. For a change, give the user that page.",
   lock: `Dodd: the pack lock decides which pack files may load. For a change, run \`dodd packs lock --preview\`, then ${alone("the `dodd packs lock --write ...` line it prints")} To commit the file, run \`node <core>/ops/scripts/commit-content.mjs --paths dodd.packs.lock.json\` alone.`,
   trust: `Dodd: pack trust is the user's decision. For a change, run \`dodd packs trust <owner>/<repo>\` for the preview, then ${alone("the `--write` line it prints")}`,

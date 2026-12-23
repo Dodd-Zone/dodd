@@ -1,6 +1,6 @@
 ---
 type: Added
-summary: "For people who build Dodd: a made-up workspace as big and uneven as a real one — 133 open tasks, 200 sessions, 34 active missions"
+summary: "For people who work on Dodd: a made-up workspace as big and uneven as a real one — 133 open tasks, 200 sessions, 34 active missions"
 ---
 
 ## What changed

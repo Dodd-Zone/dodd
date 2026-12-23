@@ -374,6 +374,8 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.equal(textLinkHtml({ href: '#a', label: 'A & B' }), '<a class="dodd-link dodd-focus" data-kind="inline" href="#a"><span data-part="label">A &amp; B</span></a>');
   assert.match(textLinkHtml({ href: 'https://x.test', label: 'X', kind: 'external' }), /target="_blank" rel="noopener noreferrer"><span data-part="label">X<\/span><svg[^>]*aria-label="[^"]*opens in a new tab/);
   assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', count: 0 }), /Unread · <\/span><span data-part="count">0<\/span>/);
+  assert.match(textLinkHtml({ href: '#u', label: 'Unread', kind: 'filter', current: true }), /aria-current="true"/);
+  for (const other of [{ kind: 'filter', current: false }, { kind: 'more', current: true }] as const) assert.ok(!textLinkHtml({ href: '#u', label: 'Unread', ...other }).includes('aria-current'), other.kind);
   assert.match(textLinkHtml({ href: '#m', label: 'All', kind: 'more' }), /<svg[^>]*aria-hidden="true"/);
   // A blank label never leaves a link without a name, and a refused address promises no new tab.
   assert.match(textLinkHtml({ href: '/tasks', label: ' ' }), /data-part="label">\/tasks</);

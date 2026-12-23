@@ -1,6 +1,7 @@
 // Self-test: the old addresses and the count-to-filter links keep working (package J, J14).
 // Bookmarks, Slack messages and notes hold these, so each is pinned with its query:
 //   - /pulse redirects to System > Jobs and keeps ?job= (a stray ?tab= cannot win);
+//   - /library/project-context?project= opens that project's Context tab, for a key in any case, a name or a former key;
 //   - /system?tab=activity (v0.50-v0.52) redirects to Activity > Feed (/activity, Q90) with ?days= and ?area=;
 //     /system itself and /system?tab=jobs stay on Jobs;
 //   - /today, and the ?task= and ?question= of the former start page, lead to the page that has them now;
@@ -61,7 +62,8 @@ void (async () => {
       // The page itself is opened with these in e2e/specs/33-jobs-list.spec.mjs.
       const rows: [string, string | null][] = [
         ["", null], ["job=x&status=on&q=notes&source=core&runner=agent", null], ["tab=jobs", ""], ["tab=jobs&job=a+b", "job=a+b"], ["jstate=attention", "status=failing"], ["status=failed&q=notes", "q=notes&status=failing"], ["jstate=on", "status=on"], ["jstate=off&job=x", "job=x&status=off"],
-        ["jstate=elsewhere", ""], ["jrunner=claude", "runner=agent"], ["jrunner=node", "runner=script"], ["jq=notes", "q=notes"], ["jcat=Reports&jgroup=state", ""],
+        ["jstate=elsewhere", "status=elsewhere"], ["jrunner=claude", "runner=agent"], ["jrunner=node", "runner=script"], ["jq=notes", "q=notes"], ["jcat=Reports&jgroup=state", "q=Reports"],
+        ["jcat=Reports&jq=mail", "q=mail+Reports"], // every word of the search has to stand, as both filters had to
       ];
       for (const [from, to] of rows) assert.equal(renamedQuery("/system", from), to, from);
     });
@@ -101,7 +103,7 @@ void (async () => {
         ["/library/lessons", "tab=lessons&lesson=x", "lesson=x"],
         ["/system", "tab=jobs&job=x", "job=x"],
         ["/system", "tab=versions&pack=notes", null],
-        ["/system", "jstate=attention&jrunner=claude&jq=a+b&jcat=x", "status=failing&runner=agent&q=a+b"],
+        ["/system", "jstate=attention&jrunner=claude&jq=a+b&jcat=x", "status=failing&runner=agent&q=a+b+x"],
         ["/system", "jstate=elsewhere&status=off", "status=off"],
         ["/projects/[key]", "tab=configuration", "tab=settings"],
         ["/projects/[key]", "tab=access", "tab=settings"],
@@ -114,6 +116,30 @@ void (async () => {
         assert.equal(renamedQuery(page, from), to, `${page}?${from}`);
         if (to) assert.equal(renamedQuery(page, to), null, `${page}?${to} is renamed again`);
       }
+    });
+    await check("/library/project-context opens the Context tab of the project that 0.65.0 found under that word", async () => {
+      const put = (file: string, text: string) => {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), text);
+      };
+      put("content/projects/atlas/project.yaml", "version: 1\nkey: ATLAS\nname: Atlas Platform\naliases: [ORBIT]\n");
+      put("content/tasks/settings.yaml", "projects:\n  - { key: BCN, name: Beacon }\n  - { key: CMT, name: Comet }\n");
+      put("project-context.yaml", "version: 1\nprojects:\n  BCN: { aliases: [twin, lamp] }\n  CMT: { aliases: [twin] }\n");
+      const { GET } = await import("../app/library/project-context/route");
+      const to = (query: string) => GET(new Request(`http://localhost/library/project-context${query}`)).headers.get("location");
+      const atlas = "/projects/ATLAS?tab=context";
+      for (const asked of ["ATLAS", "atlas", "%20Atlas%20platform", "ORBIT", "orbit"]) assert.equal(to(`?project=${asked}`), atlas, asked);
+      for (const asked of ["beacon", "lamp"]) assert.equal(to(`?project=${asked}`), "/projects/BCN?tab=context", `${asked}: a project that only the task settings carry`);
+      assert.equal(to("?project=orbit&q=pay&word=1&sourceId=s1&view=raw&all=1"), "/projects/ATLAS?q=pay&word=1&view=raw&all=1&tab=context&item=s1");
+      assert.equal(to(""), "/projects");
+      assert.equal(to("?project="), "/projects");
+      // The project's page says which one it did not find.
+      assert.equal(to("?project=Nowhere"), "/projects/Nowhere?tab=context");
+      assert.equal(to("?project=a%2Fb%3Fc"), "/projects/a%2Fb%3Fc?tab=context", "what was asked stays one part of the address");
+      assert.equal(to("?project=twin"), "/projects/twin?tab=context", "two go by this word, so neither is picked");
+      // Where the lookup itself fails, a key in any case still opens its page, which says what can't be read.
+      put("project-context.yaml", "version: [\n");
+      assert.equal(to("?project=atlas"), atlas);
     });
     await check("a count's link opens the filter it counted", () => {
       assert.equal(scopeHref("open"), "/tasks?view=list&scope=open");

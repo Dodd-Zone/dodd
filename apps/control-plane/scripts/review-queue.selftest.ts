@@ -8,6 +8,7 @@ import {
   ADVICE, ADAPTERS, buildReviewQueue, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
   type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewOwnerAction, type ReviewRecord,
 } from "../lib/review-queue";
+import { cutAtAddresses, safeExternalHref } from "../lib/safe-href";
 
 let passed = 0;
 const check = (name: string, fn: () => void) => { fn(); passed += 1; console.log(`  ok  ${name}`); };
@@ -75,6 +76,80 @@ check("every item: its id leads back to it, one main choice unless it can only b
     else assert.ok(i.effect.length > 20, `${i.id} says why: ${i.effect}`);
     assert.ok(i.actions.every((a) => isKnownAction(i.kind, a)));
   }
+});
+
+check("a web address in what a source said is a part of its own, and a Markdown link shows where it leads", () => {
+  for (const [text, parts] of [
+    ["It took 4 s.", ["It took 4 s."]],
+    ["See https://example.org/a?b=1#c, twice.", ["See ", "https://example.org/a?b=1#c", ", twice."]],
+    ["[the issue](https://example.org/1) says so", ["the issue (", "https://example.org/1", ") says so"]],
+    ["[https://example.org](https://example.net/x)", ["", "https://example.org", " (", "https://example.net/x", ")"]],
+    ["[run](javascript:alert(1)) and data:text/html,x", ["[run](javascript:alert(1)) and data:text/html,x"]],
+  ] as const) {
+    assert.deepEqual(cutAtAddresses(text), parts);
+    for (const address of cutAtAddresses(text).filter((_, i) => i % 2)) assert.equal(safeExternalHref(address), address);
+  }
+});
+
+check("the line under every title: a sentence with its subject, what is asked or what the main choice does, and none that contradicts the title", () => {
+  const lineOf = (r: ReviewRecord) => { const { title, note } = reviewItem(r); return [title, note]; };
+  const advised = (action: string) => ({ suggestion: { action, note: "", at: "" } });
+  assert.deepEqual([
+    question(), question({ options: ["A", "B", "C", "D", "E"], allow_other: false }), question({ options: [] }), question({ options: [], allow_other: false }),
+    candidate(), candidate(advised("reject")), candidate(advised("accept")), candidate({}, { exists: true }), candidate({}, { staging: true, held: true }), candidate({ suggestion: { action: "merge", target: "alpha", note: "", at: "" } }, { target: ALPHA }),
+    lesson(), lesson({ kind: "removal", current: null, currentDigest: null }), lesson({ kind: "too-large" }),
+    update("proposed", {}), update("conflict", { changedElsewhere: true }), update("interrupted", { set: true }), update("interrupted", { changedElsewhere: true }), update("proposed", { complete: false }),
+    group("new", { approved: null }), group("removal", { current: null }), group("invalid", { current: { digest: null, problem: "binary-member", bytes: 1 } }),
+    proposal(), proposal(advised("done")), proposal(advised("issue")), proposal(advised("task")),
+    inbound(), inbound({ url: null }), feedback(),
+  ].map(lineOf), [
+    ["Ship it?", 'Answer: "Yes", "No" or your own words. The answer is written into the task.'],
+    ["Ship it?", 'Answer: "A", "B", "C" or 2 more. The answer is written into the task.'],
+    ["Ship it?", "Answer: Your own words. The answer is written into the task."],
+    ["Ship it?", "No answer can be given here, so it can only be dismissed."],
+    ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
+    ['Make "Check first" a lesson?', "The monthly review advises: Reject."],
+    ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
+    ['Add "Check first" to a lesson you have?', '"Merge" adds the source to a lesson you have, without a new lesson.'],
+    ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
+    ['Make "Check first" a lesson?', 'The monthly review advises: Merge into "Alpha".'],
+    ['Change the lesson "Alpha"?', "Agents get the lesson as it is shown here from now on."],
+    ['Remove the lesson "Alpha"?', "Agents no longer get this lesson."],
+    ['Approve the lesson "Alpha"?', "It is too large to approve: shorten the lesson file first."],
+    ['Apply "New port" to the knowledge of AA?', '"Apply" writes the file as shown.'],
+    ["Can't be applied any more: \"New port\", for the knowledge of AA", "A file changed since this was proposed, so it can't be applied. Ask for a new proposal. \"Decline\" closes it for good."],
+    ['Apply "New port" to the knowledge of AA?', '"Reconcile" checks which files were written. It is done when all of them were, and waits here again when none was.'],
+    ["Can't be applied any more: \"New port\", for the knowledge of AA", "Applying it was interrupted, so part of it may be written. A file changed since this was proposed, so it can't be applied. Ask for a new proposal. \"Decline\" closes it for good."],
+    ["Can't be applied here: \"New port\", for the knowledge of AA", "A change in it is longer than Review shows, so it can't be approved here. \"Decline\" closes it for good."],
+    ["Start using the skill claude/one?", '"Approve revision" delivers exactly the files shown here, from now on, on this machine.'],
+    ["Stop using the skill claude/one?", "Agents no longer get this skill. The files it held are not touched."],
+    ["Approve the skill claude/one?", "It can't be approved: a file isn't text. Fix this first."],
+    ['Build "Cache it"?', '"Make it a task" creates a task with the idea and its sources.'],
+    ['Build "Cache it"?', "The monthly review advises: Already done."],
+    ['Build "Cache it"?', "The monthly review advises: Open an issue."],
+    ['Build "Cache it"?', '"Make it a task" creates a task with the idea and its sources.'],
+    ["Approve the deploy", '"Open" opens it in Feed, where you decide.'],
+    ["Approve the deploy", '"Archive" takes it off this list until something new happens there.'],
+    ["The button is missing", '"Keep" keeps the report in this workspace. Nothing is sent.'],
+  ]);
+  for (const r of EVERY) {
+    const { id, note, state } = reviewItem(r);
+    assert.match(note, /^(?:"[^"]+" [a-z]|Agents |A |An |It |Applying |Answer|No answer|The |From now on )/, `${id} begins with its subject: ${note}`);
+    assert.doesNotMatch(`${note} ${state.word}`, /base changed|not attempted|Stop hook|UTF-8/i, "no word of the inside");
+  }
+});
+
+check("the suggested wording of a candidate: a choice of its own beside Accept, with exactly the edits that the route takes", () => {
+  const edits = [{ label: "Title", value: "Check the port", send: { title: "Check the port", id: "check-first" } }, { label: "Guard", value: "none", send: null }];
+  const held = { edits, advised: { always: true, guard: null, prompts: [] } }, item = { suggestion: { action: "accept", note: "", at: "", draft: { title: "Check the port" } } };
+  const both = candidate(item, held), a = action(both, "accept-suggested");
+  assert.deepEqual(ids(both).slice(0, 3), ["accept", "accept-suggested", "merge"]);
+  assert.deepEqual([a.label, a.primary, a.needs, bodyOf(a)], ["Accept as suggested", false, ["reviewed"], { cid: "c1", action: "accept", expected: D("2"), edits: { title: "Check the port", id: "check-first" } }]);
+  assert.equal(a.effect, "Writes the lesson and approves it: agents get it from now on. It goes to every session. It takes the suggested wording: Title. Guard can't be taken here and stays as in the draft.");
+  assert.match(action(both, "accept").effect, /It writes the original wording, not the suggested one\.$/);
+  assert.equal(bodyOf(action(both, "accept")).edits, undefined);
+  for (const [why, r] of [["nothing of it can be sent", candidate(item, { ...held, edits: [edits[1]!] })], ["the lesson exists", candidate(item, { ...held, exists: true })], ["no advice", candidate()]] as const) assert.equal(action(r, "accept-suggested"), undefined, why);
+  assert.ok(action(candidate(item, { ...held, held: true }), "accept-suggested").first, "a held back one is admitted first");
 });
 
 check("an unknown kind, call or address never gets through", () => {
@@ -202,9 +277,9 @@ check("updates: Apply only what was shown in full and still fits; Decline also w
   assert.deepEqual([ids(update("proposed", {})), ids(update("interrupted", {})), ids(update("interrupted", { complete: false }))], [["apply", "decline"], ["apply"], []], "Decline would be refused while Apply can finish it");
   const changedSince = update("interrupted", { changedElsewhere: true });
   for (const [r, why, word, never, begun] of [
-    [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Pending/, "here"], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^Blocked/, "any more"],
+    [update("proposed", { complete: false }), /^A change in it is longer than Review shows/, /^Too long to show here$/, "here"], [update("conflict", { changedElsewhere: true }), /^A file changed since/, /^A file changed since$/, "any more"],
     [gone, /^A file it changes isn't available any more/, /^A file isn't available$/, "any more"], [out("large"), /^A file it changes is larger than 1 MiB now/, /^A file is too large$/, "here"], [out("other"), /^A file it changes can't be read or changed here now/, /^A file can't be changed here$/, "here"],
-    [changedSince, /A file changed since/, /^Interrupted: the file changed since$/, "any more", true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, "any more", true],
+    [changedSince, /A file changed since/, /^Interrupted, and the file changed since$/, "any more", true], [out("gone", { begun: true }), /A file it changes isn't available any more/, /^A file isn't available$/, "any more", true],
   ] as [ReviewRecord, RegExp, RegExp, string, boolean?][]) {
     const i = reviewItem(r);
     assert.deepEqual([i.title, i.leftover, isCounted(i), i.actions.some((a) => a.primary)], [`Can't be applied ${never}: "New port", for the knowledge of AA`, true, false, false], "its first words say so, and Decline isn't pressed on anybody");

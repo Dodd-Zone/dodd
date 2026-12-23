@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   const ny = await loadNeedsYou();
   const unread: ("tasks" | "decisions" | "missions")[] = [];
   if (ny.tasks.status === "rejected") unread.push("tasks");
-  if (ny.questions.status === "rejected") unread.push("decisions");
+  if (ny.unchecked.includes("questions")) unread.push("decisions");
   let missions: ReturnType<typeof activeMissions> = [];
   try {
     missions = activeMissions(CONTENT_ROOT);
@@ -56,7 +56,7 @@ export async function GET(req: Request) {
         : null,
     paused,
     untracked:
-      ny.untracked.status === "fulfilled"
+      ny.untracked.status === "fulfilled" && !ny.unchecked.includes("sessions")
         ? { count: ny.untracked.value.length, labels: ny.untracked.value.map((u) => u.label || u.sessionId.slice(0, 8)) }
         : null,
     nextActions: presenceNextActions(STATE_ROOT),
@@ -69,6 +69,7 @@ export async function GET(req: Request) {
     })(),
     needsYou: ny.attention.map((a) => ({ title: a.title, reason: a.reason })),
     unread,
+    notChecked: ny.unchecked,
     extras: roadmapsLine ? [roadmapsLine] : [],
     maxChars: BRIEF_MAX_CHARS,
     source: `from the dashboard${ny.unchecked.length ? `; could not read: ${ny.unchecked.join(", ")}` : ""}`,

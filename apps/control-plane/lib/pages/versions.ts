@@ -46,7 +46,7 @@ export interface VersionsPage {
 
 /** The facts of the core's own panel. */
 function coreFacts(s: InstallStatus): Detail[] {
-  const changed = s.uncommitted ? `, ${s.uncommitted} local change${s.uncommitted === 1 ? "" : "s"}` : "";
+  const changed = s.uncommitted === null ? ", local changes not known" : s.uncommitted ? `, ${s.uncommitted} local change${s.uncommitted === 1 ? "" : "s"}` : "";
   const commits = [s.ahead ? `${s.ahead} not on origin/main` : "", s.behind ? `${s.behind} behind it` : ""].filter(Boolean).join(", ");
   return [
     { label: "Installed", value: s.version ?? "Not known" },
@@ -79,6 +79,9 @@ export const loadVersionsPage = pageLoader("Versions", { rows: [], about: {}, co
   const sources = versionSources(s, [...states, ...packs].map((p) => p.dir));
   const { roots, unread } = sources;
   partial.push(...sources.errors);
+  // A checkout whose changes nobody could count is named: it is not the same as a clean one.
+  const unchecked = s ? [{ name: "Dodd core", uncommitted: s.uncommitted }, ...s.packs].filter((c) => c.uncommitted === null) : [];
+  partial.push(...unchecked.map(({ name }) => ({ name, reason: "Its local changes are not known: `git status` failed or took more than 5 seconds. Run it in that checkout, then retry." })));
   if (s?.migrationsError) partial.push({ name: "Migrations", reason: `Which migrations wait is not known. The system says: ${bare(s.migrationsError)}` });
 
   // The install status has what concerns an update; a file of a module or a job that is not right belongs here as much.

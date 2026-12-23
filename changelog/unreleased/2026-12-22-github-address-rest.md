@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "The Git guard reads more forms of a GitHub address — and the council scripts start GitHub's tool from the core folder."
+summary: "The Git guard reads more forms of a GitHub address."
 ---
 
 ## What changed
