@@ -4,12 +4,12 @@
 // Pinned by scripts/providers-homes.selftest.ts and e2e/specs/35-providers-list.spec.mjs.
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { InlineAlert, Row, Tag, TextLink, Time, timeWords, type RowLayout, type StatusName } from "@dodd/ui";
 import { GroupedLoading } from "@/components/page/GroupedLoading";
 import { ListPage } from "@/components/page/ListPage";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
+import { useRefresh } from "@/components/page/use-refresh";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
 import { PageHeading } from "@/components/ui/PageFrame";
 import type { ListedHome, ProvidersPage } from "@/lib/pages/providers";
@@ -46,11 +46,10 @@ const SKIPPED: Record<keyof ProvidersPage["skipped"], (n: number) => string> = {
 
 /** What is wrong in the owner's private file. */
 function SettingsAlerts({ skipped, settingsUnread, focusAfter }: Pick<ProvidersPage, "skipped" | "settingsUnread"> & { focusAfter: RefObject<HTMLElement | null> }) {
-  const router = useRouter();
-  const [retrying, start] = useTransition();
+  const [retrying, refresh] = useRefresh();
   const why = (Object.keys(SKIPPED) as (keyof typeof SKIPPED)[]).flatMap((reason) => (skipped[reason] ? [SKIPPED[reason](skipped[reason])] : []));
   const total = Object.values(skipped).reduce((sum, n) => sum + n, 0);
-  const alert = { tone: "warning", retrying, onRetry: () => start(() => router.refresh()), focusAfter } as const;
+  const alert = { tone: "warning", retrying, onRetry: refresh, focusAfter } as const;
   return (
     <>
       {settingsUnread ? <InlineAlert key="unread" {...alert} text=".dodd/machine.yaml can't be read. Further homes are missing from this list, and their sessions from Sessions. Correct the file, then retry." /> : null}

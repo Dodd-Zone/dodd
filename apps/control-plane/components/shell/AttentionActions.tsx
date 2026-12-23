@@ -11,6 +11,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Icon } from "@/components/ui/Icon";
 import { askConfirm, showNotice } from "@/components/shell/AppDialog";
 import type { AttentionAction } from "@/lib/attention-actions";
@@ -42,13 +43,13 @@ export function useAttentionRunner(actions: AttentionAction[]) {
       // its buttons carry the current state, and say why nothing happened.
       const outcome = answerOutcome(res.status, data);
       if (!outcome.ok) {
-        if (outcome.refresh) router.refresh();
+        if (outcome.refresh) void refreshWhenBack(router);
         throw new Error(outcome.message ?? `HTTP ${res.status}`);
       }
       if (data.ran === false) throw new Error("another run holds the lock, so nothing ran");
       setAsking(null);
       setText("");
-      router.refresh();
+      void refreshWhenBack(router);
       // Saved, but not delivered to its task yet: the row leaves the list on refresh,
       // so say it in a dialog that outlives the row.
       if (outcome.message) void showNotice(outcome.message, { title: "Answer saved" });

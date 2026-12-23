@@ -105,7 +105,7 @@ flow("missions.panel", { server: "empty", kinds: ["phone", "desktop", "tablet", 
   await openRow(page, PAYOUTS);
   await section(page, "Checkpoints by stream").waitFor();
   await eventually(() => assert.equal(query(page).get("mission"), slugOf(PAYOUTS)));
-  await eventually(async () => assert.match(await page.title(), /payouts-reliability/));
+  await eventually(async () => assert.equal(await page.title(), "Payouts reliability · Work · Missions · Dodd"));
   const text = async (name) => (await section(page, name).innerText()).replace(/\s+/g, " ");
   const head = (await panel(page).locator(".dodd-record-header").innerText()).replace(/\s+/g, " ");
   assert.match(head, /^ATLAS Active /);
@@ -344,6 +344,49 @@ flow("missions.lost", { server: "empty" }, async ({ page, phone, go }) => {
   await settled(page);
   await ways[0]();
   await eventually(async () => assert.deepEqual([page.url(), await page.evaluate(() => globalThis.same), refreshed > 0], [list, true, true], "once it is back, the page is read again"));
+});
+
+// The whole dashboard goes away around a change of one's own: the page stays, says what it knows, and catches up without a press.
+flow("missions.away", desktop, async ({ page, go }) => {
+  const title = "Own away";
+  const done = own(title, { status: "active" });
+  try {
+    await go(url(`?mission=${slugOf(title)}`));
+    await button(page).waitFor();
+    await settled(page);
+    await page.evaluate(() => { globalThis.same = true; });
+    const stays = async (words) => {
+      await page.waitForTimeout(1000); // Next would have left the page by then
+      assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, words);
+    };
+    // Before the change arrives.
+    await page.route("**/*", (r) => r.abort());
+    await move(page, "On hold");
+    await panel(page).getByRole("alert").filter({ hasText: "Could not change the status: The dashboard did not answer" }).waitFor();
+    await stays("the change did not arrive");
+    assert.equal(statusOf(title), "active");
+    await page.unroute("**/*");
+    // Right after it has arrived.
+    await page.route("**/*", (r) => (r.request().url().includes("/api/missions/move") ? r.continue() : r.abort()));
+    await move(page, "On hold");
+    await eventually(() => assert.equal(statusOf(title), "on-hold"));
+    await stays("the change arrived, and nothing after it");
+    await page.unroute("**/*");
+    await eventually(async () => assert.equal(await button(page).innerText(), "On hold", "it catches up by itself"), { timeout: 15_000 });
+    assert.equal(await page.evaluate(() => globalThis.same), true);
+    // Another build answers, or a sign-in in front of the dashboard: after a change the page is asked for all the same, so that Next loads it anew.
+    for (const [to, answer] of [["Active", { json: { buildId: "a-newer-one", roles: { web: { dev: false } } } }], ["On hold", { status: 302, headers: { location: "https://sign-in.invalid/" } }]]) {
+      await settled(page);
+      await page.route(/api\/health/, (r) => r.fulfill(answer));
+      const asked = page.waitForRequest((r) => r.url().includes("_rsc="));
+      await move(page, to);
+      await asked;
+      await page.unroute(/api\/health/);
+      await eventually(async () => assert.equal(await button(page).innerText(), to));
+    }
+  } finally {
+    done();
+  }
 });
 
 // Text in the search stays while the window becomes narrower than the panel's column and wide again.
