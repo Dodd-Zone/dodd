@@ -6,8 +6,8 @@
 // #palette-option-<n>. Pinned by e2e/specs/13-palette.spec.mjs and 41-command-palette.spec.mjs.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useRouter } from "next/navigation";
-import { Button, InlineAlert, Key, SearchField } from "@dodd/ui";
+import { usePathname, useRouter } from "next/navigation";
+import { Button, InlineAlert, Key, SearchField, useCloseRequest } from "@dodd/ui";
 import { Icon as Chevron } from "@dodd/ui/icons/react";
 import { leave } from "@/components/shell/leave-guard";
 import { navigating } from "@/components/shell/navigating";
@@ -70,6 +70,20 @@ function Box({ nav }: { nav: NavPage[] }) {
     const soon = setTimeout(() => input.current?.focus(), 0);
     return () => clearTimeout(soon);
   }, []);
+  // The device's own Back closes it and stays on the page. So does another page under it, by a step in the history or a link.
+  useCloseRequest(true, closePalette);
+  const pathname = usePathname();
+  const openedOn = useRef(pathname);
+  useEffect(() => {
+    if (pathname !== openedOn.current) closePalette();
+  }, [pathname, closePalette]);
+  useEffect(() => {
+    // A step in the history can also change the page without its path: a tab of System, the open record.
+    const from = location.pathname + location.search;
+    const step = () => { if (location.pathname + location.search !== from) closePalette(); };
+    window.addEventListener("popstate", step);
+    return () => window.removeEventListener("popstate", step);
+  }, [closePalette]);
 
   const raw = query.trimStart();
   const only = raw.startsWith("#") ? "task" : raw.startsWith(">") ? "command" : null;
@@ -88,12 +102,13 @@ function Box({ nav }: { nav: NavPage[] }) {
     closePalette();
     act();
   };
+  // The ids of commands and pages never meet: "feedback" names one of each.
   const commands: Entry[] = [
-    { id: "capture", title: "Capture", icon: "plus", kbd: singleKeys ? "N" : undefined, run: then(() => openCapture()) },
-    { id: "task", title: "Create task", icon: "task", run: () => go("/tasks?create=1") },
-    { id: "feedback", title: "Feedback", icon: "edit", run: then(openFeedback) },
+    { id: "cmd:capture", title: "Capture", icon: "plus", kbd: singleKeys ? "N" : undefined, run: then(() => openCapture()) },
+    { id: "cmd:task", title: "Create task", icon: "task", run: () => go("/tasks?create=1") },
+    { id: "cmd:feedback", title: "Feedback", icon: "edit", run: then(openFeedback) },
     {
-      id: "keys", title: `Turn single-key shortcuts ${singleKeys ? "off" : "on"}`, icon: "info",
+      id: "cmd:keys", title: `Turn single-key shortcuts ${singleKeys ? "off" : "on"}`, icon: "info",
       run: then(() => {
         setShortcutsOn(!singleKeys);
         toast(`Single-key shortcuts are ${singleKeys ? "off" : "on"}`);
@@ -102,7 +117,7 @@ function Box({ nav }: { nav: NavPage[] }) {
   ];
   const pages: Entry[] = nav
     .filter((p) => has(q, p.name, p.label, p.id))
-    .map((p) => ({ id: p.id, title: p.name ?? p.label, icon: p.icon, kbd: singleKeys ? p.num || undefined : undefined, run: () => go(p.href) }));
+    .map((p) => ({ id: `go:${p.id}`, title: p.name ?? p.label,icon: p.icon, kbd: singleKeys ? p.num || undefined : undefined, run: () => go(p.href) }));
 
   const groups: Group[] = [
     // Without a word only the pages: the commands come with ">" or their name.

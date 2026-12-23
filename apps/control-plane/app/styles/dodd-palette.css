@@ -44,6 +44,10 @@
 @media (max-width: 760px) {
   #palette { align-items: stretch; padding: 0; }
   .dodd-palette { width: 100%; max-height: none; border: 0; border-radius: 0; }
-  #palette-results [data-part='result'] { min-height: var(--dodd-size-control-phone); }
   .dodd-palette > [data-part='foot'], .dodd-palette kbd { display: none; }
+}
+
+/* A finger needs more of a row than a pointer, on a tablet too. */
+@media (max-width: 760px), (pointer: coarse) {
+  #palette-results [data-part='result'] { min-height: var(--dodd-size-control-phone); }
 }

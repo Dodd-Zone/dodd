@@ -2,7 +2,8 @@
 // the workspace can't be searched or the search can't be asked. Opening and Escape are case 13; the states of the lab are
 // e2e/lab/states/palette.mjs.
 import assert from "node:assert/strict";
-import { expectNotClipped } from "../lib/assertions.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { escapeIsBack } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -92,12 +93,60 @@ flow("palette.enter", {}, async ({ page, phone, go }) => {
   await eventually(async () => assert.ok((await options(page).count()) > count));
   assert.equal(await chosen(), before);
 
-  // A command needs no answer: Enter runs it while the search is still out.
+  // While the search is still out, a page and a command need no answer.
   await page.unroute("**/api/names**");
   await page.route("**/api/names**", () => {});
+  // "feedback" names a page and a command: the arrows pass from the one to the other, and Enter runs the chosen one.
+  await input(page).press("Escape");
+  await open(page, phone);
   await input(page).fill("feedback");
+  assert.deepEqual(await groups(page), ["Go to", "Commands"]);
+  await input(page).press("ArrowDown");
+  assert.equal(await input(page).getAttribute("aria-activedescendant"), "palette-option-1");
   await input(page).press("Enter");
   await page.getByRole("dialog", { name: /feedback/i }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog", { name: /feedback/i }).waitFor({ state: "detached" });
+  await open(page, phone);
+  await input(page).fill("feedback");
+  await input(page).press("Enter");
+  await page.waitForURL((u) => u.pathname === "/system" && u.searchParams.get("tab") === "feedback");
+});
+
+flow("palette.leaving", {}, async ({ page, phone, go }) => {
+  await go("/tasks");
+  await open(page, phone);
+  await input(page).fill("jobs");
+  await options(page).first().click();
+  await page.waitForURL((u) => u.pathname === "/system");
+  // Another page under it closes it.
+  await open(page, phone);
+  await page.goBack();
+  await page.waitForURL((u) => u.pathname === "/tasks");
+  await box(page).waitFor({ state: "detached" });
+});
+
+flow("palette.touch", { kinds: ["tablet"] }, async ({ page, go }) => {
+  await go("/tasks");
+  await open(page, false);
+  await input(page).fill("runbook");
+  await options(page).first().waitFor();
+  await expectTargets(page, { scope: "#palette" });
+  // The rows are no buttons to that count, so they are measured here.
+  const heights = await options(page).evaluateAll((all) => all.map((o) => o.getBoundingClientRect().height));
+  assert.ok(heights.every((h) => h >= 43.5), `every row has the height of a finger, the lowest has ${Math.min(...heights)}px`);
+});
+
+flow("palette.back", { kinds: ["phone"] }, async ({ page, go }) => {
+  await go("/tasks");
+  await open(page, true);
+  await input(page).fill("jobs");
+  await escapeIsBack(page);
+  const at = page.url();
+  // The key is hidden from the page, so the browser makes its own close request of it, as Android does of Back.
+  await page.keyboard.press("Escape");
+  await box(page).waitFor({ state: "detached" });
+  assert.equal(page.url(), at);
 });
 
 flow("palette.failures", {}, async ({ page, phone, go, shot }) => {
