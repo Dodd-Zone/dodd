@@ -66,7 +66,8 @@ test("the same time on every page, also after a fresh checkout", async () => {
   put("content/missions/2026-12-02-by-session/sessions/2026-12-05-one/summary.md", "# One\n", "2026-12-05T08:00:00Z");
   mission("by-itself", "created: 2026-12-03\n", "2026-12-03T08:00:00Z");
   // A time with an offset, without quotes: a YAML reader may give a text or a date.
-  mission("by-time", "updated: 2026-12-04T01:30:00+04:00\n", "2026-12-04T08:00:00Z");
+  // December 6 or 7, by the workspace's zone; no other mission has either day.
+  mission("by-time", "updated: 2026-12-07T01:30:00+04:00\n", "2026-12-07T08:00:00Z");
   // A folder without a README is no mission, but a task that names it is not of its project's own mission.
   put("content/tasks/settings.yaml", "projects:\n  - { key: BB, name: Nova, link: missions/by-itself }\n", "2026-12-01T08:00:00Z");
   put("content/missions/no-readme/notes.md", "Notes\n", "2026-12-01T08:00:00Z");
@@ -90,7 +91,8 @@ test("the same time on every page, also after a fresh checkout", async () => {
   };
   const before = await read();
   assert.deepEqual(before.times, { "by-task": "2026-12-08T08:00:00.000Z", "2026-12-02-by-session": "2026-12-05T08:00:00.000Z", "by-itself": "2026-12-03T08:00:00.000Z", "by-time": before.times["by-time"] });
-  assert.ok(before.times["by-time"]! <= "2026-12-04T08:00:00.000Z");
+  assert.ok(before.times["by-time"]! <= "2026-12-07T08:00:00.000Z");
+  assert.deepEqual(before.order, ["by-task", "by-time", "2026-12-02-by-session", "by-itself"]);
 
   redate(path.join(root, "content"), new Date("2026-12-20T08:00:00Z"));
   const fresh = await read();
@@ -98,5 +100,5 @@ test("the same time on every page, also after a fresh checkout", async () => {
   const { dateInZone } = await import("../lib/zone-time");
   const { workspaceTimeZone } = await import("../lib/data/tasks");
   const days = Object.fromEntries(Object.entries(fresh.times).map(([slug, t]) => [slug, dateInZone(t, workspaceTimeZone())]));
-  assert.deepEqual(days, { "by-task": "2026-12-08", "2026-12-02-by-session": "2026-12-05", "by-itself": "2026-12-03", "by-time": dateInZone("2026-12-03T21:30:00Z", workspaceTimeZone()) }, "and still on their own days");
+  assert.deepEqual(days, { "by-task": "2026-12-08", "2026-12-02-by-session": "2026-12-05", "by-itself": "2026-12-03", "by-time": dateInZone("2026-12-06T21:30:00Z", workspaceTimeZone()) }, "and still on their own days");
 });
