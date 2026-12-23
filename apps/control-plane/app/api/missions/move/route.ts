@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 
 import { recordActivity } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
+import { cantRead, codeOf, why } from "@/lib/data/read-error";
 import { invalidateLinkCache } from "@/lib/links";
 import { makeLogger } from "@/lib/logger";
 import { missionStatuses } from "@/lib/capture";
@@ -60,15 +61,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "invalid slug" }, { status: 400 });
   }
   const readmePath = path.join(slugDir, "README.md");
-  if (!fs.existsSync(readmePath)) {
-    return NextResponse.json({ error: `${noun} not found: ${folder}` }, { status: 404 });
-  }
 
+  // What the page shows of a failure is in plain words, without a path of this PC; the log has the rest.
   let parsed;
   try {
     parsed = parseFrontmatter(fs.readFileSync(readmePath, "utf8"));
   } catch (err) {
-    return NextResponse.json({ error: `failed to read ${noun} frontmatter: ${(err as Error).message}` }, { status: 500 });
+    if (codeOf(err) === "ENOENT") return NextResponse.json({ error: `the ${noun} is not there any more. It may have been renamed or deleted.` }, { status: 404 });
+    log.error(`${noun} status change failed`, { slug, toStatus, error: (err as Error).message });
+    return NextResponse.json({ error: cantRead(`${folder}/README.md`, err) }, { status: 500 });
   }
   // Read as the pages read it, so that the status they show is the one compared here.
   const fromStatus = typeof parsed.data.status === "string" ? parsed.data.status.trim() || null : null;
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
     writeFileAtomic(readmePath, stringifyFrontmatter(parsed.content, parsed.data));
   } catch (err) {
     log.error(`${noun} status change failed`, { slug, fromStatus, toStatus, error: (err as Error).message });
-    return NextResponse.json({ error: `status change failed: ${(err as Error).message}` }, { status: 500 });
+    return NextResponse.json({ error: `its README can't be written: ${why(err)}. Another program may be using the file. Try again in a moment.` }, { status: 500 });
   }
 
   invalidateLinkCache();

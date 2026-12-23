@@ -74,7 +74,17 @@ phases:
   put("roadmaps/lone/streams/s.yaml", "stream: s\ntitle: Only\nphases:\n  - id: \"1\"\n    title: Work\n    items:\n      - { id: a, title: First, status: todo }\n");
 }
 
+const move = async (body: object) => {
+  const { POST } = await import("../app/api/missions/move/route");
+  const res = await POST(new Request("http://localhost/api/missions/move", { method: "POST", body: JSON.stringify({ slug: "webhooks", ...body }) }));
+  return [res.status, (await res.json()).error];
+};
+
 async function child() {
+  if (process.env.MISSIONS_MOVE) {
+    process.stdout.write(`\n${JSON.stringify(await move({ toStatus: "complete" }))}\n`);
+    return;
+  }
   const log = process.env.DODD_FAULT_LOG!;
   const now = await both();
   const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length - 1 : 0;
@@ -235,12 +245,29 @@ check("each source not allowed", async () => {
   fs.rmSync(log, { force: true });
 });
 
-check("a status that somebody else changed stays", async () => {
-  const { POST } = await import("../app/api/missions/move/route");
-  const move = async (body: object) => {
-    const res = await POST(new Request("http://localhost/api/missions/move", { method: "POST", body: JSON.stringify({ slug: "webhooks", ...body }) }));
-    return [res.status, (await res.json()).error];
+check("a status that can't be changed says why in plain words, and the file stays", async () => {
+  const file = "missions/webhooks/README.md", before = fs.readFileSync(at(file), "utf8");
+  const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1]!)).href;
+  const failing = (op: string, match: string) => {
+    const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, process.argv[1]!], {
+      encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", MISSIONS_ASK: "1", MISSIONS_MOVE: "1", DODD_FAULTS: JSON.stringify([{ op, match, code: "EPERM", times: 10_000 }]) },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout.trim().split("\n").at(-1)!);
   };
+  assert.deepEqual(failing("renameSync", at(file)), [500, "its README can't be written: the system says EPERM. Another program may be using the file. Try again in a moment."]);
+  assert.deepEqual(failing("readFileSync", at(file)), [500, "content/missions/webhooks/README.md can't be read: the system says EPERM. Check the file, then retry."]);
+  assert.equal(fs.readFileSync(at(file), "utf8"), before);
+  put(file, "---\ntitle: [\n---\n");
+  const [status, error] = await move({ toStatus: "complete" });
+  assert.equal(status, 500);
+  assert.match(error, /^content\/missions\/webhooks\/README\.md can't be read: the lines at the top of the file are not valid.*Correct the file, then retry\.$/);
+  fs.rmSync(at(file));
+  assert.deepEqual(await move({ toStatus: "complete" }), [404, "the mission is not there any more. It may have been renamed or deleted."]);
+  put(file, before);
+});
+
+check("a status that somebody else changed stays", async () => {
   const status = () => /^status: (.*)$/m.exec(fs.readFileSync(at("missions/webhooks/README.md"), "utf8"))![1];
   assert.deepEqual(await move({ fromStatus: "draft", toStatus: "complete" }), [409, "it was changed elsewhere and is active now"]);
   assert.equal(status(), "active");

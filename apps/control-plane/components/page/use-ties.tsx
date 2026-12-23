@@ -11,7 +11,7 @@ import type { Ties } from "@/lib/ties";
 /** What a source is called on the page. */
 const SOURCES: Record<string, string> = {
   presence: "Working agents", review: "Review", question: "Questions", candidate: "Lessons to approve", lesson: "Lessons", activation: "Skills and checks to approve",
-  proposal: "Knowledge updates", inbound: "Inbound", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
+  proposal: "Ideas from sessions", update: "Knowledge updates", inbound: "Inbound", jobs: "Jobs", tasks: "Tasks", project: "Projects", mission: "Missions", roadmap: "Roadmaps",
 };
 
 /** An agent begins and ends without a file of the page changing. */

@@ -47,7 +47,7 @@ export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> 
     const mine = ++last.current;
     set({ busy: true, error: null });
     // A browser's own words for "no answer" are "Failed to fetch" and the like.
-    const why = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer" : err instanceof Error && err.message);
+    const why = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : err instanceof Error && err.message);
     const failed = await send().then(() => null, (err: unknown) => why(err) || "The change did not go through");
     if (changed) changed();
     else router.refresh();
