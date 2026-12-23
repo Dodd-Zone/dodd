@@ -921,24 +921,34 @@ the text) and `note`, the open one, are in the address. The list reads again by 
 processed, archived or deleted (`GET /api/inbox/events`), and no note opens by itself.
 
 - **What is listed:** the notes in `content/inbox/`, and the ones in `inbox/triaged/`: *processed* became one or more
-  tasks, *archived* did not. A note filed as another kind is no longer a note and is in no list.
+  tasks or an item of another kind, *archived* became nothing. A note that was filed as another kind before 0.66 has no
+  file any more and is in no list.
 - **A note that can't be read** (a hand-written title with an unquoted colon, say) is named above the rows with the
   reason; the others still show. An Inbox that can't be read at all is an error with **Retry**, never an empty list.
 - **The open note** (`?note=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page with
-  Back on a phone. Its address stays the same after it was processed or archived: then it shows the tasks it became, or
-  the reason, and when. A link to a note that was deleted or filed as another kind says that it is no longer in the
-  Inbox, and one to a note that can't be read says that. Opening a note changes nothing.
-- **Process note** turns the panel into the preview: the original text, **Process as** (Task, or another kind),
-  **Resulting task title**, and a sentence saying nothing is made yet. What you type there stays while the list is read
-  again, filtered or shown at another width, and while another note is open; Cancel or closing the note ends it. **Create task** (or File item) is the one committing action; the result
-  then takes its place: the display key, internal id and source, and the counts after the change (Inbox, Open tasks),
-  with **Open T-nnnn** (`POST /api/inbox/triage`, `POST /api/items/move-inbox`). Pressing it twice or in a second tab
-  returns the task the note already became and creates nothing more. The Library's note editor still opens the shell's
-  process dialog, which makes the same calls.
-- **Archive note** asks first, then moves the note to `inbox/triaged/` with the reason "Archived from the Inbox without
-  creating a task" (`POST /api/inbox/archive`). No task is created.
-- **Delete** asks first, then moves the note to the trash; Tasks, Settings, Trash restores it.
-- **Edit the note in the Library** opens the inbox editor on it.
+  Back on a phone. Its address stays the same after it was processed or archived. A link to a note that has no file any
+  more says so, one to a note in the trash offers **Restore from trash**, and one to a note
+  that can't be read says why. Opening a note changes nothing.
+- **What you type** about a note (its text, the title of the task, the reason) stays in this browser until it is sent or
+  thrown away: also when another note is open, the list changes, the window gets another width, or the page is loaded
+  again. A later note with the same name never gets it. When the note itself is gone, the text can still be copied.
+- **Note** shows the text; **Edit** changes it, with one Save, and pressing the title changes that (`PATCH
+  /api/inbox/note`). Where somebody else changed the same thing meanwhile, nothing is replaced unseen. While the text is
+  not saved, Create and Archive wait.
+- **Process** makes a task (**Title** and **Project**) or another kind of item (its domain and file name). **Preview**
+  shows what would be made; nothing is written before **Create** (`POST /api/inbox/triage`, `POST /api/items/move-inbox`).
+  The panel then says what was made, with a link to it. Pressing it in a second tab returns the task the note already
+  became and creates nothing more. Another kind of item gets the title, the text and the properties of the note, and the
+  note itself stays under *processed*. Where it can't be taken out of the Inbox, because another program holds the file,
+  say, a message says so, and Create task can be pressed again without making a second one. **Process** at a note in the
+  Library leads here, too.
+- **Archive** moves the note to `inbox/triaged/`, with a reason if you give one (`POST /api/inbox/archive`). **Undo** in the
+  message takes it back, and so does **Move back to the Inbox** at the archived note, on any later day (`POST
+  /api/inbox/restore`).
+- **Delete** asks first, then moves a waiting or an archived note to the trash. **Undo** in the message takes it back; so
+  does Tasks, Settings, Trash. A processed note is the record of what it became and can't be deleted here.
+
+The number at the tab Inbox says how many notes wait.
 
 `/library?view=inbox` redirects here, keeping `?item=` when it is an inbox note. The page is a Work tab (id `inbox` in
 `display.pages`).
@@ -1760,12 +1770,11 @@ load. A store that can't be read is named in `unread`.
 | Brain dump | Capture in the top bar, key `n`, the palette, the phone's Capture tab: the capture dialog. | It opens as the brain dump: one box (`POST /api/inbox`). Enter or Save saves; Shift Enter adds a line. It writes `content/inbox/<date>-<slug>.md`; text up to the first `:` becomes the name, else the first words. **More options** shows **Capture new item**: a new typed item (mission, roadmap, decision, learning, lesson) from the `content.yaml` capture spec; an inbox note from there is written by the brain-dump path too. A broken Library link opens the full form with its slug. |
 
 Capture opens on Inbox when that kind is available. The slug is derived from the
-title unless you enter a slug. In the Library inbox, Process asks what to make
+title unless you enter a slug. In the Inbox, Process asks what to make
 of the note: a task (the default; its title starts as the note's own and nothing is
-written until Create task) or a content item. The dialog then stays on the result: what
-was made and the counts after the change (brain dump, open tasks). Processing the same
-note again, from a stale list or a second tab, creates nothing: the task it already
-became is shown and the counts do not change.
+written until Create) or a content item. The panel then says what was made, with a link to
+it. Processing the same note again, from a stale list or a second tab, creates nothing: the
+task it already became is shown.
 
 ## Every state of a page
 
@@ -2067,7 +2076,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /items/render?id=` | Rendered item. |
 | `GET /items/preview?id=` | Hover card. |
 | `POST /items/create` | Capture a typed item: `{kind, slug, title?, domain?}`. |
-| `POST /items/move-inbox` | Turn an inbox note into a typed item. **Deletes the note.** |
+| `POST /items/move-inbox` | Turn an inbox note into a typed item: `{id, toKind, toSlug?, toDomain?}`. Its title, text and properties go along, and the note moves to `inbox/triaged/` (`archivedAs`) with `filed_as` and `filed_kind`. A note that can't be read is refused (409) and stays. `warning` in the answer: the item was made, but the note is still in the inbox. |
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
 | `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
@@ -2097,9 +2106,11 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /inbox/note?id=` | One note. |
 | `PATCH /inbox/note` | Edit or rename a note: `{id, ifMtime, name?, title?, body?, fields?}`. A rename rewrites links in other documents. |
 | `POST /inbox/triage` | Create tasks and move the note to `triaged/`. Answers `counts` (`inbox`, `openTasks`); the same note again returns its tasks with `repeated: true` and creates nothing. |
-| `POST /inbox/archive` | Move the note to `triaged/` without tasks. |
+| `POST /inbox/archive` | Move the note to `triaged/` without tasks: `{noteId, reason}`. Answers `archivedAs`. |
+| `POST /inbox/restore` | Move an archived note back into the Inbox: `{id}`, its place in `triaged/`. Answers `restored`. 409 for a note that became a task. |
+| `GET /inbox/record?id=` | One note for the panel of the Inbox, by its address or its file, also an archived or processed one. |
 | `GET /inbox/events` | An event stream: one message a moment after a note changed on disk. |
-| `DELETE /inbox/note?id=` | Move the note to the trash. |
+| `DELETE /inbox/note?id=` | Move a waiting or an archived note to the trash. |
 
 **Inbound**
 

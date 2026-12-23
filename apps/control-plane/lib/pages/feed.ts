@@ -67,8 +67,8 @@ function recordsOf() {
   const left = (ref: string): string | null => {
     const text = /^inbox\/triaged\/[\d-]+\/[^/\\]+\.md$/.test(ref) ? orNone(() => fs.readFileSync(path.join(CONTENT_ROOT, ref), "utf8")) : null;
     if (text === null) return null;
-    const { became } = splitFrontmatter(text).data;
-    const status = Array.isArray(became) && became.some((id) => typeof id === "string") ? "processed" : "archived";
+    const { became, filed_as } = splitFrontmatter(text).data;
+    const status = filed_as || (Array.isArray(became) && became.some((id) => typeof id === "string")) ? "processed" : "archived";
     return `/inbox?status=${status}&note=${encodeURIComponent(ref)}`;
   };
 

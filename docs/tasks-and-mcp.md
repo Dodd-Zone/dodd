@@ -382,11 +382,18 @@ dashboard and an agent racing on one note (two processes) make one task, and a c
 second fails busy with nothing written. **Archive** moves the note the same way without
 creating tasks. Every task is validated before any is written. The note moves
 after the tasks exist, so a failure in between leaves tasks and an unmoved note,
-never the reverse.
+never the reverse. Where only the move failed, the answer has the tasks and a `warning`. Until the note has left the inbox its
+tasks are written down in `.dodd/triage-unfinished.json`, so the next call for that note makes only the missing ones.
 
-**Delete** (the trash button on a note in the Library) moves the note to
-`content/.trash/inbox/`, after a confirmation. Tasks, Settings, Trash restores it
-to the inbox.
+A note filed as another kind in the dashboard moves the same way, with `filed_as` (the id of the document) and `filed_kind`
+instead of `became`.
+
+An archived note can go **back**: in the dashboard's Inbox, *Undo* or *Move back to the Inbox* returns it to
+`content/inbox/` without the fields the archive added. A note that became a task or another document stays where it is.
+
+**Delete** (in the Inbox, or the trash button on a note in the Library) moves a waiting or an
+archived note to `content/.trash/inbox/`, after a confirmation. *Undo*, or Tasks, Settings, Trash,
+puts it back where it was: into the inbox, or among the archived notes.
 
 In Claude, triage with the `dodd:triage` skill. It proposes tasks and writes
 only after you confirm.

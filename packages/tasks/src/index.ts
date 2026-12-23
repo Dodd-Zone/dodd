@@ -40,7 +40,7 @@ export type { InboxNote } from "./inbox.ts";
 export { archiveNote, archivedIdFor, InboxNoteNotFoundError, readNote, updateNote, InboxNoteConflictError, InboxNoteInvalidError } from "./inbox.ts";
 export type { InboxNoteDoc, InboxNotePatch } from "./inbox.ts";
 export type { ArchiveOptions, TrashedNote } from "./inbox.ts";
-export { trashNote, trashedNotes, restoreNote, findTriaged } from "./inbox.ts";
+export { trashNote, trashedNotes, restoreNote, unarchiveNote, findTriaged } from "./inbox.ts";
 export { triageNote } from "./triage.ts";
 export type { TriageTaskInput, TriageResult } from "./triage.ts";
 export { projectChoices, labelChoices, linkChoices } from "./projects.ts";

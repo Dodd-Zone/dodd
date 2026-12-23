@@ -116,8 +116,14 @@ export interface ScaffoldResult {
   file: string;
 }
 
-// Scaffold one item. `existingBody` carries inbox body content into the new item.
-export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: string | null = null): ScaffoldResult {
+const isEmpty = (value: unknown) => value === "" || value == null || (Array.isArray(value) && !value.length);
+/** What an inbox note knew about itself, beside what the kind writes at the top of its documents. What the kind sets stays, and an empty field
+ *  of it is filled. A title goes only where the kind keeps one there: the others have it as their heading. */
+const withCarried = (own: Record<string, unknown>, carried: Record<string, unknown>) =>
+  ({ ...own, ...Object.fromEntries(Object.entries(carried).filter(([key, value]) => !isEmpty(value) && isEmpty(own[key]) && (key !== "title" || key in own))) });
+
+// Scaffold one item. `existingBody` carries inbox body content into the new item, `carried` the note's own properties.
+export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: string | null = null, carried: Record<string, unknown> = {}): ScaffoldResult {
   const spec = captureSpecFor(kind);
   if (!spec) throw new Error(`unsupported kind: ${kind}`);
   const v = validateCapture(spec, opts);
@@ -144,7 +150,7 @@ export function scaffoldItem(kind: string, opts: CaptureOpts, existingBody: stri
   } else {
     body = `# ${r.title}\n` + (spec.body ?? "\n");
   }
-  const fmHeader = stringifyFrontmatter(body, r.frontmatter);
+  const fmHeader = stringifyFrontmatter(body, withCarried(r.frontmatter, carried));
   writeFileAtomic(absFile, fmHeader);
 
   log.info(`scaffolded ${kind}`, { folder: r.folder, file: r.file });
