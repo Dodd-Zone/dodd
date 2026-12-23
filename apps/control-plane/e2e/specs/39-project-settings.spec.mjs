@@ -401,6 +401,38 @@ flow("settings.access", desktop, async ({ page, go, shot }) => {
   });
 });
 
+flow("settings.folders", desktop, async ({ page, go }) => {
+  // Without a file its folders stand in the task settings. What the form above holds stays in it, and a folder added elsewhere stays too.
+  const [first, second, other] = ["side-app", "side-docs", "side-other"].map((name) => path.join(root, "repos", name));
+  for (const dir of [first, second, other]) fs.mkdirSync(dir, { recursive: true });
+  const stored = () => read("content/tasks/settings.yaml").replaceAll("\\\\", "\\");
+  await go(url("SIDE"));
+  const folders = section(page, "Folders"), add = folders.getByRole("combobox", { name: "Add a folder" });
+  await form(page).getByLabel("Description").fill("Typed, not saved");
+  for (const dir of [first, second]) {
+    await add.fill(dir);
+    await add.press("Tab");
+    await folders.getByText(dir, { exact: true }).waitFor();
+    await eventually(async () => assert.ok(stored().includes(dir)));
+  }
+  assert.equal(await form(page).getByLabel("Description").inputValue(), "Typed, not saved");
+  assert.doesNotMatch(stored(), /Typed, not saved/);
+  await button(page, "Save changes").waitFor();
+
+  put("content/tasks/settings.yaml", `projects:\n  - {key: SIDE, name: Side project, description: Only in the settings, color: "#22d3ee", dir: ${JSON.stringify(first)}, dirs: ${JSON.stringify([second, other])}}\n  - {key: OTHER, name: The other one}\n`);
+  await folders.getByRole("button", { name: `Remove ${first}` }).press("Enter");
+  await folders.getByText(other, { exact: true }).waitFor();
+  await eventually(async () => assert.ok(!stored().includes(first) && stored().includes(second) && stored().includes(other)));
+
+  const whole = read("content/tasks/settings.yaml");
+  put("content/tasks/settings.yaml", "projects: [\n");
+  await folders.getByRole("button", { name: `Remove ${other}` }).press("Enter");
+  await says(folders, /The folders were not changed\. The task settings can't be used, so nothing was saved\./);
+  assert.equal(read("content/tasks/settings.yaml"), "projects: [\n");
+  put("content/tasks/settings.yaml", whole);
+  await press(page, "Discard");
+});
+
 flow("settings.remove", desktop, async ({ page, go }) => {
   // That it has no file is said once, here, as a hint. No other tab warns of it.
   await go(url("SIDE").replace("tab=settings", "tab=overview"));

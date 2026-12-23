@@ -1,0 +1,186 @@
+// Task settings (frame 0063): one Save for the lists, what is typed stays through everything else that happens on the page, and the trash.
+// Over a workspace of its own. The rules of the form: scripts/task-settings-form.selftest.ts; its sources: scripts/task-settings-page.selftest.ts.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { SETTINGS, writeSettings } from "../lab/states/task-settings.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { expectAccessible } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-settings-")));
+const ws = path.join(root, "ws");
+const FILE = "content/tasks/settings.yaml";
+const put = (rel, text) => {
+  fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+  fs.writeFileSync(path.join(ws, rel), text);
+};
+const read = (rel) => fs.readFileSync(path.join(ws, rel), "utf8");
+const there = (rel) => fs.existsSync(path.join(ws, rel));
+const fresh = () => { fs.rmSync(path.join(ws, "content"), { recursive: true, force: true }); writeSettings({ ws, put }); };
+
+let dashboard;
+before(async () => {
+  put("dodd.config.yaml", "moduleRoots: []\n");
+  fresh();
+  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+const url = (hash = "") => `${dashboard.base}/tasks/settings${hash}`;
+const form = (page) => page.locator(".dodd-task-settings");
+const button = (page, name) => form(page).getByRole("button", { name, exact: true });
+const names = (page, noun) => form(page).getByRole("textbox", { name: `${noun} name`, exact: true });
+const values = (locator) => locator.evaluateAll((all) => all.map((field) => field.value));
+const says = (page, words) => form(page).getByText(words).first().waitFor();
+/** With the key: the bar refuses a press in the moment it appears. */
+const save = (page) => button(page, "Save changes").press("Enter");
+const saved = (words) => eventually(() => assert.match(read(FILE), words));
+
+flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page, kind }) => {
+  fresh();
+  await page.goto(url());
+  await names(page, "Status").first().waitFor();
+  assert.deepEqual(await values(names(page, "Status")), ["Backlog", "To do", "Doing", "Waiting", "Blocked", "Done"]);
+  await expectAccessible(page);
+  await expectNotClipped(page, { scope: "main" });
+  if (kind === "phone") await expectTargets(page, { scope: ".dodd-task-settings" });
+
+  // A name, the order, a new one, and a status that 14 tasks use, in one save.
+  await names(page, "Status").nth(1).fill("Next");
+  await form(page).getByRole("button", { name: "Move Doing", exact: true }).press("ArrowDown");
+  await button(page, "Remove Blocked").press("Enter");
+  await says(page, "Used by 14 tasks");
+  assert.equal(await form(page).getByRole("link", { name: "Used by 14 tasks" }).getAttribute("href"), "/tasks?status=blocked");
+  await form(page).getByRole("combobox", { name: "Replacement for Blocked" }).click();
+  await page.getByRole("option", { name: "Waiting", exact: true }).click();
+  await button(page, "Add priority").click();
+  await names(page, "Priority").last().fill("Some day");
+  await says(page, /^Unsaved: .*Blocked removed; its 14 tasks move to Waiting/);
+  assert.equal(read(FILE), SETTINGS, "nothing is written before Save");
+  await save(page);
+  await saved(/label: Some day/);
+  assert.match(read(FILE), /id: some-day/);
+  assert.ok(!/id: blocked/.test(read(FILE)));
+  assert.ok(read(FILE).indexOf("id: waiting") < read(FILE).indexOf("id: doing"), "the new order");
+  await eventually(async () => assert.deepEqual(await values(names(page, "Status")), ["Backlog", "Next", "Waiting", "Doing", "Done"]));
+  const files = fs.readdirSync(path.join(ws, "content/tasks")).filter((name) => /^T-0?1\d\d/.test(name));
+  assert.equal(files.length, 14);
+  for (const file of files) assert.match(read(`content/tasks/${file}`), /status: waiting/);
+  await page.reload();
+  await eventually(async () => assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Later", "Some day"]));
+});
+
+// Row 5 of the finds: a link, a reload, the answer of a slow save and a Restore each lost what was typed.
+flow("task-settings.typed", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  const todo = names(page, "Status").nth(1);
+  await todo.fill("Next");
+
+  // A link and a reload ask first.
+  await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+  const question = page.getByRole("dialog", { name: "Leave without saving?" });
+  await question.waitFor();
+  await page.keyboard.press("Escape");
+  await question.waitFor({ state: "hidden" });
+  assert.equal(await todo.inputValue(), "Next");
+  const asked = page.waitForEvent("dialog");
+  const reload = page.reload({ timeout: 3000 }).catch(() => {});
+  const ask = await asked;
+  assert.equal(ask.type(), "beforeunload");
+  await ask.dismiss();
+  await reload;
+  assert.equal(await todo.inputValue(), "Next");
+
+  // A Restore after another tab saved: the page is read again with new settings, and what is typed is still there.
+  put(FILE, SETTINGS.replace("defaultProject: ATLAS", "defaultProject: NOVA"));
+  await button(page, "Restore ATLAS-118").click();
+  await form(page).getByText("Old refund export").waitFor({ state: "hidden" });
+  await eventually(async () => assert.match(await form(page).getByRole("combobox", { name: "Default project" }).innerText(), /NOVA/));
+  assert.equal(await todo.inputValue(), "Next");
+
+  // What is typed while a slow save is on its way stays, and is saved with the next one.
+  let go;
+  const held = new Promise((open) => { go = open; });
+  await page.route("**/api/tasks/settings", async (route) => { if (route.request().method() === "PUT") await held; await route.continue(); });
+  await save(page);
+  await says(page, "Saving…");
+  await todo.fill("Next in line");
+  await names(page, "Priority").first().fill("Now");
+  go();
+  await saved(/label: Next\n/);
+  await says(page, /^Unsaved: Next renamed to Next in line, Urgent renamed to Now$/);
+  assert.deepEqual([await todo.inputValue(), await names(page, "Priority").first().inputValue()], ["Next in line", "Now"]);
+  await save(page);
+  await saved(/label: Next in line/);
+  assert.match(read(FILE), /label: Now/);
+  assert.match(read(FILE), /defaultProject: NOVA/, "the other tab's choice stays");
+});
+
+flow("task-settings.conflict", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await names(page, "Status").nth(1).fill("Next");
+  const theirs = SETTINGS.replace("  - {id: doing", "  - {id: review, label: Review, category: active}\n  - {id: doing");
+  put(FILE, theirs);
+  await save(page);
+  await says(page, "The statuses changed elsewhere since you began");
+  assert.equal(read(FILE), theirs, "nothing is replaced before somebody has seen it");
+  await form(page).getByRole("group", { name: "Save changes" }).getByRole("button", { name: /Review|Keep/ }).press("Enter");
+  await save(page);
+  await saved(/label: Next/);
+  assert.match(read(FILE), /label: Review/, "a status that was added elsewhere is not removed");
+});
+
+// Row 10 of the finds: a Restore that failed said nothing.
+flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, async ({ page }) => {
+  fresh();
+  put("content/tasks/T-0091-other.md", "---\nid: T-0091\ntitle: Another one with its id\nstatus: todo\nowner: me\n---\n");
+  await page.goto(url("#trash"));
+  await button(page, "Restore ATLAS-118").click();
+  await says(page, "It was not restored: a task T-0091 already exists");
+  assert.ok(there("content/.trash/tasks/T-0091-x.md"));
+
+  await button(page, "Restore An idea for the rate page").click();
+  await eventually(() => assert.ok(there("content/inbox/2026-12-01-an-idea.md")));
+  await button(page, "Restore NOVA-71").click();
+  await eventually(() => assert.ok(there("content/tasks/T-0092-x.md")));
+  await page.getByText("Restored NOVA-71").waitFor();
+  await form(page).getByText("Duplicate rate check").waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Open", exact: true }).last().click();
+  await page.waitForURL("**/tasks?task=NOVA-71");
+});
+
+flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  put("content/tasks/T-0300-x.md", "---\nid: T-0300\ntitle: By hand\nstatus: parked\nowner: me\n---\n");
+  await page.goto(url());
+  await says(page, "1 task has the status parked, which is not in this list");
+  await names(page, "Status").nth(1).fill("Next");
+  await form(page).getByRole("combobox", { name: "Where the tasks with parked go" }).click();
+  await page.getByRole("option", { name: "Doing", exact: true }).click();
+  await button(page, "Move the tasks with parked").click();
+  await eventually(() => assert.match(read("content/tasks/T-0300-x.md"), /status: doing/));
+  await form(page).getByText("which is not in this list").waitFor({ state: "hidden" });
+  assert.equal(await names(page, "Status").nth(1).inputValue(), "Next", "what is typed is not part of it");
+  assert.match(read(FILE), /label: To do/);
+
+  // The anchors of the page before.
+  await page.reload().catch(() => {});
+  await page.goto(url("#ts-priorities"));
+  await page.waitForURL("**/tasks/settings#priorities");
+  await page.goto("about:blank");
+  await page.goto(url("#ts-projects"));
+  await page.waitForURL("**/projects");
+});

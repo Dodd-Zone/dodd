@@ -58,11 +58,12 @@ export function deleteTask(id: string): Promise<{ deleted: string }> {
   return send(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export function getTaskSettings(): Promise<{ settings: LoadedSettings; links: LinkChoice[] }> {
+/** `readAt`: when the settings stood so, by the clock of the dashboard. */
+export function getTaskSettings(): Promise<{ settings: LoadedSettings; links: LinkChoice[]; readAt: string }> {
   return send("/api/tasks/settings", { method: "GET" });
 }
 
-export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; notMoved: TaskNotMoved[] }> {
+export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; notMoved: TaskNotMoved[]; readAt: string }> {
   return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap }) });
 }
 

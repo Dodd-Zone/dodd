@@ -1,6 +1,5 @@
-// Case 8, settings: Task settings (a status rename persists; manifest-backed project fields are
-// read-only or save; on the phone the Save bar is on screen after an edit), the pack page and Dodd
-// status are not clipped, and the copy reads right.
+// Case 8, settings: Task settings (a status rename persists; on the phone the Save bar is on screen after an edit; the rest is
+// 43-task-settings.spec.mjs), the pack page and Dodd status are not clipped, and the copy reads right.
 import assert from "node:assert/strict";
 import { expectNotClipped, expectPersisted } from "../lib/assertions.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -20,20 +19,6 @@ flow("settings", { server: "rw" }, async ({ page, kind, go, bug, write }) => {
   await page.locator(`input[value='${label}']`).fill("Waiting");
   await write(() => save.click());
   await expectPersisted(page, async () => {}, async () => assert.equal(await page.locator("input[value='Waiting']").count(), 1));
-
-  // A project that has a manifest: its name is read-only (a row without an input), or saving works.
-  await bug("B07", "a manifest-backed project field is read-only or saves", async () => {
-    await go("/tasks/settings");
-    const name = page.locator("input[value='Orbit mobile client']").first();
-    if (!(await name.count())) {
-      assert.ok(await page.getByText("Orbit mobile client").first().isVisible(), "the read-only row does not show the project");
-      return;
-    }
-    if (!(await name.isEditable())) return;
-    await name.fill(`Orbit mobile client ${kind}`);
-    const res = await write(() => save.click());
-    assert.ok(res.status() < 400, `Save refuses: ${(await res.text()).slice(0, 200)}`);
-  }, { reason: /Save refuses/ });
 
   // The Save bar is on screen once there is something to save.
   await bug("B06", "the Save bar is on screen after an edit", async () => {

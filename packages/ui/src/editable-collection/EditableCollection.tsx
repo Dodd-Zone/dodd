@@ -1,5 +1,5 @@
 'use client';
-import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ElementType, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Disclosure } from '../disclosure/Disclosure.tsx';
 import { useMergedRef } from '../host-events.ts';
@@ -8,6 +8,7 @@ import { refuseSecondPress } from '../second-press.ts';
 import { Select } from '../select/Select.tsx';
 import { textOf, textOr } from '../text.ts';
 import { TextField } from '../text-field/TextField.tsx';
+import { isSafeHref } from '../text-link/tree.ts';
 
 export interface CollectionItem {
   id: string;
@@ -16,6 +17,8 @@ export interface CollectionItem {
   fields?: ReactNode;
   /** What uses it: "14 tasks". It then goes only when another one takes its place. */
   usedBy?: string;
+  /** The page that shows exactly those, built by the host. */
+  usedHref?: string;
   /** The id of the one that takes its place once the host has saved. Until then it stays in the list. */
   replacement?: string;
   /** What is wrong with it, such as a name that another one has. */
@@ -39,6 +42,8 @@ export interface EditableCollectionProps extends Omit<ComponentPropsWithRef<'div
   headingLevel?: 2 | 3 | 4;
   /** A form section around it already says what they are: no heading, and Add comes after the list. */
   hideLabel?: boolean;
+  /** The host's router link, for `usedHref`. */
+  as?: ElementType;
 }
 
 const nameOf = (item: { name: string }) => textOr(item.name, 'the new one');
@@ -60,7 +65,7 @@ const standIn = (item: CollectionItem, items: readonly CollectionItem[]): string
  * gives back the new `items`. Style it with `editable-collection.css`, `text-field.css`, `select.css`, `button.css`, `disclosure.css` and `focus.css`.
  */
 export function EditableCollection(props: EditableCollectionProps): ReactElement {
-  const { label, noun: kind, items, removed = [], onAdd, onRename, onMove, onRemove, onRestore, headingLevel = 3, hideLabel = false, className, ref, ...rest } = props;
+  const { label, noun: kind, items, removed = [], onAdd, onRename, onMove, onRemove, onRestore, headingLevel = 3, hideLabel = false, as: Link = 'a', className, ref, ...rest } = props;
   const root = useRef<HTMLDivElement>(null);
   const rootRef = useMergedRef(root, ref);
   const list = useRef<HTMLUListElement>(null);
@@ -150,6 +155,7 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
     const [usedBy, error] = [textOf(item.usedBy), textOf(item.error)];
     const replaces = items.filter((i) => i.id !== item.id && i.replacement !== undefined && standIn(i, items) === item.id).map(nameOf).join(', ');
     const use = [usedBy && `used by ${usedBy}`, replaces && `in the place of ${replaces}`].filter(Boolean).join(' and ');
+    const uses = use ? use[0].toUpperCase() + use.slice(1) : 'Used by others';
     const goes = item.replacement !== undefined;
     const open = goes || asking === item.id;
     const press = (e: MouseEvent) => {
@@ -187,7 +193,7 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
         </div>
         {open ? (
           <div data-part="replace">
-            <span data-part="used">{`${use ? use[0].toUpperCase() + use.slice(1) : 'Used by others'} · ${goes ? 'replaced by' : 'choose a replacement'}`}</span>
+            <span data-part="used">{isSafeHref(item.usedHref) && item.usedHref ? <Link className="dodd-focus" href={item.usedHref}>{uses}</Link> : uses}{` · ${goes ? 'replaced by' : 'choose a replacement'}`}</span>
             <span data-part="choice">
               <Select
                 aria-label={`Replacement for ${name}`}

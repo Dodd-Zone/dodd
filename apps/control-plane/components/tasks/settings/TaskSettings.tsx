@@ -1,0 +1,172 @@
+"use client";
+
+// Task settings (/tasks/settings, frame 0063): the statuses, the priorities and the default project with one Save for the three, and under
+// them the trash, where each Restore is done at once. What is typed stays through every reading, every failed or slow save and every Restore.
+// The projects themselves are on /projects and in the settings of each. Styles: app/styles/dodd-tasks.css.
+// Pinned by scripts/task-settings-form.selftest.ts and e2e/specs/43-task-settings.spec.mjs.
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { EmptyState, FormSection, InlineAlert, Select, Skeleton, TextLink } from "@dodd/ui";
+import { DraftBar } from "@/components/page/DraftBar";
+import { useDraft } from "@/components/page/use-draft";
+import { useNewest } from "@/components/page/use-newest";
+import { usePageView, type Loading } from "@/components/page/use-page-view";
+import { useRefresh } from "@/components/page/use-refresh";
+import { useRegularRead } from "@/components/page/use-regular-read";
+import { toast } from "@/components/shell/ToastHost";
+import type { PageView } from "@/lib/pages/page-view";
+import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-view";
+import { counted, firstNames } from "@/lib/pages/words";
+import { ApiError, getTaskSettings, saveTaskSettings, type LoadedSettings } from "@/lib/tasks-client";
+import { changesOf, draftOf, NAMES, problemsIn, refusalOf, rowsOver, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
+import { Entries } from "./Entries";
+import { Strays } from "./Strays";
+import { Trash } from "./Trash";
+
+const LISTS = ["statuses", "priorities"] as const;
+/** Another tab may save, and a task may be deleted, while this page is open. */
+const AGAIN_MS = 60_000;
+type Wrong = Record<ListName, Record<string, string>>;
+const RIGHT: Wrong = { statuses: {}, priorities: {} };
+type Readable = PageView<TaskSettingsPage> & { settings: LoadedSettings };
+
+export function TaskSettings({ view }: { view?: Loading<TaskSettingsPage> }) {
+  const read = usePageView(view, NO_SETTINGS);
+  const [refreshing, refresh] = useRefresh();
+  // While it is read again the page stays, and with it what was typed. So it does over a reading that failed.
+  const [last, setLast] = useState(read);
+  if (read && read !== last) setLast(read);
+  const [good, setGood] = useState<Readable | null>(null);
+  if (last?.settings && last !== good && !unusable(last.settings)) setGood(last as Readable);
+  useRegularRead(last?.asOf, refresh, AGAIN_MS);
+  useAnchors(Boolean(last));
+
+  if (!last) return <div className="dodd-task-settings"><Skeleton label="Loading the task settings" rows={8} /></div>;
+  const broken = last.settings && unusable(last.settings);
+  const projects = last.settings?.identityError;
+  const retry = { onRetry: refresh, retrying: refreshing };
+  const files = last.usage?.broken ?? 0;
+  return (
+    <div className="dodd-task-settings">
+      {last.error ? <InlineAlert key="error" tone="error" text={good ? "The task settings can't be read now. This is from before." : "The task settings can't be read"} sources={[last.error]} {...retry} /> : null}
+      {broken ? <InlineAlert key="broken" tone="error" text="Nothing can be saved until content/tasks/settings.yaml is repaired: it can't be used" sources={[{ name: "content/tasks/settings.yaml", reason: broken }]} {...retry} /> : null}
+      {projects ? <InlineAlert key="projects" tone="warning" text="Nothing can be saved until each project file can be read" sources={[{ name: "content/projects", reason: projects }]} {...retry} /> : null}
+      {last.partial.length ? <InlineAlert key="partial" tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(last.partial.map((p) => p.name))])}`} sources={last.partial} {...retry} /> : null}
+      {files ? <InlineAlert key="files" tone="warning" text={`${counted(files, "task file")} can't be read, so ${files === 1 ? "it is" : "they are"} in none of these numbers`} action={<TextLink as={Link} href="/tasks" label="Tasks" />} /> : null}
+      {good ? <SettingsForm page={good} usage={last.usage} /> : null}
+      <section id="trash" className="dodd-focus" tabIndex={-1}><Trash trash={last.trash} asOf={last.asOf} /></section>
+    </div>
+  );
+}
+
+/** The anchors of the page before, and where what they named is now. */
+const ANCHORS: Record<string, string> = { "#ts-statuses": "#statuses", "#ts-priorities": "#priorities", "#ts-default": "#default-project" };
+
+/** `there`: the parts are drawn. */
+function useAnchors(there: boolean) {
+  const router = useRouter();
+  useEffect(() => {
+    if (!there) return;
+    const go = () => {
+      const { hash } = window.location;
+      if (hash === "#ts-projects") return router.replace("/projects");
+      const now = ANCHORS[hash];
+      if (now) window.history.replaceState(window.history.state, "", now);
+      const part = hash ? document.getElementById((now ?? hash).slice(1)) : null;
+      part?.scrollIntoView();
+      part?.focus({ preventScroll: true });
+    };
+    go(); // the browser looked for it before the page was there
+    window.addEventListener("hashchange", go);
+    return () => window.removeEventListener("hashchange", go);
+  }, [router, there]);
+}
+
+function SettingsForm({ page, usage }: { page: Readable; usage: TaskSettingsPage["usage"] }) {
+  const [{ settings }, setNow] = useNewest({ settings: page.settings, readAt: page.readAt });
+  const [made, setMade] = useState<Made>({});
+  const [wrong, setWrong] = useState<Wrong>(RIGHT);
+  // Without the task files nobody knows what uses a status, and 0 would let it go without a question.
+  const counts = usage && !usage.unread.some(({ source }) => source === "content/tasks") ? usage : null;
+
+  const refuse = (at: Wrong, words: string): never => {
+    setWrong(at);
+    throw new Error(words);
+  };
+  async function put(over: LoadedSettings, changed: Partial<Draft>) {
+    const sent = saveOf(over, { ...draftOf(over), ...changed }, made);
+    const at = { statuses: problemsIn(sent.rows.statuses, "statuses"), priorities: problemsIn(sent.rows.priorities, "priorities") };
+    const lists = LISTS.filter((list) => Object.keys(at[list]).length);
+    if (lists.length) refuse(at, `see the ${lists.map((list) => NAMES[list]).join(" and ")}`);
+    try {
+      return { sent, answer: await saveTaskSettings(sent.settings, over.mtime, sent.remap, over.identityRevision) };
+    } catch (e) {
+      if (!(e instanceof ApiError) || !e.issues.length) throw e;
+      const no = refusalOf(e.issues, sent);
+      return refuse(no.at, no.words);
+    }
+  }
+  async function save(changed: Partial<Draft>, from: Partial<Draft>) {
+    let saved;
+    try {
+      saved = await put(settings, changed);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 409) throw e;
+      const read = await getTaskSettings();
+      // Somebody changed something else: that stays, and this is saved beside it. If it was the same list, the Save bar asks.
+      if (unusable(read.settings) || !untouched(read.settings, from)) {
+        if (!unusable(read.settings)) setNow(read);
+        throw new Error("the settings were changed elsewhere");
+      }
+      saved = await put(read.settings, changed);
+    }
+    const { sent, answer } = saved;
+    setWrong(RIGHT);
+    setMade((was) => ({ ...was, ...sent.made }));
+    setNow(answer);
+    const left = answer.notMoved.filter((task) => task.moves.length);
+    if (left.length) toast(`Saved, but ${left.map((task) => task.id).slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} could not be moved: ${left[0]!.reason}`, { tone: "error" });
+    else if (answer.moved) toast(`Saved, and ${counted(answer.moved, "task")} moved`);
+    return draftOf(answer.settings);
+  }
+
+  const { values, set, moved, bar } = useDraft(draftOf(settings), NAMES, save);
+  const change = (name: keyof Draft, value: string) => {
+    if (name !== "defaultProject") setWrong((was) => ({ ...was, [name]: {} }));
+    set(name, value);
+  };
+  const { words, moves } = changesOf(settings, values, counts, made);
+  const list = (name: ListName) => {
+    const rows = rowsOver(settings, name, values[name], made);
+    return (
+      <>
+        <Entries list={name} rows={rows} made={made} saved={settings} counts={counts?.[name] ?? null} wrong={wrong[name]} onChange={(next) => change(name, textOfRows(next))} />
+        <Strays list={name} settings={settings} unknown={(name === "statuses" ? usage?.unknownStatuses : usage?.unknownPriorities) ?? []} onSaved={setNow} />
+      </>
+    );
+  };
+  const shown = bar.state === "conflict" ? `The ${moved.map((name) => NAMES[name]).join(" and the ")} changed elsewhere since you began`
+    : bar.warns ? `Saving puts yours in the place of what was changed elsewhere: ${words.join(", ")}`
+      : `Unsaved: ${words.join(", ") || "the order"}`;
+  return (
+    <>
+      <section id="statuses" className="dodd-focus" tabIndex={-1}><FormSection title="Statuses">{list("statuses")}</FormSection></section>
+      <section id="priorities" className="dodd-focus" tabIndex={-1}><FormSection title="Priorities" note="The most urgent first">{list("priorities")}</FormSection></section>
+      <section id="default-project" className="dodd-focus" tabIndex={-1}>
+        <FormSection title="Default project" note="Used by Create task when no project filter is set">
+          {settings.projects.length ? (
+            <span data-part="project">
+              <Select
+                aria-label="Default project" value={values.defaultProject} onValueChange={(v) => change("defaultProject", v)}
+                options={[{ value: "", label: "No project" }, ...settings.projects.map(({ key, name }) => ({ value: key, label: name, recordKey: key }))]}
+              />
+            </span>
+          ) : <EmptyState text="There is no project yet" action={<TextLink as={Link} href="/projects" label="Projects" />} />}
+        </FormSection>
+      </section>
+      <DraftBar bar={{ ...bar, change: shown, warns: bar.warns || (bar.state !== "conflict" && moves), saveLabel: "Save changes", onDiscard: () => { setWrong(RIGHT); bar.onDiscard?.(); } }} />
+    </>
+  );
+}

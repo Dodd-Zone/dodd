@@ -13,7 +13,7 @@ import { useChange } from "@/components/page/record-context";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { accessRows, nextGrant, type AccessRow } from "@/lib/project-access";
 import type { ReadCapabilities, ViewCapabilitiesResult } from "@/lib/project-app-api";
-import { useNewest } from "./use-newest";
+import { useNewest } from "@/components/page/use-newest";
 
 type Closed = Exclude<ViewCapabilitiesResult["app"]["status"], "ok">;
 /** Why nothing can be granted, and whether this app's own approval can change that. */
