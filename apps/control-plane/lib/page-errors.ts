@@ -66,6 +66,7 @@ export const ROUTES: readonly string[] = [
   "missions/events",
   "missions/move",
   "missions/record",
+  "names",
   "overview/events",
   "packs/[id]/enabled",
   "project-context",
