@@ -2,6 +2,7 @@
 // dashboard's button and `dodd update`) and upgrade.mjs (the terminal) already keep. Pure: the reads are in
 // lib/data/update-history.ts. One row per attempt, with its last state.
 
+import { createHash } from "node:crypto";
 import { feedReleaseRows, type FeedReceipt } from "@dodd/tasks/feed";
 
 export type UpdateOutcome = "updated" | "failed" | "rolled-back" | "rollback-incomplete" | "restarted" | "blocked" | "running" | "stopped";
@@ -95,6 +96,8 @@ const iso = (v: unknown): string | null => { const ms = typeof v === "string" ? 
 const NAME = /^[a-z0-9][a-z0-9 -]{0,63}$/;
 const version = (v: unknown): string | null => (typeof v === "string" && /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z.-]{1,32})?$/.test(v) ? v : null);
 const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+/** What names an attempt in the answer: its own id or time where that is one, else a hash of what the receipt says there. */
+const idOf = (key: string) => (/^[0-9A-Za-z:.-]{1,64}$/.test(key) ? key : createHash("sha256").update(key).digest("hex").slice(0, 16));
 /** The receipt with each value of its kind, so that no damaged one makes this list, or the Feed's rule, throw. */
 function clean({ file, receipt: r }: StoredReceipt): StoredReceipt {
   const releases = (list: FeedReceipt["before"]) => list?.map((c) => ({ name: c.name, version: text(c.version) ?? null }));
@@ -157,7 +160,7 @@ export function updateHistoryRows(receipts: UpdateReceipts, now = Date.now()): {
     const what = [...records].reverse().find((x) => x.receipt.what?.length)?.receipt.what ?? [];
     const held = outcome === "blocked" && Array.isArray(r.blockers) && r.blockers.length > 0;
     rows.push({
-      id: `dashboard:${key}`, at: last.at, by: "dashboard", outcome, what: planned(what),
+      id: `dashboard:${idOf(key)}`, at: last.at, by: "dashboard", outcome, what: planned(what),
       reason: held ? HELD : reasonFor(r.error, outcome) ?? (r.unfinalized ? UNFINALIZED : null),
     });
   }

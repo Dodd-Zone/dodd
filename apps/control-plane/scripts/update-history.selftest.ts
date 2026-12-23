@@ -154,6 +154,9 @@ async function main() {
       `/acme ${"acme/x ".repeat(300_000)}`,
     ];
     const names = texts.map((error, i) => `.dodd/updates/history/leak${i}-1-1.json`);
+    // What names the attempt is text of the receipt as well.
+    const told = texts.flatMap((words, i) => [{ attempt: `${i} ${words}` }, { startedAt: `${i} ${words}` }]);
+    told.forEach((as, i) => put(`.dodd/updates/history/named${i}-1-1.json`, { source: "updater", state: "failed", at: time(530), ...as }));
     texts.forEach((error, i) => put(names[i]!, { source: "updater", attempt: `leak${i}`, state: "failed", at: time(500 + i), error }));
     const from = performance.now();
     const { body } = await get("?limit=100");
@@ -161,8 +164,12 @@ async function main() {
     const sentences = new Set([...REASONS.map(([says]) => says), OTHER]);
     const rows = body.rows.filter((r) => r.id.startsWith("dashboard:leak"));
     assert.deepEqual([rows.length, rows.every((r) => sentences.has(r.reason!))], [texts.length, true]);
+    const named = body.rows.filter((r) => r.at === time(530));
+    // The same words are the same attempt, so each text is one row, and no two texts share an id.
+    assert.deepEqual([new Set(named.map((r) => r.id)).size, named.every((r) => /^dashboard:[0-9a-f]{16}$/.test(r.id))], [texts.length, true]);
     assert.doesNotMatch(JSON.stringify(body), /acme secret|dodd-acme:|\/acme|secret|\/opt|\bnas\b|müller|hunter|abc12|patricia|dyke|program files|example/i);
     names.forEach(drop);
+    told.forEach((_, i) => drop(`.dodd/updates/history/named${i}-1-1.json`));
   });
 
   await check("a name or a version that isn't one is left out, and no value makes the list fail", async () => {
@@ -220,6 +227,10 @@ async function main() {
     const updated = all().rows.filter((r) => r.outcome === "updated");
     assert.equal(updated.length, feed.rows.length);
     assert.deepEqual(updated.map((r) => r.at), feed.rows.map((r) => r.at));
+    // The one exception: the Feed has no row for a pack whose folder has a space in its name.
+    put(".dodd/updates/history/space-1-1.json", { source: "updater", attempt: "space", state: "updated", at: time(700), what: ["my pack 1.0.0 -> 1.1.0"] });
+    assert.deepEqual([all().rows.filter((r) => r.outcome === "updated").length, (await loadFeed({ type: ["release"], limit: 500 })).rows.length], [updated.length + 1, feed.rows.length]);
+    drop(".dodd/updates/history/space-1-1.json");
   });
 
   await check("a torn receipt and a strange one are named, the others stay, and it shows again once repaired", () => {

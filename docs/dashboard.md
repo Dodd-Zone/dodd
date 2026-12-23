@@ -1244,7 +1244,8 @@ yet) lists past updates from those receipts, newest first, and stores nothing. I
   a step: `running` for 30 minutes after it, then `stopped`. A step dated more than 5 minutes ahead of the clock counts as
   `stopped` at once. A rollback in a terminal upgrade is `failed`. A run with
   nothing to install, or one you declined, is no row. A terminal run that was a step of a dashboard attempt is part of
-  that row; which finished ones count is the Feed's rule.
+  that row; which finished ones count is the Feed's rule. The Feed has no row for a pack whose folder has a space in its
+  name, and this list has one. `id` holds the attempt's own id or time where it looks like one, else a hash.
 - **`reason`** is one of a few fixed sentences, or null: the receipt's own text, with its paths and names, is never
   shown. A table in `lib/update-history.ts` picks the sentence by a part of the updater's message, the most serious
   first; what it doesn't know reads "The update failed. Its receipt has the details." (or the words for its outcome).
