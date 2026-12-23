@@ -53,7 +53,17 @@ const read = (ws: string): { brief: string; unchecked: string[]; jobs: number } 
 };
 
 let passed = 0;
-const check = async (name: string, fn: () => unknown) => { await fn(); passed += 1; console.log(`OK   ${name}`); };
+let failed = 0;
+const check = async (name: string, fn: () => unknown) => {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`OK   ${name}`);
+  } catch (err) {
+    failed += 1;
+    console.log(`FAIL ${name}\n${String((err as Error)?.stack ?? err).split("\n").slice(0, 8).join("\n")}`);
+  }
+};
 /** `fn` while the file or folder may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
 const shut = (file: string, fn: () => void) => {
   const mode = fs.statSync(file).mode;
@@ -120,7 +130,8 @@ async function main() {
   });
 
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
-  console.log(`\nbrief selftest: ${passed} passed`);
+  console.log(`\nbrief selftest: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
 }
 
 if (process.argv[2] === "read") void readOne();
