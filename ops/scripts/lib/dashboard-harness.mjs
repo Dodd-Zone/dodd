@@ -90,9 +90,10 @@ export function buildDashboard({ app, env }) {
 }
 
 /** Async `next build` so callers can overlap fixture generation with compilation. */
-export function buildDashboardAsync({ app, env }) {
+export function buildDashboardAsync({ app, env, signal }) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [nextBin(app), "build"], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    signal?.addEventListener("abort", () => stopTree(child), { once: true });
     let out = "";
     const append = (d) => { out = (out + d).slice(-16_000); };
     child.stdout.on("data", append);

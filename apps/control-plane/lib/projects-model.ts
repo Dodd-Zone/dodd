@@ -17,7 +17,7 @@ export interface ProjectMission {
   title: string;
   status: string;
   href: string;
-  /** The last change of the mission and of its sessions, in ms. */
+  /** In ms (lib/mission-activity.ts). */
   lastActivity: number;
 }
 
@@ -99,8 +99,8 @@ export interface ProjectInput {
   tasks: readonly Task[];
   projectOf: ProjectKeyOf;
   statusLabels: Readonly<Record<string, string>>;
-  missions: readonly { slug: string; id: string; title: string; status: string | null; project?: string; mtime: number }[];
-  /** Recorded session logs, each under the mission folder it was filed in. */
+  missions: readonly { slug: string; id: string; title: string; status: string | null; project?: string; /** When it was last recorded itself. */ mtime: number; lastActivity: number }[];
+  /** Recorded session logs, each under the mission folder it was filed in, with the time it was logged. */
   sessions: readonly { id: string; title: string; mission: string; mtime: number }[];
   questions: readonly { id: string; question: string; taskId?: string | null }[];
   today: string;
@@ -133,13 +133,14 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
     const link = rows.get(key)?.link?.replace(/^\/|\/$/g, "") ?? "";
     return input.missions
       .filter((m) => (m.project && projectOf(m.project) === key) || link === `missions/${m.slug}`)
-      .map((m) => ({ slug: m.slug, title: m.title, status: m.status ?? "draft", href: `/library?item=${encodeURIComponent(m.id)}`, lastActivity: Math.max(m.mtime, ...input.sessions.filter((s) => s.mission === m.slug).map((s) => s.mtime)) }));
+      .map((m) => ({ slug: m.slug, title: m.title, status: m.status ?? "draft", href: `/library?item=${encodeURIComponent(m.id)}`, lastActivity: m.lastActivity }));
   };
 
   const card = (key: string): ProjectCard => {
     const m = manifests.get(key)?.manifest;
     const row = rows.get(key);
     const mine = byProject.get(key) ?? [];
+    const missions = missionsOf(key);
     return {
       key,
       name: m?.name ?? row?.name ?? key,
@@ -155,8 +156,9 @@ export function buildProjects(input: ProjectInput): ProjectsModel & { detail: (k
       late: mine.filter((t) => isOverdue(t, today)).length,
       dueToday: mine.filter((t) => isDueToday(t, today)).length,
       questions: questionsOf(key).length,
-      lastActivity: recentWork(key)[0]?.when || null,
-      missions: missionsOf(key),
+      // A task of another project can belong to one of its missions.
+      lastActivity: Math.max(recentWork(key)[0]?.when ?? 0, ...missions.map((m) => m.lastActivity)) || null,
+      missions,
     };
   };
 

@@ -36,7 +36,7 @@ function keep(name: string, text: string | null) {
 const fits = (value: unknown, nothing: unknown) => typeof value === typeof (nothing ?? "");
 
 /** What is kept, as far as it fits the form: another version of the app can have kept other fields. */
-function read<T>(text: string | null, nothing: T): T {
+export function read<T>(text: string | null, nothing: T): T {
   let value: unknown = null;
   try {
     value = JSON.parse(text ?? "null");

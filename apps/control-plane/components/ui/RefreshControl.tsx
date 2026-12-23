@@ -6,6 +6,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 
@@ -33,7 +34,7 @@ export function RefreshControl({ summary, url, body, label }: {
       const answer = (await res.json().catch(() => ({}))) as { note?: string; error?: string };
       if (answer.error || !res.ok) setError(answer.error ?? `Refresh failed (HTTP ${res.status}).`);
       setNote(answer.note ?? null);
-      startTransition(() => router.refresh());
+      await refreshWhenBack({ refresh: () => startTransition(() => router.refresh()) }, true);
     } catch {
       setError("Refresh failed: the dashboard did not answer.");
     } finally {

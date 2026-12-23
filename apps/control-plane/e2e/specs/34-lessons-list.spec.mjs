@@ -100,7 +100,7 @@ flow("lessons.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await panel(page).getByText("No session gets it before you approve it.").waitFor();
   assert.equal(query(page), "?lesson=name-the-ledger");
-  await eventually(async () => assert.match(await page.title(), /name-the-ledger/));
+  await eventually(async () => assert.equal(await page.title(), "Name the ledger in every correction · Knowledge · Lessons · Dodd"));
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the lesson"));
   if (phone) {
     await expectWholeScreen(panel(page), "the lesson takes the whole screen");
@@ -230,6 +230,24 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await row(page, "check-eu-vat-rounding").click();
     await panel(page).getByRole("link", { name: "Review", exact: true }).click();
     await page.waitForURL((u) => u.pathname === "/review/lessons" && u.searchParams.get("lesson") === "check-eu-vat-rounding");
+  });
+});
+
+// The dashboard goes away right after a check: the page stays, and shows the new date once it is back.
+flow("lessons.away", desktop, async ({ page, go }) => {
+  await restoring([lessonFile(ws, PRS), stateFile(ws, "queue.json"), stateFile(ws, "activations.json")], async () => {
+    await go(url(`?lesson=${PRS}`));
+    const date = panel(page).getByText("2026-12-01", { exact: true });
+    await date.waitFor();
+    await page.evaluate(() => { globalThis.same = true; });
+    await page.route("**/*", (r) => (r.request().method() === "POST" ? r.continue() : r.abort()));
+    await button(page, "Verified").press("Enter");
+    await expectToastAbove(page, "Verified today");
+    await page.waitForTimeout(1000); // Next would have left the page by then
+    assert.deepEqual([await page.evaluate(() => globalThis.same).catch(() => false), await date.count()], [true, 1]);
+    await page.unroute("**/*");
+    await date.waitFor({ state: "detached", timeout: 15_000 });
+    assert.equal(await page.evaluate(() => globalThis.same), true);
   });
 });
 

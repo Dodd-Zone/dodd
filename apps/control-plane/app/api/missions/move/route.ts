@@ -1,7 +1,9 @@
 import path from "path";
 import fs from "fs";
+import { isDeepStrictEqual } from "util";
 import { parseFrontmatter, stringifyFrontmatter } from "@/lib/frontmatter.mjs";
 import { writeFileAtomic } from "@dodd/core-lib";
+import { patchFrontmatter } from "@dodd/core-lib/frontmatter";
 import { NextResponse } from "next/server";
 
 import { recordActivity } from "@dodd/tasks";
@@ -21,6 +23,25 @@ function pinDates(data: Record<string, unknown>): void {
   for (const k of Object.keys(data)) {
     if (data[k] instanceof Date) data[k] = (data[k] as Date).toISOString().slice(0, 10);
   }
+}
+
+/** A status on a line of its own: its name, the value, and a comment after it. */
+const STATUS_LINE = /^(status[ \t]*:)[ \t]*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"'#][^\r\n#]*?)?([ \t]+#[^\r\n]*|[ \t]*)$/m;
+
+/** The README with another status and nothing else changed: only the value, else its line or a new one. Each is used only if the file then reads the same but for the status; if none does, the header is written anew as a whole. */
+function withStatus(raw: string, status: string): string {
+  const { data, content } = parseFrontmatter(raw);
+  for (const change of [() => raw.replace(STATUS_LINE, (_, name: string, rest: string) => `${name} ${status}${rest}`), () => patchFrontmatter(raw, { status })]) {
+    try {
+      const changed = change(), is = parseFrontmatter(changed);
+      if (is.content === content && isDeepStrictEqual(is.data, { ...data, status })) return changed;
+    } catch {
+      // the next way
+    }
+  }
+  data.status = status;
+  pinDates(data);
+  return stringifyFrontmatter(content, data);
 }
 
 function isFolderIn(parent: string, name: unknown): boolean {
@@ -63,9 +84,10 @@ export async function POST(req: Request) {
   const readmePath = path.join(slugDir, "README.md");
 
   // What the page shows of a failure is in plain words, without a path of this PC; the log has the rest.
-  let parsed;
+  let raw, parsed;
   try {
-    parsed = parseFrontmatter(fs.readFileSync(readmePath, "utf8"));
+    raw = fs.readFileSync(readmePath, "utf8");
+    parsed = parseFrontmatter(raw);
   } catch (err) {
     if (codeOf(err) === "ENOENT") return NextResponse.json({ error: `the ${noun} is not there any more. It may have been renamed or deleted.` }, { status: 404 });
     log.error(`${noun} status change failed`, { slug, toStatus, error: (err as Error).message });
@@ -80,10 +102,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: `it was changed elsewhere and is ${fromStatus ?? "draft"} now` }, { status: 409 });
   }
 
-  parsed.data.status = toStatus;
-  pinDates(parsed.data);
   try {
-    writeFileAtomic(readmePath, stringifyFrontmatter(parsed.content, parsed.data));
+    writeFileAtomic(readmePath, withStatus(raw, toStatus));
   } catch (err) {
     log.error(`${noun} status change failed`, { slug, fromStatus, toStatus, error: (err as Error).message });
     return NextResponse.json({ error: `its README can't be written: ${why(err)}. Another program may be using the file. Try again in a moment.` }, { status: 500 });

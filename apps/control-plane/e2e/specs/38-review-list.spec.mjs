@@ -120,6 +120,7 @@ flow("review.read", both, async ({ page, phone, go, shot }) => {
     const item = q.items.find((i) => i.kind === kind && i.decidable);
     await openRow(page, item.title);
     await eventually(() => assert.equal(query(page).get("item"), item.id));
+    await eventually(async () => assert.ok((await page.title()).startsWith(item.title.slice(0, 30)), `the tab says “${item.title}”: ${await page.title()}`));
     for (const action of item.actions.filter((a) => !a.onlyWith && !a.needs.includes("target"))) await button(page, action.label).waitFor();
     const effects = await bar(page).locator("[data-part='effect']").allTextContents();
     for (const action of item.actions.filter((a) => !a.onlyWith && !a.needs.includes("target"))) assert.ok(effects.some((t) => t.startsWith(action.effect)), `${kind}: “${action.label}” says what it does`);
@@ -363,6 +364,33 @@ flow("review.fail", both, async ({ page, phone, go }) => {
   await bar(page).getByRole("alert").filter({ hasText: "It still waits, so nothing was decided." }).waitFor();
   assert.equal(await noteOf(page).inputValue(), "Not now.");
   await page.unrouteAll();
+  await press(page, "Reject");
+  await eventually(async () => assert.equal((await stored(id)).status, "decided"));
+});
+
+// The whole dashboard is away, not only the answer: the page and the note stay, and the decision goes through once it is back.
+flow("review.away", desktop, async ({ page, go }) => {
+  const id = addIdea(ws, "p-nut-c", "Nut idea");
+  await go(at(id));
+  await noteOf(page).fill("Not before spring.");
+  await page.evaluate(() => { globalThis.same = true; });
+  await page.route("**/*", (r) => r.abort());
+  await press(page, "Reject");
+  await bar(page).getByText("No answer came, so it is not known whether this was applied").waitFor();
+  await page.waitForTimeout(1000); // Next would have left the page by then
+  assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, "the page is still there");
+  // Another build answers then: it is not loaded while the note is not saved.
+  const read = [];
+  page.on("request", (r) => { if (r.url().includes("_rsc=")) read.push(r.url()); });
+  await page.route(/api\/health/, (r) => r.fulfill({ json: { buildId: "a-newer-one", roles: { web: { dev: false } } } }));
+  await page.waitForResponse(/api\/health/);
+  await page.waitForTimeout(500);
+  assert.deepEqual([read, await page.evaluate(() => globalThis.same)], [[], true]);
+  await page.unroute(/api\/health/);
+  await page.unroute("**/*");
+  await press(page, "Check again");
+  await bar(page).getByRole("alert").filter({ hasText: "It still waits, so nothing was decided." }).waitFor();
+  assert.deepEqual([await page.evaluate(() => globalThis.same), await noteOf(page).inputValue()], [true, "Not before spring."]);
   await press(page, "Reject");
   await eventually(async () => assert.equal((await stored(id)).status, "decided"));
 });

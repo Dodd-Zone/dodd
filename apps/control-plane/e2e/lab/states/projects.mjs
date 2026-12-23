@@ -28,7 +28,7 @@ export const P16 = {
       act: async ({ page, atNow, ...kit }) => { atNow(() => twin(kit)); await retry(page); },
       expect: ["Projects can't be read now. These are the ones from before.", "Payments platform"],
     },
-    "unknown-record": { url: "/projects/NOWHERE", expect: "No project called “NOWHERE”" },
+    "unknown-record": { url: "/projects/NOWHERE", expect: ["No project called “NOWHERE”", "All projects"] },
     long: {
       change: ({ put }) => put("content/projects/a-long-one/project.yaml", `version: 1\nkey: LONGESTKEY\nname: ${"The project whose name goes on for as long as it may ".repeat(2).slice(0, 80)}\npurpose: ${"Everything-in-one-word-without-a-place-to-break-".repeat(5)}\nstatus: active\n`),
       url: "/projects?sort=name", expect: ["LONGESTKEY", "11 of 13 shown"], never: "Incomplete:",
