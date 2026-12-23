@@ -4,10 +4,11 @@
 //   node apps/control-plane/e2e/lab.mjs list                         every row with its states: ready, or what it waits for
 //   node apps/control-plane/e2e/lab.mjs check <rows> [<state>...]    is every state reached? No files. Two widths.
 //   node apps/control-plane/e2e/lab.mjs pictures <rows> [<state>...] <row>/1920.png, <row>/state-<name>.png, <row>/state-<name>-390.png ...
+//   node apps/control-plane/e2e/lab.mjs texts <rows> [<state>...]    every text in one file, texts.md
 //   node apps/control-plane/e2e/lab.mjs open <row> [<state>]         serve it, print the address, wait for Ctrl-C
 //
 // <rows>: P16, or P05,P16, or all. Without a state: every state that is ready.
-// --widths <n,n>   of 1920, 2560, 1280, 800, 390, 360. Pictures: all of them. Check: 1920 and 390.
+// --widths <n,n>   of 1920, 2560, 1280, 800, 390, 360. Pictures: all of them. Texts and check: 1920 and 390.
 // --out <dir>      default apps/control-plane/screenshots/lab (git ignores it)
 // --skip-build     reuse .next-e2e from an earlier run
 // --browser <exe>  this Chrome or Edge
@@ -21,6 +22,7 @@ import playwright from "playwright-core";
 import { buildDashboardAsync, dashboardEnv, launchBrowser } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 import { APP, DIST, openState, SIZES, STEADY } from "./lab/open.mjs";
 import { find, LAB } from "./lab/rows.mjs";
+import { collect, dataOf, report } from "./lab/texts.mjs";
 
 const { values, positionals: [command, ...words] } = parseArgs({
   allowPositionals: true,
@@ -37,7 +39,7 @@ if (command === "list") {
   })].join("\n"));
   process.exit(0);
 }
-if (!["check", "pictures", "open"].includes(command)) stop("say list, check, pictures or open (the first lines of this file say how)");
+if (!["check", "pictures", "texts", "open"].includes(command)) stop("say list, check, pictures, texts or open (the first lines of this file say how)");
 let chosen;
 try { chosen = find(words); } catch (e) { stop(e.message); }
 const widths = (values.widths?.split(",") ?? (command === "pictures" ? Object.keys(SIZES) : ["1920", "390"])).map(Number);
@@ -78,6 +80,7 @@ if (command === "open") {
   });
 }
 
+const said = [];
 let failed = 0;
 const one = async (job) => {
   const { row, name } = job;
@@ -92,7 +95,9 @@ const one = async (job) => {
           fs.rmSync(file, { force: true }); // an old picture must not pass for this one
           files.push([file, await state.picture(width)]);
         } else {
-          await (await state.open(width)).context().close();
+          const page = await state.open(width);
+          if (command === "texts") said.push({ row: row.row, name: row.name, state: name, texts: await collect(page), data: dataOf(state.kit.ws) });
+          await page.context().close();
         }
       }
     });
@@ -109,5 +114,10 @@ const one = async (job) => {
 const queue = [...jobs];
 await Promise.all(Array.from({ length: Math.max(1, Number(values["at-once"]) || 1) }, async () => { while (queue.length) await one(queue.shift()); }));
 await browser.close();
+if (command === "texts") {
+  const order = (s) => jobs.findIndex((j) => j.row.row === s.row && j.name === s.state);
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, "texts.md"), report(said.sort((a, b) => order(a) - order(b))));
+}
 console.log(`lab: ${jobs.length - failed} of ${jobs.length} states reached${command === "check" ? "" : `, files in ${out}`}`);
 process.exit(failed ? 1 : 0);
