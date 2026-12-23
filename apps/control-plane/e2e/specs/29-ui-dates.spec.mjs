@@ -5,7 +5,9 @@ import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("date-picker", "time-picker");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);

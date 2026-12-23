@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { LARGE } from "../lib/device.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("toast", "inline-alert", "freshness-line", "form-section", "save-bar");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
@@ -347,9 +349,10 @@ describe("Feedback and forms", { concurrency: true }, () => {
 
   check("save bar: the form of the README saves once, keeps later text and settles a conflict", async ({ page, ex, events }) => {
     await standStill(page);
+    const address = page.url();
     const form = ex("save-bar", "the-form-of-the-readme");
     const name = form.getByRole("textbox", { name: "Project name" });
-    const state = async (want) => { await form.locator(`[data-state=${want}]`).waitFor({ state: "attached" }); assert.equal(await page.evaluate(() => location.href), "https://examples.test/", "the browser never submits it by itself"); };
+    const state = async (want) => { await form.locator(`[data-state=${want}]`).waitFor({ state: "attached" }); assert.equal(await page.evaluate(() => location.href), address, "the browser never submits it by itself"); };
     const save = async (end) => { await name.press("Enter"); await state("saving"); await answer(page, "doddSend", end); };
     await name.press("Enter");
     await state("clean");

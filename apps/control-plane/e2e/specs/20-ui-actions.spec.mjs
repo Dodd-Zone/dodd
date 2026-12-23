@@ -13,9 +13,10 @@ import { toHtml } from "../../../../packages/ui/src/markup.ts";
 import { rowListHtml } from "../../../../packages/ui/src/row/tree.ts";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { openExamples, ORIGIN } from "../lib/open-examples.mjs";
 import { eventually } from "../lib/page.mjs";
 
-const ORIGIN = "https://examples.test";
+const SECTIONS = ["button", "copy-button", "text-link", "link-button", "inline-confirm", "menu", "tooltip", "path", "row"];
 const VIEW = {
   desktop: { viewport: { width: 1920, height: 1080 } },
   phone: { viewport: { width: 360, height: 780 }, hasTouch: true },
@@ -32,9 +33,10 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 /** One test on the examples page. `ex(component, example)` finds an example; `events()` is what the examples reported, `copied()` what was copied.
+ *  The page holds SECTIONS; `whole: true` opens all of it, for a test about the whole page.
  *  `cases: true` opens the small hosts instead, found with `ex("row")`; `host(name, value)` acts as the page around them.
  *  `clipboard` is what the browser's clipboard does: "works", "refuses", "never answers" or "is missing". */
-function check(name, body, { view = "desktop", cases = false, clipboard = "works", ...context } = {}) {
+function check(name, body, { view = "desktop", cases = false, whole = false, clipboard = "works", ...context } = {}) {
   test(name, { timeout: 60_000 }, async () => {
     const ctx = await browser.newContext({ ...VIEW[view], colorScheme: "dark", ...context });
     try {
@@ -55,9 +57,7 @@ function check(name, body, { view = "desktop", cases = false, clipboard = "works
         }[does];
         Object.defineProperty(navigator, "clipboard", { value: writeText && { writeText } });
       }, clipboard);
-      await page.goto(cases ? `${ORIGIN}/#cases` : ORIGIN);
-      await page.locator("main").waitFor();
-      const ex = (component, example) => page.locator(example ? `[data-component="${component}"] [data-example="${example}"]` : `[data-case="${component}"]`);
+      const ex = await openExamples(page, { cases, sections: whole || cases ? undefined : SECTIONS });
       const host = (action, value) => page.evaluate(([a, v]) => globalThis.doddHost[a](v), [action, value]);
       await body({ page, ex, host, events: () => page.evaluate(() => globalThis.doddEvents), copied: () => page.evaluate(() => globalThis.doddCopied) });
       assert.deepEqual(errors, []);
@@ -334,8 +334,9 @@ describe("Link button", { concurrency: true }, () => {
     assert.equal(await ex("link-button", "refused-address").getByRole("link").count(), 0);
     assert.equal(await style(refused, "color"), rgb("text-muted"));
     assert.equal(await style(refused, "cursor"), "not-allowed");
+    const address = page.url();
     await refused.click();
-    assert.equal(page.url(), `${ORIGIN}/`);
+    assert.equal(page.url(), address);
   });
 
   check("forced colours keep an edge around every link button", async ({ ex }) => {
@@ -986,12 +987,12 @@ describe("the whole page", { concurrency: true }, () => {
     await page.evaluate(axe.source);
     const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
     assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`), []);
-  }, { reducedMotion: "reduce" });
+  }, { reducedMotion: "reduce", whole: true });
   check("phone, 360px: 44px targets, nothing cut, nothing wider than the screen", async ({ page }) => {
     // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures. The checkboxes of a document are drawings: they are disabled.
     await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title], .dodd-document li input" });
     await expectNotClipped(page);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
-  }, { view: "phone" });
-  check("desktop: nothing cut", async ({ page }) => { await expectNotClipped(page); });
+  }, { view: "phone", whole: true });
+  check("desktop: nothing cut", async ({ page }) => { await expectNotClipped(page); }, { whole: true });
 });
