@@ -39,12 +39,14 @@ const short = (text: string) => (text.length > 60 ? `${text.slice(0, 60)}…` : 
  * The fields of a form with one Save: `stored` is what was read, `names` what each field is called in the bar. What is typed stays through every
  * reading and every failure; a field nobody has touched shows the new state. Leaving with something unsaved asks first.
  * `bar` goes into <DraftBar>. `save` gets only the fields that changed, and in `from` what stood in them when that began: the page passes
- * it on, so that the server refuses to replace something newer that nobody here has seen. `keep`: a name of this record's own, for what is
+ * it on, so that the server refuses to replace something newer that nobody here has seen. It may answer with what is stored now, where that
+ * isn't what was sent (a picture becomes a path). `keep`: a name of this record's own, for what is
  * long to type: it then stays in this browser until it is saved or discarded, also after closing and a reload, and leaving asks nothing.
+ * `at`: what in the address says where the form stands, on a page without a record: its "tab".
  */
-export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<unknown>, { keep }: { keep?: string } = {}) {
+export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<Partial<F> | void>, { keep, at }: { keep?: string; at?: string } = {}) {
   const { change, busy, error, forget } = useChange();
-  const param = useContext(RecordContext)?.param;
+  const param = useContext(RecordContext)?.param ?? at;
   const [typed, setTyped] = useFields(keep);
   const [saved, setSaved] = useState(false);
   const changed = Object.keys(typed).filter((name) => name in stored && typed[name]!.now !== stored[name]);
@@ -62,9 +64,10 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
   const onSave = async () => {
     if (!changed.length || moved.length || busy) return;
     const [sent, from] = (["now", "from"] as const).map((key) => Object.fromEntries(changed.map((name) => [name, typed[name]![key]]))) as [Record<string, string>, Record<string, string>];
-    if (!(await change(() => save(sent as Partial<F>, from as Partial<F>)))) return;
+    let kept: Partial<F> | void;
+    if (!(await change(async () => { kept = await save(sent as Partial<F>, from as Partial<F>); }))) return;
     // What was typed in the meantime is not saved yet.
-    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name, field]) => field.now !== sent[name]).map(([name, field]) => [name, { now: field.now, from: sent[name] ?? field.from }])));
+    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name, field]) => field.now !== sent[name]).map(([name, field]) => [name, { now: field.now, from: kept?.[name] ?? sent[name] ?? field.from }])));
     setSaved(true);
   };
   const bar: SaveBarProps = {
