@@ -623,14 +623,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/tasks/QuickAdd.tsx": {
-    "dodd/legacy-class": {
-      "count": 17
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/tasks/TaskChips.tsx": {
     "dodd/legacy-class": {
       "count": 1

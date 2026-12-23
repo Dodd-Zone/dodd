@@ -40,6 +40,28 @@ flow("record.sheet", { kinds: ["laptop"] }, async ({ page, go }) => {
   await eventually(async () => assert.deepEqual([page.url(), await focused(page)], [list, await opened.textContent()], "a press beside it closes it"));
 });
 
+flow("record.over", { kinds: ["desktop", "phone"] }, async ({ page, phone, go }) => {
+  await go(`${URL_}/over`);
+  const before = page.url();
+  const open = page.getByRole("button", { name: "Open T-0003" });
+  const ways = phone
+    ? { "Back in the top bar": () => page.locator(".topbar [data-part='back']").click(), Back: () => page.goBack() }
+    : { "the cross": () => panel(page).getByRole("button", { name: "Close panel" }).click(), Escape: () => page.keyboard.press("Escape"), "a press beside it": () => page.mouse.click(300, 500), Back: () => page.goBack() };
+  for (const [way, leave] of Object.entries(ways)) {
+    await open.press("Enter");
+    await heading(page).filter({ hasText: "Check the backup of the ledger" }).waitFor();
+    await eventually(async () => assert.equal(await heading(page).evaluate((h) => h === document.activeElement), true, "the record has the focus"));
+    assert.equal(query(page).get("task"), "T-0003", "it is in the address");
+    assert.equal(await panel(page).getAttribute("role"), phone ? "region" : "dialog", "also in a wide window it lies over the page");
+    assert.equal(await open.isVisible(), !phone, "on a phone the record is the page");
+    await settled(page);
+    await page.mouse.move(0, 0); // the tip of the cross would take the key
+    await leave();
+    await panel(page).waitFor({ state: "detached" });
+    await eventually(async () => assert.deepEqual([page.url(), await focused(page)], [before, "Open T-0003"], `${way} leads to the same place`));
+  }
+});
+
 flow("record.keys", { kinds: ["desktop"] }, async ({ page, go }) => {
   await go("/projects");
   await go(URL_);

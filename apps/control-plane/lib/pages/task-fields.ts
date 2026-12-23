@@ -20,6 +20,8 @@ export interface TasksView {
   priorities: TaskPriorityDef[];
   projects: ProjectChoice[];
   labels: string[];
+  /** The project a new task gets where nothing else says one. */
+  defaultProject?: string;
   /** What of the task settings and the project files is not used: `text` says what that means for the page, `reason` what is wrong. */
   problems: { text: string; name: string; reason: string }[];
 }
