@@ -158,16 +158,18 @@ function newestCopies(all: SessionTree[]) {
   return { sessions, children };
 }
 
-/** What the other sessions say of one: who started it, whom it started, and how long it was worked on. */
-export async function sessionFamily(address: string, parent: string | null) {
-  const { id } = parseSessionAddress(address)!;
+/** What the other sessions say of one: who started it (`parent`, an address), whom it started, and how long it was worked on. */
+export async function sessionFamily(id: string, parent: string | null) {
   const tool = sessionToolOf(id);
-  const { sessions, children } = newestCopies(await trees(true));
+  const all = await trees(true);
+  const { sessions, children } = newestCopies(all);
   const idOf = (of: string) => parseSessionAddress(of)?.id;
   const own = [...(children.get(`${tool}:${id}`)?.values() ?? [])].map(({ of }) => of);
   const above = parent && sessions.get(`${tool}:${idOf(parent)}`)?.of;
   const self = parent && children.get(`${tool}:${idOf(parent)}`)?.get(id)?.of;
   return {
+    /** A folder of its tool (of any, where the session is not found) can't be read, so what is not here may be there. */
+    unread: all.some((t) => (!tool || t.tool === tool) && (t.failed || !t.home || t.unreadable > 0)),
     subagents: own.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "")),
     /** The title of the session that started it. */
     parentTitle: above ? above.label : null,
