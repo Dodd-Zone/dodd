@@ -155,7 +155,7 @@ export async function loadTies(): Promise<Ties> {
   // The one read that is awaited comes first. What follows is read in one go, so a task and the agent that names it
   // are of the same moment. The shared counter's read never waits for Inbound: a request of it has no project, task or
   // mission anyway.
-  let open: Awaited<ReturnType<typeof loadOpenItems>> = { items: [], foundIn: new Map(), unread: [] };
+  let open: Awaited<ReturnType<typeof loadOpenItems>> = { items: [], ownerActions: [], foundIn: new Map(), unread: [] };
   try {
     open = await loadOpenItems();
     unread.push(...open.unread);
@@ -225,5 +225,5 @@ export async function loadTies(): Promise<Ties> {
     return rows;
   });
 
-  return buildTies({ items: open.items, foundIn: open.foundIn, tasks: listed ?? [], projectKey, missions, homes, steps: steps.byTask, repos, presence, unread });
+  return buildTies({ items: open.items, ownerActions: open.ownerActions, foundIn: open.foundIn, tasks: listed ?? [], projectKey, missions, homes, steps: steps.byTask, repos, presence, unread });
 }

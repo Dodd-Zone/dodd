@@ -165,7 +165,7 @@ flow("address.stale-delete", { server: "rw" }, async ({ page, phone, base, go })
   await settled(page);
   await link().click();
   await page.locator("button[aria-label='Delete task']").click();
-  await page.locator(".app-dialog .abtn--primary").click();
+  await page.locator(".app-dialog [data-variant='primary'] button").click();
   await eventually(() => assert.equal(page.url(), `${base}${FROM_MISSION}`));
   await eventuallyLong(async () => assert.equal(await link().count(), 0, "the mission still lists the deleted task"));
 });
@@ -178,7 +178,7 @@ flow("address.stale-shallow", { server: "rw" }, async ({ page, phone, base, go }
   await page.goto("about:blank");
   await go(`/tasks?task=${id}`);
   await page.locator("button[aria-label='Delete task']").click();
-  await page.locator(".app-dialog .abtn--primary").click();
+  await page.locator(".app-dialog [data-variant='primary'] button").click();
   await eventually(() => assert.equal(page.url(), `${base}/tasks`));
   await eventuallyLong(async () => assert.equal(await page.locator("main").getByText(title, { exact: true }).count(), 0, "the list still shows the deleted task"));
 });
