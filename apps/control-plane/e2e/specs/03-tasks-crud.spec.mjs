@@ -1,5 +1,5 @@
-// Case 3, tasks.crud: quick add with tokens, edit, status change, comment, reload; the list and the board
-// render. What an open task does is spec 39.
+// Case 3, tasks.crud: create, edit, status change, comment, reload; the list and the board render. What an open task does is spec 39,
+// what Create task does spec 30.
 import assert from "node:assert/strict";
 import { expectNotClipped, expectPersisted, expectTargets } from "../lib/assertions.mjs";
 import { settled } from "../lib/record.mjs";
@@ -8,18 +8,24 @@ import { flow } from "../lib/spec.mjs";
 const DETAIL = ".dodd-panel";
 
 flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone, go }) => {
-  const title = `E2E quick add ${kind} ${Date.now() % 100000}`;
+  const title = `E2E new task ${kind} ${Date.now() % 100000}`;
   await go("/tasks");
 
-  // Create task shows the add line; with tokens it creates the task and opens it.
+  // Create task makes the task with what was chosen and opens it.
   await page.getByRole("button", { name: "Create task" }).click();
-  const add = page.getByPlaceholder(/Add a task/i);
-  await add.fill(`${title} #e2e @ATLAS !p1 due:fri`);
-  await add.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Create task" });
+  await dialog.getByRole("textbox", { name: "Title" }).fill(title);
+  await settled(page);
+  await dialog.getByRole("combobox", { name: "Priority" }).click();
+  await page.getByRole("option", { name: /P1/ }).click();
+  await dialog.getByRole("combobox", { name: "Labels" }).fill("e2e");
+  await dialog.getByRole("combobox", { name: "Labels" }).last().press("Enter"); // a phone types it in a sheet
+  if (phone) await page.getByRole("button", { name: "Done", exact: true }).press("Enter");
+  await dialog.getByRole("textbox", { name: "Notes" }).press("Control+Enter");
   const inspector = page.locator(DETAIL).last();
   await inspector.getByText(title).first().waitFor();
   const text = (await inspector.innerText()).replace(/\s+/g, " ");
-  assert.ok(text.includes(title) && /P1/.test(text) && /ATLAS/.test(text) && /e2e/.test(text), `the tokens were not applied: ${text.slice(0, 200)}`);
+  assert.ok(text.includes(title) && /P1/.test(text) && /e2e/.test(text), `what was chosen is not there: ${text.slice(0, 200)}`);
 
   // Edit the title, change the status, comment: all three survive a reload.
   if (phone) await expectTargets(page, { scope: DETAIL });
