@@ -249,19 +249,19 @@ async function main() {
       ["task.closed", { from: "blocked", to: "done" }], ["task.reopened", { from: "done", to: "todo" }],
     ]);
 
-    // A custom property alone, then the note's name used again: the rows of the old note open nothing.
+    // A custom property alone, then the note's name used again: the old note's rows name and open nothing.
     const note = tasks.captureNote(contentDir, "Reused name");
     await wait();
     tasks.updateNote(contentDir, note.id, { fields: { mood: "good" } });
-    assert.deepEqual(await of(note.id), [["inbox.captured", null], ["inbox.edited", { fields: ["mood"] }]]);
+    assert.deepEqual(await of(note.id), [["inbox.captured", null], ["inbox.edited", { fields: ["property:mood"] }]]);
     const open = `/inbox?note=${encodeURIComponent(note.id)}`;
-    const hrefs = async () => (await rows()).filter((r) => r.ref === note.id).map((r) => r.href).reverse();
-    assert.deepEqual(await hrefs(), [open, open]);
+    const reused = async () => (await rows()).filter((r) => r.title === "Reused name").map((r) => [r.event, r.ref, r.href]).reverse();
+    assert.deepEqual(await reused(), [["inbox.captured", note.id, open], ["inbox.edited", note.id, open]]);
     await wait();
     tasks.trashNote(contentDir, note.id);
     await wait();
     assert.equal(tasks.captureNote(contentDir, "Reused name").id, note.id);
-    assert.deepEqual(await hrefs(), [null, null, "/inbox", open]);
+    assert.deepEqual(await reused(), [["inbox.captured", null, null], ["inbox.edited", null, null], ["inbox.deleted", null, null], ["inbox.captured", note.id, open]]);
 
     // Two questions with one beginning, and an answer that is withdrawn later.
     const ask = (end: string) => tasks.askDecision(stateDir, { question: `${"Which of the two ".repeat(20)}${end}`, options: ["Yes", "No"], asked_by: { kind: "session", ref: "someone" } });
@@ -281,6 +281,87 @@ async function main() {
     }
     const skipped = (await rows()).filter((r) => r.event === "job.skipped").map((r) => [r.ref, r.detail]).reverse();
     assert.deepEqual(skipped, ["a", "b", "c"].map((name) => ["notes-digest", `open '${name}.json'`]));
+  });
+
+  await check("what can't be known for certain isn't claimed: old lines, statuses that left the settings, a name used twice", async () => {
+    const wait = () => new Promise((done) => setTimeout(done, 5));
+    const titled = async (title: string) => (await all()).rows.filter((r) => r.title === title).reverse();
+    const events = async (title: string) => (await titled(title)).map((r) => r.event);
+    // A line as 0.65.0 writes it.
+    const old = (line: object, when = new Date().toISOString()) => fs.appendFileSync(at(`.dodd/activity/${when.slice(0, 7)}.jsonl`), `${JSON.stringify({ ...line, at: when, actor: "dashboard" })}\n`);
+
+    // Switching a job off and withdrawing a question were written as "enabled" and "answered".
+    for (const state of ["off", "on"]) old({ kind: "job.enabled", ref: "notes-digest", title: `Old digest switched ${state}`, href: "/pulse?job=notes-digest" });
+    assert.deepEqual([await events("Old digest switched off"), await events("Old digest switched on")], [["job.disabled"], ["job.enabled"]]);
+    const ask = (question: string) => tasks.askDecision(stateDir, { question, options: ["Yes", "No"], asked_by: { kind: "session", ref: "someone" } });
+    const claim = (id: string) => ({ expected: tasks.answerPreconditionOf(tasks.getDecision(stateDir, id)!), requestId: `request-${id}` });
+    const [taken, numbered, plain] = [ask("Taken back?"), ask("Numbered answer?"), ask("Plain answer?")];
+    await wait();
+    tasks.claimWithdrawal(stateDir, taken.id, { ...claim(taken.id), reason: "not needed now" });
+    tasks.claimAnswer(stateDir, numbered.id, { ...claim(numbered.id), choice: "Yes" });
+    tasks.answerDecision(stateDir, plain.id, "No");
+    for (const [title, ref, detail] of [["Old withdrawal", taken.id, "not needed now"], ["Old numbered", numbered.id, "Yes"], ["Old plain", plain.id, "No"], ["Old, another answer", numbered.id, "No"], ["Old, question gone", "Q-000000gone", "Yes"]]) {
+      old({ kind: "decision.answered", ref, title, detail });
+    }
+    const ends = async () => Promise.all(["Old withdrawal", "Old numbered", "Old plain", "Old, another answer", "Old, question gone"].map(async (t) => (await events(t))[0]));
+    assert.deepEqual(await ends(), ["decision.withdrawn", "decision.answered", "decision.answered", "decision.closed", "decision.closed"]);
+    // A new line carries its kind and isn't looked up.
+    fs.rmSync(at(`.dodd/decisions/${plain.id}.json`));
+    assert.deepEqual([(await ends())[2], await events("Plain answer?")], ["decision.closed", ["decision.asked", "decision.answered"]]);
+
+    // The line keeps what its statuses counted as; an older one needs both to be in the settings still.
+    const moved = store.create({ title: "Status story" });
+    store.update(moved.id, { status: "done" });
+    const written = fs.readFileSync(at(`.dodd/activity/${new Date().toISOString().slice(0, 7)}.jsonl`), "utf8").trim().split("\n").at(-1)!;
+    assert.deepEqual((JSON.parse(written) as { categories?: object }).categories, { from: "open", to: "closed" });
+    await wait(); // rows of one millisecond have no order among themselves
+    old({ kind: "task.status", ref: moved.id, title: "Old move", detail: "todo -> done" });
+    await wait();
+    old({ kind: "task.status", ref: moved.id, title: "Old move, status gone", detail: "done -> shipped" });
+    const story = async () => (await all()).rows.filter((r) => r.ref === moved.id && r.event !== "task.created").map((r) => [r.title.replace(`${moved.key ?? moved.id} `, ""), r.event]).reverse();
+    assert.deepEqual(await story(), [["Status story", "task.closed"], ["Old move", "task.closed"], ["Old move, status gone", "task.status"]]);
+    const settingsBefore = fs.readFileSync(at("content/tasks/settings.yaml"), "utf8");
+    put("content/tasks/settings.yaml", `${settingsBefore}statuses:\n  - {id: todo, label: To do, category: open}\n  - {id: done, label: Done, category: active}\n  - {id: dropped, label: Dropped, category: closed}\n`);
+    assert.deepEqual(await story(), [["Status story", "task.closed"], ["Old move", "task.status"], ["Old move, status gone", "task.status"]]);
+    put("content/tasks/settings.yaml", settingsBefore);
+
+    // A name used twice: a ref and an address only for the note the line was written about.
+    const first = tasks.captureNote(contentDir, "Twice");
+    await wait();
+    tasks.trashNote(contentDir, first.id);
+    await wait();
+    const second = tasks.captureNote(contentDir, "Twice");
+    await wait();
+    const third = tasks.captureNote(contentDir, "Twice");
+    await wait();
+    // The trash has the first one's name already, so the second takes the third's there.
+    assert.equal(tasks.trashNote(contentDir, second.id), third.id);
+    const twice = async () => (await titled("Twice")).map((r) => [r.event, r.ref]);
+    assert.deepEqual([second.id === first.id, await twice()], [true, [["inbox.captured", null], ["inbox.deleted", null], ["inbox.captured", null], ["inbox.captured", third.id], ["inbox.deleted", null]]]);
+    await wait();
+    tasks.restoreNote(contentDir, first.id);
+    assert.deepEqual((await twice()).map(([, ref]) => ref), [first.id, first.id, null, third.id, null, first.id]);
+
+    // Of older lines only a capture can be told, by its own time.
+    const kept = tasks.captureNote(contentDir, "Kept since");
+    old({ kind: "inbox.captured", ref: kept.id, title: "Old capture" }, kept.captured);
+    old({ kind: "inbox.captured", ref: kept.id, title: "Old capture, another note" }, new Date(Date.parse(kept.captured) - 2000).toISOString());
+    old({ kind: "inbox.edited", ref: kept.id, title: "Old edit", detail: "content", href: `/library?item=${encodeURIComponent(kept.id)}` });
+    const refs = async (title: string) => (await titled(title)).map((r) => [r.ref, r.href, r.change]);
+    const open = `/inbox?note=${encodeURIComponent(kept.id)}`;
+    assert.deepEqual([await refs("Old capture"), await refs("Old capture, another note"), await refs("Old edit")], [[[kept.id, open, null]], [[null, null, null]], [[null, null, { fields: ["text"] }]]]);
+
+    // The list is a list: a property may be called anything a property may be called.
+    const edited = tasks.updateNote(contentDir, kept.id, { title: "Listed", fields: { content: "a", name: "b" }, body: "words", name: "listed" });
+    assert.deepEqual((await titled("Listed")).map((r) => [r.ref, r.change]), [[edited.id, { fields: ["title", "property:content", "property:name", "text", "name"] }]]);
+    // An archived note is there, but the Inbox can't open it.
+    await wait();
+    const archived = tasks.archiveNote(contentDir, edited.id);
+    assert.deepEqual((await titled("Listed")).map((r) => [r.event, r.ref, r.href]), [["inbox.edited", null, null], ["inbox.archived", archived, null]]);
+    // A note without a capture time can't be told from another of its name.
+    put("content/inbox/by-hand.md", "---\ntitle: By hand\n---\n\nText.\n");
+    tasks.updateNote(contentDir, "inbox/by-hand.md", { fields: { mood: "ok" } });
+    assert.deepEqual(await refs("By hand"), [[null, null, { fields: ["property:mood"] }]]);
   });
 
   await check("today's Activity page reads the same log and job runs as before", async () => {

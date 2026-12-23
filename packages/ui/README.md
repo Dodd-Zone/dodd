@@ -39,6 +39,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/field`, `/text-field`, `/search-field`, `/choice`, `/choice-chips`, `/switch` | The input components, each with its `.css`; `/search-field/html` is the plain form. See "Inputs". |
 | `@dodd/ui/select`, `/multi-select`, `/combobox` | The inputs that open a list, with `select.css` and `combobox.css`. See "Inputs that open a list". |
 | `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
+| `@dodd/ui/path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
@@ -294,13 +295,17 @@ The same contract. A **Field** gives one input its label, help and error; the in
 | --- | --- | --- | --- |
 | **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said`, and in a sheet `body` |
 | **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
-| **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
+| **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, `freeText`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
 - All three need `text-field.css`, `sheet.css`, `button.css` and `focus.css` too.
 - **Which one:** Select for up to about ten options, Combobox for more or for records. Combobox only chooses: a text that is no option is not
   taken, and Escape or going on puts the chosen one back. Emptied, a single one is `null`; in a sheet only its "Clear" does that, which it has
   where nothing is `required`, and "Close" keeps the choice.
 - A `value` of `undefined` means uncontrolled, also when it comes later. For "nothing chosen" pass `null`, or `[]` with several.
+- With `freeText` a Combobox takes any text, such as a new label, and its options are suggestions: Enter, a comma (with `multiple`) or going on
+  keeps it, Escape drops it. A function says what is kept (`(t) => t.replace(/^#/, '')`). A text that names an option is that option.
+  **With `multiple`, Enter takes a suggestion that matches before the text itself**: "Add …" stands under it, a comma or going on takes the text. What is
+  chosen already is not suggested. With one value the text comes first and a suggestion is an arrow away.
 - `label` stands in the button before the value ("Status: Open", "Type · 3") and names it: use it in a toolbar. In a Field leave it out.
 - `value` may be what a link brought: a Select takes a list too and names all of it, and a value that no option has is shown as it is, kept
   and posted. The next choice takes its place. An empty list is the option whose value is `''`, where there is one.
@@ -398,6 +403,26 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
   week, Page Up and Page Down to another month, with Shift to another year. On a phone they are a sheet with a text field of its own.
 
 `src/examples/dates.tsx` has the examples, `src/dates.selftest.ts` the self-test and `apps/control-plane/e2e/specs/29-ui-dates.spec.mjs` the browser tests.
+
+### Paths
+
+```tsx
+<Field label="Folder"><PathPicker foldersOnly value={path} onValueChange={setPath} listing={listing} browseError={error} onBrowse={load} missing={gone} /></Field>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **PathPicker** (`path-picker.css`) | `value` or `defaultValue` (`''` for none), `onValueChange`, `listing` (`path`, `parent`, `entries` with `name`, `path` and `kind`, `places`, `truncated`), `onBrowse`, `browseError`, `foldersOnly`, `missing`, `name`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<input>` | `--input-height`, `--select-list-height` | `frame`, `control`, `missing`; the list has those of Select, and in a sheet `search` |
+
+- It needs what a Combobox needs. It reads nothing itself: `onBrowse` asks for a folder (without one, for the first place), and the host answers
+  with a new `listing` or a `browseError`. Give it only the answer to the last question. Until then it says "Loading…", and nothing of the
+  folder before can be taken.
+- A folder opens and the list stays; "Use this folder" takes the one that is shown. A path that is typed or pasted goes to its folder. Enter takes
+  what it names there, a folder too (a press on the folder opens it), **else the first entry that matches**: "Use …" stands under those.
+  Going on keeps the typed path itself, also when nobody could list it. The host checks it.
+- A folder that was only opened is not taken, and a word without a separator only looks for something. Escape brings the chosen path back.
+
+`src/examples/paths.tsx` has the examples, `src/paths.selftest.ts` the self-test and `apps/control-plane/e2e/specs/30-ui-paths.spec.mjs` the browser tests.
 
 ## Rows and lists
 

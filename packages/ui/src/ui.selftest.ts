@@ -21,6 +21,7 @@ import './charts.selftest.ts';
 import './inputs.selftest.ts';
 import './selects.selftest.ts';
 import './dates.selftest.ts';
+import './paths.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
 import './feedback.selftest.ts';
@@ -292,7 +293,7 @@ Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'comp
 
 // Inputs.
 Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', sheet: 'sheet', select: 'select', combobox: 'combobox' });
-Object.assign(COMPONENT_CSS, { 'date-picker': 'date-picker', 'time-picker': 'time-picker' });
+Object.assign(COMPONENT_CSS, { 'date-picker': 'date-picker', 'time-picker': 'time-picker', 'path-picker': 'path-picker' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {

@@ -191,7 +191,7 @@ check("a row says what happened, to which record and what changed", () => {
     ["task.comment", "T-1", null],
     ["task.status", "T-1", { from: "doing", to: "done" }],
     ["task.edited", "T-2", { fields: ["title", "notes"] }],
-    ["inbox.edited", "inbox/a.md", { fields: ["status", "name"] }],
+    ["inbox.edited", "inbox/a.md", null],
     ["mission.status", "2026-12-01-launch", { from: "none", to: "active" }],
     ["roadmap.step", "plan#core", { from: "todo", to: "in-progress" }],
     ["jobs.paused", null, null],
@@ -201,10 +201,30 @@ check("a row says what happened, to which record and what changed", () => {
 });
 
 check("a change of status that closes a task or opens it again says so; between two open ones it doesn't", () => {
-  const closed = new Set(["done", "dropped"]);
-  const event = (detail: string, kind = "task.status") => feedTaskStatus(log([{ at: at(1), kind, ref: "T-1", detail }])[0]!, closed).event;
+  const today = (status: string) => ({ todo: "open", doing: "active", done: "closed", dropped: "closed" })[status];
+  const event = (detail: string, more: object = {}, kind = "task.status") => feedTaskStatus(log([{ at: at(1), kind, ref: "T-1", detail, ...more }])[0]!, today).event;
   assert.deepEqual(["doing -> done", "done -> todo", "todo -> doing", "done -> dropped"].map((d) => event(d)), ["task.closed", "task.reopened", "task.status", "task.status"]);
-  assert.equal(event("doing -> done", "mission.status"), "mission.status");
+  assert.equal(event("doing -> done", {}, "mission.status"), "mission.status");
+  // A status that left the settings says nothing; what the line stored counts, not today's settings.
+  assert.deepEqual(["done -> shipped", "shipped -> todo"].map((d) => event(d)), ["task.status", "task.status"]);
+  assert.equal(event("doing -> done", { categories: { from: "open", to: "waiting" } }), "task.status");
+  assert.equal(event("todo -> shipped", { categories: { from: "open", to: "closed" } }), "task.closed");
+  assert.equal(event("done -> todo", { categories: { to: "open" } }), "task.status");
+});
+
+check("an older line claims no more than it can know", () => {
+  const rows = (lines: (Omit<Line, "at"> & { outcome?: string; fields?: string[] })[]) => feed(log(lines.map((l, i) => ({ at: at(1, `09:0${i}:00`), actor: "claude", ...l })))).rows.reverse();
+  assert.deepEqual(rows([
+    { kind: "job.enabled", ref: "a", title: "Scan switched off" },
+    { kind: "job.enabled", ref: "a", title: "Switched off lights switched on" },
+    { kind: "decision.answered", ref: "D-1", detail: "Yes" },
+    { kind: "decision.answered", ref: "D-1", detail: "Yes", outcome: "answered" },
+  ]).map((r) => r.event), ["job.disabled", "job.enabled", "decision.closed", "decision.answered"]);
+  assert.deepEqual(rows([
+    { kind: "inbox.edited", ref: "inbox/a.md", detail: "title, content, mood" },
+    { kind: "inbox.edited", ref: "inbox/a.md", detail: "content, renamed from a, b" },
+    { kind: "inbox.edited", ref: "inbox/a.md", detail: "renamed from c", fields: ["property:renamed", "name"] },
+  ]).map((r) => r.change), [{ fields: ["title", "text", "property:mood"] }, null, { fields: ["property:renamed", "name"] }]);
 });
 
 check("each run says how it ended; an error keeps only the last name of a path", () => {

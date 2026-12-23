@@ -10,9 +10,9 @@ import path from "node:path";
 import { isSeedRecord } from "@dodd/jobs";
 import { getRoadmap } from "@dodd/roadmaps";
 import {
-  FOLD_MS, buildFeed, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows,
+  FOLD_MS, buildFeed, capturedIn, feedAsOf, feedLogRows, feedReleaseRows, feedRunRows, feedSessionRows, feedSources, feedTaskStatus, feedWindows,
   isFeedReceipt, loadTaskSettings, projectResolver, readDecisions, sessionHref,
-  type Feed, type FeedAbout, type FeedDraft, type FeedQuery, type FeedReceipt, type FeedRow, type FeedRun, type FeedSession, type FeedUnread,
+  type Feed, type FeedAbout, type FeedDraft, type FeedQuery, type FeedReceipt, type FeedRun, type FeedSession, type FeedUnread,
 } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
@@ -44,7 +44,7 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
     if (source.sessions && step < 2) sessions = await sessionRows(step ? new Date(0).toISOString() : lower, now);
     const unread = [...(sessions?.unread ?? [])];
     // Of two records of one event the first counts: the stores come before the log.
-    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located).map(taskStatuses(settings, unread)) : [])];
+    let drafts = [...(sessions?.rows ?? []), ...(source.releases ? releaseRows(unread) : []), ...(source.runs ? runRows(lower, asOf, unread) : []), ...(source.log ? logRows(lower, unread).map(located).map(taskStatuses(settings, unread)).map(outcomes(unread)).map(ofNote(unread)) : [])];
     if (source.sessions) {
       const ofJobs = jobSessions(unread);
       drafts = drafts.filter((d) => !(d.about?.kind === "session" && ofJobs.has(d.about.ref)));
@@ -52,8 +52,7 @@ export async function loadFeed(query: FeedQuery = {}): Promise<Feed> {
     feed = buildFeed(drafts, unread, query, projects(settings, unread), now, lower);
     if (feed.next) break;
   }
-  const rows = feed.rows.map(notReused(feed.unread));
-  return { ...feed, rows, partial: feed.unread.length > 0 };
+  return feed;
 }
 
 type Settings = ReturnType<typeof loadTaskSettings>;
@@ -65,26 +64,58 @@ function nameSettings(s: Settings, unread: FeedUnread[]): boolean {
   return own;
 }
 
-/** Says of a change of status that it closed or reopened the task. With damaged settings it says neither. */
+/** Says of a change of status that it closed or reopened the task. A line that stored the categories needs no
+ *  settings; for an older one they are today's, and damaged ones say neither. */
 function taskStatuses(settings: () => Settings, unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
-  let closed: Set<string> | undefined;
+  const stored = () => undefined;
   return (d) => {
-    if (d.event !== "task.status" || nameSettings(settings(), unread)) return d;
-    closed ??= new Set(settings().statuses.filter((s) => s.category === "closed").map((s) => s.id));
-    return feedTaskStatus(d, closed);
+    if (d.event !== "task.status") return d;
+    if (d.categories) return feedTaskStatus(d, stored);
+    if (nameSettings(settings(), unread)) return d;
+    return feedTaskStatus(d, (status) => settings().statuses.find((s) => s.id === status)?.category);
   };
 }
 
-/** A note's file name can be used again. A row from before the note that has it now was made gets no address. */
-function notReused(unread: FeedUnread[]): (row: FeedRow) => FeedRow {
-  return (row) => {
-    if (!row.ref || !row.href?.startsWith("/inbox?note=") || !/^inbox\/(?:triaged\/\d{4}-\d{2}\/)?[^/\\]+\.md$/.test(row.ref)) return row;
+/** For a line that doesn't say whether a question was answered or withdrawn: the stored question tells,
+ *  when it still holds that answer or that reason. */
+function outcomes(unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
+  let known: Map<string, ReturnType<typeof readDecisions>["decisions"][number]> | undefined;
+  const questions = () => {
+    let read: ReturnType<typeof readDecisions> | undefined;
     try {
-      const captured = read(path.join(CONTENT_ROOT, row.ref), (text) => new Date(parseFrontmatter(text).data.captured as string).getTime());
-      return captured > Date.parse(row.at) ? { ...row, href: null } : row;
+      read = readDecisions(STATE_ROOT);
+    } catch {
+      /* named below */
+    }
+    if (!read || read.unread.length) cannot(unread, "questions", "A question can't be read, so some rows say less.");
+    return new Map(read?.decisions.map((q) => [q.id, q]));
+  };
+  return (d) => {
+    if (d.choice === undefined || !d.ref) return d;
+    const q = (known ??= questions()).get(d.ref);
+    if (q?.withdrawn) return q.withdrawn.reason === d.choice ? { ...d, event: "decision.withdrawn" } : d;
+    return q?.answer?.choice === d.choice ? { ...d, event: "decision.answered" } : d;
+  };
+}
+
+/** A note's file name can be used again, so a row keeps its ref and address only while the note of that name
+ *  is the one the line was written about: the same capture time. */
+function ofNote(unread: FeedUnread[]): (d: FeedDraft) => FeedDraft {
+  const second = (at: string) => Math.floor(Date.parse(at) / 1000);
+  return (d) => {
+    if (d.type !== "inbox") return d;
+    const nowhere = { ...d, ref: null, href: null };
+    if (!d.ref || !/^inbox\/(?:triaged\/\d{4}-\d{2}\/)?[^/\\]+\.md$/.test(d.ref)) return nowhere;
+    try {
+      const captured = read(path.join(CONTENT_ROOT, d.ref), capturedIn);
+      // An older line stored none: only a capture can be told, by its own time.
+      const same = d.captured ? captured === d.captured : d.event === "inbox.captured" && !!captured && second(captured) === second(d.at);
+      if (!same) return nowhere;
+      // The Inbox opens only what is still in it.
+      return d.ref.startsWith("inbox/triaged/") ? { ...d, href: null } : d;
     } catch (e) {
-      if (!missing(e)) cannot(unread, "inbox", "A note can't be read, so its row may open a newer note of the same name.");
-      return row;
+      if (!missing(e)) cannot(unread, "inbox", "A note can't be read, so its rows don't open it.");
+      return nowhere;
     }
   };
 }
@@ -261,17 +292,22 @@ function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedA
     return projectResolver(s);
   });
   // The stores list what they can read and don't throw for the rest.
-  const tasks = once("tasks", () => {
+  const listed = once("tasks", () => {
     const list = taskStore().list();
     if (list.some((t) => t.broken)) cannot(unread, "tasks", "A task can't be read, so some rows have no project.");
-    return new Map(list.map((t) => [t.id, t.project]));
+    return list;
   });
+  const tasks = once("tasks", () => new Map(listed()?.map((t) => [t.id, t.project])));
   const questions = once("questions", () => {
     const { decisions, unread: skipped } = readDecisions(STATE_ROOT);
     if (skipped.length) cannot(unread, "questions", "A question can't be read, so some rows have no project.");
     return new Map(decisions.map((d) => [d.id, d.task_id ?? (d.asked_by.kind === "task" ? d.asked_by.ref : null)]));
   });
-  const tracking = once("sessions", () => sessionTracking());
+  const tracking = once("sessions", () => {
+    const found = sessionTracking(listed() ?? []);
+    if (found.logsUnread) cannot(unread, "sessions", "A session log can't be read, so some rows have no project.");
+    return found;
+  });
   const canonical = (value: unknown) => (typeof value === "string" && value.trim() ? resolver()?.(value) ?? null : null);
   const ofTask = (id: string | null | undefined) => (id ? canonical(tasks()?.get(id)) : null);
   const ofMission = (slug: string | undefined) => {
@@ -291,17 +327,20 @@ function projects(settings: () => Settings, unread: FeedUnread[]): (about: FeedA
       case "question": return ofTask(questions()?.get(ref));
       case "project": return canonical(ref);
       case "roadmap": {
-        // getRoadmap doesn't throw for what it can't read: a damaged file comes back as `error`, a refused folder as none.
+        // getRoadmap doesn't throw for all it can't read: a damaged file comes back as `error`, on the roadmap or on a
+        // stream, an unread mission as `projectUnread`, a refused folder as none.
         let roadmap: ReturnType<typeof getRoadmap> = null;
         let whole = false;
         try {
           roadmap = getRoadmap(CONTENT_ROOT, STATE_ROOT, ref);
           const dir = directChild(path.join(CONTENT_ROOT, "roadmaps"), ref);
-          whole = !roadmap?.error && !(dir && refused(path.join(dir, "roadmap.yaml")));
+          whole = !roadmap?.error && !roadmap?.projectUnread && !roadmap?.streams.some((s) => s.error)
+            && !(dir && ["roadmap.yaml", "streams"].some((name) => refused(path.join(dir, name))));
         } catch {
           /* named below */
         }
         if (!whole) cannot(unread, "roadmaps", "A roadmap can't be read, so some rows have no project.");
+        resolver(); // getRoadmap leaves a project out that the settings don't know: settings that can't be read are named here
         return canonical(roadmap?.project);
       }
       case "session": {

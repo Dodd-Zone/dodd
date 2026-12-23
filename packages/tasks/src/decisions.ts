@@ -321,7 +321,7 @@ function saveAnswer(stateDir: string, id: string, choice: string, note?: string)
   delete next.delivered_at;
   delete next.withdrawn; // answering a withdrawn question reopens it
   write(stateDir, next);
-  recordActivity(stateDir, { kind: "decision.answered", ref: next.id, title: next.question, detail: next.answer!.choice });
+  recordActivity(stateDir, { kind: "decision.answered", ref: next.id, title: next.question, detail: next.answer!.choice, outcome: "answered" });
   publishDecisionOutcome(stateDir, next, "answered", next.answer!.at, next.answer!.choice);
   return next;
 }
@@ -435,7 +435,7 @@ function saveClaim(stateDir: string, id: string, payload: { kind: "answer"; choi
       if (!publishClaim(stateDir, claim)) throw new DecisionConflictError(getDecision(stateDir, id) ?? q);
       const saved = getDecision(stateDir, id)!;
       writeNumberedMirror(stateDir, saved); // the complete claim is authoritative
-      recordActivity(stateDir, { kind: payload.kind === "answer" ? "decision.answered" : "decision.withdrawn", ref: id, title: q.question, detail: payload.kind === "answer" ? payload.choice : payload.reason });
+      recordActivity(stateDir, { kind: payload.kind === "answer" ? "decision.answered" : "decision.withdrawn", ref: id, title: q.question, detail: payload.kind === "answer" ? payload.choice : payload.reason, ...(payload.kind === "answer" ? { outcome: "answered" as const } : {}) });
       republishOutcome(stateDir, saved);
       return saved;
     } catch (error) {

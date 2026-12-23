@@ -550,14 +550,18 @@ function missionReadme(contentDir: string, ref: string): string | undefined {
   return inside(resolve(contentDir), file) ? file : undefined;
 }
 
-/** `project:` of a mission's README; undefined when it can't be read. A link that leads out of the content folder
- *  is not followed. */
+const UNREAD = Symbol("unread");
+
+/** `project:` of a mission's README; UNREAD when the file is there and can't be read. A link that leads out of the
+ *  content folder is not followed. */
 function missionProject(contentDir: string, file: string): unknown {
   try {
     if (!inside(realpathSync(contentDir), realpathSync(file))) return undefined;
-    return parseFrontmatter(readFileSync(file, "utf8").replace(/^\uFEFF/, "")).data.project;
-  } catch {
-    return undefined;
+    const doc = parseFrontmatter(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+    return doc.broken ? UNREAD : doc.data.project;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : UNREAD;
   }
 }
 
@@ -573,10 +577,15 @@ function projectFinder(contentDir: string) {
     return key && keys.has(key) ? key : undefined;
   };
   const byMission = new Map<string, string | undefined>();
+  const unreadable = new Set<string>();
   const ofMission = (ref: string): string | undefined => {
     const file = missionReadme(contentDir, ref);
     if (!file) return undefined;
-    if (!byMission.has(file)) byMission.set(file, keyOf(missionProject(contentDir, file)));
+    if (!byMission.has(file)) {
+      const found = missionProject(contentDir, file);
+      if (found === UNREAD) unreadable.add(file);
+      byMission.set(file, keyOf(found));
+    }
     return byMission.get(file);
   };
   /** The one project all `missions` belong to. */
@@ -584,7 +593,9 @@ function projectFinder(contentDir: string) {
     const found = new Set(missions.map(ofMission));
     return found.size === 1 ? [...found][0] : undefined;
   };
-  return { keyOf, sharedBy };
+  /** Whether one of `missions` is there and can't be read, so that its project is not known. */
+  const anyUnread = (missions: string[]) => missions.some((ref) => (ofMission(ref), unreadable.has(missionReadme(contentDir, ref) ?? "")));
+  return { keyOf, sharedBy, anyUnread };
 }
 
 /** Why a stream file can't be read, without a path of this machine: a file error says what kind, a YAML error
@@ -917,6 +928,8 @@ function readRoadmapDir(
   // What can't be read may name another project or another mission, so then the missions don't speak for the roadmap.
   const unread = !!parseError || readmeBroken || streamErrors.length > 0 || ![fm.missions, cfg.missions].every(isTextList);
   const project = written !== undefined ? projects.keyOf(written) : unread ? undefined : projects.sharedBy(missions);
+  // The project may stand in a file that can't be read.
+  const projectUnread = written === undefined && (readmeBroken || projects.anyUnread(missions));
   if (written !== undefined && !project) {
     notes.projectProblem =
       typeof written === "object"
@@ -940,6 +953,7 @@ function readRoadmapDir(
     summary,
     updated,
     ...(project ? { project } : {}),
+    ...(projectUnread ? { projectUnread } : {}),
     missions,
     milestones,
     sections: normalizeSections(cfg.sections, dir, "roadmap"),

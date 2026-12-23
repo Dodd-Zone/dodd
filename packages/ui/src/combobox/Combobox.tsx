@@ -4,13 +4,16 @@ import { ids, useField } from '../field/Field.tsx';
 import { ownPresses, useMergedRef } from '../host-events.ts';
 import { Icon } from '../icons/Icon.tsx';
 import { refuseSecondPress } from '../second-press.ts';
-import { matching, useNames, valueOf } from '../select/options.ts';
+import { matching, namedBy, useNames, valueOf, type ListOption } from '../select/options.ts';
 import { inLine } from '../select/SelectButton.tsx';
 import { useChosen } from '../select/use-chosen.tsx';
 import { useOptionList, type ListProps } from '../select/use-option-list.tsx';
 import { textOf, textOr } from '../text.ts';
 
-interface ComboboxBase extends ListProps, Omit<ComponentPropsWithRef<'input'>, 'type' | 'role' | 'size' | 'multiple' | 'value' | 'defaultValue' | 'onChange' | 'readOnly'> {}
+interface ComboboxBase extends ListProps, Omit<ComponentPropsWithRef<'input'>, 'type' | 'role' | 'size' | 'multiple' | 'value' | 'defaultValue' | 'onChange' | 'readOnly'> {
+  /** A text that no option has is taken too, such as a new label; the options are then suggestions. A function says what is kept of the text. */
+  freeText?: boolean | ((text: string) => string);
+}
 interface OneChoice extends ComboboxBase {
   multiple?: false;
   /** Controlled: the chosen value, or `null` for none. */
@@ -29,13 +32,13 @@ interface SeveralChoices extends ComboboxBase {
 export type ComboboxProps = OneChoice | SeveralChoices;
 
 /**
- * Combobox: a choice among many options, found by typing. It only chooses: a text that is no option is not taken. With `multiple` what is
+ * Combobox: a choice among many options, found by typing. A text that is no option is taken only with `freeText`. With `multiple` what is
  * chosen stands in it as chips. `className` goes to the wrapper, every other prop to the `<input>`. Style it with `combobox.css`,
  * `select.css`, `sheet.css`, `text-field.css`, `button.css` and `focus.css`.
  */
 export function Combobox(props: ComboboxProps): ReactElement {
   const {
-    multiple = false, options, value, defaultValue, onValueChange: _changed, name, disabled, loading, empty, open, defaultOpen, onOpenChange, placeholder,
+    multiple = false, freeText = false, options, value, defaultValue, onValueChange: _changed, name, disabled, loading, empty, open, defaultOpen, onOpenChange, placeholder,
     className, ref, onKeyDown, onClick, ...rest
   } = props;
   const root = useRef<HTMLDivElement>(null);
@@ -55,10 +58,25 @@ export function Combobox(props: ComboboxProps): ReactElement {
   const namesOf = useNames(options, loading);
   const without = (gone: string) => values.filter((v) => v !== gone);
 
+  const clean = (typed: string) => (typeof freeText === 'function' ? textOf(freeText(typed.trim())) : typed.trim());
+  /** The value of a free text, '' for none: the option that it names, or the text itself. */
+  const kept = (typed: string): string => {
+    const said = freeText ? clean(typed) : '';
+    const named = namedBy(said, options);
+    return named ? valueOf(named) : said;
+  };
+  const own = kept(text ?? '');
+  // While a new text may be typed, what is chosen already is no suggestion: Enter would take it away again. Its chip and Backspace do that.
+  const offered = multiple && freeText && text?.trim() ? options.filter((o) => !values.includes(valueOf(o))) : options;
+  const shown = text === null ? options : matching(offered, clean(text));
+  // The text as an option of its own. For one value it comes first, so that Enter keeps what was typed; among several a suggestion does.
+  const extra: ListOption[] = own && !(multiple && values.includes(own)) && !options.some((o) => valueOf(o) === own) ? [{ value: own, label: `${multiple ? 'Add' : 'Use'} “${own}”` }] : [];
+
   const list = useOptionList({
-    options: text === null ? options : matching(options, text),
-    loading, empty: options.length ? 'No matches' : empty,
+    options: multiple ? [...shown, ...extra] : [...extra, ...shown],
+    loading, empty: own && values.includes(own) ? 'Already chosen' : options.length ? 'No matches' : (empty ?? (freeText ? 'No suggestions' : undefined)),
     open, defaultOpen, onOpenChange, values, several: multiple, disabled, names, root, control, search: inSheet, narrowed: Boolean(text?.trim()),
+    matches: shown.length, done: freeText ? 'Done' : undefined,
     onPick: (pressed) => {
       setText(null);
       if (multiple) change(values.includes(pressed) ? without(pressed) : [...values, pressed]);
@@ -66,7 +84,9 @@ export function Combobox(props: ComboboxProps): ReactElement {
     },
     onClosed: (how) => {
       setText(null);
-      if (how === 'leave' && !list.phone && !multiple && text !== null && !text.trim() && values.length) change([]);
+      if (how !== 'leave' || text === null) return;
+      if (own && !values.includes(own)) change(multiple ? [...values, own] : [own]);
+      else if (!list.phone && !multiple && !text.trim() && values.length) change([]);
     },
     // In a sheet an emptied text only looks for something else: nobody sees what "Close" would do with it.
     onClear: multiple || !values.length || rest.required || names['aria-required'] ? undefined : () => change([]),
@@ -87,7 +107,15 @@ export function Combobox(props: ComboboxProps): ReactElement {
     value: text ?? (multiple ? '' : inLine(namesOf(values))),
     onChange: (e: ChangeEvent<HTMLInputElement>) => {
       e.stopPropagation(); // looking for something is no change of the form around it; a choice is
-      setText(e.target.value);
+      let typed = e.target.value;
+      if (multiple && freeText && typed.includes(',')) {
+        // A comma ends a value, so a list can be pasted.
+        const done = typed.split(',');
+        typed = done.pop()!;
+        const next = [...new Set([...values, ...done.map(kept).filter(Boolean)])];
+        if (next.length > values.length) change(next);
+      }
+      setText(typed);
       if (list.open) list.restart();
       else list.openList();
     },
