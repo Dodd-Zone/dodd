@@ -147,10 +147,10 @@ function findGaps(): Gap[] {
 }
 
 /** Not there: also what would lie under a file, which Linux calls ENOTDIR and Windows ENOENT. Something that is
- *  there, such as a file where a folder belongs, can't be read. */
+ *  there, such as a file where a folder belongs or a link to nothing, can't be read. */
 function notThere(e: unknown, abs: string): boolean {
   const code = (e as NodeJS.ErrnoException).code;
-  if (code !== "ENOTDIR") return code === "ENOENT";
+  if (code !== "ENOENT" && code !== "ENOTDIR") return false;
   try {
     fs.lstatSync(abs);
     return false;
