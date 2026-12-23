@@ -111,9 +111,9 @@ check("a paused machine is exactly one item, first, and stands for every held-ba
   assert.equal(needs.filter((i) => i.kind === "lessons-paused").length, 1);
   assert.equal(needs.filter((i) => i.kind === "lesson").length, 0, "individual approvals are folded into the paused item");
   assert.equal(needs[0].key, "lessons-paused");
-  assert.equal(needs[0].word, "Lessons paused: not approved on this machine");
+  assert.equal(needs[0].word, "No lesson is approved here yet.");
   assert.equal(needs[0].href, "/review/lessons");
-  assert.match(needs[0].detail, /Approving again restores lesson delivery\./);
+  assert.equal(needs[0].detail, "Agents get no lesson until you approve the current set.");
   assert.equal(needs.length, 1 + 4, "the paused item plus the four open updates");
 });
 
@@ -121,7 +121,7 @@ check("a damaged approval state is the same single item and says so", () => {
   const { needs } = buildReviewIndex({ ...mixed, lessons: { paused: -1, approvals: [] } });
   const p = needs.filter((i) => i.kind === "lessons-paused");
   assert.equal(p.length, 1);
-  assert.equal(p[0].word, "Lessons paused: the approval state is damaged");
+  assert.equal(p[0].word, "The record of approved lessons is damaged or can't be read.");
 });
 
 check("not paused: no paused item, and a machine with no lessons adds nothing", () => {
@@ -185,7 +185,7 @@ check("the result lists every source file it concerns, so a cache can watch them
 
 check("the list: the title is the link, the word has a glyph, an empty list says so", () => {
   const { needs } = buildReviewIndex(mixed);
-  const out = renderToStaticMarkup(h(ReviewList, { items: needs, empty: "Nothing.", label: "Needs decision", now: new Date("2026-12-10T12:00:00Z") }));
+  const out = renderToStaticMarkup(h(ReviewList, { items: needs, empty: "Nothing.", label: "Needs decision", now: new Date("2026-12-10T12:00:00Z"), timeZone: "UTC" }));
   assert.match(out, /<a class="rv-row-title" href="\/review\/updates\?project=ATL&amp;proposalId=a-int">Reason a-int<\/a>/);
   // D27: the status is a kit tag with the short word; the sentence moves to the detail line (and the tag's title).
   assert.match(out, /<span class="c-tag rv-status" data-tone="blocked" data-role="danger" title="Interrupted: needs reconciling"><span class="c-tag-glyph" aria-hidden="true">■<\/span><span class="c-tag-word">Interrupted<\/span><\/span>/);
@@ -216,8 +216,12 @@ check("the list: the title is the link, the word has a glyph, an empty list says
   const now = new Date("2026-12-10T12:00:00Z");
   assert.equal(shortWhen("2026-12-10T11:25:00Z", now), "35m");
   assert.equal(shortWhen("2026-12-10T07:00:00Z", now), "5h");
-  assert.equal(shortWhen("2026-11-30T07:00:00Z", now), "Nov 30");
-  assert.equal(shortWhen("2025-11-30T07:00:00Z", now), "2025-11-30");
+  assert.equal(shortWhen("2026-11-30T07:00:00Z", now, "UTC"), "Nov 30");
+  assert.equal(shortWhen("2025-11-30T07:00:00Z", now, "UTC"), "2025-11-30");
+  // The day of the workspace's zone: 22:30 UTC is the next day in Yerevan, and 02:00 UTC the day before in New York.
+  assert.equal(shortWhen("2026-11-30T22:30:00Z", now, "Asia/Yerevan"), "Dec 1");
+  assert.equal(shortWhen("2026-12-02T02:00:00Z", now, "America/New_York"), "Dec 1");
+  assert.equal(shortWhen("2025-12-31T21:00:00Z", now, "Asia/Yerevan"), "Jan 1", "the year is that of the zone, too");
   assert.match(renderToStaticMarkup(h(ReviewList, { items: [], empty: "Nothing is waiting for a decision.", label: "x" })), /Nothing is waiting for a decision\./);
 });
 
@@ -235,7 +239,7 @@ check("the History tab: heading, one list, the kind filter; a row opens its rece
 
 check("a row keeps its selectors and says what kind of record it is", () => {
   const out = renderToStaticMarkup(h(ReviewList, { items: buildReviewIndex({ ...mixed, lessons: { paused: 3, approvals: [] } }).needs, empty: "x", label: "Needs decision" }));
-  assert.match(out, /<li class="rv-row" data-kind="lessons-paused" data-item-id="lessons-paused"><span class="rv-row-kind"><span class="rv-tag" data-kind="notice">Notice<\/span><\/span><a class="rv-row-title" href="\/review\/lessons">Lessons paused on this machine<\/a>/);
+  assert.match(out, /<li class="rv-row" data-kind="lessons-paused" data-item-id="lessons-paused"><span class="rv-row-kind"><span class="rv-tag" data-kind="notice">Notice<\/span><\/span><a class="rv-row-title" href="\/review\/lessons">Lessons are paused on this machine<\/a>/);
   assert.match(out, /<span class="rv-tag" data-kind="update">Knowledge update<\/span>/);
   for (const kind of ["update", "lesson", "lessons-paused", "inbound"] as const) assert.ok(KIND_LABEL[kind], `${kind} has a label`);
 });

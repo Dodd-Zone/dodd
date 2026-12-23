@@ -14,12 +14,13 @@ import type { TabProject } from "@/lib/pages/project-tab";
 import { accessRows, nextGrant, type AccessRow } from "@/lib/project-access";
 import type { ReadCapabilities, ViewCapabilitiesResult } from "@/lib/project-app-api";
 import { useNewest } from "@/components/page/use-newest";
+import { pausedLine } from "@/lib/review-paused";
 
 type Closed = Exclude<ViewCapabilitiesResult["app"]["status"], "ok">;
 /** Why nothing can be granted, and whether this app's own approval can change that. */
 const WHY: Record<Closed, { words: string; all?: boolean }> = {
-  none: { words: "Project apps are paused on this PC until you approve the current ones.", all: true },
-  corrupt: { words: "The record of approved apps is damaged, so no project app runs.", all: true },
+  none: { words: pausedLine("activation", false), all: true },
+  corrupt: { words: pausedLine("activation", true), all: true },
   unapproved: { words: "Waiting for approval" },
   damaged: { words: "The approved copy of this app is damaged, so it doesn't run." },
   invalid: { words: "The approved app is not valid, so it doesn't run." },
