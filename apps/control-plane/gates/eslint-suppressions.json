@@ -564,20 +564,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/tasks/ProjectModal.tsx": {
-    "dodd/legacy-class": {
-      "count": 22
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 3
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/tasks/TaskChips.tsx": {
     "dodd/legacy-class": {
       "count": 1
