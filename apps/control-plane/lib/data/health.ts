@@ -288,7 +288,7 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
   return {
     "lessons-unverified": r.lessons.stale.map((l) => item(l.title, lesson(l.id), `Last verified ${l.last_verified}`, l.last_verified ?? null)),
     lessons: [
-      ...r.lessons.problems.filter((p) => p.errors.length).map((p) => item(name(p.id), lesson(p.id), p.errors.join("; ").replace("(Lessons > Pending)", "(in Review)"))),
+      ...r.lessons.problems.filter((p) => p.errors.length).map((p) => item(name(p.id), lesson(p.id), p.errors.join("; "))),
       ...r.lessons.deadSources.map((s) => item(name(s.id), lesson(s.id), `Source not found: ${s.detail ?? s.source}`)),
       ...r.lessons.dangling.map((d) => item(name(d.id), lesson(d.id), `Replaced by "${d.superseded_by}", which is not a lesson`)),
       ...r.lessons.duplicates.map((ids) => item(ids.map(name).join(", "), lesson(ids[0]), "Same title")),

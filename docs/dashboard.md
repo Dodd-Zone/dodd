@@ -97,7 +97,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   Feed (its `?days=` and `?area=` become `?since=` and `?type=`), `/status` and `/packs` to
   Versions and updates.
 - An address that moves is one row in `lib/redirects.mjs`. A row can wait for a page
-  file: `/tasks/<id>` opens `/tasks?task=<id>` until that page exists, and `/pulse`
+  file: `/missions/<slug>` opens `/missions?mission=<slug>` until that page exists, and `/pulse`
   opens `/system?tab=jobs` once its own page is deleted. The pages of the redesign
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
 - `display.pages` hides workspace pages from the tabs and More
@@ -551,7 +551,8 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - **The kit does the rest:** the address and Back, the open row, ↑/↓ (which replace the history entry), focus and scroll,
   and loading, missing, failed and partly read. The record is read again whenever its list is.
 - **A change** goes through `useChange()`: `await change(() => moveMission(…))`. Afterwards the record, its row and the
-  counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
+  counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. What takes the record
+  away closes it with `useContext(RecordContext).leave()`, on its own page to the list. A title that can be
   edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
   is the title that stood there when the editing began, for the route to refuse when it is another one by now.
 - **While the dashboard is away the page stays**, with what was typed: Next would load the whole page anew and end on the browser's own error.
@@ -565,10 +566,13 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   what was read, `names` what the bar calls each field, `changed` only the fields that were changed. **Every page passes `from`
   on**, which is what stood in those fields when somebody began to type, and its route refuses when something else stands there by now
   (`if_updated` for a task, `expected` elsewhere). Without that a save replaces what another window or an agent wrote, and nobody sees it.
+- `useDraft(…, { keep: "task:T-0004" })` keeps what is typed in the browser until it is saved or discarded, for what is long to type. Leaving
+  then asks nothing.
 - What is typed stays through every reading, a failed save and a record that is gone, a field that was
   changed elsewhere is named before it is replaced, and leaving asks first: a link, Back, another record, a key, closing the
   window. Such a question is `askDiscard()` (`components/shell/AppDialog.tsx`): **Keep editing** is its main button. A text that is kept by
   its record (`useTyped` in `lib/typed-text.ts`), such as the note of a decision, needs no question; `useKeptText` keeps another build from being loaded while it stands in the page. Code that navigates by itself calls `leave(() => router.push(…))` (`components/shell/leave-guard.ts`).
+- **The trash**: a loader that finds the record there returns `{ trashed: title }`, and the kind's `restore(id)` takes it out again.
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
@@ -699,27 +703,26 @@ URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left o
 away. Addresses from before (`scope=`, `show=`, `unfiled=1`, `view=today`, `view=week`, `owner=ai`) lead to these, with
 the workspace's own statuses (`lib/old-addresses.ts`), and the list shows as many tasks as the count beside the link says.
 
-**The task inspector** (the shared Inspector, `components/ui/Inspector.tsx`): the title and
-the key, id and status under it; the fields, notes, comments and facts in the body; Edit
-or Done, Delete and the save state in the footer. Each session recorded on the task shows
-its id (a link to Sessions) and, when its transcript is on this machine, its agent and a
-copy-only resume command (`claude --resume <id>`, `codex resume <id>` or
-`agy --resume <id>`, the harness's own session id), with the `cd "<folder>"; ` in front that
-the Sessions page copies (`--resume` finds a session by its folder); when that folder is gone the button
-says "Folder gone" and copies nothing. The button copies text and says
-"Copied"; it never starts anything. A session whose transcript is not found shows no
-command (`GET /api/tasks/:id/sessions` answers each session's agent and folder). Today and a
-roadmap open the same task inspector as a sheet over their page (`TaskDetail` with
-`overlay`), with `?task=` in their address. A task id that does not exist, or is not a
-valid id, shows "Task not found" instead of loading forever.
+**An open task** (`components/tasks/task/`, read by `lib/pages/task.ts`) is the same beside the list and on its own page, `/tasks/<id>`:
+the title and the properties under it, notes and brief, checklist, linked records, sessions, comments, references and details.
 
-**The task panel**: status and priority menus come from the task settings. The
-Project field finds a project by name or key; when nothing matches it offers
-"Add project", which opens the new-project dialog (name, key suggested from the
-name, description, the content folder it is about, color). Labels are chips with
-an x: typing offers the labels in use, and Enter or a comma adds the text as a
-new one. The trash button deletes the task after a confirmation (it moves to the
-trash). Long project names and labels end in an ellipsis; hover shows them whole.
+- **The owner's task** is changed in place. The title, a property and a tick of the checklist save at once; Edit opens a form with the notes
+  and, under More fields, the smaller ones (labels, do it on, estimate, waiting on, Jira, repository, branch, worktree, pull request, links,
+  files), with one Save. What is typed there or into a comment stays in this browser until it is sent or discarded, so another task, Back
+  and a reload don't lose it. If the task becomes an agent's meanwhile, the panel shows the text as "Typed and not saved", to copy or
+  discard; with something unsaved it can't be given to an agent here.
+- **Changes** (`change-task.ts`) go out one after another, each over the version that the one before left. When somebody else has changed
+  the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so.
+- **An agent's task** can only be read, here, in Today and on the board; `PATCH` and `DELETE` refuse it with 403. Comments are open on every
+  task. Giving a task to an agent asks first, as only agents can change it then.
+- **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash, as does
+  a panel whose task went there while it was open.
+- The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place and
+  no item has a link or code in it.
+- Missing, damaged and unreadable are told apart for every source: comments, roadmaps, missions, working agents, settings, the file itself.
+
+Today and a roadmap still open the task inspector from before (`TaskDetail` with `overlay`) as a sheet over their page, with `?task=` in
+their address: read mode with resume commands of its sessions, Edit or Done, and Delete in the footer.
 
 **References** are files and folders on this machine the task is about. "Add files or folders" opens the path picker: places to start from (the workspace,
 the org folder around it, the repos beside the org folder, the core), a folder's
@@ -941,21 +944,21 @@ issues behind the other checks. A file that isn't there is no fault.
 title, how it is delivered, its deliveries in 14 days, its recurrences, and when a session last got it. `q`, `status`
 (`waiting`, `recurring`, `working`, `unused`, `inactive`), `category` and `lesson`, the open one, are in the address.
 - **The open lesson** stands beside the list above 1240px, in a sheet below that, and on a full page with Back on a
-  phone: the summary, how sessions get it, each recurrence with the session log that names it, the proposed escalation,
-  its file and its `sources:` (copy, show in Explorer). **Verified** sets `last_verified` to today. **Escalate** applies a
-  proposed rung 4 or 5, asks first, and is approved at once; a lesson with a change that waits for approval has
-  **Review** in place of Escalate. Neither button is there while the lesson's file is missing, not valid or can't be read.
+  phone: its summary and the text of its file, how sessions get it, its numbers with every recurrence (the newest first, each a
+  link to the session log that names it), why it should be made stronger, and its file and `sources:`, each with a button that
+  copies the path from the workspace's folder. **Mark verified** sets `last_verified` to today. **Give it to every session**
+  (rung 4) and **Ask before matching tool calls** (rung 5) apply a proposed escalation: each asks first, and is approved at
+  once. While a change of the lesson waits for approval, a line with **Review** says so in its place. No button is there while
+  the lesson's file is missing, not valid or can't be read. `GET /api/lesson?id=` answers with one lesson for the panel.
 - **What can't be read** is named above the rows: a lesson file that is not valid, the log of the deliveries
   (`.dodd/lessons/fired.jsonl`) or the queue. The numbers that come from it are "–", and the lesson's state is "Unknown".
   While lessons are paused, a line says so and every lesson waits for approval. Opening the page writes nothing.
-- **Candidates** (`?tab=queue`, linked above the list with their number): queued by the lessons-intake job. Edit each one, then Accept,
-  Merge into a lesson, or Reject. Each shows where it came from (copy the full
-  path, or show it in Explorer), its detail, and a suggestion when `dodd:improve`
-  left one: **Use the suggested draft** fills the fields. `?suggested=<action>`
-  filters by the suggested action. Below them, **Held back (n)** lists the new
-  candidates the weekly budget did not offer yet (at most 5 are offered in any
-  7 days), in the order they will be offered, each with **Admit now**; a
-  candidate seen in several sessions says so ([lessons.md](lessons.md), "The queue").
+- **What waits** is decided in Review and only linked above the list, with its number: the lesson candidates
+  (`/review?kind=candidate`) and the changes of lessons (`/review?kind=lesson`). A single one opens at once. The old
+  addresses of the queue (`?tab=queue`, `?candidate=<id>`) lead there. A candidate isn't edited on the page any more: Accept writes
+  its own wording, "Ask for changes" sends a note, and `lessons.mjs accept` takes other texts (`--use-suggestion`: the advised ones).
+- **What the last intake could not read** is named above the list, file by file, with the reason
+  ([lessons.md](lessons.md), "The queue").
 - **Lesson approval** moved to Review in v0.53 (Q84): `/review/lessons` (frames 0161 and
   0129); `/library/lessons?tab=pending` redirects there, and a line above the Lessons list links there. The waiting changes are a narrow
   list; the selected one (`?lesson=<id>`, else the first) sits beside it (on a phone it opens on
@@ -1884,6 +1887,18 @@ shared with the acceptance runner.
 | `--examples` | With `--serve-only`, populate the read-only copy with a lesson candidate, an improvement proposal and a sample project app with no grants. |
 | `--keep`, `--out <dir>`, `--browser <exe>`, `--concurrency <n>` | Keep the workspaces; put screenshots and server logs in `<dir>`; use this Chrome or Edge; spec files at once (default 3; 2 on a machine with fewer than 4 CPUs). |
 
+**A workspace as big and uneven as a real one:** 133 open tasks, 579 next steps, 64 proposals, 200 sessions, 34 active missions.
+No test run builds it unasked. From `apps/control-plane`:
+
+```bash
+node --import tsx e2e/fixtures/e2e-workspace.ts lab <dir> [<scenario>...]
+```
+
+It prints the environment to start a dashboard with (`root` is its `DODD_HOME`). Take all of it: `DODD_SCHEDULER=0` keeps the
+made-up jobs from really running, and some of them would ask Claude. A scenario makes one thing go wrong: `job-fails`,
+`step-drifts`, `proposal-stale`, `release-waits`, `task-overdue`, `pack-breaks`. The same `E2E_NOW` gives the same files.
+`scripts/lab-size.selftest.ts` reads every count and scenario back as the dashboard does; only next steps, which no page reads, are counted in the files.
+
 A failing step saves a screenshot to `<tmp>/dodd-e2e/<run>/out` (the path is printed), and the
 failure message names every violation it found.
 
@@ -2060,7 +2075,7 @@ notice; newest first within a severity.
 | `tasks:ready-for-agent` | notice | Owner `ai`, a status in the `open` category, with a `## Brief`. |
 | `sessions:untracked` | notice | Untracked interactive sessions in the last 7 days. |
 | `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the recurring lessons. |
-| `lessons:candidates` | notice | Lesson candidates waiting on the Lessons page. |
+| `lessons:candidates` | notice | Lesson candidates waiting in Review. |
 | `lessons:approvals` | notice | Lesson changes waiting for approval. Opens Review > Lessons. |
 | `lessons:errors` | notice | Lesson files that do not validate (left out of the hooks). |
 | `reports:today` | notice | Unread reports dated today. |
@@ -2181,6 +2196,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
 | `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
+| `GET /lesson?id=` | One lesson in full, for its panel: its text, numbers, recurrences and sources. Not under `/lessons/`, where every name is a lesson's. |
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |
 | `GET /activity?days&kinds&limit` | Activity events. |
 | `GET /brief[?format=json]` | The short brief that the MCP `dodd_brief` returns, at most 3000 characters (the MCP server passes it on unchanged). Sections shrink in turn instead of the end being cut; sources the dashboard could not read are named as unknown. |

@@ -236,8 +236,8 @@ It checks:
 - Antigravity (optional): the home checked by `agy-sync`, the Dodd plugin and
   generated instructions. Pass `--agy-home <dir>` to check a specific isolated
   provider from another shell ([antigravity.md](antigravity.md)).
-- the lessons, lesson approval (`lesson approval`: the changes waiting on the
-  Lessons page's Pending tab, no baseline yet, or a damaged
+- the lessons, lesson approval (`lesson approval`: the changes waiting in
+  Review, no baseline yet, or a damaged
   `.dodd/lessons/activations.json`; [lessons.md](lessons.md), "Approving lesson
   changes"), pending migrations, each pack's `requires.core`, and the running
   dashboard.

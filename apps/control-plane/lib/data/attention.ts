@@ -257,7 +257,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${input.lessons.pending} lesson candidate${input.lessons.pending === 1 ? "" : "s"} to review`,
         reason: "accept, merge or reject them; nothing becomes a lesson until you do",
-        href: "/library/lessons?tab=queue",
+        href: "/review?kind=candidate",
         source: "lessons",
       });
     }
@@ -279,7 +279,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${n} lesson change${n === 1 ? "" : "s"} waiting for approval`,
         reason: "the last approved version stays active until you approve the change in Review",
-        href: "/review/lessons",
+        href: "/review?kind=lesson",
         source: "lessons",
       });
     }
@@ -300,7 +300,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${n} session log${n === 1 ? "" : "s"} or report${n === 1 ? "" : "s"} could not be read into the lessons queue`,
         reason: "the rest was read; fix the listed fields and the next intake reads it again",
-        href: "/library/lessons?tab=queue",
+        href: "/library/lessons",
         source: "lessons",
       });
     }
@@ -351,7 +351,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         id: "tasks:ready-for-agent",
         severity: "notice",
         title: `${ready.length} task${ready.length === 1 ? "" : "s"} ready for an agent`,
-        reason: "AI-covered tasks with a brief; copy the launch command from the task",
+        reason: "Each has a brief, and no agent has begun it",
         href: "/tasks",
         source: "tasks",
       });
