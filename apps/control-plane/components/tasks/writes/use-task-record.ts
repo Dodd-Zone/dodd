@@ -22,19 +22,21 @@ export function useTaskRecord(id: string, initial: Task | null, notes: TaskNotes
    * notes save: those notes are the new base, and text typed since stays a draft. `rebase` (the first read
    * from disk) takes an older stored draft, saved without its base, as typed over the file's notes.
    * Otherwise a draft keeps its base, and saved notes that moved on under it are a conflict to resolve.
+   * The file has line breaks around the notes that nobody typed: when only those differ, the text box keeps its text.
    */
   const adopt = useCallback(
     (next: Task, opts: { sent?: string; rebase?: boolean } = {}) => {
       taskRef.current = next;
       setTask(next);
       const typed = bodyRef.current;
-      if (opts.sent !== undefined) setNotes(typed === opts.sent ? next.body : typed, next.body);
+      const shown = sameNotes(typed, next.body) ? typed : next.body;
+      if (opts.sent !== undefined) setNotes(typed === opts.sent ? shown : typed, next.body);
       // No draft: follow the saved notes. On the first read, also drop a stored draft that holds nothing new
       // (a plain-text draft from before the base was stored, equal to the notes it was typed over).
-      else if (sameNotes(typed, baseRef.current)) setNotes(next.body, next.body, Boolean(opts.rebase));
+      else if (sameNotes(typed, baseRef.current)) setNotes(shown, next.body, Boolean(opts.rebase));
       // The draft is already what is saved (its save landed but the reply was lost, or another tab saved the same).
       else if (sameNotes(typed, next.body)) {
-        setNotes(next.body, next.body);
+        setNotes(shown, next.body);
         // A leftover draft opened the form; nothing is left to edit, so show the task as usual (unless typing began).
         const inForm = document.activeElement instanceof HTMLElement && document.activeElement.closest(".tk-detail");
         if (opts.rebase && openedForDraft.current && !inForm) setEditing(false);

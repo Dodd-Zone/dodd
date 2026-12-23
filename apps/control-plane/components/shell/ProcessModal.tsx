@@ -17,6 +17,7 @@ import { showNotice } from "@/components/shell/AppDialog";
 import { contentView } from "@/lib/content-model-client";
 import { kindLabel } from "@/lib/kind-meta";
 import { Select } from "@/components/primitives/Select";
+import { useTyped } from "@/lib/typed-text";
 
 const TASK = "@task";
 
@@ -38,23 +39,30 @@ interface Result {
 // An inbox item can be filed as any capturable kind except another inbox item.
 const processKinds = () => contentView().captureKinds.filter((k) => k !== "inbox-item");
 
+interface Typed {
+  toKind: string;
+  domainPick: string;
+  toSlug: string;
+  title: string | null;
+}
+const NOTHING: Typed = { toKind: TASK, domainPick: "", toSlug: "", title: null };
+
 export function ProcessModal() {
   const { processOpen, processId, closeProcess, fireRefresh } = useShellUI();
-  const [toKind, setToKind] = useState("");
-  const [domainPick, setDomainChoice] = useState("");
-  const [toSlug, setToSlug] = useState("");
+  // Kept for each note until it is processed or cancelled. Without a title of your own it is the note's.
+  const [typed, setTyped] = useTyped<Typed>(`process:${processId}`, NOTHING);
+  const { toKind, domainPick, toSlug } = typed;
+  const change = (part: Partial<Typed>) => setTyped((now) => ({ ...now, ...part }));
   const [busy, setBusy] = useState(false);
-  const [taskTitle, setTaskTitle] = useState("");
+  const [noteTitle, setNoteTitle] = useState("");
+  const taskTitle = typed.title ?? noteTitle;
   const [original, setOriginal] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const dialogRef = useModalFocus<HTMLDivElement>(processOpen, closeProcess);
 
   useEffect(() => {
     if (!processOpen) return;
-    setToKind(TASK);
-    setDomainChoice("");
-    setToSlug("");
-    setTaskTitle("");
+    setNoteTitle("");
     setOriginal(null);
     setResult(null);
     // The note's own words, for the preview and the task title.
@@ -65,7 +73,7 @@ export function ProcessModal() {
         const note = d.notes?.find((n) => n.id === processId);
         if (cancelled || !note) return;
         setOriginal(note.text);
-        setTaskTitle(note.title);
+        setNoteTitle(note.title);
       })
       .catch(() => undefined);
     return () => {
@@ -97,6 +105,7 @@ export function ProcessModal() {
         });
         setResult({ what: "item", key: r.id, id: r.id, title: kindLabel(toKind), href: `/library?item=${encodeURIComponent(r.id)}`, counts: r.counts, repeated: false, gone: false });
       }
+      setTyped(NOTHING);
       fireRefresh();
     } catch (err) {
       void showNotice((err as Error).message, { title: asTask ? "Could not create the task" : "Move failed" });
@@ -170,26 +179,26 @@ export function ProcessModal() {
                 aria-label="Process as"
                 value={toKind}
                 options={[{ value: TASK, label: "Task" }, ...processKinds().map((k) => ({ value: k, label: kindLabel(k) }))]}
-                onChange={setToKind}
+                onChange={(kind) => change({ toKind: kind })}
                 autoFocus
               />
             </label>
             {asTask ? (
               <label>
                 Task title
-                <input id="process-title-input" type="text" autoComplete="off" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} />
+                <input id="process-title-input" type="text" autoComplete="off" value={taskTitle} onChange={(e) => change({ title: e.target.value })} />
               </label>
             ) : (
               <>
                 {domains && (
                   <label id="process-domain-row">
                     Domain
-                    <Select id="process-domain" aria-label="Domain" value={domain} options={domains.map((d) => ({ value: d, label: d }))} onChange={setDomainChoice} />
+                    <Select id="process-domain" aria-label="Domain" value={domain} options={domains.map((d) => ({ value: d, label: d }))} onChange={(domain) => change({ domainPick: domain })} />
                   </label>
                 )}
                 <label>
                   Slug (optional — defaults to filename)
-                  <input id="process-slug" type="text" placeholder="kebab-case-slug" autoComplete="off" value={toSlug} onChange={(e) => setToSlug(e.target.value)} />
+                  <input id="process-slug" type="text" placeholder="kebab-case-slug" autoComplete="off" value={toSlug} onChange={(e) => change({ toSlug: e.target.value })} />
                 </label>
               </>
             )}
@@ -211,7 +220,7 @@ export function ProcessModal() {
               </>
             ) : (
               <>
-                <button type="button" id="process-cancel" className="btn" onClick={closeProcess}>
+                <button type="button" id="process-cancel" className="btn" onClick={() => { setTyped(NOTHING); closeProcess(); }}>
                   Cancel
                 </button>
                 <button type="submit" id="process-submit" className="btn primary" disabled={!toKind || (asTask && !taskTitle.trim())} aria-disabled={busy || undefined}>

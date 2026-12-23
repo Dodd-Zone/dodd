@@ -153,6 +153,24 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
     assert.equal((await read(t.id)).body, "\nhello world\n", "the notes typed during the field save were not saved");
   }
 
+  // The same with nothing typed until the reply is in: the text box keeps "hello", without the line breaks of the file,
+  // so what is typed next goes on in the same line.
+  {
+    const t = await open();
+    const notes = page.getByLabel("Notes");
+    await notes.fill("hello");
+    await write(() => notes.press("Control+s"));
+    await page.getByLabel("Estimate").fill("30m");
+    await write(() => page.getByLabel("Estimate").press("Tab"));
+    await eventually(async () => assert.equal(await state(), "Saved"));
+    assert.equal(await notes.inputValue(), "hello", "saving another field changed the text of the notes");
+    await notes.press("Control+End");
+    await notes.pressSequentially(" world");
+    await done().click();
+    await readMode();
+    assert.equal((await read(t.id)).body, "\nhello world\n", "the notes typed after the field save are on another line");
+  }
+
   // V60-11, a failed save: the field keeps the typed text beside the error.
   {
     await open();
