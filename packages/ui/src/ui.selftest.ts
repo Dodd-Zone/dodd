@@ -26,6 +26,7 @@ import './fields.selftest.ts';
 import './schedule.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
+import './board.selftest.ts';
 import './feedback.selftest.ts';
 import './panels.selftest.ts';
 import './decisions.selftest.ts';
@@ -289,7 +290,7 @@ Object.assign(COMPONENT_CSS, { metric: 'metric', sparkline: 'sparkline', 'value-
 Object.assign(COMPONENT_CSS, { 'run-dots': 'run-dots', 'health-strip': 'health-strip', 'flow-chart': 'flow-chart' });
 
 // Rows and lists.
-Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton' });
+Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 'toolbar', 'show-more': 'show-more', 'empty-state': 'empty', skeleton: 'skeleton', board: 'board' });
 
 // Feedback and forms.
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });

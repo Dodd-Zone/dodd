@@ -44,14 +44,19 @@ const OPEN = "open";
 const CLOSED = "closed";
 const CLOSED_DAYS = [7, 14, 30];
 
-export const TASK_GROUPS = ["project", "status", "priority", "owner"] as const;
+export const TASK_GROUPS = ["project", "status", "priority", "owner", "due"] as const;
 export type TaskGroup = (typeof TASK_GROUPS)[number];
 
 /** The group of the files that can't be read. No project, status or owner is known of them, so none of those counts them. */
 export const UNREADABLE = "can't be read";
 
-/** The group of a task: a project's key (also for a task still filed under its former name), a status or priority id, or an owner. NONE without one. */
-export function groupOf(view: Pick<TasksView, "projects">, by: TaskGroup): (task: Task) => string {
+/** The groups by due date, in their order. NONE is a task without a date. A finished one is due no more. */
+export const DUE_GROUPS: Record<string, string> = { overdue: "Overdue", week: "This week", later: "Later", [NONE]: "No date", closed: "Closed" };
+const dueGroup = (t: Task, today: string) => (!isOpen(t) ? "closed" : !t.due ? NONE : t.due < today ? "overdue" : t.due <= addDays(today, CLOSE_DAYS) ? "week" : "later");
+
+/** The group of a task: a project's key (also for a task still filed under its former name), a status or priority id, an owner, or one of DUE_GROUPS. NONE without one. */
+export function groupOf(view: Pick<TasksView, "projects"> & Partial<Pick<TasksView, "today">>, by: TaskGroup): (task: Task) => string {
+  if (by === "due") return (t) => (t.broken ? UNREADABLE : dueGroup(t, view.today ?? ""));
   const keyOf = projectKeyOfChoices(view.projects);
   return (t) => (t.broken ? UNREADABLE : (by === "project" ? keyOf(t.project) : t[by]) || NONE);
 }
@@ -65,10 +70,17 @@ export function groupsByDate(order: readonly string[], tasks: Task[], of: (task:
 }
 
 /** A closed task's day, in the workspace's zone. "" when it can't be read. */
-const closedOn = (t: Task, timeZone?: string) => {
+export const closedOn = (t: Task, timeZone?: string) => {
   const at = t.done_at ?? t.updated;
   return at.includes("T") ? stampInZone(at, timeZone).slice(0, 10) : at.slice(0, 10);
 };
+
+/** The status of a task as the page shows it. One that the settings don't have counts as open everywhere, so it is with the first of those: list, board and counts agree. */
+export function statusIn(statuses: readonly TaskStatusDef[]): (task: Task) => string {
+  const ids = new Set(statuses.map((s) => s.id));
+  const first = statuses.find((s) => s.category === "open")?.id ?? "";
+  return (t) => (ids.has(t.status) ? t.status : isOpen(t) ? first : "");
+}
 
 /** A file that can't be read comes first, whatever the order: when it is due is not known. */
 const ranked = (compare: (a: Task, b: Task) => number) => (a: Task, b: Task) => Number(Boolean(b.broken)) - Number(Boolean(a.broken)) || compare(a, b) || compareTasks(a, b);
@@ -81,10 +93,7 @@ export function taskFields(view: TasksView | undefined, board = false): ListFiel
   /** What a file that can't be read answers to a filter: nothing. */
   const known = (of: (t: Task) => string | string[]) => (t: Task) => (t.broken ? [] : of(t));
   const formerly = new Map(projects.map((p) => [p.value, p.labels ?? []]));
-  const ids = new Set(statuses.map((s) => s.id));
-  const first = statuses.find((s) => s.category === "open")?.id ?? "";
-  /** One that the settings don't have counts as open everywhere, so it is with the first of those: the list agrees with the counts. */
-  const statusIn = (t: Task) => (ids.has(t.status) ? t.status : isOpen(t) ? first : "");
+  const statusOf = statusIn(statuses);
   return {
     q: search("Search tasks", (t) => [t.id, t.key, t.title, t.project, projects.find((p) => p.value === projectOf(t))?.name, ...(t.labels ?? []), t.body]),
     project: choose("Project", [...projects.map((p) => p.value).filter((key) => key !== NONE), NONE], known((t) => [projectOf(t), ...(formerly.get(projectOf(t)) ?? [])]), "No project"),
@@ -97,7 +106,7 @@ export function taskFields(view: TasksView | undefined, board = false): ListFiel
         { value: CLOSED, label: "Closed" },
       ],
       // Open as long as nobody can say otherwise: a file that can't be read is on the page as it opens.
-      (t) => [isOpen(t) ? OPEN : CLOSED, ...(t.broken || t.status === OPEN || t.status === CLOSED ? [] : [statusIn(t)])],
+      (t) => [isOpen(t) ? OPEN : CLOSED, ...(t.broken || t.status === OPEN || t.status === CLOSED ? [] : [statusOf(t)])],
       board ? "" : OPEN,
     ),
     due: linked("Due", { overdue: "overdue", today: "today", week: "this week", none: "no date" }, known((t) => {

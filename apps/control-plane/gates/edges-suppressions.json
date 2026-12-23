@@ -34,11 +34,6 @@
       "count": 3
     }
   },
-  "apps/control-plane/app/styles/tasks.css": {
-    "coloured-edge": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/styles/today.css": {
     "coloured-edge": {
       "count": 2

@@ -1,7 +1,7 @@
 "use client";
 
 // The Tasks list (frame 0035, phone 0036): which tasks exist, and where each one stands. A row opens the task beside the list.
-// ?view=board draws the found tasks as today's board instead. What can be filtered is lib/pages/task-fields.ts.
+// ?view=board draws the found tasks as a board instead. What can be filtered is lib/pages/task-fields.ts.
 // Pinned by scripts/tasks-list.selftest.ts and e2e/specs/30-tasks-list.spec.mjs.
 
 import { useEffect, useState } from "react";
@@ -13,13 +13,13 @@ import { ListPage } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { ViewTabs } from "@/components/page/ViewTabs";
-import { filterHref, NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
+import { filterHref, NONE, one, pushFilters, readFilters, writeFilters } from "@/lib/filter-params";
 import { matching, specOf } from "@/lib/pages/list-spec";
-import { groupOf, groupsByDate, priorityWords, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
+import { DUE_GROUPS, groupOf, groupsByDate, priorityWords, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
 import { counted, firstNames } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
 import { dateInZone } from "@/lib/zone-time";
-import { BoardView } from "./board/BoardView";
+import { TaskBoard } from "./board/TaskBoard";
 import { CreateTask } from "./create/CreateTask";
 import { TASK } from "./task/TaskPanel";
 
@@ -33,6 +33,7 @@ const fileOf = (t: Task) => `content/${t.path}`;
  */
 function headOf(view: TasksView, by: TaskGroup, id: string, tasks: Task[], found: Task[]): Omit<GroupHeaderProps, "children"> {
   if (id === UNREADABLE) return { label: "Can't be read", level: 2, count: found.length };
+  if (by === "due") return { label: DUE_GROUPS[id] ?? id, level: 2, count: found.length };
   const names = { project: "No project", status: id, priority: "No priority", owner: id === "ai" ? "Agent" : "Me" };
   const known = by === "project" ? view.projects.find((p) => p.value === id && p.group === "project")?.value : by === "status" ? view.statuses.find((s) => s.id === id)?.label : by === "priority" ? view.priorities.filter((p) => p.id === id).map(priorityWords)[0] : undefined;
   const label = known ?? (id === NONE || by === "owner" ? names[by] : id);
@@ -49,7 +50,8 @@ function headOf(view: TasksView, by: TaskGroup, id: string, tasks: Task[], found
 function Unreadable({ view, board, query }: { view: TasksView; board: boolean; query: URLSearchParams }) {
   const { q: _q, sort: _sort, ...filters } = taskFields(view, board);
   const broken = view.rows.filter((t) => t.broken);
-  if (!broken.length || matching(filters, readFilters(specOf(filters), query), broken).length) return null;
+  // Whether it answers to them or not, it has no column on the board.
+  if (!broken.length || !board && matching(filters, readFilters(specOf(filters), query), broken).length) return null;
   const sources = broken.map((t) => ({ name: fileOf(t), reason: `${t.broken}. Its project, owner and status are not known. Repair the file by hand.` }));
   return <InlineAlert tone="partial" text={`${counted(broken.length, "task file")} can't be read: ${firstNames(sources.map((s) => s.name))}`} sources={sources} />;
 }
@@ -72,12 +74,12 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
 
   const shape = readFilters(SHAPE, query);
   const board = shape.view === "board";
-  const usual = board ? NONE : "project";
-  // Every status is a column of the board already, so lanes by status would say it twice.
-  const group = ((!(board && shape.group === "status") && shape.group) || usual) as TaskGroup | typeof NONE;
+  // The columns of the board are its groups.
+  const group = (board ? NONE : shape.group || "project") as TaskGroup | typeof NONE;
   const refresh = () => void refreshWhenBack(router);
 
-  const show = (view: string) => writeFilters(SHAPE, { view, group: "" });
+  // Back returns to the view before.
+  const show = (view: string) => pushFilters(SHAPE, { view, group: "" });
   const viewAt = (view: string) => filterHref(SHAPE, `${path}?${query}`, { view, group: "" });
   const views = <ViewTabs views={[{ id: "list", label: "List", icon: "list", href: viewAt("list") }, { id: "board", label: "Board", icon: "layout-kanban", href: viewAt("board") }]} current={shape.view} onSelect={show} />;
   /** The projects as in the settings, then labels that are no project there. By due date they stand by their first task: what is overdue is not below a project without a date. */
@@ -90,7 +92,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
     const order = [...new Set([...known, ...found.map(of).filter((id) => id !== NONE), NONE])];
     return values.sort === "due" ? groupsByDate(order, found, of) : order;
   };
-  const choices = [...TASK_GROUPS, NONE].filter((g) => g !== group && !(board && g === "status"));
+  const choices = board ? [] : [...TASK_GROUPS, NONE].filter((g) => g !== group);
 
   return (
     <ListPage<TasksView>
@@ -101,7 +103,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       events="/api/roadmaps/events"
       groups={(read) => (group === NONE ? undefined : {
         of: groupOf(read, group),
-        order: [UNREADABLE, ...(group === "project" ? projectsOf(read) : group === "owner" ? ["me", "ai"] : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
+        order: [UNREADABLE, ...(group === "project" ? projectsOf(read) : group === "owner" ? ["me", "ai"] : group === "due" ? Object.keys(DUE_GROUPS) : (group === "status" ? read.statuses : read.priorities).map((x) => x.id)), NONE],
         head: (id, tasks, found) => headOf(read, group, id, tasks, found),
         keep: `tasks:${group}`,
       })}
@@ -115,7 +117,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
           owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={stateOf(t, read.statuses, dateInZone(clock.now, clock.timeZone))}
         />
       )}
-      draw={board ? (tasks, { today, ...read }) => <BoardView tasks={tasks} today={today} meta={read} group={group} selected={task.record.id} onOpen={task.go} onChanged={refresh} /> : undefined}
+      draw={board ? (tasks, read, clock) => <TaskBoard tasks={tasks} view={read} clock={clock} link={task.link} reread={refresh} /> : undefined}
       toolbar={{
         view: board ? views : <span data-part="wide">{views}</span>,
         action: <Button variant="primary" icon="plus" aria-haspopup="dialog" onClick={() => setAdding(true)}>Create task</Button>,
@@ -124,13 +126,13 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
             <Menu
               items={[
                 { id: "view", icon: board ? "list" : "layout-kanban", label: board ? "Show as a list" : "Show as a board" },
-                ...choices.map((g) => ({ id: g, icon: "folders" as const, label: g === NONE ? "No groups" : `Group by ${g}` })),
+                ...choices.map((g) => ({ id: g, icon: "folders" as const, label: g === NONE ? "No groups" : `Group by ${g === "due" ? "due date" : g}` })),
                 { id: "settings", icon: "settings", label: "Task settings" },
               ]}
               onSelect={(id) => {
                 if (id === "settings") router.push("/tasks/settings");
                 else if (id === "view") show(board ? "list" : "board");
-                else writeFilters(SHAPE, { group: id === usual ? "" : id });
+                else writeFilters(SHAPE, { group: id === "project" ? "" : id });
               }}
             />
           </span>

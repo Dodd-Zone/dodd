@@ -663,37 +663,6 @@
       "count": 7
     }
   },
-  "apps/control-plane/components/tasks/WeekPlan.tsx": {
-    "dodd/legacy-class": {
-      "count": 22
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/board/BoardCard.tsx": {
-    "dodd/legacy-class": {
-      "count": 11
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/board/BoardView.tsx": {
-    "dodd/legacy-class": {
-      "count": 17
-    }
-  },
-  "apps/control-plane/components/tasks/marks/NoTasksYet.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/marks/TaskMarks.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
   "apps/control-plane/components/tasks/panel/BlurInput.tsx": {
     "dodd/raw-input": {
       "count": 1
@@ -774,19 +743,6 @@
     },
     "dodd/raw-button": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/today/TodayRows.tsx": {
-    "dodd/legacy-class": {
-      "count": 22
-    },
-    "dodd/raw-button": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/today/TodayView.tsx": {
-    "dodd/legacy-class": {
-      "count": 6
     }
   },
   "apps/control-plane/components/today/AnswerUndo.tsx": {

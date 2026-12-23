@@ -1,11 +1,10 @@
-// What the task panel and the board send, and what they keep when the server refuses: saves with the
-// revision they started from, a conflict, the delete, a board move and a comment. The hooks are read
+// What the task panel sends, and what they keep when the server refuses: saves with the
+// revision they started from, a conflict, the delete and a comment. The hooks are read
 // through a server render, so their refs and callbacks are real; effects and re-renders do not run.
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useEditMode } from "@/components/tasks/panel/use-edit-mode";
-import { useBoardMove } from "@/components/tasks/writes/use-board-move";
 import { useFieldEdits } from "@/components/tasks/writes/use-field-edits";
 import { useTaskComments } from "@/components/tasks/writes/use-task-comments";
 import { useTaskNotes } from "@/components/tasks/writes/use-task-notes";
@@ -150,24 +149,6 @@ async function main() {
     await saves.remove("T-0001");
     assert.deepEqual(sent.map((s) => s.method), ["DELETE", "DELETE"]);
     assert.deepEqual([calls.changed, calls.closed, kept.size], [1, 1, 0]);
-  }
-  {
-    // A card dropped elsewhere: status and lane in one patch with the card's revision; dropped where it was, nothing.
-    sent.length = 0;
-    let changed = 0;
-    const card = task({ priority: "p1" });
-    const lanes = [
-      { id: "p1", label: "P1", tasks: [card] },
-      { id: "p2", label: "P2", tasks: [] },
-    ];
-    const { move } = mount(() => useBoardMove({ tasks: [card], group: "priority", lanes, onChanged: () => void changed++ }));
-    await move("T-0001", "todo", "p1");
-    assert.equal(sent.length, 0);
-    replies.push({ body: card }, { status: 409, body: { error: "stale", current: card } });
-    await move("T-0001", "doing", "p2");
-    assert.deepEqual(sent[0].body, { status: "doing", priority: "p2", ifUpdated: "r1" });
-    await move("T-0001", "doing", "p1");
-    assert.equal(changed, 2, "a refused move reloads the board too");
   }
   {
     // A comment goes out trimmed; an empty one does not go out.

@@ -40,6 +40,9 @@ export function useChange() {
   return useChangeOf(useContext(RecordContext));
 }
 
+/** Why a change failed, in words. A browser's own for "no answer" are "Failed to fetch" and the like. */
+export const reasonOf = (err: unknown): string => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (err instanceof Error && err.message) || "The change did not go through");
+
 /** For the kit, which stands around the record. */
 export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> | null) {
   const router = useRouter();
@@ -56,9 +59,7 @@ export function useChangeOf(record: Pick<OpenedRecord, "id" | "title" | "read"> 
   const change = async (send: () => Promise<unknown>, words = record ? `“${record.title}” was not changed` : "The change was not saved"): Promise<boolean> => {
     const mine = ++last.current;
     set({ busy: true, error: null });
-    // A browser's own words for "no answer" are "Failed to fetch" and the like.
-    const why = (err: unknown) => (err instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : err instanceof Error && err.message);
-    const failed = await send().then(() => null, (err: unknown) => why(err) || "The change did not go through");
+    const failed = await send().then(() => null, reasonOf);
     if (changed) changed();
     else void refreshWhenBack(router);
     await record?.read();

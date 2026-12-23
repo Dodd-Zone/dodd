@@ -6,6 +6,8 @@ import { isTypingTarget, singleKeyAllowed } from "@/lib/shortcuts";
 const LINK = "a[data-part='title']";
 /** Where the record stands beside its list, and not over it. As in app/styles/dodd-page.css. */
 export const BESIDE = "(min-width: 1241px)";
+/** One record in the list: a row, or a card of a board. */
+export const RECORD = ":is(.dodd-row, .dodd-board [data-part='card'])";
 
 export interface OpenRecord<R> {
   /** Its id, while one is open. */
@@ -27,7 +29,7 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   const all = () => Array.from(list.current?.querySelectorAll<HTMLElement>(LINK) ?? []);
 
   useLayoutEffect(() => {
-    if (drawn) all()[at]?.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
+    if (drawn) all()[at]?.closest(RECORD)?.scrollIntoView({ block: "nearest" });
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
   // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
@@ -63,7 +65,7 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     if (!next) return; // past the last row, or no rows at all (a board): the page scrolls as it does without this
     e.preventDefault();
     next.focus({ preventScroll: true });
-    next.closest(".dodd-row")?.scrollIntoView({ block: "nearest" });
+    next.closest(RECORD)?.scrollIntoView({ block: "nearest" });
     const to = ids[links.indexOf(next)];
     if (id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
       stepped.current = to;

@@ -116,7 +116,7 @@
   },
   "apps/control-plane/app/styles/shell.css": {
     "selector-disallowed-list": {
-      "count": 33
+      "count": 32
     }
   },
   "apps/control-plane/app/styles/state-kit.css": {
@@ -141,7 +141,7 @@
   },
   "apps/control-plane/app/styles/tasks.css": {
     "selector-disallowed-list": {
-      "count": 368
+      "count": 246
     }
   },
   "apps/control-plane/app/styles/text.css": {

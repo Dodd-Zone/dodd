@@ -28,6 +28,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/run-dots`, `/health-strip`, `/flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
 | `@dodd/ui/row`, `/row/presets`, `/row/html`, `/row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
 | `@dodd/ui/disclosure`, `/disclosure/html`, `/disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
+| `@dodd/ui/board`, `/board.css` | `<Board columns={…} cards={…} onMove={…} />`: cards in columns, one for each status (React only). See "Boards". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
@@ -543,6 +544,37 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 
 `src/examples/rows.tsx` and `src/examples/lists.tsx` have the examples, `src/rows.selftest.ts` and `src/lists.selftest.ts` the self-tests, and `24-ui-rows.spec.mjs` and `25-ui-lists.spec.mjs` in
 `apps/control-plane/e2e/specs/` the browser tests.
+
+## Boards
+
+The same contract. A **Board** shows records as cards in columns, one column for each status, and lets a card go to another one.
+
+```tsx
+<Board
+  label="Tasks by status"
+  columns={[{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done', note: 'last 14 days', empty: 'Nothing finished lately' }]}
+  cards={tasks.map((t) => ({ id: t.id, column: t.status, recordKey: t.key, title: t.title, href: t.href, foot: <OwnerMark owner={t.owner} /> }))}
+  onMove={(id, column) => save(id, column)}
+  as={Link}
+/>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Board** (`board.css`, `key.css`) | `label`, `columns` (`id`, `label`, `note`, `empty`), `cards` (`id`, `column`, `recordKey`, `title`, `href`, `linkProps`, `selected`, `fixed`, `foot`, `state`), `onMove`, `as`, `headingLevel` | `--board-height`, `--board-column-width` | `columns`, `column`, `head`, `name`, `note`, `count`, `cards`, `card`, `top`, `handle`, `lock`, `title`, `foot`, `state`, `empty`, `ghost`, `spoken` |
+
+- It keeps no places: `onMove` says where a card was dropped, and the card stands there once the host gives back its new `column`. So the host decides what a
+  move that fails looks like, and says it in the card's `state` ("Not moved").
+- The cards of a column stand in the order in which they are given. After a move the card is scrolled into view, and what had the focus on it keeps it.
+- Three ways to move a card. A mouse takes it anywhere, a finger only by its handle, so that a finger on the card scrolls. With the keys, Space or Enter on the handle
+  lifts it, ← → Home and End choose a column, Space or Enter drops it, and Escape or leaving the handle puts it back. A screen reader hears each step.
+- `fixed` says why a card can't be moved: it then has a lock with these words. Without `onMove` no card has a handle.
+- The title is a link that covers the card, so `foot` and `state` hold text and marks, never a control.
+- Set `--board-height` where there may be many cards: they then scroll in their column. Below 208px a column (`--board-column-width`) the board scrolls sideways, and in a
+  place at most 560px wide it shows one column and a piece of the next. `data-more-before` and `data-more-after` say on which side there are more, for a fade of the host.
+- An empty column stays, with its `empty` words: a card can go there.
+
+`src/examples/boards.tsx` has the examples, `src/board.selftest.ts` the self-test and `apps/control-plane/e2e/specs/34-ui-board.spec.mjs` the browser tests.
 
 ## Feedback and forms
 

@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { buildBrief, type Task } from "@dodd/tasks";
 import { buildWorkPlan, liveByTask } from "../lib/data/today-plan.ts";
 import { buildSide, type SideInput } from "../lib/data/today-side.ts";
-import { groupTasks } from "../lib/tasks-view.ts";
 import { tasksAt } from "./lib/tasks-at.ts";
 import { countScope, projectCounts, projectKeyOfChoices, scopeHref } from "@dodd/tasks/selectors";
 import type { AttentionItem } from "../lib/data/attention.ts";
@@ -127,10 +126,6 @@ check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.labe
     // The short links of a project's page and of Overview: every open task of it, also a later one.
     assert.deepEqual([listedBy("/tasks?project=APP"), listedBy("/tasks?unfiled=1")], [["app", "old app"], ["unfiled"]]);
     assert.deepEqual(listedBy(scopeHref("open", { unfiled: true })), ["unfiled"]);
-  });
-  check("group by project puts an alias's tasks in its project's lane", () => {
-    const lanes = groupTasks(px, "project", { statuses: [], priorities: [], projects: choices });
-    assert.deepEqual(lanes.map((g) => [g.id, g.tasks.length]), [["APP", 2], ["misc", 1], ["", 1]]);
   });
 }
 

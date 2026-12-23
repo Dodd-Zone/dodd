@@ -16,7 +16,7 @@ flow("tasks.state", { kinds: ["desktop", "phone"], timeout: 180_000 }, async ({ 
     await go("/tasks");
     await search.fill("Orbit");
     await view("Board");
-    await page.locator(".tk-board").waitFor();
+    await page.locator(".dodd-board").waitFor();
     assert.deepEqual([asked("view"), asked("q"), await search.inputValue()], ["board", "Orbit", "Orbit"], "the typed search was dropped by the view switch");
     await view("List");
     await rows(page).first().waitFor();
