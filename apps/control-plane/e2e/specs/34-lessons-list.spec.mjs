@@ -234,6 +234,24 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
   });
 });
 
+// The dashboard goes away right after a check: the page stays, and shows the new date once it is back.
+flow("lessons.away", desktop, async ({ page, go }) => {
+  await restoring([lessonFile(ws, PRS), stateFile(ws, "queue.json"), stateFile(ws, "activations.json")], async () => {
+    await go(url(`?lesson=${PRS}`));
+    const date = panel(page).getByText("2026-12-01", { exact: true });
+    await date.waitFor();
+    await page.evaluate(() => { globalThis.same = true; });
+    await page.route("**/*", (r) => (r.request().method() === "POST" ? r.continue() : r.abort()));
+    await button(page, "Verified").press("Enter");
+    await expectToastAbove(page, "Verified today");
+    await page.waitForTimeout(1000); // Next would have left the page by then
+    assert.deepEqual([await page.evaluate(() => globalThis.same).catch(() => false), await date.count()], [true, 1]);
+    await page.unroute("**/*");
+    await date.waitFor({ state: "detached", timeout: 15_000 });
+    assert.equal(await page.evaluate(() => globalThis.same), true);
+  });
+});
+
 // What can't be read is named and is no 0, the rest stays; paused lessons are listed, and an empty list is empty.
 flow("lessons.unreadable", desktop, async ({ page, go }) => {
   const folder = path.join(ws, "content", "vault", "lessons");

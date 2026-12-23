@@ -222,7 +222,7 @@ function ShellInner({
 
   // Server-rendered data: re-running the server render is the refresh.
   function refresh() {
-    void refreshWhenBack(router);
+    void refreshWhenBack(router, true);
     fireRefresh();
   }
 

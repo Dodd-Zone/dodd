@@ -374,6 +374,16 @@ flow("missions.away", desktop, async ({ page, go }) => {
     await page.unroute("**/*");
     await eventually(async () => assert.equal(await button(page).innerText(), "On hold", "it catches up by itself"), { timeout: 15_000 });
     assert.equal(await page.evaluate(() => globalThis.same), true);
+    // Another build answers, or a sign-in in front of the dashboard: after a change the page is asked for all the same, so that Next loads it anew.
+    for (const [to, answer] of [["Active", { json: { buildId: "a-newer-one", roles: { web: { dev: false } } } }], ["On hold", { status: 302, headers: { location: "https://sign-in.invalid/" } }]]) {
+      await settled(page);
+      await page.route(/api\/health/, (r) => r.fulfill(answer));
+      const asked = page.waitForRequest((r) => r.url().includes("_rsc="));
+      await move(page, to);
+      await asked;
+      await page.unroute(/api\/health/);
+      await eventually(async () => assert.equal(await button(page).innerText(), to));
+    }
   } finally {
     done();
   }

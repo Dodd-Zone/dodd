@@ -4,12 +4,13 @@
 // and, inside that, by what it is for. A row opens the job beside the list. What a row's state is, and what ?status= finds, is one rule:
 // lib/job-health.ts. Pinned by scripts/jobs-list.selftest.ts and e2e/specs/33-jobs-list.spec.mjs.
 
+import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { InlineAlert, Row, RunDots, Status, Tag, Time, type RunState } from "@dodd/ui";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
 import { useOpenRecord } from "@/components/page/use-open-record";
 import type { Loading } from "@/components/page/use-page-view";
-import { useRefresh } from "@/components/page/use-refresh";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { purposeOf } from "@/lib/job-groups";
 import { jobRunner, jobStatus, jobSummary, whyOff } from "@/lib/job-health";
 import { scheduleWords, wouldRun } from "@/lib/job-schedule";
@@ -97,7 +98,8 @@ function SchedulerAlerts({ view: { rows, scheduler, paused, configError } }: { v
 }
 
 export function JobsList({ view }: { view?: Loading<JobsView> }) {
-  const [, refresh] = useRefresh();
+  const router = useRouter();
+  const refresh = () => void refreshWhenBack(router);
   const { id, open, close, link } = useOpenRecord("job");
   const pause = usePauseAll(view, refresh);
   const [typed, type] = useTypedJobs();

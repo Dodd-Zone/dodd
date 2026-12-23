@@ -378,6 +378,14 @@ flow("review.away", desktop, async ({ page, go }) => {
   await bar(page).getByText("No answer came, so it is not known whether this was applied").waitFor();
   await page.waitForTimeout(1000); // Next would have left the page by then
   assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, "the page is still there");
+  // Another build answers then: it is not loaded while the note is not saved.
+  const read = [];
+  page.on("request", (r) => { if (r.url().includes("_rsc=")) read.push(r.url()); });
+  await page.route(/api\/health/, (r) => r.fulfill({ json: { buildId: "a-newer-one", roles: { web: { dev: false } } } }));
+  await page.waitForResponse(/api\/health/);
+  await page.waitForTimeout(500);
+  assert.deepEqual([read, await noteOf(page).inputValue()], [[], "Not before spring."]);
+  await page.unroute(/api\/health/);
   await page.unroute("**/*");
   await press(page, "Check again");
   await bar(page).getByRole("alert").filter({ hasText: "It still waits, so nothing was decided." }).waitFor();

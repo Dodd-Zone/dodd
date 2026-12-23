@@ -117,6 +117,17 @@ flow("page.reads.roadmap", { server: "empty" }, async ({ page, go, kind }) => {
   } finally {
     fs.rmSync(offline);
   }
+
+  // The dashboard goes away right after its answer: the page stays, and reads the new state once it is back.
+  await page.evaluate(() => { globalThis.same = true; });
+  await page.route("**/*", (r) => (r.request().method() === "POST" ? r.continue() : r.abort()));
+  await press(page, "Refresh pull request states");
+  await page.waitForTimeout(1000); // Next would have left the page by then
+  assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true, "the page is still there");
+  await shows(page, /Refreshing…/);
+  await page.unroute("**/*");
+  await shows(page, /Pull request states checked just now/);
+  assert.equal(await page.evaluate(() => globalThis.same), true);
 });
 
 flow("page.reads.project", { server: "empty" }, async ({ page, go, kind }) => {

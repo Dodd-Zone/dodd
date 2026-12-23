@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { dateInZone } from "@/lib/zone-time";
-import { askDashboard, LOOK_MS, refreshWhenBack, useRefresh } from "./use-refresh";
+import { LOOK_MS, mayRead, refreshWhenBack, sameDashboard, useRefresh } from "./use-refresh";
 
 /** Changes that come together are one refresh. */
 const TOGETHER_MS = 150;
@@ -78,12 +78,13 @@ export function usePageRefresh(asOf: string | undefined, events?: string, source
     if (changes === read.current) return;
     let dropped = false;
     const look = async () => {
-      asked.current = changes;
-      before.current = newest.current;
-      const answer = await askDashboard();
+      const now = await (own.current ? mayRead : sameDashboard)();
       if (dropped) return;
-      if (answer === "same" || (answer === "other" && own.current)) latest.current();
-      else if (own.current) soon = setTimeout(look, LOOK_MS); // the event stream, which asks again for the others, is not on every page
+      if (now) {
+        asked.current = changes;
+        before.current = newest.current;
+        latest.current();
+      } else if (own.current) soon = setTimeout(look, LOOK_MS); // the event stream, which asks again for the others, is not on every page
     };
     let soon = setTimeout(look, own.current ? 0 : TOGETHER_MS);
     return () => {

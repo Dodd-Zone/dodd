@@ -86,7 +86,7 @@ export function ProjectAccessForm({ projectKey, artifact, revision, rows, canGra
         {problem ? (
           <p className="pj-problem pj-problem--panel" role="alert">
             {problem.text}
-            {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); router.refresh(); }}>Reload</button></> : null}
+            {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); void refreshWhenBack(router, true); }}>Reload</button></> : null}
           </p>
         ) : null}
       </section>

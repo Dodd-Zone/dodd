@@ -86,7 +86,7 @@ export function ProjectSettingsForm({ projectKey, revision, initial, tabs }: { p
       {problem?.section === section ? (
         <p className="pj-problem" role="alert">
           {problem.text}
-          {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); router.refresh(); }}>Reload</button></> : null}
+          {problem.stale ? <> <button type="button" className="pj-linkish" onClick={() => { setProblem(null); void refreshWhenBack(router, true); }}>Reload</button></> : null}
         </p>
       ) : null}
       <Button variant="primary" disabled={!ok || !dirty(section) || busy !== null} onClick={() => save(section)}>
