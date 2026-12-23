@@ -11,7 +11,7 @@ session ──> interaction-log.md (schema v2: recurrence-of, lesson-candidate)
    ^                 │
    │           lessons-intake (daily, free) ──> .dodd/lessons/queue.json
    │                                                   │
-   │                         /review: Accept · Merge · Reject
+   │       /review: Accept · Merge · Reject; /library/lessons: made stronger
    │                                                   │
    └── plugin hooks inject <── content/vault/lessons/<id>/README.md
 ```
@@ -1138,8 +1138,9 @@ node ops/scripts/lessons.mjs migrate gotcha "JQL queries returning"
 node ops/scripts/lessons.mjs migrate memory feedback_teamcity_rest_auth.md
 ```
 
-Each queues a candidate with a draft: edit its summary and triggers on the Lessons
-page, then accept it, or merge it into a lesson that already covers it. A known
+Each queues a candidate with a draft: accept it in Review, or merge it into a
+lesson that already covers it. `lessons.mjs accept` takes another summary
+(`--summary`) and other triggers (`--prompt`, `--draft-file`). A known
 issue keeps its row as the record of the bug; the lesson is what sessions get.
 
 `node ops/scripts/lessons.mjs migrate coverage` (`--json` for the data) says how

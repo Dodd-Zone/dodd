@@ -88,7 +88,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
   - `issue` or `task` (with layer, effort and impact);
   - `reject` when obsolete;
   - `keep` with the question.
-- **Each suggestion** is one or two sentences the user reads to decide on the Lessons and Proposals pages.
+- **Each suggestion** is one or two sentences the user reads to decide in Review.
 
 ### 6. Draft knowledge corrections
 

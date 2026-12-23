@@ -279,7 +279,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${n} lesson change${n === 1 ? "" : "s"} waiting for approval`,
         reason: "the last approved version stays active until you approve the change in Review",
-        href: "/review/lessons",
+        href: "/review?kind=lesson",
         source: "lessons",
       });
     }

@@ -787,7 +787,7 @@ section = 'Lessons';
     }
     else {
       const waiting = pendingApprovals(WS);
-      if (waiting.length) warn('lesson approval', `${waiting.length} change(s) wait for approval (${waiting.slice(0, 5).map((p) => p.id).join(', ')}${waiting.length > 5 ? ', ...' : ''}): node ops/scripts/lessons.mjs approve opens the Lessons page`);
+      if (waiting.length) warn('lesson approval', `${waiting.length} change(s) wait for approval (${waiting.slice(0, 5).map((p) => p.id).join(', ')}${waiting.length > 5 ? ', ...' : ''}): node ops/scripts/lessons.mjs approve opens them in Review`);
       else ok('lesson approval', `every lesson change is approved (${Object.keys(state.lessons).length} approved)`);
     }
   }
