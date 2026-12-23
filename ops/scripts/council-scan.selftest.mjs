@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { selftestEnv } from '../../packages/core-lib/src/test-env.mjs';
 import { LIMITS, PUBLIC_MESSAGE, REASONS, readResult, resultFile, runScan, scanPullRequest, scanRefusal, textDigest, validResult, wordList } from './lib/council-scan.mjs';
-import { NotChecked, parseEntries } from './lib/pr-objects.mjs';
+import { NotChecked, parseEntries, readObjects, timeLeft } from './lib/pr-objects.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = 'o/r';
@@ -86,6 +86,9 @@ commit('earlier', { from: 'stage', files: { 'docs/a.md': 'one\nzorblaxcorp\n', '
 commit('earlier', { files: { 'docs/a.md': 'one\ntwo\n' } });
 commit('renamed', { from: 'stage', files: { 'a.md': 'a\n', 'docs/zorblaxcorp.md': 'x\n' } });
 commit('renamed', { files: { 'docs/zorblaxcorp.md': null, 'docs/b.md': 'x\n' } });
+// one content under several names, also that of the allowlist, with others in between
+commit('copies', { from: 'stage', files: { 'a/one.md': 'x\nzorblaxcorp\n', 'b.md': 'b\n', 'copy.json': JSON.stringify(ALLOW), 'fixtures/one.md': 'x\nzorblaxcorp\n', 'z/one.md': 'x\nzorblaxcorp\n' } });
+commit('copies', { files: { 'b.md': 'plonk1z\n', 'late.md': 'x\nzorblaxcorp\n' }, message: 'Then\n\nzorblaxcorp\n' });
 // stage goes on, with a listed word where the allowlist permits it, and two branches from main take it in: `from` plus the files of the other side
 const NEXT = { 'fixtures/new.txt': 'zorblaxcorp\n', 'c.md': 'c\n' };
 commit('next', { from: 'stage', files: NEXT });
@@ -233,6 +236,25 @@ r = scan('crossed', { o: { baseSha: SHA.target } });
 check('after merges in both directions the files of the target branch are not read either', r.verdict === 'clean' && JSON.stringify(r.counts) === '{"files":0,"binary":0,"commits":1}', r);
 r = scan('file', { limits: { ...LIMITS, findings: 1 } });
 check('a long list is capped and stays found', r.verdict === 'found' && r.findings.length === 1, r);
+
+// --- contents are read in batches: how large they are changes nothing
+for (const [branch, o] of [['copies', {}], ['clean', {}], ['file', {}], ['path', {}], ['link', {}], ['wide', {}], ['allow', {}], ['earlier', {}], ['byhand', { baseSha: SHA.next }], ['kept', { baseSha: SHA.later }], ['stage', { base: 'main' }]]) {
+  const [whole, ...parts] = [LIMITS.batchBytes, 1, 30].map((batchBytes) => scan(branch, { o, limits: { ...LIMITS, batchBytes } })).map((x) => JSON.stringify([x.verdict, x.counts, x.findings]));
+  check(`one content at a time and a few at a time give the same result as all at once: ${branch}`, parts.every((x) => x === whole), [whole, ...parts]);
+}
+r = scan('copies', { limits: { ...LIMITS, batchBytes: 1 } });
+check('a content under several names is found under each of them', places(r).split(' ').sort().join(' ') === `/commit/${SHA.copies}/message:3 a/one.md:2 b.md:1 late.md:2 z/one.md:2` && JSON.stringify(r.counts) === '{"files":7,"binary":0,"commits":2}', r);
+{
+  const remote = { dir: at('remote'), env, remaining: timeLeft(60_000) };
+  const ids = ['a/one.md', 'b.md', 'copy.json'].map((f) => git(['rev-parse', `copies:${f}`]).trim());
+  const reader = () => readObjects(remote, ids, { ...LIMITS, batchBytes: 1 });
+  const code = (run) => { try { run(); return 'read'; } catch (e) { return e instanceof NotChecked ? e.code : 'error'; } };
+  const inOrder = reader();
+  check('contents come in their order, and one of them twice in a row', [ids[0], ids[0], ids[1], ids[2]].map((id) => inOrder.get(id).toString()).join('|') === `x\nzorblaxcorp\n|x\nzorblaxcorp\n|plonk1z\n|${JSON.stringify(ALLOW)}`);
+  check('a content that was not asked for in its order is not taken as read', code(() => inOrder.get(ids[0])) === 'listing' && code(() => reader().get(SHA.copies)) === 'listing');
+  check('a set of contents over the limit is known before one is read', code(() => readObjects(remote, ids, { ...LIMITS, totalBytes: 20 })) === 'limit' && code(() => readObjects(remote, [], LIMITS)) === 'read');
+  check('there is room for a release with 300 MB of file versions', LIMITS.totalBytes === 300 * 2 ** 20 && LIMITS.files === 20_000 && LIMITS.batchBytes <= 32 * 2 ** 20);
+}
 
 // --- a second run
 const first = scan('clean');
