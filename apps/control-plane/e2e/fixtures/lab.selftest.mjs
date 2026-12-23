@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { NOW, writeState } from "../lab/open.mjs";
+import { isAt, NOW, writeState } from "../lab/open.mjs";
 import { COMMON, find, LAB, pagesIn } from "../lab/rows.mjs";
 import { writeVersions } from "./versions.mjs";
 
@@ -24,6 +24,11 @@ for (const { row, page, states } of LAB) {
 assert.deepEqual(find(["P16", "loading"]).map((r) => [r.row, r.names]), [["P16", ["loading"]]]);
 assert.throws(() => find(["P16", "nonsense"]), /P16 has no state called "nonsense"\. It has: default, /);
 assert.throws(() => find(["P99"]), /no row called "P99"/);
+
+// A part that only a phone has, or only a wide window, is asked for nowhere else; a state can say it for itself.
+assert.deepEqual([{}, { only: "phone" }, { only: "wide" }].map((page) => [390, 760, 800, 1920].filter((width) => isAt(page, {}, width))), [[390, 760, 800, 1920], [390, 760], [800, 1920]]);
+assert.ok(isAt({ only: "phone" }, { only: "wide" }, 1920));
+for (const { row, page, states } of LAB) for (const [name, { spec }] of Object.entries(states)) if (spec) assert.ok([undefined, "phone", "wide"].includes(spec.only ?? page.only), `${row} ${name}: only what?`);
 
 // ---- the files ------------------------------------------------------------------------------------------
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lab-selftest-")));

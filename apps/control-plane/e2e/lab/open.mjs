@@ -25,6 +25,9 @@ export const SIZES = {
   390: { viewport: { width: 390, height: 844 }, ...phone }, 360: { viewport: { width: 360, height: 780 }, ...phone },
 };
 
+/** Is the state there at this width? `only`, of a page or a state: "phone" is what has the tab bar at the bottom, "wide" what has the menu. */
+export const isAt = (page, spec, width) => { const only = spec.only ?? page.only; return !only || (only === "phone") === (width <= 760); };
+
 /** Runs `write`, which must not wait for anything, with the clock at NOW: the fixtures count their times from it. */
 export function atNow(write) {
   const Real = Date;
@@ -188,25 +191,35 @@ const madeUpPlace = (page, root) => page.evaluate((places) => {
 
 /**
  * The window as high as all there is to scroll, so that a picture shows the whole page. Under an open dialog or menu it stays as it is, and
- * where a panel takes the whole screen of a phone, only what is in the panel counts. True if there is more than fits in a picture.
+ * where a panel takes the whole screen of a phone, only what is in the panel counts. What scrolls as much in a higher window, a sheet with a
+ * height of its own, doesn't count either. True if there is more than fits in a picture.
  */
 async function unroll(page) {
-  for (let i = 0; i < 3; i++) {
-    const more = await page.evaluate(() => {
-      if (document.querySelector("dialog[open], :popover-open")) return 0;
+  let before = page.viewportSize();
+  for (let i = 0; i < 12; i++) {
+    const { width, height } = page.viewportSize();
+    const { more, inVain } = await page.evaluate((grown) => {
+      if (document.querySelector("dialog[open], :popover-open")) return { more: 0 };
       const covers = (e) => getComputedStyle(e).position === "fixed" && e.offsetWidth >= innerWidth && e.offsetHeight >= innerHeight && e.innerText.trim();
       let top = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
       while (top && !covers(top)) top = top.parentElement;
       top ??= document.documentElement;
-      return Math.max(0, ...[top, ...top.querySelectorAll("*:not(textarea, pre)")]
-        .filter((e) => e === document.documentElement || /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight));
-    });
-    const { width, height } = page.viewportSize();
+      const rest = (e) => e.scrollHeight - e.clientHeight;
+      const lab = (window.labRests ??= { last: new Map(), stays: new Set() });
+      const most = Math.max(0, ...lab.last.values());
+      let inVain = false;
+      if (grown) for (const [e, was] of lab.last) if (was >= 1 && rest(e) >= was) { lab.stays.add(e); inVain ||= was === most; }
+      lab.last = new Map([top, ...top.querySelectorAll("*:not(textarea, pre)")]
+        .filter((e) => !lab.stays.has(e) && (e === document.documentElement || /auto|scroll/.test(getComputedStyle(e).overflowY))).map((e) => [e, rest(e)]));
+      return { more: Math.max(0, ...lab.last.values()), inVain };
+    }, height > before.height);
+    if (inVain) { await page.setViewportSize(before); continue; } // measured again as it was, without what stays
     if (more < 1) return false;
     if (height >= MOST) return true;
+    before = { width, height };
     await page.setViewportSize({ width, height: Math.min(MOST, height + more) });
   }
-  return false;
+  return true;
 }
 /** The highest picture. The first 50 rows of a list and what is below them fit on a phone. */
 export const MOST = 9000;
@@ -245,14 +258,14 @@ export async function openState({ row, page: shared }, name, spec, browser) {
     const errors = [];
 
     const open = async (width) => {
-      const size = SIZES[width];
-      const ctx = await browser.newContext({ ...size, baseURL: base, colorScheme: "dark", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-GB" });
+      const { viewport, ...size } = SIZES[width];
+      const ctx = await browser.newContext({ ...size, viewport: { ...viewport, height: spec.height ?? viewport.height }, baseURL: base, colorScheme: "dark", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-GB" });
       stops.push(() => ctx.close().catch(() => {}));
       await ctx.clock.setFixedTime(NOW);
       const page = await ctx.newPage();
       page.setDefaultTimeout(15_000);
       const problems = [];
-      page.on("pageerror", (e) => { problems.push(e.message); errors.push(e.message); });
+      page.on("pageerror", (e) => { if (e.message !== spec.breaks) { problems.push(e.message); errors.push(e.message); } });
       // The page hears of a changed file only from then on. The time runs from here, so it holds the opening of the page too.
       const listens = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/events"), { timeout: 60_000 });
       listens.catch(() => {}); // most states don't ask
@@ -272,7 +285,7 @@ export async function openState({ row, page: shared }, name, spec, browser) {
     /** The state is looked at before and after, so what is in the picture is the state. */
     const picture = async (width) => {
       const page = await open(width);
-      if (await unroll(page)) cut.push(width);
+      if (!spec.height && await unroll(page)) cut.push(width);
       await page.mouse.move(0, 0);
       const png = await page.screenshot({ animations: "disabled", caret: "hide" });
       await expectShown(page, spec).catch((e) => { throw new Error(`${row} ${name} at ${width}px, after its picture: ${e.message}`); });
