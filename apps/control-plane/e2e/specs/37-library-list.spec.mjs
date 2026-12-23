@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { DOCUMENTS, fileOf, idOf, IN_VAULT, REPORTS, UNREAD, writeLibrary, writeNote } from "../fixtures/library.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -440,8 +440,7 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.ok(await panel(page).getByRole("button", { name: "Mark read" }).isVisible(), "opening does not mark it read");
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the document"));
   if (phone) {
-    const box = await panel(page).boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the document takes the whole screen");
+    await expectWholeScreen(panel(page), "the document takes the whole screen");
   } else {
     await expectAccessible(page);
     assert.notEqual(await row(page, first).getAttribute("data-selected"), null, "the open row is marked");

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { fileOf, writeBroken, writeNote, writeNotes } from "../fixtures/notes.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -74,8 +74,7 @@ flow("inbox.list", { server: "empty" }, async ({ page, phone, go }) => {
   await eventually(async () => assert.equal(await page.title(), "Ask the NOVA accountant about reverse c… · Work · Inbox · Dodd"));
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the note"));
   if (phone) {
-    const box = await panel(page).boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the note takes the whole screen");
+    await expectWholeScreen(panel(page), "the note takes the whole screen");
     const back = await button(page, "Back").boundingBox();
     const title = await panel(page).getByRole("heading", { level: 2 }).first().boundingBox();
     assert.ok(back.x < 24 && back.height >= 44 && back.y + back.height <= title.y + 1, `Back stands first, at the top left: ${JSON.stringify([back, title])}`);
