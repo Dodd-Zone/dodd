@@ -1,5 +1,6 @@
 // Opens a page of the dashboard in one of its states: a made-up workspace, a dashboard on it whose clock stands still, and a browser page
 // that is only handed out once it shows what the state promises. Used by ../lab.mjs and ../specs/40-lab.spec.mjs; the states are in states/.
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -34,6 +35,10 @@ export function atNow(write) {
   try { return write(); } finally { globalThis.Date = Real; }
 }
 
+/** What makes a program run on the made-up computer (computer.cjs). */
+const COMPUTER = path.join(HERE, "computer.cjs");
+const LAB_NOW = new Date(NOW).toISOString();
+
 /** What a state's functions get to change the workspace with. Paths are inside it. */
 const tools = (root) => {
   const ws = path.join(root, "ws");
@@ -51,6 +56,14 @@ const tools = (root) => {
       if (folder) put(rel, ""); else fs.mkdirSync(at(rel), { recursive: true });
     },
     remove: (rel) => fs.rmSync(at(rel), { recursive: true, force: true }),
+    /** Runs a fixture that is a program of its own, on the made-up computer: its first argument is the workspace. */
+    run: (fixture, ...args) => {
+      const home = path.join(root, "home");
+      const { status, stderr } = spawnSync(process.execPath, ["--require", COMPUTER, "--import", "tsx", path.join(APP, "e2e", "fixtures", fixture), ws, ...args], {
+        cwd: APP, encoding: "utf8", windowsHide: true, env: { ...process.env, HOME: home, USERPROFILE: home, DODD_LAB_NOW: LAB_NOW, DODD_LAB_IDS: "1" },
+      });
+      if (status !== 0) throw new Error(`${fixture} could not write the workspace: ${stderr}`);
+    },
   };
 };
 
@@ -161,6 +174,18 @@ const still = async (page) => {
   });
 };
 
+/** A page that shows where the workspace is shows a made-up place: the real one has another name each time, and the user of this computer in it. */
+const madeUpPlace = (page, root) => page.evaluate((places) => {
+  const change = (text) => places.reduce((all, place) => all.replaceAll(place, "/made-up"), text);
+  const nodes = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    if (node.parentElement?.closest("script, style")) continue;
+    if (node.nodeType === Node.TEXT_NODE) { if (change(node.data) !== node.data) node.data = change(node.data); } else {
+      for (const name of ["title", "aria-label", "placeholder"]) { const text = node.getAttribute(name); if (text && change(text) !== text) node.setAttribute(name, change(text)); }
+    }
+  }
+}, [root, root.replaceAll("\\", "/")]);
+
 /**
  * The window as high as all there is to scroll, so that a picture shows the whole page. Under an open dialog or menu it stays as it is, and
  * where a panel takes the whole screen of a phone, only what is in the panel counts. True if there is more than fits in a picture.
@@ -205,7 +230,7 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       app: APP,
       env: dashboardEnv({ home: kit.ws, dist: DIST, extra: {
         DODD_WIDGET: "0", TZ: "UTC", HOME: home, USERPROFILE: home, ...homes, ...env, ...spec.env,
-        DODD_LAB_NOW: new Date(NOW).toISOString(), NODE_OPTIONS: `--require ${JSON.stringify(path.join(HERE, "computer.cjs").replaceAll("\\", "/"))}`,
+        DODD_LAB_NOW: LAB_NOW, NODE_OPTIONS: `--require ${JSON.stringify(COMPUTER.replaceAll("\\", "/"))}`,
       } }),
     });
     stops.push(() => dashboard.stop());
@@ -228,13 +253,17 @@ export async function openState({ row, page: shared }, name, spec, browser) {
       page.setDefaultTimeout(15_000);
       const problems = [];
       page.on("pageerror", (e) => { problems.push(e.message); errors.push(e.message); });
+      // The page hears of a changed file only from then on.
+      const listens = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/events"));
+      listens.catch(() => {}); // most states don't ask
       try {
         await spec.before?.(page);
         await page.goto(url, { waitUntil: spec.hold ? "commit" : "load", timeout: 45_000 });
         if (!spec.hold) await settle(page);
-        await spec.act?.({ ...kit, page, ctx, atNow, eventually, loseRefresh: (words) => loseRefresh(page, words) });
+        await spec.act?.({ ...kit, page, ctx, atNow, eventually, listening: () => listens, loseRefresh: (words) => loseRefresh(page, words) });
         await expectShown(page, spec);
         await (spec.hold ? still(page) : settle(page));
+        await madeUpPlace(page, root);
       } catch (e) {
         throw new Error(`${row} ${name} at ${width}px: ${e.message.split("\n")[0]}${problems.length ? ` (in the browser: ${problems[0]})` : ""}`);
       }

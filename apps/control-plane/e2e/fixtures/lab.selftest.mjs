@@ -27,23 +27,24 @@ assert.throws(() => find(["P99"]), /no row called "P99"/);
 // ---- the files ------------------------------------------------------------------------------------------
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lab-selftest-")));
 try {
-  const print = (page, spec, name) => {
-    const root = path.join(tmp, name);
+  const print = (page, spec) => {
+    const root = path.join(tmp, "same"); // some files hold their own place
     writeState(page, spec, root);
     const hash = createHash("sha256");
-    const files = fs.readdirSync(root, { withFileTypes: true, recursive: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)).sort();
+    // git's index holds the numbers that the disk gave the files.
+    const files = fs.readdirSync(root, { withFileTypes: true, recursive: true }).filter((f) => f.isFile() && !(f.name === "index" && f.parentPath.endsWith(".git"))).map((f) => path.join(f.parentPath, f.name)).sort();
     for (const file of files) {
       const { mtimeMs } = fs.statSync(file);
       assert.ok(mtimeMs <= NOW, `${path.relative(root, file)} is not from after the time in the workspace`);
-      hash.update(`${path.relative(root, file)}\0${Math.round(mtimeMs)}\0`).update(fs.readFileSync(file).toString("latin1").replaceAll(root, "").replaceAll(JSON.stringify(root).slice(1, -1), ""));
+      hash.update(`${path.relative(root, file)}\0${Math.round(mtimeMs)}\0`).update(fs.readFileSync(file));
     }
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     return hash.digest("hex");
   };
   for (const { row, page, states } of LAB.filter((r) => r.page)) {
-    const usual = print(page, states.default.spec, "a");
-    assert.equal(print(page, states.default.spec, "b"), usual, `${row}: the same files on every run`);
-    for (const [name, { spec }] of Object.entries(states)) if (name !== "default" && (spec?.change || spec?.write)) assert.notEqual(print(page, spec, "c"), usual, `${row} ${name} changes something`);
+    const usual = print(page, states.default.spec);
+    assert.equal(print(page, states.default.spec), usual, `${row}: the same files on every run`);
+    for (const [name, { spec }] of Object.entries(states)) if (name !== "default" && (spec?.change || spec?.write)) assert.notEqual(print(page, spec), usual, `${row} ${name} changes something`);
   }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
