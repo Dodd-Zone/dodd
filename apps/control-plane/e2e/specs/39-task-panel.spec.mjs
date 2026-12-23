@@ -95,7 +95,7 @@ flow("task.focus", { server: "empty", kinds: ["phone"] }, async ({ page, go }) =
 
 flow("task.looks", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url(`?task=${MINE}`));
-  await panel(page).getByText("Verified the 15m backoff limit").waitFor();
+  await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   await panel(page).getByRole("link", { name: "Fix payout queue timeout backoff" }).waitFor();
   await expectAccessible(page);
   await expectNotClipped(page);
@@ -326,12 +326,12 @@ flow("task.page", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await page.waitForURL(`**/tasks/${MINE}`);
   await page.getByRole("heading", { level: 1, name: "Retry failed payouts after bank timeout" }).waitFor();
-  await panel(page).getByText("Verified the 15m backoff limit").waitFor();
+  await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   await expectAccessible(page);
   await expectNotClipped(page);
   if (phone) return;
   await page.goBack();
-  await panel(page).getByText("Verified the 15m backoff limit").waitFor();
+  await panel(page).getByText("Verified the 15m backoff limit").first().waitFor();
   assert.equal(new URL(page.url()).searchParams.get("task"), MINE);
   await go(url("/T-9999"));
   await page.getByText("This task does not exist any more.").waitFor();

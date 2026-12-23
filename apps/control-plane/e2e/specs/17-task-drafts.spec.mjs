@@ -403,7 +403,7 @@ flow("tasks.drafts", { server: "rw", parallel: true, timeout: 180_000 }, async (
   // V60-82: an empty title is refused where it was typed, Done stays, and Put back restores it visibly.
   {
     const t = await open();
-    const title = page.getByLabel("Title");
+    const title = page.getByLabel("Title", { exact: true });
     await title.fill("   ");
     await title.press("Enter");
     await page.getByRole("alert").filter({ hasText: "A task needs a title" }).waitFor({ state: "visible", timeout: 5_000 }).catch(() => assert.fail("an empty title shows no error"));
