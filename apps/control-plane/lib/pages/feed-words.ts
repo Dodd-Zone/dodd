@@ -11,11 +11,12 @@ export const PAGE = 50;
 /** What one read of the feed can bring. */
 export const MOST = 500;
 
+/** A value that a filter doesn't have stays, as in every list: nothing answers to it, and the page says so. */
 export const feedSpec = (projects: readonly string[]) => ({
   q: text(),
-  type: many(Object.keys(TYPES)),
-  project: projectFilter(projects),
-  who: many(Object.keys(WHO)),
+  type: { ...many(Object.keys(TYPES)), any: true as const },
+  project: { ...projectFilter(projects), any: true as const },
+  who: { ...many(Object.keys(WHO)), any: true as const },
   since: one(Object.keys(RANGES)),
   limit: one(Array.from({ length: MOST / PAGE }, (_, i) => String((i + 1) * PAGE)), String(PAGE)),
 });

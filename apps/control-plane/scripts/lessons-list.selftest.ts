@@ -55,7 +55,7 @@ test("the Lessons list and its panel", async () => {
   assert.ok(all.rows.every((r) => r.html.match(/<a /g)?.length === 1), "one row is one link");
   for (const head of ["Waiting for approval · 1", "Recurring · 1", "Working · 3", "Unknown · 1", "Never used · 1", "Not in use · 1"]) assert.ok(all.list.includes(head), head);
   assert.equal(all.html.match(/<details[^>]*data-variant="group"[^>]*open/g)?.length, 6, "every group is open");
-  assert.deepEqual([draw("status=recurring").count, draw("category=topic").count, draw("q=summary+never").count, draw("status=unknown").count], ["1 of 8", "1 of 8", "1 of 8", "8 of 8"]);
+  assert.deepEqual([draw("status=recurring").count, draw("category=topic").count, draw("q=summary+never").count, draw("status=unknown").count], ["1 of 8", "1 of 8", "1 of 8", "1 of 8"]);
 
   assert.match(all.html, /href="\/library\/lessons\?tab=queue"[^>]*>.*?2 lesson candidates wait</);
   assert.match(all.html, /href="\/review\/lessons"[^>]*>.*?1 change waits for approval</);
