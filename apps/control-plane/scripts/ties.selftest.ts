@@ -299,6 +299,27 @@ async function main() {
     rewrite(stream, '"c"', '"b"');
   });
 
+  await check("a roadmap whose streams folder is a link shows a change made behind the link", async () => {
+    const folder = at("content/roadmaps/behind"), file = "elsewhere-streams/one.json";
+    const stream = (id: string) => ({ title: "One", phases: [{ id: "1", title: "One", items: [{ id, title: "L", status: "todo", task: asking.id }] }] });
+    put(file, stream("before"));
+    fs.mkdirSync(folder);
+    fs.symlinkSync(at("elsewhere-streams"), path.join(folder, "streams"), "junction");
+    // A circle: the reader takes no such folder, and the look at the dates must end.
+    fs.symlinkSync(folder, path.join(folder, "round"), "junction");
+    const steps = async () => Object.keys((await loadTies()).steps).filter((key) => key.startsWith("behind/"));
+    try {
+      quiet();
+      await steps();
+      assert.deepEqual(await steps(), ["behind/one:before"]);
+      fs.writeFileSync(at(file), JSON.stringify(stream("after")));
+      assert.deepEqual(await steps(), ["behind/one:after"]);
+    } finally {
+      fs.rmSync(folder, { recursive: true });
+      fs.rmSync(at("elsewhere-streams"), { recursive: true });
+    }
+  });
+
   // ---- each source missing: that is empty, not unread. Back with an old date, it shows again.
   for (const file of ["content/tasks", "content/tasks/settings.yaml", "content/missions", "content/roadmaps", "content/projects",
     ".dodd/presence", ".dodd/decisions", ".dodd/lessons/queue.json", ".dodd/proposals/queue.json", APPROVED_SKILLS]) {
@@ -434,6 +455,18 @@ async function main() {
     const [now, again] = once({ op: "readFileSync", match: at(`content/tasks/${file}`) });
     assert.ok(reasons(now).includes("1 task file can't be read.") && places(Q, now).length < places(Q).length, JSON.stringify(places(Q, now)));
     assert.deepEqual([again.unread, places(Q, again)], [[], places(Q)]);
+  });
+  await check("not allowed once: the settings are named, and a question is back at the project only they know at the next read", () => {
+    const task = store.create({ title: "Only in the settings", project: "BB" });
+    const asked = tasks.askDecision(stateDir, { question: "Still BB?", options: ["Yes", "No"], asked_by: { kind: "task", ref: task.id } }, { resolveTask: tasks.taskResolver(store) }), S = `question:${asked.id}`;
+    try {
+      const [now, again] = once({ op: "readFileSync", match: at("content/tasks/settings.yaml") });
+      assert.ok(reasons(now).includes("The task settings can't be read."), JSON.stringify(now.unread));
+      assert.deepEqual([places(S, now), again.unread, places(S, again)], [[], [], ["projects/BB"]]);
+    } finally {
+      fs.rmSync(at(`.dodd/decisions/${asked.id}.json`));
+      fs.rmSync(at(`content/${task.path}`));
+    }
   });
   await check("not allowed once: a mission's sessions are named, and what they ask is back at the next read", () => {
     logged(ALPHA, "twice", TWICE);
