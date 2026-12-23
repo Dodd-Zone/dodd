@@ -94,6 +94,12 @@ eq(c.detail.perDay.due[13], 2, "today");
 eq(c.flow!.find((f) => f.day === "2027-03-28"), { day: "2027-03-28", opened: 1, closed: 0 }, "flow: opened on its local day");
 eq(c.flow!.find((f) => f.day === "2027-03-31"), { day: "2027-03-31", opened: 0, closed: 1 }, "flow: closed by done_at");
 eq(c.flow!.find((f) => f.day === "2027-04-01"), { day: "2027-04-01", opened: 0, closed: 1 }, "flow: closed by updated");
+const unfiledFlow = buildCounts({ ...input, tasks: { items: tasks.filter((t) => !t.project) } }).flow!;
+for (const k of ["opened", "closed"] as const) {
+  ok(c.projects.some((p) => p.flow!.some((f) => f[k])), `a project has tasks ${k} in these days`);
+  eq(c.flow!.map((_, i) => c.projects.reduce((s, p) => s + p.flow![i][k], unfiledFlow[i][k])), c.flow!.map((f) => f[k]), `flow: tasks ${k} per project add up`);
+}
+ok(c.projects.every((p) => p.flow!.map((f) => f.day).join() === c.flow!.map((f) => f.day).join()), "flow: each project has the same 14 days");
 
 // Failing jobs: the latest run at that moment; a lock refusal and a switched-off job don't count.
 eq([c.total.failingJobs.now, c.total.failingJobs.yesterday], [2, 1], "two failing now, one yesterday");
@@ -136,6 +142,7 @@ eq(none.unread.map((u) => u.source), ["tasks", "waiting", "jobs"], "each source 
 eq([none.flow, none.detail.oldestOverdue, none.detail.latestFailure, none.detail.waitingByKind], [null, null, null, []], "details are empty");
 eq([...none.detail.perDay.due, ...none.detail.perDay.failedRuns], Array(2 * COUNT_DAYS).fill(null), "and the lines are unknown");
 eq([none.detail.dueToday, ...none.projects.map((p) => [p.decided, p.score])], [null, [null, 0], [null, 0], [null, 0]], "no sure 0 for what can't be read");
+ok(none.projects.length > 0 && none.projects.every((p) => p.flow === null), "nor an empty flow of a project");
 
 // A past that rests on an assumption says so: an item without an opening time, or a source that drops closed items.
 const past = (x: ReturnType<typeof buildCounts>) => [x.total.waiting.pastPartial, ...["WEB", "OPS", "IDLE"].map((k) => x.projects.find((p) => p.key === k)!.waiting.pastPartial)];

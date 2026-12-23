@@ -276,6 +276,9 @@ owner's zone, worked out from stored times:
 | waiting | each item's opening and closing time |
 | failing jobs | the latest run that had ended by the end of that day failed |
 
+`flow` says for each of the 14 days how many tasks were opened and how many were closed (done or dropped), in total
+and in each project's row; `null` when tasks can't be read.
+
 **What the stored times can't tell**, so the counter assumes:
 
 - A due date and a project are today's, on every day: edits and moves aren't recorded.
