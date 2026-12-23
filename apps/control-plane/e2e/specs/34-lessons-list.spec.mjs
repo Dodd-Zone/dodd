@@ -27,6 +27,13 @@ after(() => {
   dashboard?.stop();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
+/** A message stands above the buttons at the foot of the open lesson, so that it covers none of them. */
+async function expectToastAbove(page, words) {
+  const toast = page.locator(".dodd-toasts [data-part='toast']").filter({ hasText: words });
+  await toast.waitFor();
+  const [message, foot] = [await toast.boundingBox(), await panel(page).locator(".c-inspector-actions").boundingBox()];
+  assert.ok(message.y + message.height <= foot.y, `the message ends at ${message.y + message.height}, the buttons start at ${foot.y}`);
+}
 const url = (query = "") => `${dashboard.base}/library/lessons${query}`;
 const query = (page) => new URL(page.url()).search;
 const row = (page, id) => rows(page).filter({ hasText: id });
@@ -123,6 +130,14 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
       assert.ok(wide < 1, `at ${width}px something scrolls sideways by ${wide}px`);
     }
   }
+  await restoring([lessonFile(ws, PRS)], async () => {
+    await go(url(`?lesson=${PRS}`));
+    await afterWrite(page, dashboard.base, () => button(page, "Verified").tap());
+    await expectToastAbove(page, "Verified today");
+    await panel(page).getByRole("button", { name: "Back" }).tap();
+    await panel(page).waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "", "without the panel a message stands at the bottom again");
+  });
   await go(url());
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("button", { name: /^Status/ }).click();
@@ -190,7 +205,7 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     assert.match(await said(page, PRS), /Working$/, "a check changes nothing else");
     assert.ok(await button(page, "Verified").evaluate((e) => e === document.activeElement), "focus after the check");
     // Again, with the date of today: nothing on the page changes, so a word says it.
-    await page.locator(".dodd-toasts").getByText("Verified today").first().waitFor();
+    await expectToastAbove(page, "Verified today");
 
     await row(page, CUTOFF).click();
     await eventually(() => assert.equal(query(page), `?lesson=${CUTOFF}`));
@@ -204,7 +219,7 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await page.route("**/api/lessons/*", (r) => r.fulfill({ json: { approved: false, pending: true } }), { times: 1 });
     await button(page, "Escalate: Always").click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Always", exact: true }).press("Enter");
-    await page.locator(".dodd-toasts").getByText("The change to Always is saved. It now waits for your approval.").waitFor();
+    await expectToastAbove(page, "The change to Always is saved. It now waits for your approval.");
     await button(page, "Escalate: Always").click();
     await afterWrite(page, dashboard.base, () => page.getByRole("alertdialog").getByRole("button", { name: "Always", exact: true }).press("Enter"));
     await eventually(async () => assert.match(await said(page, CUTOFF), /Always 18 deliveries 0 recurrences 2h ago Working$/));
