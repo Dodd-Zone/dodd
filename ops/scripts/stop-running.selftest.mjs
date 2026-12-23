@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ownerFile, parseNetstatListeners, processSnapshot, proveDashboardOwner, recheckDashboardOwner, registerDashboardOwner, sameProcess, terminateOwnedDashboard } from './lib/dashboard-ownership.mjs';
+import { freePort } from './lib/free-port.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { installContractPack } from '../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs';
 import { processIdentity } from './pack-services.mjs';
@@ -27,12 +28,6 @@ const listening = (port) => new Promise((resolve) => {
   const s = net.connect(port, '127.0.0.1');
   s.once('connect', () => { s.destroy(); resolve(true); });
   s.once('error', () => resolve(false));
-});
-const freePort = () => new Promise((resolve) => {
-  const s = net.createServer().listen(0, '127.0.0.1', () => {
-    const port = s.address().port;
-    s.close(() => resolve([38472, 38473, 38474, 38475].includes(port) ? freePort() : port));
-  });
 });
 let passed = 0;
 function check(name, ok, detail = '') { assert.ok(ok, `${name}: ${detail}`); passed++; console.log(`ok ${name}`); }

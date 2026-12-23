@@ -112,7 +112,7 @@ export function updateWord(u: ProjectUpdateSummary) {
   return { word: s.word, glyph: s.glyph, role: s.role };
 }
 
-const LESSON_WORD: Record<PendingReview["kind"], { word: string; role: ReviewRole; glyph: string }> = {
+export const LESSON_WORD: Record<PendingReview["kind"], { word: string; role: ReviewRole; glyph: string }> = {
   new: { word: "New lesson: waiting for approval", role: "info", glyph: "○" },
   change: { word: "Change waiting for approval", role: "info", glyph: "○" },
   removal: { word: "Removal waiting for approval", role: "info", glyph: "○" },
