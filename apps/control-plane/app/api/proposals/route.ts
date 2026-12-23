@@ -8,7 +8,7 @@
 //           returns 409 with the findings, and a second click with force: true posts it.
 //           While an earlier attempt has no recorded result (the issue may exist), 409 with
 //           `again`, the attempt's id: sent back after the owner has confirmed it, it posts.
-//   task   makes a Dodd task (project: the source mission) and records its id
+//   task    makes a Dodd task (project: the source mission) and records its id
 //   lesson  queues it as a lesson candidate (decided in Review)
 //   merge   folds it into proposal `into` (its mentions count for that one)
 //   reject  keeps it as rejected, so it is not offered again; `note` is the reason, at most 800
@@ -93,7 +93,7 @@ async function decide(req: Request) {
           const msg = (e as Error).message;
           const unknown = e as { code?: string; attempt?: string };
           if (unknown.code === "POSTING_UNKNOWN") return NextResponse.json({ error: msg, again: unknown.attempt }, { status: 409 });
-          if (/work install/.test(msg))return NextResponse.json({ error: msg }, { status: 422 });
+          if (/work install/.test(msg)) return NextResponse.json({ error: msg }, { status: 422 });
           if (/confirm to post anyway/.test(msg)) return NextResponse.json({ error: msg, needsConfirm: true }, { status: 409 });
           throw e;
         }
