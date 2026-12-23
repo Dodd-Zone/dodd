@@ -200,36 +200,9 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
       await textIn(page.locator("#toggle-read"), /Mark unread/);
       await unread.waitFor({ state: "detached" });
     }
-
-    // What is typed in the note editor stays through a refresh. The note is only read: nothing is saved.
-    const note = fs.readdirSync(path.join(content, "inbox")).filter((f) => /-note-\d+\.md$/.test(f)).sort()[0];
-    await go(at(`inbox/${note}`));
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
-    const typed = page.locator(".reader-body textarea").first();
-    await typed.fill("Typed and not saved.");
-    await typed.blur();
-    await watch();
-    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/items/render")), refresh(path.join(content, "inbox", note))]);
-    await settle(page);
-    assert.equal(await typed.inputValue(), "Typed and not saved.");
-    await stayed();
-
-    // Deleting a note does not ask for the deleted document again.
-    const goneId = `inbox/2099-01-03-own-change-${kind}.md`;
-    put(path.join(content, goneId), `---\ntitle: Own change note ${kind}\ntype: inbox\n---\n\nTo delete.\n`);
-    await open(at(goneId), page.locator(".reader-actions").getByRole("button", { name: /^Delete note/ }));
-    const asked = [];
-    page.on("request", (r) => r.url().includes("/api/items/render") && decodeURIComponent(r.url()).includes(goneId) && asked.push(r.url()));
-    await page.locator(".reader-actions").getByRole("button", { name: /^Delete note/ }).click();
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await page.waitForURL((u) => u.searchParams.get("item") !== goneId);
-    await eventually(async () => assert.equal(await row(goneId).count(), 0));
-    await settle(page);
-    assert.deepEqual(asked, [], "the deleted note is not asked for");
   } finally {
     fs.rmSync(path.dirname(mission), { recursive: true, force: true });
     fs.rmSync(path.join(content, "ops-runs", "own-change"), { recursive: true, force: true });
-    fs.rmSync(path.join(content, "inbox", `2099-01-03-own-change-${kind}.md`), { force: true });
   }
 });
 

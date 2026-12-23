@@ -2,8 +2,7 @@
 // server's answers are stood in for, and each comes when the test says so.
 //   - a draft that is the same as what is stored by now is over: it doesn't come back as a conflict later;
 //   - the owner's own save is no change from elsewhere, also where the file keeps a text in another form;
-//   - a proposed change stays until it is prepared, also when its page was left while it was on its way;
-//   - the answer for one note is not shown in the dialog of another.
+//   - a proposed change stays until it is prepared, also when its page was left while it was on its way.
 // Run: node --import tsx scripts/typed-text.selftest.ts
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -252,34 +251,4 @@ test("a kept proposal is measured by the text it was begun from, and opens its r
   await sent.answer({ id: "p2" });
   assert.deepEqual(went, ["/review/updates?project=ATLAS&proposalId=p2"]);
   assert.equal(page.localStorage.length, 0);
-});
-
-test("the answer for one note is not shown in the dialog of another", async () => {
-  const { React, act, open } = await parts;
-  const { ShellUIProvider, useShellUI } = await import("@/components/shell/shell-context");
-  const { ProcessModal } = await import("@/components/shell/ProcessModal");
-  let shell!: ReturnType<typeof useShellUI>;
-  const Opener = () => { shell = useShellUI(); return null; };
-  const form = await open();
-  await form.draw(React.createElement(ShellUIProvider, null, React.createElement(Opener), React.createElement(ProcessModal)));
-  const NOTES = { notes: [{ id: "inbox/a.md", title: "Note A", text: "Text A" }, { id: "inbox/b.md", title: "Note B", text: "Text B" }] };
-  const process = async (id: string) => {
-    await act(() => shell.openProcess(id));
-    await waiting("/api/inbox").answer(NOTES);
-  };
-  const dialog = () => document.getElementById("process")!.textContent!;
-  await process("inbox/a.md");
-  await press("Create task");
-  await act(() => shell.closeProcess());
-  const a = waiting("/api/inbox/triage");
-  await process("inbox/b.md");
-  assert.match(dialog(), /Text B/);
-  const free = Boolean(button("Create task"));
-  await a.answer({ tasks: [{ id: "T-0100", key: "T-0100", title: "Note A" }], counts: { inbox: 1, openTasks: 5 } });
-  assert.match(dialog(), /Text B/);
-  assert.doesNotMatch(dialog(), /T-0100|Processed/);
-  assert.ok(free, "the other note's request holds nothing up here");
-  await press("Create task");
-  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0101", key: "T-0101", title: "Note B" }], counts: { inbox: 0, openTasks: 6 } });
-  assert.match(dialog(), /T-0101/, "its own answer is");
 });

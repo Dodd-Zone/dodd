@@ -10,6 +10,11 @@ const process = async (page) => {
   await page.getByLabel("Resulting task title").fill("Ask about reverse charge before Friday");
   await page.getByRole("button", { name: "Create task", exact: true }).click();
 };
+const edit = async (page, text) => {
+  await page.getByRole("button", { name: "Edit note", exact: true }).click();
+  if (text) await page.locator("textarea.ie-body").fill(text);
+};
+const save = (page) => page.locator(".ie").getByRole("button", { name: "Save", exact: true }).click();
 const typed = (page) => page.getByLabel("Resulting task title");
 
 export const P14 = {
@@ -23,6 +28,18 @@ export const P14 = {
     processed: { url: "/inbox?note=inbox/bank-holidays.md&status=processed", expect: ["Move the payout window on bank holidays", "Tell partners about shifted payouts"] },
     archived: { url: "/inbox?note=inbox/duplicate.md&status=archived", expect: "The same as the note on Bank B" },
     process: { url: open, act: ({ page }) => page.getByRole("button", { name: "Process note", exact: true }).click(), expect: (page) => typed(page) },
+    edit: { url: open, act: ({ page }) => edit(page), expect: (page) => page.locator("textarea.ie-body") },
+    "edit-newer": {
+      once: true,
+      url: open,
+      act: async ({ page, ws, atNow }) => {
+        await edit(page, "Does the invoice need the number printed? The accountant says yes.");
+        atNow(() => writeNote(ws, "reverse-charge", NOTE, { hours: 2, source: "capture", text: "Changed by an agent." }));
+        await save(page);
+      },
+      expect: "Not saved: the note changed on the disk meanwhile.",
+    },
+    "edit-offline": { url: open, act: async ({ page, ctx }) => { await edit(page, "The accountant says yes."); await ctx.setOffline(true); await save(page); }, expect: "Not saved: the dashboard did not answer." },
     "archive-undo": "waits for Undo in the new note panel (RD-53)",
     "delete-undo": "waits for Undo in the new note panel (RD-53)",
     loading: { hold: NOTE, expect: "Loading notes", never: NOTE },

@@ -18,7 +18,7 @@ import type { PageView } from "@/lib/pages/page-view";
 import { counted, firstNames } from "@/lib/pages/words";
 import { isTypingTarget, pageKeyAllowed } from "@/lib/shortcuts";
 import { DocumentPanel } from "./DocumentPanel";
-import { recordHref, useHeldRecord } from "./use-held-record";
+import { recordHref } from "./use-held-record";
 import { useTextHits } from "./use-text-hits";
 
 /** Another address of this page, without a step for Back and without a read of the page. */
@@ -92,7 +92,6 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
   const query = useSearchParams();
   const { registerRefresh } = useShellUI();
   const { id, open, close, link } = useOpenRecord("item");
-  const held = useHeldRecord("item", id);
   const { hits, failed, searching, retry } = useTextHits(query.get("q") ?? "", view);
   const [again, readAgain] = useReducer((n: number) => n + 1, 0);
 
@@ -157,10 +156,10 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
           meta={[d.project ? <Key key="project" value={d.project} /> : null, <Time key="at" value={d.at} {...clock} format="ago" exact="row" />]}
         />
       )}
-      panel={held ? ({ rows, partial, asOf }) => (
+      panel={id ? ({ rows, partial, asOf }) => (
         <DocumentPanel
-          key={held} id={held} row={rows.find((d) => d.id === held)} unread={partial.find((p) => `${placeOf(held)}/`.startsWith(`${p.name}/`))?.reason} now={Date.parse(asOf)} again={again}
-          onClose={close} onOpen={(to) => window.history.pushState(null, "", recordHref("item", to))} onMoved={(to) => goTo(recordHref("item", to))} onChanged={readAll} onGone={readList} onReread={() => void reread().then(readAll, readAll)}
+          key={id} id={id} row={rows.find((d) => d.id === id)} unread={partial.find((p) => `${placeOf(id)}/`.startsWith(`${p.name}/`))?.reason} now={Date.parse(asOf)} again={again}
+          onClose={close} onOpen={(to) => window.history.pushState(null, "", recordHref("item", to))} onMoved={(to) => goTo(recordHref("item", to))} onChanged={readAll} onReread={() => void reread().then(readAll, readAll)}
         />
       ) : undefined}
     />

@@ -356,7 +356,7 @@ creating tasks. Every task is validated before any is written. The note moves
 after the tasks exist, so a failure in between leaves tasks and an unmoved note,
 never the reverse.
 
-**Delete** (the trash button on a note in the Library) moves the note to
+**Delete** (the trash button on an open note in the Inbox) moves the note to
 `content/.trash/inbox/`, after a confirmation. Tasks, Settings, Trash restores it
 to the inbox.
 
