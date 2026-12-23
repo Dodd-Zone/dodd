@@ -138,7 +138,7 @@ test("the Tasks list", async () => {
 
   // Groups.
   assert.deepEqual(draw("group=status&status=all").groups, ["Can't be read · 1", "To do · 4", "Doing · 1", "Waiting · 1", "Done · 1", "Dropped · 1"]);
-  assert.deepEqual(draw("group=priority").groups, ["Can't be read · 1", "p1 (urgent) · 1", "p2 · 1", "No priority · 4"]);
+  assert.deepEqual(draw("group=priority").groups, ["Can't be read · 1", "P1 (urgent) · 1", "P2 · 1", "No priority · 4"]);
   assert.deepEqual(draw("group=owner").groups, ["Can't be read · 1", "Me · 4", "Agent · 2"]);
   assert.deepEqual(draw("group=none").groups, []);
   // Under a status filter a header counts the rows it shows: they need not be open ones.
