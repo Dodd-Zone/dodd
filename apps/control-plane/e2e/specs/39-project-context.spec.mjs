@@ -45,7 +45,7 @@ const query = (page) => new URL(page.url()).searchParams;
 flow("context.look", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url());
   await says(part(page, "Purpose and summary"), /Payouts, refunds and bank connectors 12 sources: 8 own, 4 shared · readable folders: /);
-  await says(part(page, "Sources"), /Shared 4 .*Retry policy for payouts.*Own 8 .*Bank B timeout notes.*Main/);
+  await says(part(page, "Sources"), /Shared · 4 Retry policy for payouts Shared .*Own · 8 Bank B timeout notes Own Main/);
   await says(part(page, "Waiting updates"), /Name the bank before a replay/);
   assert.match(await part(page, "Waiting updates").getByRole("link", { name: /Name the bank/ }).getAttribute("href"), /^\/review\?item=update%3AATLAS%2F/);
   assert.equal(await tab(page).getByRole("link", { name: "2 decided updates" }).getAttribute("href"), "/review?tab=history&kind=update&project=ATLAS");
@@ -84,7 +84,7 @@ flow("context.source", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("&q=retry"));
   const row = part(page, "Matching evidence").getByRole("link", { name: "Retry policy for payouts" });
   await row.click();
-  await says(panel(page), /Retry policy for payouts Shared .*Formatted Raw .*Source revision.*When to retry/);
+  await says(panel(page), /^Shared Retry policy for payouts .*Formatted Raw Source revision .*When to retry/);
   assert.deepEqual([query(page).get("item"), query(page).get("q")], ["retry-policy", "retry"]);
   assert.match(await text(panel(page)), new RegExp(fileOf("retry-policy")));
   await expectNotClipped(page, { scope: ".dodd-project-context .dodd-panel" });

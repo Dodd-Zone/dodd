@@ -43,6 +43,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 @media (min-width: 1241px) {
   .dodd-project .dodd-page[data-panel] { grid-template-columns: minmax(0, 1fr) 560px; }
   .dodd-project > [data-part='tab']:has(> .dodd-page[data-panel]) { padding-inline-end: 0; }
+  .dodd-project > [data-part='tab']:has(> .dodd-page[data-panel]) > .dodd-alert { margin-inline-end: var(--frame-px); }
 }
 @media (min-width: 761px) and (max-width: 1240px) {
   /* The sheet covers the window; a container around it would hold it inside. */
@@ -52,6 +53,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
   /* The record is the page. */
   .dodd-project:has(> [data-part='tab'] > .dodd-page > [data-part='panel'] > .dodd-panel) > .dodd-record-header { display: none; }
   .dodd-project > [data-part='tab']:has(> .dodd-page > [data-part='panel'] > .dodd-panel) { padding: 0; }
+  .dodd-project > [data-part='tab']:has(> .dodd-page > [data-part='panel'] > .dodd-panel) > .dodd-alert { margin: var(--dodd-space-lg) var(--dodd-space-lg) 0; }
 }
 
 /* ---- The Overview: what is planned beside what happens now; one column under 1100px ---- */
@@ -136,12 +138,12 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 @container (width > 1000px) {
   .dodd-project-context [data-part='columns'] { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); align-items: start; }
   /* A source has little beside its title: one line holds it, also in half of the page. */
-  .dodd-project-context [data-part='sources'] .dodd-rows { container-type: normal; }
+  .dodd-project-context [data-part='sources'] :is(.dodd-rows, .dodd-disclosure) { container-type: normal; }
 }
 @container (width > 1500px) { .dodd-project-context .dodd-rows { container-type: normal; } }
 
 /* The open source. */
-.dodd-project-context [data-part='facts'] { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
+.dodd-project-context [data-part='facts'] { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--dodd-space-sm) var(--dodd-space-lg); margin: 0; }
 .dodd-project-context [data-part='facts'] > dt { color: var(--dodd-color-text-secondary); }
 .dodd-project-context [data-part='facts'] > dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .dodd-project-context [data-part='facts'] + p { margin-top: var(--dodd-space-md); }

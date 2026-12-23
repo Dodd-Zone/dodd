@@ -131,6 +131,7 @@ async function main() {
     assert.deepEqual(new Set(found.rows.map((r) => r.id)), new Set(["retry-policy", "incident-review", "bank-b-timeouts"]));
     assert.equal(found.total, 3);
     assert.match(found.rows.find((r) => r.id === "bank-b-timeouts")!.words, /longer wait before a retry/);
+    assert.match(found.rows.find((r) => r.id === "retry-policy")!.words, /^When to retry Retry transient 5xx responses/, "neither the file's header nor its title");
     assert.equal(ask({ address: "q=retr" }).view.found!.total, 3);
     assert.deepEqual(ask({ address: "q=retr&word=1" }).view.found, { rows: [], total: 0 });
     assert.equal(ask({ address: "q=%20%20" }).view.found, null, "blanks search nothing");

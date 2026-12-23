@@ -5,6 +5,7 @@ import path from "node:path";
 import { parseFrontmatter, splitFrontmatter } from "@dodd/core-lib/frontmatter";
 import { createProjectContextService, ProjectContextError, type ProjectRelationship, type SourceDescriptor, type SourceStatus } from "@dodd/project-context";
 import { loadTaskSettings } from "@dodd/tasks";
+import { cutAtWord, plainWords, plainWordsOfCut } from "@dodd/tasks/excerpt";
 import type { PageError } from "@/lib/pages/page-view";
 
 export interface ContextSource {
@@ -57,6 +58,8 @@ export interface SourceText extends ContextSource {
 }
 
 const PAGE = 16_000;
+/** How long a piece of a text the search gives; a shorter one goes to the end of the text. */
+const EXCERPT = 320;
 /** `not_read` and `ready` are no trouble. */
 const TROUBLE: Partial<Record<SourceStatus, [short: string, why: string]>> = {
   missing: ["File missing", "The file is not there any more. Take the source out of project-context.yaml, or put the file back."],
@@ -72,7 +75,16 @@ const REVIEWED: Record<string, string> = { fresh: "Reviewed, and the review stil
 
 const sourceOf = (s: SourceDescriptor): ContextSource => ({ id: s.id, title: s.title, shared: s.shared, main: s.relation === "primary", at: s.modifiedAt ?? s.provenance?.modifiedAt ?? null, trouble: TROUBLE[s.status]?.[0] ?? null });
 const newestFirst = (a: ContextSource, b: ContextSource) => (b.at ?? "").localeCompare(a.at ?? "") || a.title.localeCompare(b.title);
-const oneLine = (text: string) => text.replace(/[#>*`|]|\[\[|\]\]/g, " ").replace(/\s+/g, " ").trim();
+/** The header of a file, or the end of it, where the piece begins inside. */
+const HEADER = /^---\n[\s\S]*?\n---(?:\n|$)/, HEADER_END = /^[^\n]*\n(?:[\w-]+:[^\n]*\n|\s+\S[^\n]*\n|- [^\n]*\n)+---(?:\n|$)/;
+
+/** What stands around a match, in plain words: without the file's header, and without its title, which the row has already. */
+export function wordsAround({ excerpt, offset }: { excerpt: string; offset: number }, title: string): string {
+  const text = excerpt.replace(/\r\n/g, "\n").replace(offset ? HEADER_END : HEADER, "").trimStart()
+    .replace(/^# +(.*)(?:\n|$)/, (line, name: string) => (name.trim() === title ? "" : line)).replace(/^[\s|:-]+$/gm, "").replace(/\|/g, " ");
+  const words = cutAtWord(excerpt.length < EXCERPT ? plainWords(text) : plainWordsOfCut(text), 200);
+  return offset && words ? `…${words}` : words;
+}
 
 function whyRelated({ from, type, note }: ProjectRelationship, key: string): string {
   if (note) return note;
@@ -99,7 +111,7 @@ export function readKnowledge(root: string, key: string, { query = "", wholeWord
     let found: ProjectKnowledge["found"] = null;
     if (query) {
       const hits = service.search({ project: key, query: query.slice(0, 500), wholeWord, limit: 50, maxChars: PAGE });
-      found = { rows: hits.results.map((hit) => ({ ...sourceOf(hit.source), words: oneLine(hit.excerpt) })), total: hits.totalMatches };
+      found = { rows: hits.results.map((hit) => ({ ...sourceOf(hit.source), words: wordsAround(hit, hit.source.title) })), total: hits.totalMatches };
       unread.push(...hits.unavailable.map((s) => ({ name: s.title, reason: TROUBLE[s.status]?.[1] ?? "It can't be read." })));
       const more = hits.unavailableCount - hits.unavailable.length;
       if (more > 0) unread.push({ name: `${more} more`, reason: "They can't be read either." });

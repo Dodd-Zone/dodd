@@ -47,7 +47,7 @@ function Revision({ source: { at, digest, owner, origin, review, library } }: { 
     <Disclosure label="Source revision" detail={at ? <Time value={at} {...clock} format="ago" /> : undefined}>
       <dl data-part="facts">
         {digest ? <><dt>Revision</dt><dd data-part="digest"><code>{digest.slice(0, 12)}</code> <CopyButton value={digest} label="Copy the whole revision" words="Copy" /></dd></> : null}
-        <dt>Belongs to</dt><dd>{owner}</dd>
+        <dt>Belongs to</dt><dd>{owner === "shared" ? "Several projects" : owner}</dd>
         <dt>Why it is here</dt><dd>{origin}</dd>
         {review ? <><dt>Review</dt><dd>{review}</dd></> : null}
       </dl>

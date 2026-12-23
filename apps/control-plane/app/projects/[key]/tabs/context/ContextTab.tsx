@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useContext, useMemo, useRef, useState, useTransition } from "react";
-import { EmptyState, GroupHeader, InlineAlert, Key, Row, RowList, SearchField, SectionHeader, TextLink, Time } from "@dodd/ui";
+import { EmptyState, GroupHeader, Key, Row, RowList, SearchField, SectionHeader, TextLink, Time } from "@dodd/ui";
 import { ListContext } from "@/components/page/record-context";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import { Part } from "@/components/projects/Part";
@@ -16,7 +16,7 @@ import { TabLink } from "@/components/projects/TabLink";
 import type { ContextSource, FoundSource } from "@/lib/data/project-context";
 import type { PageView } from "@/lib/pages/page-view";
 import type { TabProject } from "@/lib/pages/project-tab";
-import { counted, firstNames } from "@/lib/pages/words";
+import { counted } from "@/lib/pages/words";
 import type { ContextView } from "./load";
 import { mainTag, sourceKind, tagOf, WaitingRow } from "./source";
 
@@ -60,7 +60,7 @@ function Search({ project, query, wholeWord, results, onSearch }: { project: str
 
 export function ContextTab({ project, view }: { project: TabProject; view: PageView<ContextView> }) {
   const { key } = project;
-  const { clock, refresh, refreshing } = useProjectPage();
+  const { clock } = useProjectPage();
   const { asOf, changed } = useContext(ListContext);
   const { purpose, folders, sources, total, found, related, query, wholeWord, partial } = view;
   const updates = useLast(view.updates);
@@ -85,7 +85,6 @@ export function ContextTab({ project, view }: { project: TabProject; view: PageV
       <div data-part="list"><div data-part="columns">
         <div data-part="sources">
           <Search project={key} query={query} wholeWord={wholeWord} results={found?.total} onSearch={search} />
-          {partial.length ? <InlineAlert tone="partial" text={`Not all of it can be read: ${firstNames([...new Set(partial.map((p) => p.name))])}`} sources={partial} onRetry={refresh} retrying={refreshing} /> : null}
           <div ref={list} data-part="rows" role="group" aria-label="Sources" tabIndex={-1} className="dodd-focus" aria-busy={searching || undefined}>
             {found ? (
               <section aria-label="Matching evidence" data-part="found">
