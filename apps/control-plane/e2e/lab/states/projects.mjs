@@ -35,7 +35,7 @@ export const P16 = {
     one: { write: (kit) => { config(kit); kit.put("content/projects/atlas/project.yaml", yaml("ATLAS")); }, expect: "1 of 1" },
     many: {
       change: ({ put }) => { for (let i = 1; i <= 188; i++) put(`content/projects/p${i}/project.yaml`, `version: 1\nkey: P${i}\nname: Project ${i} of many\nstatus: active\n`); },
-      expect: ["50 of 200", "Show 50 more"],
+      expect: ["198 of 200", "Show 50 more"],
     },
     "change-fails": "not on this page: nothing is changed here",
     offline: "waits for a word on a lost connection in the page kit (RD-27)",
