@@ -6,12 +6,42 @@ import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { spawnSync } from 'node:child_process';
 import { installPath } from './lib/versions.mjs';
 
-export function adapterAction({ entry, buildEntry, verb, ws, core, port, args = [], env }) {
+/** Why a start was refused, for the person at the terminal. stdout keeps the state word alone. */
+const REFUSALS = {
+  busy: 'its workspace or port is already in use. Stop the Dodd that runs (dodd stop) or free the port',
+  'receipt-missing': 'there is no verified dashboard build yet. Build it (dodd update, or the launch adapter\'s build)',
+  'receipt-stale': 'the recorded dashboard build does not match the installed files. Build it again (dodd update, or the launch adapter\'s build)',
+  'config-error': 'the launch adapter could not accept this setup. Fix what it names',
+};
+/** The adapter's own words, without secrets and control codes: the updater keeps them in its log. */
+async function ownWords(stderr, ws, env) {
+  const lines = [];
+  try {
+    // Loaded only here: a refusal is rare, and without the mask nothing of it is printed.
+    const { lineMasker, secretValues } = await import('./lib/log-mask.mjs');
+    const masker = lineMasker(line => lines.push(line), { secrets: secretValues(env), roots: [[ws, '<workspace>']] });
+    masker.push(Buffer.from(String(stderr ?? '')));
+    masker.end();
+  } catch { return ''; }
+  return lines.join('\n').trim().slice(0, 4000);
+}
+async function sayRefusal(state, check, ws, env) {
+  const why = check.error?.code === 'ENOBUFS' ? 'the launch adapter\'s check printed too much (16 MB at most). Look at its setup'
+    : check.error || check.signal ? 'the launch adapter\'s check did not finish within 15 seconds. Wait a moment'
+    : state === 'ready' ? `the launch adapter's check said ready but ended with code ${check.status}. Look at its setup`
+      : REFUSALS[state];
+  console.error(`Dodd was not started: ${why}, then start again.`);
+  const own = await ownWords(check.stderr, ws, env);
+  if (own) console.error(own);
+}
+
+export async function adapterAction({ entry, buildEntry, checksOnStart, verb, ws, core, port, args = [], env }) {
   const context = ['--ws', ws, '--core', core, '--port', String(port)];
   const childEnv = withoutMcpBridgeCredentials(env);
-  if (['start', 'check', 'prepare'].includes(verb)) {
+  // Only `start` may skip it, and only on the word of pinned files (lib/launch-strategy.mjs).
+  if (['start', 'check', 'prepare'].includes(verb) && !(verb === 'start' && checksOnStart === true)) {
     const check = spawnSync(process.execPath, [entry, 'check', ...context], {
-      env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, windowsHide: true,
+      env: childEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', verb === 'start' ? 'pipe' : 'ignore'], timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
     });
     const state = check.stdout?.trim();
     const result = ['ready', 'receipt-missing', 'receipt-stale', 'busy', 'config-error'].includes(state) ? state : 'config-error';
@@ -20,6 +50,7 @@ export function adapterAction({ entry, buildEntry, verb, ws, core, port, args = 
     }
     if (result !== 'ready' || check.status !== 0 || verb !== 'start') {
       console.log(result);
+      if (verb === 'start') await sayRefusal(result, check, ws, env);
       return check.status || (result === 'ready' && !check.error && !check.signal ? 0 : 1);
     }
   }
@@ -59,7 +90,7 @@ if (isMainModule(import.meta.url)) {
         conflictingPort, background }));
     } else {
       if (!strategy.entry || !expected || !['stop', 'start', 'check', 'prepare'].includes(verb)) throw new Error();
-      process.exitCode = adapterAction({ ...strategy, verb, ws, core, port, env: process.env });
+      process.exitCode = await adapterAction({ ...strategy, verb, ws, core, port, env: process.env });
     }
   } catch (error) {
     const held = error instanceof HeldLaunchAdapterError;

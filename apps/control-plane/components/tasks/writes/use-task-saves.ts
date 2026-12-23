@@ -9,12 +9,10 @@ import type { useTaskRecord } from "@/components/tasks/writes/use-task-record";
 import { sameNotes, writeDraft } from "@/components/tasks/writes/task-draft";
 import { ApiError, deleteTask, patchTask, type TaskPatch } from "@/lib/tasks-client";
 
-export function useTaskSaves({ id, notes, record, pin, onChanged, onClose }: {
+export function useTaskSaves({ id, notes, record, onChanged, onClose }: {
   id: string;
   notes: TaskNotesState;
   record: ReturnType<typeof useTaskRecord>;
-  /** Name the task in the address before an edit, so the panel cannot swap to another one. */
-  pin: () => void;
   onChanged: () => void;
   onClose: () => void;
 }) {
@@ -79,7 +77,6 @@ export function useTaskSaves({ id, notes, record, pin, onChanged, onClose }: {
   /** Queue a save. `field`: a text field's label, which shows its own failure beside itself. */
   const save = useCallback(
     (patch: TaskPatch, field?: string): Promise<boolean> => {
-      pin();
       inflight.current += 1;
       setSaving(true);
       const run = queue.current.then(() => saveNow(patch, field)).finally(() => {
@@ -89,7 +86,7 @@ export function useTaskSaves({ id, notes, record, pin, onChanged, onClose }: {
       queue.current = run;
       return run;
     },
-    [saveNow, pin],
+    [saveNow],
   );
 
   /** Save the notes as typed now (or `text`). False when they did not save (an error or a conflict shows). */

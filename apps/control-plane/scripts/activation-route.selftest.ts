@@ -1,3 +1,4 @@
+// @selftest react-server
 // Activation approval through the dashboard route (R1-R6 of the G+H contract): only a
 // same-origin browser request approves; digests bind the click to what the page showed;
 // a request to restore approves nothing. Temp workspace only.

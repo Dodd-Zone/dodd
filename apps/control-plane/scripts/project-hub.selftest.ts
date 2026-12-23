@@ -1,3 +1,4 @@
+// @selftest react-server
 // Self-test: the project pages (G2a, G2b; contract U6-U8). The loader reads a disposable workspace with
 // three kinds of project (a manifest, a legacy task-settings row, a manifest that does not validate); the
 // a read writes nothing; the list's numbers are those of Tasks. The markup of the list is projects-list.selftest.ts.

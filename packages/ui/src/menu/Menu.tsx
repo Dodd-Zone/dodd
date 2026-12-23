@@ -60,6 +60,7 @@ export function Menu({ items, onSelect, label = 'More actions', className, ref, 
     },
     owns: (node) => Boolean(root.current?.contains(node)),
     onPressOutside: closeFromOutside,
+    onCloseRequest: close,
   });
 
   // The host closed the list or removed the item that had focus: focus goes to a remaining item, else to the button.

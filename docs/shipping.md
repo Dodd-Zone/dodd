@@ -188,7 +188,7 @@ diff is the highest tier of its files:
 | Tier | Paths |
 |---|---|
 | T3 light | Only documentation (`docs/**` Markdown and images, `README.md`, `CHANGELOG.md`, `changelog/**`), verified test files (`*.selftest.*`, `*.test.*`, `*.spec.*`, `selftest.*`) and fixture data (`fixtures/**` JSON, text, CSV, Markdown or images), and pure visual CSS or an SVG under `docs/` |
-| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
+| T1 critical | CI workflows and actions, package manifests, lockfiles and install config, `migrations/`, plugin manifests and hooks, `services/`, the dashboard's HTTP API and trust boundary (origin, CSP, access), the files of `packages/ui` that build HTML from data or judge an address, the task, lesson and state stores, the activation package, agent permission settings, a symlink, submodule, type change or execute-bit change on either side of the diff, and any code path whose name carries a write, permission, secret, process, upgrade, release, activation or hook word (`T1_TOKENS` in the script) |
 | T2 standard | Everything else, including any path no rule names (unknown is T2), any other Markdown, test runners, helpers and configuration (`e2e/run.mjs`, `e2e/lib/`, `known-bugs.json`, fixture code, `*.acceptance.*`), and the instructions agents execute (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, prompts, `templates/`), which stay T2 even inside `fixtures/` or `docs/` |
 
 **Spelling.** A path is classified as the file system would read it, and never lighter. The classifier drops `.` segments
@@ -282,6 +282,8 @@ follows it.
      examples;
    - `pnpm -r typecheck` and the self-tests pass (`maintenance.md`);
    - `node ops/scripts/leak-scan.mjs --untracked` is clean;
+   - after the last commit and before every push, `node ops/scripts/leak-scan.mjs --push --require-denylist` is clean
+     ("The scan before a push" below);
    - every `docs/` page the change touches is updated;
    - the PR adds a changelog fragment, `changelog/unreleased/<YYYY-MM-DD>-<slug>.md`
      ("Changelog fragments" below); anything an existing install must do by hand
@@ -409,10 +411,29 @@ status (`gh api repos/<owner>/<name>/commits/<sha>/status` shows it too).
 - Only the coordinator posts it, after the council passed that head; the author never does.
   The PR body section stays the human record.
 
+### The scan before a push
+
+```bash
+node ops/scripts/leak-scan.mjs --push --require-denylist
+```
+
+This is the scan to run before a push: it reads what the push would publish, not the files as they are now.
+
+- **What is read:** every commit of the current branch that `origin/stage` does not have, with each content it gives a file, the file
+  names, the message, the author and the committer; and the name of the branch. Uncommitted changes are not part of a push: `--untracked` reads them.
+- **The base** is the branch of the remote as it was fetched last, never a local branch: that one can hold commits nobody has pushed.
+  `--base <remote>/<branch>` names another one, `--base origin/main` in a repository without `stage`.
+- **The rules** and `.leak-scan-allow.json` are those of the file scan. A file name or a branch name with a finding is not printed, nor is
+  an address or the folder.
+- **Only output with a line `[leak-scan] push:` counts.** Dodd up to 0.65.0 ignores `--push`, scans the files and says "clean" about those.
+- **Exit:** 0 clean; 1 findings, no word list or an allowlist that is not valid; 2 not checked: an unknown argument, no base that can be
+  read, no branch checked out, a commit or file that git cannot read, or more than the limits below.
+- **After a finding** in an earlier commit a new commit does not help: rewrite the branch before the push.
+
 ### Content check before a PASS
 
-`council-status.mjs` checks the content of the PR's exact head against the private word list of the machine it runs
-on, and records a PASS only when the result is clean. The same check as a command:
+`council-status.mjs` checks the commits of the PR up to its exact head and the name of its branch against the private word list of the
+machine it runs on, and records a PASS only when the result is clean. The same check as a command:
 
 ```bash
 node <core>/ops/scripts/council-scan.mjs --repo <owner>/<name> --pr <n> --sha <head>
@@ -427,14 +448,18 @@ CI stays as it is.
     scan reads. Only this file counts here, not `LEAK_SCAN_DENYLIST` and not a list in a pack folder.
   - `LEAK_SCAN_DENYLIST_MIN_TERMS`: the number of words the list must at least have, so that a shortened list is noticed.
   - `DODD_HOME`: the workspace that keeps the results (a scheduled job uses its `DODD_WORKSPACE_ROOT`).
-- **What is read:** every file the PR changes, as it is at the head; the message, author and committer of each of its commits;
-  title and body. For a release PR that is everything in `main..stage`. A symlink is the path it names. Binary files are counted, not searched.
+- **What is read:** every commit of the PR, with each content it gives a file, the file names, the message, the author and the committer;
+  the files as they are at the head; the name of the head branch; title and body. For a release PR that is everything in `main..stage`. Of a merge commit only what
+  somebody changed while merging is read, not the files it takes in from the target branch. A symlink is the path it names.
+  Binary files are counted, not searched.
+- **A listed word in the name of the head branch** ends as "not checked", because the merge writes the name into the history. The PR
+  needs a branch with another name.
 - **The PR is data.** Its commits are fetched as objects into an empty bare repository in the scratch folder and read with git
   plumbing: no checkout, hook, filter or submodule, and no git configuration but the check's own. The scanner is the checkout that runs
   it (use the installed core: a checkout that contains the head is refused). The allowlist is the `.leak-scan-allow.json` of the PR's
   base commit, and a PR that changes that file is reported as such.
 - **"Not checked" is no approval.** A missing or short word list, another head, an answer or a file listing that is not complete, a
-  failed fetch, and more than 5,000 files, 5,000 commits, 10 MB in a file, 100 MB together or two minutes all end that way. Only
+  failed fetch, and more than 5,000 file versions, 5,000 commits, 10 MB in a file, 100 MB together or two minutes all end that way. Only
   public repositories are supported: git gets no sign-in.
 - **A result is used again** for the same head, base commit, word list and scanner. When only the title or body changed, only they are read again.
 - **PRs from outside** (a fork, or an author who is not a member or collaborator): the outcome is only in the result file. The
@@ -452,7 +477,7 @@ run. Its format is a contract for other local tools:
   "base": { "ref": "stage", "sha": "<40 hex>" },
   "text_sha256": "<64 hex>",
   "scanned_at": "2026-12-22T12:00:00.000Z",
-  "scanner": "council-scan/1 core/0.65.0",
+  "scanner": "council-scan/2 core/0.65.0",
   "list": { "terms": 7, "modified": "2026-12-15T09:00:00.000Z" },
   "outside": false,
   "allowlist_changed": false,
@@ -468,8 +493,11 @@ run. Its format is a contract for other local tools:
 - `text_sha256` is the SHA-256 of the title, a NUL byte and the body in UTF-8 (nothing for no body). `list` is the number of words and the
   modification time of the word list.
 - `file` is the path in the repository, or a name that starts with `/`, which no path in git does: `/pr/title`, `/pr/body`,
-  `/commit/<sha>/message`, `/commit/<sha>/people` (line 1 is the author, line 2 the committer) or `/file/<n>`. The last one is a file whose
-  path has a listed word: the n-th line of `git diff --name-only --no-renames <base sha>...<head>`. Line 0 is the path itself.
+  `/commit/<sha>/message`, `/commit/<sha>/people` (line 1 is the author, line 2 the committer), `/commit/<sha>/tree/<path>` (a content
+  that this commit has and the head does not), or, for a file whose path has a listed word, `/file/<n>` (at the head: the n-th line of
+  `git diff --name-only --no-renames <base sha>...<head>`) and `/commit/<sha>/file/<n>` (in this commit: the n-th line of
+  `git diff-tree -c --root -r --no-commit-id --name-only --no-renames <sha>`). Line 0 is the path itself.
+- `counts.files` counts every content of a path once, so a file that three commits change counts three times.
 - At most 100 findings of files and commits and 100 of title and body are listed. No result holds a word, a masked word or its length.
 - **A reader approves only when** the file parses, `schema` is 1, `repo` (in any letter case), `pr`, `head` and `base.ref` are the ones it is about to act on,
   `text_sha256` matches the current title and body, `verdict` is `clean` and `findings` is empty. No file, or anything else, is not checked.

@@ -3,7 +3,10 @@
 .dodd-page { --input-height: var(--dodd-size-control); min-width: 0; }
 .dodd-page > [data-part='list'] { container-type: inline-size; min-width: 0; }
 /* The toolbar's line is the first row's, too. */
-.dodd-page .dodd-toolbar + :is(.dodd-skeleton, [data-part='rows']) { margin-top: calc(-1 * var(--dodd-border-width)); }
+.dodd-page .dodd-toolbar + :is(.dodd-skeleton, [data-part='rows'], [data-part='head']) { margin-top: calc(-1 * var(--dodd-border-width)); }
+/* The header of the first group while the rows are read: as high as disclosure.css draws it, so the rows below it stay where they are. */
+.dodd-page [data-part='head'] { box-sizing: border-box; height: var(--dodd-size-control-phone); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-inline-width: 0; background: var(--dodd-color-sidebar); }
+.dodd-page [data-part='head'] + .dodd-skeleton { margin-top: calc(-1 * var(--dodd-border-width)); }
 .dodd-page .dodd-alert { margin-block: var(--dodd-space-md); }
 /* Links in an alert: underlined, as they stand beside words, and apart from each other. */
 .dodd-page :is(.dodd-alert, .dodd-alert + .dodd-disclosure) .dodd-link { text-decoration: underline; }
@@ -36,6 +39,50 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   .dodd-page > [data-part='panel'] > * { box-sizing: border-box; height: 100%; }
 }
 
+/* ---- The filters that only a link sets, each with a cross ---- */
+.dodd-page [data-part='links'] { display: flex; flex-wrap: wrap; gap: var(--dodd-space-sm); margin-block: var(--dodd-space-md); }
+
+/* ---- What stands in the toolbar only where one line has room for it: `wide` beside an open record on a large screen, `middle` on a tablet, too ---- */
+.dodd-page .dodd-toolbar :is([data-part='wide'], [data-part='middle']) { display: contents; }
+@container (max-width: 600px) { .dodd-page .dodd-toolbar [data-part='wide'] { display: none; } }
+@container (max-width: 400px) { .dodd-page .dodd-toolbar [data-part='middle'] { display: none; } }
+/* All of it on one line at 1280px: the search gives way. */
+@container (min-width: 751px) and (max-width: 1140px) { .dodd-page .dodd-toolbar > [data-part='tools'] > [data-part='search'] { flex-basis: 90px; } }
+/* A toolbar with such parts needs about 1010px for one line. With less it folds as at 750px (toolbar.css asks for its own width), and its
+   line still ends where the rows do. */
+@property --toolbar-rest { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@container (min-width: 751px) and (max-width: 1010px) {
+  .dodd-page .dodd-toolbar:has([data-part='middle']) { --toolbar-rest: calc(100cqi - 750px); width: 750px; }
+}
+.dodd-page .dodd-toolbar > :is([data-part='tools'], [data-part='selection']) { width: calc(100% + var(--toolbar-rest)); }
+
+/* ---- The ways to look at the list (ViewTabs.tsx): flat text tabs, the chosen one underlined, as high as the buttons beside them ---- */
+.dodd-view-tabs { display: flex; gap: var(--dodd-space-lg); margin-inline: var(--dodd-space-xs); }
+.dodd-view-tabs > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--dodd-space-xs) * 1.5);
+  box-sizing: border-box;
+  height: var(--input-height);
+  min-width: var(--input-height);
+  padding: 2px var(--dodd-space-xs) 0;
+  border-bottom: 2px solid transparent;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dodd-view-tabs > [aria-current] { border-bottom-color: var(--dodd-color-emerald); color: var(--dodd-color-text); }
+@media (hover: hover) { .dodd-view-tabs > a:hover { color: var(--dodd-color-text); } }
+/* Where the search gives way they stand closer, too. */
+@container (max-width: 1140px) { .dodd-view-tabs { gap: var(--dodd-space-sm); margin-inline: 0; } }
+
+/* ---- A due date in a row: words, not a figure, and today's as bright as the title. The package's time.css and text.css both give every time the figures' font. ---- */
+.dodd-page .dodd-row-dated .dodd-time,
+.dodd-page .dodd-row-dated .dodd-time > time { font: inherit; }
+.dodd-page .dodd-row-today .dodd-time[data-tone='normal'] { color: var(--dodd-color-text); }
+
 /* ---- A filter: "Status: Open" ---- */
 .dodd-filter { --filter-name: ''; }
 .dodd-filter > button {
@@ -47,6 +94,8 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
 }
 .dodd-filter > button > :first-child::before { color: var(--dodd-color-text-secondary); content: var(--filter-name); white-space: pre; }
+/* Several values from a link stand where the words for "nothing chosen" do, and are as bright as one. */
+.dodd-filter > button[data-empty] > :first-child { color: inherit; }
 
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-page { --input-height: var(--dodd-size-control-phone); }
@@ -56,8 +105,10 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 
 /* ---- Where the toolbar folds, as in toolbar.css ---- */
 @container (max-width: 750px) {
+  .dodd-page [data-part='head'] { border-inline-width: var(--dodd-border-width); border-radius: var(--dodd-radius-md); }
+  .dodd-page [data-part='head'] + .dodd-skeleton { margin-top: var(--dodd-space-sm); }
   /* The rows are cards there, each in a frame of its own. */
-  .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom: 0; }
+  .dodd-page .dodd-toolbar > [data-part='tools'] { border-bottom-color: transparent; }
   /* The open filters stand under the buttons that come after them, so Tab goes there last. */
   .dodd-page .dodd-toolbar > [data-part='tools'] { reading-flow: flex-visual; }
   /* Beside "Filters" and the page's button little room is left to type in: the search takes the line while it has focus. It shrinks a

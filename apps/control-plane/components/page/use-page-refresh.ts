@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRefresh } from "./use-refresh";
 
 /** Changes that come together are one refresh. */
 const TOGETHER_MS = 150;
@@ -14,12 +15,11 @@ const TOGETHER_MS = 150;
 export function usePageRefresh(asOf: string | undefined, events?: string) {
   const router = useRouter();
   const query = useSearchParams().toString();
-  const [refreshing, start] = useTransition();
+  const [refreshing, refresh] = useRefresh();
   const [tick, setTick] = useState(0);
   const [changes, setChanges] = useState(0);
   const asked = useRef(0);
   const read = useRef(0);
-  const refresh = () => start(() => router.refresh());
   const latest = useRef(refresh);
   useEffect(() => { latest.current = refresh; });
   const here = useRef(false);

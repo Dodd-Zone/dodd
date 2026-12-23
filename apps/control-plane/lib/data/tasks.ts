@@ -8,7 +8,6 @@ import "server-only";
 import {
   openTaskStore,
   readNotes,
-  findTriaged,
   isOpen,
   projectChoices as projectChoicesIn,
   linkChoices as linkChoicesIn,
@@ -53,7 +52,7 @@ export function inboxNotes() {
 }
 
 /** The workspace's calendar date (YYYY-MM-DD on the machine that holds the workspace), for every count that
- *  depends on today. Today computes with it, and Tasks hands it to the browser (TasksPageData.today) rather
+ *  depends on today. Today computes with it, and Tasks hands it to the browser (lib/pages/tasks.ts) rather
  *  than reading the browser's clock, so both pages count overdue and due today against the same day even
  *  when the dashboard is opened from another time zone. */
 export function workspaceToday(): string {
@@ -81,22 +80,6 @@ export function projectChoices(tasks: Task[]) {
 
 export function openTasks(): Task[] {
   return taskStore().list().filter(isOpen);
-}
-
-/** A note that was already processed into tasks, for the Inbox to show its result again after a reload or from a
- *  stale link (frame 0116, errata E5): the tasks it became (those since deleted are left out), or null when the
- *  note was never processed (or was only archived). Reads; writes nothing. */
-export function processedNote(noteId: string): { note: string; archivedAs: string; tasks: { id: string; key?: string; title: string }[]; counts: { inbox: number; openTasks: number } } | null {
-  let found: ReturnType<typeof findTriaged>;
-  try {
-    found = findTriaged(CONTENT_ROOT, noteId);
-  } catch {
-    return null;
-  }
-  if (!found) return null;
-  const store = taskStore();
-  const tasks = found.became.flatMap((id) => store.get(id) ?? []).map((t) => ({ id: t.id, key: t.key, title: t.title }));
-  return { note: noteId, archivedAs: found.archivedAs, tasks, counts: processingCounts() };
 }
 
 /** The numbers a processing result reports (frame 0116, errata E5): what is left in the brain dump and how

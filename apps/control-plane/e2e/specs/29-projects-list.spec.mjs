@@ -29,7 +29,7 @@ const url = (query = "") => `${dashboard.base}/projects${query}`;
 /** With the key: a click right after the button appeared is taken for the second half of a double click. */
 const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter");
 /** The list behind a number has as many tasks as the number says. */
-const expectTasks = (page, n) => eventually(async () => assert.equal(await page.locator("tr.rg-row[data-register-row]").count(), n));
+const expectTasks = (page, n) => eventually(async () => assert.equal(await page.getByRole("group", { name: "Tasks", exact: true }).locator(".dodd-row").count(), n));
 const line = (page) => page.locator(".topbar p");
 const loose = (page) => line(page).getByRole("link", { name: "6 tasks without a project" });
 /** With focus on the link in the line, no box around it cuts its ring. With the key: after a click, focus set by a script draws none. */
@@ -102,7 +102,7 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
     assert.ok(box.height >= 44, `the link is ${box.height}px high`);
     await page.touchscreen.tap(box.x + box.width / 2, box.y + 4);
   } else await loose(page).click();
-  await page.waitForURL("**/tasks?**unfiled=1");
+  await page.waitForURL("**/tasks?project=none");
   await expectTasks(page, 6);
   // More of them than the first view of Tasks shows.
   const clean = writeLabels(ws, Array(12).fill("OLD"));
@@ -163,7 +163,7 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
     await go(url());
     assert.deepEqual(await expectCount(page), [9, 11]);
     // A project whose file is broken is one that can't be read, and not an unknown label too.
-    await page.getByText("1 project could not be read: KITE").waitFor();
+    await page.getByText("1 project can't be read: KITE").waitFor();
     await page.getByText("2 tasks use project labels that are not projects: MISC, OLD").waitFor();
     await expectAccessible(page);
     await page.getByText("Details").click();
@@ -174,7 +174,7 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
     fs.renameSync(decisions, `${decisions}-away`);
     fs.writeFileSync(decisions, "");
     await retry(page);
-    await page.getByText("Some of this page could not be read: Decisions").waitFor();
+    await page.getByText("Some of this page can't be read: Decisions").waitFor();
     await page.getByText("Check the folder .dodd/decisions, then retry.").waitFor({ state: "attached" });
     assert.deepEqual(await expectCount(page), [10, 12]);
     const first = await rows(page).first().innerText();
@@ -192,7 +192,7 @@ flow("projects.unreadable", desktop, async ({ page, go }) => {
   fs.mkdirSync(path.dirname(twin), { recursive: true });
   fs.writeFileSync(twin, yaml("ATLAS"));
   await go(url());
-  await page.getByText("Projects could not be read").waitFor();
+  await page.getByText("Projects can't be read").waitFor();
   await page.getByText("Details").click();
   await page.getByText("content/projects/atlas/project.yaml and content/projects/twin/project.yaml use the same key, ATLAS.").waitFor();
   assert.equal(await page.getByText("No projects yet").count(), 0);

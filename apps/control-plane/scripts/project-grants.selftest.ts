@@ -1,3 +1,4 @@
+// @selftest react-server
 // Project app grants (gh-contract 4.5, tests W1-W5), through the dashboard routes: an app
 // is an activation group `view:<KEY>/app`; approving its code grants nothing; each
 // capability is the owner's click on the grant route, nothing is preselected, and a grant

@@ -14,6 +14,7 @@
 }
 
 .dodd-path > [data-part='control'] {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--dodd-space-sm);
@@ -62,6 +63,17 @@
 .dodd-path [data-part='tail'] { flex: none; }
 /* Beside a long name the folders keep their width until only 4 + 10 characters are left for it. */
 .dodd-path [data-part='lead']:has(+ [data-part='head']) { flex-shrink: 0; max-width: calc(100% - 14ch); }
+
+/* "Copied" and "Copy failed" lie over the end of the line, so the path keeps its size. */
+.dodd-path [data-part='result'] {
+  position: absolute;
+  inset: 0 0 0 auto;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 var(--path-padding, var(--dodd-space-sm));
+  border-radius: inherit;
+  background: var(--dodd-color-raised);
+}
 
 .dodd-path [data-part='missing'] {
   display: inline-flex;
