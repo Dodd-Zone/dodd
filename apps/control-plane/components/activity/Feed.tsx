@@ -76,6 +76,8 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   const wanted = view ? JSON.stringify(values) : undefined;
   const read = view ? (JSON.parse(view.read) as FeedValues) : undefined;
   const { reading, failed, retry } = useFeedRead(query.toString(), wanted, view?.read, values.limit !== read?.limit);
+  // The rows of before stay until the new ones are read. "Show more" says so itself.
+  const searching = reading && filtersOf(wanted!) !== filtersOf(view!.read);
   const isRead = useFeedPlace(root, view ? filtersOf(view.read) : undefined);
   // More came at once than one read holds. Who reads further down keeps the rows, and more are read, until the two meet.
   useEffect(() => {
@@ -96,6 +98,8 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   const whole = view && !view.more && !narrowed && !read?.since;
   const toolbar = {
     more: undefined,
+    // The kit has a line for a search without any row, and none for one that still shows the rows of before.
+    view: <span className="feed-searching" role="status">{searching ? "Searching…" : ""}</span>,
     filters: (Object.keys(FILTERS) as Chosen[]).map((name) => {
       const label = FILTERS[name];
       const value = view ? values[name] : (query.get(name)?.split(",").filter(Boolean) ?? []);
@@ -121,7 +125,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
         layout={FEED_LAYOUT}
         fields={fields}
         groups={{ of: (e) => dateInZone(e.at, zone), head: (day) => ({ label: dayName(day), level: 2 }) }}
-        row={(event, { timeZone }) => <FeedRow key={event.id} event={event} timeZone={timeZone} />}
+        row={(event, clock) => <FeedRow key={event.id} event={event} {...clock} />}
         events="/api/feed/events"
         none={none}
         pageSize={KEPT}
