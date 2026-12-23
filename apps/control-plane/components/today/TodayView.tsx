@@ -21,6 +21,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { useAttentionRunner } from "@/components/shell/AttentionActions";
 import type { AttentionAction } from "@/lib/attention-actions";
 import { Button } from "@dodd/ui/button";
@@ -261,7 +262,7 @@ function useTaskMoves(meta: TodayMeta) {
     setError(null);
     try {
       await patchTask(t.id, { status }, t.updated);
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (e) {
       setError({ id: t.id, text: e instanceof ApiError && e.status === 409 ? "It changed meanwhile; refresh and try again." : (e as Error).message });
     } finally {
@@ -915,7 +916,7 @@ function TodayBody({
       </details>
 
       {open ? (
-        <TaskDetail key={open} id={open} initial={null} projects={meta.projects} chips={meta.chips?.[open]} labels={meta.labels} statuses={meta.statuses} priorities={meta.priorities} onClose={detail.close} onChanged={() => router.refresh()} open overlay />
+        <TaskDetail key={open} id={open} initial={null} projects={meta.projects} chips={meta.chips?.[open]} labels={meta.labels} statuses={meta.statuses} priorities={meta.priorities} onClose={detail.close} onChanged={() => void refreshWhenBack(router)} open overlay />
       ) : null}
       {sheetRow ? <QuestionSheet key={question.value} row={sheetRow} onClose={question.close} /> : null}
     </div>
