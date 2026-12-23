@@ -48,7 +48,7 @@ const age = () => { ahead += 31_000; };
 
 /** The child's part: the same question twice, and how many calls had failed after the first. */
 async function ask(kind: NameKind) {
-  const { loadNames } = await import("../lib/data/names");
+  const { closeNameWatchers, loadNames } = await import("../lib/data/names");
   const { closeContentWatchers } = await import("../lib/content-watch");
   const one = await loadNames({ q: "zebra", kind }), log = process.env.DODD_FAULT_LOG;
   const calls = log && fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length - 1 : 0;
@@ -61,6 +61,7 @@ async function ask(kind: NameKind) {
   }
   const three = await loadNames({ q: "zebra", kind });
   closeContentWatchers();
+  closeNameWatchers();
   process.stdout.write(`\n${JSON.stringify([one, two, calls, three])}\n`);
 }
 
@@ -159,8 +160,8 @@ async function main() {
   const question = (text: string) => tasks.askDecision(stateDir, { question: text, options: ["Yes", "No"], asked_by: { kind: "job", ref: "nightly" } });
   const asked = question("Paint the zebra?");
 
-  const { loadNames } = await import("../lib/data/names");
-  const { closeContentWatchers } = await import("../lib/content-watch");
+  const { closeNameWatchers, loadNames } = await import("../lib/data/names");
+  const { closeContentWatchers, bumpContentGeneration } = await import("../lib/content-watch");
   const { GET } = await import("../app/api/names/route");
 
   /** The next question, a moment later: a file watcher's news travels. */
@@ -282,6 +283,30 @@ async function main() {
     assert.deepEqual(await later("zebra"), ["Zebra session"]);
   });
 
+  await check("another folder's change, as an agent's record, walks the content tree no second time", async () => {
+    quiet();
+    await next("quagga");
+    const walked: string[] = [];
+    const real = fs.readdirSync;
+    (fs as unknown as Record<string, unknown>).readdirSync = (dir: string, ...rest: unknown[]) => {
+      if (String(dir).startsWith(at("content/vault/learnings"))) walked.push(String(dir));
+      return (real as (...args: unknown[]) => unknown)(dir, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      put(".dodd/presence/agent-1.json", { session: "agent-1" });
+      bumpContentGeneration();
+      await next("quagga");
+      assert.deepEqual(walked, []);
+      put("content/vault/learnings/zebra-note/README.md", doc("Quagga note"));
+      assert.deepEqual(titles(await next("quagga"), "library"), ["Quagga note"]);
+      assert.ok(walked.length > 0, "a change in the content tree is seen");
+    } finally {
+      fs.readdirSync = real;
+      syncBuiltinESMExports();
+    }
+  });
+
   await check("two questions one after the other open no file again", async () => {
     quiet();
     await next("quagga");
@@ -322,6 +347,11 @@ async function main() {
   const kindsOf = (found: NameSearch) => found.groups.map((g) => g.kind).sort();
   const ALL = EXPECTED.map(([kind]) => kind).sort();
   const without = (...gone: NameKind[]) => ALL.filter((k) => !gone.includes(k));
+  /** Before a folder is moved: no watcher may hold it. */
+  const unwatch = () => {
+    closeContentWatchers();
+    closeNameWatchers();
+  };
   const fresh = async (sessions = false) => {
     closeContentWatchers();
     if (sessions) {
@@ -352,7 +382,7 @@ async function main() {
   ];
   for (const [file, gone] of MISSING) {
     await check(`missing: ${file}`, async () => {
-      closeContentWatchers();
+      unwatch();
       fs.renameSync(at(file), at(`${file}.away`));
       try {
         const now = await fresh(gone.includes("session"));
@@ -360,7 +390,7 @@ async function main() {
         // Project files and settings each name the project on their own.
         assert.deepEqual(kindsOf(now), without(...gone));
       } finally {
-        closeContentWatchers();
+        unwatch();
         fs.renameSync(at(`${file}.away`), at(file));
       }
       await whole(gone.includes("session"));
@@ -370,7 +400,7 @@ async function main() {
   // ---- damaged, and a file in place of a folder (content null): named, the others stay, then fine again
   const broken = async (name: string, file: string, content: string | null, source: string, gone: NameKind[] = []) => {
     await check(`${content === null ? "a file in place of" : "damaged:"} ${name}`, async () => {
-      closeContentWatchers();
+      unwatch();
       const full = at(file), was = fs.existsSync(full) && fs.statSync(full).isFile() ? fs.readFileSync(full) : null;
       const folder = fs.existsSync(full) && fs.statSync(full).isDirectory();
       if (folder) fs.renameSync(full, `${full}.was`);
@@ -381,7 +411,7 @@ async function main() {
         noPath(now);
         assert.deepEqual(kindsOf(now).filter((k) => !gone.includes(k)), without(...gone));
       } finally {
-        closeContentWatchers();
+        unwatch();
         fs.rmSync(full, { recursive: true, force: true });
         if (folder) fs.renameSync(`${full}.was`, full);
         else if (was) fs.writeFileSync(full, was);
@@ -448,6 +478,7 @@ async function main() {
   await refused("the sessions folder", "session", "readdirSync", ".dodd/provider-homes/claude/projects", 1, 0);
 
   closeContentWatchers();
+  closeNameWatchers();
   try {
     fs.rmSync(workspace, { recursive: true, force: true });
   } catch { /* Windows: a database of the dashboard is still open in it */ }

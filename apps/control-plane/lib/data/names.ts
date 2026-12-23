@@ -4,8 +4,8 @@ import "server-only";
 // source that can't be read is named by a fixed sentence (a store's own error may hold a path), never read as empty.
 //
 // A question is asked on every keystroke, so the names are kept in memory: a source is read again when the dates of its
-// files change (lib/content-watch.ts for the content tree), and what couldn't be read is asked for again. What waits
-// for the owner and the sessions are slow to read: an old answer of them is replaced beside the question, not before it.
+// files change (a watcher for the content tree), and what couldn't be read is asked for again. What waits for the owner
+// and the sessions are slow to read: an old answer of them is replaced beside the question, not before it.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -14,8 +14,7 @@ import { loadTaskSettings } from "@dodd/tasks";
 import { readProjectDocuments, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { jobSources } from "@dodd/jobs";
 import { CONTENT_ROOT, itemRoot, ROOT, STATE_ROOT, VAULT_DIRS, WORKSPACE_ROOT } from "@/lib/config";
-import { bumpContentGeneration, reuseWhileUnchanged } from "@/lib/content-watch";
-import { readDoc } from "@/lib/data/doc-cache";
+import { readDoc, readListing } from "@/lib/data/doc-cache";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { loadSessionList } from "@/lib/data/session-list";
 import { taskStore } from "@/lib/data/tasks";
@@ -249,6 +248,8 @@ function contentName(item: Item): NameRecord | null {
 
 /** Empty, zero bytes, or a frontmatter that doesn't parse: the Library still lists it under a title of its own. */
 function damagedDoc(file: string): boolean {
+  // A header that gave its fields is whole: nothing is opened for it (lib/data/doc-cache.ts).
+  if (Object.keys(readListing(file)?.data ?? {}).length) return false;
   const doc = readDoc(file);
   if (!doc) return false;
   if (!doc.raw.trim() || doc.raw.includes("\0")) return true;
@@ -261,7 +262,8 @@ function damagedDoc(file: string): boolean {
   }
 }
 
-function walkContent(): Loaded {
+/** `seen` gets every document with the date it had, for the watcher. */
+function walkContent(roots: ReturnType<typeof itemRoots>, seen: Map<string, number>): Loaded {
   const records: NameRecord[] = [], failures = new Map<string, number>();
   let again = false;
   const failed = (rel: string, retry: boolean) => {
@@ -296,15 +298,15 @@ function walkContent(): Loaded {
         }
         continue;
       }
+      seen.set(file, item.mtime);
       if (damagedDoc(file)) failed(id, false);
       const record = contentName(item);
       if (record) records.push(record);
     }
   };
-  const roots = itemRoots();
   for (const root of roots) walk(root.dir, root.prefix);
   // A folder that may not even be looked at is not among the roots.
-  for (const name of VAULT_DIRS.filter((n) => !roots.some((r) => r.prefix === n))) {
+  for (const name of VAULT_DIRS.filter((n) => !OWN_SOURCE.has(n) && !roots.some((r) => r.prefix === n))) {
     try {
       statOf(path.join(itemRoot(name), name));
     } catch {
@@ -317,21 +319,69 @@ function walkContent(): Loaded {
   return loaded(records, unread, again);
 }
 
-let contentBroken = false;
+/** Folders whose names have a source of their own. */
+const OWN_SOURCE = new Set(["tasks", "roadmaps"]);
 
-/** The walk is kept while nothing under the content folders changes, and never when a part of it couldn't be read. */
+// The content tree is watched here and not through lib/content-watch.ts: that one forgets on a change under any folder
+// the dashboard watches, agents' records among them, and a walk on every keystroke is far too slow.
+interface Tree { key: string; watchers: fs.FSWatcher[]; watched: boolean; dirty: boolean; due: boolean; at: number; seen: Map<string, number>; value?: Loaded }
+let tree: Tree | null = null;
+
+/** Stop watching the content tree: the next question walks it again. For tests, before a watched folder is moved. */
+export function closeNameWatchers(): void {
+  for (const watcher of tree?.watchers ?? []) watcher.close();
+  tree = null;
+}
+
+function watchTree(key: string, roots: ReturnType<typeof itemRoots>): Tree {
+  closeNameWatchers();
+  const own: Tree = { key, watchers: [], watched: true, dirty: false, due: false, at: 0, seen: new Map() };
+  for (const { dir } of roots) {
+    try {
+      const watcher = fs.watch(dir, { recursive: true, persistent: false }, (type, name) => {
+        if (!name) { own.dirty = true; return; }
+        const file = path.join(dir, String(name));
+        try {
+          const found = fs.statSync(file);
+          // On Windows reading a file is reported as a change too: then only another date of a walked document counts.
+          const same = (own.seen.get(file) ?? found.mtimeMs) === found.mtimeMs;
+          if (type === "change" ? !found.isFile() || same : found.isFile() && !file.endsWith(".md")) return;
+        } catch { /* gone */ }
+        own.dirty = true;
+      });
+      watcher.on("error", () => { own.watched = false; });
+      own.watchers.push(watcher);
+    } catch {
+      own.watched = false;
+    }
+  }
+  return own;
+}
+
+function walkTree(own: Tree, roots: ReturnType<typeof itemRoots>): Loaded {
+  own.dirty = false;
+  own.at = Date.now();
+  own.seen.clear();
+  return (own.value = walkContent(roots, own.seen));
+}
+
+/** The last walk while nothing under the content folders changed. One that couldn't read everything is not kept. A watcher
+ *  can miss a change, so an old walk is also done again, after the answer. */
 function readContent(): Loaded {
   return guarded("library", "The Library can't be read.", () => {
-    const dirs = itemRoots().map((r) => r.dir);
-    if (contentBroken) {
-      const value = walkContent();
-      contentBroken = value.again;
-      if (!contentBroken) bumpContentGeneration();
-      return value;
+    const roots = itemRoots().filter((r) => !OWN_SOURCE.has(r.prefix));
+    // A watcher follows its folder when that is moved: another folder under the same name is watched anew.
+    const key = roots.map((r) => `${r.dir}:${fs.statSync(r.dir, { throwIfNoEntry: false })?.ino}`).join("|");
+    const own = tree?.key === key ? tree : (tree = watchTree(key, roots));
+    if (!own.value || own.value.again || own.dirty || !own.watched) return walkTree(own, roots);
+    if (!own.due && Date.now() - own.at >= MAX_AGE_MS) {
+      own.due = true;
+      setImmediate(() => {
+        own.due = false;
+        if (tree === own) guarded("library", "The Library can't be read.", () => walkTree(own, roots));
+      });
     }
-    const value = reuseWhileUnchanged(`names-content:${dirs.join("|")}`, dirs, walkContent);
-    contentBroken = value.again;
-    return value;
+    return own.value;
   });
 }
 
