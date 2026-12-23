@@ -163,7 +163,7 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   await page.goBack();
   await eventually(() => assert.equal(query(page), ""));
   const choose = async (filter, value) => {
-    await page.getByRole("button", { name: new RegExp(`^${filter}`) }).click();
+    await page.getByRole("combobox", { name: filter, exact: true }).click();
     await page.getByRole("option", { name: value, exact: true }).click();
   };
   await choose("Project", "ORBIT");
@@ -183,7 +183,7 @@ flow("tasks.address", desktop, async ({ page, go }) => {
   // Several projects and statuses from a link, cleared one by one and all at once.
   await go(url("?project=ATLAS,NOVA&status=doing,waiting&label=urgent"));
   assert.deepEqual(await expectCount(page), [2, 61]);
-  await page.getByRole("button", { name: /^Project.*ATLAS, NOVA/ }).waitFor();
+  await page.getByRole("combobox", { name: "Project", exact: true }).filter({ hasText: "ATLAS, NOVA" }).waitFor();
   await page.getByRole("button", { name: "Label: urgent, remove this filter" }).click();
   await eventually(() => assert.equal(query(page), "?project=ATLAS,NOVA&status=doing,waiting"));
   await choose("Project", "All");

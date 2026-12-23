@@ -1,5 +1,5 @@
-// P1, coloured left edges (gates/README.md). A left border or a left inset shadow in any colour but the
-// separator ones counts. One case is allowed (D43): the 2px accent bar on the selected row.
+// P1, coloured left edges (gates/README.md). A left border, a left inset shadow or a bar drawn with ::before or
+// ::after counts, in any colour but the separator ones. None is allowed, also not on the selected row (D66).
 import postcss from 'postcss';
 
 const LENGTH = /^-?(\d*\.)?\d+([a-z]+|%)?$|^(thin|medium|thick)$|^calc\(|^var\(--[\w-]*(width|space|-bar)[\w-]*\)$/;
@@ -37,20 +37,20 @@ function leftColour(siblings) {
   return colour;
 }
 
-/** The left bars one declaration draws, as { width, colour }; width is null when it only sets a colour. */
+/** The colours of the left bars one declaration draws. */
 function bars(prop, value, siblings) {
-  if (prop === 'border-left-color' || prop === 'border-inline-start-color') return [{ width: null, colour: value }];
+  if (prop === 'border-left-color' || prop === 'border-inline-start-color') return [value];
   if (prop === 'border-left-width' || prop === 'border-inline-start-width') {
     // A left colour in the same rule is reported by itself.
     if (isZero(value) || isThin(value) || siblings.some((other) => /^border-(left|inline-start)-color$/.test(other.prop))) return [];
-    return [{ width: value, colour: leftColour(siblings) }];
+    return [leftColour(siblings)];
   }
   if (prop === 'border-left' || prop === 'border-inline-start') {
     const tokens = split(value, /\s/);
     const width = tokens.find((token) => LENGTH.test(token)) ?? 'medium';
     const style = tokens.find((token) => STYLE.test(token));
     if (isZero(width) || style === 'none' || style === 'hidden') return [];
-    return [{ width, colour: tokens.find((token) => !LENGTH.test(token) && !STYLE.test(token)) ?? 'currentcolor' }];
+    return [tokens.find((token) => !LENGTH.test(token) && !STYLE.test(token)) ?? 'currentcolor'];
   }
   if (prop !== 'box-shadow') return [];
   return split(value, /,/).flatMap((layer) => {
@@ -61,42 +61,47 @@ function bars(prop, value, siblings) {
     const colourAt = !isMeasure(parts.at(-1) ?? '0') ? parts.length - 1 : !isMeasure(parts[0]) && !LENGTH.test(parts[0]) ? 0 : -1;
     const [x, ...rest] = parts.filter((_, at) => at !== colourAt);
     if (x === undefined || isZero(x) || x.startsWith('-') || !rest.every(isZero)) return [];
-    return [{ width: x, colour: parts[colourAt] ?? 'currentcolor' }];
+    return [parts[colourAt] ?? 'currentcolor'];
   });
 }
 
-/** A selector as the markers are matched: what `:not(...)` excludes does not count, and quotes are alike. */
-const bare = (selector) => selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replaceAll("'", '"');
+/** The bar a ::before or ::after rule draws down the left edge, as its colour: at most 6px wide, and as high as its box. */
+function drawnBar(siblings) {
+  const last = (...props) => siblings.findLast(({ prop }) => props.includes(prop));
+  const sides = split(last('inset')?.value ?? '', /\s/);
+  const left = last('left', 'inset-inline-start')?.value ?? split(last('inset-inline')?.value ?? '', /\s/)[0] ?? sides[3] ?? sides[1] ?? sides[0];
+  const width = last('width', 'inline-size')?.value ?? '';
+  const fill = last('background', 'background-color');
+  const high = sides.length || last('inset-block') || (last('top', 'inset-block-start') && last('bottom', 'inset-block-end')) || last('height', 'block-size')?.value === '100%';
+  const narrow = /^[0-6](\.\d+)?px$/.test(width) || /^var\(--dodd-border-[\w-]+\)$/.test(width) || width === 'var(--dodd-space-xs)';
+  return fill && high && narrow && !isZero(width) && left !== undefined && isZero(left) ? { decl: fill, colour: fill.value } : null;
+}
 
-const selects = (selector, rules) =>
-  !/:(hover|focus)/.test(selector) &&
-  rules.selectedSelectors.some((marker) => (marker.startsWith('.') ? new RegExp(`\\${marker}(?![\\w-])`).test(selector) : selector.includes(marker)));
+/** A selector without what `:not(...)` excludes. */
+const bare = (selector) => selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '');
 
-/** { problems, allowed }: the coloured left edges of one stylesheet, and how many are the permitted bar. */
+/** The coloured left edges of one stylesheet. */
 export function colouredEdges(css, file, rules) {
   const problems = [];
-  let allowed = 0;
-  postcss.parse(css, { from: file }).walkDecls((decl) => {
+  const add = (decl, selectors) => problems.push({
+    file,
+    rule: 'coloured-edge',
+    line: decl.source.start.line,
+    message: `coloured left edge (${decl.prop}: ${decl.value}); none is allowed (D66): fill the whole row or block, or say it with a glyph`,
+    // Reported apart: an edge that marks a row as selected or active, the case the hand audit counted.
+    onRow: selectors.some((selector) => /\[(data|aria)-(selected|active|current)|\.(selected|active)(?![\w-])/.test(selector)),
+  });
+  const sheet = postcss.parse(css, { from: file });
+  sheet.walkRules(/::?(before|after)/, (rule) => {
+    const bar = drawnBar(rule.nodes.filter((node) => node.type === 'decl'));
+    if (bar && !rules.neutral.includes(bar.colour)) add(bar.decl, rule.selectors.map(bare));
+  });
+  sheet.walkDecls((decl) => {
     const selectors = (decl.parent?.selectors ?? []).map(bare);
     const siblings = (decl.parent?.nodes ?? []).filter((node) => node.type === 'decl');
-    for (const { width, colour } of bars(decl.prop.toLowerCase(), decl.value, siblings)) {
-      if (rules.neutral.includes(colour)) continue;
-      const onSelected = selectors.length > 0 && selectors.every((selector) => selects(selector, rules));
-      if (onSelected && rules.allowedWidth.includes(width) && rules.allowedColours.includes(colour)) {
-        allowed += 1;
-        continue;
-      }
-      problems.push({
-        file,
-        rule: 'coloured-edge',
-        line: decl.source.start.line,
-        message: `coloured left edge (${decl.prop}: ${decl.value}); only the 2px accent bar on the selected row is allowed (D43)`,
-        // Reported apart: an edge that marks a row as selected or active, the case the hand audit counted.
-        onRow: selectors.some((selector) => /\[(data|aria)-(selected|active|current)|\.(selected|active)(?![\w-])/.test(selector)),
-      });
-    }
+    for (const colour of bars(decl.prop.toLowerCase(), decl.value, siblings)) if (!rules.neutral.includes(colour)) add(decl, selectors);
   });
-  return { problems, allowed };
+  return problems;
 }
 
 /** The same edge written as an inline style in code. */
