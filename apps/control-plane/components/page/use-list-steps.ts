@@ -8,6 +8,8 @@ const LINK = "a[data-part='title']";
 export const BESIDE = "(min-width: 1241px)";
 /** One record in the list: a row, or a card of a board. */
 export const RECORD = ":is(.dodd-row, .dodd-board [data-part='card'])";
+/** The id of a board's card: where the cards stand is the board's own, so `ids` doesn't know them. */
+const cardOf = (link: Element | undefined) => link?.closest<HTMLElement>("[data-card]")?.dataset.card;
 
 export interface OpenRecord<R> {
   /** Its id, while one is open. */
@@ -20,7 +22,7 @@ export interface OpenRecord<R> {
  * The open record in its list. It is scrolled into view once, when it opens, and ↑/↓ (from a row, or from the title of its record, where Enter
  * leads) and j/k (from anywhere but a field, where the owner has them on) go to the row before or after. Beside the list the record moves
  * along; without one only the focus moves.
- * `ids`: the records of the drawn rows, in their order. Returns `stay()`: a filter or the search changes by hand, and from then on the
+ * `ids`: the records of the drawn rows, in their order; none for a board. Returns `stay()`: a filter or the search changes by hand, and from then on the
  * place in the list is the reader's, also when the open record's row goes and comes back.
  */
 export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRecord<never> | undefined, ids: readonly string[]) {
@@ -28,6 +30,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   const at = id === null ? -1 : ids.indexOf(id);
   const drawn = at >= 0;
   const all = () => Array.from(list.current?.querySelectorAll<HTMLElement>(LINK) ?? []);
+
+  const place = () => (drawn || id === null ? at : all().findIndex((link) => cardOf(link) === id));
 
   const seen = useRef({ id, done: false });
   useLayoutEffect(() => {
@@ -42,8 +46,9 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   // opened by then, such as the question about typed text, keeps the focus: Enter is meant for it. It gives the focus back when it closes.
   const stepped = useRef<string>(null);
   useEffect(() => {
-    if (!drawn || stepped.current !== id) return;
-    const row = all()[at];
+    if (stepped.current !== id) return;
+    const row = all()[place()];
+    if (!row) return;
     setTimeout(() => {
       if (stepped.current !== id) return;
       stepped.current = null;
@@ -59,19 +64,19 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     const here = document.activeElement;
     const inList = Boolean(here && list.current?.contains(here));
     const onTitle = Boolean(here?.matches("h2[tabindex='-1']") && here.closest(".dodd-page > [data-part='panel']"));
-    if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || (drawn && (onTitle || here === document.body))) : !singleKeyAllowed(e)) return;
+    if (arrow ? e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isTypingTarget(e.target) || !(inList || ((onTitle || here === document.body) && place() >= 0)) : !singleKeyAllowed(e)) return;
     const links = all();
     const shown = links.filter((a) => !a.closest("details:not([open])"));
-    const from = inList && here !== list.current ? here : links[at];
+    const from = inList && here !== list.current ? here : links[place()];
     const down = e.key === "ArrowDown" || e.key === "j";
     const side = down ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
     const ahead = from ? shown.filter((a) => a !== from && from.compareDocumentPosition(a) & side) : shown;
     const next = down ? ahead[0] : from ? ahead.at(-1) : undefined;
-    if (!next) return; // past the last row, or no rows at all (a board): the page scrolls as it does without this
+    if (!next) return; // past the last row, or no rows at all: the page scrolls as it does without this
     e.preventDefault();
     next.focus({ preventScroll: true });
     next.closest(RECORD)?.scrollIntoView({ block: "nearest" });
-    const to = ids[links.indexOf(next)];
+    const to = cardOf(next) ?? ids[links.indexOf(next)];
     if (id !== null && to !== undefined && window.matchMedia(BESIDE).matches) {
       stepped.current = to;
       record.open(to);

@@ -13,6 +13,8 @@ interface Move {
   /** Which move of the page this was: the answer to an earlier one says nothing about where the card stands now. */
   turn: number;
   to: string;
+  /** Where this page has sent the card since it last stood still: any of these can be stored when the next move has its turn. */
+  sent: string[];
   state: "saving" | "saved" | "failed" | "changed";
   /** The task as the last move of it left it. */
   stored?: Task;
@@ -31,10 +33,11 @@ export function useTaskMoves(reread: () => void) {
   const wrong = (task: Task) => { const state = moves[task.id]?.state; return state === "failed" || state === "changed" ? state : undefined; };
 
   const move = async (task: Task, to: string) => {
-    const [now, before] = [latest(task), placed(task)];
+    const now = latest(task);
+    const sent = placed(task) === undefined ? [] : moves[task.id]!.sent;
     const turn = ++turns.current;
-    setMoves((all) => ({ ...all, [task.id]: { turn, to, state: "saving", stored: all[task.id]?.stored } }));
-    const end = await setProperty(now, "status", to, now.status, ...(before === undefined ? [] : [before])).then(
+    setMoves((all) => ({ ...all, [task.id]: { turn, to, sent: [...sent, to], state: "saving", stored: all[task.id]?.stored } }));
+    const end = await setProperty(now, "status", to, now.status, ...sent).then(
       (stored): Pick<Move, "state" | "stored"> => ({ state: "saved", stored }),
       (err: unknown): Pick<Move, "state" | "stored"> => {
         toast(`“${task.title}” was not moved: ${reasonOf(err)}`, { tone: "error" });

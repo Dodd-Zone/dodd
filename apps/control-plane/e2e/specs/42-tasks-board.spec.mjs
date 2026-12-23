@@ -73,7 +73,7 @@ flow("board.look", { server: "empty" }, async ({ page, phone, go }) => {
     assert.ok(over < 1, `at ${width}px the page scrolls sideways by ${over}px`);
   }
   // What is not on the board is said, and one press away in the list.
-  await page.getByRole("link", { name: /finished more than 14 days ago/ }).click();
+  await page.getByRole("link", { name: "all finished tasks" }).click();
   await eventually(async () => assert.ok((await links(page).count()) > 0));
   assert.equal(new URL(page.url()).search, "?status=done");
 });
@@ -109,6 +109,17 @@ flow("board.keys", desktop, async ({ page, go }) => {
   await page.keyboard.press("Escape");
   await page.locator(".dodd-panel").waitFor({ state: "detached" });
   await eventually(async () => assert.equal(await focused(page), "Add 429 Retry-After header unit tests"));
+
+  // With a task open beside the board, j and k open the card after and before it, as in the list.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const ids = await page.locator("[data-column=todo] [data-part=card]").evaluateAll((all) => all.map((el) => el.dataset.card));
+  await go(url(`${BOARD}&task=${ids[1]}`));
+  await page.locator(".dodd-panel h2").waitFor();
+  for (const [key, at] of [["j", 2], ["j", 3], ["k", 2]]) {
+    await page.keyboard.press(key);
+    await eventually(() => assert.equal(new URL(page.url()).searchParams.get("task"), ids[at], key));
+    await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.closest("[data-card]")?.dataset.card), ids[at], `the focus after ${key}`));
+  }
 });
 
 flow("board.quick", desktop, async ({ page, go }) => {
@@ -133,6 +144,28 @@ flow("board.quick", desktop, async ({ page, go }) => {
   await page.waitForTimeout(1500);
   assert.deepEqual(await seen.jsonValue(), ["todo", "doing", "blocked"], "it never jumped back");
   assert.equal(await page.getByText(/was not moved|Changed elsewhere/).count(), 0);
+});
+
+flow("board.three", desktop, async ({ page, go }) => {
+  // Three quick moves, and the second is not saved: the third still goes in, over the first.
+  await go(url(BOARD));
+  const answers = [];
+  await page.route("**/api/tasks/T-*", async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    const nr = answers.push(route.request().postDataJSON().status);
+    if (nr === 1) await new Promise((done) => setTimeout(done, 1500));
+    return nr === 2 ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "The disk is full" }) }) : route.continue();
+  });
+  const columns = await page.locator(".dodd-board [data-part=column]").evaluateAll((all) => all.map((el) => el.dataset.column));
+  const from = columns.indexOf(statusOf("NOVA-98"));
+  for (let i = 0; i < 3; i += 1) await moveBy(page, "NOVA-98", 1);
+  await eventually(() => assert.equal(statusOf("NOVA-98"), columns[from + 3]));
+  assert.equal(answers.length, 3);
+  assert.equal(await page.getByText("it was changed elsewhere").count(), 0);
+  await page.unroute("**/api/tasks/T-*");
+  await page.waitForTimeout(500);
+  await moveBy(page, "NOVA-98", -3);
+  await eventually(() => assert.equal(statusOf("NOVA-98"), columns[from]));
 });
 
 flow("board.fails", desktop, async ({ page, go }) => {

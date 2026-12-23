@@ -11,8 +11,8 @@ export const CLOSED_SHOWN_DAYS = 14;
 export interface TaskBoard {
   columns: { id: string; label: string; closed: boolean }[];
   cards: { task: Task; column: string }[];
-  /** What was found and is not on the board: how many, why, and the statuses that show them in the list. */
-  left: { text: string; statuses: string[] }[];
+  /** What was found and is not on the board: how many, why, and the statuses that show them in the list. `more`: what else those show. */
+  left: { text: string; statuses: string[]; more?: string }[];
 }
 
 /**
@@ -39,7 +39,7 @@ export function boardOf({ statuses, today, timeZone }: Pick<TasksView, "statuses
     columns: shown.map((s) => ({ id: s.id, label: s.label, closed: s.category === "closed" })),
     cards,
     left: [
-      ...(older ? [{ text: `${older} finished more than ${CLOSED_SHOWN_DAYS} days ago`, statuses: shown.filter((s) => s.category === "closed").map((s) => s.id) }] : []),
+      ...(older ? [{ text: `${older} finished more than ${CLOSED_SHOWN_DAYS} days ago`, statuses: shown.filter((s) => s.category === "closed").map((s) => s.id), more: "all finished tasks" }] : []),
       ...[...hidden].map(([id, n]) => ({ text: `${n} with the status ${label(id)}`, statuses: [id] })),
     ],
   };

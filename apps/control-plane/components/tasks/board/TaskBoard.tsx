@@ -43,6 +43,8 @@ export function TaskBoard({ tasks, view, clock, link, reread }: { tasks: Task[];
       state: failed ? <Status kind={failed === "changed" ? "attention" : "failed"} label={failed === "changed" ? "Changed elsewhere" : "Not moved"} /> : undefined,
     };
   };
+  // A column that is empty because of the filters doesn't say that there are no tasks.
+  const filtered = [...query.keys()].some((name) => !["view", "task", "group", "sort"].includes(name));
   const inList = (statuses: string[]) => {
     const q = new URLSearchParams(query);
     for (const name of ["view", "task", "group"]) q.delete(name);
@@ -54,13 +56,13 @@ export function TaskBoard({ tasks, view, clock, link, reread }: { tasks: Task[];
     <>
       <Board
         label="Tasks by status"
-        columns={columns.map(({ id, label, closed }) => ({ id, label, ...(closed ? { note: `last ${CLOSED_SHOWN_DAYS} days`, empty: "Nothing finished lately" } : { empty: "No tasks" }) }))}
+        columns={columns.map(({ id, label, closed }) => ({ id, label, ...(closed ? { note: `last ${CLOSED_SHOWN_DAYS} days` } : {}), empty: filtered ? "None found" : closed ? "Nothing finished lately" : "No tasks" }))}
         cards={cards.map(card)}
         onMove={(id, to) => { const task = tasks.find((t) => t.id === id); if (task) void move(task, to); }}
         as={Link}
       />
       {left.length ? (
-        <p className="dodd-board-left">Not on the board: {left.map(({ text, statuses }, i) => <span key={text}>{i ? ", " : ""}<TextLink as={Link} href={inList(statuses)} label={text} /></span>)}</p>
+        <p className="dodd-board-left">Not on the board: {left.map(({ text, statuses, more }, i) => <span key={text}>{i ? ", " : ""}{more ? `${text} (see ` : ""}<TextLink as={Link} href={inList(statuses)} label={more ?? text} />{more ? ")" : ""}</span>)}</p>
       ) : null}
     </>
   );

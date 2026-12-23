@@ -30,12 +30,12 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 12
+      "count": 11
     }
   },
   "apps/control-plane/app/styles/controls.css": {
     "selector-disallowed-list": {
-      "count": 21
+      "count": 20
     }
   },
   "apps/control-plane/app/styles/dodd-library.css": {

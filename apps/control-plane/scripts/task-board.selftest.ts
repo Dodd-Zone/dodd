@@ -29,7 +29,7 @@ test("finished ones of the last 14 days, by the workspace's day, and the rest co
   // 21:30 in UTC is the next day in Yerevan: the third of December there, 13 days ago, and an hour before it the second.
   const tasks = [task("done", { done_at: "2026-12-02T21:30:00Z" }), task("done", { done_at: "2026-12-01T21:30:00Z" }), task("done", { done_at: "2026-12-01T19:30:00Z" }), task("dropped", { done_at: "2026-12-15T08:00:00Z" }), task("dropped"), task("todo")];
   assert.deepEqual(placed(tasks), ["T-1 done", "T-6 todo"]);
-  assert.deepEqual(boardOf(VIEW, tasks).left, [{ text: "2 finished more than 14 days ago", statuses: ["done"] }, { text: "2 with the status Dropped", statuses: ["dropped"] }]);
+  assert.deepEqual(boardOf(VIEW, tasks).left, [{ text: "2 finished more than 14 days ago", statuses: ["done"], more: "all finished tasks" }, { text: "2 with the status Dropped", statuses: ["dropped"] }]);
 });
 
 test("a status that the settings don't have is with the first open one, as in the list, and a file that can't be read has no column", () => {

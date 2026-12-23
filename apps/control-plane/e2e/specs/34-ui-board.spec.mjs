@@ -74,7 +74,36 @@ describe("Board", { concurrency: true }, () => {
     await page.mouse.up();
     await drag(locked, to);
     await page.mouse.up();
+    // Pressed at the edge and let go outside, where the board hears nothing of it: the card doesn't hang on the pointer afterwards.
+    await handle(board, "ATLAS-142").dispatchEvent("pointerdown", { button: 0, buttons: 1, pointerId: 1, pointerType: "mouse", clientX: from[0], clientY: from[1] });
+    await page.mouse.move(...to, { steps: 4 });
+    assert.equal(await board.locator("[data-part=ghost]").count(), 0);
+    await page.mouse.down();
+    await page.mouse.up();
     assert.deepEqual([await events(), await cardsIn(board, "todo"), await cardsIn(board, "doing")], [[], ["atlas-142", "orbit-31"], ["nova-89"]]);
+  });
+
+  check("pointer: a release before the board is drawn again lands where it is, and another pointer changes nothing", async ({ page, ex, events }) => {
+    const board = ex("board", "by-status");
+    await board.scrollIntoViewIfNeeded();
+    const [from, doing, blocked] = [await middle(handle(board, "ATLAS-142")), await middle(board.locator("[data-column=doing]")), await middle(board.locator("[data-column=blocked]"))];
+    await page.mouse.move(...from); // now the browser knows the mouse, pointer 1
+    // In one go, so nothing is drawn between them.
+    const send = (steps) => page.evaluate((all) => {
+      const at = document.elementFromPoint(all[0][1], all[0][2]);
+      for (const [type, clientX, clientY, pointerId = 1] of all) at.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "mouse", pointerId, button: 0, buttons: type === "pointerup" ? 0 : 1, clientX, clientY }));
+    }, steps);
+    await send([["pointerdown", ...from], ["pointermove", ...doing], ["pointerup", ...blocked]]);
+    await eventually(async () => assert.deepEqual([await events(), await cardsIn(board, "blocked")], [["move:atlas-142:blocked"], ["atlas-142"]]));
+    assert.equal(await board.locator("[data-part=ghost]").count(), 0);
+
+    const again = await middle(handle(board, "ATLAS-142"));
+    await page.mouse.move(...again);
+    await send([["pointerdown", ...again], ["pointermove", ...doing], ["pointermove", ...blocked, 9], ["pointerup", ...blocked, 9]]);
+    assert.equal(await board.locator("[data-part=ghost]").count(), 1);
+    await send([["pointerup", ...doing]]);
+    await eventually(async () => assert.deepEqual((await events()).at(-1), "move:atlas-142:doing"));
+    assert.equal(await board.locator("[data-part=ghost]").count(), 0);
   });
 
   check("a card that the host leaves where it was keeps its place and the focus", async ({ page, ex, events }) => {
@@ -126,10 +155,10 @@ describe("Board", { concurrency: true }, () => {
     assert.ok((await board.locator("[data-card=orbit-31]").boundingBox()).height >= 44);
     await board.scrollIntoViewIfNeeded();
     const touch = await page.context().newCDPSession(page);
-    const drag = async (from, to) => {
+    const drag = async (from, to, pause = 0) => {
       const at = (type, x, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
       await at("touchStart", ...from);
-      for (let i = 1; i <= 6; i += 1) await at("touchMove", from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6);
+      for (let i = 1; i <= 6; i += 1) await at("touchMove", from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6), await page.waitForTimeout(pause);
       await at("touchEnd");
     };
     const columns = board.locator("[data-part=columns]");
@@ -140,10 +169,20 @@ describe("Board", { concurrency: true }, () => {
     await drag(card, [20, card[1]]);
     await eventually(async () => assert.ok((await columns.evaluate((el) => el.scrollLeft)) > 40, "the finger scrolled the columns"));
     assert.deepEqual(await events(), []);
+    // A finger alone gets back to the first column: the open card doesn't hold the board.
+    await eventually(async () => {
+      await drag([60, card[1]], [340, card[1]]);
+      assert.ok((await columns.evaluate((el) => el.scrollLeft)) < 10);
+    });
     await toStart();
     const grip = await middle(handle(board, "ATLAS-142"));
     await drag(grip, [350, grip[1]]); // to the piece of the next column at the right edge
-    assert.equal((await events()).length, 1);
-    assert.match((await events())[0], /^move:atlas-142:(doing|blocked)$/);
+    await eventually(async () => assert.deepEqual(await events(), ["move:atlas-142:doing"]));
+    // A slow finger too, back to the first column.
+    await toStart();
+    await board.locator("[data-column=todo] [data-card=orbit-31]").waitFor();
+    const other = await middle(handle(board, "ORBIT-31"));
+    await drag(other, [350, other[1]], 60);
+    await eventually(async () => assert.match((await events()).at(-1), /^move:orbit-31:(doing|blocked)$/)); // the edge takes the board along
   }, { view: "phone" });
 });
