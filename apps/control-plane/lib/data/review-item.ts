@@ -4,17 +4,18 @@ import "server-only";
 // its revision details and what it can be merged into. Like the list (lib/data/review-queue.ts) this file only reads,
 // and the same self-test pins it. Only the store of the asked kind is read.
 
-import { broadPrompts, currentLesson, entryProblem, lessonFromCandidate, lessonNames, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
+import { broadPrompts, currentLesson, entryProblem, lessonFromCandidate, lessonNames, LESSONS_DIR, parseFrontmatter, readActivationState, readProposals, readQueue, shownDigest, splitFrontmatter, type ActivationRecord, type ApprovalEntry } from "@dodd/lessons";
+import { pendingGroups, sha256, type PendingGroup } from "@dodd/activation";
 import { readDecisions } from "@dodd/tasks";
 import { STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { readArchive } from "@/lib/data/inbound-archive";
 import { getProposalsState } from "@/lib/data/proposals";
 import { lessonTarget, readStores, sessionOf, sessionRef, type ReviewStores } from "@/lib/data/review-queue";
-import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
+import { ADAPTERS, clean, parseReviewId, reviewItem, updateWaits, type ReviewAction, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewKind, type ReviewQueueItem, type ReviewRecord, type ReviewTarget, type UpdateRecord } from "@/lib/review-queue";
 import { readStoredUpdate, readUpdate } from "@/lib/review-reader";
 
 type Fact = [label: string, value: string | number | null | undefined | false];
-interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; revision: Fact[]; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
+interface Panel { summary?: (string | null | undefined)[]; evidence?: ReviewEvidence; revision: Fact[]; changes?: { label: string; before: string; after: string }[]; remark?: string; files?: ReviewFile[]; mergeTargets?: () => ReviewTarget[] }
 
 /** These are decided in one store and wait again through another, so "decided" holds only when both were read. */
 const WAITS_AGAIN: ReviewKind[] = ["lesson", "activation", "inbound"];
@@ -30,7 +31,7 @@ export async function loadReviewItem(id: string): Promise<ReviewItemView> {
       const item = reviewItem(record), edits = record.kind === "candidate" ? record.record.edits : [], shown = panel(record);
       if (!shown) return { status: "unread", id, reason: "It changed while it was read. Open it again." };
       if (item.suggested?.edits) item.suggested.edits = edits.map((e) => ({ ...e, value: visible(e.value) }));
-      return waiting(item, shown);
+      return waiting(item, shown, record);
     } catch {
       return { status: "unread", id, reason: "Its record is damaged, so it can't be shown." };
     }
@@ -55,13 +56,17 @@ const UNSEEN = new RegExp(String.raw`${WRITTEN}|((?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p
 /** The text as it is stored; what a reader couldn't see is written out, because the owner approves this text. */
 const visible = (s: string) => s.replace(/\r\n?/g, "\n").replace(UNSEEN, (c, unseen?: string) => (unseen ? `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]` : c));
 
-function waiting(item: ReviewQueueItem, p: Panel): ReviewItemView {
+function waiting(item: ReviewQueueItem, p: Panel, { kind, record }: ReviewRecord): ReviewItemView {
+  const actions = ADAPTERS[kind].actions as (r: unknown) => ReviewAction[];
+  /** The words of the same action, asked for this target. */
+  const effect = (target: ReviewTarget) => actions({ ...record, target }).find((a) => a.id === "merge")?.effect;
   const text = (p.summary ?? []).flatMap((s) => (s?.trim() ? [visible(s.trim())] : [])).join("\n\n");
   return {
     status: "waiting", item, summary: text || null, evidence: p.evidence ?? { references: [], sessions: [] },
+    changes: (p.changes ?? []).map((c) => ({ label: c.label, before: visible(c.before), after: visible(c.after) })), remark: p.remark ?? null,
     revision: p.revision.flatMap(([label, value]) => (value === null || value === undefined || value === false || value === "" ? [] : [{ label, value: visible(String(value)) }])),
     files: p.files ?? [],
-    mergeTargets: item.actions.some((a) => a.id === "merge") ? (p.mergeTargets?.() ?? []).map((t) => ({ ...t, title: clean(t.title) })).sort((a, b) => a.title.localeCompare(b.title)) : [],
+    mergeTargets: item.actions.some((a) => a.id === "merge") ? (p.mergeTargets?.() ?? []).map((t) => ({ ...t, title: clean(t.title), effect: effect(t) })).sort((a, b) => a.title.localeCompare(b.title)) : [],
   };
 }
 
@@ -133,7 +138,7 @@ function seenIn(sources: { path: string }[]): ReviewEvidence {
 /** The update itself, because the list cuts its reason and has no text; null when it isn't what the item was made from any more. */
 function updatePanel({ update: u }: UpdateRecord): Panel | null {
   const file = (f: { path: string; diff: ReturnType<typeof readStoredUpdate>["files"][number]["diff"] }, holds: ReviewFile["holds"]): ReviewFile => ({
-    path: visible(f.path), line: f.diff.startLine, before: visible(f.diff.removed), proposed: visible(f.diff.added), cut: f.diff.truncated, holds,
+    path: visible(f.path), line: f.diff.startLine, before: visible(f.diff.removed), proposed: visible(f.diff.added), cut: f.diff.truncated, fault: null, holds,
     note: !/\S/.test(f.diff.removed + f.diff.added) ? "Only blank lines change, or the line break at the end." : visible(f.diff.removed) === visible(f.diff.added) ? "Only line endings change." : null,
   });
   let reason: string, digest: string, files: ReviewFile[];
@@ -150,6 +155,39 @@ function updatePanel({ update: u }: UpdateRecord): Panel | null {
     if (digest !== u.review?.digest || whole.status !== u.status || files.some((f) => f.holds === "other") !== u.review.changedElsewhere) return null;
   }
   return { summary: [reason], files, revision: [["Update", u.id], ["Proposed", day(u.createdAt)], [u.paths.length === 1 ? "File" : "Files", list(u.paths)], ["Shown as", digest]] };
+}
+
+/** Everything an approval of the group sends: the same here and there means the same texts. */
+const bound = (g: PendingGroup) => JSON.stringify([g.current?.digest, g.approved?.digest, g.approved?.effectiveDigest, g.restore?.toRevision, g.restore?.targetDigest]);
+
+/** A file shown whole, as it was approved and as it would be. `lost`: what was approved can't be read. */
+function wholeFile(path: string, before: string | null, proposed: string | null, lost: boolean, fault: string | null = null): ReviewFile {
+  const [was, will] = [before, proposed].map((text) => (text === null ? null : visible(text)));
+  const note = was !== null && was === will ? "Only line endings change." : lost ? "The approved version can't be read, so all of it is shown as new." : null;
+  return { path: visible(path), line: 1, before: was, proposed: will, holds: null, cut: false, fault, note: fault ? null : note };
+}
+
+/** The texts of a group, read again together with their digests; null when it isn't what the item was made from any more. */
+function activationFiles(g: PendingGroup): ReviewFile[] | null {
+  const now = pendingGroups(WORKSPACE_ROOT, { withText: true }).groups.find((x) => x.group === g.group && x.state === g.state);
+  if (!now || bound(now) !== bound(g)) return null;
+  const file = (path: string, before: string | null, proposed: string | null, fault: string | null = null) => wholeFile(path, before, proposed, now.state === "damaged", fault);
+  if (now.commands) {
+    // One command per line: a line break inside of one is written out, so it can't pass for another command.
+    const text = (list: { label: string; command: string }[]) => list.map((c) => `${c.label}: ${c.command.replace(/\r?\n|\r/g, "[U+000A]")}\n`).join("");
+    const { approved, current } = now.commands;
+    return approved.length || current.length ? [file("Commands", now.approved?.effectiveDigest ? text(approved) : null, text(current))] : [];
+  }
+  /** The text, only where it is exactly the file that is approved: bytes that are no text would be shown as another one. */
+  const exact = (text: string | null | undefined, digest: string | null) => (typeof text === "string" && sha256(text) === digest ? text : null);
+  return (now.members ?? []).filter((m) => m.change !== "same").map((m) => {
+    const before = exact(m.approvedText, m.approvedSha256), proposed = exact(m.currentText, m.currentSha256);
+    const fault = [
+      m.change !== "added" && before === null ? "The approved version of this file can't be read." : null,
+      m.change !== "removed" && proposed === null ? "This file can't be shown: it isn't text, or it is too large." : null,
+    ].filter(Boolean).join(" ");
+    return file(m.path, before, proposed, fault || null);
+  });
 }
 
 function panel({ kind, record: r }: ReviewRecord): Panel | null {
@@ -173,9 +211,14 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
     }
     case "lesson": {
       const { id, current, approved, changed, currentDigest, approvedAt } = r.review, now = current ?? approved, text = currentLesson(WORKSPACE_ROOT, id).text;
+      // The approval keeps the file as it was approved, to show what changed.
+      const state = approved && readActivationState(WORKSPACE_ROOT), kept = state && state.status === "ok" ? (state.lessons[id] as ApprovalEntry | undefined)?.text ?? null : null;
       const before = current && approved ? lessonFacts(approved) : {}, facts = now ? lessonFacts(now) : {};
       return {
         summary: [now?.summary, text && splitFrontmatter(text)?.body],
+        changes: current && approved ? Object.entries(facts).flatMap(([label, after]) => (before[label] === after ? [] : [{ label, before: before[label] ?? "", after }])) : [],
+        remark: current ? "Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here." : undefined,
+        files: r.review.kind === "too-large" || (text === null && kept === null) ? [] : [wholeFile(`${LESSONS_DIR}/${id}/README.md`.replaceAll("\\", "/"), kept, text, r.review.kind === "damaged")],
         revision: [
           ["Lesson", id], ["Changed", current && approved && list(changed)],
           ...Object.entries(facts).map(([label, value]): Fact => [label, label in before && before[label] !== value ? `${value || "none"} (approved: ${before[label] || "none"})` : value]),
@@ -185,8 +228,9 @@ function panel({ kind, record: r }: ReviewRecord): Panel | null {
     }
     case "update": return updatePanel(r);
     case "activation": {
-      const g = r.group, commands = (c: { label: string; command: string }[]) => c.map((x) => `${x.label}: ${x.command}`).join("; ");
-      return {
+      const g = r.group, files = activationFiles(g), commands = (c: { label: string; command: string }[]) => c.map((x) => `${x.label}: ${x.command}`).join("; ");
+      return files && {
+        files,
         revision: [
           ["Name", g.group], ["Approved revision", g.approved?.revision], ["Last approved", day(g.approved?.approvedAt)], ["Returns to revision", g.restore?.toRevision],
           ...(["added", "changed", "removed"] as const).map((c): Fact => [`Files ${c}`, list(g.members?.filter((m) => m.change === c).map((m) => m.path))]),
