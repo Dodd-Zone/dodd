@@ -59,6 +59,9 @@ export {
   TaskSettingsInvalidError,
   TaskSettingsConflictError,
 } from "./settings.ts";
+export { projectManifestError } from "./settings.ts";
+export { saveTaskProject } from "./project-entry.ts";
+export type { TaskProjectPatch } from "./project-entry.ts";
 export type { TaskSettings, LoadedSettings, TaskStatusDef, TaskPriorityDef, TaskProject, TaskCategory } from "./settings.ts";
 export {
   dismissSession,
