@@ -8,13 +8,12 @@
 // Building the new page or deleting the old one is all a slice does; nobody edits a row or switches it on.
 // The rows run in order and the first match wins, so a record comes before its list.
 // An old query on an address that stays (/tasks?scope=overdue) is the page's own: lib/old-addresses.ts.
+// An address whose new one depends on what the workspace holds is a route under app/: app/library/project-context/route.ts.
 // Pinned by scripts/redirects.selftest.ts, which follows every row in both worlds. Plain ESM: Next reads it as is.
 
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** A project's key, as every project file and the task settings write it. */
-const KEY = "[A-Z][A-Z0-9]{1,9}";
 const has = (key, value) => ({ type: "query", key, ...(value ? { value } : {}) });
 
 // The page files the rows ask for.
@@ -65,9 +64,6 @@ export const ROWS = [
   { from: "/review/activation", to: "/review?kind=activation", without: ACTIVATION },
   { from: "/library/proposals", has: [has("idea", "(?<id>.+)")], to: "/review?kind=proposal&item=proposal::id", without: PROPOSALS },
   { from: "/library/proposals", to: "/review?kind=proposal", without: PROPOSALS },
-  { from: "/library/project-context", has: [has("project", `(?<project>${KEY})`), has("sourceId", "(?<id>.+)")], to: "/projects/:project?tab=context&item=:id" },
-  { from: "/library/project-context", has: [has("project", `(?<project>${KEY})`)], to: "/projects/:project?tab=context" },
-  { from: "/library/project-context", to: "/projects" },
   { from: "/library/next", to: "/tasks", without: "library/next/page.tsx" }, // next steps are tasks now (D18)
   { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },
   // The list calls it by its whole name.

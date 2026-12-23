@@ -105,6 +105,36 @@ async function main() {
       const text = JSON.stringify(await raw.json());
       assert.ok(text.includes('"code":"filesystem"') && !text.includes(root));
     }
+    {
+      // The list names a question whose file can't be read: missing is not damaged, and not allowed is neither.
+      const { GET } = await import("../app/api/decisions/route");
+      const listed = async (query = "") => (await (await GET(new Request(`http://localhost:38472/api/decisions${query}`))).json()) as { decisions: { id: string }[]; not_read?: { id: string; reason: string }[] };
+      const folder = join(stateDir, "decisions");
+      assert.ok(!("not_read" in (await listed())), "nothing is unread, so nothing is said");
+      fs.writeFileSync(join(folder, "Q-damaged1.json"), "{");
+      for (const query of ["", "?all=1"]) assert.deepEqual((await listed(query)).not_read, [{ id: "Q-damaged1", reason: "its file can't be read" }], `damaged ${query}`);
+      fs.rmSync(join(folder, "Q-damaged1.json"));
+      const held = askDecision(stateDir, { question: "Shut?", options: ["yes", "no"], asked_by: { kind: "session", ref: "fixture" } });
+      /** `fn` while the file or folder may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
+      const shut = async (file: string, fn: () => Promise<void>) => {
+        const mode = fs.statSync(file).mode;
+        fs.chmodSync(file, 0);
+        try {
+          let open = true;
+          try { if (fs.statSync(file).isDirectory()) fs.readdirSync(file); else fs.readFileSync(file); } catch { open = false; }
+          if (!open) await fn();
+        } finally {
+          fs.chmodSync(file, mode);
+        }
+      };
+      await shut(join(folder, `${held.id}.json`), async () => {
+        const got = await listed();
+        assert.deepEqual([got.not_read?.map((q) => q.id), got.decisions.some((d) => d.id === held.id)], [[held.id], false], "not allowed");
+      });
+      await shut(folder, async () => {
+        await assert.rejects(() => listed(), "a folder that may not be read is not an empty list");
+      });
+    }
     const failure = Object.assign(new Error("fixture unrelated write failure"), { errcode: 5 });
     fs.renameSync = () => { throw failure; };
     syncBuiltinESMExports();

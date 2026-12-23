@@ -270,12 +270,16 @@ async function nothingLost() {
       // A folder where the file should be fails on every system.
       const log = path.join(workspace, "content", "missions", "2026-12-10-cliff", "sessions", "2026-12-11-broken", "summary.md");
       fs.mkdirSync(log, { recursive: true });
+      const whole = path.join(path.dirname(log), "..", "2026-12-11-whole");
+      fs.mkdirSync(whole, { recursive: true });
+      fs.writeFileSync(path.join(whole, "summary.md"), `---\nsession_id: ${n(4)}\n---\n# Logged\n`);
       bumpContentGeneration();
       try {
-        assert.throws(() => sessionTracking(), "the logs can't be read");
+        assert.equal(sessionTracking().logsUnread, true, "the logs can't be read");
         const l = await list();
         assert.equal(l.all, all.all);
-        assert.deepEqual(l.sources.filter((s) => s.where === "logs"), [{ where: "logs", reason: "A session log can't be read, so the missions are missing." }]);
+        assert.deepEqual(l.sources.filter((s) => s.where === "logs"), [{ where: "logs", reason: "A session log can't be read, so missions can be missing." }]);
+        assert.equal((await detail(`claude-code:${n(4)}`)).d.mission, "2026-12-10-cliff", "the other logs still say their mission");
         // Every session still opens by its address, not only those the log doesn't name.
         for (const address of [`claude-code:${n(8)}`, `codex:${codexId(501)}`]) {
           const { status, d } = await detail(address);
@@ -283,6 +287,7 @@ async function nothingLost() {
         }
       } finally {
         fs.rmSync(path.dirname(log), { recursive: true });
+        fs.rmSync(whole, { recursive: true });
         bumpContentGeneration();
       }
     });
@@ -300,8 +305,8 @@ async function nothingLost() {
       const allow = denied(path.join(locked, "sessions"));
       syncBuiltinESMExports();
       try {
-        assert.deepEqual(await logs(), [["A folder of session logs can't be opened, so some missions may be missing."], "2026-12-10-cliff"]);
-        assert.deepEqual([(await detail(`claude-code:${n(4)}`)).d, (await detail(`claude-code:${n(8)}`)).d].map((d) => [d.mission, d.logsUnread]), [["2026-12-10-cliff", false], [null, true]]);
+        assert.deepEqual(await logs(), [["A session log can't be read, so missions can be missing."], "2026-12-10-cliff"]);
+        assert.deepEqual([(await detail(`claude-code:${n(4)}`)).d, (await detail(`claude-code:${n(8)}`)).d].map((d) => [d.mission, d.logsUnread]), [["2026-12-10-cliff", true], [null, true]]);
       } finally {
         allow();
         syncBuiltinESMExports();
@@ -325,6 +330,27 @@ async function nothingLost() {
         fs.writeFileSync(machine, registry);
         forgetSessions();
       }
+    });
+    await test("a task file that can't be read is named, because its sessions show without it", async () => {
+      const file = path.join(workspace, "content", "tasks", "T-0900-broken.md");
+      const said = async () => (await list()).sources.filter((s) => s.where === "tasks");
+      const named = [{ where: "tasks", reason: "content/tasks/T-0900-broken.md can't be read, so sessions can miss their task and project." }];
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      assert.deepEqual(await said(), [], "no such file: nothing to say");
+      try {
+        fs.writeFileSync(file, "---\ntitle: [\n---\n");
+        assert.deepEqual(await said(), named, "damaged");
+        assert.equal((await detail(`claude-code:${n(8)}`)).d.tasksUnread, true, "and a session opened says so");
+        // Another size, so the store reads it again rather than showing what it kept.
+        fs.writeFileSync(file, "---\ntitle: Fine to read\nstatus: todo\nowner: me\n---\n\nIts notes.\n");
+        fs.chmodSync(file, 0);
+        let open = true;
+        try { fs.readFileSync(file); } catch { open = false; }
+        if (!open) assert.deepEqual(await said(), named, "not allowed");
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
+      assert.deepEqual(await said(), []);
     });
     await test("a reader that fails tells no path, neither in the answer nor in the log", async () => {
       const said: string[] = [];

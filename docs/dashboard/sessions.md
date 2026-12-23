@@ -27,7 +27,7 @@ No event says that a session began or went on, so the page reads the list again 
 move between them), errors and blocked calls in full, one line of numbers (turns, errors, tokens), and a button that copies the command to resume
 it (`cd "<folder>"; claude --resume <id>`, or `codex resume <id>`). The text of the conversation is shown as written.
 
-**What can't be read is named** above the list, and the rest stays: a transcript folder, a file in one, the history of job runs,
+**What can't be read is named** above the list, and the rest stays: a transcript folder, a file in one, the history of job runs, a task file,
 the session logs. A folder that does not exist (the agent never ran here) is no error. Sessions of Antigravity are not in this list.
 
 Old addresses lead here: `/sessions/codex` and `/sessions/claude` to the filter Where, `?id=` to the open session.

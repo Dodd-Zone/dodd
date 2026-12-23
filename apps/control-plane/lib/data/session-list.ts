@@ -15,6 +15,7 @@ import { itemsList } from "@/lib/scan";
 import { sessionIndex, type IndexFile } from "@/lib/data/session-index";
 import { sessionDetail, SessionNotFoundError, sessionToolOf, sessionTreeHomes, sessionTrees, withRuns, withTracking, type SessionTree, type SessionTreeChild, type SessionTreeRow } from "@/lib/data/sessions";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
+import { firstNames } from "@/lib/pages/words";
 import { buildSessionList, NO_INDEX, sessionWhere, type FoundSession, type IndexFacts, type SessionList, type SessionListQuery } from "@/lib/session-list";
 import type { SessionOrigin } from "@/lib/session-origin";
 import { excerptOf, matchQuery, searchTerms } from "@/lib/session-search";
@@ -67,17 +68,18 @@ export interface SessionLinks {
   log: string | null;
 }
 
-/** `unread`: "all" is a session log that can't be read, so no session has a mission; "some" is a folder of logs that can't be opened, so one may be missing. */
-function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: "all" | "some" | null } {
+/** `unread`: a session log can't be read, so a session without a mission may have one. `brokenTasks`: these task
+ *  files can't be read, so the sessions they list show without them. */
+function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: boolean; brokenTasks: string[] } {
   const tasks = new Map(taskStore().list().map((t) => [t.id, t]));
-  let unread: "all" | "some" | null = null;
+  let unread = false;
   let tracking: Pick<SessionTracking, "tasks" | "missions">;
   try {
-    const { logsUnread, ...found } = sessionTracking([...tasks.values()]);
-    if (logsUnread) unread = "some";
+    const found = sessionTracking([...tasks.values()]);
+    unread = found.logsUnread;
     tracking = found;
   } catch {
-    unread = "all";
+    unread = true;
     tracking = { tasks: tasksBySession([...tasks.values()]), missions: new Map() };
   }
   const projectOf = projectResolver(loadTaskSettings(CONTENT_ROOT));
@@ -90,7 +92,7 @@ function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: "
     const project = (ref && tasks.get(ref.id)?.project) || (log && missionProject.get(log.id));
     return { project: projectOf(project || undefined) ?? null, task: ref?.id ?? null, taskKey: (ref && tasks.get(ref.id)?.key) || ref?.id || null, mission: log?.id ?? null, log: log?.path ?? null };
   };
-  return { linksOf, unread };
+  return { linksOf, unread, brokenTasks: [...tasks.values()].filter((t) => t.broken).map((t) => `content/${t.path}`) };
 }
 
 const TOOL_WHERE = { claude: "claude-code", codex: "codex" } as const;
@@ -101,19 +103,20 @@ export async function loadSessionDetail(id: string) {
   const tool = sessionToolOf(id);
   if (!tool) throw new SessionNotFoundError("Session not found.");
   const raw = await sessionDetail(id, ["--detail", id, "--tree"], tool);
-  const { linksOf, unread: logs } = linkReader();
-  // withTracking reads the same session logs: one that can't be read keeps no session from opening.
+  const { linksOf, unread: logsUnread, brokenTasks } = linkReader();
+  // withTracking reads the same session tracking: where that failed, it keeps no session from opening.
   const own = tool === "claude" ? withRuns(raw) : raw;
-  const data = (tool === "claude" && logs !== "all" ? withTracking(own) : own) as Record<string, unknown> & SessionOrigin;
+  const data = (tool === "claude" && !logsUnread ? withTracking(own) : own) as Record<string, unknown> & SessionOrigin;
   const job = !!data.job;
-  const links = linksOf(id);
   return {
     ...data,
     where: sessionWhere(tool, data.ranIn, job),
     startedBy: job ? "agent" as const : data.startedBy,
-    ...links,
-    /** A session log can't be read: `mission` and `log` say nothing, not "none". */
-    logsUnread: logs !== null && !links.log,
+    ...linksOf(id),
+    /** A session log can't be read: a null `mission` or `log` says nothing, not "none". */
+    logsUnread,
+    /** A task file can't be read: a null `task` or `project` says nothing, not "none". */
+    tasksUnread: brokenTasks.length > 0,
     parent: typeof data.parent === "string" ? `${TOOL_WHERE[tool]}:${data.parent}` : null,
   };
 }
@@ -168,9 +171,9 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
     sources.push({ where: "job", reason: "The history of the job runs can't be read, so some runs are listed under their tool." });
   }
 
-  const { linksOf, unread: logs } = linkReader();
-  if (logs === "all") sources.push({ where: "logs", reason: "A session log can't be read, so the missions are missing." });
-  if (logs === "some") sources.push({ where: "logs", reason: "A folder of session logs can't be opened, so some missions may be missing." });
+  const { linksOf, unread: logsUnread, brokenTasks } = linkReader();
+  if (brokenTasks.length) sources.push({ where: "tasks", reason: `${firstNames(brokenTasks)} can't be read, so sessions can miss their task and project.` });
+  if (logsUnread) sources.push({ where: "logs", reason: "A session log can't be read, so missions can be missing." });
   const { sessions, children } = newestCopies(all);
   const found = new Map<string, FoundSession>();
   const files: IndexFile[] = [];

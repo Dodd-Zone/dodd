@@ -27,7 +27,7 @@ export type PackAboutData =
       /** By module; null when the jobs could not be read. */
       jobs: Record<string, PackJob[]> | null;
       config: Record<string, Record<string, unknown>>;
-      release: { newer: string | null; atTag: string | null; uncommitted: number } | null;
+      release: { newer: string | null; atTag: string | null; uncommitted: number | null } | null;
     }
   | { kind: "unavailable"; row: PackStateRow }
   /** It is installed and none of its parts is loaded, though nothing holds the pack itself. */

@@ -141,6 +141,12 @@ test("the Sessions page", async (t) => {
     assert.deepEqual([view.partial?.map((p) => p.name), view.projects], [["Projects"], ["HELIX"]]);
     assert.deepEqual(view.rows.map((r) => r.title), [OWN[4]], "the chosen project stays chosen");
     fs.writeFileSync(settings, was);
-    assert.ok(!JSON.stringify([damaged.partial, view.partial]).includes(path.basename(root)), "no path");
+
+    const task = path.join(ws, "content", "tasks", "T-0900-broken.md");
+    fs.writeFileSync(task, "---\ntitle: [\n---\n");
+    const tasks = await loadSessionsPage("");
+    fs.rmSync(task);
+    assert.deepEqual([tasks.partial?.map((p) => p.name), tasks.rows[0].taskKey], [["Tasks"], "ATLAS-142"], "a task file that can't be read may belong to one of them");
+    assert.ok(!JSON.stringify([damaged.partial, view.partial, tasks.partial]).includes(path.basename(root)), "no path");
   });
 });
