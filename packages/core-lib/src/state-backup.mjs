@@ -24,10 +24,11 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync,
-  readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeSync,
+  readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { STATE_LAYOUT, PACK_STATE_POLICY, classifyStatePath } from "./state-layout.mjs";
+import { writeWhole } from "./write-whole.mjs";
 
 export const BACKUP_SCHEMA = "dodd.state-backup/1";
 export const RESTORE_MARKER = "restore-incomplete.json";
@@ -243,7 +244,11 @@ function writeAtomic(file, data, mode = 0o600, beforeRename, tag = randomBytes(4
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${tag}.tmp`;
   const fd = openSync(tmp, "wx", mode);
-  try { writeSync(fd, data); fsyncSync(fd); } finally { closeSync(fd); }
+  let whole = false;
+  try { writeWhole(fd, data); fsyncSync(fd); whole = true; } finally {
+    closeSync(fd);
+    if (!whole) rmSync(tmp, { force: true });
+  }
   beforeRename?.();
   for (let attempt = 0; ; attempt++) {
     try { renameSync(tmp, file); return; } catch (e) {
