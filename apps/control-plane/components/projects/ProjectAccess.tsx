@@ -1,4 +1,4 @@
-// The Access tab (`?tab=access`, frames 0121 H7 and 0126 H12): what the project's approved app asks
+// App access, in the Settings tab (`?tab=settings#access`, frames 0121 H7 and 0126 H12): what the project's approved app asks
 // to do, what the owner has granted it, and the way to grant or take back each capability. Approving
 // an app's code granted nothing: each capability is a separate click here, bound to the approved
 // revision, project-scoped, and never preselected. Presentation (the landing tab) is a separate
@@ -7,7 +7,6 @@
 
 import Link from "next/link";
 import { ProjectAccessForm } from "@/components/projects/ProjectAccessForm";
-import { ToastRegion } from "@/components/ui/Toast";
 import { ErrorBlock } from "@/components/ui/StateBlocks";
 import { accessRows } from "@/lib/project-access";
 import type { ViewCapabilitiesResult } from "@/lib/project-app-api";
@@ -26,7 +25,6 @@ export function ProjectAccess({ projectKey, projectName, access }: { projectKey:
   const rows = app.status === "ok" ? accessRows(access.capabilities, access.earlier) : [];
   return (
     <div className="pj-settings pj-access">
-      <ToastRegion />
       <div className="pj-col">
         {app.status === "ok" ? (
           <>
@@ -64,7 +62,7 @@ export function ProjectAccess({ projectKey, projectName, access }: { projectKey:
         </section>
         <section className="pj-panel" aria-label="Landing view">
           <header><h2>Landing view</h2><span>Presentation only</span></header>
-          <p className="pj-quiet">Choosing which tab opens first does not grant anything. It is set on <Link href={`/projects/${projectKey}?tab=settings`}>Settings</Link>.</p>
+          <p className="pj-quiet">Choosing which tab opens first does not grant anything. It is set above, under Workspace presentation.</p>
         </section>
       </div>
     </div>

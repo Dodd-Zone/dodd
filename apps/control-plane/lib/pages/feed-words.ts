@@ -101,6 +101,8 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
   "review.task": ofReview("Made a task from"),
   "review.lesson": ofReview("Made a lesson from"),
   "review.issue": ofReview("Sent", "as an issue"),
+  "feedback.kept": () => ["Kept a feedback report"],
+  "feedback.rejected": () => ["Rejected a feedback report"],
   "outcome.unpublished": plainly,
   "inbox.captured": ofNote("captured "),
   "inbox.edited": ofNote("changed ", (row) => fields(row, { name: "file name" })),

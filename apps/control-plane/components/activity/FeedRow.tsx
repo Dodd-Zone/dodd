@@ -1,6 +1,7 @@
 "use client";
 
 // One row of the Feed: clock time, type, what happened, who did it. All of it is one link to the record, if that is still there.
+// In a list that is not cut into days (`ago`) the time says how long ago instead, at the end of the row.
 
 import Link from "next/link";
 import type { ComponentProps } from "react";
@@ -32,12 +33,13 @@ function Who({ who, by }: Pick<FeedEvent, "who" | "by">) {
 const Clock = ({ at, now, timeZone }: { at: string } & RowClock) => <Time value={at} now={Math.max(now, Date.parse(at))} timeZone={timeZone} format="clock" exact="row" />;
 
 /** Without a `key` of its own: the list gives it one. */
-export function FeedRow({ event: { id, at, type, say, who, by, href }, now, timeZone }: { event: FeedEvent } & RowClock) {
+export function FeedRow({ event: { id, at, type, say, who, by, href }, ago = false, now, timeZone }: { event: FeedEvent; ago?: boolean } & RowClock) {
+  const tag = <Tag label={TYPES[type]} kind="kind" />;
   return (
     <Row
       href={href} title={plain(say)} as={Sentence} linkProps={{ say, "data-event": id }}
-      lead={<><Clock at={at} now={now} timeZone={timeZone} /><Tag label={TYPES[type]} kind="kind" /></>}
-      meta={[who || by ? <Who key="who" who={who} by={by} /> : null, href ? <Icon key="arrow" name="chevron-right" /> : null]}
+      lead={ago ? tag : <><Clock at={at} now={now} timeZone={timeZone} />{tag}</>}
+      meta={[who || by ? <Who key="who" who={who} by={by} /> : null, ago ? <Time key="at" value={at} now={Math.max(now, Date.parse(at))} timeZone={timeZone} format="ago" exact="row" /> : href ? <Icon key="arrow" name="chevron-right" /> : null]}
     />
   );
 }

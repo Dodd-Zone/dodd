@@ -21,6 +21,7 @@ import { readOutcome, storeFolder } from "@dodd/core-lib/outcomes";
 import { activationsFile, entryProblem, readActivationState, readProposals, readQueue } from "@dodd/lessons";
 import { createProjectContextService } from "@dodd/project-context";
 import { projectResolver, readDecisions, taskResolver, type Task } from "@dodd/tasks";
+import { feedbackTitle, getFeedback, readFeedback } from "@dodd/tasks/feedback";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
@@ -28,7 +29,7 @@ import { asArchivedDecision } from "@/lib/data/inbound-archive";
 import { taskStore } from "@/lib/data/tasks";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import type { ReviewKind } from "@/lib/review-queue";
-import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -38,6 +39,7 @@ const UPDATES = path.join(STATE_ROOT, "knowledge-updates");
 const DECISIONS = path.join(STATE_ROOT, "decisions");
 const LESSON_QUEUE = path.join(STATE_ROOT, "lessons", "queue.json");
 const PROPOSAL_QUEUE = path.join(STATE_ROOT, "proposals", "queue.json");
+const FEEDBACK = path.join(STATE_ROOT, "feedback");
 const ARCHIVE = path.join(STATE_ROOT, "inbound", "archive.json");
 const OUTCOME_KIND = { decision: "question", knowledge: "update", lesson: "candidate" } as const;
 const TASKS = path.join(CONTENT_ROOT, "tasks");
@@ -94,6 +96,10 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
   },
   candidate: (ref) => ({ summary: document([readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
   proposal: (ref) => ({ summary: document([readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
+  feedback: (ref) => {
+    const report = getFeedback(STATE_ROOT, ref);
+    return { summary: document([report?.happened, report?.expected && `Expected: ${report.expected}`]) };
+  },
   lesson: (ref, row) => {
     const state = readActivationState(WORKSPACE_ROOT);
     const entry = state.status === "ok" ? state.lessons[ref] as { record: { summary: string }; approvedAt: string } | undefined : undefined;
@@ -156,7 +162,7 @@ function approvedFiles(was: Approved | undefined, now: Approved): Partial<Review
 const records = createReviewCache<Stored>({
   compute: readRecords,
   stamp: (value) => stamp([
-    DECISIONS, UPDATES, LESSON_QUEUE, PROPOSAL_QUEUE, activationsFile(WORKSPACE_ROOT), stateFile(WORKSPACE_ROOT),
+    DECISIONS, UPDATES, LESSON_QUEUE, PROPOSAL_QUEUE, FEEDBACK, activationsFile(WORKSPACE_ROOT), stateFile(WORKSPACE_ROOT),
     ...Object.keys(OUTCOME_KIND).map((s) => path.join(CONTENT_ROOT, "outcomes", s)),
     TASKS, ...projectFiles(), ...(value?.watch ?? []),
   ]),
@@ -327,6 +333,17 @@ function readRecords(): Stored {
     const { items } = readProposals(WORKSPACE_ROOT);
     const title = (cid: string) => items.find((i) => i.cid === cid)?.draft.title ?? null;
     each("proposal", "idea", items, (item) => add(proposalRow(item, task, title)));
+  });
+
+  read("feedback", "The feedback reports can't be read.", () => {
+    const { reports, unread: skipped } = readFeedback(STATE_ROOT);
+    for (const report of reports) add(feedbackRow(report, feedbackTitle(report.happened)));
+    // Keeping one changes the file in its own folder.
+    for (const { id } of [...reports, ...skipped]) if (id) stored.watch.push(path.join(FEEDBACK, id, "report.json"));
+    for (const u of skipped) {
+      stored.unread.push({ source: "feedback", reason: u.id ? `The feedback report ${u.id} can't be shown: ${u.reason}.` : "The feedback reports can't be read." });
+      if (!u.digest) stored.failed = true; // not allowed: the right to read it can come back without a new date
+    }
   });
 
   // A shareable outcome stands in only where its private record is gone.

@@ -126,6 +126,19 @@ async function main() {
     assert.deepEqual([calls.changed, saves.failures.current, kept.size], [1, 0, 0]);
   }
   {
+    // Another field's save answers with the notes as the file has them: the text box keeps what was typed, without the file's line breaks.
+    const { notes, saves } = panel();
+    notes.setNotes("Typed here.");
+    replies.push({ body: task({ body: "Typed here.", updated: "r2" }) }, { body: task({ body: "\nTyped here.\n", updated: "r3" }) });
+    await saves.saveBody();
+    await saves.save({ estimate: "30m" });
+    assert.deepEqual([notes.bodyRef.current, notes.baseRef.current, kept.size], ["Typed here.", "\nTyped here.\n", 0]);
+    // Notes that somebody else changed still come in.
+    replies.push({ body: task({ body: "\nTheirs.\n", updated: "r4" }) });
+    await saves.save({ estimate: "45m" });
+    assert.equal(notes.bodyRef.current, "\nTheirs.\n");
+  }
+  {
     // Delete: the task goes to the trash, its draft with it; a refusal keeps both.
     const { notes, saves, calls } = panel();
     notes.setNotes("Typed here.\n");

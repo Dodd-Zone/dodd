@@ -78,7 +78,7 @@ flow("projects.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await rows(page).locator("a, button").count(), 10, "one row is one link");
   assert.equal(await page.locator(".dodd-page .dodd-alert").count(), 0);
   await expectAccessible(page);
-  if (!phone) await expectKeyboard(page);
+  if (!phone) await expectKeyboard(page, "[data-list='projects']");
 
   if (phone) {
     const clean = writeLabels(ws, ["OLD"]);
