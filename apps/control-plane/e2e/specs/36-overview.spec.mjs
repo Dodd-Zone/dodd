@@ -11,6 +11,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, focused, WIDTHS } from "../lib/list-page.mjs";
 import { eventually, settle } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -207,6 +208,35 @@ flow("overview.opens", { server: "empty" }, async ({ page, phone, go }) => {
     await page.waitForURL(`${base.full}/`);
     await eventually(async () => assert.equal(await focused(page), "Update the invoice footer"));
     assert.ok(await row.evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), "and it is in view");
+  }
+});
+
+// "Decisions waiting", the menu and the list behind the link are one number, before and after an answer that is given there.
+flow("overview.decide", { server: "empty" }, async ({ page, phone, go }) => {
+  const store = at("full", ".dodd", "decisions"), id = "Q-overview9", was = new Set(fs.readdirSync(store));
+  fs.writeFileSync(path.join(store, `${id}.json`), JSON.stringify({ id, question: "Keep the sandbox for a week?", options: ["Yes", "No"], allow_other: true, asked_by: { kind: "job", ref: "nightly-review" }, created: new Date(Date.now() - 3_600_000).toISOString() }));
+  const menu = () => page.locator(`${phone ? '.dodd-phone-tabs a[href="/review"]' : '.dodd-rail a[data-page="review"]'} .dodd-count-badge [data-part="value"]`).textContent();
+  const all = async (n) => {
+    await open(page, go);
+    assert.deepEqual([await value(page, "Decisions waiting"), await menu()], [String(n), String(n)]);
+    await number(page, "Decisions waiting").click();
+    await page.waitForURL("**/review");
+    await eventually(async () => assert.equal(await count(page), `${n} of ${n}`));
+  };
+  try {
+    await all(5);
+    await go(`${base.full}/?question=${id}`);
+    await page.waitForURL("**/review?item=*");
+    const bar = page.locator(".dodd-panel").getByRole("group", { name: "Decision" });
+    await bar.getByRole("button", { name: "Yes", exact: true }).waitFor();
+    await settled(page);
+    await bar.getByRole("button", { name: "Yes", exact: true }).click();
+    await bar.getByText('Answers "Yes"').waitFor();
+    const stored = async () => (await fetch(`${base.full}/api/review/item?${new URLSearchParams({ id: `question:${id}` })}`)).json();
+    await eventually(async () => assert.equal((await stored()).status, "decided"));
+    await all(4);
+  } finally {
+    for (const name of fs.readdirSync(store)) if (!was.has(name)) fs.rmSync(path.join(store, name), { recursive: true, force: true });
   }
 });
 

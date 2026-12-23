@@ -17,13 +17,13 @@ import { contributions } from "@/lib/data/contributions";
 import { loadFeed, type Feed, type FeedQuery, type FeedRow } from "@/lib/data/feed";
 import { packReleases } from "@/lib/data/install";
 import { listPacks } from "@/lib/data/packs";
+import { codeOf } from "@/lib/data/read-error";
 import { allJobsPaused, getJobsService } from "@/lib/jobs";
 import type { PageError } from "@/lib/pages/page-view";
 import { schedulerRunning } from "@/lib/scheduler-state";
 import { streamAnchor } from "@/lib/stream-anchor";
 
 export type Unread = PageError[];
-const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
 
 // ---- Coming up
 
@@ -77,7 +77,7 @@ function datedRoadmaps(refused: boolean): { roadmaps: ResolvedRoadmap[]; unread:
   try {
     folders = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).map((e) => e.name);
   } catch (error) {
-    return { roadmaps: [], unread: code(error) === "ENOENT" ? [] : [{ name: "Roadmaps", reason: "The roadmaps can't be read, so their dated steps are missing." }] };
+    return { roadmaps: [], unread: codeOf(error) === "ENOENT" ? [] : [{ name: "Roadmaps", reason: "The roadmaps can't be read, so their dated steps are missing." }] };
   }
   // A step shows its roadmap's project, which can come from a mission.
   const from = [root, ...["tasks", "missions", "projects"].map((d) => path.join(CONTENT_ROOT, d))].filter((d) => fs.existsSync(d));
@@ -170,7 +170,7 @@ async function readPacks(now: number, unread: Unread): Promise<OverviewHealth["p
   const { problems } = contributions();
   // What stands in both lists keeps a whole module from loading; the rest is about one card, rule or source.
   const damaged = problems.inbound.some((p) => problems.overview.includes(p)), shut = shutModules();
-  if (damaged) unread.push({ name: "Packs", reason: "A pack or module doesn't load. System > Dodd status says which." });
+  if (damaged) unread.push({ name: "Packs", reason: "A pack or module doesn't load. System > Versions and updates says which." });
   if (shut) unread.push({ name: "Packs", reason: "The folder or file of a pack or module can't be read, so it may be missing." });
   const packs = listPacks(), key = packs.map((p) => `${p.dir}@${p.version}`).join("|");
   if (!keptPacks || keptPacks.key !== key || Math.abs(now - keptPacks.at) > 60_000) keptPacks = { at: now, key, read: packs.length ? packReleases(jobSources(ROOT, WORKSPACE_ROOT).moduleRoots) : Promise.resolve([]) };
@@ -182,7 +182,7 @@ async function readPacks(now: number, unread: Unread): Promise<OverviewHealth["p
 
 /** Whether a module's folder or file is there and can't be read: the readers of modules take such a folder for none. */
 function shutModules(): boolean {
-  const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(code(error) ?? "");
+  const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(codeOf(error) ?? "");
   return jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.some((root) => {
     try {
       return fs.readdirSync(root).filter((entry) => !isVolumeFolder(entry)).some((entry) => {
@@ -205,7 +205,7 @@ function readBackup(): OverviewHealth["backup"] {
   try {
     text = fs.readFileSync(path.join(STATE_ROOT, "state-backup.json"), "utf8");
   } catch (error) {
-    if (code(error) === "ENOENT") return "none";
+    if (codeOf(error) === "ENOENT") return "none";
     throw error;
   }
   const { last } = JSON.parse(text) as { last?: { finishedAt?: string } | null };
@@ -221,17 +221,17 @@ export interface DoneItem { id: string; at: string; key: string | null; title: s
 /** Pages of 500 entries read for one day. */
 const MOST_PAGES = 20;
 /** What was finished in the last 24 hours, newest first: releases, tasks agents closed, roadmap steps, missions. */
-export async function readDone(closed: ReadonlySet<string>): Promise<{ items: DoneItem[]; unread: Unread }> {
+export async function readDone(): Promise<{ items: DoneItem[]; unread: Unread }> {
   const query = { since: "24h", type: ["release", "task", "roadmap", "mission"], limit: 500 } as const satisfies FeedQuery;
-  const rows: FeedRow[] = [], reasons = new Map<string, PageError>();
+  const rows: FeedRow[] = [], unread = new Map<string, PageError>();
   let before: string | null = null;
   for (let page = 0; page < MOST_PAGES && (page === 0 || before); page += 1) {
     const feed: Feed = await loadFeed({ ...query, type: [...query.type], before });
     rows.push(...feed.rows);
-    for (const { source, reason } of feed.unread) reasons.set(reason, { name: source === "jobs" ? "Job runs" : `${source[0]!.toUpperCase()}${source.slice(1)}`, reason });
+    for (const { source, reason } of feed.unread) if (!unread.has(source)) unread.set(source, { name: `${source[0]!.toUpperCase()}${source.slice(1)}`, reason });
     before = feed.next;
   }
-  if (before) reasons.set("more", { name: "Activity", reason: "There was more activity than this page reads, so the oldest of it is missing. Activity has all of it." });
+  if (before) unread.set("more", { name: "Activity", reason: "There was more activity than this page reads, so the oldest of it is missing. Activity has all of it." });
   const seen = new Set<string>();
   const items = rows.flatMap((row): DoneItem[] => {
     const to = statusAfter(row);
@@ -240,21 +240,23 @@ export async function readDone(closed: ReadonlySet<string>): Promise<{ items: Do
     const record = `${row.type}:${row.href}:${row.type === "roadmap" ? row.title : row.type === "release" ? row.id : ""}`;
     if (seen.has(record)) return [];
     seen.add(record);
-    const title = doneWords(row, to, closed);
+    const title = doneWords(row, to);
     return title ? [{ id: row.id, at: row.at, key: row.project, title, href: row.href }] : [];
   });
-  return { items, unread: [...reasons.values()] };
+  return { items, unread: [...unread.values()] };
 }
 
 /** The status an entry says its record has now; null: a release, which has none; undefined: the entry is about something else. */
 function statusAfter(row: FeedRow): string | null | undefined {
   if (row.type === "release") return null;
+  // From one closed status to another a task stays as finished as it was, but dropped is not finished.
+  if (row.event === "task.status" && !(row.change && "to" in row.change && row.change.to === "dropped")) return undefined;
   return row.change && "to" in row.change ? row.change.to : undefined;
 }
 
-function doneWords(row: FeedRow, to: string | null, closed: ReadonlySet<string>): string | undefined {
+function doneWords(row: FeedRow, to: string | null): string | undefined {
   if (row.type === "release") return row.title;
-  if (row.type === "task") return row.who === "agent" && closed.has(to!) ? `Closed ${row.title} by Agent` : undefined;
+  if (row.type === "task") return row.who === "agent" && row.event === "task.closed" && to !== "dropped" ? `Closed ${row.title} by Agent` : undefined;
   if (row.type === "roadmap") return to === "done" ? `Completed "${row.title}"` : undefined;
   return to === "complete" ? `Finished mission "${row.title}"` : undefined;
 }

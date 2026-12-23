@@ -276,9 +276,9 @@ failure leads to its own page. It is
 `components/overview/Overview.tsx`; its loader is `lib/pages/overview.ts`.
 
 **Four numbers** from the [shared counts](tasks-and-mcp.md#shared-counts), each with its last 14 days as a line and a link to what is
-counted: decisions waiting (by kind), overdue tasks (with the oldest), tasks due today (how many are the agent's,
-how many are due tomorrow) and failing jobs (with the latest failure). The change since yesterday is shown only when
-yesterday is known. A number that can't be read is "–", one read in part says "at least".
+counted: decisions waiting (by kind; the same number as at Review in the menu and on its page), overdue tasks (with
+the oldest), tasks due today (how many are the agent's, how many are due tomorrow) and failing jobs (with the latest
+failure). The change since yesterday is shown only when yesterday is known. A number that can't be read is "–", one read in part says "at least".
 
 **Projects needing attention.** Up to six projects in the order of the counts (3 × decisions + 2 × overdue + 1 × due
 today), with the state word of the Projects list. The line under them says how many more have work waiting and how

@@ -107,7 +107,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
       return null; // the numbers name the tasks
     }
   })();
-  const [{ health, unread }, done] = await Promise.all([readHealth(now), readDone(new Set(settings.statuses.filter((s) => s.category === "closed" && s.id !== "dropped").map((s) => s.id)))]);
+  const [{ health, unread }, done] = await Promise.all([readHealth(now), readDone()]);
   const numbers = counts.unread.map(({ source, reason }) => ({ name: SOURCES[source] ?? source, reason }));
 
   return {
@@ -127,8 +127,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
       coming: work?.unread ?? [],
       // What keeps the failing jobs from being known counts for Health too.
       health: [...(unread.some((u) => u.name === SOURCES.jobs) ? [] : numbers.filter((u) => u.name === SOURCES.jobs)), ...unread],
-      // Which statuses mean finished stands in the settings.
-      done: [...lost.filter((l) => l.name === SETTINGS), ...done.unread],
+      done: done.unread,
     },
   };
 });

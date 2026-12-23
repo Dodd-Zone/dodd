@@ -69,7 +69,7 @@ function healthLines({ health: { jobs, packs, backup }, failing: { value: failin
       name: t.label, state: t.since ? "healthy" : t.is === "failed" ? "failed" : "stale", text: `${t.is === "check" ? "Check result" : "failed"}${t.since ? ", ok since" : ""}`, detail: clockOf(t.at, clock), href: t.href,
     })),
     ...(more > 0 ? [{ name: `${counted(more, "more job")} with a result to look at`, state: "stale", href: "/system" } as HealthLine] : []),
-    ...(packs ? (packWords ? [{ name: "Packs", state: packs.partial || packs.behind?.length ? "stale" : "healthy", text: packs.partial ? `${packWords}, not all can be read` : packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/packs" } as HealthLine] : packs.partial ? [{ name: "Packs", state: "unavailable" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
+    ...(packs ? (packWords ? [{ name: "Packs", state: packs.partial || packs.behind?.length ? "stale" : "healthy", text: packs.partial ? `${packWords}, not all can be read` : packWords, detail: packs.behind?.length ? packs.behind : packs.names, href: "/system?tab=versions" } as HealthLine] : packs.partial ? [{ name: "Packs", state: "unavailable" } as HealthLine] : []) : [{ name: "Packs", state: "unavailable" } as HealthLine]),
     { name: "Backups", state: backup === "none" || backupOld ? "stale" : last ? "healthy" : "unavailable", text: backup === "none" ? "none yet" : last ? `last ${clockOf(last, clock)}` : null },
   ];
 }

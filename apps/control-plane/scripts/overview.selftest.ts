@@ -98,6 +98,9 @@ async function main() {
     const v = await load(), c = await loadCounts();
     assert.deepEqual([v.waiting.value, v.overdue.value, v.dueToday.value], [c.total.waiting.now, c.total.overdue.now, c.total.dueToday.now]);
     assert.deepEqual([v.waiting.value, v.waiting.note], [1, "1 question"]);
+    const { loadReviewPage } = await import("../lib/pages/review");
+    const review = await loadReviewPage();
+    assert.equal(review.counts.waiting, v.waiting.value, "the page behind the link lists as many");
     assert.deepEqual([v.overdue.value, v.overdue.note], [3, "oldest 6 days"]);
     assert.deepEqual([v.dueToday.value, v.dueToday.note], [5, "of which 1 agent · 1 tomorrow"]);
     assert.equal(v.waiting.change, undefined, "what waited yesterday isn't known for certain");
@@ -287,7 +290,7 @@ async function main() {
   const dated = ([shut, open]: readonly [() => void, () => void]) => [shut, open].map((step, i) => () => { step(); const when = new Date(Date.now() - 60_000 * (i + 2)); fs.utimesSync(at(CONFIG), when, when); }) as [() => void, () => void];
 
   await broken("a damaged task file", "numbers", OF_TASKS, ...damage(taskFile, "---\nid: [\n---\n"), dueUnsure);
-  await broken("damaged task settings", "projects", [...OF_TASKS], ...damage("content/tasks/settings.yaml", "projects: ["), (v) => { projectsUnsure("Task settings", /settings\.yaml/)(v); assert.equal(v.missing.done![0]!.name, "Task settings", "what counts as finished stands there"); });
+  await broken("damaged task settings", "projects", [...OF_TASKS], ...damage("content/tasks/settings.yaml", "projects: ["), (v) => { projectsUnsure("Task settings", /settings\.yaml/)(v); assert.deepEqual(v.missing.done!.map((m) => m.name), ["Settings"], "in the Feed's words, once"); });
   await broken("a damaged project file", "projects", ["projects"], ...damage(MOSS, "version: 1\nkey: MOSS\nname: ["), projectsUnsure("MOSS", /content\/projects\/moss\/project\.yaml/));
   await broken("a damaged dodd.config.yaml", "health", ["failing", "health"], ...anew(damage(CONFIG, "jobs: [")), noConfig);
   await broken("a damaged module of a pack", "health", ["health"], ...anew(damage(PACK, "name: [")), packLost([]));

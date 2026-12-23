@@ -18,7 +18,7 @@ const ROUTES = [
   ["/", "/", "Overview", "today", ""],
   ["/today", "/", "Overview", "today", ""],
   ["/?task=T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
-  ["/?question=Q-1", "/review?item=question:Q-1", "Review", "review", ""],
+  ["/?question=Q-1", "/review?item=question:Q-1", "Review", "review", "waiting"],
   ["/tasks", "/tasks", "Work", "work", "tasks"],
   ["/tasks?view=week", "/tasks?due=week", "Work", "work", "tasks"],
   ["/tasks?view=list&scope=open&unfiled=1", "/tasks?project=none", "Work", "work", "tasks"],
