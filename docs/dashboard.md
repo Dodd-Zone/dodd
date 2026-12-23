@@ -1423,8 +1423,8 @@ reads only the store of its kind. It also only reads. `status` says what became 
 `GET /api/review/history?kind=&project=&q=&before=&limit=` gives what was decided, of every
 kind, in one list, newest first (no page uses it yet): answered and withdrawn questions,
 decided lesson candidates and ideas, the approvals of lessons and of skills, checks and apps,
-applied knowledge updates and archived Inbound requests. A row has the id its item had while
-it waited. One item can be decided more than once, so a page needs `id` and `decidedAt`
+applied and declined knowledge updates and archived Inbound requests. A row has the id its
+item had while it waited. One item can be decided more than once, so a page needs `id` and `decidedAt`
 together as a row's key. The first approval of a whole set on a computer is one row.
 `kind` and `project` take comma lists (`project=none`: no project), `q` looks in title,
 detail, project and target, `limit` is 1 to 100 (50), and `next` goes into `before` for the
@@ -1433,9 +1433,11 @@ page after. `total` is what the filters match, `all` what there is.
 The list says only what the stores keep:
 
 - `decidedBy` is `me` for lesson and activation approvals, for a candidate whose lesson was
-  approved with the same click, and for a question decided with the state its page showed.
-  Otherwise it is `null`: applied updates, merged and rejected candidates, ideas and archived
-  requests don't record who.
+  approved with the same click, for a question decided with the state its page showed, and for
+  a rejected candidate or idea and a declined update whose store says that the owner's click
+  decided it. Otherwise it is `null`: applied updates, merged candidates and archived requests
+  don't record who.
+- A declined update and a rejected candidate or idea have their reason as `detail`, if one was given.
 - A lesson's approval state keeps the latest approval of each lesson only, and an approved
   removal leaves no record.
 - An archived Inbound request is listed from the source's row while the source sends it, and
@@ -1446,7 +1448,7 @@ The list says only what the stores keep:
 - Skills, checks and apps keep a limited number of earlier revisions.
 - Where a private record is gone, its shared outcome under `content/outcomes/` stands in,
   with less in it.
-- The outcomes `declined` and `kept` are reserved: nothing records them yet.
+- The outcome `kept` is reserved: nothing records it yet.
 
 `loadReviewHistoryItem(id, decidedAt?)` reads one decided item by its address, however far
 back: the row, the summary and, for an applied update or an approval of a skill, check or

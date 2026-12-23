@@ -53,6 +53,11 @@ function snapshot(): Snapshot {
   return out;
 }
 const changed = (a: Snapshot, b: Snapshot) => [...new Set([...a.keys(), ...b.keys()])].filter((f) => !a.get(f) || !b.get(f) || !a.get(f)!.bytes.equals(b.get(f)!.bytes) || a.get(f)!.mtime !== b.get(f)!.mtime).sort();
+/** Without the feed's log, which has a line for each decision. */
+const stores = (files: string[]) => files.filter((f) => !f.startsWith(".dodd/activity/"));
+/** The feed's lines written since `was`: "<kind> <item>: <title>". */
+const said = (was: Snapshot) => changed(was, snapshot()).filter((f) => f.startsWith(".dodd/activity/")).flatMap((f) => read(f).slice(was.get(f)?.bytes.toString("utf8").length ?? 0).split("\n").filter(Boolean))
+  .map((l) => JSON.parse(l) as Record<string, string>).map((l) => `${l.kind} ${l.ref}: ${l.title}`);
 function restore(to: Snapshot) {
   for (const rel of changed(to, snapshot())) {
     const was = to.get(rel);
@@ -139,6 +144,7 @@ async function main() {
 
   const { loadReviewQueue } = await import("../lib/data/review-queue");
   const { loadReviewItem } = await import("../lib/data/review-item");
+  const { loadReviewHistoryItem } = await import("../lib/data/review-history");
   const { reviewRequest } = await import("../lib/review-queue");
   const { recheckContributions } = await import("../lib/data/contributions");
   type Item = Awaited<ReturnType<typeof loadReviewQueue>>["items"][number];
@@ -366,9 +372,15 @@ async function main() {
       assert.deepEqual(changed(before, snapshot()), []);
       const done = await send(call), first = done.body.declined as { at: string; reason: string; by: string };
       assert.deepEqual([done.status, done.body.status, first.reason, first.by], [200, "declined", "Not this port.", "me"]);
-      assert.deepEqual(changed(before, snapshot()), [`.dodd/knowledge-updates/${id}.receipt.json`], "nothing in the project's knowledge");
+      assert.deepEqual(stores(changed(before, snapshot())), [`.dodd/knowledge-updates/${id}.receipt.json`], "nothing in the project's knowledge");
+      const title = id === proposed.id ? "Record the port" : "Record the host", line = `review.declined ${label}: ${title}`;
+      assert.deepEqual(said(before), [line]);
       const again = await send(reviewRequest(action, { reason: "Another." }));
       assert.deepEqual([again.status, again.body.alreadyDeclined, again.body.declined], [200, true, first]);
+      assert.deepEqual(said(before), [line], "decided once, said once");
+      const kept = (await loadReviewHistoryItem(label))!;
+      assert.deepEqual([kept.row.outcome, kept.row.detail, kept.row.decidedBy, kept.row.decidedAt, kept.row.canRestore, kept.summary, kept.files, kept.filesGone],
+        ["declined", "Not this port.", "me", new Date(first.at).toISOString(), false, `${title}\n\nDeclined: Not this port.`, null, null], "in the history, also without its file");
       const q = await loadReviewQueue();
       assert.deepEqual([q.items.some((i) => i.id === label), q.unread, await loadReviewItem(label)], [false, [], { status: "decided", id: label, decidedAt: new Date(first.at).toISOString() }]);
       // It opens from the history, also without its file, and stays closed.
@@ -388,7 +400,7 @@ async function main() {
       assert.deepEqual([v.item.state.word, v.item.actions.map((a) => a.id), v.files.map((f) => f.holds)], [word, ["decline"], [holds]]);
       const done = await send(call), declined = done.body.declined as { by: string; warning: string };
       assert.deepEqual([done.status, declined.by, declined.warning], [200, "me", "Applying it had begun, so part of it may be written."]);
-      assert.deepEqual(changed(before, snapshot()), [`.dodd/knowledge-updates/${proposed.id}.receipt.json`], "the file stays as it is");
+      assert.deepEqual(stores(changed(before, snapshot())), [`.dodd/knowledge-updates/${proposed.id}.receipt.json`], "the file stays as it is");
       assert.equal((await loadReviewItem(label)).status, "decided");
       restore(clean);
     }
@@ -434,6 +446,11 @@ async function main() {
     assert.deepEqual([stored("candidate:c-new").status, stored("proposal:p-1").status, stored("proposal:p-1").outcome?.note], ["pending", "done", "Built."]);
     const known = stored("candidate:c-known"), idea = stored("proposal:p-2");
     assert.deepEqual([known.status, known.decisionNote, known.decidedBy, idea.status, idea.outcome, idea.decidedBy], ["rejected", "Not this month.", "me", "rejected", { note: "Not this month." }, "me"]);
+    assert.deepEqual(said(clean), [`review.rejected candidate:c-known: ${known.draft.title}`, `review.rejected proposal:p-2: ${idea.draft.title}`], "one line for each rejected item");
+    for (const id of ["candidate:c-known", "proposal:p-2"]) {
+      const { row } = (await loadReviewHistoryItem(id))!;
+      assert.deepEqual([row.outcome, row.detail, row.decidedBy], ["rejected", "Not this month.", "me"], id);
+    }
     const published = changed(clean, snapshot()).filter((f) => f.startsWith("content/outcomes/"));
     assert.equal(published.length, 1, `${published}: the candidate's rejection has its outcome, as a single one has`);
     assert.ok(!read(published[0]).includes("month"), "without the reason, which is private");
@@ -460,7 +477,7 @@ async function main() {
     assert.deepEqual((await send({ path, body })).body, { done: items.map((i) => i.id), refused: [], outcomeFailed: [] });
     const once = snapshot();
     assert.deepEqual((await send({ path, body })).body, { done: items.map((i) => i.id), refused: [], outcomeFailed: [] }, "the very same request");
-    assert.deepEqual(changed(once, snapshot()), []);
+    assert.deepEqual(stores(changed(once, snapshot())), []);
     restore(clean);
   });
   await check("Reject several names a rejection whose tracked outcome couldn't be written; the same request writes it later", async () => {
@@ -482,7 +499,7 @@ async function main() {
     assert.deepEqual([r.done, r.refused.map((x) => [x.id, x.reason])], [["proposal:p-1"], items.slice(1).map((i) => [i.id, "error"])]);
     assert.ok(r.refused.every((x) => /Try again\.$/.test(x.message)));
     assert.ok(took >= waitMs && took < 2 * waitMs, `one wait, not one per item: ${took} ms`);
-    assert.deepEqual(changed(before, snapshot()), [".dodd/proposals/queue.json"], "only the one before it");
+    assert.deepEqual(stores(changed(before, snapshot())), [".dodd/proposals/queue.json"], "only the one before it");
     restore(clean);
   });
   await check("Reject several takes 1 to 50 candidates and ideas, each once, and a reason within the limit; anything else writes nothing", async () => {
