@@ -40,9 +40,13 @@ export interface JobStatus {
   is: readonly JobAnswer[];
 }
 
+/** A new job, or a new definition of one, takes effect only when Dodd is started again. */
+export const RESTART_NEEDED = "Restart needed";
+
 /** `firing`: this scheduler is dispatching and not paused. Otherwise nothing was due to start a job, so none is late. */
-export function jobStatus({ state: st, invalid }: Pick<JobSummary, "state" | "invalid">, firing: boolean): JobStatus {
+export function jobStatus({ state: st, invalid, restart }: Pick<JobSummary, "state" | "invalid"> & { restart?: string | null }, firing: boolean): JobStatus {
   if (invalid) return { kind: "failed", label: "Can't be read", is: [] };
+  if (!st && restart) return { kind: "waiting", label: RESTART_NEEDED, is: [] };
   if (!st) return { kind: "unknown", label: "State unknown", is: [] };
   if (st.managedBy !== "jobs") return { kind: "off", label: "Runs elsewhere", is: [] };
   if (st.lastRun?.status === "running") return { kind: "running", label: "Running", is: [st.enabled ? "on" : "off"] };
@@ -59,6 +63,17 @@ export function jobRunner(st: { runner: string; agent?: { harness: string } }): 
   const agent = (st.agent?.harness ?? (st.runner === "node" ? undefined : st.runner))?.replace(/^claude-code$/, "claude");
   return agent ? { is: "agent", label: `Agent · ${agent}` } : { is: "script", label: `Script · ${st.runner}` };
 }
+
+/** What came of one run, as its row and its log say it. */
+export function runStatus(r: { outcome: JobRunOutcome; degraded: boolean; lockBusy: boolean }): { kind: StatusName; label: string } {
+  if (r.lockBusy) return { kind: "skipped", label: "Not started" }; // another run was going
+  if (r.outcome === "completed") return r.degraded ? { kind: "attention", label: CHECK_RESULT } : { kind: "done", label: "Success" };
+  if (r.outcome === "failed" || r.outcome === "interrupted" || r.outcome === "refused") return { kind: "failed", label: r.outcome === "failed" ? "Failed" : r.outcome === "refused" ? "Refused" : "Interrupted" };
+  return r.outcome === "running" ? { kind: "running", label: "Running" } : { kind: "skipped", label: r.outcome === "missed" ? "Missed" : "Skipped" };
+}
+
+/** "0.4M", "12K": what a run of an agent took. */
+export const tokenWords = (n: number): string => (n >= 100_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
 
 /**
  * What came of a job's runs in 30 days: "3 runs: 1 completed, 2 failed, 1 to check. Not started: 2 refused". The number is the sum of the runs

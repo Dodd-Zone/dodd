@@ -464,7 +464,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **ScheduleEditor** (`schedule-editor.css`) | `label`, `cron`, `timezone`, `localTimezone`, `now`, `timezones`, `onTimezoneChange`, `next`, `describe`, `validate`, `onSave`, `onReset`, `open`, `defaultOpen`, `onOpenChange` | `--schedule-max-width` | `line`, `code`, `box`, `choices`, `mode`, `time`, `expression`, `days`, `day`, `zone`, `words`, `error`, `actions` |
+| **ScheduleEditor** (`schedule-editor.css`) | `label`, `cron`, `timezone`, `localTimezone`, `now`, `timezones`, `onTimezoneChange`, `next`, `describe`, `validate`, `onSave`, `onReset`, `onDirtyChange`, `open`, `defaultOpen`, `onOpenChange` | `--schedule-max-width` | `line`, `code`, `box`, `choices`, `mode`, `time`, `expression`, `days`, `day`, `zone`, `words`, `error`, `actions` |
 
 - **ScheduleEditor** makes an hourly, daily, weekday or weekly schedule by choices. Any other expression stays as it is: `describe` gives its words, and
   without them the expression itself is shown. `validate` says what is wrong with one that was typed.
@@ -474,7 +474,8 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 - With another `label`, `cron` or `timezone` from the host the changes that are not saved are dropped, so one editor can serve every job. Two jobs
   with the same label and schedule need a `key`.
 - `onSave` and `onReset` may return a promise: the editor closes when it is fulfilled, and stays open with the message of its error when it is not,
-  or with what somebody changed in the meantime. Leave `onReset` out while the default is in use.
+  or with what somebody changed in the meantime. Leave `onReset` out while the default is in use. `onDirtyChange` tells whether it holds a
+  schedule that is not saved.
 
 `src/examples/schedules.tsx` has the examples, `src/schedule.selftest.ts` the self-test and `apps/control-plane/e2e/specs/33-ui-schedule.spec.mjs` the browser tests.
 
@@ -499,7 +500,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `urgent` (a larger label, and the count as a Count badge: what needs the owner; also needs `count-badge.css`), `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
-| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 3: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `countUnseen`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
+| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 4, or 3 beside a `sort`: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `countUnseen`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
 | **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
 | **EmptyState** (also `emptyStateHtml`) | `text`, `action` (one Button or Text link; its words in the plain form) | `--empty-padding` | `text`, `action` |
 | **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |

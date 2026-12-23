@@ -38,7 +38,7 @@ export { rowListHtml, ROW_LAYOUTS, type RowColumn, type RowLayout, type RowListO
 export { AgendaRow, MissionRow, ProjectRow, RoadmapRow, TaskRow, type AgendaRowProps, type MissionRowProps, type ProjectRowProps, type RoadmapRowProps, type RowCount, type TaskRowProps } from './row/presets.tsx';
 export { Disclosure, GroupHeader, type DisclosureProps, type GroupHeaderProps } from './disclosure/Disclosure.tsx';
 export { disclosureHtml, groupHeaderHtml, DISCLOSURE_VARIANTS, type DisclosureOptions, type DisclosureVariant, type GroupHeaderOptions } from './disclosure/tree.ts';
-export { RegisterToolbar, MOST_FILTERS, type RegisterToolbarProps, type ToolbarFilter, type ToolbarSelection } from './toolbar/RegisterToolbar.tsx';
+export { RegisterToolbar, MOST_CONTROLS, type RegisterToolbarProps, type ToolbarFilter, type ToolbarSelection } from './toolbar/RegisterToolbar.tsx';
 export { ShowMore, type ShowMoreProps } from './show-more/ShowMore.tsx';
 export { showMoreHtml, SHOW_MORE_STATES, type ShowMoreOptions, type ShowMoreState } from './show-more/tree.ts';
 export { EmptyState, type EmptyStateProps } from './empty-state/EmptyState.tsx';

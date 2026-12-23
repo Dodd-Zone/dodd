@@ -316,7 +316,8 @@ export function SessionDetailPane({
       <header className="sd-head">
         {embedded ? null : <div className="sd-title">{rowLabel(detail)}</div>}
         <div className="sd-head-actions">
-          <CopyResume session={detail} agent={agent} />
+          {/* A subagent goes on only in the session that started it. */}
+          {detail.parent ? null : <CopyResume session={detail} agent={agent} />}
           {close}
         </div>
         <div className="sd-sub">
