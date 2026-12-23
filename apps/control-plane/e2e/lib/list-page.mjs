@@ -48,11 +48,12 @@ export async function expectWidths(page, widths = WIDTHS) {
   }
 }
 
-/** The record is on the screen in place of the list. Its address comes earlier, and Back during that time is another case. */
-export const openedRow = (page) => page.locator(".dodd-page[data-list]").waitFor({ state: "detached" });
+/** The record is on the screen in place of the list. Its address comes earlier, and Back during that time is another case.
+ *  `list`: this list only, where a record's page is a list page, too. */
+export const openedRow = (page, list = ".dodd-page") => page.locator(list).first().waitFor({ state: "detached" });
 
 /** With the keys only: from the search through the filters to a row, into it, and Back to the same row. */
-export async function expectKeyboard(page) {
+export async function expectKeyboard(page, own) {
   await page.locator(".dodd-page input[type='search']").focus();
   const first = page.locator(LINKS).first();
   const name = await first.textContent();
@@ -64,7 +65,7 @@ export async function expectKeyboard(page) {
   assert.equal(await first.evaluate((e) => e.matches(":focus-visible")), true);
   const list = page.url();
   await page.keyboard.press("Enter");
-  await openedRow(page);
+  await openedRow(page, own);
   await page.goBack();
   await eventually(async () => assert.equal(await focused(page), name, "Back returns to the row"));
   assert.equal(page.url(), list, "and to the same list");

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, type RefObject } from 'react';
+import { TYPING } from '../typing.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
 import { giveBack, holdBack, openerOf, placeOf, type Place } from './behind.ts';
 import type { PanelForm } from './use-panel-form.ts';
 
 const nowhere = () => !document.activeElement || document.activeElement === document.body;
-const FIELD = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit]), textarea, select, [contenteditable]:not([contenteditable=false])';
 const SHEET = '.dodd-panel[aria-modal="true"]';
 const OTHER_DIALOG = 'dialog[open], [aria-modal="true"], [popover="auto"]:popover-open, [popover=""]:popover-open';
 
@@ -83,7 +83,7 @@ export function usePanelFocus({ root, target, list, record, form, alone, takeFoc
       if (Array.from(document.querySelectorAll(OTHER_DIALOG)).some((other) => liesOver(other, panel, form))) return;
       e.preventDefault();
       // What was typed must not go with one press: the first one only leaves the field.
-      if (panel.contains(active) && active!.matches(FIELD)) target.current?.focus({ preventScroll: true });
+      if (panel.contains(active) && active!.matches(TYPING)) target.current?.focus({ preventScroll: true });
       else onClose();
     };
     addEventListener('keydown', onKey);

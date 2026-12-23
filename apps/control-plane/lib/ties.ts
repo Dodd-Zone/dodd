@@ -24,7 +24,7 @@ export interface TieAgent {
   href: string;
   task: { id: string; key: string | null; title: string } | null;
   branch: string | null;
-  /** When the session began, ISO 8601; null: the record doesn't say. */
+  /** When the session's record was first written, ISO 8601 in UTC; null: the record doesn't say. */
   startedAt: string | null;
 }
 export interface Tie {
@@ -69,8 +69,11 @@ export interface TiesInput {
 
 const line = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 200 ? `${t.slice(0, 199)}…` : t; };
 
-/** A record is a file anybody can edit: only a readable time leaves, in one form. */
-const startOf = (value: unknown) => { const ms = typeof value === "string" ? Date.parse(value) : NaN; return Number.isNaN(ms) ? null : new Date(ms).toISOString(); };
+/** Dodd writes the time as toISOString() does. A record is a file anybody can edit, so any other text is no time. */
+const startOf = (value: unknown) => {
+  const ms = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(ms) && new Date(ms).toISOString() === value ? value : null;
+};
 
 export function buildTies(input: TiesInput): Ties {
   const { projectKey, missions, steps, repos, presence } = input;

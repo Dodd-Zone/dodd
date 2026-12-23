@@ -17,6 +17,7 @@ import { inputExamples } from './inputs.tsx';
 import { listExamples } from './lists.tsx';
 import { numberExamples } from './numbers.tsx';
 import { panelExamples } from './panels.tsx';
+import { decisionExamples } from './decisions.tsx';
 import { rowExamples } from './rows.tsx';
 import { scheduleExamples } from './schedules.tsx';
 import { selectExamples } from './selects.tsx';
@@ -39,6 +40,7 @@ const examples = [
   ...listExamples,
   ...feedbackExamples,
   ...panelExamples,
+  ...decisionExamples,
   ...readingExamples,
   ...compareExamples,
   ...transcriptExamples,

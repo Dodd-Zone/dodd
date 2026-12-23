@@ -238,6 +238,20 @@ otherwise `me`) and where it ran (`ranIn`: `t3`, `terminal`, `desktop`, `other`,
 null when the file does not say). Antigravity's files say neither. `--by me|agents|all`, in
 `GET /api/sessions` `by=`, keeps one kind; without it everything is listed.
 
+**The list over all agents** (`lib/data/session-list.ts`, `GET /api/sessions/list`,
+shapes and parameters in `lib/session-list.ts`) shows the sessions of Claude Code,
+Codex, T3 and Dodd's jobs as one, newest first. The readers' `--tree` gives it
+every session with its subagents; a subagent stands only below its parent. A
+session that the run store or its prompt knows as a scheduled run is a `job` and
+counts as an agent's. The project, the task and the mission come from links that
+exist: the task that lists the session, the session log that names it. A folder
+or a file that can't be read is named in `sources`, and a folder's last known rows
+stay. Only a session in which nobody said anything is left out. A session that
+lies in two folders shows the copy written last.
+`GET /api/sessions?detail=<where>:<id>` opens a session or a subagent by its
+address. With a session log that can't be read it opens all the same and says
+`logsUnread`. Both routes give a signed-in owner the same over remote access.
+
 **The session search index** (`scripts/sessions-index.cjs`, asked through
 `lib/data/session-index.ts`) holds what was said in the Claude Code and Codex
 sessions and their subagents: no tool calls, results, thinking or text a harness

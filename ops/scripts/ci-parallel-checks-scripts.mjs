@@ -15,6 +15,7 @@ const suites = [
   'council-scan.selftest.mjs',
   'council-gate.selftest.mjs',
   'council-queue-reporter.selftest.mjs',
+  'council-round.selftest.mjs',
   'council-carry.selftest.mjs',
   'council-small.selftest.mjs',
   'council-report.selftest.mjs',

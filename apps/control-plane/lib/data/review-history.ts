@@ -28,7 +28,7 @@ import { asArchivedDecision } from "@/lib/data/inbound-archive";
 import { taskStore } from "@/lib/data/tasks";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import type { ReviewKind } from "@/lib/review-queue";
-import { activationRow, buildReviewHistory, candidateRow, currentSetRow, document, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -100,7 +100,7 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     // The state keeps the latest approval only.
     return { summary: entry && Date.parse(entry.approvedAt) === Date.parse(row.decidedAt ?? "") ? document([entry.record.summary]) : null };
   },
-  update: (ref) => {
+  update: (ref, row) => {
     const id = ref.slice(ref.lastIndexOf("/") + 1);
     const gone = { filesGone: "The record of this update is gone: only its outcome is kept." };
     const file = path.join(UPDATES, `${id}.json`);
@@ -111,7 +111,8 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     } catch {
       return { filesGone: "The record of this update can't be read." };
     }
-    const summary = document([record.reason]);
+    const summary = document([record.reason, row.outcome === "declined" && row.detail ? `Declined: ${row.detail}` : null]);
+    if (row.outcome === "declined") return { summary }; // it changed no file
     const parts = Array.isArray(record.files) ? record.files : [record];
     if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, filesGone: "The record of this update doesn't hold the text of its files." };
     return { summary, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
@@ -355,13 +356,18 @@ function readUpdates(): Stored {
   read("update", "The knowledge updates can't be read.", () => {
     const receipts = names(UPDATES).filter((n) => /^[0-9a-f-]{36}\.receipt\.json$/i.test(n));
     const applied: { update: Omit<AppliedUpdate, "canRestore">; files: { path: string; baseDigest: string }[] }[] = [];
-    each("update", "applied knowledge update", receipts, (name) => {
-      const receipt = readJson(path.join(UPDATES, name)) as { status?: string; appliedAt?: string };
-      if (receipt.status !== "applied" && receipt.status !== "reconciled") return; // "intent": it still waits
+    each("update", "decided knowledge update", receipts, (name) => {
+      const receipt = readJson(path.join(UPDATES, name)) as { status?: string; appliedAt?: string; declinedAt?: unknown; decidedBy?: string; reason?: string };
+      const declined = receipt.status === "declined";
+      if (!declined && receipt.status !== "applied" && receipt.status !== "reconciled") return; // "intent": it still waits
       const id = name.slice(0, -".receipt.json".length);
       const record = readJson(path.join(UPDATES, `${id}.json`)) as { project?: unknown; reason?: unknown; files?: unknown; path?: unknown; baseDigest?: unknown };
       const files = (Array.isArray(record.files) ? record.files : [record]) as { path?: unknown; baseDigest?: unknown }[];
       if (typeof record.project !== "string" || typeof record.reason !== "string" || !files.every((f) => typeof f.path === "string" && typeof f.baseDigest === "string")) throw new Error("not a proposal");
+      if (declined) {
+        if (typeof receipt.declinedAt !== "string") throw new Error("not a decision");
+        return add(declinedRow({ id, project: record.project, reason: record.reason, declinedAt: receipt.declinedAt, decidedBy: receipt.decidedBy, why: receipt.reason }, projectKey(record.project)));
+      }
       applied.push({ update: { id, project: record.project, reason: record.reason, paths: files.map((f) => f.path as string), appliedAt: receipt.appliedAt ?? null }, files: files as { path: string; baseDigest: string }[] });
     }, (name) => [name, name.replace(".receipt.json", ".json")].map((file) => path.join(UPDATES, file)));
     if (!applied.length) return;

@@ -125,7 +125,7 @@ export function answerPreconditionOf(q: Decision): string {
 /** What was asked, and who gets the answer, as stored: an answer that carries it applies to this question only
  *  as it was shown. The answer state is answerPreconditionOf's part. */
 export function shownQuestionDigest(q: Decision): string {
-  return digest(JSON.stringify([q.id, q.question, q.options, q.allow_other, q.context ?? null, q.asked_by.kind, q.asked_by.ref, q.task_id ?? null, q.created ?? null]));
+  return digest(JSON.stringify([q.id, q.question, q.options, q.allow_other, q.context ?? null, q.references ?? null, q.sessions ?? null, q.asked_by.kind, q.asked_by.ref, q.task_id ?? null, q.created ?? null]));
 }
 
 function flushDirectory(dir: string): void {
