@@ -4,18 +4,20 @@
 // updates, activation groups, Claude and Codex sessions, a pack with inbound sources and a page,
 // job run history (a healthy job, a failing streak, a degraded run, a manual run, a job that never
 // ran) with log files, and a project with long Windows working-directory paths.
+// "lab" is a big and uneven one for looking at pages (lab-size.mjs); no test run builds it unasked.
 // Every date is relative to E2E_NOW (an ISO time; default: now), so relative labels such as
 // "due Friday" or "2d ago" mean the same on every run.
-// Run from apps/control-plane:  node --import tsx e2e/fixtures/e2e-workspace.ts <full|empty> <dir>
+// Run from apps/control-plane:  node --import tsx e2e/fixtures/e2e-workspace.ts <full|empty|lab> <dir>
 // Writes files only (and sessions homes beside <dir>); prints one JSON line with the env it needs. It deletes
 // <dir> first, but only when it is empty or carries the marker file an earlier run wrote.
+// lab takes names of scenarios after <dir>: job-fails, step-drifts, proposal-stale, release-waits, task-overdue, pack-breaks.
 // The runner's optional examples mode instead requires an unused read-only run folder.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const [mode, rawDir] = process.argv.slice(2);
-if (!["full", "empty", "examples"].includes(mode) || !rawDir) throw new Error("usage: e2e-workspace.ts <full|empty|examples> <dir>");
+const [mode, rawDir, ...scenarios] = process.argv.slice(2);
+if (!["full", "empty", "examples", "lab"].includes(mode) || !rawDir || (scenarios.length && mode !== "lab")) throw new Error("usage: e2e-workspace.ts <full|empty|examples|lab> <dir> [<scenario of lab>...]");
 const root = path.resolve(rawDir);
 const examples = mode === "examples";
 if (examples) {
@@ -63,6 +65,18 @@ void (async () => {
   if (mode === "empty") {
     put("dodd.config.yaml", "moduleRoots: []\nidentity:\n  name: Empty Owner\n");
     console.log(JSON.stringify({ root }));
+    return;
+  }
+  if (mode === "lab") {
+    // @ts-expect-error -- the fixture is plain JavaScript, shared with the browser tests
+    const { NAMES, scenario, writeLabSize } = await import("./lab-size.mjs");
+    const unknown = scenarios.filter((name) => !NAMES.includes(name));
+    if (unknown.length) throw new Error(`no scenario called ${unknown.join(", ")}. There are ${NAMES.join(", ")}`);
+    const homes = path.join(root, "..", path.basename(root) + "-homes");
+    clear(homes);
+    const env = await writeLabSize(root, homes, NOW.getTime());
+    for (const name of new Set(scenarios)) await scenario(name, root, NOW.getTime());
+    console.log(JSON.stringify({ root, ...env }));
     return;
   }
 
