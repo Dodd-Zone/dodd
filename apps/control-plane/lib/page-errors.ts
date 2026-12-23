@@ -18,7 +18,7 @@ export const ROUTES: readonly string[] = [
   "library/events", "missions/events", "missions/move", "missions/record", "overview/events", "packs/[id]/enabled",
   "project-context", "projects/[key]", "projects/[key]/app/actions", "projects/[key]/app/capabilities", "projects/[key]/app/grants",
   "projects/[key]/assets/logo", "projects/[key]/documents/[tab]", "projects/[key]/feeds", "projects/[key]/settings", "projects/[key]/worktrees", "proposals", "pulse",
-  "reports", "reports/read", "reports/render", "review/ask-for-changes", "review/history", "review/item", "review/queue", "review/record",
+  "reports", "reports/read", "reports/render", "review/ask-for-changes", "review/history", "review/history/record", "review/item", "review/queue", "review/record",
   "review/reject-several", "roadmaps", "roadmaps/events", "roadmaps/pr-status", "search", "sessions", "sessions/[id]/track",
   "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/projects", "tasks/record", "tasks/settings",
   "tasks/trash", "ties", "views", "workspace-config",
