@@ -71,7 +71,7 @@ check("destination tabs in the frames' order", () => {
   assert.deepEqual(kids(destinations, "work"), ["tasks", "missions", "roadmaps", "inbox", "inbound"]);
   assert.deepEqual(kids(destinations, "knowledge"), ["library", "lessons", "proposals", "health"]);
   assert.deepEqual(kids(destinations, "activity"), ["sessions", "feed"]);
-  assert.deepEqual(kids(destinations, "system"), ["jobs", "versions", "providers"]);
+  assert.deepEqual(kids(destinations, "system"), ["jobs", "versions", "providers", "feedback"]);
   assert.deepEqual(kids(destinations, "today"), []);
   assert.deepEqual(kids(destinations, "review"), ["waiting", "history"]);
   assert.deepEqual(kids(destinations, "projects"), []);
@@ -89,7 +89,7 @@ check("display.pages hides pages and orders them inside a destination", () => {
   assert.equal(destinations.find((d) => d.id === "work")!.href, "/missions", "Work opens Missions when Tasks is hidden");
   const ordered = resolveNav(["roadmaps", "inbound", "tasks"]);
   assert.deepEqual(kids(ordered.destinations, "work"), ["tasks", "missions", "roadmaps", "inbound"]);
-  assert.deepEqual(kids(ordered.destinations, "system"), ["jobs", "versions", "providers"], "every workspace has them, listed or not");
+  assert.deepEqual(kids(ordered.destinations, "system"), ["jobs", "versions", "providers", "feedback"], "every workspace has them, listed or not");
 });
 
 check("Library and Sessions are destinations: always shown", () => {
@@ -165,7 +165,7 @@ check("every page the menu shows has a page file; one that is not built shows no
   const built = fs.globSync("**/page.tsx", { cwd: fileURLToPath(new URL("../app/", import.meta.url)) }).map((file) => `/${file.split(/[\\/]/).slice(0, -1).filter((part) => !part.startsWith("(")).join("/")}`);
   for (const p of pages) assert.ok(built.includes(p.href.split("?")[0]), `${p.href} has no page`);
   const waiting = [...CORE_PAGES, ...WORKSPACE_PAGES].filter((p) => p.ready === false);
-  assert.deepEqual(waiting.map((p) => p.id), ["feedback"]);
+  assert.deepEqual(waiting.map((p) => p.id), []);
   assert.ok(waiting.every((w) => !pages.some((p) => p.id === w.id)));
   // Built, a `?tab=` page is found by the address with its query.
   assert.equal(activePageId([...pages, ...waiting], "/system?tab=providers"), "providers");
@@ -194,7 +194,7 @@ check("More (0186) lists the pages of the destinations that are not tabs", () =>
   const sections = moreSections(destinations);
   assert.deepEqual(sections.map((s) => s.id), ["projects", "knowledge", "activity", "system"], "Today, Review and Work are tabs");
   const flat = sections.flatMap((s) => s.entries.map((e) => e.href));
-  assert.deepEqual(flat, ["/projects", "/library", "/library/lessons", "/library/proposals", "/library/health", "/sessions", "/activity", "/system", "/system?tab=versions", "/system?tab=providers"]);
+  assert.deepEqual(flat, ["/projects", "/library", "/library/lessons", "/library/proposals", "/library/health", "/sessions", "/activity", "/system", "/system?tab=versions", "/system?tab=providers", "/system?tab=feedback"]);
   const noReview = moreSections(destinations.filter((d) => d.id !== "review"));
   assert.ok(noReview.some((s) => s.id === "review") === false && noReview[0].id === "projects");
   const withoutTabs = moreSections(destinations.filter((d) => d.id !== "review" && d.id !== "work"));

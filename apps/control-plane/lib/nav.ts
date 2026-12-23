@@ -91,7 +91,7 @@ export const CORE_PAGES: PageDef[] = [
   // Was Dodd status and Packs (their old addresses open it, lib/redirects.mjs).
   { id: "versions", href: "/system?tab=versions", label: "Versions and updates", icon: "layers", group: "system", tab: "versions" },
   { id: "providers", href: "/system?tab=providers", label: "Providers", icon: "terminal", group: "system", tab: "providers" },
-  { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "edit", group: "system", tab: "feedback", ready: false },
+  { id: "feedback", href: "/system?tab=feedback", label: "Feedback", icon: "edit", group: "system", tab: "feedback" },
 ];
 
 /** The workspace's pages; display.pages picks them. */

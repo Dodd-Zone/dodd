@@ -5,15 +5,17 @@
 // reload and are the same in another tab (lib/typed-text.ts) until the report is kept or "Cancel" gives
 // them up, which asks first. The picture stays until the page is reloaded. Browser tests: e2e/specs/39-feedback.spec.mjs.
 
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import { Button, ChoiceChips, Dialog, Field, FileButton, InlineAlert, InlineConfirm, Textarea } from "@dodd/ui";
 import { Icon } from "@dodd/ui/icons/react";
+import { leave } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { FEEDBACK_KIND_NAMES } from "@/lib/feedback-words";
 import { aboutOf, detailsText, draftOf, emptyDraft, isTyped, type DetailsFrom, type FeedbackDraft } from "@/lib/feedback-draft";
 import type { NavDestination } from "@/lib/nav";
 import { recentErrors } from "@/lib/page-errors";
-import { useTyped } from "@/lib/typed-text";
+import { afterSending, useTyped } from "@/lib/typed-text";
 import { lastOutsideFocus } from "@/lib/use-modal-focus";
 
 const KINDS = Object.entries(FEEDBACK_KIND_NAMES).map(([value, label]) => ({ value, label }));
@@ -60,6 +62,7 @@ export function FeedbackDialog({ from, nav, onClose }: {
   onClose: () => void;
 }) {
   const open = from !== null;
+  const router = useRouter();
   // What holds something of the owner's is kept by useTyped; `fresh` is the form before that, and never holds text.
   const [saved, setSaved] = useTyped<FeedbackDraft>("feedback", NOTHING);
   const [fresh, setFresh] = useState<FeedbackDraft>(NOTHING);
@@ -72,7 +75,7 @@ export function FeedbackDialog({ from, nav, onClose }: {
   const [context, setContext] = useState<DetailsFrom | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ why: string; advice: string } | null>(null);
   const [asked, setAsked] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const happened = useRef<HTMLTextAreaElement>(null);
@@ -168,6 +171,8 @@ export function FeedbackDialog({ from, nav, onClose }: {
     setBusy(true);
     setFailed(null);
     let why: string | null = null;
+    let advice = "";
+    let made: string | undefined;
     let unknown = false;
     const image = await latest.current;
     try {
@@ -184,7 +189,11 @@ export function FeedbackDialog({ from, nav, onClose }: {
           image: image ? { data: image.url.slice(image.url.indexOf(",") + 1) } : null,
         }),
       });
-      if (!res.ok) why = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `The dashboard answered ${res.status}.`;
+      const answer = (await res.json().catch(() => null)) as { id?: string; error?: string } | null;
+      if (res.ok) made = answer?.id;
+      else why = answer?.error ?? `The dashboard answered ${res.status}.`;
+      // The store says what failed and its code; what to do about it is said here.
+      if (res.status === 500) advice = " Check that the workspace folder can be written, then try again.";
     } catch {
       unknown = true;
       why = "The dashboard did not answer, so it is not known whether the report was kept.";
@@ -192,13 +201,17 @@ export function FeedbackDialog({ from, nav, onClose }: {
     sending.current = false;
     setBusy(false);
     if (why === null) {
-      clear();
+      // Another tab may have typed on meanwhile: that is another report, and it stays.
+      setSaved(afterSending(draft, NOTHING));
+      setFresh(NOTHING);
+      holdPicture(Promise.resolve(null));
       if (shown.current) onClose();
-      toast("Feedback kept");
+      const to = made && `/system?tab=feedback&report=${made}`;
+      toast("Feedback kept", to ? { action: { label: "Open", onSelect: () => leave(() => router.push(to)) } } : {});
       return;
     }
-    if (shown.current) setFailed(why);
-    else toast(`${unknown ? why : `Feedback was not kept: ${why}`} Your text is still in Feedback.`, { tone: "error" });
+    if (shown.current) setFailed({ why, advice });
+    else toast(`${unknown ? why : `Feedback was not kept: ${why}`}${advice} Your text is still in Feedback.`, { tone: "error" });
   };
 
   const onKey = (e: KeyboardEvent<HTMLFormElement>) => {
@@ -222,11 +235,11 @@ export function FeedbackDialog({ from, nav, onClose }: {
       onClose={onClose}
       footer={
         <>
-          {failed ? <InlineAlert tone="error" text={`${failed} Your text is still here.`} /> : null}
+          {failed ? <InlineAlert tone="error" text={`${failed.why} Your text is still here.${failed.advice}`} /> : null}
           <div data-part="buttons">
             {(isTyped(draft) || picture) && !busy ? (
               <InlineConfirm
-                question="Discard what you typed?"
+                question={isTyped(draft) ? "Discard what you typed?" : "Discard the image?"}
                 confirmLabel="Discard"
                 cancelLabel="Keep editing"
                 tone="destructive"
