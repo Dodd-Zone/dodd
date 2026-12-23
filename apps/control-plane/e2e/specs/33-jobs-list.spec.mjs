@@ -346,6 +346,13 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await asks.getByRole("button", { name: "Discard changes" }).waitFor();
     await page.keyboard.press("Escape");
     assert.deepEqual([query(page), await cron.inputValue()], ["?job=session-index", "*/20 * * * *"]);
+    // Also before the page itself is left: by a link of the rail, and by closing or reloading the window.
+    await page.getByRole("link", { name: "Projects", exact: true }).first().click();
+    await asks.getByText("Not saved: schedule.").waitFor();
+    await page.keyboard.press("Escape");
+    await asks.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))), false, "the browser asks");
+    assert.deepEqual([new URL(page.url()).pathname, query(page), await cron.inputValue()], ["/system", "?job=session-index", "*/20 * * * *"]);
     await page.context().setOffline(true);
     await part(page, "Schedule").getByRole("button", { name: "Save", exact: true }).press("Enter");
     await part(page, "Schedule").getByText("The dashboard did not answer.").waitFor();
