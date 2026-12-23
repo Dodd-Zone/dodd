@@ -130,7 +130,7 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
             openCapture();
           },
         },
-        { key: "cmd:task", group: "Commands", label: "Add a task", glyph: ">", run: () => go("/tasks") },
+        { key: "cmd:task", group: "Commands", label: "Create task", glyph: ">", run: () => go("/tasks?create=1") },
         {
           key: "cmd:feedback",
           group: "Commands",

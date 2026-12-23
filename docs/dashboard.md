@@ -217,8 +217,7 @@ The look is Carbon, the v0.50 design system.
   use the text color with an accent underline. Dropdowns, dates and times use the
   dashboard's own controls (`components/primitives/Select.tsx`, `DatePicker.tsx`,
   `TimePicker.tsx`), never the browser's. Text fields that suggest (a task's
-  project and labels, the @project and #label in quick add) use `Combobox.tsx`,
-  not a `<datalist>`.
+  project and labels) use `Combobox.tsx`, not a `<datalist>`.
 - **Dialogs.** A confirmation or a notice opens the dashboard's own dialog
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
   browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
@@ -490,6 +489,8 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   while a form holds typed text (`useLeaveGuard()`). `refreshWhenBack(router, true)` is for a press of Refresh: there the browser asks.
 - **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
   so that it can call `useChange()`.
+- **On a page that is no list** the record lies over it, on a phone it is the page: `const task = useRecordPanel(TASK, { form: "sheet" })`,
+  `task.go(id)` to open it and `{task.panel}` anywhere in the page's first element (`app/page-kit-record/over`).
 - **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.
 - **A form** is `const { values, set, save, bar } = useDraft(stored, names, (changed, from) => …)` with a `<DraftBar bar={bar} />`: `stored` is
   what was read, `names` what the bar calls each field, `changed` only the fields that were changed. **Every page passes `from`
@@ -572,8 +573,15 @@ some of them. Which groups are closed is kept in the browser; a link to a task i
 drawn at first, then Show more.
 
 With a task open, ↑ and ↓ (from a row) and j and k (from anywhere but a field, while single-key shortcuts are on) go to
-the next or previous task and replace the address. Without one, they move the focus only. **Create task** shows
-the add line with its shortcuts.
+the next or previous task and replace the address. Without one, they move the focus only.
+
+**Create task** (`components/tasks/create/`, also in the palette and at `/tasks?create=1`) is a dialog, on a phone at the lower edge, with what a new
+task needs; Do it on, Estimate, Waiting on, Jira and the links of the work are set in its panel. The owner is always you: agents make their own
+tasks. Status is the first open one, project the one the list is filtered by, else the default project of the task settings. A task without a
+project is written under that default one, so while there is one the field can't be left empty. Missions and the roadmap steps that are still to do and have no task yet are read when it opens
+(`GET /api/tasks/links`); when that fails, the task can still be made. What is typed stays in this browser until the task is made or the form
+is cancelled, also after a refusal, which says at each field what is wrong. The new task opens beside the list, or, where somebody went on to
+another page meanwhile, is offered by the message.
 
 **Board** (`?view=board`) draws the same found tasks as a column per status in the task settings (closed ones show the
 last 14 days). Drag a card to change its status; with `?group=`, each group is a lane, and dragging a card to another
@@ -586,8 +594,8 @@ took, so the number, the Tasks list its link opens, the brief's group and the MC
 same records. A task in two scopes counts in both. "Today" is the workspace's date, on the machine that holds
 the workspace: Overview computes with it and Tasks receives it from the server, so a browser in another time
 zone sees the same overdue and due-today records on both pages. The root layout also hands the browser that
-machine's time zone (`components/shell/WorkspaceClock.tsx`, `lib/zone-time.ts`): the task inspector, Quick
-add's `today` and weekdays, Inbox capture times and the Sessions day groups all use it.
+machine's time zone (`components/shell/WorkspaceClock.tsx`, `lib/zone-time.ts`): a task, Inbox
+capture times and the Sessions day groups all use it.
 
 | Scope | Records |
 | --- | --- |
@@ -683,30 +691,6 @@ go to"), statuses (label, category, on the board, order) and
 priorities (label, color, order). Changes are a draft until Save. Removing one
 that tasks use asks where those tasks go. The Trash section lists deleted tasks
 and brain-dump notes, each with Restore.
-
-**Quick add** is one line, next to the Today / Board / List switch:
-
-| Token | Effect |
-| --- | --- |
-| `#label` | Adds a label. Repeat for more. |
-| `@project` | Sets the project. |
-| `!p1`, `!p2`, `!p3` (or `!1`) | Sets the priority. |
-| `due:<day>` | Sets the due date. |
-| `on:<day>` | Sets the scheduled day ("Do it on"). |
-| `ai`, `me` | Sets the owner, after at least one title word. |
-
-A `<day>` can be:
-- `today` or `tod`, `tomorrow` or `tom`;
-- a weekday such as `mon`, meaning the next one, never today;
-- `+3` or `+3d`;
-- `2026-11-02`;
-- `11-02`, which rolls over to next year if the date has passed.
-
-A token that is not understood stays in the title and is flagged. A date the calendar lacks
-(`due:2027-02-30`, `on:04-31`) or one not written YYYY-MM-DD (`due:2027-2-3`) is refused with
-the reason and nothing is saved; the task API, the MCP tools and the task schema refuse it too
-(docs/tasks-and-mcp.md). A hand-edited task file with such a
-date shows it as written, marked "not a real date".
 
 **Task detail.**
 - A task opens in **read mode**: the title, status, priority, project, due date,
@@ -1159,6 +1143,25 @@ up to 30 seconds for the restarted dashboard to listen before reporting success;
 a missing launcher, spawn error or timeout records a restart failure. CLI
 migration/doctor failures produce a failed receipt and nonzero exit. Neither
 command writes receipts with `--check` (release-tag fetching still occurs).
+
+**The update history's read** (`GET /api/install/history?limit=<1-100, default 20>`; the page above doesn't use it
+yet) lists past updates from those receipts, newest first, and stores nothing. It answers `{rows, total, lastCheck, unread}`:
+
+- **A row** is one attempt with its last state: `{id, at, by, outcome, what, reason}`. `by` is `dashboard` (the one-click
+  updater, also as `dodd update`) or `terminal` (`upgrade.mjs`). `outcome` is `updated`, `failed`, `rolled-back`,
+  `rollback-incomplete`, `restarted`, `blocked`, `running` or `stopped`. The last two are an attempt whose last record is
+  a step: `running` for 30 minutes after it, then `stopped`. A step dated more than 5 minutes ahead of the clock counts as
+  `stopped` at once. A rollback in a terminal upgrade is `failed`. A run with
+  nothing to install, or one you declined, is no row. A terminal run that was a step of a dashboard attempt is part of
+  that row; which finished ones count is the Feed's rule. The Feed has no row for a pack whose folder has a space in its
+  name, and this list has one. `id` holds the attempt's own id or time where it looks like one, else a hash.
+- **`reason`** is one of a few fixed sentences, or null: the receipt's own text, with its paths and names, is never
+  shown. A table in `lib/update-history.ts` picks the sentence by a part of the updater's message, the most serious
+  first; what it doesn't know reads "The update failed. Its receipt has the details." (or the words for its outcome).
+- **`what`** lists `{name, from, to}` for the core (`core`) and packs. A name that is not lower-case letters, digits,
+  hyphens and spaces is left out, and a version that is not `x.y.z` is null.
+- **`lastCheck`** is `{at, ok}` of the last release check, `ok` when every repository answered, or null before the first.
+- **`unread`** names a folder, a receipt or the check's record that can't be read; the others are still listed.
 
 **Update now** appears when a release of the core or a pack is waiting (a Needs
 you row links here too). It runs the preflight first (`GET /api/install/update`).
@@ -1921,7 +1924,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | --- | --- | --- |
 | 1 | `shell.nav` | Every rail or More link, Back and Forward, deep links, unknown ids, 404s |
 | 2 | `capture.triage` | Capture, Inbox order, Process a note into a task |
-| 3 | `tasks.crud` | Quick add with tokens, edit, status, comment, the four views, the inspector |
+| 3 | `tasks.crud` | Create task, edit, status, comment, the four views, the inspector |
 | 4 | `tasks.from-roadmap` | A task from a step of a roadmap is the panel of the Tasks page |
 | 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, and the item gone from the queue |
 | 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
@@ -2097,7 +2100,8 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /tasks?status&owner&project&label&q&open=1` | List tasks. |
-| `POST /tasks` | Create a task. |
+| `POST /tasks` | Create a task. `step` (`<roadmap>/<stream>:<step>`) also writes it into that roadmap step; one that has a task already is refused with 400 before anything is made, and `stepError` in the answer says that the task was made but the step not linked. |
+| `GET /tasks/links` | The missions and the free roadmap steps a new task can be linked to. |
 | `GET /tasks/:id` | One task. Optional `?ifUpdated=<revision>` returns 409 if the revision no longer matches. |
 | `PATCH /tasks/:id` | Update fields, with `ifUpdated`. `null` clears a field. 409 returns the current task. |
 | `DELETE /tasks/:id` | Move the task and its comments to the trash. |

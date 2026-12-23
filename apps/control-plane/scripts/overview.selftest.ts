@@ -272,7 +272,8 @@ async function main() {
   const atLeast = (v: View) => assert.deepEqual([v.overdue.partial, v.overdue.change, v.dueToday.partial], [true, undefined, true], "at least, and not compared");
   const noTasks = (v: View) => assert.deepEqual([v.overdue.value, v.dueToday.value, v.projects, v.coming, v.flow], [null, null, null, null, null]);
 
-  const dueUnsure = (v: View) => { atLeast(v); assert.deepEqual(v.missing.coming!.map((m) => m.name), ["Tasks"], "what is due may be missing"); };
+  const rowsOf = (v: View, field: "overdue" | "dueToday" | "decisions") => v.projects!.rows.map((p) => p[field]);
+  const dueUnsure = (v: View) => { atLeast(v); assert.ok(![...rowsOf(v, "overdue"), ...rowsOf(v, "dueToday")].includes(0), "a project's 0 isn't known either"); assert.deepEqual(v.missing.coming!.map((m) => m.name), ["Tasks"], "what is due may be missing"); };
   const projectsUnsure = (name: string, file: RegExp) => (v: View) => {
     assert.equal(v.projects!.unsure, true);
     assert.deepEqual(v.missing.projects!.map((m) => m.name), [name]);
@@ -296,8 +297,16 @@ async function main() {
   await broken("a damaged dodd.config.yaml", "health", ["failing", "health"], ...anew(damage(CONFIG, "jobs: [")), noConfig);
   await broken("a damaged module of a pack", "health", ["health"], ...anew(damage(PACK, "name: [")), packLost([]));
   await broken("a damaged manifest of a pack", "health", ["health"], ...anew(damage("acme/dodd.pack.yaml", "id: [")), (v) => assert.equal(v.health.packs!.partial, true));
-  await broken("a damaged roadmap", "coming", ["coming", "waiting", "projects"], ...damage(STREAM, "stream: core\nphases: [\n  due: "), (v) => assert.equal(v.coming!.length, 2, "the tasks stay"));
-  await broken("a damaged question", "numbers", ["waiting", "projects"], ...damage(questionFile), (v) => assert.deepEqual([v.waiting.partial, v.projects!.unsure, v.missing.numbers!.map((m) => m.name)], [true, true, ["Questions"]]));
+  await broken("a damaged roadmap", "coming", ["coming", "waiting", "projects"], ...damage(STREAM, "stream: core\nphases: [\n  due: "), (v) => {
+    assert.equal(v.coming!.length, 2, "the tasks stay");
+    assert.deepEqual(v.missing.numbers!.map((m) => m.name), ["Owner actions of roadmaps"], "the name that Review has");
+    assert.ok(!rowsOf(v, "decisions").includes(0));
+  });
+  await broken("a damaged question", "numbers", ["waiting", "projects"], ...damage(questionFile), (v) => {
+    assert.deepEqual([v.waiting.partial, v.projects!.unsure, v.missing.numbers!.map((m) => m.name)], [true, true, ["Questions"]]);
+    assert.deepEqual([...new Set(rowsOf(v, "decisions"))], [null], "not known in any project, and never 0");
+    for (const p of v.projects!.rows) assert.equal(p.state, p.overdue ? "Needs attention" : "Unknown", p.key);
+  });
   await check("feedback reports that can't be read: the number says so, and nothing else of the page is unsure", async () => {
     put(".dodd/feedback", "a file in place of the folder");
     const v = await load();
