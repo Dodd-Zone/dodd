@@ -55,11 +55,10 @@ if (!values["skip-build"]) {
   const before = fs.readFileSync(tsconfig); // `next build` rewrites it
   const build = new AbortController();
   const tidy = () => {
-    build.abort();
     fs.writeFileSync(tsconfig, before);
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
-  const ends = Object.entries({ SIGINT: 130, SIGTERM: 143 }).map(([signal, code]) => [signal, () => { tidy(); process.exit(code); }]);
+  const ends = Object.entries({ SIGINT: 130, SIGTERM: 143 }).map(([signal, code]) => [signal, () => { build.abort(); tidy(); process.exit(code); }]);
   for (const [signal, end] of ends) process.on(signal, end);
   fs.writeFileSync(path.join(home, "dodd.config.yaml"), "moduleRoots: []\n");
   try {
