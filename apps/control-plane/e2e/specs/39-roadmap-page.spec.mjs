@@ -84,9 +84,10 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
   await expectAccessible(page);
   await expectNotClipped(page, { scope: "main" });
   if (phone) await expectTargets(page, { scope: ".dodd-roadmap", allow: ".dodd-row a[data-part=title]" }); // the title's link covers its whole row
-  // What drift means shows on a press, too.
-  await page.getByRole("button", { name: /^Drifting/ }).click();
-  await page.getByRole("tooltip").filter({ hasText: "says something else" }).waitFor();
+  // What drift means shows on a tap, where nothing hovers.
+  const drift = page.getByRole("button", { name: /^Drifting/ });
+  await (phone ? drift.tap() : drift.hover());
+  await page.locator(".dodd-roadmap .dodd-tip").filter({ hasText: "says something else" }).waitFor();
 
   await go(url(SLUG, "?status=all"));
   assert.equal(await rows(page).count(), 12);
