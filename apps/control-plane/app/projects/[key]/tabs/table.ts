@@ -1,7 +1,7 @@
 // The tabs of a project's page, in their order. Each one is a folder beside this file; whoever builds a tab changes only its folder.
 
 import type { OpenProject } from "@/lib/pages/project";
-import type { ProjectTab } from "@/lib/pages/project-tab";
+import { whichTab, type ProjectTab } from "@/lib/pages/project-tab";
 import { context } from "./context";
 import { customTabs } from "./custom";
 import { missions } from "./missions";
@@ -15,20 +15,15 @@ const TABS: readonly ProjectTab[] = [overview, tasks, missions, roadmaps, contex
 export interface OpenTabs {
   tabs: ProjectTab[];
   open: ProjectTab;
-  /** Why the tab that was asked for is not the open one, and what of the project's own tabs can't be shown at all. */
+  /** Why the tab that was asked for is not the open one, and what of the project's own tabs can't be followed. */
   notices: string[];
 }
 
-/** `asked`: `?tab=` of the address. Without one the tab that the project opens with, if it can be shown now. */
+/** `asked`: `?tab=` of the address. */
 export function tabsFor(project: OpenProject, asked: string | null): OpenTabs {
-  const custom = customTabs(project);
-  const tabs = [...TABS, ...custom.tabs];
-  const own = project.record?.manifest.ui?.defaultTab;
+  const { tabs: own, notices, ...said } = customTabs(project);
+  const tabs = [...TABS, ...own], first = project.record?.manifest.ui?.defaultTab;
   // Settings opens only when somebody asks for it.
-  const wanted = asked ?? (own === settings.id ? undefined : own);
-  const tab = tabs.find((t) => t.id === wanted);
-  const why = wanted ? custom.closed.get(wanted) : undefined;
-  // A report that can't be read says so in its own place. An app that may not run has none.
-  if (tab && (!why || (asked && tab.id !== "app"))) return { tabs, open: tab, notices: custom.refused };
-  return { tabs, open: overview, notices: [...(asked ? [why ?? `This project has no tab “${asked.slice(0, 40)}”, so the overview is shown.`] : []), ...custom.refused] };
+  const { id, why } = whichTab(tabs, asked, first === settings.id ? undefined : first, said);
+  return { tabs, open: tabs.find((t) => t.id === id) ?? overview, notices: [...(why ? [`${why}, so the overview is shown.`] : []), ...notices] };
 }
