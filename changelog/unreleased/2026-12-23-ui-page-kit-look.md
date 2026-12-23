@@ -10,8 +10,5 @@ summary: "The lists read the same on every page: filters name what is chosen, pr
 - A link with a value that a filter doesn't have finds nothing and says so: "Status has no "xyz"". Before, it was ignored without a word.
 - The browser's tab names every page by its place in the menu: "Work · Tasks", "Knowledge · Library".
 - On a phone, an open note, task, lesson or document has "Back" at the top left.
-- On a tablet the open filters stand beside each other.
-- The title of a page without tabs stands as high as on the others, the state of a project ends at the right edge, the kinds in Inbox have one width, the search has the edge of the filters beside it, and the More menu ends with its button.
-
 ## Upgrade steps
 None.

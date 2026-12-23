@@ -11,4 +11,3 @@ summary: "The Library is a new list of every document, and text you type in a no
 - Search, filters and the open document are in the address. Links to the old views still work.
 - Documents and folders that can't be read are named above the list.
 - No document opens by itself. The day-by-day feed, the view buttons and the Status and Location columns are gone. Process and Delete of a note are in the open note.
-- On every list, a link with a project, status or tag that nothing has shows an empty list instead of everything.
