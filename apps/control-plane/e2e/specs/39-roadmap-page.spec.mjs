@@ -1,0 +1,216 @@
+// The page of one roadmap (frame 0055), over a workspace of its own whose files change here.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { LONG, put, SLUG, streamFile, writeRoadmapPage } from "../fixtures/roadmap-page.mjs";
+import { expectDetailPattern, expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { LARGE } from "../lib/device.mjs";
+import { expectAccessible, focused } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { scrolled, watchWrites } from "../lib/record.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-roadmap-page-")));
+const ws = path.join(root, "ws");
+const desktop = { server: "empty", kinds: ["desktop"] };
+let dashboard;
+before(async () => {
+  writeRoadmapPage(ws);
+  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+const url = (slug = SLUG, rest = "") => `${dashboard.base}/roadmaps/${slug}${rest}`;
+const rows = (page) => page.locator(".rp-stream .dodd-row");
+const titles = (page) => page.locator(".rp-stream a[data-part='title']");
+const row = (page, name) => rows(page).filter({ hasText: name });
+const said = async (locator) => (await locator.innerText()).replace(/\s+/g, " ");
+const region = (page, name) => page.getByRole("region", { name, exact: true });
+const fold = (page, name) => region(page, name).locator("details").first();
+const isOpen = (page, name) => fold(page, name).evaluate((d) => d.open);
+const toggle = (page, name) => fold(page, name).locator("summary").first().click();
+const search = (page) => page.getByRole("searchbox", { name: "Search steps" });
+const cards = (page) => page.getByRole("navigation", { name: "Streams" });
+const shows = (locator, text) => eventually(async () => assert.match(await said(locator), text));
+
+flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
+  await page.addInitScript(() => {
+    globalThis.shift = 0;
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+  });
+  const writes = watchWrites(page);
+  await go(url());
+  await shows(row(page, "Choose the retry limit"), /Decide in Review/);
+  assert.ok((await page.evaluate(() => globalThis.shift)) < 0.05, "layout shift on the first load");
+  assert.deepEqual(writes(), [], "opening the page writes nothing");
+
+  // The numbers of the header, the cards, the folds and the toolbar are one set of numbers. The dropped step is in none.
+  await shows(page.locator("main"), /45% done/);
+  await shows(page.locator("main"), /Drifting: 1 step\b/);
+  for (const [name, figure] of [["Payouts", "1 of 5"], ["Ledger", "2 of 2"], ["Refunds", "2 of 4"]]) {
+    await shows(cards(page).getByRole("link", { name }), new RegExp(figure));
+    await shows(fold(page, name).locator("summary").first(), new RegExp(figure));
+  }
+  await shows(page.locator(".rp-total"), /3 streams · 6 open steps/);
+  assert.equal(await rows(page).count(), 6, "as many rows as open steps");
+  assert.deepEqual(await Promise.all(["Payouts", "Ledger", "Refunds"].map((n) => isOpen(page, n))), [true, false, true], "a finished stream is folded");
+  assert.equal(await page.getByRole("heading", { name: "Rollout" }).count(), 0, "a phase with no open step is not drawn");
+
+  await shows(row(page, "Retry failed payouts"), /ATLAS-1.*PR #412 open, as of .*ago/);
+  await shows(row(page, "Alert on stuck payouts"), /[34] days late/);
+  await shows(row(page, "Export for the bank"), /Its file can't be read/);
+  assert.match(await row(page, "Choose the retry limit").getByRole("link", { name: "Decide in Review" }).getAttribute("href"), /^\/review\?item=question/);
+  assert.equal(await row(page, "Agree the time limit").locator("a[data-part='title']").count(), 0, "a step without a task is no link");
+  assert.equal(await region(page, "Payouts").getByRole("link", { name: "Payouts reliability" }).getAttribute("href"), "/missions?mission=2026-12-01-payouts");
+
+  await expectAccessible(page);
+  await expectNotClipped(page, { scope: "main" });
+  if (phone) await expectTargets(page, { scope: ".dodd-roadmap" });
+
+  await go(url(SLUG, "?status=all"));
+  assert.equal(await rows(page).count(), 12);
+  assert.equal(await row(page, "Old dashboard").count(), 1);
+  await go(url(SLUG, "?status=done"));
+  assert.equal(await rows(page).count(), 5);
+});
+
+flow("roadmap.task", { server: "empty" }, async ({ page, phone, go }) => {
+  await go(url());
+  await expectDetailPattern(page, {
+    param: "task", phone,
+    open: () => titles(page).filter({ hasText: "Retry failed payouts" }).click(),
+    reset: () => go(url()),
+  });
+});
+
+flow("roadmap.keys", desktop, async ({ page, go }) => {
+  await go(url());
+  await titles(page).first().waitFor();
+  const names = await titles(page).allTextContents();
+  assert.ok(names.includes("Retry failed payouts") && names.includes("Write the refund rules"), "rows of two streams");
+  for (const name of names) {
+    await page.keyboard.press("j");
+    assert.equal(await focused(page), name);
+  }
+  await page.keyboard.press("k");
+  assert.equal(await focused(page), names.at(-2));
+  await page.keyboard.press("Enter");
+  await eventually(async () => assert.ok(new URL(page.url()).searchParams.has("task")));
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Escape");
+  await eventually(async () => assert.equal(await focused(page), names.at(-2), "the focus is back on the row"));
+  assert.equal(new URL(page.url()).searchParams.has("task"), false);
+});
+
+flow("roadmap.links", { server: "empty" }, async ({ page, go }) => {
+  // A link to a phase of a finished stream: the stream is drawn, opened and has the focus.
+  await go(url(SLUG, "#phase-ledger-1"));
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.id), "phase-ledger-1"));
+  assert.equal(await isOpen(page, "Ledger"), true);
+  assert.equal(new URL(page.url()).searchParams.get("status"), "all");
+
+  await go(url());
+  await cards(page).getByRole("link", { name: "Ledger" }).click();
+  await eventually(async () => assert.equal(await isOpen(page, "Ledger"), true));
+  await eventually(async () => assert.match(await focused(page), /Ledger/));
+  await shows(region(page, "Ledger"), /Every step is done\./);
+});
+
+flow("roadmap.filter", desktop, async ({ page, go }) => {
+  await go(url());
+  await search(page).fill("zzzz");
+  await page.getByText("No steps match these filters").waitFor();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await eventually(async () => assert.equal(await rows(page).count(), 6));
+  await search(page).fill("atlas-2");
+  await eventually(async () => assert.equal(await rows(page).count(), 1));
+  await eventually(async () => assert.equal(new URL(page.url()).search, "?q=atlas-2"));
+});
+
+flow("roadmap.live", desktop, async ({ page, go }) => {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  const follows = page.waitForResponse((r) => r.url().endsWith("/api/roadmaps/events"));
+  await go(url());
+  await follows;
+  const file = streamFile(ws, SLUG, "payouts");
+  const before = fs.readFileSync(file, "utf8");
+  try {
+    await search(page).fill("a");
+    await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("q"), "a"));
+    await toggle(page, "Refunds");
+    assert.equal(await isOpen(page, "Refunds"), false);
+    const at = [await focused(page), await scrolled(page)];
+    fs.writeFileSync(file, before.replace("Retry failed payouts", "Retry all failed payouts"));
+    await row(page, "Retry all failed payouts").waitFor();
+    assert.deepEqual([await focused(page), await scrolled(page)], at, "focus and scroll stay");
+    assert.equal(await isOpen(page, "Refunds"), false, "the fold stays");
+    assert.equal(await search(page).inputValue(), "a");
+
+    await titles(page).filter({ hasText: "Retry all failed payouts" }).click();
+    await eventually(async () => assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001"));
+    fs.writeFileSync(file, before.replace("Retry failed payouts", "Retry every failed payout"));
+    await row(page, "Retry every failed payout").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("task"), "T-0001", "the open task stays");
+  } finally {
+    fs.writeFileSync(file, before);
+  }
+});
+
+flow("roadmap.absent", { server: "empty" }, async ({ page, go }) => {
+  const res = await go(url("no-such-plan"));
+  assert.equal(res.status(), 404);
+  await page.getByText("No roadmap called “no-such-plan”").waitFor();
+  assert.equal(await page.getByRole("link", { name: "All roadmaps" }).getAttribute("href"), "/roadmaps");
+});
+
+flow("roadmap.damaged", desktop, async ({ page, go }) => {
+  await go(url("damaged-2027"));
+  await row(page, "Still here").waitFor();
+  await shows(page.locator(".rp-streams"), /bad can't be read\. Correct its file/i);
+  await shows(cards(page), /Can't be read/);
+  assert.equal((await page.locator("main").innerText()).includes(root), false, "no path of this computer");
+  await go(url("single-2027"));
+  await row(page, "The one step").waitFor();
+  assert.equal(await cards(page).count(), 0, "one stream: no cards");
+
+  // Corrected on disk, the stream comes back.
+  put(ws, "content/roadmaps/damaged-2027/streams/bad.yaml", "stream: bad\ntitle: Bad no more\nphases: []\n");
+  await go(url("damaged-2027"));
+  await shows(region(page, "Bad no more"), /No steps|Every step/);
+});
+
+flow("roadmap.big", { server: "empty" }, async ({ page, go }) => {
+  await go(url("big-2027"));
+  const loaded = await page.evaluate(() => performance.getEntriesByType("navigation")[0].domContentLoadedEventEnd);
+  assert.ok(loaded < 5000, `30 streams and 400 steps took ${Math.round(loaded)}ms`);
+  assert.equal(await rows(page).count(), 400);
+  await row(page, LONG).waitFor();
+  await expectNotClipped(page, { scope: "main" });
+});
+
+flow("roadmap.widths", desktop, async ({ page, go }) => {
+  await go(url(SLUG, "?status=all"));
+  const fits = async (what) => {
+    await expectNotClipped(page, { scope: "main" });
+    const over = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container")].map((e) => e.scrollWidth - e.clientWidth)));
+    assert.ok(over < 1, `${what}: ${over}px sideways`);
+  };
+  for (const width of [360, 390, 1280, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 1080 });
+    await fits(`at ${width}px`);
+  }
+  await page.addStyleTag({ content: LARGE });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 1080 });
+    await fits(`at ${width}px with text of twice the size`);
+  }
+});

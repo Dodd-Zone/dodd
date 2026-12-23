@@ -178,7 +178,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 | --- | --- | --- | --- |
 | **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason` with `blocked`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
-| **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
+| **Tooltip** | `text`, `side`, `align`, `className`, `press` (`toggle`: a press shows and hides it), one control as the child | `--tooltip-max-width` | `tip` |
 | **Copy button** | `value`, `label` (its name and tooltip), `words`, `align="end"` (plain form), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
 | **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
 | **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
@@ -490,7 +490,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
+| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `tags`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `tags`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
 | **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
@@ -503,7 +503,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |
 
 - The link of a row holds its title alone and covers the whole row. What stands in a slot lies above it: a link, a checkbox, a switch or a menu is a target of its own
-  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only the links, buttons and
+  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `tags` (beside the title), `meta` and `note` only the links, buttons and
   form controls themselves are. `actions` keeps its presses also while a button in it is only words, such as "Saved".
 - `selected` is the row whose panel is open. Give focus back to it with a `ref` in `linkProps`.
 - The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an

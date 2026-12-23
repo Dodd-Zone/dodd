@@ -102,7 +102,7 @@ flow("page.reads.roadmap", { server: "empty" }, async ({ page, go, kind }) => {
 
   await press(page, "Refresh pull request states");
   await shows(page, /Pull request states checked just now/);
-  await shows(page, /#2 ↗\s*merged/i);
+  await shows(page, /PR #2 merged/);
 
   const cached = snapshot();
   assert.deepEqual(await opened(page, go, url), [], "a cached roadmap is opened with GET only");
@@ -113,7 +113,7 @@ flow("page.reads.roadmap", { server: "empty" }, async ({ page, go, kind }) => {
   try {
     await press(page, "Refresh pull request states");
     await eventually(async () => assert.match(await page.getByRole("alert").filter({ hasText: "gh could not check" }).innerText(), /1 of 1 pull requests/));
-    await shows(page, /#1 ↗\s*open/i);
+    await shows(page, /PR #1 open/);
   } finally {
     fs.rmSync(offline);
   }

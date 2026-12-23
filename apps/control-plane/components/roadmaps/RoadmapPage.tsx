@@ -2,7 +2,7 @@
 
 // One roadmap (frame 0055): where the plan stands, stream by stream. It reads, and writes nothing of the workspace: a step opens its
 // task beside the page, and what waits for the owner is decided in Review. The state of the toolbar is in the address; which streams
-// are folded is not kept. Styles: app/styles/dodd-roadmap.css. Pinned by e2e/specs/28-roadmap-page.spec.mjs.
+// are folded is not kept. Styles: app/styles/dodd-roadmap.css. Pinned by e2e/specs/39-roadmap-page.spec.mjs.
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
