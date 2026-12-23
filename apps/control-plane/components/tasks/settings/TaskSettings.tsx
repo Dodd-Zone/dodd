@@ -20,7 +20,7 @@ import type { PageView } from "@/lib/pages/page-view";
 import { NO_SETTINGS, type TaskSettingsPage } from "@/lib/pages/task-settings-view";
 import { counted, firstNames } from "@/lib/pages/words";
 import { ApiError, getTaskSettings, saveTaskSettings, type LoadedSettings } from "@/lib/tasks-client";
-import { changesOf, draftOf, NAMES, problemsIn, refusalOf, rowsOver, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
+import { changesOf, draftOf, movedWords, NAMES, problemsIn, refusalOf, rowsOver, same, saveOf, textOfRows, unusable, untouched, type Draft, type ListName, type Made } from "./draft";
 import { Entries } from "./Entries";
 import { Strays } from "./Strays";
 import { Trash } from "./Trash";
@@ -97,12 +97,20 @@ function SettingsForm({ page, usage }: { page: Readable; usage: TaskSettingsPage
   };
   async function put(over: LoadedSettings, changed: Partial<Draft>) {
     const sent = saveOf(over, { ...draftOf(over), ...changed }, made);
-    const at = { statuses: problemsIn(sent.rows.statuses, "statuses"), priorities: problemsIn(sent.rows.priorities, "priorities") };
+    const at = { statuses: problemsIn(sent.rows.statuses, "statuses", counts?.statuses), priorities: problemsIn(sent.rows.priorities, "priorities", counts?.priorities) };
     const lists = LISTS.filter((list) => Object.keys(at[list]).length);
     if (lists.length) refuse(at, `see the ${lists.map((list) => NAMES[list]).join(" and ")}`);
     try {
-      return { sent, answer: await saveTaskSettings(sent.settings, over.mtime, sent.remap, over.identityRevision) };
+      const answer = await saveTaskSettings(sent.settings, over.mtime, sent.remap, over.identityRevision);
+      if (!answer.settings) throw new TypeError("The answer broke off");
+      return { sent, answer };
     } catch (e) {
+      if (e instanceof TypeError) {
+        // No answer: it may be saved. A new entry then has its id already, or the next reading would show it twice.
+        setMade((was) => ({ ...was, ...sent.made }));
+        const read = await getTaskSettings().catch(() => null);
+        if (read?.settings && !unusable(read.settings) && same(read.settings, sent.settings)) return { sent, answer: { ...read, movedBy: null, notMoved: [] } };
+      }
       if (!(e instanceof ApiError) || !e.issues.length) throw e;
       const no = refusalOf(e.issues, sent);
       return refuse(no.at, no.words);
@@ -128,7 +136,8 @@ function SettingsForm({ page, usage }: { page: Readable; usage: TaskSettingsPage
     setNow(answer);
     const left = answer.notMoved.filter((task) => task.moves.length);
     if (left.length) toast(`Saved, but ${left.map((task) => task.id).slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""} could not be moved: ${left[0]!.reason}`, { tone: "error" });
-    else if (answer.moved) toast(`Saved, and ${counted(answer.moved, "task")} moved`);
+    else if (answer.movedBy?.length) toast(`Saved, and ${movedWords(answer.movedBy, answer.settings)}`);
+    else if (!answer.movedBy && Object.keys(sent.remap).length) toast("Saved. The answer was lost, so look at the numbers whether each task moved.");
     return draftOf(answer.settings);
   }
 

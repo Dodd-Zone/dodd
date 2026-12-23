@@ -191,8 +191,25 @@ try {
     const ws = workspace(USING);
     saveTaskSettings(at(ws).contentDir, LESS);
     open(ws).saveSettings(LESS, undefined, { projects: { BB: "" } });
-    assert.equal(fieldsOf(ws)[0], "todo - -");
-    assert.equal(fieldsOf(ws)[2], "todo - Beacon", "a label the request does not name is free text");
+    assert.equal(fieldsOf(ws)[0], "blocked p3 -", "only what the request names");
+    assert.equal(fieldsOf(ws)[2], "todo p3 Beacon", "a label the request does not name is free text");
+  });
+
+  check("a status or a priority that is in no list moves only when the request names it", () => {
+    const strays = [{ status: "parked" }, { status: "review" }, { status: "todo", priority: "p9" }, { status: "blocked" }];
+    const ws = workspace(strays);
+    const before = [1, 2, 3].map((n) => fs.readFileSync(taskFile(ws, n), "utf8"));
+    const renamed = { ...BASE, statuses: BASE.statuses.map((s) => (s.id === "todo" ? { ...s, label: "Next" } : s)) };
+    const rename = open(ws).saveSettings(renamed);
+    assert.deepEqual([rename.moved, rename.movedBy, rename.notMoved], [0, [], []], "a new name moves nothing");
+    const removed = open(ws).saveSettings({ ...LESS, projects: BASE.projects }, undefined, { statuses: { blocked: "waiting" } });
+    assert.deepEqual(removed.movedBy, [{ kind: "status", from: "blocked", to: "waiting", count: 1 }]);
+    assert.deepEqual([1, 2, 3].map((n) => fs.readFileSync(taskFile(ws, n), "utf8")), before, "not one letter of the others changed");
+    const moved = open(ws).saveSettings({ ...LESS, projects: BASE.projects }, undefined, { statuses: { parked: "done" } });
+    assert.deepEqual([moved.moved, moved.notMoved], [1, []]);
+    assert.deepEqual(fieldsOf(ws), ["done - -", "review - -", "todo p9 -", "waiting - -"]);
+    open(ws).saveSettings({ ...LESS, projects: BASE.projects }, undefined, { priorities: { p9: "" } });
+    assert.deepEqual(fieldsOf(ws), ["done - -", "review - -", "todo - -", "waiting - -"]);
   });
 
   check("a file whose id is not its own is named, and no other task is written because of it", () => {

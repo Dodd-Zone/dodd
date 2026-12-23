@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TaskSettingsSchema } from "@dodd/tasks";
-import { changesOf, draftOf, idsOf, newKey, problemsIn, refusalOf, rowsOfText, rowsOver, saveOf, textOfRows, unusable, untouched, whyNotRestored, type Draft, type ListName, type SettingRow } from "../components/tasks/settings/draft";
+import { changesOf, draftOf, idsOf, movedWords, newKey, problemsIn, refusalOf, rowsOfText, rowsOver, same, saveOf, textOfRows, unusable, untouched, whyNotRestored, type Draft, type ListName, type SettingRow } from "../components/tasks/settings/draft";
 import { ApiError, type LoadedSettings } from "../lib/tasks-client";
 
 const stored = {
@@ -48,6 +48,53 @@ test("a removed status that tasks use names where they go, and the Save bar says
   // One that nothing uses only goes.
   const unused = typed("statuses", patch("doing", { gone: true }));
   assert.deepEqual([saveOf(stored, unused).remap, words(unused)], [{}, ["Doing removed"]]);
+});
+
+test("a removed priority that tasks use can leave them without one, also when it was chosen for another", () => {
+  const draft = typed("priorities", patch("p1", { to: "" }));
+  assert.deepEqual(saveOf(stored, draft).remap, { priorities: { p1: "" } });
+  assert.deepEqual(changesOf(stored, draft, usage), { words: ["Urgent removed; its task will have no priority"], moves: true });
+  assert.deepEqual(changesOf(stored, draft, { ...usage, priorities: { p1: 3, p2: 0 } }).words, ["Urgent removed; its 3 tasks will have no priority"]);
+  const both = typed("priorities", patch("p1", { to: "p2" }), typed("priorities", patch("p2", { to: "" })));
+  assert.deepEqual(saveOf(stored, both).remap, { priorities: { p1: "", p2: "" } });
+});
+
+// A review of #369: agents change statuses while the page is open.
+test("one that nothing used when it was removed asks for a replacement as soon as tasks have it", () => {
+  const draft = typed("statuses", patch("doing", { gone: true }));
+  const rows = rowsOver(stored, "statuses", draft.statuses);
+  assert.deepEqual([problemsIn(rows, "statuses", usage.statuses), words(draft)], [{}, ["Doing removed"]]);
+  const later = { ...usage, statuses: { ...usage.statuses, doing: 3 } };
+  assert.deepEqual(problemsIn(rows, "statuses", later.statuses), { doing: "Used by 3 tasks now: choose what takes its place" }, "so it is not saved");
+  assert.deepEqual(changesOf(stored, draft, later), { words: ["Doing removed; its 3 tasks need another status"], moves: true });
+  // Chosen, or kept.
+  const chosen = typed("statuses", patch("doing", { gone: undefined, to: "waiting" }), draft);
+  assert.deepEqual(problemsIn(rowsOver(stored, "statuses", chosen.statuses), "statuses", later.statuses), {});
+  assert.deepEqual(saveOf(stored, chosen).remap, { statuses: { doing: "waiting" } });
+  assert.equal(typed("statuses", patch("doing", { gone: undefined }), draft).statuses, before.statuses);
+});
+
+test("what a save did with the tasks is said with the number and the goal", () => {
+  assert.equal(movedWords([
+    { kind: "status", from: "a", to: "todo", count: 3 }, { kind: "status", from: "b", to: "todo", count: 1 }, { kind: "priority", from: "c", to: null, count: 1 },
+  ], stored), "4 tasks moved to To do, 1 task has no priority now");
+});
+
+// A review of #369: the connection ended after the server had saved, and the next save wrote the new entry a second time.
+test("a new entry whose save got no answer is the one that is stored by now", () => {
+  const draft = typed("priorities", (rows) => [...rows, { key: "+1", id: "", label: "Some day" }]);
+  const sent = saveOf(stored, draft);
+  const now = { ...stored, ...sent.settings } as LoadedSettings;
+  assert.ok(same(now, sent.settings));
+  assert.ok(!same(stored, sent.settings));
+  assert.deepEqual(saveOf(now, { ...draftOf(now), priorities: draft.priorities }, sent.made).settings.priorities.map((p) => p.id), ["p1", "p2", "some-day"]);
+  // And if it was not saved, the entry is still new.
+  assert.deepEqual(saveOf(stored, draft, sent.made).settings.priorities.map((p) => p.id), ["p1", "p2", "some-day"]);
+});
+
+test("an id may be a word that every object knows", () => {
+  const odd = { ...stored, statuses: [...stored.statuses, { id: "constructor", label: "Built", category: "active" }] } as LoadedSettings;
+  assert.deepEqual(rowsOver(odd, "statuses", draftOf(odd).statuses).map((row) => row.key), ["todo", "doing", "waiting", "blocked", "done", "constructor"]);
 });
 
 test("a new one gets an id from its name that no other has, also as the replacement", () => {
@@ -104,6 +151,9 @@ test("what is wrong stands at its row", () => {
   const wrong = (list: ListName, edit: (rows: SettingRow[]) => SettingRow[]) => problemsIn(rowsOfText(typed(list, edit)[list]), list);
   assert.deepEqual(wrong("statuses", (rows) => rows), {});
   assert.deepEqual(wrong("statuses", patch("todo", { label: " " })), { todo: "A status needs a name" });
+  assert.deepEqual(wrong("statuses", patch("todo", { label: "x".repeat(41) })), { todo: "A name has up to 40 characters" });
+  // The id of one that is being removed: the error stands at the one that can be seen, also when it comes first.
+  assert.deepEqual(wrong("statuses", (rows) => [{ key: "+1", id: "doing", label: "Mine", category: "active" }, ...patch("doing", { gone: true })(rows)]), { "+1": "The id doing is used twice" });
   assert.deepEqual(wrong("priorities", (rows) => [...rows, { key: "+1", id: "p1", label: "Now" }]), { "+1": "The id p1 is used twice" });
   assert.match(wrong("statuses", (rows) => [...rows, { key: "+1", id: "1st", label: "First", category: "open" }])["+1"]!, /starts with a letter/);
   assert.deepEqual(wrong("statuses", patch("done", { to: "todo" })), { "": "Keep one status of the kind “Done”: finished tasks go there" });

@@ -79,6 +79,13 @@ async function main() {
       assert.deepEqual([named(tasks), titles(tasks)], [["The deleted tasks"], ["A deleted note"]]);
       assert.deepEqual([named(notes), titles(notes)], [["The deleted notes"], ["Old refund export"]]);
       assert.equal(faulted("readdirSync", ".trash").trash, null, "nothing is known, so it is not empty");
+      // The other half is there and has nothing in it.
+      const note = at("content/.trash/inbox/old-note.md"), away = at("content/old-note.md");
+      fs.renameSync(note, away);
+      const half = faulted("readdirSync", ".trash/tasks");
+      fs.renameSync(away, note);
+      assert.equal(half.trash, null, "what can't be read may hold something");
+      assert.equal(half.partial.length, 1);
     });
 
     await check("one task in the trash that can't be opened says so in its row", () => {

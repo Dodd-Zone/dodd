@@ -4,13 +4,16 @@
 // Pinned by scripts/task-settings-form.selftest.ts.
 
 import { CATEGORIES } from "@dodd/tasks/derive";
-import { ApiError, type ApiIssue, type LoadedSettings, type SettingsRemap, type TaskPriorityDef, type TaskSettings, type TaskStatusDef } from "@/lib/tasks-client";
+import { counted } from "@/lib/pages/words";
+import { ApiError, type ApiIssue, type LoadedSettings, type SettingsRemap, type TaskMove, type TaskPriorityDef, type TaskSettings, type TaskStatusDef } from "@/lib/tasks-client";
 
 export type ListName = "statuses" | "priorities";
 export type Draft = Record<ListName | "defaultProject", string>;
 /** What each field is called in the Save bar and in the question before leaving. */
 export const NAMES: Record<keyof Draft, string> = { statuses: "statuses", priorities: "priorities", defaultProject: "default project" };
 export const NOUN: Record<ListName, string> = { statuses: "status", priorities: "priority" };
+/** What a task without a priority has. Its tasks can go there when a priority is removed. */
+export const NO_PRIORITY = "No priority";
 /** What a category is called. */
 export const CATEGORY: Record<TaskStatusDef["category"], string> = { open: "To do", active: "Running", waiting: "Waiting", blocked: "Blocked", closed: "Done" };
 
@@ -23,13 +26,20 @@ export interface SettingRow {
   category?: TaskStatusDef["category"];
   board?: boolean;
   tone?: TaskPriorityDef["tone"];
-  /** It goes when this is saved, and its tasks go to the row with this key. */
+  /** It goes when this is saved, and its tasks go to the row with this key. "" is no priority. */
   to?: string;
   /** It goes when this is saved; no task uses it. */
   gone?: true;
 }
 /** The rows that were new and are saved by now: their key in the text, and their id. */
 export type Made = Readonly<Record<string, string>>;
+
+/** Only what was put there: an id may be called "constructor". */
+export const own = <T,>(all: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(all, key) ? all[key] : undefined);
+/** The number of tasks of each entry, or null while they can't be counted. */
+export type Counts = Readonly<Record<string, number>> | null;
+/** Nothing used it when it was removed, and now tasks do: it needs a replacement first. */
+export const needsOne = (row: SettingRow, counts: Counts): boolean => Boolean(row.gone && counts && own(counts, row.key));
 
 /** Rows as text, always with the same fields in the same order: so equal rows are equal texts. */
 export const textOfRows = (rows: readonly SettingRow[]): string =>
@@ -47,9 +57,9 @@ export const draftOf = (settings: TaskSettings): Draft => ({
 export function rowsOver(settings: TaskSettings, list: ListName, text: string, made: Made = {}): SettingRow[] {
   const stored = storedRows(settings, list);
   const known = new Set(stored.map((row) => row.key));
-  const now = (key: string) => made[key] ?? key;
+  const now = (key: string) => own(made, key) ?? key;
   const rows = rowsOfText(text)
-    .map((row) => ({ ...row, key: now(row.key), id: made[row.key] ?? row.id, ...(row.to === undefined ? {} : { to: now(row.to) }) }))
+    .map((row) => ({ ...row, key: now(row.key), id: own(made, row.key) ?? row.id, ...(row.to === undefined ? {} : { to: now(row.to) }) }))
     .filter((row) => known.has(row.key) || (row.to === undefined && !row.gone));
   const mine = new Set(rows.map((row) => row.key));
   stored.forEach((row, i) => {
@@ -97,18 +107,23 @@ function goesTo(row: SettingRow, rows: readonly SettingRow[]): SettingRow | unde
   return at && stays(at) ? at : undefined;
 }
 
+const LONGEST_NAME = 40;
 /** What is wrong, by the key of the row; "" is wrong with the list as a whole. */
-export function problemsIn(rows: readonly SettingRow[], list: ListName): Record<string, string> {
+export function problemsIn(rows: readonly SettingRow[], list: ListName, counts: Counts = null): Record<string, string> {
   const wrong: Record<string, string> = {};
   const [ids, left] = [idsOf(rows, list), rows.filter(stays)];
-  const seen = new Set<string>();
-  for (const { key } of rows) {
-    const id = ids[key]!;
-    if (seen.has(id)) wrong[key] = `The id ${id} is used twice`;
-    seen.add(id);
+  const seen = new Map<string, string>();
+  for (const row of rows) {
+    const id = ids[row.key]!;
+    const other = seen.get(id);
+    // One that is being removed may not be on the page any more.
+    if (other !== undefined) wrong[stays(row) ? row.key : other] = `The id ${id} is used twice`;
+    else seen.set(id, row.key);
+    if (needsOne(row, counts)) wrong[row.key] = `Used by ${counted(counts![row.key]!, "task")} now: choose what takes its place`;
   }
   for (const { key, label, id } of left) {
     if (!label.trim()) wrong[key] = `A ${NOUN[list]} needs a name`;
+    else if (label.trim().length > LONGEST_NAME) wrong[key] = `A name has up to ${LONGEST_NAME} characters`;
     else if (id && !FORM[list].test(id)) wrong[key] = `An id has up to ${LONGEST[list]} small letters, digits, - or _${list === "statuses" ? ", and starts with a letter" : ""}`;
   }
   if (list === "statuses") {
@@ -161,13 +176,13 @@ export function changesOf(settings: TaskSettings, draft: Draft, usage: Record<Li
         if (row.label.trim() !== was.label) words.push(`${was.label} renamed to ${named(row, list)}`);
         else if (textOfRows([row]) !== textOfRows([was])) words.push(`${was.label} changed`);
       } else {
-        const to = goesTo(row, rows);
         const n = usage?.[list][row.key];
-        if (!to) words.push(`${was.label} removed`);
-        else {
-          moves = true;
-          words.push(`${was.label} removed; its ${n === undefined ? "tasks move" : n === 1 ? "task moves" : `${n} tasks move`} to ${named(to, list)}`);
-        }
+        const its = n === undefined ? "tasks" : n === 1 ? "task" : `${n} tasks`;
+        const to = goesTo(row, rows);
+        if (row.gone) words.push(`${was.label} removed${n ? `; its ${its} ${n === 1 ? "needs" : "need"} another ${NOUN[list]}` : ""}`);
+        else if (to) words.push(`${was.label} removed; its ${its} ${n === 1 ? "moves" : "move"} to ${named(to, list)}`);
+        else words.push(`${was.label} removed; its ${its} will have no ${NOUN[list]}`);
+        moves ||= Boolean(!row.gone || n);
       }
     }
     const order = (all: readonly SettingRow[]) => all.filter((row) => stays(row) && stored.has(row.key)).map((row) => row.key).join();
@@ -177,6 +192,20 @@ export function changesOf(settings: TaskSettings, draft: Draft, usage: Record<Li
   if (draft.defaultProject !== (settings.defaultProject ?? "")) words.push("default project");
   return { words, moves };
 }
+
+/** What a save did with the tasks: "3 tasks moved to Waiting, 1 task has no priority now". */
+export function movedWords(moves: readonly TaskMove[], settings: TaskSettings): string {
+  const to = new Map<string, number>();
+  for (const { kind, to: id, count } of moves) {
+    const entry = kind === "project" ? undefined : settings[kind === "status" ? "statuses" : "priorities"].find((e) => e.id === id);
+    const goal = id === null ? ` no ${kind} now` : entry?.label ?? id;
+    to.set(goal, (to.get(goal) ?? 0) + count);
+  }
+  return [...to].map(([goal, n]) => (goal.startsWith(" ") ? `${counted(n, "task")} ${n === 1 ? "has" : "have"}${goal}` : `${counted(n, "task")} moved to ${goal}`)).join(", ");
+}
+
+/** Whether these are the settings that were sent, whatever else is stored beside them. */
+export const same = (a: TaskSettings, b: TaskSettings): boolean => JSON.stringify(draftOf(a)) === JSON.stringify(draftOf(b));
 
 /** Why a save was refused, at the rows it names, and in words for the Save bar. `sent`: the lists as they went out. */
 export function refusalOf(issues: readonly ApiIssue[], sent: { settings: TaskSettings; rows: Record<ListName, SettingRow[]> }): { at: Record<ListName, Record<string, string>>; words: string } {

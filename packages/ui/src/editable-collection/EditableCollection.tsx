@@ -19,8 +19,9 @@ export interface CollectionItem {
   usedBy?: string;
   /** The page that shows exactly those, built by the host. */
   usedHref?: string;
-  /** The id of the one that takes its place once the host has saved. Until then it stays in the list. */
-  replacement?: string;
+  /** The id of the one that takes its place once the host has saved, or "" for none (`noReplacement`). `null`: it is to go, and still
+   *  needs one. Until then it stays in the list. */
+  replacement?: string | null;
   /** What is wrong with it, such as a name that another one has. */
   error?: string;
 }
@@ -39,6 +40,8 @@ export interface EditableCollectionProps extends Omit<ComponentPropsWithRef<'div
   onMove?: (id: string, to: number) => void;
   onRemove?: (id: string, replacement?: string) => void;
   onRestore?: (id: string) => void;
+  /** One that is used may go without a replacement; this is what that choice is called: "No priority". */
+  noReplacement?: string;
   headingLevel?: 2 | 3 | 4;
   /** A form section around it already says what they are: no heading, and Add comes after the list. */
   hideLabel?: boolean;
@@ -50,10 +53,10 @@ const nameOf = (item: { name: string }) => textOr(item.name, 'the new one');
 /** The id of what takes the place of an item in the end: the one that was chosen may go too. */
 const standIn = (item: CollectionItem, items: readonly CollectionItem[]): string | null => {
   const seen = new Set([item.id]);
-  let id = item.replacement;
+  let id = item.replacement ?? undefined;
   while (id !== undefined && !seen.has(id)) {
     seen.add(id);
-    const next = items.find((i) => i.id === id)?.replacement;
+    const next = items.find((i) => i.id === id)?.replacement ?? undefined;
     if (next === undefined) return id;
     id = next;
   }
@@ -65,12 +68,12 @@ const standIn = (item: CollectionItem, items: readonly CollectionItem[]): string
  * gives back the new `items`. Style it with `editable-collection.css`, `text-field.css`, `select.css`, `button.css`, `disclosure.css` and `focus.css`.
  */
 export function EditableCollection(props: EditableCollectionProps): ReactElement {
-  const { label, noun: kind, items, removed = [], onAdd, onRename, onMove, onRemove, onRestore, headingLevel = 3, hideLabel = false, as: Link = 'a', className, ref, ...rest } = props;
+  const { label, noun: kind, items, removed = [], onAdd, onRename, onMove, onRemove, onRestore, noReplacement, headingLevel = 3, hideLabel = false, as: Link = 'a', className, ref, ...rest } = props;
   const root = useRef<HTMLDivElement>(null);
   const rootRef = useMergedRef(root, ref);
   const list = useRef<HTMLUListElement>(null);
   const id = useId();
-  const [title, noun] = [textOr(label, 'Items'), textOr(kind, 'item')];
+  const [title, noun, none] = [textOr(label, 'Items'), textOr(kind, 'item'), textOf(noReplacement)];
   /** The one that waits for a replacement. */
   const [asking, setAsking] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
@@ -102,7 +105,8 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
     setAsking(null);
     onRemove?.(items[at].id, replacement);
     const other = items.find((i) => i.id === replacement);
-    setSaid(other ? `${nameOf(items[at])} is replaced by ${nameOf(other)}` : `${nameOf(items[at])} removed`);
+    const instead = other ? nameOf(other) : replacement === '' ? none : '';
+    setSaid(instead ? `${nameOf(items[at])} is replaced by ${instead}` : `${nameOf(items[at])} removed`);
   };
 
   const onKey = (e: KeyboardEvent, at: number) => {
@@ -157,6 +161,7 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
     const use = [usedBy && `used by ${usedBy}`, replaces && `in the place of ${replaces}`].filter(Boolean).join(' and ');
     const uses = use ? use[0].toUpperCase() + use.slice(1) : 'Used by others';
     const goes = item.replacement !== undefined;
+    const chosen = goes && item.replacement !== null;
     const open = goes || asking === item.id;
     const press = (e: MouseEvent) => {
       refuseSecondPress(e.nativeEvent); // the next row takes its place
@@ -193,13 +198,13 @@ export function EditableCollection(props: EditableCollectionProps): ReactElement
         </div>
         {open ? (
           <div data-part="replace">
-            <span data-part="used">{isSafeHref(item.usedHref) && item.usedHref ? <Link className="dodd-focus" href={item.usedHref}>{uses}</Link> : uses}{` · ${goes ? 'replaced by' : 'choose a replacement'}`}</span>
+            <span data-part="used">{isSafeHref(item.usedHref) && item.usedHref ? <Link className="dodd-focus" href={item.usedHref}>{uses}</Link> : uses}{` · ${chosen ? 'replaced by' : 'choose a replacement'}`}</span>
             <span data-part="choice">
               <Select
                 aria-label={`Replacement for ${name}`}
                 placeholder={`Choose a ${noun}`}
                 empty={`There is no other ${noun}`}
-                options={items.filter((i) => i.id !== item.id && i.replacement === undefined).map((i) => ({ value: i.id, label: nameOf(i) }))}
+                options={[...(none ? [{ value: '', label: none }] : []), ...items.filter((i) => i.id !== item.id && i.replacement === undefined).map((i) => ({ value: i.id, label: nameOf(i) }))]}
                 value={standIn(item, items)}
                 onValueChange={(next) => remove(at, next)}
               />

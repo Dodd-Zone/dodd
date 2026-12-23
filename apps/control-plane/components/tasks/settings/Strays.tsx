@@ -8,7 +8,7 @@ import { refreshWhenBack } from "@/components/page/use-refresh";
 import { toast } from "@/components/shell/ToastHost";
 import { counted } from "@/lib/pages/words";
 import { ApiError, saveTaskSettings, type LoadedSettings } from "@/lib/tasks-client";
-import { draftOf, NOUN, saveOf, type ListName } from "./draft";
+import { draftOf, NO_PRIORITY, NOUN, saveOf, type ListName } from "./draft";
 
 interface Props {
   list: ListName;
@@ -32,7 +32,7 @@ function Stray({ list, settings, id, count, onSaved }: Omit<Props, "unknown"> & 
   const [chosen, setTo] = useState(first);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const options = [...(list === "priorities" ? [{ value: "", label: "No priority" }] : []), ...settings[list].map((entry) => ({ value: entry.id, label: entry.label }))];
+  const options = [...(list === "priorities" ? [{ value: "", label: NO_PRIORITY }] : []), ...settings[list].map((entry) => ({ value: entry.id, label: entry.label }))];
   const to = options.some((o) => o.value === chosen) ? chosen : first;
   const tasks = counted(count, "task");
 
@@ -43,9 +43,9 @@ function Stray({ list, settings, id, count, onSaved }: Omit<Props, "unknown"> & 
     try {
       const answer = await saveTaskSettings(saveOf(settings, draftOf(settings)).settings, settings.mtime, { [list]: { [id]: to } }, settings.identityRevision);
       onSaved(answer);
-      const left = answer.notMoved.filter((task) => task.moves.some((m) => m.from === id));
+      const left = answer.notMoved.filter((task) => task.moves.some((m) => m.from === id && m.kind === NOUN[list]));
       if (left.length) setError(`${left.map((task) => task.id).join(", ")} could not be moved: ${left[0]!.reason}`);
-      else toast(`${counted(answer.moved, "task")} moved to ${options.find((o) => o.value === to)!.label}`);
+      else toast(`${counted(answer.movedBy.find((m) => m.from === id && m.kind === NOUN[list])?.count ?? 0, "task")} moved to ${options.find((o) => o.value === to)!.label}`);
     } catch (e) {
       setError(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : e instanceof ApiError && e.status === 409 ? "The settings were changed elsewhere. They are read again; then try once more." : (e as Error).message);
     } finally {

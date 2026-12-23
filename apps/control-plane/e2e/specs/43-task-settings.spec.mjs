@@ -55,6 +55,10 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
   await expectNotClipped(page, { scope: "main" });
   if (kind === "phone") await expectTargets(page, { scope: ".dodd-task-settings" });
 
+  // The number of tasks stands in each row, also when it is 0.
+  assert.deepEqual(await form(page).locator("[data-part=count]").allInnerTexts(), ["0 tasks", "0 tasks", "0 tasks", "0 tasks", "14 tasks", "0 tasks", "0 tasks", "0 tasks", "0 tasks"]);
+  assert.equal(await form(page).getByRole("link", { name: "14 tasks", exact: true }).getAttribute("href"), "/tasks?status=blocked");
+
   // A name, the order, a new one, and a status that 14 tasks use, in one save.
   await names(page, "Status").nth(1).fill("Next");
   await form(page).getByRole("button", { name: "Move Doing", exact: true }).press("ArrowDown");
@@ -67,6 +71,8 @@ flow("task-settings.save", { server: "empty", kinds: ["desktop", "phone"] }, asy
   await names(page, "Priority").last().fill("Some day");
   await says(page, /^Unsaved: .*Blocked removed; its 14 tasks move to Waiting/);
   assert.equal(read(FILE), SETTINGS, "nothing is written before Save");
+  const [left, right] = await form(page).getByRole("group", { name: "Save changes" }).evaluate((bar) => [bar.firstElementChild.getBoundingClientRect().left, innerWidth - bar.lastElementChild.getBoundingClientRect().right]);
+  assert.ok(left >= 16 && right >= 16, `the Save bar keeps its distance from both edges: ${left}, ${right}`);
   await save(page);
   await saved(/label: Some day/);
   assert.match(read(FILE), /id: some-day/);
@@ -157,14 +163,77 @@ flow("task-settings.trash", { server: "empty", kinds: ["desktop", "phone"] }, as
   await eventually(() => assert.ok(there("content/tasks/T-0092-x.md")));
   await page.getByText("Restored NOVA-71").waitFor();
   await form(page).getByText("Duplicate rate check").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Restore ATLAS-118", "the focus goes on to the next one");
   await page.locator("[data-part=toast]", { hasText: "Restored NOVA-71" }).getByRole("button", { name: "Open", exact: true }).press("Enter"); // a message refuses a pointer in its first half second
   await page.waitForURL("**/tasks?task=T-0092");
   await page.locator(".dodd-panel").getByText("Duplicate rate check").first().waitFor();
 });
 
+// A review of #369: any save also moved the tasks whose status or priority is in no list.
+flow("task-settings.none", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  const other = "---\nid: T-0301\ntitle: By hand\nstatus: review\npriority: p9\nowner: me\n---\n";
+  put("content/tasks/T-0300-x.md", "---\nid: T-0300\ntitle: Now\nstatus: todo\npriority: p1\nowner: me\n---\n");
+  put("content/tasks/T-0301-x.md", other);
+  await page.goto(url());
+  await button(page, "Remove Urgent").press("Enter");
+  await form(page).getByRole("combobox", { name: "Replacement for Urgent" }).click();
+  await page.getByRole("option", { name: "No priority", exact: true }).click();
+  await says(page, "Unsaved: Urgent removed; its task will have no priority");
+  await save(page);
+  await eventually(() => assert.ok(!/priority:/.test(read("content/tasks/T-0300-x.md"))));
+  assert.ok(!/id: p1/.test(read(FILE)));
+  assert.equal(read("content/tasks/T-0301-x.md"), other, "a task that nobody chose stays as it is");
+  await says(page, "1 task has the status review, which is not in this list");
+  await says(page, "1 task has the priority p9, which is not in this list");
+});
+
+// A review of #369: agents change statuses while the page is open.
+flow("task-settings.used-since", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await button(page, "Remove Doing").press("Enter");
+  await says(page, "Unsaved: Doing removed");
+  await names(page, "Status").nth(4).waitFor({ state: "attached" });
+  assert.deepEqual(await values(names(page, "Status")), ["Backlog", "To do", "Waiting", "Blocked", "Done"]);
+  for (const id of ["T-0301", "T-0302"]) put(`content/tasks/${id}-x.md`, `---\nid: ${id}\ntitle: Began meanwhile\nstatus: doing\nowner: ai\n---\n`);
+  await button(page, "Restore An idea for the rate page").press("Enter"); // the page is read again
+  await says(page, "Used by 2 tasks · choose a replacement");
+  await says(page, "Unsaved: Doing removed; its 2 tasks need another status");
+  await save(page);
+  await says(page, "Used by 2 tasks now: choose what takes its place");
+  assert.equal(read(FILE), SETTINGS, "nothing is saved without an answer");
+  await form(page).getByRole("combobox", { name: "Replacement for Doing" }).click();
+  await page.getByRole("option", { name: "Waiting", exact: true }).click();
+  await save(page);
+  await page.getByText("Saved, and 2 tasks moved to Waiting").waitFor();
+  assert.match(read("content/tasks/T-0301-x.md"), /status: waiting/);
+});
+
+// A review of #369: the answer was lost, and the next save wrote the new entry a second time.
+flow("task-settings.no-answer", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
+  fresh();
+  await page.goto(url());
+  await button(page, "Add priority").click();
+  await names(page, "Priority").last().fill("Some day");
+  let lost = 0;
+  await page.route("**/api/tasks/settings", async (route) => {
+    if (route.request().method() !== "PUT" || lost++) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await save(page);
+  await saved(/label: Some day/);
+  await form(page).getByText("Unsaved").waitFor({ state: "hidden" });
+  assert.deepEqual(await values(names(page, "Priority")), ["Urgent", "Normal", "Later", "Some day"]);
+  assert.equal(read(FILE).match(/some-day/g).length, 1);
+});
+
 flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ page }) => {
   fresh();
+  const other = "---\nid: T-0301\ntitle: Another one\nstatus: review\nowner: me\n---\n";
   put("content/tasks/T-0300-x.md", "---\nid: T-0300\ntitle: By hand\nstatus: parked\nowner: me\n---\n");
+  put("content/tasks/T-0301-x.md", other);
   await page.goto(url());
   await says(page, "1 task has the status parked, which is not in this list");
   await names(page, "Status").nth(1).fill("Next");
@@ -172,7 +241,9 @@ flow("task-settings.strays", { server: "empty", kinds: ["desktop"] }, async ({ p
   await page.getByRole("option", { name: "Doing", exact: true }).click();
   await button(page, "Move the tasks with parked").click();
   await eventually(() => assert.match(read("content/tasks/T-0300-x.md"), /status: doing/));
-  await form(page).getByText("which is not in this list").waitFor({ state: "hidden" });
+  await page.getByText("1 task moved to Doing").waitFor();
+  await form(page).getByText("has the status parked").waitFor({ state: "hidden" });
+  assert.equal(read("content/tasks/T-0301-x.md"), other, "only the tasks of its line");
   assert.equal(await names(page, "Status").nth(1).inputValue(), "Next", "what is typed is not part of it");
   assert.match(read(FILE), /label: To do/);
 

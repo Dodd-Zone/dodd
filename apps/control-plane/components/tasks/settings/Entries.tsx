@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { Checkbox, EditableCollection, Select, TextField } from "@dodd/ui";
+import { Checkbox, EditableCollection, Select, TextField, TextLink } from "@dodd/ui";
 import { CATEGORIES } from "@dodd/tasks/derive";
 import { counted } from "@/lib/pages/words";
 import type { TaskPriorityDef, TaskSettings, TaskStatusDef } from "@/lib/tasks-client";
-import { CATEGORY, idsOf, newKey, NOUN, type ListName, type Made, type SettingRow } from "./draft";
+import { CATEGORY, idsOf, newKey, needsOne, NO_PRIORITY, NOUN, own, type Counts, type ListName, type Made, type SettingRow } from "./draft";
 
 const KINDS = CATEGORIES.map((value) => ({ value, label: CATEGORY[value] }));
 const COLOURS = [{ value: "none", label: "No colour" }, { value: "danger", label: "Red" }, { value: "warn", label: "Amber" }, { value: "accent", label: "Green" }];
@@ -16,8 +16,7 @@ interface Props {
   rows: SettingRow[];
   made: Made;
   saved: TaskSettings;
-  /** The tasks of each, or null while they can't be counted. */
-  counts: Record<string, number> | null;
+  counts: Counts;
   wrong: Record<string, string>;
   onChange: (rows: SettingRow[]) => void;
 }
@@ -26,35 +25,39 @@ interface Props {
 export function Entries({ list, rows, made, saved, counts, wrong, onChange }: Props) {
   const ids = idsOf(rows, list);
   const old = new Set(saved[list].map((entry) => entry.id));
-  const shown = rows.filter((row) => !row.gone);
+  const shown = rows.filter((row) => !row.gone || needsOne(row, counts));
   const change = (key: string, patch: Partial<SettingRow>) => onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
 
   const remove = (key: string, to?: string) => onChange(old.has(key)
-    ? rows.map((row) => (row.key !== key ? row : to === undefined ? { ...row, gone: true as const } : { ...row, to }))
+    ? rows.map((row) => (row.key !== key ? row : to === undefined ? { ...row, gone: true as const } : { ...row, to, gone: undefined }))
     // One that was never saved has no tasks. What was to go to it goes to the other one.
     : rows.filter((row) => row.key !== key).map((row) => (row.to === key ? { ...row, to } : row)));
   const move = (key: string, to: number) => {
     const others = shown.filter((row) => row.key !== key);
     others.splice(to, 0, shown.find((row) => row.key === key)!);
-    onChange([...others, ...rows.filter((row) => row.gone)]);
+    onChange([...others, ...rows.filter((row) => !shown.includes(row))]);
   };
 
   const usedBy = (key: string) => {
     if (!old.has(key)) return undefined;
-    if (!counts) return "tasks that can't be counted now";
-    return counts[key] ? counted(counts[key], "task") : undefined;
+    const n = counts ? own(counts, key) : undefined;
+    if (n === undefined) return "tasks that can't be counted now";
+    return n ? counted(n, "task") : undefined;
   };
+  // Tasks has no filter by priority.
+  const tasksOf = (key: string) => (list === "statuses" && counts ? `/tasks?status=${encodeURIComponent(key)}` : undefined);
   const items = shown.map((row) => {
     const name = row.label.trim() || `the new ${NOUN[list]}`;
-    const goes = row.to !== undefined;
+    const goes = row.to !== undefined || row.gone === true;
+    const n = old.has(row.key) && counts ? own(counts, row.key) : undefined;
+    const href = tasksOf(row.key);
     return {
       id: row.key,
       name: row.label,
       usedBy: usedBy(row.key),
-      // Tasks has no filter by priority.
-      usedHref: list === "statuses" && counts ? `/tasks?status=${encodeURIComponent(row.key)}` : undefined,
-      replacement: row.to,
-      error: wrong[row.key],
+      usedHref: href,
+      replacement: row.gone ? null : row.to,
+      error: own(wrong, row.key),
       fields: (
         <>
           <span data-part="id">
@@ -68,6 +71,7 @@ export function Entries({ list, rows, made, saved, counts, wrong, onChange }: Pr
           ) : (
             <span data-part="kind"><Select aria-label={`Colour of ${name}`} options={COLOURS} value={row.tone ?? "none"} disabled={goes} onValueChange={(v) => change(row.key, { tone: v === "none" ? undefined : v as TaskPriorityDef["tone"] })} /></span>
           )}
+          {n === undefined ? null : <span data-part="count">{n && href ? <TextLink as={Link} href={href} label={counted(n, "task")} /> : counted(n, "task")}</span>}
         </>
       ),
     };
@@ -75,9 +79,9 @@ export function Entries({ list, rows, made, saved, counts, wrong, onChange }: Pr
   return (
     <>
       <EditableCollection
-        label={TITLES[list]} noun={NOUN[list]} hideLabel as={Link} items={items}
+        label={TITLES[list]} noun={NOUN[list]} noReplacement={list === "priorities" ? NO_PRIORITY : undefined} hideLabel as={Link} items={items}
         onAdd={() => onChange([...rows, { key: newKey(rows, made), id: "", label: "", ...(list === "statuses" ? { category: "open" as const } : {}) }])}
-        onRename={(key, label) => change(key, { label })} onMove={move} onRemove={remove} onRestore={(key) => change(key, { to: undefined })}
+        onRename={(key, label) => change(key, { label })} onMove={move} onRemove={remove} onRestore={(key) => change(key, { to: undefined, gone: undefined })}
       />
       {wrong[""] ? <p data-part="wrong" role="alert">{wrong[""]}</p> : null}
     </>

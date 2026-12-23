@@ -50,6 +50,7 @@ export const loadTaskSettingsPage = pageLoader("Task settings", NO_SETTINGS, () 
   const found = parts.flatMap((part) => part ?? []);
   return {
     settings, readAt, usage, partial,
-    trash: parts.every((part) => part === null) ? null : found.sort((a, b) => b.deleted.localeCompare(a.deleted)),
+    // With nothing found, one half that can't be read may hold something.
+    trash: !found.length && parts.includes(null) ? null : found.sort((a, b) => b.deleted.localeCompare(a.deleted)),
   };
 });

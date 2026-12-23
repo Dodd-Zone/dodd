@@ -12,7 +12,7 @@ export default function TaskSettingsPage() {
   return (
     <>
       <PageHeading title="Task settings" trail={[{ href: "/tasks", label: "Tasks" }]} />
-      <TaskSettings view={loadTaskSettingsPage()} />
+      <div className="dodd-page"><TaskSettings view={loadTaskSettingsPage()} /></div>
     </>
   );
 }
