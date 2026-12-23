@@ -11,7 +11,7 @@ session ──> interaction-log.md (schema v2: recurrence-of, lesson-candidate)
    ^                 │
    │           lessons-intake (daily, free) ──> .dodd/lessons/queue.json
    │                                                   │
-   │                         /library/lessons: Accept · Merge · Reject · Escalate
+   │                         /review: Accept · Merge · Reject
    │                                                   │
    └── plugin hooks inject <── content/vault/lessons/<id>/README.md
 ```
@@ -492,8 +492,8 @@ From them it puts into `<workspace>/.dodd/lessons/queue.json`:
 - **recurrences:** each `recurrence-of`, with whether the lesson had been injected
   in that session (from the log's session id, `session_id` or an older key, and the fire log).
 
-It never writes a lesson. Decisions happen on the dashboard's **Lessons** page
-(`/library/lessons`), or with the CLI:
+It never writes a lesson. Decisions happen on the dashboard's **Review** page
+(`/review`), or with the CLI:
 
 Both intake jobs retain valid entries from partially invalid sources and list
 source-specific errors in their logs and the review pages. `lessons-intake`

@@ -19,7 +19,7 @@
 
 @media (max-width: 760px) { .kn-seg-btn { min-height: 44px; padding: 0 16px; } }
 
-/* ---- Lessons: the intake line, candidates beside their detail (frame 0168) ---- */
+/* ---- Candidates beside their detail (frame 0168) ---- */
 
 .kn-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 .kn-split[data-detail] .kn-list { display: none; }

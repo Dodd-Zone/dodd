@@ -249,7 +249,7 @@ check("proposals: the suggested choice is the main one; an issue needs a reposit
   assert.deepEqual([reviewItem(proposal()).risk, reviewItem(proposal({ suggestion: { action: "issue", note: "", at: "" } })).risk], [null, "public"]);
 });
 
-check("the advice of the monthly review is given for an action the item offers, or speaks against deciding now; a merge names its target while that one exists", () => {
+check("the advice of the monthly review is always given, also where the item has no button for it; a merge names its target while that one exists", () => {
   const advise = (action: string, more: object = {}) => ({ suggestion: { action, note: ` Same\n${"rule"} `, at: DAY(1), ...more } });
   const idea = { id: "c9", title: "Older idea", expected: D("5") }, of = (r: ReviewRecord) => reviewItem(r).suggested;
   assert.deepEqual([of(candidate()), of(proposal())], [null, null]);
@@ -262,11 +262,11 @@ check("the advice of the monthly review is given for an action the item offers, 
   assert.deepEqual([edit.label, edit.value.length <= 200, edit.value.startsWith("a b"), "send" in edit], ["Detail", true, true, false], "short in the list");
   assert.match(action(edited, "accept").effect, / It writes the original wording, not the suggested one\.$/);
   assert.doesNotMatch(action(candidate(advise("accept")), "accept").effect, /original wording/);
-  for (const [action, r] of [["keep", candidate(advise("keep"))], ["tool-fix", candidate(advise("tool-fix"))], ["tool-fix", candidate(advise("tool-fix"), { held: true })], ["keep", proposal(advise("keep"))]] as const) {
+  for (const [action, r] of [["keep", candidate(advise("keep"))], ["tool-fix", candidate(advise("tool-fix"))], ["tool-fix", candidate(advise("tool-fix"), { held: true })], ["keep", proposal(advise("keep"))], ["accept", candidate(advise("accept"), { exists: true })], ["reject", candidate(advise("reject"), { held: true })], ["issue", proposal(advise("issue"), { repo: null })]] as const) {
     assert.deepEqual(of(r), { action, target: null, note: "Same rule", ...plain }, "its note says why, and no choice is made by it");
     assert.ok(!ids(r).includes(action) && ADVICE[action]);
   }
-  for (const r of [candidate(advise("constructor")), candidate(advise("accept"), { exists: true }), candidate(advise("reject"), { held: true }), proposal(advise("issue"), { repo: null })]) assert.equal(of(r), null);
+  assert.equal(of(candidate(advise("constructor"))), null, "a word that is no advice");
 });
 
 check("each action says its own risk, and the item has the one of its main choice", () => {
