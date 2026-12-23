@@ -283,10 +283,11 @@ test("what the Feed page says", async (t) => {
     assert.equal((await load("")).recordedSince, undefined);
   });
 
-  await t.test("the address: unknown values are dropped on both sides, old names move", async () => {
+  await t.test("the address: unknown values stay on both sides and find nothing, old names move", async () => {
     const values = readFeedAddress(["ATLAS"], "type=job,task,nothing&project=none,ATLAS,GONE&who=me&since=14d&limit=70&q=%20refund%20");
-    assert.deepEqual(values, { q: "refund", type: ["job", "task"], project: ["ATLAS", "none"], who: ["me"], since: "", limit: "50" });
-    assert.equal((await load("project=GONE&type=all")).read, JSON.stringify(readFeedAddress(["ATLAS"], "")));
+    assert.deepEqual(values, { q: "refund", type: ["job", "nothing", "task"], project: ["ATLAS", "GONE", "none"], who: ["me"], since: "", limit: "50" });
+    assert.equal((await load("type=all")).read, JSON.stringify(readFeedAddress(["ATLAS"], "")));
+    for (const q of ["project=GONE&type=task", "type=nothing", "who=nobody"]) { const { read, rows } = await load(q); assert.deepEqual([read, rows], [JSON.stringify(readFeedAddress([], q)), []], q); }
     for (const [old, now] of [["days=1", "since=24h"], ["days=30&area=decision", "since=30d&type=review"], ["area=task&q=x", "q=x&type=task"]]) assert.equal(renamedQuery("/activity", old!), now);
   });
 

@@ -22,6 +22,7 @@
 // Styles: app/styles/components.css. Pinned by scripts/components.selftest.ts.
 
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { Icon as Back } from "@dodd/ui";
 import { Icon } from "@/components/ui/Icon";
 import { useModalFocus } from "@/lib/use-modal-focus";
 
@@ -84,7 +85,9 @@ export function Inspector({
           {meta ? <p className="c-inspector-meta">{meta}</p> : null}
         </div>
         <button type="button" className="c-inspector-close" onClick={onClose} aria-label={closeLabel} data-initial-focus={modal || undefined}>
-          <Icon name="x" />
+          <Icon name="x" className="c-inspector-x" />
+          {/* A phone has its way back at the top left, as the pages do. */}
+          <span className="c-inspector-back"><Back name="chevron-left" />Back</span>
         </button>
       </header>
       <div className="c-inspector-body">{children}</div>

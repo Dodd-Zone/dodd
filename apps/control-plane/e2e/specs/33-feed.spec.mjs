@@ -387,6 +387,10 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   await total(page, 50);
   assert.deepEqual([query(page), await focused(page)], ["", "Search the feed"]);
 
+  // A value that a filter doesn't have is named, and not left out without a word.
+  await go(url("?type=nonsense&project=GONE"));
+  await page.getByText('No events match these filters. Type has no "nonsense". Project has no "GONE".').waitFor();
+
   // "Me" is known only since the log says how a line came in.
   await go(url("?who=me&type=mission"));
   const since = new Date(Date.now() - 5 * 86_400_000 + (NOON < -12 ? NOON + 12 : NOON) * 3600_000);

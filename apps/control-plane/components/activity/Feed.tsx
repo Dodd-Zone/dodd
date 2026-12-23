@@ -6,16 +6,16 @@
 // Pinned by scripts/feed-page.selftest.ts and e2e/specs/33-feed.spec.mjs.
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { addDays } from "@dodd/tasks/derive";
 import { Button, InlineAlert, MultiSelect, refuseSecondPress, ShowMore, timeWords } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
 import { usePageView, type Loading } from "@/components/page/use-page-view";
-import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { useProjectNames, useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { NONE, writeFilters } from "@/lib/filter-params";
 import type { FeedPage } from "@/lib/pages/feed";
 import { feedSpec, filtersOf, isNarrowed, MOST, PAGE, RANGES, readFeedAddress, TYPES, WHO, type FeedValues } from "@/lib/pages/feed-words";
-import type { ListField } from "@/lib/pages/list-spec";
+import { notThere, type ListField } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
 import { dateInZone } from "@/lib/zone-time";
 import { FEED_LAYOUT, FeedRow } from "./FeedRow";
@@ -57,6 +57,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   const root = useRef<HTMLDivElement>(null);
   const zone = useWorkspaceZone() ?? "UTC";
   const today = useToday(zone);
+  const names = useProjectNames();
   const query = useSearchParams();
   // The kit gets what arrived and not the promise: only one component can wait for the same one.
   const arrived = usePageView<FeedPage>(given, { rows: [], projects: [], read: "", more: false });
@@ -93,7 +94,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   // The button that was pressed is gone.
   useEffect(() => { if (cut && pressed && document.activeElement === document.body) end.current?.focus({ preventScroll: true }); }, [cut, pressed]);
 
-  const options = { type: optionsOf(TYPES), project: [...(view?.projects ?? []).map((value) => ({ value, label: value })), { value: NONE, label: "No project" }], who: optionsOf(WHO) };
+  const options = { type: optionsOf(TYPES), project: [...(view?.projects ?? []).map((value) => ({ value, label: value, hint: names[value] })), { value: NONE, label: "No project" }], who: optionsOf(WHO) };
   const narrowed = read && isNarrowed(read);
   const whole = view && !view.more && !narrowed && !read?.since;
   const toolbar = {
@@ -103,15 +104,15 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
     filters: (Object.keys(FILTERS) as Chosen[]).map((name) => {
       const label = FILTERS[name];
       const value = view ? values[name] : (query.get(name)?.split(",").filter(Boolean) ?? []);
-      const says = value.length ? { label } : { "aria-label": `${label}: All`, placeholder: "All", style: { "--filter-name": JSON.stringify(`${label}: `) } as CSSProperties };
-      return { id: name, label, control: <MultiSelect {...says} options={options[name]} value={value} loading={name === "project" && !view} onValueChange={(next) => write({ [name]: next }, view?.projects)} /> };
+      return { id: name, label, control: <MultiSelect label={label} none="All" options={options[name]} value={value} loading={name === "project" && !view} onValueChange={(next) => write({ [name]: next }, view?.projects)} /> };
     }),
     // The kit counts what it holds. That is everything only here; else a screen reader hears how many are shown, and no "of".
     ...(whole ? undefined : { total: undefined }),
   };
 
+  const wrong = read ? (Object.keys(FILTERS) as Chosen[]).flatMap((name) => notThere({ kind: "filter", label: FILTERS[name], param: feedSpec([])[name], options: options[name] }, read[name]) ?? []) : [];
   const none = !narrowed ? (read?.since ? "Nothing happened in this range" : "No events yet")
-    : read.who.join() !== "me" || read.q ? "No events match these filters"
+    : read.who.join() !== "me" || read.q ? `No events match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`
     : view?.recordedSince ? `Dodd records who did something since ${timeWords({ value: view.recordedSince, now: Date.now(), timeZone: zone, format: "date" })?.text}.`
     : "Dodd records who did something only for newer events.";
 
@@ -128,6 +129,14 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
         row={(event, clock) => <FeedRow key={event.id} event={event} {...clock} />}
         events="/api/feed/events"
         none={none}
+        narrowed={narrowed}
+        start={narrowed ? (
+          <Button onClick={(e) => {
+            refuseSecondPress(e.nativeEvent);
+            write(CLEAR);
+            root.current?.querySelector<HTMLElement>("input[type='search']")?.focus();
+          }}>Clear filters</Button>
+        ) : undefined}
         pageSize={KEPT}
         toolbar={toolbar}
         notes={() => (
@@ -137,13 +146,6 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
           </>
         )}
       />
-      {narrowed && !view?.rows.length ? (
-        <Button className="feed-clear" onClick={(e) => {
-          refuseSecondPress(e.nativeEvent);
-          write(CLEAR);
-          root.current?.querySelector<HTMLElement>("input[type='search']")?.focus();
-        }}>Clear filters</Button>
-      ) : null}
       {cut ? (
         <div ref={end} tabIndex={-1} className="dodd-focus">
           <InlineAlert tone="info" text={`These are the newest ${view!.rows.length} events. Search or choose a filter to find older ones.`} />
