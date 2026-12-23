@@ -3,6 +3,7 @@ import { Children, isValidElement, useId, type ComponentPropsWithRef, type Mouse
 import { Icon } from '../icons/Icon.tsx';
 import type { IconName } from '../icons/svg.ts';
 import { toReact } from '../react.ts';
+import { glyphTree } from '../status/glyphs.ts';
 import { tipTree } from '../tooltip/tip.ts';
 import { useTooltip } from '../tooltip/Tooltip.tsx';
 import { spinnerTree } from './spinner.ts';
@@ -34,6 +35,8 @@ export type ButtonProps = NativeProps & ButtonContent & {
   busyLabel?: string;
   /** Disables the button and says why, in text under it. There is no way to disable a button without a reason. */
   disabledReason?: string;
+  /** The reason is nothing that can be done here, such as a missing version: it stands in amber, with the sign of what is blocked. */
+  blocked?: boolean;
 };
 
 const plain = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -48,7 +51,7 @@ const hasText = (node: ReactNode): boolean => Children.toArray(node).some((c) =>
  * keep keyboard focus (aria-disabled, not the disabled attribute), so the reason can be reached and focus is not lost.
  */
 export function Button(props: ButtonProps): ReactElement {
-  const { variant = 'secondary', size = 'control', icon, label, children, busy = false, busyLabel, disabledReason, className, onClick, type = 'button', 'aria-label': longName, ...rest } = props;
+  const { variant = 'secondary', size = 'control', icon, label, children, busy = false, busyLabel, disabledReason, blocked = false, className, onClick, type = 'button', 'aria-label': longName, ...rest } = props;
   const iconOnly = !hasText(children);
   const name = label?.trim();
   if (iconOnly && !(icon && name)) throw new Error('Button: an icon-only button needs an icon and a label (its accessible name)');
@@ -100,7 +103,7 @@ export function Button(props: ButtonProps): ReactElement {
         ) : null}
       </button>
       {iconOnly ? toReact(tipTree(name!), { parts: { root: { ref: tip } } }) : null}
-      {disabledReason ? <span id={reasonId} data-part="reason">{disabledReason}</span> : null}
+      {disabledReason ? <span id={reasonId} data-part="reason" data-blocked={blocked || undefined}>{blocked ? toReact(glyphTree('blocked')) : null}{disabledReason}</span> : null}
     </span>
   );
 }

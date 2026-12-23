@@ -176,7 +176,7 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
+| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason` with `blocked`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
 | **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
 | **Copy button** | `value`, `label` (its name and tooltip), `words`, `align="end"` (plain form), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
@@ -187,7 +187,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - An icon-only button needs a `label`: leaving it out is a type error, and a blank one throws. It is the accessible name and the tooltip.
 - A text button that repeats in rows can carry a longer name, such as `aria-label="Run now, night-reconcile"` on "Run now". It must contain
   the visible text, or the button throws; while `busyLabel` shows, that is the name.
-- There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. A busy or
+- There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. With `blocked`, for a reason that
+  nobody can do anything about here, the text is amber and has a sign. A busy or
   disabled button stays focusable (`aria-disabled`) and refuses the press.
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
 - `side="right"` puts a tooltip beside its control: in a narrow column of controls, one underneath would cover the next.
@@ -216,7 +217,8 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
-- An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
+- An inline confirm puts focus on Cancel. When the host opens it while somebody types, focus goes to the question itself, so the next Space or Enter answers nothing.
+  It ignores the pointer on its action for half a second, so a double-click on the trigger never
   confirms. The half second runs from when the question appears; a refused press does not start it again, so repeated taps confirm in the end.
   Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. One confirm for
   several rows also needs `key={record}` and a host that keeps which record it asks about: `open={askedFor === id}`, and on closing
@@ -693,6 +695,67 @@ The same contract. One record, in the same elements everywhere: a column beside 
 - A `count` of `null` could not be read: "–", never 0.
 
 `src/examples/panels.tsx` has the examples, `src/panels.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-panel.spec.mjs` the browser tests.
+
+## Properties line and Property chip
+
+React only. What a record is, in small boxes. A chip is text until the host passes `onChoose`; then it is a button that opens the list of a Select, on a phone in a `Sheet`, which Back closes.
+
+```tsx
+<PropertiesLine label="Properties of ATLAS-142">
+  <PropertyChip label="Status" value={task.status} options={statuses} onChoose={save} state={saving} next={wanted} message={problem} onRetry={again} />
+  <PropertyChip label="Due" value="24 Dec" />
+</PropertiesLine>
+<RecordHeader title={mission.title} status={<PropertyChip label="Status" record={mission.id} value={mission.status} options={…} onChoose={save} />} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Properties line** | `label`, `children`: chips, and other small controls such as a date picker | | |
+| **Property chip** | `label`, `value`, `text`, `kind`, `mono`, `options` (those of a Select, with `status` for its mark and `confirm` for a question), `onChoose`, `state` (`idle`, `saving`, `failed`, `changed`), `next`, `message`, `onRetry`, `record`, `loading`, `open` | `--property-height` | `control` or `fact`, `value`, `saving`, `spoken` |
+
+- The chip saves nothing. `onChoose(value, from)` also says which value was shown, for a host that saves only over that one. Set `state="saving"` and `next` in it: the chip then shows the new word, and
+  opens nothing until the host is done. After `failed` it shows `value` again, with the reason and Retry.
+- An option with `confirm` is asked about first. The question closes when `value` changes under it, and the chip says "Changed elsewhere"; it closes without a word when `record` changes.
+- In a line, the question or the error of a chip stands under all chips. Alone it stands beside it.
+- Pass `record` for a chip that stands alone on a page: nothing that was asked about one record is answered for the next. In a Side panel or a Record header their own `record` does that.
+
+## Decision bar and Applied confirmation
+
+React only. The choices for one record, for the `footer` of a Side panel or the end of a page. The bar knows no kind of record and writes nothing.
+
+```tsx
+<DecisionBar
+  record={item.id} revision={item.revision} revisionLabel="r4" state={state} message={message}
+  choices={[
+    { id: 'approve', label: 'Approve', effect: 'Delivered to every session', tone: 'primary', needs: ['reviewed'] },
+    { id: 'decline', label: 'Decline', effect: 'The change is dropped', confirm: 'Decline this change? It is dropped.' },
+  ]}
+  checks={[{ id: 'reviewed', label: 'I reviewed this revision' }]} note={{ label: 'Note' }}
+  onDecide={send} onCheck={lookUp} after={{ waiting: 3, onNext: openNext, onAnnounced: openNext }}
+/>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
+| **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
+
+- `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
+  Return the promise of the work (an `async` function does): until it settles, the bar sends nothing more, also when `busy` comes late.
+- States of the host: `open`, `busy`, `applied`, `already` (nothing was written again), `failed` (everything typed and ticked stays, and "Try “Decline” again"
+  sends the same once more, until something is ticked or typed; with `children` there is no such button, as the bar can't see what changed in them) and
+  `uncertain` (no answer came: only "Check again", never a second decision). The bar adds two of its own: a question, and a changed revision.
+- `state` and `message` belong to one record, and only the host knows which: keep them with its id, `state={sent?.id === item.id ? sent.state : 'open'}`. Otherwise the next record stands there as applied, or shows the error of the one before.
+- When `revision` changes, the ticks go and the choices wait until somebody presses Review. A typed text stays. When `record` changes, everything goes.
+- Give every choice an `effect`. What it still needs stands under its button, in words; on a phone in place of the effect.
+- `blocked` says that nobody can do this here ("Needs core 0.66"), in amber, with a sign. It is not for a step that somebody still has to do, such as
+  "Pick the idea to merge into": begin such a picker with the best match and name it in the `effect`, or leave the choice out until something is picked.
+- `onAnnounced` comes 2 seconds after the words, and not after a press on Next. Open the next item in it, not in `onDecide`.
+  Keep the decided record open until then, also when it has left your list. Otherwise the panel says that the record is missing, and nobody sees the result.
+- The way on in `after.action` is a `LinkButton`.
+- Applied confirmation alone: keep it mounted with `text={null}`, or the words are not announced. A count that is not known is no "Queue clear".
+
+`src/examples/decisions.tsx` has the examples of these four, `src/decisions.selftest.ts` the self-test and `apps/control-plane/e2e/specs/29-ui-decision.spec.mjs` the browser tests.
 
 ## Reading
 

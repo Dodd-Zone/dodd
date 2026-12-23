@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_FILE, attestHeavyJobs, lintHeadWorkflow } from './ci-attest.mjs';
 import { scanPullRequest, scanRefusal } from './council-scan.mjs';
+import { waitAtMost } from './gh.mjs';
 import { REVIEW_WORD } from './review-gate.mjs';
 
 const SCRIPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +27,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const firstLine = (s) => String(s ?? '').trim().split('\n').find((l) => l.trim()) ?? '';
 
 function child(script, args, env, cwd, timeout = 300_000) {
-  const r = spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { cwd, env, encoding: 'utf8', timeout, maxBuffer: 1 << 26, windowsHide: true });
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { cwd, env, encoding: 'utf8', timeout: waitAtMost(timeout), maxBuffer: 1 << 26, windowsHide: true });
   if (r.error) throw new Error(`${script} could not run (${r.error.code ?? r.error.message})`);
   return r;
 }
@@ -79,10 +80,10 @@ export function evidenceCheck(repo, pr, env = process.env) {
 /**
  * The reporter's attestation for PR <number> at <head> (given the base commit its council PASS was bound to): { ok, why }. When the base
  * classifier selects every group for the PR, every heavy job of the head's run must have concluded success (Actions API). Throws when
- * a lookup fails, so the caller can retry.
+ * a lookup fails, so the caller can retry. <pull>: the pull request as it was just read, for a tierOf that remembers (council-round.mjs).
  */
-export function attestPr({ repo, number, head, baseSha, env = process.env, tierOf = computeLevel, attest = attestHeavyJobs }) {
-  const computed = tierOf(repo, number, env);
+export function attestPr({ repo, number, head, baseSha, env = process.env, pull, tierOf = computeLevel, attest = attestHeavyJobs }) {
+  const computed = tierOf(repo, number, env, pull);
   if (computed.headSha !== head) return { ok: false, why: `the classifier read ${computed.headSha.slice(0, 7)}, not the head ${head.slice(0, 7)}` };
   return attest({ repo, number, headSha: head, baseSha, ci: computed.ci, env });
 }

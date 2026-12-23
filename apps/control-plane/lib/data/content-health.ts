@@ -301,7 +301,8 @@ export const getContentHealth = cache(async (): Promise<HealthReport> =>
   timed("content health", () => reuseWhileUnchanged("content-health", itemRoots().map((r) => r.dir), contentHealth)),
 );
 
-async function contentHealth(): Promise<HealthReport> {
+/** `audit`: the roadmap audit; Knowledge > Health's read leaves it out when it fails, to keep the rest. */
+export async function contentHealth(audit = () => auditRoadmaps(CONTENT_ROOT, STATE_ROOT)): Promise<HealthReport> {
   const items = await getItems();
   const now = Date.now();
   const allowed = contentModel().statuses;
@@ -318,7 +319,7 @@ async function contentHealth(): Promise<HealthReport> {
     sessionCount: sessions.total,
     staleReports: staleUnder(items.filter((it) => it.kind === "report" && !it.reviewed), now),
     staleInbox: staleUnder(items.filter((it) => it.kind === "inbox-item"), now),
-    roadmapProblems: auditRoadmaps(CONTENT_ROOT, STATE_ROOT),
+    roadmapProblems: audit(),
   };
 }
 

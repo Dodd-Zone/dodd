@@ -3,8 +3,11 @@ import fs from "node:fs";
 const HEAD_BYTES = 4096;
 const MAX_ENTRIES = 20_000;
 
+/** File heads a caller keeps from one discovery to the next; a file with the same date and size isn't read again. */
+export type Heads = Map<string, { stamp: string; used: number; text: string }>;
+
 /** Bound directory enumeration and actual bytes read, including rejected candidates. */
-export function discoveryBudget(maxFiles: number, maxBytes: number, maxEntries = MAX_ENTRIES) {
+export function discoveryBudget(maxFiles: number, maxBytes: number, maxEntries = MAX_ENTRIES, heads?: Heads) {
   let entries = 0, files = 0, bytes = 0;
   let exhausted = false, truncated = false;
   function truncate() { truncated = true; }
@@ -32,7 +35,14 @@ export function discoveryBudget(maxFiles: number, maxBytes: number, maxEntries =
     if (files >= maxFiles) { stop(); return; }
     files++;
     try {
-      if (!fs.lstatSync(file).isFile()) return;
+      const at = fs.lstatSync(file);
+      if (!at.isFile()) return;
+      const stamp = `${at.mtimeMs}:${at.size}`, kept = heads?.get(file);
+      if (kept?.stamp === stamp) {
+        if (bytes + kept.used > maxBytes) { stop(); return; }
+        bytes += kept.used;
+        return kept.text;
+      }
       const handle = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
       try {
         const stat = fs.fstatSync(handle);
@@ -42,7 +52,9 @@ export function discoveryBudget(maxFiles: number, maxBytes: number, maxEntries =
         const buf = Buffer.alloc(length);
         const used = fs.readSync(handle, buf, 0, length, 0);
         bytes += used;
-        return buf.subarray(0, used).toString("utf8");
+        const text = buf.subarray(0, used).toString("utf8");
+        heads?.set(file, { stamp, used, text });
+        return text;
       } finally { fs.closeSync(handle); }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") truncate();

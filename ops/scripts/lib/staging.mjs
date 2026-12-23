@@ -589,6 +589,7 @@ const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.c
  *  copy: remote/ holds its remote access; run/ and services/ hold what its processes write
  *  about themselves (owner, control, lease and process ID files), so a command on the copy
  *  could stop the real ones. Dodd creates run/ and services/ again when it needs them.
+ *  cache/kept/ holds the running dashboard's copy of titles and first paragraphs: not copied either.
  *  cache/ is built again too, and can hold private text of this machine's sessions
  *  (the session search index), which must not lie in a second place. */
 const MACHINE_ONLY = new Set(['remote', 'run', 'services', 'cache']);
@@ -597,7 +598,8 @@ const MACHINE_ONLY = new Set(['remote', 'run', 'services', 'cache']);
  *  an older copy of itself. */
 export const machineOnly = (file) => {
   const names = path.normalize(file).toLowerCase().split(path.sep);
-  return names.some((name, i) => (name === '.dodd' || name === '.jarvis') && MACHINE_ONLY.has(names[i + 1]));
+  return names.some((name, i) => (name === '.dodd' || name === '.jarvis')
+    && (MACHINE_ONLY.has(names[i + 1]) || (names[i + 1] === 'cache' && names[i + 2] === 'kept')));
 };
 
 /** Copy a workspace. Returns { files, dbs, skipped, nested, machine }. `backupDb(src, dest)` copies one

@@ -38,7 +38,7 @@ export function withQueueLock(file, fn, { waitMs = 10000 } = {}) {
       // Never steal a lock based on age: a live writer may be doing slow I/O.
       // Interrupted locks are explicit errors, requiring review rather than races
       // between competing automatic stale-lock removals.
-      if (Date.now() >= until) throw new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock`);
+      if (Date.now() >= until) throw Object.assign(new Error(`Queue is locked: ${lock}; retry after the writer completes; inspect an interrupted writer before removing its lock`), { code: "QUEUE_LOCKED" });
       Atomics.wait(sleeper, 0, 0, 25);
     }
   }
