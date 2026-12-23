@@ -88,14 +88,14 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   const full = draw({});
   assert.deepEqual([full.rows, full.count], [2, "2 of 3"]);
   const inside = draw({}, "?project=BOREAL&status=all", { fixed: { project: "ATLAS" } });
-  assert.deepEqual([inside.rows, inside.count, inside.html.includes("Project: ")], [1, "1 of 1", false], "a fixed project is not the address's");
+  assert.deepEqual([inside.rows, inside.count, /aria-label="Project/.test(inside.html)], [1, "1 of 1", false], "a fixed project is not the address's");
   const first = draw(undefined as never, "?project=GONE", { view: undefined });
   assert.match(first.html, /dodd-skeleton.*Loading items/s);
-  assert.match(first.html, /aria-label="Project: GONE"/, "the toolbar is there before the rows, with the project of the link");
+  assert.match(first.html, /aria-label="Project" role="combobox"[^>]*>.{0,300}?data-part="value"[^>]*>GONE</s, "the toolbar is there before the rows, with the project of the link");
   assert.deepEqual([first.count, /No items/.test(first.html)], [undefined, false]);
   assert.match(draw({ rows: [] }).html, /No items yet/);
   assert.match(draw({}, "?q=zzz").html, /No items match these filters.*Clear filters/s);
-  assert.match(draw({}, "?project=GONE").html, /aria-label="Project: GONE".*No items match these filters.*Clear filters/s, "a project that is gone can be taken away");
+  assert.match(draw({}, "?project=GONE").html, /aria-label="Project" role="combobox"[^>]*>.{0,300}?data-part="value"[^>]*>GONE<.*No items match these filters.*Clear filters/s, "a project that is gone can be taken away");
   const looking = draw({}, "?q=zzz", { searching: "Searching the notes…" }).html;
   assert.deepEqual([/Searching the notes…/.test(looking), /No items/.test(looking)], [true, false], "more may still come");
   assert.match(draw({ rows: [ITEMS[2]!] }).html, /No items match these filters.*Show all items/s, "nothing to clear: the first values hide it");

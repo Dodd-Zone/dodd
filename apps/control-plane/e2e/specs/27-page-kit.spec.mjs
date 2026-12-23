@@ -10,7 +10,7 @@ const show = (ctx, base, state) => ctx.addCookies([{ name: "dodd-example", value
 const search = (page) => page.getByRole("searchbox", { name: "Search tasks" });
 /** Choose in a dropdown of the toolbar. */
 const choose = async (page, filter, option) => {
-  await page.getByRole("button", { name: new RegExp(`^${filter}: `) }).click();
+  await page.getByRole("combobox", { name: filter, exact: true }).click();
   await page.getByRole("option", { name: option, exact: true }).click();
 };
 const says = (page, words) => eventually(async () => assert.equal(await count(page), words));
@@ -32,8 +32,22 @@ flow("page-kit.address", desktop, async ({ page, go }) => {
   await page.waitForURL("**/projects");
   // A shared link with two projects: the button names both.
   await go(`${URL_}?project=ATLAS,none`);
-  assert.equal(await page.getByRole("button", { name: "Project: ATLAS, No project" }).count(), 1);
+  assert.equal(await page.getByRole("combobox", { name: "Project", exact: true }).innerText(), "Project: ATLAS, No project");
   await expectCount(page);
+});
+
+// D66: no line at the left edge of the open row or of a list's option, also not in the older lists that open over a page of the kit.
+flow("page-kit.no-edge", desktop, async ({ page, go }) => {
+  const edge = (locator) => locator.evaluate((e) => [getComputedStyle(e).boxShadow, getComputedStyle(e).borderLeftWidth, getComputedStyle(e, "::before").content]);
+  const none = ["none", "0px", "none"];
+  await openList(page, go, URL_);
+  const filter = page.getByRole("combobox", { name: "Status", exact: true });
+  await filter.press("ArrowDown");
+  assert.deepEqual(await edge(page.locator(".dodd-options [data-active]")), none);
+  await page.keyboard.press("Escape");
+  await eventually(async () => assert.deepEqual([await focused(page), await filter.getAttribute("aria-expanded")], ["Status", "false"], "Escape closes the list only"));
+  await page.keyboard.press("Control+k");
+  assert.deepEqual(await edge(page.locator("#palette-results [aria-selected='true']")), none);
 });
 
 flow("page-kit.keyboard", {}, async ({ page, phone, go }) => {
@@ -116,7 +130,7 @@ flow("page-kit.states", {}, async ({ page, ctx, base, phone, go }) => {
   await show(ctx, base, "fixed");
   await go(`${URL_}?project=BOREAL&status=all`);
   const [n, m] = await expectCount(page);
-  assert.deepEqual([n, n < 14, await page.getByRole("button", { name: /^Project: / }).count()], [m, true, 0]);
+  assert.deepEqual([n, n < 14, await page.getByRole("combobox", { name: "Project", exact: true }).count()], [m, true, 0]);
 
   await show(ctx, base, "grouped");
   await go(`${URL_}?status=all`);

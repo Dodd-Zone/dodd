@@ -1,8 +1,9 @@
 // Case 18, inbox and review behaviour. V60-14: a capture never clears, and never saves again, text typed after it was
 // sent (the save is held back, as on a slow tunnel); a failed save gives the note back. V60-15: Inbound's archive says what it does, warns that a decision request leaves
-// Review too, and Undo puts it back in both. V60-26: before the first approval the Activation tab says Setup, not 0,
+// Review too, and Undo puts it back in both. V60-26: before the first approval Review says that activation is paused,
 // and the notice has a visible way in. V60-55: the Review link under Needs you names its own list and count.
 import assert from "node:assert/strict";
+import { count } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -111,7 +112,7 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
   const title = "Move the nightly export job to the new storage account";
-  const inReview = async () => (await (await page.request.get(`${base}/review`)).text()).includes(title);
+  const inReview = async () => (await (await page.request.get(`${base}/api/review/queue`)).text()).includes(title);
   assert.ok(await inReview(), "the decision request is in Review before archiving");
   await go("/inbound?tab=fx-reviews");
   const archive = page.getByRole("button", { name: new RegExp(`^Archive in Dodd: ${title}`) });
@@ -131,19 +132,18 @@ flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {
 
 flow("review.first-run", { server: "empty" }, async ({ page, go }) => {
   await go("/review");
-  const tab = page.getByRole("navigation", { name: "Review lists" }).getByRole("link", { name: /Activation/ });
-  assert.match((await tab.innerText()).replace(/\s+/g, " "), /^Activation\s*(·\s*)?Setup$/, "the Activation tab shows a count instead of Setup before the first approval");
-  const action = page.getByRole("link", { name: /Review initial setup/ });
-  await action.waitFor({ state: "visible" });
-  await action.click();
+  // Before the first approval nothing is an item of the queue; the page says what is paused, and leads to the set.
+  const notice = page.locator(".dodd-page .dodd-alert").filter({ hasText: "Activation is paused on this machine" });
+  await notice.waitFor({ state: "visible" });
+  await notice.getByRole("link", { name: "Look at the set" }).click();
   await page.waitForURL(/\/review\/activation/);
 });
 
 for (const server of ["empty", "ro"]) {
   flow(`today.review-link.${server}`, { server }, async ({ page, go }) => {
     await go("/review");
-    const sub = await page.locator("header, main").getByText(/\d+ needs? a decision/).first().innerText();
-    const needs = Number(/(\d+) needs? a decision/.exec(sub)?.[1]);
+    await page.locator(".dodd-page").waitFor();
+    const needs = await eventually(async () => Number(/^\d+ of (\d+)$/.exec(await count(page))[1]));
     await go("/");
     const section = page.locator("#td-need");
     const link = section.getByRole("link", { name: /^Review changes and requests/ });

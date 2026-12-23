@@ -80,11 +80,6 @@
       "count": 5
     }
   },
-  "apps/control-plane/app/review/ReviewTabs.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/review/RoleTag.tsx": {
     "dodd/legacy-class": {
       "count": 1
