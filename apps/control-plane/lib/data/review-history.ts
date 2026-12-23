@@ -26,10 +26,14 @@ import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withDeadline } from "@/lib/deadline";
 import { buildInboundFeed } from "@/lib/data/inbound";
 import { asArchivedDecision } from "@/lib/data/inbound-archive";
+import { candidateAsked, commandLines, ideaAsked } from "@/lib/data/review-asked";
 import { taskStore } from "@/lib/data/tasks";
+import { feedbackView, type Fact, type Text } from "@/lib/feedback-view";
 import { createReviewCache, type ReviewStamp } from "@/lib/review-index";
 import type { ReviewKind } from "@/lib/review-queue";
-import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
+import { restoreOffer, toReviewModel } from "@/lib/review-state";
+import { visible } from "@/lib/unseen";
+import { activationRow, buildReviewHistory, candidateRow, currentSetRow, declinedRow, document, feedbackRow, inboundRow, keyed, lessonRow, outcomeRow, proposalRow, questionRow, updateRow, type AppliedUpdate, type ReviewHistory, type ReviewHistoryFile, type ReviewHistoryItem, type ReviewRestore, type ReviewHistoryQuery, type ReviewHistoryRow, type ReviewHistoryUnread } from "@/lib/review-history";
 
 const INBOUND_WAIT_MS = 8_000;
 /** Accept writes the lesson and approves it in one request; an approval later than this was its own click. */
@@ -62,20 +66,37 @@ export async function loadReviewHistory(query: ReviewHistoryQuery = {}): Promise
 }
 
 /** One decided item by its address, however far back: the decision made at `decidedAt`, or the latest
- *  with that id. Null when nothing decided has that id. */
-export async function loadReviewHistoryItem(id: string, decidedAt?: string): Promise<ReviewHistoryItem | null> {
+ *  with that id. Null when nothing decided has that id; where that can't be known, it throws with the reason. */
+export async function loadReviewHistoryItem(id: string, decidedAt?: string | null): Promise<ReviewHistoryItem | null> {
   // Only an Inbound item waits for the Inbound feed.
-  const { rows } = String(id).startsWith("inbound:") ? await everything() : { rows: stored().flatMap((s) => s.rows) };
+  const { rows, unread } = String(id).startsWith("inbound:") ? await everything() : { rows: stored().flatMap((s) => s.rows), unread: stored().flatMap((s) => s.unread) };
   const row = buildReviewHistory(rows.filter((r) => r.id === id && (decidedAt === undefined || r.decidedAt === decidedAt)), [], { limit: 1 }).rows[0];
-  if (!row) return null;
+  if (!row) {
+    // A reason that names another question or report says nothing about this one.
+    const reasons = unread.filter((u) => String(id).startsWith(`${u.source}:`) && !(/\b[QF]-\w/.test(u.reason) && !u.reason.includes(id.slice(id.indexOf(":") + 1)))).map((u) => u.reason);
+    if (reasons.length) throw new Error(reasons.join(" "));
+    return null;
+  }
   const ref = row.id.slice(row.id.indexOf(":") + 1);
-  const item: ReviewHistoryItem = { row, summary: null, files: null, filesGone: null };
+  const item: ReviewHistoryItem = { row, summary: null, facts: [], texts: [], restore: null, files: null, gone: null };
   try {
-    return { ...item, ...PANEL[row.kind]?.(ref, row) };
+    const { facts = [], texts = [], ...panel } = PANEL[row.kind]?.(ref, row) ?? {};
+    return {
+      ...item, ...panel,
+      facts: facts.flatMap(({ label, value, href }) => (value ? [{ label, value: visible(value), href: href ?? null }] : [])),
+      texts: texts.flatMap(({ label, value, code }) => (value?.trim() ? [{ label, value: visible(value), code: code ?? false }] : [])),
+    };
   } catch {
     // The record went or broke since it was listed.
-    return { ...item, filesGone: row.kind === "update" || row.kind === "activation" ? "The files of this decision can't be read now." : null };
+    return { ...item, gone: "The record of this decision can't be read now." };
   }
+}
+
+/** The key of the approval with this receipt, the name that 0.65.0 gave it in History; null when there is none. It throws where the approvals can't be read. */
+export function receiptKey(id: string): string | null {
+  if (readActivation(WORKSPACE_ROOT).status === "corrupt") throw new Error("The approvals of skills, checks and apps can't be read.");
+  const rows = listReceipts(WORKSPACE_ROOT).flatMap((r) => { const row = activationRow(r, null); return row ? [{ ...row, receipt: r.id }] : []; });
+  return keyed(rows).find((r) => r.receipt === id)?.key ?? null;
 }
 
 const stored = () => [records.get(), updates.get()];
@@ -86,64 +107,96 @@ async function everything(): Promise<{ rows: ReviewHistoryRow[]; unread: ReviewH
   return { rows: [...kept.flatMap((s) => s.rows), ...inbound.rows], unread: [...kept.flatMap((s) => s.unread), ...inbound.unread] };
 }
 
-/** What the panel shows beside the row, per kind, read from the one record. */
-const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Partial<ReviewHistoryItem>>> = {
-  question: (ref) => {
+const GONE = { gone: "The record of this decision is gone: only its outcome is kept." };
+/** The texts of one item, one after the other. */
+const joined = (texts: readonly (string | null | undefined)[]) => document(texts.flatMap((t) => (t?.trim() ? [t.trim()] : [])).join("\n\n"));
+type Panel = Partial<Omit<ReviewHistoryItem, "row" | "facts" | "texts">> & { facts?: Fact[]; texts?: Text[] };
+/** What the panel shows beside the row, per kind, read from the one record. The row has its title and its reason cut, so they stand here whole. */
+const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Panel>> = {
+  question: (ref, { title }) => {
     const q = readDecisions(STATE_ROOT).decisions.find((d) => d.id === ref);
-    const said = q?.withdrawn ? [`Withdrawn: ${q.withdrawn.reason}`] : [q?.answer && `Answer: ${q.answer.choice}`, q?.answer?.note && `Note: ${q.answer.note}`];
-    // The context comes last: it is what a long text is cut from.
-    return { summary: document([q?.question, ...said, q?.context]) };
+    if (!q) return GONE;
+    const whole = q.question.replace(/\s+/g, " ").trim() === title ? null : q.question;
+    return {
+      summary: document(q.context),
+      texts: [{ label: "The whole question", value: whole }, ...(q.withdrawn ? [{ label: "Why it was withdrawn", value: q.withdrawn.reason }] : [{ label: "Answer", value: q.answer?.choice ?? null }, { label: "Note", value: q.answer?.note ?? null }])],
+    };
   },
-  candidate: (ref) => ({ summary: document([readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
-  proposal: (ref) => ({ summary: document([readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref)?.draft.summary]) }),
+  candidate: (ref) => {
+    const item = readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
+    return item ? { summary: joined(candidateAsked(item).asked), texts: [{ label: "Reason", value: item.decisionNote ?? null }] } : GONE;
+  },
+  proposal: (ref, row) => {
+    const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
+    if (!item) return GONE;
+    const { note, ref: to } = item.outcome ?? {};
+    // Where one is built may be a text only, such as "#12", which the row has no link for.
+    return { summary: joined(ideaAsked(item)), texts: [{ label: "Reason", value: note ?? null }, { label: "Where it is built", value: row.outcome === "done" && !row.target && to ? to : null }] };
+  },
   feedback: (ref) => {
     const report = getFeedback(STATE_ROOT, ref);
-    return { summary: document([report?.happened, report?.expected && `Expected: ${report.expected}`]) };
+    return report ? feedbackView(report) : GONE;
   },
   lesson: (ref, row) => {
+    if (ref === "lessons-paused") return {}; // the first approval of all of them
     const state = readActivationState(WORKSPACE_ROOT);
-    const entry = state.status === "ok" ? state.lessons[ref] as { record: { summary: string }; approvedAt: string } | undefined : undefined;
-    // The state keeps the latest approval only.
-    return { summary: entry && Date.parse(entry.approvedAt) === Date.parse(row.decidedAt ?? "") ? document([entry.record.summary]) : null };
+    const entry = state.status === "ok" ? state.lessons[ref] as { record: { summary: string }; text?: unknown; approvedAt: string } | undefined : undefined;
+    // The state keeps the latest approval only, and nothing of the version before it. So the text stands alone: beside an empty side it would look new.
+    if (!entry || Date.parse(entry.approvedAt) !== Date.parse(row.decidedAt ?? "")) return { gone: "The text of this approval isn't kept any more." };
+    const text = typeof entry.text === "string" && entry.text.trim() ? entry.text : null;
+    return { summary: document(entry.record.summary), texts: [{ label: "The lesson as approved", value: text, code: true }], gone: text ? "A version from before this approval isn't kept." : "The approved text isn't kept." };
   },
   update: (ref, row) => {
     const id = ref.slice(ref.lastIndexOf("/") + 1);
-    const gone = { filesGone: "The record of this update is gone: only its outcome is kept." };
     const file = path.join(UPDATES, `${id}.json`);
-    if (!/^[0-9a-f-]{36}$/i.test(id) || !fs.existsSync(file)) return gone;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return GONE;
     let record: { reason?: string; files?: Partial<ReviewHistoryFile>[] } & Partial<ReviewHistoryFile>;
     try {
       record = (readJson(file) ?? {}) as typeof record;
-    } catch {
-      return { filesGone: "The record of this update can't be read." };
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT" ? GONE : { gone: "The record of this update can't be read." };
     }
-    const summary = document([record.reason, row.outcome === "declined" && row.detail ? `Declined: ${row.detail}` : null]);
-    if (row.outcome === "declined") return { summary }; // it changed no file
+    const summary = document(record.reason);
+    if (row.outcome === "declined") { // it changed no file
+      const { reason } = readJson(path.join(UPDATES, `${id}.receipt.json`)) as { reason?: unknown };
+      return { summary, texts: [{ label: "Reason", value: typeof reason === "string" ? reason : null }] };
+    }
+    const restore = row.canRestore ? restoreOf(ref.slice(0, -id.length - 1), id) : null;
     const parts = Array.isArray(record.files) ? record.files : [record];
-    if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, filesGone: "The record of this update doesn't hold the text of its files." };
-    return { summary, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
+    if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, gone: "The record of this update doesn't hold the text of its files." };
+    return { summary, restore, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
   },
   activation: (ref, row) => {
     const group = ref.replace(/\|restore$/, ""), state = readActivation(WORKSPACE_ROOT);
-    if (state.status === "corrupt") return { filesGone: "The approvals of skills, checks and apps can't be read." };
+    if (state.status === "corrupt") return { gone: "The approvals of skills, checks and apps can't be read." };
     const entry = state.status === "ok" ? state.state.groups[group] : undefined;
     const receipt = listReceipts(WORKSPACE_ROOT).find((r) => r.group === group && r.action !== "baseline" && Date.parse(r.at) === Date.parse(row.decidedAt ?? ""));
     // The first approval of the whole set has no receipt of its own here.
-    if (!entry || !receipt) return { filesGone: "No single change is kept for this approval." };
+    if (!entry || !receipt) return { gone: "No single change is kept for this approval." };
     const revisions = [entry, ...entry.previous], at = revisions.findIndex((r) => r.receipt === receipt.id);
     const now = revisions[at], was = revisions[at + 1];
-    if (!now || (!was && now.revision > 1)) return { filesGone: "The revision before this one isn't kept any more." };
+    if (!now || (!was && now.revision > 1)) return { gone: "The revision before this one isn't kept any more." };
     return approvedFiles(was, now);
   },
 };
+
+/** What puts an update's files back, bound to what they hold now; null when they can't be read, or hold their old text again. */
+function restoreOf(project: string, proposalId: string): ReviewRestore | null {
+  try {
+    const model = toReviewModel(createProjectContextService({ workspaceRoot: WORKSPACE_ROOT }).getUpdate({ project, proposalId })), offer = restoreOffer(model);
+    return offer && { action: offer === "single" ? "restore" : "propose-related-restore", project, proposalId, expectedDigest: model.currentSetDigest };
+  } catch {
+    return null;
+  }
+}
 
 type Approved = { members?: { path: string; sha256: string }[]; commands?: { label: string; command: string }[] };
 
 /** What an approval changed: the files of a skill or app, the commands of a check. */
 function approvedFiles(was: Approved | undefined, now: Approved): Partial<ReviewHistoryItem> {
   if (now.commands) {
-    const text = (r: Approved | undefined) => (r?.commands?.length ? r.commands.map((c) => `${c.label}: ${c.command}`).join("\n") : null);
-    return { files: [{ path: "commands", before: text(was), after: text(now) }] };
+    const text = (r: Approved | undefined) => (r?.commands?.length ? commandLines(r.commands) : null);
+    return { files: [{ path: "Commands", before: text(was), after: text(now) }] };
   }
   const before = new Map((was?.members ?? []).map((m) => [m.path, m.sha256])), after = new Map((now.members ?? []).map((m) => [m.path, m.sha256]));
   let missing = false;
@@ -155,7 +208,7 @@ function approvedFiles(was: Approved | undefined, now: Approved): Partial<Review
   };
   const files = [...new Set([...before.keys(), ...after.keys()])].sort().filter((p) => before.get(p) !== after.get(p))
     .map((p) => ({ path: p, before: text(before.get(p)), after: text(after.get(p)) }));
-  return missing ? { filesGone: "Some of the approved files aren't kept any more." } : { files };
+  return missing ? { gone: "Some of the approved files aren't kept any more." } : { files };
 }
 
 /** Everything but the applied updates. It looks whether an update's private record is still there, so it depends on their folder. */

@@ -112,6 +112,8 @@ test('Applied confirmation: its place for words is there before the words; a que
   assert.equal(textInMarkup(applied({ waiting: 2, onNext: () => {}, nextLabel: 'Next · 2 left to close' })), 'SavedNext · 2 left to close');
   for (const waiting of [null, NaN, -1, {}, undefined] as never[]) assert.equal(textInMarkup(applied({ waiting, onNext: () => {} })), 'Saved');
   assert.match(applied({ text: '', already: true }), /data-state="already"/);
+  assert.equal(textInMarkup(applied({ waiting: 2, onNext: () => {}, action: 'Back' })), 'SavedNext · 2 waiting');
+  assert.equal(textInMarkup(applied({ already: true, waiting: 2, onNext: () => {}, action: 'See it' })), 'SavedNext · 2 waitingSee it');
 });
 
 test('styles: each rule names the way to its own part', () => {

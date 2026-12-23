@@ -92,6 +92,7 @@ const toolbars: Example[] = [
   full('Register toolbar', 'choosing several, narrow', (
     <div className="ex-phone"><RegisterToolbar label="Filter review" selection={{ count: 2, onCancel: noop, children: <><TextField aria-label="Reason" placeholder="Reason (sent to the agents)" className="ex-reason" /><Button variant="destructive">Reject 2</Button></> }} /></div>
   )),
+  full('Register toolbar', 'there may be more', <RegisterToolbar label="Filter ideas" search={search} filters={three.slice(0, 1)} shown={18} total={72} atLeast />),
   full('Register toolbar', 'counts that can not be read', <RegisterToolbar label="Filter notes" search={search} filters={three.slice(0, 1)} shown={18} total={null} />),
 ];
 

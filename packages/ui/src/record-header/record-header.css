@@ -1,6 +1,6 @@
 /* Record header: key, title, status and facts of one record, its metrics and its tabs. Needs tokens.css, focus.css, key.css, status.css, the CSS of what stands in it, and text-field.css where the title can be edited.
    Knobs: --record-header-block and --record-header-inline (the space around it), --record-header-line (the width of the line under it), --record-header-ground.
-   Parts: frame, head, line, key, status, facts, fact, tools, title, name, edit, rename, field, error, aside, details, metrics, tabs.
+   Parts: frame, head, line, key, status, facts, fact, tools, title, name, edit, rename, field, error, spoken, aside, details, metrics, tabs.
    Its own width decides how it stands: one under the other up to 760px, in a row above that. */
 .dodd-record-header { container-type: inline-size; min-width: 0; }
 
@@ -61,6 +61,8 @@
   letter-spacing: inherit;
 }
 .dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='error'] { margin: 0; color: var(--dodd-color-coral); }
+/* Heard, not seen: that the new title is saved. */
+.dodd-record-header > [data-part='frame'] > [data-part='head'] > [data-part='spoken'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .dodd-record-header > [data-part='frame'] > [data-part='metrics'] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--dodd-space-md); }
 .dodd-record-header > [data-part='frame'] > [data-part='metrics'] > * { min-width: 0; }

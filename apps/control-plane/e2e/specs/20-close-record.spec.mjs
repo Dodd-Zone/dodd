@@ -157,7 +157,7 @@ flow("address.board-click", { server: "rw", kinds: ["desktop"] }, async ({ page,
   await go("/tasks?view=board");
   const asked = [];
   page.on("request", (r) => { if (r.headers().rsc && /[?&]task=/.test(r.url())) asked.push(r.url()); });
-  await page.locator("button.tk-card-open", { hasText: title }).click();
+  await page.locator(".dodd-board").getByRole("link", { name: title }).click();
   await page.locator(".dodd-panel", { hasText: `${id}-` }).waitFor({ state: "visible" });
   assert.deepEqual(asked, [], "opening a card reads nothing again");
   await page.getByRole("searchbox", { name: "Search tasks" }).fill(title);

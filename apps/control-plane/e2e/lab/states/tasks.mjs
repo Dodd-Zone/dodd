@@ -39,7 +39,7 @@ export const P05 = {
     },
     one: { write: (kit) => { config(kit); writeTask(kit.ws, 1, { title: "The only task there is" }); }, expect: "The only task there is", never: "Audit idempotency key" },
     many: { change: ({ ws }) => writeMany(ws, 1200), expect: ["Show 50 more", "Audit idempotency key TTL in webhook worker"] },
-    "change-fails": "waits for the new Create task (RD-29)",
+    "change-fails": "the same as P07 save-fails: the list itself changes nothing, only Create task does",
     offline: "waits for a word on a lost connection in the page kit (RD-27)",
     "read-only": "waits for a read-only view in the app: there is none yet",
   },

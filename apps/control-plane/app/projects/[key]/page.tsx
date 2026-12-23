@@ -57,7 +57,7 @@ export default async function Page({ params, searchParams }: Props) {
   return (
     <ProjectKeeper key={key} projectKey={key} address={query.toString()}>
       <ProjectPage
-        project={project} branding={branding} tabs={tabs.map((t) => ({ id: t.id, name: t.name }))} open={open.id} ownEvents={Boolean(open.List)}
+        project={project} branding={branding} tabs={tabs.map(({ id, name, mark }) => ({ id, name: mark ? `${name} (${mark})` : name }))} open={open.id} ownEvents={Boolean(open.List)}
         notices={notices}
         facts={loadProjectFacts(key)} figures={loadProjectFigures(key)} ties={loadProjectTies(key)}
       >

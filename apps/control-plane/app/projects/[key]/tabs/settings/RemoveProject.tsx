@@ -36,9 +36,12 @@ export function RemoveProject({ project: { key, name }, removal: { tasks, labels
       if (!res.ok || settings.error) throw new Error("The task settings can't be read.");
       const { projects, defaultProject, statuses, priorities } = settings;
       const rest = { projects: projects.filter((p) => p.key !== key), defaultProject: defaultProject === key ? undefined : defaultProject, statuses, priorities };
-      const names = goal ? Object.fromEntries([key, name, ...aliases, ...labels].map((label) => [label, goal.key])) : {};
-      const { moved } = await saveTaskSettings(rest, settings.mtime, { projects: names }, settings.identityRevision);
-      toast(`${name} was removed${moved ? `, ${counted(moved, "task")} moved to ${goal?.name ?? "no project"}` : ""}`);
+      // "" clears the label, also when this save finishes one that was cut short.
+      const names = Object.fromEntries([key, name, ...aliases, ...labels].map((label) => [label, goal?.key ?? ""]));
+      const { moved, notMoved } = await saveTaskSettings(rest, settings.mtime, { projects: names }, settings.identityRevision);
+      // A save goes through also when a task could not be moved: the answer names it.
+      if (notMoved.some((task) => task.moves.some((move) => move.kind === "project"))) toast(`${name} was removed, but not all of its tasks were moved. They still name it.`, { tone: "error" });
+      else toast(`${name} was removed${moved ? `, ${counted(moved, "task")} moved to ${goal?.name ?? "no project"}` : ""}`);
       router.push("/projects");
     } catch (err) {
       if (await gone()) {

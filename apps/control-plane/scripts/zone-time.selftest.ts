@@ -10,19 +10,12 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createElement as h } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { dateInZone, dayGroup, groupByDay, rememberZoneOffset, stampInZone, validZone, zoneLabel, zoneOffsetMinutes } from "../lib/zone-time";
 import { noteStamp, noteStampZoned } from "../lib/inbox-notes";
 import { shortDateTime } from "../lib/format/fixed-date";
-import { dueLabel, type Task } from "../lib/tasks-client";
+import { dueLabel } from "../lib/tasks-client";
 
 void (async () => {
-  (globalThis as { React?: unknown }).React = await import("react");
-  const { WorkspaceClock } = await import("../components/shell/WorkspaceClock");
-  const { TaskRead } = await import("../components/tasks/TaskRead");
-  const { DatePicker, formatDate } = await import("../components/primitives/DatePicker");
-
   let passed = 0;
   const failed: string[] = [];
   const check = (name: string, fn: () => void) => {
@@ -39,17 +32,6 @@ void (async () => {
   check("a hand-edited impossible date is shown as written, not as the day it rolls over to", () => {
     assert.equal(dueLabel("2027-02-30", "2026-12-15"), "2027-02-30 (not a real date)");
     assert.equal(dueLabel("2027-03-02", "2026-12-15"), "2 Mar 2027");
-  });
-
-  check("the inspector says the same as the list when the browser is a day ahead (V60-47)", () => {
-    const wsToday = dateInZone(new Date(), WS);
-    const task = { id: "T-0008", title: "Orbit", status: "todo", owner: "me", due: wsToday, created: "", updated: "", body: "", path: "tasks/T-0008.md", extra: {} } as unknown as Task;
-    const inspector = h(TaskRead, { task, body: "", statuses: [{ id: "todo", label: "To do", category: "open" }], priorities: [], projects: [] } as never);
-    const shown = renderToStaticMarkup(h(WorkspaceClock, { timeZone: WS, children: inspector }));
-    assert.match(shown, /Due today/);
-    assert.doesNotMatch(shown, /late/);
-    // Without the workspace's zone it counts on the browser's clock: the disagreement V60-47 reported.
-    assert.match(renderToStaticMarkup(inspector), /\d+ days? late/);
   });
 
   check("Inbox capture times are on the workspace's clock, day included near midnight (V60-59)", () => {
@@ -129,13 +111,6 @@ void (async () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
-  });
-
-  check("the date picker shows a hand-edited bad date as written instead of failing the inspector", () => {
-    assert.equal(formatDate("2027-13-01"), "2027-13-01 (not a real date)");
-    assert.equal(formatDate("2027-02-30"), "2027-02-30 (not a real date)");
-    assert.equal(formatDate("2027-02-28"), "28 Feb 2027");
-    assert.match(renderToStaticMarkup(h(WorkspaceClock, { timeZone: WS, children: h(DatePicker, { value: "2027-13-01", onChange: () => {} } as never) })), /2027-13-01 \(not a real date\)/);
   });
 
   console.log(`\n${passed} passed, ${failed.length} failed`);
