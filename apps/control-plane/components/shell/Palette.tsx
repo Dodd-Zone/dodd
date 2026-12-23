@@ -138,9 +138,22 @@ function Box({ nav }: { nav: NavPage[] }) {
 
   const optionId = (i: number) => `palette-option-${i}`;
   const current = entries[at] ? optionId(at) : undefined;
+
+  // New words or a new answer: the first is chosen again, and the list shows it.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setCursor(0);
+    if (list.current) list.current.scrollTop = 0;
+  }, [query, names.groups]);
+
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "Escape") {
+      // One press closes, as the foot says; the search field would only empty itself first.
+      e.preventDefault();
+      e.stopPropagation();
+      closePalette();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!count) return;
       const next = Math.max(0, Math.min(count - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
@@ -178,7 +191,7 @@ function Box({ nav }: { nav: NavPage[] }) {
         {names.unread.length ? (
           <InlineAlert tone="partial" text={`Some of this can't be searched: ${[...new Set(names.unread.map((u) => KINDS[u.source as NameKind]?.label ?? u.source))].join(", ")}`} sources={names.unread.map((u) => ({ name: KINDS[u.source as NameKind]?.label ?? u.source, reason: u.reason }))} onRetry={names.retry} focusAfter={input} />
         ) : null}
-        <div id="palette-results" role="listbox" aria-label="Results" tabIndex={0} aria-activedescendant={current} className="dodd-focus" onKeyDown={onKey}>
+        <div ref={list} id="palette-results" role="listbox" aria-label="Results" tabIndex={0} aria-activedescendant={current} className="dodd-focus" onKeyDown={onKey}>
           {groups.map((group) => (
             <div key={group.label.split(" · ")[0]} role="group" aria-label={group.label}>
               <div data-part="group" aria-hidden="true">{group.label}</div>

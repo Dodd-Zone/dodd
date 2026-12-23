@@ -101,4 +101,8 @@ flow("palette.failures", {}, async ({ page, phone, go, shot }) => {
   await box(page).getByText("Nothing found in what can be searched.").waitFor();
   await box(page).getByText("Some of this can't be searched: Jobs").waitFor();
   assert.equal(await options(page).count(), 0);
+
+  // One Escape closes, with words in the field too.
+  await input(page).press("Escape");
+  await box(page).waitFor({ state: "detached" });
 });
