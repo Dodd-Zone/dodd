@@ -57,6 +57,10 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 }
 .dodd-page .dodd-toolbar > :is([data-part='tools'], [data-part='selection']) { width: calc(100% + var(--toolbar-rest)); }
 
+/* Where else the page's records wait: links above the rows. */
+.dodd-page-links { display: flex; flex-wrap: wrap; gap: 0 var(--dodd-space-xl); margin-block: var(--dodd-space-md); }
+.dodd-page-links > a { display: inline-flex; align-items: center; min-height: var(--input-height); }
+
 /* ---- The ways to look at the list (ViewTabs.tsx): flat text tabs, the chosen one underlined, as high as the buttons beside them ---- */
 .dodd-view-tabs { display: flex; gap: var(--dodd-space-lg); margin-inline: var(--dodd-space-xs); }
 .dodd-view-tabs > a {

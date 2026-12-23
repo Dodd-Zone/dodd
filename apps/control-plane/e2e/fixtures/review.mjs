@@ -1,5 +1,5 @@
 // A made-up workspace in which something of every kind waits on the Review page, for scripts/review-page.selftest.ts and
-// e2e/specs/33-review-list.spec.mjs. As a program it needs tsx: node --import tsx e2e/fixtures/review.mjs <workspace>
+// e2e/specs/38-review-list.spec.mjs. As a program it needs tsx: node --import tsx e2e/fixtures/review.mjs <workspace>
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

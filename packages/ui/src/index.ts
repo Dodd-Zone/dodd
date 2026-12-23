@@ -74,6 +74,7 @@ export { codeBlockHtml, type CodeBlockOptions } from './code-block/tree.ts';
 export { CompareFiles, COMPARE_LAYOUTS, type ComparedFile, type CompareFilesProps, type CompareLayout } from './compare-files/CompareFiles.tsx';
 export { diffLines, type DiffLine, type LineDiff, type LineKind } from './compare-files/diff.ts';
 export { Log, type LogProps } from './log/Log.tsx';
+export { Transcript, type ToolCall, type TranscriptEntry, type TranscriptProps } from './transcript/Transcript.tsx';
 export { usePressGuard } from './use-press-guard.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';
@@ -107,4 +108,7 @@ export { MultiSelect, type MultiSelectProps } from './multi-select/MultiSelect.t
 export { Combobox, type ComboboxProps } from './combobox/Combobox.tsx';
 export { DatePicker, type DatePickerProps } from './date-picker/DatePicker.tsx';
 export { PathPicker, type PathListing, type PathPickerProps } from './path-picker/PathPicker.tsx';
+export { ColourField, type ColourFieldProps } from './colour-field/ColourField.tsx';
+export { EditableCollection, type CollectionItem, type EditableCollectionProps } from './editable-collection/EditableCollection.tsx';
+export { ScheduleEditor, type ScheduleEditorProps } from './schedule-editor/ScheduleEditor.tsx';
 export { TimePicker, type TimePickerProps } from './time-picker/TimePicker.tsx';

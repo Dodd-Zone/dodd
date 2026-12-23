@@ -119,6 +119,14 @@ void (async () => {
   });
 
   await check("one request reads each task file once", async () => {
+    // The store does not read a file again that has been unchanged for two seconds, so after a slow start it would read
+    // none here. With a date ahead of now it reads every file each time it is asked. The Library's own reading of the
+    // new dates comes first, so only the store is counted.
+    const { bumpContentGeneration } = await import("../lib/content-watch");
+    const ahead = new Date(Date.now() + 3_600_000);
+    for (const t of store.list()) fs.utimesSync(path.join(root, "content", t.path), ahead, ahead);
+    bumpContentGeneration();
+    await loadProjects();
     const real = fs.readFileSync;
     const seen = new Map<string, number>();
     fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: []) => {

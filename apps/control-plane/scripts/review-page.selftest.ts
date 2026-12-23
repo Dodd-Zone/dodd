@@ -5,7 +5,7 @@
 //   - what an answer means, also when none comes; a step that goes before and fails ends it;
 //   - the rows: groups, the count, and the names of what can't be read;
 //   - the revision on the page changes with what is read there, and not with a new reading of the same.
-// The page in a browser is e2e/specs/33-review-list.spec.mjs. Nothing here is sent to a route.
+// The page in a browser is e2e/specs/38-review-list.spec.mjs. Nothing here is sent to a route.
 //
 //   node --conditions=react-server --import tsx scripts/review-page.selftest.ts
 import assert from "node:assert/strict";

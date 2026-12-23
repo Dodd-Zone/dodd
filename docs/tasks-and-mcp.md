@@ -276,6 +276,9 @@ owner's zone, worked out from stored times:
 | waiting | each item's opening and closing time |
 | failing jobs | the latest run that had ended by the end of that day failed |
 
+`flow` says for each of the 14 days how many tasks were opened and how many were closed, in total and in each
+project's row. `closed` holds the dropped ones too, `done` only the others. It is `null` when tasks can't be read.
+
 **What the stored times can't tell**, so the counter assumes:
 
 - A due date and a project are today's, on every day: edits and moves aren't recorded.
@@ -902,6 +905,7 @@ workspace points at the core checkout.
 | `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
 | `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by the id `roadmap_get` shows for it (its own, else its number), then its number, its task and its title; a name that fits two steps is refused and both are listed. |
 | `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
+| `feedback_report` | Write down something wrong or missing in Dodd ([dashboard.md](dashboard.md), "System", "Feedback reports"). Takes text only: no picture and no state, and reads nothing. The report waits for the user; at most 20 wait at a time. Nothing is sent. |
 
 ### Tools from installed packs
 

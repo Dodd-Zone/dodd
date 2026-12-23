@@ -581,6 +581,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    runner was assigned, so the job also reads the run's jobs
    (`ops/scripts/ci-summary.mjs`) and fails when a `checks` leg the run must have (Node 26 on a PR;
    24 and 26 otherwise) is missing or not success. Every new job of `ci.yml` goes into its `needs`.
+   When GitHub can't be reached or answers with a 5xx, it asks again twice, within two minutes;
+   a list that shows a red or missing job, and a 4xx, fail at once.
 3. **`dodd/council`** is the commit status on the PR head that the council coordinator
    posts with `council-status.mjs` after the council passed that head ("Council verdict
    as a commit status" above). A new push gives the PR a new head with no status, so it
@@ -593,7 +595,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    (the `merge_group` event, the full suite on Node 24 and 26 like a train). The queue then waits
    for the required `dodd/council` on that group commit, up to 60 minutes. **The reporter** posts
    it: each run lists the queue's groups (GraphQL `repository.mergeQueue`: base commit, head commit,
-   pull request) and judges each one (`council-gate.mjs`, the same code as its diagnostic CLI) over
+   pull request) and judges each one that has no status yet or for which something changed ("What the reporter remembers" below;
+   `council-gate.mjs`, the same code as its diagnostic CLI) over
    the group's **first-parent chain** from its head to its base: each queue merge ("Merge pull
    request #n", parents = previous tip + the PR head that was merged) is an entry, and commits inside
    a PR's own history are never read. For each entry the PR must be open, its **current head must
@@ -637,7 +640,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    check and the post can still leave a red status on a landed commit, which nothing reads. After
    posting, the creator must be the configured bot id; if it is not (the token belongs to another
    app) the run stops, records it and refuses to post again until the configuration changes, instead
-   of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the
+   of looping. GitHub can need some seconds to show a new status, so it is looked for a few times (at most 30 seconds in a run); one that
+   stays away is an error of that run only, and the next run judges the group again. To clear the stop after fixing the configuration, change it (the stop is keyed to the
    configuration) or delete `.dodd/cache/council-queue-reporter/last-run.json` in the workspace;
    `council-queue-reporter.mjs --dry-run` ignores the stop, posts nothing and does not touch that file. A failing group leaves the queue; GitHub rebuilds
    the groups behind it without it and the others merge. Run it every minute (the job is
@@ -648,6 +652,35 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    group commit, by as long as the job ahead takes. Only a lock held by another process (a manual run,
    a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long
    jobs out of the way; the queue's 60-minute check timeout is the bound. Every run, failed ones too, writes `.dodd/cache/council-queue-reporter/last-run.json`.
+
+   **The time of a run.** The scheduler ends the job after two minutes (`timeoutMin`), wherever it is, so a run ends by itself after 105 seconds at most:
+   - **Order:** first the groups whose posted success no longer holds by the listing (a pull request is closed, goes into
+     another branch, has another head or has no PASS), then those where something else changed or the listing is not certain, then the groups without a status of the app, then all others. A group that an earlier run could not finish comes after the others of its kind.
+   - **Limits:** a group is started only while there is time to judge it and post its status, and judging it may take 45 seconds; the last one may use all the time that is left. Every call waits at most
+     as long as that time lasts. Approvals are carried, and small changes looked at, only when no group waits and 45 seconds are left.
+   - **`waiting`:** the outcome of a group that the run did not reach, or that its end cut off. The next run goes on there. That is no failure, unless no run
+     has finished the group for five minutes.
+   - **The record while a run goes on:** `last-run.json` is written before each group too, and after the last one. It then has the groups of this run and in `unfinished` the time it
+     began (null once a run ended), while `at`, `failed`, `error` and `fatal` are still those of the last run that ended; a failure of this run counts at once.
+     So a slow run looks like the one before it, and when every run is ended from outside, `at` gets old.
+
+   **What the reporter remembers** (`council-round.mjs`). A run asks GitHub one question for everything that can change: the queue, its
+   pull requests with their approvals and CI runs, and the open pull requests whose head is a merge. When nothing changed since the last run, that
+   is the only call, however long the queue is. The rest comes from `queue-memory.json` beside `last-run.json`:
+   - **A judged group** is not judged again while the app's status on it is still the one from then and these are the same: the group commit,
+     its base commit, the list of pull requests, and for each of them the state, head, base branch, base commit, number of base changes, the state, text and creator of
+     its `dodd/council` status, and the CI runs of its head. Anything else is judged completely, so a withdrawn approval still turns a success into a
+     failure in the next run.
+   - **The tier** of a pull request, for its head, base branch and base commit.
+   - **A refused carry**, for the head, its first parent, the approval there, the base commit and the tip of `stage`: every landing asks again.
+   - **The identity of the council app**, for one hour.
+   - **A posted status that GitHub did not show yet:** when it turns out later that another app created it, the job stops as described above.
+   - **When a group was tried, and since when it waits**, for the order and the five minutes above.
+
+   The memory only saves work that ends in "nothing to do". Before a status is posted, the approval, the head, the CI and the group's own status are read
+   from GitHub as before. A lookup that failed, an answer with something missing and a CI that failed or is not finished are never remembered. The file is ignored as a
+   whole when it is missing, damaged, or from another repository, app configuration or version of the code, and an entry is good for one day. It holds no
+   token and can be deleted at any time. `--dry-run` neither reads nor writes it.
 5. **The push to `stage`** is the group commit itself (the queue fast-forwards `stage`
    to what it tested). `ci-select.mjs` finds the passed `merge_group` run of that SHA and
    selects no self-test group; `release.mjs --prepare` reuses the same run. Any doubt
@@ -1761,7 +1794,8 @@ node ops/scripts/staging.mjs status    # branches, the copy's age, which checkou
   workspace copies under `.dodd/` (`upgrade-backups/`, a staging preview: the state
   backup leaves them out too). It also leaves out `.dodd/remote/` (this machine's
   remote access), `.dodd/run/` and `.dodd/services/` (what the running programs
-  write about themselves), and `staging-keep.txt` cannot bring them back: it keeps no
+  write about themselves) and `.dodd/cache/kept/` (titles and first paragraphs the
+  dashboard kept), and `staging-keep.txt` cannot bring them back: it keeps no
   file from those folders and none that a link leads to outside the copy. Databases go
   through SQLite's online backup, while prod keeps writing them; a destination of about 255 characters or more (which
   SQLite cannot open on Windows) goes through a short temporary path. Prod paths in
@@ -2128,6 +2162,19 @@ The versions root's update lock protects both saved-selection and legacy rollbac
 from concurrent or unfinished updates, including updates from another workspace.
 With a saved selection, the registered links must point to the current releases
 in `versions/state.json` before rollback can prepare a switch.
+
+**No hang at the end on Linux.** Node waits for V8's background compile threads when a process
+ends, and on a busy Linux machine the two could wait for each other: the result was printed and
+the command never ended ([nodejs/node#54918](https://github.com/nodejs/node/issues/54918)).
+`versions.mjs`, `upgrade.mjs` and `update.mjs` run without those threads
+(`--no-concurrent-recompilation --no-concurrent-sparkplug`), so this can't stop them. V8 reads these options only at the
+start, so on Linux and macOS a command that was started without them starts itself again in place,
+with the same process id, before it does anything (`lib/no-background-compile.mjs`; `update.mjs`
+has its own copy). On Windows nothing changes: the fault was never seen there. The `dodd` wrapper and
+the helpers of an update (`adapter-action.mjs`, `stop-running.mjs`, `pack-services.mjs`) keep their
+threads: the wrapper never stopped in 7,229 repeats, and no stop of a helper is known. When a command of
+the update acceptance doesn't end on Linux, `logs/stall-<pid>.txt` has the states of its threads,
+and the run prints them.
 
 **The pack lock follows its pins.** With a `dodd.packs.lock.json`, prepare reads each planned
 release folder through the gate, checks it as a release (`lib/pack-provenance.mjs`: a trusted

@@ -18,7 +18,7 @@ export interface SessionFolder {
 export const SESSION_ROOTS: { kind: SessionParentKind; parents: string }[];
 export const SESSION_TOPS: string[];
 /** With noAliases, pass a canonical workspace path so alias directories can be skipped. */
-export function listSessionFolders(contentDir: string, options?: { noAliases?: boolean }): SessionFolder[];
+export function listSessionFolders(contentDir: string, options?: { noAliases?: boolean; onError?: (error: unknown) => void }): SessionFolder[];
 export function parseSessionPath(p: string): { rel: string; name: string; parent: SessionParent; rest: string } | null;
 export function parentLabel(parent: SessionParent): string;
 /** Frontmatter keys holding a session id: session_id (written), session_ids, and the older harness keys (read). */

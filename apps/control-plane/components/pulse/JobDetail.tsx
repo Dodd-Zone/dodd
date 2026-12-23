@@ -9,16 +9,20 @@
 // managedBy gate by design. Run now on a Claude job asks first, in the footer,
 // because it spends tokens.
 
-import { useCallback, useEffect, useState } from "react";
-import type { JobRunRow, JobSummary } from "@/lib/types";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { InlineAlert } from "@dodd/ui";
+import type { JobRunRow } from "@/lib/types";
 import { getJobDetail, triggerJobRun, setJobEnabled, setJobNote, StagingConfirmNeeded } from "@/lib/api-client";
 import { askConfirm } from "@/components/shell/AppDialog";
 import { SeverityChip, type Severity } from "@/components/ui/Chips";
 import { Icon } from "@/components/ui/Icon";
 import { RegisterInspector } from "@/components/register/RegisterInspector";
-import { describeCron } from "@/lib/format/display";
-import { ScheduleEditor } from "@/components/pulse/ScheduleEditor";
-import { jobIsLate } from "@/lib/job-health";
+import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { whyNot, type TypedJob, type TypeJob } from "@/components/jobs/use-typed-jobs";
+import { draftOf, ScheduleEditor } from "@/components/pulse/ScheduleEditor";
+import { CHECK_RESULT, jobIsLate } from "@/lib/job-health";
+import { scheduleWords } from "@/lib/job-schedule";
+import type { ListedJob } from "@/lib/pages/jobs";
 import { formatCost, formatDuration, formatTokens, nextDueLabel, relativeTime } from "@/lib/pulse-format";
 
 // Completed, failed, interrupted, refused and missed work kept apart (plan 2.5),
@@ -32,7 +36,7 @@ function outcomeSummary(outcomes: Partial<Record<string, number>> | undefined): 
 /** A run's state as a chip: failed is critical, a degraded success attention, a success success. */
 function runChip(r: Pick<JobRunRow, "status" | "degraded">): { severity: Severity; label: string } {
   if (r.status === "failed") return { severity: "critical", label: "failed" };
-  if (r.status === "success" && r.degraded) return { severity: "attention", label: "degraded" };
+  if (r.status === "success" && r.degraded) return { severity: "attention", label: CHECK_RESULT.toLowerCase() };
   if (r.status === "success") return { severity: "success", label: "success" };
   return { severity: "notice", label: r.status };
 }
@@ -76,7 +80,7 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
       setLogs((l) => ({ ...l, [id]: { text: null, loading: false, error: (e as Error).message } }));
     }
   };
-  if (error) return <p className="pulse-late">The run history could not be read: {error}</p>;
+  if (error) return <p className="pulse-late">The run history can't be read: {error}</p>;
   if (!runs) return <p className="pulse-dim" aria-busy="true">Reading the run history…</p>;
   if (!runs.length) return <p className="pulse-dim">No runs recorded yet.</p>;
   return (
@@ -108,7 +112,17 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
   );
 }
 
-export function JobDetail({ job, onChanged, schedulerOff = false, paused = false }: { job: JobSummary; onChanged: () => void; schedulerOff?: boolean; paused?: boolean }) {
+/** `away`: the job is shown as it was read last, since the workspace has it no longer (it stays for what was typed) or its state can't be read. */
+export function JobDetail({ job, away, panel, typed, onType, onChanged, schedulerOff = false, paused = false }: {
+  job: ListedJob;
+  away?: "gone" | "unread";
+  panel: Pick<ComponentProps<typeof RegisterInspector>, "mode" | "onClose" | "backLabel">;
+  typed?: TypedJob;
+  onType: TypeJob;
+  onChanged: () => void;
+  schedulerOff?: boolean;
+  paused?: boolean;
+}) {
   const st = job.state;
   const firing = !schedulerOff && !paused; // late needs a scheduler that is dispatching
   const late = !!st && jobIsLate(st, firing);
@@ -119,11 +133,43 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
 
   const [enabledOptimistic, setEnabledOptimistic] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<null | "toggle" | "trigger">(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [scheduleNote, setScheduleNote] = useState<string | null>(null);
   const [history, setHistory] = useState<{ runs: JobRunRow[] | null; error: string | null }>({ runs: null, error: null });
+
+  const gone = away === "gone";
+  const editing = typed?.schedule !== undefined;
+  const fail = (by: NonNullable<TypedJob["failed"]>["by"], what: string, err?: unknown) => onType(job, { failed: { by, text: err === undefined ? what : `${what} ${whyNot(err)}` } });
+  const failed = typed?.failed;
+  // What was saved stands in the note until the job has been read again.
+  const [saved, setSaved] = useState<{ st: typeof st; note: string } | null>(null);
+  const note = typed?.note ?? (saved?.st === st ? saved.note : st?.note ?? "");
+  const saving = useRef<string>(null);
+  const saveNote = async () => {
+    const text = typed?.note?.trim();
+    if (text === undefined || gone || saving.current === text) return;
+    if (text === (st?.note ?? "")) return onType(job, { note: undefined });
+    saving.current = text;
+    try {
+      await setJobNote(job.id, text || null);
+      setSaved({ st, note: text });
+      onType(job, (now) => ({ note: now?.note?.trim() === text ? undefined : now?.note, failed: undefined }));
+      onChanged();
+    } catch (err) {
+      fail("note", "The note could not be saved.", err);
+    } finally {
+      saving.current = null;
+    }
+  };
+  const close = () => {
+    onType(job, { failed: undefined }); // it was seen
+    void saveNote();
+    panel.onClose?.();
+  };
+  const zone = useWorkspaceZone();
+  const words = scheduleWords(st, zone, Date.now());
+
+  if (enabledOptimistic !== null && busy === null && enabledOptimistic === st?.enabled) setEnabledOptimistic(null);
 
   const enabled = enabledOptimistic ?? st?.enabled ?? false;
 
@@ -139,27 +185,27 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
     };
   }, [job.id, lastId]);
 
-  const toggle = useCallback(async () => {
+  const toggle = async () => {
     if (!st) return;
     const next = !enabled;
     setEnabledOptimistic(next);
     setBusy("toggle");
-    setActionError(null);
+    onType(job, { failed: undefined });
     try {
       await setJobEnabled(job.id, next);
       onChanged();
     } catch (e) {
-      setEnabledOptimistic(!next);
-      setActionError((e as Error).message);
+      setEnabledOptimistic(null);
+      fail("job", `The job could not be switched ${next ? "on" : "off"}.`, e);
     } finally {
       setBusy(null);
     }
-  }, [st, enabled, job.id, onChanged]);
+  };
 
-  const trigger = useCallback(async () => {
+  const trigger = async () => {
     setConfirming(false);
     setBusy("trigger");
-    setActionError(null);
+    onType(job, { failed: undefined });
     try {
       let res;
       try {
@@ -169,15 +215,15 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
         if (!(await askConfirm(`${e.message}\n\nRun ${name} anyway?`, { title: "Run a job from staging?", confirmLabel: "Run it" }))) return;
         res = await triggerJobRun(job.id, { confirmStaging: true });
       }
-      if (!res.ran) setActionError("Another run holds the lock, so nothing was triggered.");
-      else if (res.result?.degraded) setActionError(res.result.warning || "The run completed but some tool calls were blocked.");
+      if (!res.ran) fail("job", "Another run holds the lock, so nothing was triggered.");
+      else if (res.result?.degraded) fail("job", res.result.warning || "The run completed but some tool calls were blocked.");
       onChanged();
     } catch (e) {
-      setActionError((e as Error).message);
+      fail("job", "The job could not be run.", e);
     } finally {
       setBusy(null);
     }
-  }, [job.id, name, onChanged]);
+  };
 
   const blocked = Array.isArray(lastRun?.deniedTools) ? lastRun!.deniedTools! : [];
   const w = st?.last30d;
@@ -187,7 +233,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
   const head = job.invalid ? { severity: "critical" as Severity, label: "Invalid" } : lastRun ? runChip(lastRun) : null;
 
   const actions =
-    st && !job.invalid && !elsewhere ? (
+    away ? undefined : st && !job.invalid && !elsewhere ? (
       <div className="jd-foot">
         <div className="jd-foot-row">
           <button
@@ -203,7 +249,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
             <span>Enabled: {enabled ? "On" : "Off"}</span>
           </button>
           <span className="jd-foot-btns">
-            <button type="button" className="abtn" onClick={() => setEditing(true)} disabled={editing}>
+            <button type="button" className="abtn" onClick={() => onType(job, { schedule: draftOf(st.cron) })} disabled={editing}>
               Change schedule
             </button>
             {confirming ? null : (
@@ -244,13 +290,20 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
 
   return (
     <RegisterInspector
+      {...panel}
+      onClose={close}
       recordKey={job.id}
       tag={head ? <SeverityChip severity={head.severity} label={head.label} /> : undefined}
       title={name}
-      meta={st ? `${isClaude ? "Claude" : st.agent?.harness ?? st.runner} · ${describeCron(st.cron) ?? st.cron ?? "no schedule"}${job.source?.label ? ` · ${job.source.label}` : ""}` : undefined}
+      meta={st ? `${isClaude ? "Claude" : st.agent?.harness ?? st.runner} · ${words ?? "no schedule"} · ${job.source.label}` : undefined}
       actions={actions}
     >
       <div className="jd-body">
+        {away ? (
+          <p role="status" className="pulse-late">
+            {gone ? "This job is no longer in the workspace. What you typed is still here." : `${job.invalid ? "The definition of this job can't be used now" : "The state of this job can't be read now"}. What stands here was read before.`}
+          </p>
+        ) : null}
         {(st?.display.summary || st?.description) && (
           <section aria-label="What this job does">
             {st?.display.summary && <p className="lead">{st.display.summary}</p>}
@@ -286,20 +339,20 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
         ) : null}
 
         {!st ? (
-          job.invalid ? null : <p className="pulse-dim">No run-state recorded for this job yet.</p>
+          job.invalid ? null : <p className="pulse-dim">The state of this job can't be read. The message above the list says why.</p>
         ) : (
           <>
             <dl className="jd-facts">
               <dt>Schedule</dt>
               <dd title={st.cron ?? undefined}>
-                {describeCron(st.cron) ?? st.cron ?? "none"}
+                {words ?? "none"}
                 {st.scheduleOverride || st.timezoneOverride ? <span className="pulse-dim"> · changed here</span> : null}
               </dd>
               <dt>Next run</dt>
               <dd className={late ? "pulse-late" : undefined}>{late ? `late: due ${relativeTime(st.nextDueAt)}` : nextDueLabel({ ...st, enabled }, { off: schedulerOff, paused })}</dd>
               <dt>Source</dt>
               <dd>
-                {job.source?.label ?? "Dodd core"}
+                {job.source.label}
                 {st.display.group ? ` · ${st.display.group}` : ""}
               </dd>
               <dt>Runner</dt>
@@ -314,7 +367,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
                   <>
                     {w.runs} run{w.runs === 1 ? "" : "s"}
                     {w.outcomes ? outcomeSummary(w.outcomes) : w.failed ? `, ${w.failed} failed` : ""}
-                    {w.degraded ? `, ${w.degraded} degraded` : ""}
+                    {w.degraded ? `, ${w.degraded} to check` : ""}
                     {w.cleanupNotVerified ? `, ${w.cleanupNotVerified} stopped with process cleanup not verified (leftover processes may still run)` : ""}
                     {isClaude ? `, ${formatCost(w.costUsd)}${w.costUnknown ? ` (+${w.costUnknown} unknown)` : ""}` : ""}
                   </>
@@ -324,7 +377,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
               </dd>
             </dl>
             {st.scheduleError ? <p className="pulse-late">Not scheduled: {st.scheduleError}</p> : null}
-            {editing ? (
+            {typed?.schedule ? (
               <section className="jd-sec" aria-label="Change schedule">
                 <h3>Change schedule</h3>
                 <ScheduleEditor
@@ -333,12 +386,17 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
                   override={st.scheduleOverride ?? st.timezoneOverride ?? null}
                   definedCron={st.definedCron ?? null}
                   timezone={st.timezone}
+                  draft={typed.schedule}
+                  onDraft={(schedule) => onType(job, { schedule })}
+                  failed={failed?.by === "schedule" ? failed.text : undefined}
+                  onFailed={(e) => fail("schedule", "The schedule could not be changed.", e)}
+                  gone={gone}
                   onSaved={(note) => {
-                    setEditing(false);
+                    onType(job, { schedule: undefined, failed: undefined });
                     setScheduleNote(note);
                     onChanged();
                   }}
-                  onCancel={() => setEditing(false)}
+                  onCancel={() => onType(job, { schedule: undefined, failed: undefined })}
                 />
               </section>
             ) : null}
@@ -349,24 +407,16 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
                 <label>
                   <span>{enabled ? "Note" : "Why it is off"}</span>
                   <textarea
-                    key={`note:${st.note ?? ""}`}
-                    defaultValue={st.note ?? ""}
+                    value={note}
+                    onChange={(e) => onType(job, { note: e.target.value })}
                     maxLength={300}
                     rows={2}
                     placeholder={enabled ? "Anything to remember about this job here (optional)" : "Why it is switched off, e.g. costs ~$3 a run; inbound-fetch replaces it"}
-                    onBlur={async (e) => {
-                      const v = e.target.value.trim();
-                      if (v === (st.note ?? "")) return;
-                      try {
-                        await setJobNote(job.id, v || null);
-                        onChanged();
-                      } catch (err) {
-                        setActionError((err as Error).message);
-                      }
-                    }}
+                    onBlur={() => void saveNote()}
                   />
                 </label>
-                <small>Kept in dodd.config.yaml as jobs.{job.id}.note; saved when you leave the field.</small>
+                <small>{typed?.note === undefined ? `Kept in dodd.config.yaml as jobs.${job.id}.note; saved when you leave the field.` : "Not saved yet; saved when you leave the field."}</small>
+                {failed?.by === "note" ? <InlineAlert tone="error" text={failed.text} /> : null}
               </section>
             ) : null}
 
@@ -385,7 +435,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
                   </span>
                 </p>
               ) : (
-                <p className="pulse-dim">No runs recorded yet.</p>
+                <p className="pulse-dim">{elsewhere ? "Its runs are not recorded here." : "No runs recorded yet."}</p>
               )}
             </section>
 
@@ -396,12 +446,7 @@ export function JobDetail({ job, onChanged, schedulerOff = false, paused = false
           </>
         )}
 
-        {actionError && (
-          <p className="a-error" role="alert">
-            <Icon name="error" size={14} />
-            {actionError}
-          </p>
-        )}
+        {failed?.by === "job" ? <InlineAlert tone="error" text={failed.text} /> : null}
       </div>
     </RegisterInspector>
   );

@@ -127,6 +127,22 @@ async function main() {
     }
   });
 
+  await check("a damaged approval record is named, and one that isn't there is not", async () => {
+    const { activationsFile } = await import("@dodd/lessons");
+    const { stateFile } = await import("@dodd/activation");
+    for (const [file, source] of [[activationsFile(workspace), "lesson"], [stateFile(workspace), "activation"]]) {
+      const named = async () => (await counts()).unread.some((u) => u.source === source);
+      assert.equal(await named(), false, `${source}: not approved yet`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "{");
+      try {
+        assert.equal(await named(), true, `${source}: damaged`);
+      } finally {
+        fs.rmSync(file);
+      }
+    }
+  });
+
   // ---- closing times of the past, and what a kept result may still say
 
   const { loadCounts } = await import("@/lib/data/counts");
@@ -189,12 +205,19 @@ async function main() {
     const record = `.dodd/knowledge-updates/${set.id}.json`, receipt = `.dodd/knowledge-updates/${set.id}.receipt.json`;
     put(record, { ...json(record), createdAt: daysAgo(5) });
     put(receipt, { ...json(receipt), appliedAt: daysAgo(3) });
+    // And one declined on the same day.
+    const no = service.proposeUpdate({ project: "AA", sourceId: "one", expectedDigest: hash("content/projects/aa/one.md"), text: "# Less\n", reason: "Says less" });
+    const args = { project: "AA", proposalId: no.id };
+    service.declineUpdate({ ...args, expected: service.getStoredUpdate(args).digest });
+    const [noRecord, noReceipt] = ["json", "receipt.json"].map((end) => `.dodd/knowledge-updates/${no.id}.${end}`);
+    put(noRecord, { ...json(noRecord), createdAt: daysAgo(5) });
+    put(noReceipt, { ...json(noReceipt), declinedAt: daysAgo(3) });
 
     const c = await counts();
-    // By days ago 10..4: question and idea; + candidate 9..8; + expired 8..5; the question until 7; the set 5..4.
-    assert.deepEqual(c.total.waiting.days.slice(0, -1), [0, 0, 0, 2, 3, 4, 3, 1, 2, 1, 0, 0, 0]);
+    // By days ago 10..4: question and idea; + candidate 9..8; + expired 8..5; the question until 7; the set and the declined update 5..4.
+    assert.deepEqual(c.total.waiting.days.slice(0, -1), [0, 0, 0, 2, 3, 4, 3, 1, 3, 2, 0, 0, 0]);
     const row = (key: string) => c.projects.find((p) => p.key === key)!;
-    assert.deepEqual([row("AA").decided, row("BB").decided], [3, 1], "the two questions before and the set; the older question by its answer's task");
+    assert.deepEqual([row("AA").decided, row("BB").decided], [4, 1], "the two questions before, the set and the declined update; the older question by its answer's task");
     assert.deepEqual(c.unread.filter((u) => u.source !== "inbound" && u.source !== "jobs"), []);
   });
 

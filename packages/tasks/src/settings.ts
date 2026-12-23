@@ -161,7 +161,8 @@ export function loadTaskSettings(contentDir: string, manifests?: readonly Manife
   catch (error) {
     const legacy = loadTaskSettings(contentDir, []);
     const identityError = (error as Error).message;
-    return { ...legacy, error: identityError, identityError, identityRevision: "unavailable" };
+    // The file's own fault stays visible beside the project files': `error` then differs from `identityError`.
+    return { ...legacy, error: legacy.error ?? identityError, identityError, identityRevision: "unavailable" };
   }
   const settings = readLegacySettings(contentDir, manifests, invalid);
   const keys = new Set(manifests.map(({ manifest }) => manifest.key));
@@ -263,8 +264,15 @@ function claimedBy(manifests: readonly ManifestRecord[], row: TaskProject): Mani
 function readLegacySettings(contentDir: string, manifests: readonly ManifestRecord[], invalid: readonly InvalidProjectManifest[] = []): LoadedSettings {
   const file = settingsPath(contentDir);
   const identityToken = identityRevision(manifests);
-  if (!existsSync(file)) return { ...DEFAULT_SETTINGS, mtime: 0, identityRevision: identityToken };
-  const mtime = statSync(file).mtimeMs;
+  let mtime: number;
+  try {
+    mtime = statSync(file).mtimeMs;
+  } catch (e) {
+    // Only a file that isn't there is the defaults without a word: a refused one is named like a broken one.
+    const code = (e as NodeJS.ErrnoException).code;
+    const defaults = { ...DEFAULT_SETTINGS, mtime: 0, identityRevision: identityToken };
+    return code === "ENOENT" || code === "ENOTDIR" ? defaults : { ...defaults, error: `settings.yaml can't be read (${code})` };
+  }
   let raw: unknown;
   try {
     raw = parseYaml(readFileSync(file, "utf8")) ?? {};

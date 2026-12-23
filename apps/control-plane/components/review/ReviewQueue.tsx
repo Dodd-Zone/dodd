@@ -2,7 +2,7 @@
 
 // The Review page (frame 0037, phone 0039): everything that waits for a decision, the one that waits longest on top. A row opens the item
 // beside the list, where it is decided (ReviewPanel.tsx). What stands under the queue is for information and isn't counted.
-// Pinned by scripts/review-page.selftest.ts and e2e/specs/33-review-list.spec.mjs.
+// Pinned by scripts/review-page.selftest.ts and e2e/specs/38-review-list.spec.mjs.
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef } from "react";

@@ -20,6 +20,8 @@ The routes and the data behind three choices of the next Review page. No page us
 - **Reject several** rejects up to 50 lesson candidates and ideas with one reason
   (`POST /api/review/reject-several`). One that changed or was decided meanwhile stays and is named,
   and so is a rejection whose tracked outcome couldn't be written.
+- `GET /api/review/history` lists declined updates too, with the reason, and says who decided and why where
+  a rejection's store has it. The feed has a line for each declined update and each item of Reject several.
 - After a crash in the middle of an Apply, the next Apply, Decline or Reconcile goes on by itself: the
   lock of a process that is dead for certain is taken over. Any other lock stays, and the message
   says what to do.

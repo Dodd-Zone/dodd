@@ -44,6 +44,16 @@ export async function register(): Promise<void> {
     console.error("[dodd] responses cannot be watched (dashboard still serving):", err);
   }
 
+  // The Library's documents are read ahead and kept across starts (lib/data/kept.ts). Not in next dev.
+  if (process.env.NODE_ENV === "production") {
+    try {
+      const { startKeptDocuments } = await import("@/lib/data/read-ahead");
+      startKeptDocuments();
+    } catch (err) {
+      console.error("[dodd] documents are not kept across starts (dashboard still serving):", err);
+    }
+  }
+
   // Installed dashboard startup extensions run even with the scheduler off.
   try {
     const { ROOT, WORKSPACE_ROOT, PORT } = await import("@/lib/config");
