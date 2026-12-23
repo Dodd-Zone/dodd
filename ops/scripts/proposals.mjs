@@ -153,7 +153,7 @@ if (cmd === 'intake') {
   }
 } else if (cmd === 'lesson') {
   const r = L.proposalToLesson(WS, resolveCid(rest[0]));
-  console.log(`Queued as lesson candidate ${r.outcome.ref}: decide it on the Lessons page.`);
+  console.log(`Queued as lesson candidate ${r.outcome.ref}: decide it in Review.`);
 } else if (cmd === 'merge') {
   const r = L.mergeProposal(WS, resolveCid(rest[0]), resolveCid(rest[1]));
   console.log(`Merged into "${r.draft.title}" (${r.mentions.length} mention(s) now).`);

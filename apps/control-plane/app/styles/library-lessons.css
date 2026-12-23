@@ -1,5 +1,5 @@
-/* Library: the Lessons page (/library/lessons): the candidate queue, the lesson list,
-   recurring lessons. Uses the tokens in tokens.css and the field look of inbox-editor.css. */
+/* Library: the ideas (/library/proposals), and the parts they share with the open lesson and with the approval of
+   lessons in Review. Uses the tokens in tokens.css and the field look of inbox-editor.css. */
 
 .ll-page > .t-meta { max-width: 780px; }
 
@@ -14,9 +14,6 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-why { font-size: 13px; color: var(--fg-3); line-height: 1.5; }
 .ll-why summary { cursor: pointer; color: var(--fg-faint); }
 .ll-detail { white-space: pre-wrap; margin-top: 4px; }
-/* A held-back candidate: long titles and summaries wrap, never push the page wide. */
-.ll-held-title { font-weight: 600; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
-.ll-held-summary { overflow-wrap: anywhere; }
 
 /* A source path with its copy and "show in Explorer" buttons (SourcePath.tsx). */
 .ll-path { display: inline-flex; align-items: center; gap: 2px; min-width: 0; flex-wrap: wrap; }

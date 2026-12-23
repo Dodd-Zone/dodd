@@ -1,5 +1,5 @@
 // What is typed into the dialogs of the shell and not sent is kept (lib/typed-text.ts): Escape, a press beside the dialog and a reload don't
-// lose it, Cancel throws it away. Capture asks before that. The same for a task is in 30-tasks-list.spec.mjs.
+// lose it, Cancel throws it away. Capture asks before that. The same for a task is in 39-task-panel.spec.mjs.
 import assert from "node:assert/strict";
 import { eventually, settle } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";

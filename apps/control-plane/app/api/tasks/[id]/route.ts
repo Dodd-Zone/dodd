@@ -1,5 +1,6 @@
 // GET    /api/tasks/:id — one task (404 if none)
 // DELETE /api/tasks/:id — move it to the trash
+// An agent's task is read only here: PATCH and DELETE answer 403. Agents change theirs through MCP; the owner talks to them in its comments.
 // PATCH /api/tasks/:id — { ...fields to change (null clears), body?, ifUpdated? }
 //   ifUpdated: the `updated` value the caller last saw. If the task changed
 //   since (another tab, a Claude session), the answer is 409 with the current
@@ -7,7 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { ActionError } from "@dodd/core-lib/actions";
-import { TaskConflictError, TaskNotFoundError, TaskValidationError } from "@dodd/tasks";
+import { TaskConflictError, TaskNotFoundError, TaskValidationError, type Task } from "@dodd/tasks";
 import { taskActionContext, taskGetAction } from "@dodd/tasks/actions";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { dashboardRequestError } from "@/lib/dashboard-request";
@@ -17,6 +18,8 @@ import { makeLogger } from "@/lib/logger";
 
 const log = makeLogger("tasks");
 const ID = /^T-\d{4,}$/;
+const AGENTS_TASK = "This is an agent's task, so it can't be changed here. Write a comment on it instead.";
+class AgentsTaskError extends Error {}
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const refusal = dashboardRequestError(req);
@@ -48,11 +51,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { ifUpdated, ...patch } = body;
   const store = taskStore();
   try {
-    const task = store.update(id, patch, typeof ifUpdated === "string" ? ifUpdated : undefined);
+    // Asked under the store's lock: the task as it is when the change is written.
+    const task = store.update(id, (now: Task) => {
+      if (now.owner === "ai") throw new AgentsTaskError(AGENTS_TASK);
+      return patch;
+    }, typeof ifUpdated === "string" ? ifUpdated : undefined);
     if ("title" in patch) invalidateLinkCache(); // the title is a wiki-link target
     log.info("task updated", { id, keys: Object.keys(patch) });
     return NextResponse.json(task);
   } catch (e) {
+    if (e instanceof AgentsTaskError) return NextResponse.json({ error: e.message }, { status: 403 });
     if (e instanceof TaskValidationError) return NextResponse.json({ error: e.message, issues: e.issues }, { status: 400 });
     if (e instanceof TaskNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
     if (e instanceof TaskConflictError) return NextResponse.json({ error: e.message, current: store.get(id) }, { status: 409 });
@@ -66,8 +74,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!ID.test(id)) return NextResponse.json({ error: "bad task id" }, { status: 400 });
+  const store = taskStore();
   try {
-    const t = taskStore().trash(id);
+    if (store.get(id)?.owner === "ai") return NextResponse.json({ error: AGENTS_TASK }, { status: 403 });
+    const t = store.trash(id);
     invalidateLinkCache();
     log.info("task deleted", { id });
     return NextResponse.json({ deleted: t.id });
