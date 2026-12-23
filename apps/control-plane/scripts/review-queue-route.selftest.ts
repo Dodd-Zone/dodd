@@ -1044,8 +1044,8 @@ async function main() {
     restore(clean);
   });
   await check("a folder of skills that can't be opened is named, and no set is offered; one that isn't there is empty", async () => {
-    const clean = snapshot(), skills = path.join(workspace, ".claude", "skills"), { readdirSync } = fs;
-    fs.rmSync(activation.stateFile(workspace));
+    const state = activation.stateFile(workspace), skills = path.join(workspace, ".claude", "skills"), { readdirSync } = fs;
+    fs.renameSync(state, `${state}.away`); // moved, not deleted: it must come back with its own permissions
     const offered = async (code?: string) => {
       if (code) fs.readdirSync = ((dir: fs.PathLike, ...rest: []) => { if (path.resolve(String(dir)) === skills) throw Object.assign(new Error(`${code}: made up`), { code }); return readdirSync(dir, ...rest); }) as unknown as typeof fs.readdirSync;
       syncBuiltinESMExports();
@@ -1057,7 +1057,7 @@ async function main() {
     assert.deepEqual(await offered(), [["activation-paused"], []]);
     assert.deepEqual(await offered("EACCES"), [[], ["The set of skills, checks and apps to approve can't be read."]]);
     for (const none of ["ENOENT", "ENOTDIR"]) assert.deepEqual(await offered(none), [["activation-paused"], []], none);
-    restore(clean);
+    fs.renameSync(`${state}.away`, state);
   });
   await check("each broken store is named, without a path; the others are still listed", async () => {
     const clean = snapshot();
