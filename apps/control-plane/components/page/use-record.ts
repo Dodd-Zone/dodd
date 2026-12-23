@@ -18,6 +18,8 @@ export interface ReadRecord<T> {
   state: PanelState;
   /** It is not there any more, and `record` is from before. */
   gone: boolean;
+  /** Its title, where it is missing or gone because it lies in the trash. */
+  trashed?: string;
   error?: PageError;
   asOf?: string;
   /** When the page around it was read (`first`), which is another request than the record's own. */
@@ -93,5 +95,5 @@ export function useRecord<T extends object>(from: string, id: string, { first, l
   const mine = kept?.id === id ? kept : null;
   const gone = Boolean(mine?.view.missing && mine.good);
   const state = !mine ? "loading" : gone || mine.view.error ? "error" : mine.view.missing ? "missing" : "ready";
-  return { record: mine?.good ?? null, state, gone, error: mine?.view.error, asOf: mine?.view.asOf, pageAsOf: given?.asOf, reading, read };
+  return { record: mine?.good ?? null, state, gone, trashed: mine?.view.trashed, error: mine?.view.error, asOf: mine?.view.asOf, pageAsOf: given?.asOf, reading, read };
 }

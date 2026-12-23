@@ -1,11 +1,11 @@
 // Case 3, tasks.crud: quick add with tokens, edit, status change, comment, reload; the list and the board
-// render; the task inspector keeps the detail pattern (URL, focus, Escape, Back).
+// render. What an open task does is spec 39.
 import assert from "node:assert/strict";
-import { expectDetailPattern, expectNotClipped, expectPersisted, expectTargets } from "../lib/assertions.mjs";
-import { rows } from "../lib/list-page.mjs";
+import { expectNotClipped, expectPersisted, expectTargets } from "../lib/assertions.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const DETAIL = ".c-inspector,[role=dialog]";
+const DETAIL = ".dodd-panel";
 
 flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone, go }) => {
   const title = `E2E quick add ${kind} ${Date.now() % 100000}`;
@@ -22,20 +22,21 @@ flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone,
   assert.ok(text.includes(title) && /P1/.test(text) && /ATLAS/.test(text) && /e2e/.test(text), `the tokens were not applied: ${text.slice(0, 200)}`);
 
   // Edit the title, change the status, comment: all three survive a reload.
-  await page.getByRole("button", { name: /^Edit$/ }).click();
-  // The editor's controls are 44px targets on a phone (B19, fixed for the task editor in v0.53).
   if (phone) await expectTargets(page, { scope: DETAIL });
-  await page.getByLabel("Title").fill(`${title} edited`);
-  await inspector.getByRole("button", { name: /^Status:/ }).click();
+  await settled(page);
+  await inspector.getByRole("button", { name: title, exact: true }).click();
+  await inspector.locator("[data-part='edit'] > textarea").fill(`${title} edited`);
+  await page.keyboard.press("Enter");
+  await inspector.getByRole("button", { name: `${title} edited`, exact: true }).waitFor();
+  await inspector.getByRole("combobox", { name: "Status" }).click();
   await page.getByRole("option", { name: /Doing/ }).click();
-  await page.getByRole("button", { name: /^Done$/ }).click();
-  await page.getByPlaceholder(/Add a comment/i).fill(`E2E comment from ${kind}`);
+  await inspector.getByRole("textbox", { name: "Add a comment" }).fill(`E2E comment from ${kind}`);
   await page.getByRole("button", { name: /^Comment$/ }).click();
   await inspector.getByText(`E2E comment from ${kind}`).waitFor();
   await expectPersisted(page, async () => {}, async () => {
     const back = (await page.locator(DETAIL).last().innerText()).replace(/\s+/g, " ");
     assert.ok(back.includes(`${title} edited`), "the edited title did not persist");
-    assert.ok(/Status Doing/.test(back), "the status change did not persist");
+    assert.match(await inspector.getByRole("combobox", { name: "Status" }).innerText(), /Doing/, "the status change did not persist");
     assert.ok(back.includes(`E2E comment from ${kind}`), "the comment did not persist");
   });
 
@@ -46,10 +47,4 @@ flow("tasks.crud", { server: "rw", parallel: true }, async ({ page, kind, phone,
     await expectNotClipped(page, { scope: "main" });
     await page.getByText(`${title} edited`).first().waitFor({ timeout: 10_000 }).catch(() => assert.fail(`the ${view} view does not show the new task`));
   }
-
-  // The task inspector keeps the detail pattern.
-  const open = () => rows(page).filter({ hasText: "Write the runbook section" }).first().click();
-  const reset = () => go("/tasks");
-  await reset();
-  await expectDetailPattern(page, { open, reset, param: "task", detail: DETAIL, phone });
 });
