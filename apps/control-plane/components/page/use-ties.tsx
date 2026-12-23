@@ -16,6 +16,8 @@ const SOURCES: Record<string, string> = {
 
 /** An agent begins and ends without a file of the page changing. */
 const AGAIN_MS = 60_000;
+/** An answer that never comes would hold back every later question. */
+const ANSWER_MS = 20_000;
 
 export interface TiesRead {
   /** Null until they are read. After a failure, the ones from before. */
@@ -35,7 +37,7 @@ export function useTies(): TiesRead {
     if (flight.current) { flight.current.again = true; return; }
     const mine = (flight.current = { again: false });
     set((was) => ({ ...was, reading: true }));
-    fetch("/api/ties")
+    fetch("/api/ties", { signal: AbortSignal.timeout(ANSWER_MS) })
       .then(async (res) => (res.ok ? { now: (await res.json()) as Ties, error: null } : { error: `The dashboard answered with an error (${res.status}).` }))
       .catch(() => ({ error: "The dashboard could not be reached." }))
       .then((got) => {
@@ -52,8 +54,10 @@ export function useTies(): TiesRead {
 export function TiesNote({ ties: { now, error, reading, read }, asOf, named = [], focusAfter }: { ties: TiesRead; asOf: string; named?: readonly string[]; focusAfter?: RefObject<HTMLElement | null> }) {
   useEffect(() => {
     read();
-    const clock = setInterval(() => { if (document.visibilityState === "visible") read(); }, AGAIN_MS);
-    return () => clearInterval(clock);
+    const ifSeen = () => { if (document.visibilityState === "visible") read(); };
+    const clock = setInterval(ifSeen, AGAIN_MS);
+    document.addEventListener("visibilitychange", ifSeen);
+    return () => { clearInterval(clock); document.removeEventListener("visibilitychange", ifSeen); };
   }, [read, asOf]);
   const retry = { onRetry: read, retrying: reading, focusAfter };
   if (error) return <InlineAlert tone="error" text={`What waits for you and which agents work can't be read${now ? " now. What you see of it is from before." : ""}`} sources={[{ name: "Waiting and working", reason: error }]} {...retry} />;

@@ -143,8 +143,8 @@ flow("missions.panel", { server: "empty", kinds: ["phone", "desktop", "tablet", 
 });
 
 // D60, page-specs 7.4a.
-flow("missions.status", { server: "empty" }, async ({ page, phone, go }) => {
-  const title = `Own status ${phone ? "phone" : "desktop"}`;
+flow("missions.status", { server: "empty", kinds: ["phone", "desktop", "tablet"] }, async ({ page, kind, phone, go }) => {
+  const title = `Own status ${kind}`;
   const done = own(title);
   try {
     await go(url("?project=KITE"));
@@ -190,6 +190,10 @@ flow("missions.status", { server: "empty" }, async ({ page, phone, go }) => {
       await move(page, "Draft");
       await panel(page).getByRole("alert").filter({ hasText: "Could not change the status: The file is locked" }).waitFor();
     }, { writes: true });
+    await page.route("**/api/missions/move", (route) => route.abort());
+    await move(page, "Draft");
+    await panel(page).getByRole("alert").filter({ hasText: "Could not change the status: The dashboard did not answer" }).waitFor();
+    await page.unroute("**/api/missions/move");
     assert.deepEqual([await button(page).innerText(), statusOf(title)], ["On hold", "on-hold"]);
     await expectNotClipped(page);
     await expectAccessible(page);
@@ -300,6 +304,9 @@ flow("missions.unread", desktop, async ({ page, go }) => {
   await page.getByRole("button", { name: "Retry" }).press("Enter");
   await eventually(async () => assert.match(await said(page, PAYOUTS), /1 waiting/));
   await eventually(async () => assert.deepEqual(await page.locator(".dodd-page .dodd-alert").allInnerTexts(), []));
+  const asked = page.waitForRequest("**/api/ties", { timeout: 5000 });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await asked; // a tab that is looked at again doesn't wait for the next minute
 });
 
 // Closing a mission reads the page again, and Next answers a refresh that fails, or that another build answers, by loading the whole page anew.
