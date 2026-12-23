@@ -46,6 +46,10 @@ const bar = (page) => panel(page).getByRole("group", { name: "Decision" });
 const button = (page, name) => bar(page).getByRole("button", { name, exact: true });
 const state = (page) => bar(page).getAttribute("data-state");
 const row = (page, words) => rows(page).filter({ hasText: words });
+const group = (page, name) => page.locator(".dodd-page > [data-part='list'] .dodd-disclosure").filter({ has: page.locator("summary", { hasText: name }) });
+const isOpen = (fold) => fold.evaluate((e) => e.open);
+/** What this browser keeps of what was typed for the items. */
+const typedFor = (page) => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dodd.typed:review:")));
 const noteOf = (page) => bar(page).getByRole("textbox", { name: "Your note", exact: true });
 const said = (page) => bar(page).locator(".dodd-applied [data-part='text']");
 const reviewed = (page) => bar(page).getByRole("checkbox", { name: "I reviewed this revision" }).check();
@@ -78,22 +82,27 @@ flow("review.list", both, async ({ page, phone, go }) => {
   });
   await openList(page, go, url());
   const q = await queue();
-  assert.equal(q.count, 15);
-  assert.equal(await count(page), "15 of 15", "only what can be decided is counted");
+  assert.equal(q.count, 16);
+  assert.equal(await count(page), "16 of 16", "what can be decided, and the owner's action of a roadmap");
   assert.equal(await rows(page).count(), q.items.length + q.held.length + q.ownerActions.length, "and the rest is listed");
   assert.deepEqual((await links(page).allTextContents()).slice(0, 3), q.items.slice(0, 3).map((i) => i.title), "what waits longest is first");
   const first = (await row(page, "Which port").innerText()).replace(/\s+/g, " ");
   for (const words of ["Question", "T-0001", "2 days ago"]) assert.ok(first.includes(words), `${words} in “${first}”`);
-  for (const [group, words] of [["Can't be decided yet", "skill claude/notes"], ["Held back", "Read the log twice"], ["Owner actions of roadmaps", "Sign the store agreement"]]) {
-    await page.locator(".dodd-page .dodd-disclosure").filter({ hasText: group }).locator(".dodd-row").filter({ hasText: words }).waitFor();
-  }
+  assert.deepEqual(await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure > summary").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " ").trim())), ["Waiting · 15", "Owner actions of roadmaps · 1", "Can't be applied · 2", "Can't be decided yet · 1", "Held back · 1"]);
+  for (const [name, words] of [["Owner actions of roadmaps", "Sign the store agreement"], ["Can't be applied", "Can't be applied any more: \"Record the old host\""], ["Can't be decided yet", "skill claude/notes"]]) await group(page, name).locator(".dodd-row").filter({ hasText: words }).waitFor();
+  assert.match(await row(page, "Move the preview").innerText(), /acme\/orbit#17/, "a request says where it is");
+  assert.equal(await isOpen(group(page, "Held back")), false, "for information only: folded until somebody opens it");
   await eventually(async () => assert.equal(parseInt(await menu(page, phone), 10), q.count, "the menu says the same number"));
   const tabs = page.getByRole("navigation", { name: "Review pages" });
   assert.equal(await tabs.getByRole("link", { name: /Waiting/ }).getAttribute("aria-current"), "page");
-  assert.match(await tabs.getByRole("link", { name: /Waiting/ }).innerText(), /Waiting\s*15/);
+  assert.match(await tabs.getByRole("link", { name: /Waiting/ }).innerText(), /Waiting\s*16/);
   const shift = await page.evaluate(() => globalThis.shift);
   assert.ok(shift < 0.05, `layout shift ${shift}`);
   await expectAccessible(page);
+  await group(page, "Held back").locator("summary").click();
+  await row(page, "Read the log twice").waitFor();
+  await go(url());
+  await eventually(async () => assert.equal(await isOpen(group(page, "Held back")), true, "this browser keeps that"));
   await tabs.getByRole("link", { name: "History" }).click();
   await page.waitForURL("**/review?tab=history");
   await eventually(async () => assert.equal(await tabs.getByRole("link", { name: "History" }).getAttribute("aria-current"), "page"));
@@ -101,15 +110,30 @@ flow("review.list", both, async ({ page, phone, go }) => {
 });
 
 flow("review.address", desktop, async ({ page, go }) => {
-  const q = await queue(), of = (fits) => q.items.filter((i) => i.decidable && fits(i)).length;
-  for (const [address, n] of [["?kind=lesson", of((i) => i.kind === "lesson")], ["?kind=lesson,question", of((i) => ["lesson", "question"].includes(i.kind))], ["?project=ORBIT", of((i) => i.project === "ORBIT")], ["?q=port", of((i) => /port/i.test(`${i.title} ${i.effect} ${i.askedBy?.label} ${i.project}`))], ["?kind=nonsense", 0]]) {
+  const q = await queue(), of = (fits) => q.items.filter((i) => i.decidable && !i.leftover && fits(i)).length;
+  for (const [address, n] of [["?kind=lesson", of((i) => i.kind === "lesson")], ["?kind=lesson,question", of((i) => ["lesson", "question"].includes(i.kind))], ["?project=ORBIT", of((i) => i.project === "ORBIT") + 1], ["?kind=owner", 1], ["?q=store+agreement", 1], ["?q=acme%2Forbit%2317", 1], ["?q=port", of((i) => /port/i.test(`${i.title} ${i.effect} ${i.askedBy?.label} ${i.project}`))], ["?kind=nonsense", 0]]) {
     await go(url(address));
-    await eventually(async () => assert.equal(await count(page), `${n} of 15`, address));
+    await eventually(async () => assert.equal(await count(page), `${n} of ${q.count}`, address));
+    if (/ORBIT|owner|store/.test(address)) await row(page, "Sign the store agreement").waitFor();
   }
+  await go(url("?q=read+the+log"));
+  await row(page, "Read the log twice").waitFor(); // a search opens what is folded only by default
   await go(url("?q=zzz"));
   await page.getByText("No items match these filters").waitFor();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await eventually(async () => assert.equal(await count(page), "15 of 15"));
+  await eventually(async () => assert.equal(await count(page), `${q.count} of ${q.count}`));
+});
+
+flow("review.leftover", desktop, async ({ page, go }) => {
+  const { items, count: waiting } = await queue(), [first, second] = items.filter((i) => i.leftover);
+  await go(at(first.id));
+  await heading(page).filter({ hasText: /^Can't be applied any more: / }).waitFor();
+  await button(page, "Decline").waitFor();
+  assert.equal(await bar(page).locator("[data-variant='primary']").count(), 0, "closing it is offered, not advised");
+  await press(page, "Decline");
+  await said(page).filter({ hasText: "Closes it for good" }).waitFor();
+  await opened(page, second.id, "Can't be applied any more");
+  assert.equal(await count(page), `${waiting} of ${waiting}`, "it was never counted");
 });
 
 flow("review.read", both, async ({ page, phone, go, shot }) => {
@@ -225,29 +249,48 @@ flow("review.typed", desktop, async ({ page, go }) => {
   assert.equal(await noteOf(page).inputValue(), "Built in the last release.", "what was typed is still there");
   await panel(page).getByText("Another summary.").first().waitFor();
 
-  // Leaving asks first; staying keeps it.
-  const asks = page.getByRole("alertdialog");
-  const stay = async () => {
-    await page.locator('nav a[href="/projects"]').first().click();
-    await asks.waitFor();
-    await page.keyboard.press("Escape");
-    await asks.waitFor({ state: "detached" });
-  };
-  await stay();
-  assert.equal(await noteOf(page).inputValue(), "Built in the last release.");
+  // It is kept with its item, so nothing asks before somebody leaves: another item, another page, a reload.
+  const still = (why) => eventually(async () => assert.equal(await noteOf(page).inputValue(), "Built in the last release.", why));
+  const other = addIdea(ws, "p-quince", "Quince idea");
+  await go(url("?q=idea"));
+  await openRow(page, "Plum idea");
+  await still("the list, and its row");
+  await openRow(page, "Quince idea");
+  await opened(page, other, "Quince idea");
+  assert.equal(await noteOf(page).inputValue(), "", "each item has its own");
+  await openRow(page, "Plum idea");
+  await still("another item");
+  await page.locator('nav a[href="/projects"]').first().click();
+  await page.waitForURL("**/projects");
+  assert.equal(await page.getByRole("alertdialog").count(), 0);
+  await go(at(id));
+  await still("another page");
   // Also while the answer is on its way: it can be a refusal.
   await whileFailing(page, "/api/proposals", async () => {
+    await go(url("?q=idea"));
+    await openRow(page, "Plum idea");
     const letGo = await hold(page, "/api/proposals", "fallback");
     await press(page, "Already done");
     await eventually(async () => assert.equal(await state(page), "busy"));
-    await stay();
+    await openRow(page, "Quince idea");
     letGo();
-    await bar(page).getByRole("alert").filter({ hasText: "The file is locked." }).waitFor();
-    assert.equal(await noteOf(page).inputValue(), "Built in the last release.");
+    await page.getByText("“Plum idea”: ").first().waitFor();
+    await openRow(page, "Plum idea");
+    await still("a refusal that came when another item was open");
   }, { writes: true });
   await page.unrouteAll();
   await press(page, "Already done");
   await eventually(async () => assert.equal((await stored(id)).status, "decided"));
+  await eventually(async () => assert.deepEqual(await typedFor(page), [], "it goes with the decision"));
+
+  // Decided elsewhere: nothing is left of it either.
+  await go(at(other));
+  await noteOf(page).fill("Not needed.");
+  assert.equal((await typedFor(page)).length, 1);
+  editQueue(ws, "idea", (all) => Object.assign(all.find((i) => i.cid === "p-quince"), { status: "rejected", decided: new Date().toISOString(), reason: "x" }));
+  await go(at(other));
+  await panel(page).getByText(/^It was decided/).waitFor();
+  await eventually(async () => assert.deepEqual(await typedFor(page), []));
 });
 
 flow("review.late", desktop, async ({ page, go }) => {

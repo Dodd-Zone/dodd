@@ -36,7 +36,7 @@ const projectOf = (r: ReviewRow) => (r.item ? r.item.project : r.action.project)
 const FIELDS = (view: ReviewPage | undefined): ListFields<ReviewRow> => ({
   q: search("Search what waits", (r) => (r.item ? [r.item.title, r.item.effect, r.item.askedBy?.label, r.item.where, r.item.project] : [r.action.title, r.action.why, r.action.roadmap.title, r.action.task?.key, r.action.task?.title, r.action.project])),
   kind: several("Kind", KINDS, (r) => r.item?.kind ?? "owner"),
-  project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))].sort((a, b) => Number(a === NONE) - Number(b === NONE) || a.localeCompare(b)), projectOf, "No project"),
+  project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
 
 function ItemRow({ row, clock, link }: { row: Exclude<ReviewRow, { group: "owner" }>; clock: RowClock; link: Pick<Parameters<typeof Row>[0], "href" | "selected" | "linkProps"> }) {

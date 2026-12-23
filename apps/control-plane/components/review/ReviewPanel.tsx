@@ -65,6 +65,14 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? null} />),
 };
 
+/** What is typed for an item, kept by its id: nothing asks before somebody leaves, and it stands there again, also after the page was loaded anew. */
+const useTypedFor = (id: string) => useTyped(`review:${id}`, NOTHING_TYPED);
+/** An item that is decided needs no words any more, whoever decided it. */
+function useNothingTyped(id: string, over: boolean) {
+  const [, setTyped] = useTypedFor(id);
+  useEffect(() => { if (over) setTyped(NOTHING_TYPED); }, [over, setTyped]);
+}
+
 /** Keeps a part of the open item in the address, without an entry in the history. */
 function setPart(name: "pane" | "file", value: string | null) {
   const to = new URL(window.location.href);
@@ -83,6 +91,7 @@ function Panes({ files, children }: { files: readonly ReviewFile[]; children: Re
 }
 
 function Decided({ at }: { at: string | null }) {
+  useNothingTyped(useContext(RecordContext)!.id, true);
   return (
     <div className="dodd-panel-section">
       <p className="rq-line">{at ? <>It was decided <Since value={at} format="ago" />.</> : "It was decided. When isn't recorded."}</p>
@@ -210,8 +219,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   const atLeast = useContext(AtLeast);
   const clock = useClock();
   const [picked, setPicked] = useState<string | null>(null);
-  // Kept by item, so nothing asks before somebody leaves: it stands here again, also after the page was loaded anew.
-  const [typed, setTyped] = useTyped(`review:${id}`, NOTHING_TYPED);
+  const [typed, setTyped] = useTypedFor(id);
   // The words of the confirmation have stood long enough.
   const [announced, setAnnounced] = useState(false);
   const target = opened.targets.find((t) => t.id === picked) ?? null;
@@ -221,9 +229,7 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
   // Decided elsewhere while it was open, or before the answer to what was sent here could come.
   const shown = opened.decided && !(sent && (sent.state === "applied" || sent.state === "already" || sent.state === "busy")) ? { state: "already" as const, message: `${when(opened.decided.at)}. Nothing was written again` } : sent;
 
-  // An item that is decided needs no words any more, whoever decided it.
-  const over = Boolean(opened.decided);
-  useEffect(() => { if (over) setTyped(NOTHING_TYPED); }, [over, setTyped]);
+  useNothingTyped(id, Boolean(opened.decided));
 
   // The order at the moment of the decision: the row is gone from the list by the time the next one opens.
   const order = useRef<string[]>([]);
