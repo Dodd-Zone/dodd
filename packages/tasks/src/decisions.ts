@@ -261,6 +261,8 @@ export function decisionQueueState(stateDir: string): FolderState {
 export interface UnreadDecision {
   id: string;
   reason: string;
+  /** Who asked, where the file can still say it. */
+  asker?: Pick<Decision, "asked_by" | "task_id">;
 }
 
 /** Questions, newest first. A file that does not parse, or a question whose
@@ -273,15 +275,24 @@ export function listDecisions(stateDir: string, filter: DecisionFilter = {}): De
 export function readDecisions(stateDir: string, filter: DecisionFilter = {}): { decisions: Decision[]; unread: UnreadDecision[] } {
   const d = dir(stateDir);
   const unread: UnreadDecision[] = [];
-  if (!existsSync(d)) return { decisions: [], unread };
+  let files: string[];
+  try {
+    files = readdirSync(d);
+  } catch (error) {
+    // Only a folder that isn't there is an empty queue: one that may not be opened throws.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return { decisions: [], unread };
+  }
   const out: Decision[] = [];
-  for (const f of readdirSync(d)) {
+  const skip = (id: string, reason: string, q: Partial<Decision> | null) =>
+    unread.push({ id, reason, ...(typeof q?.asked_by?.kind === "string" && typeof q.asked_by.ref === "string" ? { asker: { asked_by: q.asked_by, ...(q.task_id !== undefined ? { task_id: q.task_id } : {}) } } : {}) });
+  for (const f of files) {
     if (!f.endsWith(".json")) continue;
     const id = f.slice(0, -5);
     if (!ID.test(id)) continue;
     const stored = readStoredDecision(stateDir, id);
     if (!stored || !isQuestion(stored, id)) {
-      unread.push({ id, reason: "its file can't be read" });
+      skip(id, "its file can't be read", stored);
       continue;
     }
     let q: Decision;
@@ -293,7 +304,7 @@ export function readDecisions(stateDir: string, filter: DecisionFilter = {}): { 
     if (filter.asked_by?.ref && stored.asked_by.ref !== filter.asked_by.ref) continue;
       q = projectNumbered(stateDir, stored, readNumbered(stateDir, id), filter.open !== true);
     } catch {
-      unread.push({ id, reason: "its answer record is damaged" });
+      skip(id, "its answer record is damaged", stored);
       continue;
     }
     if (filter.open === true && q.answer) continue;

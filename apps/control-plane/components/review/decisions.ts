@@ -5,6 +5,9 @@
 
 import { createContext, useMemo, useRef, useState } from "react";
 import type { DecisionState } from "@dodd/ui";
+import type { RecordView } from "@/lib/pages/record-view";
+import type { OpenedItem } from "@/lib/pages/review";
+import { followed } from "@/lib/review-decision";
 
 export interface Sent {
   state: Exclude<DecisionState, "open">;
@@ -27,9 +30,11 @@ export interface Decisions {
   isDecided: (id: string, asOf: string | undefined) => boolean;
   /** Opens another item, or none. */
   go: (id: string | null) => void;
+  /** On the page of one item: the queue it came from, with its filter. */
+  queue?: string;
 }
 
-export function useDecisions(go: Decisions["go"]): Decisions {
+export function useDecisions(go: Decisions["go"], queue?: string): Decisions {
   const [sent, setSent] = useState<Readonly<Record<string, Sent>>>({});
   const live = useRef(sent);
   const done = useRef(new Map<string, string | undefined>());
@@ -44,7 +49,14 @@ export function useDecisions(go: Decisions["go"]): Decisions {
     decided: (id, asOf) => void done.current.set(id, asOf),
     isDecided: (id, asOf) => done.current.has(id) && done.current.get(id) === asOf,
     go,
-  }), [sent, go]);
+    queue,
+  }), [sent, go, queue]);
+}
+
+/** What a new reading leaves of the open item, by what was sent here. `now` of any drawing says how it is at this moment. */
+export function useFollow(decisions: Decisions) {
+  const [follow] = useState(() => (was: RecordView<OpenedItem>, now: RecordView<OpenedItem>) => followed(was, now, decisions.now(was.item?.id ?? "")?.state));
+  return follow;
 }
 
 export const DecisionsContext = createContext<Decisions | null>(null);
