@@ -203,7 +203,7 @@ flow("versions.states", desktop, async ({ page, go }) => {
     await again({ state: "rollback-incomplete", error: "1 file changed since" });
     await alert(page, "files that changed since the update began were left alone").waitFor();
     assert.equal(await page.getByText(/upgrade\.mjs --recover/).filter({ visible: true }).count(), 0, "a command is not in the sentence");
-    await alert(page, "were left alone").getByText("Details").click();
+    await alert(page, "were left alone").getByText("Details", { exact: true }).click();
     await alert(page, "were left alone").getByText(/upgrade\.mjs --recover --ws <workspace> --yes --keep-changes/).waitFor();
     assert.match(await said(page, "backups"), /Update failed/);
     writeUpdate(ws, null);
