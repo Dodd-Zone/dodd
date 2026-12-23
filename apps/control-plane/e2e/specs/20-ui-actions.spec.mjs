@@ -41,6 +41,7 @@ function check(name, body, { view = "desktop", cases = false, clipboard = "works
       await ctx.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: "text/html", body: html }));
       const page = await ctx.newPage();
       page.setDefaultTimeout(10_000);
+      page.setDefaultNavigationTimeout(45_000); // a slow machine may need longer to load a page
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });

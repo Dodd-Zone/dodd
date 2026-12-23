@@ -191,7 +191,7 @@ flow("providers.settings", { server: "empty" }, async ({ page, go }) => {
     const retry = page.locator(".dodd-alert", { has: unread }).getByRole("button", { name: "Retry" });
     await retry.focus();
     await page.keyboard.press("Enter");
-    const failed = page.getByText("Homes could not be read again. These are the ones from before.");
+    const failed = page.getByText("Homes can't be read now. These are the ones from before.");
     await failed.waitFor();
     assert.deepEqual([await rows(page).count(), await isOpen(page, "Codex")], [3, false]);
     assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /Homes checked/);
@@ -219,7 +219,7 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
 
   const mended = await breakRefresh(page);
   await page.locator(".dodd-tabs").getByRole("link", { name: "Providers" }).click();
-  const alert = page.locator(".dodd-page").getByRole("alert").filter({ hasText: "Homes could not be read" });
+  const alert = page.locator(".dodd-page").getByRole("alert").filter({ hasText: "Homes can't be read" });
   await alert.waitFor();
   assert.deepEqual([await rows(page).count(), await page.locator(".dodd-empty").count()], [0, 0]);
   await mended();
