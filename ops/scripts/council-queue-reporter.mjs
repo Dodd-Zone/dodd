@@ -34,7 +34,8 @@
 // group's commit listing, which is always retried) is a failure verdict. After posting, the status's creator must be the configured bot id: if it is not
 // (the token belongs to another app), the run stops with that message and records it, and the next
 // runs refuse to post until the configuration changes or last-run.json is deleted (no loop of wrong statuses);
-// --dry-run ignores that marker and does not write the record.
+// --dry-run ignores that marker and does not write the record. GitHub can need some seconds to show a new status: it is looked for again a few
+// times, and one that stays away makes the group an error of this run only (the next run judges it again), since nothing is known about its creator.
 // The run asks GitHub one question (council-round.mjs, readRound). A group whose status is posted is not judged again while nothing in that
 // answer has changed for it (the memory in queue-memory.json, not used by --dry-run); everything that is posted is read fresh first.
 // Under the scheduler (DODD_WORKSPACE_ROOT) every run, failed ones too, writes its outcome, without any
@@ -54,11 +55,14 @@ import { judgeGroup } from './council-gate.mjs';
 import { codeVersion, digest, levelWith, openMemory, readRound, sameFacts } from './council-round.mjs';
 import { smallOnce } from './council-small.mjs';
 import { attestPr } from './lib/council-pass.mjs';
-import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, ghApi, postCouncilStatus, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
+import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, ghApi, postCouncilStatus, postedStatusOf, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
 
 const USAGE = 'usage: council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]';
 /** How long the identity of the council app counts as known. The creator of every posted status is still checked. */
 const APP_MS = 60 * 60_000;
+/** How long a run may wait, all in all, for GitHub to show what it posted, and how long after its start: the job ends after two minutes. */
+const WAIT_MS = 30_000;
+const WAIT_WINDOW_MS = 75_000;
 /** No small change is looked at this long after the start of a run: the job ends after two minutes. */
 const SMALL_WINDOW_MS = 30_000;
 
@@ -136,8 +140,9 @@ export class FatalError extends Error {
  * `carryDir` (the bare repository council-carry.mjs may use; none = no carrying) adds `carries`, its rows, and with cfg.smallChanges `small`, the rows of council-small.mjs.
  * Throws FatalError('wrong-token') when a status posted as the app was not created by the configured bot.
  */
-export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup, carryDir = null, carry = carryOnce, small = smallOnce, memory = null }) {
+export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup, carryDir = null, carry = carryOnce, small = smallOnce, memory = null, pause }) {
   const start = now();
+  const time = { ms: WAIT_MS };
   const readEnv = appEnv(env, cfg);
   const app = configKey(cfg);
   if (!memory?.recall('app', cfg.appId, app, APP_MS)) {
@@ -189,12 +194,24 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     const remember = (outcome, status) => {
       if (verdict.settled && sameFacts(g.facts, verdict.prs)) memory?.keep('groups', g.head, key, { row: { outcome, state, description }, status: { state: status.state, description: status.description } });
     };
+    // The token belongs to another app: stop, and post nothing more until the configuration changes.
+    const wrongApp = (s) => {
+      row.outcome = 'error';
+      row.description = `the status was created by ${s.creator ?? 'nobody'} (id ${s.creatorId ?? 'none'}), not the configured council app bot ${cfg.botId}`;
+      failed = true;
+      memory?.forget('app', cfg.appId);
+      return new FatalError('wrong-token', `the token command's app is not the configured council app: ${row.description}. Fix DODD_COUNCIL_APP_TOKEN_CMD or DODD_COUNCIL_APP_BOT_ID; the reporter will not post again until the configuration changes or last-run.json is deleted`);
+    };
     try {
       // read again right before posting: another run (or a revoked verdict) may have decided it meanwhile
       const cur = councilStatusOf(repo, g.head, readEnv);
+      // what an earlier run posted here and could not see: it is there now, and somebody else created it
+      const unseen = memory?.recall('unseen', g.head, app);
+      if (unseen && cur && cur.creatorId !== cfg.botId && cur.state === unseen.state && cur.description === unseen.description) throw wrongApp(cur);
       const skip = skipReason(cur, cfg.botId, state, description);
       if (skip) {
         row.outcome = skip;
+        memory?.forget('unseen', g.head);
         remember(skip, cur);
         continue;
       }
@@ -223,13 +240,12 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
         continue;
       }
       postCouncilStatus(repo, g.head, state, description, { env: readEnv });
-      const mine = councilStatusOf(repo, g.head, readEnv);
-      if (!mine || mine.creatorId !== cfg.botId) {
-        row.outcome = 'error';
-        row.description = `the status was created by ${mine?.creator ?? 'nobody'} (id ${mine?.creatorId ?? 'none'}), not the configured council app bot ${cfg.botId}`;
-        failed = true;
-        throw new FatalError('wrong-token', `the token command's app is not the configured council app: ${row.description}. Fix DODD_COUNCIL_APP_TOKEN_CMD or DODD_COUNCIL_APP_BOT_ID; the reporter will not post again until the configuration changes or last-run.json is deleted`);
-      }
+      memory?.keep('unseen', g.head, app, { state, description });
+      time.ms = Math.min(time.ms, start + WAIT_WINDOW_MS - now());
+      const mine = postedStatusOf(repo, g.head, readEnv, { before: cur, time, pause });
+      if (!mine) throw new Error(`GitHub does not show the posted status (${state}) yet; the next run judges this group again`);
+      if (mine.creatorId !== cfg.botId) throw wrongApp(mine);
+      memory?.forget('unseen', g.head);
       row.outcome = 'posted';
       remember('unchanged', { state, description });
       if (g.committedAt && !Number.isNaN(Date.parse(g.committedAt))) row.latencySec = Math.round((now() - Date.parse(g.committedAt)) / 1000);
@@ -263,6 +279,7 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
   }
   // What has left the queue or is closed is forgotten.
   memory?.only('groups', round.groups.map((g) => g.head));
+  memory?.only('unseen', round.groups.map((g) => g.head));
   memory?.only('levels', [...round.open, ...round.groups.flatMap((g) => g.prs)]);
   memory?.only('refused', round.open);
   return { groups: out, failed, carries, small: smallRows };

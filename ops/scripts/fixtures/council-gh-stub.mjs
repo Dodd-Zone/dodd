@@ -5,6 +5,7 @@
 //                                              head or base to answer on the 1st, 2nd, ... read (the last one sticks): a PR that moves
 //   GET .../commits/<sha>/statuses             state.statuses[sha], newest first, each { context, state,
 //                                              description, creator: { login, id } }
+//                                              state.lag = <n>: a posted status is not shown by the next n reads of its commit's statuses (and by graphql until then)
 //   GET .../commits/<sha>/status               the combined status (newest status of each context)
 //   POST .../statuses/<sha>                    recorded in state.posts, put first in state.statuses[sha] with
 //                                              creator STUB_CREATOR / STUB_CREATOR_ID (default "council-app[bot]", 5001);
@@ -70,7 +71,7 @@ let m;
 // GitHub's answer to readRound (council-round.mjs)
 function round(f) {
   const status = (sha) => {
-    const s = (st.statuses?.[sha] ?? []).find((x) => x.context === 'dodd/council');
+    const s = (st.statuses?.[sha] ?? []).find((x) => x.context === 'dodd/council' && !x.hidden);
     const bot = /\[bot\]$/.test(s?.creator?.login ?? '');
     return s ? { context: { state: s.state.toUpperCase(), description: s.description, creator: s.creator && { __typename: bot ? 'Bot' : 'User', login: s.creator.login.replace(/\[bot\]$/, ''), databaseId: s.creator.id } } } : null;
   };
@@ -141,7 +142,15 @@ if ((m = /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(endpoint))) {
   }
   out({ number: Number(m[2]), state: p.state, user: { id: p.author ?? 53573740 }, head: { sha: head, ref: p.headRef ?? `branch-${m[2]}`, repo: { full_name: p.headRepo ?? m[1] } }, base: { ref: p.base ?? 'stage', sha: baseSha, repo: { full_name: p.baseRepo ?? m[1] } }, title: p.title ?? `Pull request ${m[2]}`, author_association: p.association ?? 'MEMBER', body: p.body ?? '', changed_files: p.changedFiles });
 }
-if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/statuses$/.exec(endpoint))) out(st.statuses[m[1]] ?? []);
+if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/statuses$/.exec(endpoint))) {
+  const all = st.statuses[m[1]] ?? [];
+  const shown = all.filter((s) => !s.hidden);
+  if (shown.length < all.length) {
+    for (const s of all) if (s.hidden) s.hidden--;
+    fs.writeFileSync(file, JSON.stringify(st));
+  }
+  out(shown);
+}
 if ((m = /^repos\/[^/]+\/[^/]+\/commits\/([0-9a-f]{40})\/status$/.exec(endpoint))) {
   const seen = new Set();
   const cur = (st.statuses[m[1]] ?? []).filter((s) => !seen.has(s.context) && seen.add(s.context));
@@ -151,7 +160,7 @@ if ((m = /^repos\/[^/]+\/[^/]+\/statuses\/([0-9a-f]{40})$/.exec(endpoint))) {
   const f = {}; for (let i = 0; i < args.length; i++) if (args[i] === '-f') { const [k, ...v] = args[++i].split('='); f[k] = v.join('='); }
   if (process.env.STUB_TOKEN && process.env.GH_TOKEN !== process.env.STUB_TOKEN) { process.stderr.write('HTTP 403: Resource not accessible by integration\n'); process.exit(1); }
   st.posts.push({ sha: m[1], method: args[args.indexOf('--method') + 1], token: !!process.env.STUB_TOKEN && process.env.GH_TOKEN === process.env.STUB_TOKEN, ...f });
-  st.statuses[m[1]] = [{ context: f.context, state: f.state, description: f.description, target_url: f.target_url ?? null, creator: { login: process.env.STUB_CREATOR || 'council-app[bot]', id: Number(process.env.STUB_CREATOR_ID || 5001) } }, ...(st.statuses[m[1]] ?? [])];
+  st.statuses[m[1]] = [{ id: 1000 + st.posts.length, hidden: st.lag ?? 0, context: f.context, state: f.state, description: f.description, target_url: f.target_url ?? null, creator: { login: process.env.STUB_CREATOR || 'council-app[bot]', id: Number(process.env.STUB_CREATOR_ID || 5001) } }, ...(st.statuses[m[1]] ?? [])];
   fs.writeFileSync(file, JSON.stringify(st)); out({ id: 1 });
 }
 if ((m = /^repos\/[^/]+\/[^/]+\/compare\/([0-9a-f]{40}\.\.\.[0-9a-f]{40}|stage\.\.\.[0-9a-f]{40})$/.exec(endpoint))) {

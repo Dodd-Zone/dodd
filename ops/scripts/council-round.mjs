@@ -197,7 +197,7 @@ export function codeVersion(files = ['council-queue-reporter.mjs', 'review-tier.
 }
 
 const DAY_MS = 24 * 60 * 60_000;
-const KINDS = ['app', 'groups', 'levels', 'refused'];
+const KINDS = ['app', 'groups', 'levels', 'refused', 'unseen'];
 
 /**
  * The memory of the reporter in <file>, for exactly this <owner> (repository, configuration and code). <kind> is one of KINDS; an entry is
@@ -225,6 +225,10 @@ export function openMemory({ file = null, owner, now = Date.now, warn = console.
     },
     keep(kind, id, key, value) {
       data[kind][id] = { key, at: now(), value };
+      save();
+    },
+    forget(kind, id) {
+      delete data[kind][id];
       save();
     },
     /** Forget every entry of <kind> but those of <ids>. */

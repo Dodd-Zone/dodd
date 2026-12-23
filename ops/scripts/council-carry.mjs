@@ -22,7 +22,7 @@ import path from 'node:path';
 import { digest, readRound } from './council-round.mjs';
 import { CI_FILE } from './lib/ci-attest.mjs';
 import { computeLevel, lighter } from './lib/council-pass.mjs';
-import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, bindingSuffix, councilStatusOf, ghApi, postCouncilStatus, prNow, trustedCouncilPass } from './lib/council.mjs';
+import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, bindingSuffix, councilStatusOf, ghApi, postCouncilStatus, postedStatusOf, prNow, trustedCouncilPass } from './lib/council.mjs';
 
 /** No new proof starts this long after the first one: the reporter's job ends after two minutes, and the queue comes first. */
 export const PROOF_WINDOW_MS = 40_000;
@@ -108,8 +108,9 @@ export function cleanStageMerge({ dir, url, head, reviewed }) {
  * refused for has changed: the head, its first parent and the approval there, the base commit, the tip of `stage` (every landing asks
  * again: the proof compares with it) and this code. What is posted is always read and proved again first.
  */
-export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, pulls = null, tip = null, memory = null, url = `https://github.com/${repo}.git`, tierOf = computeLevel, prove = cleanStageMerge, now: clock = Date.now }) {
+export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, pulls = null, tip = null, memory = null, url = `https://github.com/${repo}.git`, tierOf = computeLevel, prove = cleanStageMerge, now: clock = Date.now, pause }) {
   const rows = [];
+  const time = { ms: 7_000 };
   const until = clock() + PROOF_WINDOW_MS;
   if (!pulls) ({ pulls, tip } = readRound(repo, env, { queue: false }));
   for (const { number, head, parents: [reviewed], baseSha, council, approval } of pulls) {
@@ -171,8 +172,9 @@ export function carryOnce({ repo, env, cfg, posters, dir, dryRun = false, pulls 
       }
       const tail = bindingSuffix(number, last.base, last.baseSha);
       postCouncilStatus(repo, head, 'success', `${['PASS', tier, reviewWord(old.status.description), 'carried from', reviewed.slice(0, 7)].filter(Boolean).join(' ')}${tail}`, { env, url: old.status.target_url });
-      const mine = councilStatusOf(repo, head, env);
-      if (mine?.creatorId !== cfg.botId) throw new Error('the posted status is not the council app\'s');
+      const mine = postedStatusOf(repo, head, env, { time, pause });
+      if (!mine) throw new Error('GitHub does not show the posted status yet');
+      if (mine.creatorId !== cfg.botId) throw new Error('the posted status is not the council app\'s');
       row.outcome = 'carried';
     } catch (e) {
       if (!row) rows.push(row = { number, head, from: reviewed, outcome: 'retry', reason: null });

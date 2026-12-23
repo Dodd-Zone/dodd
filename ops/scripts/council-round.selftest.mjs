@@ -369,6 +369,68 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   check('a carry that is posted reads the head, its approval and the pull request again right before', r.res.carries[0].outcome === 'carried' && r.calls.filter((c) => c === `repos/${REPO}/pulls/7`).length === 2 && r.calls.filter((c) => c.startsWith(`repos/${REPO}/commits/${OLD}/statuses`)).length === 2, r);
 }
 
+// --- a status that GitHub shows late (state.lag: so many reads do not show it)
+{
+  const LATE = 1_000;
+  const NOT_YET = /does not show the posted status \((success|failure)\) yet/;
+  const pauses = [];
+  const pause = (ms) => pauses.push(ms);
+  const late = (lag, over = {}, n = 1) => { put({ ...world(n), lag }); fs.rmSync(memoryFile, { force: true }); pauses.length = 0; return tryReport(over); };
+  const tryReport = (over = {}) => { try { return report({ memory: open(), pause, ...over }).res; } catch (e) { return { code: e.code, message: e.message, groups: e.groups }; } };
+  const OTHER = { ...base, STUB_CREATOR: 'other-app[bot]', STUB_CREATOR_ID: '777' };
+  let res = late(1);
+  check('not visible at the first read, then right: posted once, without a stop', res.groups[0].outcome === 'posted' && res.failed === false && posts().length === 1 && pauses.join() === '1000', { res, pauses });
+  res = late(LATE);
+  check('never visible: an error of this run, no stop', res.code === undefined && res.failed === true && res.groups[0].outcome === 'error' && NOT_YET.test(res.groups[0].description) && posts().length === 1 && pauses.join() === '1000,2000,4000,6000', { res, pauses });
+  change((st) => { delete st.lag; for (const s of st.statuses[group(11)]) delete s.hidden; });
+  res = tryReport();
+  check('... the next run judges the group again, finds the status and posts nothing', judged.length === 1 && res.failed === false && res.groups[0].outcome === 'unchanged' && posts().length === 1, res);
+  res = late(LATE);
+  res = tryReport();
+  check('... and when it is still not there, the next run judges and posts again', judged.length === 1 && posts().length === 2 && res.code === undefined, res);
+  res = late(0, { env: OTHER });
+  check('another app at once: the run stops for good', res.code === 'wrong-token' && posts().length === 1 && pauses.length === 0 && /created by other-app\[bot\] \(id 777\)/.test(res.message), res);
+  res = late(2, { env: OTHER });
+  check('another app, visible at a later read: the run stops for good', res.code === 'wrong-token' && posts().length === 1 && pauses.length === 2, { res, pauses });
+  late(LATE, { env: OTHER });
+  change((st) => { delete st.lag; for (const s of st.statuses[group(11)]) delete s.hidden; });
+  res = tryReport({ env: OTHER });
+  check('another app, visible only in the next run: that run stops for good, before it posts again', res.code === 'wrong-token' && res.groups[0].outcome === 'error' && posts().length === 1, res);
+  late(LATE, { env: OTHER, memory: null });
+  change((st) => { delete st.lag; for (const s of st.statuses[group(11)]) delete s.hidden; });
+  res = tryReport({ env: OTHER, memory: null });
+  check('... without a memory it stops too, after its own post', res.code === 'wrong-token' && posts().length === 2, res);
+  // the success of before is still shown after the failure was posted: that is not the new status
+  put(world(1));
+  fs.rmSync(memoryFile, { force: true });
+  tryReport();
+  change((st) => { st.statuses[hex(11)].unshift(pass(11, { state: 'failure' })); st.lag = LATE; });
+  res = tryReport();
+  check('an older status of the app does not pass for the new one', res.groups[0].outcome === 'error' && NOT_YET.test(res.groups[0].description) && posts().length === 2, res);
+  put({ ...world(1), lag: 1 });
+  change((st) => { st.statuses[group(11)] = [{ ...pass(11), id: 5, creator: { login: 'mallory', id: 777 } }]; });
+  fs.rmSync(memoryFile, { force: true });
+  res = tryReport();
+  check("nor does somebody else's older status stop the run", res.groups[0].outcome === 'posted' && res.code === undefined, res);
+  const sum = () => pauses.reduce((a, b) => a + b, 0);
+  res = late(LATE, {}, 6);
+  check('several groups share the time to wait: at most 30 seconds in a run', res.groups.every((g) => g.outcome === 'error') && posts().length === 6 && sum() > 13_000 && sum() <= 30_000, { pauses, res });
+  let t = Date.now();
+  const start = t;
+  const ends = [];
+  res = late(LATE, { memory: null, now: () => t, pause: (ms) => { t += ms; ends.push(t - start); }, judge: (a) => { t += 25_000; return judge(a); } }, 6);
+  check('no wait ends later than 75 seconds after the start of the run', ends.length > 4 && ends.at(-1) <= 75_000 && res.groups.length === 6 && posts().length === 6, { ends });
+  // the same few seconds for a carried approval
+  put({ posts: [], lag: LATE, queue: null, prs: { 7: { state: 'open', head: hex(0xc1) } }, statuses: { [hex(0xc2)]: [pass(7)] }, openPrs: [{ number: 7, head: hex(0xc1), parents: [hex(0xc2), hex(0xc3)] }], refs: { 'heads/stage': TIP } });
+  pauses.length = 0;
+  const carried = () => tryReport({ memory: null, carry: (o) => carryOnce({ ...o, pause, prove: () => ({ ok: true }), tierOf: () => ({ tier: 'T1', headSha: hex(0xc1), baseSha: B, files: [] }) }) }).carries[0];
+  let row = carried();
+  check('a carried approval that is not visible yet: retry, and it says so', row.outcome === 'retry' && /does not show the posted status yet/.test(row.reason) && pauses.join() === '1000,2000,4000', { row, pauses });
+  change((st) => { st.lag = 1; st.statuses[hex(0xc1)] = []; });
+  row = carried();
+  check('a carried approval that is visible at the second read is carried', row.outcome === 'carried', row);
+}
+
 // --- the order of a run, and the two-minute limit of the small changes
 {
   put(world(1));

@@ -16,7 +16,7 @@ import { readMemory } from './council-round.mjs';
 import { attestHeavyJobs } from './lib/ci-attest.mjs';
 import { computeTier, runsFromHead } from './lib/council-pass.mjs';
 import { scanPullRequest, scanRefusal } from './lib/council-scan.mjs';
-import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, councilStatusOf, ghApi, postCouncilStatus, prNow, smallChangeText } from './lib/council.mjs';
+import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, ghApi, postCouncilStatus, postedStatusOf, prNow, smallChangeText } from './lib/council.mjs';
 import { runGh } from './lib/gh.mjs';
 
 /** The checks that must have succeeded on the head, and the app that runs them. */
@@ -106,7 +106,9 @@ export function smallOnce({ repo, env, cfg, dir, dryRun = false, until = Infinit
       if (!row.reason && dryRun) row.outcome = 'would-approve';
       else if (!row.reason) {
         postCouncilStatus(repo, head, 'success', smallChangeText(number, c.baseSha), { env });
-        if (councilStatusOf(repo, head, env)?.creatorId !== cfg.botId) throw new Error('the posted status is not the council app\'s');
+        const mine = postedStatusOf(repo, head, env);
+        if (!mine) throw new Error('GitHub does not show the posted status yet');
+        if (mine.creatorId !== cfg.botId) throw new Error('the posted status is not the council app\'s');
         row.outcome = 'approved';
       }
     } catch (e) {

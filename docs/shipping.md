@@ -638,7 +638,8 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    check and the post can still leave a red status on a landed commit, which nothing reads. After
    posting, the creator must be the configured bot id; if it is not (the token belongs to another
    app) the run stops, records it and refuses to post again until the configuration changes, instead
-   of looping. To clear the stop after fixing the configuration, change it (the stop is keyed to the
+   of looping. GitHub can need some seconds to show a new status, so it is looked for a few times (at most 30 seconds in a run); one that
+   stays away is an error of that run only, and the next run judges the group again. To clear the stop after fixing the configuration, change it (the stop is keyed to the
    configuration) or delete `.dodd/cache/council-queue-reporter/last-run.json` in the workspace;
    `council-queue-reporter.mjs --dry-run` ignores the stop, posts nothing and does not touch that file. A failing group leaves the queue; GitHub rebuilds
    the groups behind it without it and the others merge. Run it every minute (the job is
@@ -660,6 +661,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    - **The tier** of a pull request, for its head, base branch and base commit.
    - **A refused carry**, for the head, its first parent, the approval there, the base commit and the tip of `stage`: every landing asks again.
    - **The identity of the council app**, for one hour.
+   - **A posted status that GitHub did not show yet:** when it turns out later that another app created it, the job stops as described above.
 
    The memory only saves work that ends in "nothing to do". Before a status is posted, the approval, the head, the CI and the group's own status are read
    from GitHub as before. A lookup that failed, an answer with something missing and a CI that failed or is not finished are never remembered. The file is ignored as a
