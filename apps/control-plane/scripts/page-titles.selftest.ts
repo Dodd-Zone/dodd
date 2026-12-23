@@ -123,6 +123,7 @@ check("the open record is called by its title once the page has read it", () => 
   assert.equal(fullTitle("/tasks", {}, named), "Work · Tasks · Dodd");
   assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " Call the bank  about\n the card " }), "Call the bank about the card · Work · Tasks · Dodd", "one space, as the browser has it");
   assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " " }), "T-0008 · Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: "🚲".repeat(50) }), `${"🚲".repeat(39)}… · Work · Tasks · Dodd`, "no half sign at the cut");
 });
 
 check("a title names a record only while it is open (Today, Tasks, Missions, Sessions)", () => {

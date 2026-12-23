@@ -10,6 +10,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { InlineAlert, refuseSecondPress, SidePanel, usePanelForm, type RecordHeaderProps } from "@dodd/ui";
 import { leave } from "@/components/shell/leave-guard";
+import { useRecordName } from "@/components/shell/RecordTitle";
 import { usePhoneBack } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
 import type { RecordView } from "@/lib/pages/record-view";
@@ -125,6 +126,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const missing = kind.words?.missing;
   const header = record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
+  useRecordName(param && id, header.title);
   const current = state === "ready";
   const context = useMemo(() => ({ id, title, param, read: again, current, footer }), [id, title, param, again, current, footer]);
   const renaming = useChangeOf(context);

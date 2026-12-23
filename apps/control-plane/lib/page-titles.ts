@@ -74,7 +74,8 @@ const TASK_VIEWS: Record<string, string> = { today: "", week: "Week", board: "Bo
 const MAX_NAME = 40;
 const clip = (v: string) => {
   const line = v.replace(/\s+/g, " ").trim(); // as the browser shows it
-  return line.length > MAX_NAME ? `${line.slice(0, MAX_NAME - 1)}…` : line;
+  const signs = [...line]; // whole ones: an emoji is two in a string
+  return signs.length > MAX_NAME ? `${signs.slice(0, MAX_NAME - 1).join("")}…` : line;
 };
 
 function one(query: TitleQuery, key: string): string {

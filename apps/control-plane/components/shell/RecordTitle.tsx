@@ -3,30 +3,36 @@
 // Sessions): the address changes through the browser's own pushState/replaceState, so Next does not re-run
 // the page's metadata. The title is made from the live address by the same function the server used
 // (lib/page-titles.ts), so opening a record names it and closing it drops the name. A list that has read the open
-// record says what it is called (useRecordName); until then, and without a list, the id stands there. Next writes the server's
+// record, or its panel, says what it is called (useRecordName); until then, and without a list, the id stands there. Next writes the server's
 // title, made from the address alone, late on a first load and again with each new reading of the page: ours is put back then.
 import { useEffect, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { fullTitle, titleQueryOf, type NamedRecord } from "@/lib/page-titles";
 
+const names = new Set<NamedRecord>();
 let named: NamedRecord | null = null;
 const listeners = new Set<() => void>();
 const listen = (on: () => void) => {
   listeners.add(on);
   return () => { listeners.delete(on); };
 };
-const say = (next: NamedRecord | null) => {
-  named = next;
+const tell = () => {
+  named = [...names].at(-1) ?? null;
   for (const on of listeners) on();
 };
 
-/** For a list: what its open record is called in the browser's tab. */
+/** What the open record is called in the browser's tab. The list and the panel may both say it: when a decided item leaves the list, its panel still does. */
 export function useRecordName(id: string | null | undefined, title: unknown) {
   const known = id && typeof title === "string" ? title : "";
   useEffect(() => {
     if (!id || !known) return;
-    say({ id, title: known });
-    return () => say(null);
+    const mine = { id, title: known };
+    names.add(mine);
+    tell();
+    return () => {
+      names.delete(mine);
+      tell();
+    };
   }, [id, known]);
 }
 
