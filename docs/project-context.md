@@ -615,8 +615,8 @@ a later package. Only a proposal's apply is protected: a direct edit of a
 knowledge source file is an ordinary content change, reviewed like any other
 git change.
 
-In Claude Code and Antigravity, the lessons hook's built-in guard asks the user
-before an agent's tool call applies a knowledge update or touches its state
+In Claude Code and Antigravity, the lessons hook's built-in guard blocks
+an agent's tool call that applies a knowledge update or touches its state
 (docs/lessons.md, "The guard"). It covers a shell command that writes under
 `.dodd/knowledge-updates/` (reads excepted), names `applyUpdate`,
 `applyRelatedUpdate` or `ownerClick` (commit and PR messages excepted), or
@@ -625,7 +625,7 @@ with any single-line string argument that resolves under that folder (a read
 too), or whose arguments send that action to the route. It also covers a file
 edit whose target is under that folder, the old `knowledge_apply_update` tool (an MCP server still running an
 older core has it until it restarts), and a browser tool on the review page or
-its API. Proposing, reading, `reconcile` and editing source files do not ask.
+its API. Proposing, reading, `reconcile` and editing source files pass.
 Like the lesson guard it is a speed bump. Shell tricks, scripts written to a
 file and then run, and Codex sessions (no tool hook) are accepted gaps; the
 route's same-origin check is the boundary.

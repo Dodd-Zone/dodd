@@ -401,7 +401,7 @@ See [Workspaces from before 0.60](shipping.md#workspaces-from-before-060).
 | `DODD_MODEL_ADVICE` | `dodd` plugin hooks | on | `0` turns off the model advisor, which suggests a better-fitting model or effort on a clear mismatch ([lessons.md](lessons.md), "The model advisor"). The scheduler sets it for Claude jobs. |
 | `DODD_GIT_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard, which denies mutating git commands in protected checkouts and base clones ([lessons.md](lessons.md), "The git guard"). |
 | `DODD_PROTECTED_PATHS` | `dodd` plugin hooks | empty | Extra checkouts the git guard protects, separated by semicolons. |
-| `DODD_OUTWARD_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard's outward-text check, which asks before a PR, issue, release or commit message to Dodd-Zone/dodd carries a local path, this machine's name or an org term ([lessons.md](lessons.md), "The git guard"). |
+| `DODD_OUTWARD_GUARD` | `dodd` plugin hooks | on | `0` turns off the git guard's outward-text check, which blocks a PR, issue, release or commit message to Dodd-Zone/dodd that carries a local path, this machine's name or an org term ([lessons.md](lessons.md), "The git guard"). |
 | `DODD_OUTWARD_REPOS` | `dodd` plugin hooks | empty | Extra `owner/name` repos (`;`-separated) whose outward text the git guard scans. |
 | `LEAK_SCAN_IDENTITY` | `leak-scan.mjs --text`, release.mjs, the git guard | on (off in CI) | `0` drops the rules for this machine's home folder, account name in a path and host name from the text scan. |
 
