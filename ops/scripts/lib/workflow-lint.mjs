@@ -9,6 +9,9 @@
 //     job that tests it, not by any job in the file), and `CI_GROUPS` is never overridden;
 //   - the job with the id `ci-summary` has no other display name, and no other job can display as `ci-summary`
 //     (a required check is matched by that name);
+//   - a browser suite that runs in parts (`e2e/run.mjs --shard`) is complete: exactly the jobs of ci-summary.mjs run it, each
+//     the part its id ends in and no `--only`, and `dashboard-e2e` needs all of them and looks at their results, so no part of
+//     the specs can be left out;
 //   - every job is in `ci-summary.needs`, and `ci-summary` runs with exactly `if: always()`
 //     (anything stricter is skipped when a job fails, and a skipped required check reports success);
 //   - every group named in a gate (job- or step-level) is a declared group, and every declared
@@ -33,7 +36,7 @@
 // skips it only while every needed job is skipped and no `!cancelled()` or `always()` sits between,
 // which a later edit upstream can break without touching this job; the cost of the explicit `if:`
 // is one line, and the lint can then check the job on its own.
-import { MATRIX_JOB, matrixNodes } from '../ci-summary.mjs';
+import { E2E_JOB, E2E_PARTS, MATRIX_JOB, matrixNodes } from '../ci-summary.mjs';
 
 const SUMMARY = 'ci-summary';
 const GATE_CONTAINS = String.raw`contains\(needs\.changes\.outputs\.groups,\s*'([a-z][a-z0-9-]*)'\)`;
@@ -103,6 +106,30 @@ export function parseGate(raw) {
   return { gate: true, groups, code, cancelled, success };
 }
 
+const PART = ` --shard "\${GITHUB_JOB##*-}/${E2E_PARTS.length}" `;
+const steps = (job) => (Array.isArray(job?.steps) ? job.steps : []);
+const suiteSteps = (job) => steps(job).filter((s) => String(s?.run ?? '').includes('e2e/run.mjs'));
+
+/** The problems of a browser suite in parts: together the parts must be the whole suite, and `dashboard-e2e` must answer for all. */
+function shardProblems(jobs) {
+  const running = Object.keys(jobs).filter((id) => suiteSteps(jobs[id]).length);
+  const sharded = running.some((id) => suiteSteps(jobs[id]).some((s) => String(s.run).includes('--shard')));
+  if (!sharded && running.every((id) => id === E2E_JOB)) return []; // the whole suite in the one job
+  const problems = [];
+  if (running.join() !== E2E_PARTS.join()) problems.push(`a browser suite in parts is run by exactly the jobs ${E2E_PARTS.join(', ')} (found ${running.join(', ')})`);
+  for (const id of running) {
+    const suite = suiteSteps(jobs[id]);
+    const run = suite.length === 1 && suite[0].if === undefined && suite[0].env === undefined ? ` ${suite[0].run.trim()} ` : '';
+    if (!run.includes(PART) || run.split('--shard').length !== 2 || /--(only|list)\b/.test(run)) problems.push(`job "${id}" must run e2e/run.mjs in one step without if: or env:, with${PART}and without --only or --list`);
+    if (jobs[id].env?.GITHUB_JOB !== undefined || jobs[id].strategy !== undefined) problems.push(`job "${id}" must not set GITHUB_JOB or a strategy: its part is the number its id ends in`);
+  }
+  const gate = steps(jobs[E2E_JOB]).filter((s) => s?.if === undefined).map((s) => JSON.stringify(s)).join();
+  for (const id of E2E_PARTS) {
+    if (!list(jobs[E2E_JOB]?.needs).includes(id) || !gate.includes(`needs.${id}.result`)) problems.push(`job "${E2E_JOB}" must need "${id}" and look at needs.${id}.result in a step without if:`);
+  }
+  return problems;
+}
+
 export function lintWorkflow(text, map, yaml) {
   const problems = [];
   const doc = yaml.parse(text);
@@ -160,6 +187,8 @@ export function lintWorkflow(text, map, yaml) {
     }
     if (!list(jobs[SUMMARY]?.needs).includes(name)) problems.push(`job "${name}" is not in ${SUMMARY}.needs`);
   }
+
+  problems.push(...shardProblems(jobs));
 
   const summary = jobs[SUMMARY];
   if (!summary) problems.push(`the workflow has no ${SUMMARY} job`);
