@@ -26,6 +26,9 @@
 @import "@dodd/ui/time.css";
 @import "@dodd/ui/progress.css";
 @import "@dodd/ui/row.css";
+@import "@dodd/ui/run-dots.css";
+@import "@dodd/ui/freshness.css";
+@import "@dodd/ui/confirm.css";
 @import "@dodd/ui/disclosure.css";
 @import "@dodd/ui/field.css";
 @import "@dodd/ui/text-field.css";
@@ -39,6 +42,7 @@
 @import "@dodd/ui/text-link.css";
 @import "@dodd/ui/copy.css";
 @import "@dodd/ui/switch.css";
+@import "@dodd/ui/confirm.css";
 @import "@dodd/ui/section-header.css";
 @import "@dodd/ui/record-header.css";
 @import "@dodd/ui/side-panel.css";
@@ -57,7 +61,9 @@
 @import "./styles/page-frame.css";
 @import "./styles/dodd-page.css";
 @import "./styles/dodd-versions.css";
+@import "./styles/dodd-library.css";
 @import "./styles/dodd-record.css";
+@import "./styles/dodd-jobs.css";
 @import "./styles/register.css";
 @import "./styles/review.css";
 @import "./styles/status.css";
@@ -308,21 +314,6 @@ a { color: inherit; text-decoration: none; }
 .tag.active { background: var(--accent-soft); color: var(--accent); }
 
 /* Status strip variants */
-
-/* ===== Library list cards ===== */
-.card-item {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  position: relative;
-  transition: background 0.08s;
-}
-.card-item:hover { background: var(--hover); }
-.card-item.unread::before {
-  content: ""; position: absolute; left: 6px; top: 16px;
-  width: 4px; height: 4px; border-radius: 50%; background: var(--unread);
-}
-.card-item.selected { background: var(--accent-soft); border-left: 2px solid var(--accent); padding-left: 14px; }
 
 /* ===== Reader ===== */
 .reader-toolbar {

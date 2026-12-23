@@ -6,7 +6,7 @@
 // The toolbar is there, and works, before the rows are. The page's loading.tsx draws the same list without a `view`.
 // Styles: app/styles/dodd-page.css. Example: app/page-kit.
 
-import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import {
   Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
@@ -36,14 +36,17 @@ type RowOf<V extends { rows: unknown[] }> = V["rows"][number];
 /**
  * `head` gets every row of the group, also those the filters hide, so its progress does not change with them, and the ones that are found.
  * `order`: the groups that have a place of their own; the others come after them, as their rows do. `keep`: the name under which this
- * browser keeps which groups are closed.
+ * browser keeps which groups are closed. `within`: the group a group lies in, for lists of two levels; its groups must come one after the other.
  */
 export interface ListGroups<R> {
   of: (row: R) => string;
   head: (id: string, rows: R[], found: R[]) => Omit<GroupHeaderProps, "children">;
   order?: readonly string[];
   keep?: string;
+  within?: Pick<ListGroups<R>, "of" | "head" | "keep">;
 }
+
+type Toolbar = Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
 
 /** `V`: what the page's loader returns: its rows, and whatever else its choices come from. */
 export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
@@ -63,8 +66,14 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   groups?: ListGroups<R> | ((view: V) => ListGroups<R> | undefined);
   /** An event stream that says when to read again. */
   events?: string;
-  /** What else the page has to say above its rows: an InlineAlert, or several. */
-  notes?: (view: V) => ReactNode;
+  /** Links to parts of the list, above everything else. They stand there from the first drawing on, so that nothing moves: until the rows are read there is no `view`. */
+  ready?: (view: V | undefined) => ReactNode;
+  /** What else the page has to say above its rows: an InlineAlert, or several. `focusAfter` is the list, for one that can go away with the focus in it. */
+  notes?: (view: V, alert: { focusAfter: RefObject<HTMLDivElement | null> }) => ReactNode;
+  /** Before Retry reads the page again: for a source that keeps what it read, also what it could not read. */
+  reread?: () => Promise<unknown>;
+  /** Rows may still come, such as from a search on the server: what stands there as long as none was found. */
+  searching?: string;
   /** What stands in place of the rows when there is no record at all, and where the filters' first values leave none. Default: "No roadmaps yet". */
   none?: string;
   /** The button under it that makes the first record. */
@@ -72,8 +81,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   pageSize?: number;
   /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
   skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
-  /** What else stands in the toolbar. */
-  toolbar?: Pick<RegisterToolbarProps, "view" | "action" | "more" | "onSelect" | "selection">;
+  /** What else stands in the toolbar. A function where it is about the rows: the ones that are drawn, and all that are found. Before they are read `view` is undefined. */
+  toolbar?: Toolbar | ((shown: R[], found: R[], view: V | undefined) => Toolbar);
   /** The found records drawn another way in place of the rows, such as a board. It says itself how many it shows. */
   draw?: (rows: R[], view: V) => ReactNode;
   /** The open record, beside the list on a wide screen. A function where it needs what the page read. */
@@ -84,7 +93,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, notes, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, after, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, after, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -92,6 +101,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   // The last view stays until the next one is there, and a refresh that fails keeps the rows that were read before, under the alert.
   const [view, setView] = useState(arrived);
   const [good, setGood] = useState(arrived?.error ? null : arrived);
+  const [asked, setAsked] = useState<typeof view>(null);
   if (arrived && arrived !== view) setView(arrived);
   if (arrived && !arrived.error && arrived !== good) setGood(arrived);
 
@@ -116,7 +126,11 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
   const inOrder = [...grouped].sort(([a], [b]) => place(a) - place(b));
   const opened = record?.id ? found.find((r) => record.of(r) === record.id) : undefined;
-  const { isOpen, fold } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined);
+  const { isOpen: unfolded, fold } = useGroupFolds(groups?.keep, opened && groups?.of(opened), record?.id ?? undefined);
+  const within = groups?.within;
+  const outer = useGroupFolds(within?.keep, opened && within?.of(opened), record?.id ?? undefined);
+  const outerOf = (id: string) => within?.of(grouped.get(id)![0]!) ?? "";
+  const isOpen = (id: string) => unfolded(id) && (!within || outer.isOpen(outerOf(id)));
   // The rows of a closed group are all there, for a search in the page, and use up none of the limit: what comes after them stays in reach.
   const needed = opened ? inOrder.flatMap(([id, all]) => (isOpen(id) ? all : [])).indexOf(opened) + 1 : 0;
   if (needed > limit) setLimit(Math.ceil(needed / pageSize) * pageSize);
@@ -144,14 +158,31 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   const box = free.find(([, field]) => field.kind === "search");
   const links = changed.filter(([, field]) => field.kind === "link").map(([name, field]) => ({ name, words: `${field.label}: ${wordsOf(field.options, values[name]!)}` }));
   const rowList = (label: string, rows: R[]) => <RowList key="" label={label} layout={layout}>{rows.map((r) => row(r, { now, timeZone }, good!))}</RowList>;
+  /** The rows of a group that is folded away count again when it is back, and no longer do when it goes: the others stay as they are. */
+  const folding = (n: number, fold: (open: boolean) => void) => (open: boolean) => {
+    fold(open);
+    setLimit(open ? limit + n : Math.max(pageSize, limit - n));
+  };
+  const group = ({ id, rows }: { id: string; rows: R[] }) => {
+    const all = grouped.get(id)!;
+    const head = groups!.head(id, scope.filter((r) => groups!.of(r) === id), all);
+    const folds = groups!.keep ? { open: unfolded(id), onOpenChange: folding(all.length, (open) => fold(id, open)) } : {};
+    return <GroupHeader key={id} {...head} {...folds}>{rowList(String(head.label), rows)}</GroupHeader>;
+  };
   const partial = good?.partial ?? [];
-  const alert = { onRetry: refresh, retrying: refreshing || !arrived, focusAfter: list };
+  const retry = () => {
+    setAsked(view);
+    if (reread) void reread().then(refresh, refresh);
+    else refresh();
+  };
+  // A read that nobody asked for here, such as every minute, doesn't make an alert say itself again on its way.
+  const alert = { onRetry: retry, retrying: asked !== null && asked === view && (refreshing || !arrived), focusAfter: list };
 
   // While the first read is on its way the panel has its place already, so the rows don't move when it comes.
   const beside = panel && (!view || good) ? { body: typeof panel === "function" ? good && panel(good) : panel } : null;
 
   return (
-    <div className="dodd-page" data-panel={beside ? "" : undefined}>
+    <div className="dodd-page" data-list={many} data-panel={beside ? "" : undefined}>
       <div data-part="list">
         <RegisterToolbar
           label={`Filter ${many}`}
@@ -162,8 +193,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           onClear={changed.length ? () => set(first) : undefined}
           shown={draw || !free.length ? undefined : good ? shown : view ? null : undefined}
           total={good ? scope.length : null}
-          {...toolbar}
+          {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined) : toolbar)}
         />
+        {ready?.(good ?? undefined)}
         {links.length ? (
           <div data-part="links">
             {links.map(({ name, words }) => (
@@ -180,26 +212,22 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
         {view?.error ? (
           <InlineAlert key="error" tone="error" text={good ? `${Many} can't be read now. These are the ones from before.` : `${Many} can't be read`} sources={[view.error]} {...alert} />
         ) : null}
-        {good ? notes?.(good) : null}
+        {good ? notes?.(good, { focusAfter: list }) : null}
         {partial.length && !view?.error ? (
           <InlineAlert key="partial" tone="partial" text={`${partial.every((p) => p.item) ? `${partial.length} ${partial.length === 1 ? one : many}` : "Some of this page"} can't be read: ${firstNames(partial.map((p) => p.name))}`} sources={partial} {...alert} />
         ) : null}
         {!view && headed ? <div data-part="head" aria-hidden="true" /> : null}
         {view ? null : <Skeleton label={`Loading ${many}`} layout={layout} {...empty} />}
         <div ref={list} data-part="rows" role="group" aria-label={Many} tabIndex={-1} className="dodd-focus" {...watch}>
-          {drawn.map(({ id, rows }) => {
-            if (!groups) return rowList(Many, rows);
-            const head = groups.head(id, scope.filter((r) => groups.of(r) === id), grouped.get(id)!);
-            const folds = groups.keep ? { open: isOpen(id), onOpenChange: (open: boolean) => {
-              fold(id, open);
-              // Its rows count again, or no longer do: the others stay as they are.
-              setLimit(open ? limit + grouped.get(id)!.length : Math.max(pageSize, limit - grouped.get(id)!.length));
-            } } : {};
-            return <GroupHeader key={id} {...head} {...folds}>{rowList(String(head.label), rows)}</GroupHeader>;
+          {!groups ? drawn.map(({ rows }) => rowList(Many, rows)) : !within ? drawn.map(group) : [...new Set(drawn.map(({ id }) => outerOf(id)))].map((id) => {
+            const all = found.filter((r) => within.of(r) === id);
+            const folds = within.keep ? { open: outer.isOpen(id), onOpenChange: folding(all.filter((r) => unfolded(groups.of(r))).length, (open) => outer.fold(id, open)) } : {};
+            return <GroupHeader key={id} {...within.head(id, scope.filter((r) => within.of(r) === id), all)} {...folds}>{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
           })}
           {draw && good && found.length ? draw(found, good) : null}
           {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
-          {scope.length && !found.length ? (
+          {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
+          {scope.length && !found.length && !searching ? (
             <EmptyState
               text={none && !changed.length && !partial.length ? none : `No ${many} match these filters`}
               action={

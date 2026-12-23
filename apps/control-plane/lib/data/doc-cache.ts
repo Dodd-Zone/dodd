@@ -41,6 +41,8 @@ export interface ParsedDoc {
   /** Modification time in ms, already stat-ed — callers should reuse
    *  this rather than issuing a second statSync of their own. */
   mtimeMs: number;
+  /** Why the frontmatter could not be read, when there is some. */
+  headerError?: string;
 }
 
 interface Entry {
@@ -87,17 +89,19 @@ export function readDoc(filePath: string): ParsedDoc | null {
 
   let data: Frontmatter = {};
   let content = raw;
+  let headerError: string | undefined;
   try {
     const parsed = parseFrontmatter(raw);
     data = (parsed.data as Frontmatter) || {};
     content = parsed.content || "";
-  } catch {
+  } catch (err) {
+    headerError = (err as Error).message.split("\n")[0];
     // Malformed frontmatter is a content problem, not a request problem:
     // treat the whole file as body and carry on. Callers already tolerate
     // an empty frontmatter object.
   }
 
-  const doc: ParsedDoc = { raw, data, content, card: deriveCard(content), mtimeMs };
+  const doc: ParsedDoc = { raw, data, content, card: deriveCard(content), mtimeMs, ...(headerError ? { headerError } : {}) };
 
   if (cache.size >= MAX_ENTRIES) {
     const oldest = cache.keys().next();

@@ -1,6 +1,6 @@
-// Case 11, library: every kind view renders without clipping, an item opens in the reader with a URL,
-// and Back closes it. (A missing item is case 1, B13.) What the Library changes itself, or is asked to
-// refresh, shows in the open document without a reload; the feed counts days in the workspace's zone.
+// Case 11, library: the pages of the Library render without clipping, an item opens beside the list with a URL,
+// and Back closes it. (A missing item is case 1, B13; the list itself is 37-library-list.) What the Library
+// changes itself, or is asked to refresh, shows in the open document without a reload; the list counts days in the workspace's zone.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -28,20 +28,12 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
 
   // The Knowledge pages' links and copy buttons are 44px targets on a phone (B19 for Knowledge).
   if (phone) {
-    for (const url of ["/library", "/library?layout=feed", "/library/lessons", "/library/lessons?tab=lessons", "/library/proposals", "/library/health", "/library/next", "/library/project-context"]) {
+    for (const url of ["/library", "/library/lessons", "/library/lessons?tab=lessons", "/library/proposals", "/library/health", "/library/next", "/library/project-context"]) {
       await go(url);
       await page.locator("h1").first().waitFor({ state: "visible" });
-      await expectTargets(page, { scope: "main" });
+      await expectTargets(page, { scope: "main", allow: ".dodd-row" });
     }
   }
-
-  // The register is the front page; the feed is the same list by day (Q86).
-  await go("/library");
-  await page.getByRole("table", { name: "Library documents" }).waitFor({ state: "visible" });
-  assert.ok((await page.locator(".kn-register tbody tr").count()) > 3, "the register lists the documents");
-  await go("/library?layout=feed");
-  await page.locator(".lib-day").first().waitFor({ state: "visible" });
-  assert.equal(await page.locator(".kn-register").count(), 0, "the feed is not the table");
 
   // Health is one page (Q97); the old Knowledge tab comes to it.
   // The redirect arrives as a second document: wait for it instead of settling the first one.
@@ -58,11 +50,11 @@ flow("library", { parallel: true }, async ({ page, go, phone }) => {
   await sw.waitFor({ state: "visible" });
   assert.deepEqual((await sw.locator("a").allInnerTexts()).map((t) => t.replace(/\s+\d+$/, "").trim()), ["Candidates", "Lessons", "Recurring"], "the switch has three segments");
 
-  // An item opens in the reader with a URL; Back closes it and stays on the page.
-  await go("/library?view=all");
-  await page.locator(".lib-row-hit", { hasText: "Export checksums are computed twice" }).first().click();
+  // An item opens beside the list with a URL; Back closes it and stays on the page.
+  await go("/library?type=learning");
+  await page.locator(".dodd-page .dodd-row a", { hasText: "Export checksums are computed twice" }).first().click();
   await page.waitForURL(/item=/);
-  await page.locator(".lib-reader").waitFor({ state: "visible" });
+  await page.locator(".c-inspector").waitFor({ state: "visible" });
   assert.ok(decodeURIComponent(page.url()).includes(ITEM), "the URL names the item");
   await page.goBack();
   await page.waitForURL((u) => !u.search.includes("item="));
@@ -82,7 +74,7 @@ const LONG_BODY = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1}. A li
 
 flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, go }) => {
   const content = path.join(workspaceOf(base), "content");
-  const slug = `2099-01-02-own-change-${kind}`; // the newest date: the first row of the register
+  const slug = `2099-01-02-own-change-${kind}`;
   const missionId = `missions/${slug}/README.md`;
   const reportId = `ops-runs/own-change/2099-01/2099-01-01-${kind}.md`;
   const mission = path.join(content, missionId);
@@ -92,11 +84,11 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     fs.writeFileSync(file, text);
   };
   const edit = (change) => fs.writeFileSync(mission, change(fs.readFileSync(mission, "utf8")));
-  const at = (id) => `/library?view=all&item=${encodeURIComponent(id)}`;
+  const at = (id) => `/library?item=${encodeURIComponent(id)}`;
 
   const badge = page.locator(".reader-toolbar .status-badge");
   const field = (name) => page.locator(".meta-field", { has: page.locator(`dt:text-is("${name}")`) }).locator("dd");
-  const row = (id) => page.locator(`[data-item-id="${id}"] [data-label="Status"]`);
+  const row = (id) => page.locator(".dodd-page .dodd-row", { has: page.locator(`a[href*="${encodeURIComponent(id)}"]`) });
   const textIn = (locator, part) => eventually(async () => assert.match((await locator.textContent({ timeout: 1000 })) ?? "", part));
 
   // Without a reload: a mark on the window survives, and the document never gives way to a placeholder.
@@ -106,12 +98,12 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
       new MutationObserver(() => {
         const p = document.querySelector("#reader > .placeholder");
         if (p) window.__placeholders.push(p.textContent);
-      }).observe(document.querySelector(".lib-reader"), { childList: true, subtree: true });
+      }).observe(document.querySelector(".c-inspector-body"), { childList: true, subtree: true });
     });
   const stayed = async () => assert.deepEqual(await page.evaluate(() => window.__placeholders), [], "the document stayed on the screen, on the same page");
   const historyLength = () => page.evaluate(() => history.length);
   const scrolled = () =>
-    page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll(".app, .libpage-body, .lib-reader, .lib-reader *")].map((e) => e.scrollTop).filter(Boolean)].map(Math.round));
+    page.evaluate(() => [window.scrollY, ...[...document.querySelectorAll(".app, .c-inspector, .c-inspector *")].map((e) => e.scrollTop).filter(Boolean)].map(Math.round));
   const details = async () => {
     const toggle = page.locator(".meta-toggle");
     if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
@@ -123,10 +115,10 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     await page.getByRole("alertdialog").waitFor({ state: "visible" });
   };
   const confirm = (status) => page.getByRole("button", { name: `Make it ${status}` }).dispatchEvent("click");
-  const refresh = async () => {
+  // On a phone the document covers the page and its menu; there a change of the file does it.
+  const refresh = async (file) => {
     if (!phone) return page.keyboard.press("r");
-    await page.getByRole("button", { name: "More", exact: true }).click();
-    await page.getByRole("button", { name: "Refresh this page" }).click();
+    fs.utimesSync(file, new Date(), new Date());
   };
   // A file written by the test reaches the list a moment later.
   const open = (url, ready) =>
@@ -142,24 +134,9 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     put(report, `---\ntitle: Own change report ${kind}\ndate: 2099-01-01\nreviewed: false\n---\n\n# Own change report\n\nThe first text of the report.\n`);
     put(mission, `---\ntype: mission\nstatus: active\ncreated: "2099-01-02"\n---\n\n# Mission: Own change ${kind}\n\n${LONG_BODY}\n`);
 
-    // No item in the address (the desktop's front page opens the first row): the mission gets its address
-    // without a new step for Back.
-    if (!phone) {
-      await open("/library?view=all", page.locator(".reader-toolbar .path", { hasText: slug }));
-      const steps = await historyLength();
-      await watch();
-      await choose("draft");
-      await confirm("draft");
-      await textIn(badge, /draft/);
-      await textIn(row(missionId), /draft/);
-      await page.waitForURL((u) => u.searchParams.get("item") === missionId);
-      assert.equal(await historyLength(), steps, "no extra step for Back");
-      await stayed();
-      edit((t) => t.replace(/status: draft/, "status: active"));
-    }
-
     // A status change shows in the head and the list; the details are those of the new reading.
-    await open(at(missionId), page.locator("#status-changer"));
+    await open(`${at(missionId)}&status=complete`, page.locator("#status-changer"));
+    assert.equal(await row(missionId).count(), 0, "it is not complete yet");
     await textIn(badge, /active/);
     await page.locator("#reader .markdown p", { hasText: "Paragraph 30." }).evaluate((e) => e.scrollIntoView({ block: "center" }));
     const place = await scrolled();
@@ -171,26 +148,25 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     await confirm("complete");
     await textIn(badge, /complete/);
     await textIn(field("read again"), /seen after the change/);
-    await textIn(row(missionId), /complete/);
+    await eventually(async () => assert.equal(await row(missionId).count(), 1, "the list has it among the complete ones"));
     assert.match(fs.readFileSync(mission, "utf8"), /status: complete/, "the change was saved");
     assert.equal(await historyLength(), steps, "no extra step for Back");
     assert.deepEqual(await scrolled(), place, "the scroll position stays");
     await stayed();
 
-    // A change the server refuses says why, and the old status stays.
-    edit((t) => t.replace("status: complete", "status: on-hold"));
+    // A change the server refuses says why, and the badge shows what the file says.
     await choose("on-hold");
+    edit((t) => t.replace("status: complete", "status: on-hold"));
     await confirm("on-hold");
     const notice = page.getByRole("dialog", { name: "Move failed" });
     await textIn(notice, /mission is already on-hold/);
-    await textIn(badge, /complete/);
     await notice.getByRole("button", { name: "OK" }).click();
-    await textIn(badge, /complete/);
+    await textIn(badge, /on-hold/);
 
     // The page's own refresh reads the open document again.
     edit((t) => t.replace("Paragraph 31.", "Written on disk after the page was opened.\n\nParagraph 31."));
     const before = await scrolled();
-    await refresh();
+    await refresh(mission);
     await page.locator("#reader .markdown", { hasText: "Written on disk after the page was opened." }).waitFor({ state: "visible" });
     await textIn(badge, /on-hold/);
     if (!phone) assert.deepEqual(await scrolled(), before, "the scroll position stays"); // the phone's menu takes the focus
@@ -198,12 +174,13 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
 
     // A reading that fails after a change leaves the document; a first reading that fails says so.
     await page.route("**/api/items/render?*", (route) => route.fulfill({ status: 500, body: "{}" }));
-    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/items/render") && r.status() === 500), refresh()]);
+    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/items/render") && r.status() === 500), refresh(mission)]);
     await settle(page);
     await page.locator("#reader .markdown", { hasText: "Written on disk after the page was opened." }).waitFor({ state: "visible" });
+    await page.getByText("This document can't be read now. This is its text from before.").waitFor();
     await stayed();
     await go(at(reportId));
-    await page.locator("#reader > .placeholder", { hasText: "Failed to load item." }).waitFor({ state: "visible" });
+    await page.getByText("This document can't be read", { exact: true }).waitFor({ state: "visible" });
     await page.unroute("**/api/items/render?*");
 
     // "Mark read" changes the button and the details, and "m" changes both back.
@@ -222,21 +199,14 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     }
     await stayed();
 
-    // The results of a typed search change too: the report's button, and the mission's row.
+    // The results of a typed search change too.
     if (!phone) {
-      const search = (term) =>
-        Promise.all([page.waitForResponse((r) => r.url().includes("/api/search?")), page.locator("#library-search").fill(term)]);
-      await search(`Own change report ${kind}`);
-      await textIn(page.locator("#toggle-read"), /Mark read/);
+      await Promise.all([page.waitForResponse((r) => r.url().includes("/api/search?")), page.getByRole("searchbox", { name: "Search the library" }).fill(`Own change report ${kind}`)]);
+      const unread = row(reportId).getByRole("img", { name: "Unread" });
+      await unread.waitFor();
       await page.locator("#toggle-read").click();
       await textIn(page.locator("#toggle-read"), /Mark unread/);
-      await go(at(missionId));
-      await search(`Own change ${kind}`);
-      await textIn(row(missionId), /on-hold/);
-      await choose("draft");
-      await confirm("draft");
-      await textIn(row(missionId), /draft/);
-      await textIn(badge, /draft/);
+      await unread.waitFor({ state: "detached" });
     }
 
     // What is typed in the note editor stays through a refresh. The note is only read: nothing is saved.
@@ -247,7 +217,7 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     await typed.fill("Typed and not saved.");
     await typed.blur();
     await watch();
-    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/items/render")), refresh()]);
+    await Promise.all([page.waitForResponse((r) => r.url().includes("/api/items/render")), refresh(path.join(content, "inbox", note))]);
     await settle(page);
     assert.equal(await typed.inputValue(), "Typed and not saved.");
     await stayed();
@@ -261,7 +231,7 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
     await page.locator(".reader-actions").getByRole("button", { name: /^Delete note/ }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.waitForURL((u) => u.searchParams.get("item") !== goneId);
-    await eventually(async () => assert.equal(await page.locator(`[data-item-id="${goneId}"]`).count(), 0));
+    await eventually(async () => assert.equal(await row(goneId).count(), 0));
     await settle(page);
     assert.deepEqual(asked, [], "the deleted note is not asked for");
   } finally {
@@ -271,24 +241,26 @@ flow("library.own-change", { server: "rw" }, async ({ page, kind, phone, base, g
   }
 });
 
-// The feed's day headings on a fixed clock, shortly after and before midnight, in a zone far ahead of UTC and
-// one far behind it. Each runs as the server does (the process in the workspace's zone) and as a browser
-// elsewhere (the process in UTC, the zone passed in).
+// The days of the list on a fixed clock, shortly after and before midnight, in a zone far ahead of UTC and one far
+// behind it. Each runs as the server does (the process in the workspace's zone) and as a browser elsewhere (the process
+// in UTC, the zone passed in).
 const DAYS = [
-  // zone, the clock, the file's last change, its heading
-  ["Pacific/Kiritimati", "2026-12-22T11:00:00Z", "2026-12-22T10:30:00Z", "Today"], // 01:00 there, the file from 00:30
-  ["Pacific/Kiritimati", "2026-12-22T11:00:00Z", "2026-12-22T09:00:00Z", "Yesterday"],
-  ["Pacific/Pago_Pago", "2026-12-23T10:00:00Z", "2026-12-23T09:00:00Z", "Today"], // 23:00 there, the file from 22:00
-  ["Pacific/Pago_Pago", "2026-12-23T10:00:00Z", "2026-12-22T09:00:00Z", "Yesterday"],
+  // zone, the clock, the file's last change, what its row says
+  ["Pacific/Kiritimati", "2026-12-22T11:00:00Z", "2026-12-21T10:30:00Z", "yesterday"], // 01:00 on the 23rd there, the file from 00:30 on the 22nd
+  ["Pacific/Kiritimati", "2026-12-22T11:00:00Z", "2026-12-21T09:30:00Z", "2 days ago"], // 23:30 on the 21st
+  ["Pacific/Pago_Pago", "2026-12-23T10:00:00Z", "2026-12-21T11:30:00Z", "yesterday"], // 23:00 on the 22nd there, the file from 00:30 on the 21st
+  ["Pacific/Pago_Pago", "2026-12-23T10:00:00Z", "2026-12-21T10:30:00Z", "2 days ago"],
 ];
 
-test("library.day: a file without a date stands under the workspace's day", () => {
+test("library.day: a row counts the days of the workspace", () => {
   const script = `
-    globalThis.React = await import("react"); // tsx compiles the JSX of @dodd/ui the old way
-    const m = await import("./components/library/LibraryShell.tsx");
-    const dayLabel = m.dayLabel ?? m.default.dayLabel;
+    import { createElement as h } from "react";
+    import { renderToStaticMarkup } from "react-dom/server";
+    globalThis.React = await import("react");
+    const load = async (file) => { const m = await import(file); return m.default ?? m; };
+    const { libraryAt } = await load("./scripts/lib/library-at.ts");
     const [zone, cases] = JSON.parse(process.argv[1]);
-    console.log(JSON.stringify(cases.map(([, now, changed]) => dayLabel(undefined, Date.parse(changed), Date.parse(now), zone))));
+    console.log(JSON.stringify(cases.map(([, now, changed]) => />([^<]*)<\\/time>/.exec(libraryAt({ now, zone, rows: [{ id: "a.md", kind: "learning", title: "A", at: Date.parse(changed) }] }))?.[1])));
   `;
   for (const zone of new Set(DAYS.map((d) => d[0]))) {
     const cases = DAYS.filter((d) => d[0] === zone);

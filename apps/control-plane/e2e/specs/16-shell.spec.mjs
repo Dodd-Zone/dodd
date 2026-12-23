@@ -39,7 +39,7 @@ const ROUTES = [
   ["/activity", "/activity", "Activity", "activity", "feed"],
   ["/system?tab=activity&days=30&area=task", "/activity?days=30&area=task", "Activity", "activity", "feed"],
   ["/system", "/system", "System", "system", "jobs"],
-  ["/pulse?job=notes-digest", "/system?tab=jobs&job=notes-digest", "System", "system", "jobs"],
+  ["/pulse?job=notes-digest", "/system?job=notes-digest", "System", "system", "jobs"],
   ["/system?tab=versions", "/system?tab=versions", "System", "system", "versions"],
   ["/status", "/system?tab=versions", "System", "system", "versions"],
   ["/packs", "/system?tab=versions", "System", "system", "versions"],

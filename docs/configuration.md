@@ -49,8 +49,8 @@ jobs:
     enabled: false
     cron: "30 9 * * 1-5"   # schedule override, five fields
     timezone: Europe/London # the zone that schedule is read in
-    category: Briefings    # the kind of work, a tag and filter on System > Jobs (display.category)
-    group: Morning         # the section System > Jobs files it under here (display.group, else its module)
+    category: Briefings    # the kind of work, the groups on System > Jobs (display.category)
+    group: Morning         # the jobs it belongs with, shown in the open job (display.group, else its module)
     note: costs ~$3 a run  # why it is set this way here, shown on System > Jobs
 
 scheduler:
@@ -98,15 +98,14 @@ names. These add to a built-in list (`ci`, `sla`, `rca`, `ui`, `api`, `qa`,
 
 **`jobs.<name>.note`**: why the job is set as it is on this install, usually why
 it is switched off ("costs ~$3 a run; inbound-fetch replaces it"), at most 300
-characters. System > Jobs shows it on the job's row and edits it in the detail
-panel.
+characters. System > Jobs finds it with the search and edits it in the open job.
 
 **`jobs.<name>.category`**: replaces the definition's `display.category`, the
-kind of work the job does (a tag and a filter on System > Jobs). Read on every
+kind of work the job does (the groups inside a source on System > Jobs). Read on every
 request.
 
-**`jobs.<name>.group`**: replaces the job's group, the context System > Jobs
-files it under inside its source: the definition's `display.group`, else its
+**`jobs.<name>.group`**: replaces the job's group, which the open job on
+System > Jobs shows: the definition's `display.group`, else its
 module ([jobs.md](jobs.md), "display"). At most 40 characters. Read on every
 request.
 

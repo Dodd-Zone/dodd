@@ -76,7 +76,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
 
 flow("phone.table-headers", phone, async ({ page, go }) => {
   for (const [path, table, expected] of [
-    ["/library", "Library documents", ["Document", "Type", "Status", "Updated", "Actions"]],
     ["/activity", "Activity, newest first", ["Time", "Area", "Event", "Record"]],
   ]) {
     await go(path);

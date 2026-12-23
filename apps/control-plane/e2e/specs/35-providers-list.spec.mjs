@@ -108,7 +108,7 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
   await page.getByText("Saved on this computer only. Each home must hold the tool's session folder.").waitFor();
   assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked (just now|\d+ min ago)$/);
   assert.equal(await page.title(), "System · Providers · Dodd");
-  assert.deepEqual(await page.locator(".canvas > .dodd-tabs a").allTextContents(), ["Jobs", "Dodd status", "Packs", "Providers"]);
+  assert.deepEqual(await page.locator(".canvas > .dodd-tabs a").allTextContents(), ["Jobs", "Versions and updates", "Providers"]);
   assert.equal(await page.getByRole("link", { name: "Open Sessions" }).getAttribute("href"), "/sessions");
   await expectAccessible(page);
 
@@ -214,7 +214,7 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   await go(`${dashboard.base}/system`);
   assert.equal(await page.locator(".dodd-tabs a[aria-current='page']").textContent(), "Jobs");
   assert.equal(await page.title(), "System · Jobs · Dodd");
-  assert.equal(await page.locator(".sys .dodd-page, .homes-end").count(), 0, "Jobs is as before");
+  assert.equal(await page.locator(".home-row, .homes-end").count(), 0, "Jobs has nothing of Providers");
   await page.getByRole("searchbox").first().waitFor();
 
   const mended = await breakRefresh(page);
@@ -228,7 +228,7 @@ flow("providers.first-load-fails", desktop, async ({ page, go }) => {
   await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Homes", "focus goes on to the list"));
   await eventually(async () => assert.equal(await page.title(), "System · Providers · Dodd"));
   await page.locator(".dodd-tabs").getByRole("link", { name: "Jobs" }).click();
-  await page.locator(".sys").waitFor();
+  await page.locator(".dodd-job").first().waitFor();
 });
 
 flow("providers.hanging-home", desktop, async ({ page }) => {

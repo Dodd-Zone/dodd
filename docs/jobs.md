@@ -82,14 +82,13 @@ managedBy: jobs
     job does for the user, shown under its name on System > Jobs.
   - Without it, System shows the first sentence of `description`.
   - `category` is optional, at most 40 characters: the kind of work the job
-    does. System > Jobs shows it as a tag on the row and filters by it. The
+    does. System > Jobs groups the jobs of a source by it. The
     core's jobs use `Learning loop`, `Inbound`, `Reports & digests`,
     `Maintenance` and `CI & monitoring`; packs add their own (such as
     `Integrations & auth`). A workspace can set another with
     `jobs.<name>.category` in `dodd.config.yaml`.
   - `group` is optional, at most 40 characters: the context, the jobs that
-    belong together. System > Jobs files each job under its source (the core,
-    or the pack the definition was loaded from) and, inside it, under its group.
+    belong together. The open job on System > Jobs shows it, and the search finds it.
     The core's jobs set four: `Learning loop`, `Inbound`, `Reports` and
     `Repos & releases`. Without `group` the job's module is its group, written
     as words (`teamcity-ci` becomes "Teamcity CI"), so jobs of one module sit
@@ -330,8 +329,7 @@ so the passed fire can still run within 15 minutes.
 ### Run outcomes
 
 A run's outcome is derived from its status and recorded reason (`runOutcome` in
-`@dodd/jobs`; no stored column). System > Jobs shows it in the run strip's tooltips and
-the job detail's 30-day line, and `jobs list` prints the last run's:
+`@dodd/jobs`; no stored column). The open job on System > Jobs counts them in its 30-day line, and `jobs list` prints the last run's:
 
 | Outcome | Recorded as | Run again? |
 | --- | --- | --- |
@@ -348,7 +346,7 @@ A run that finds the run lock held by another process does not run. It leaves on
 the slot is refused again; a manual trigger leaves one per refusal. The record is neither
 handled nor attempted, so the next sweep or boot still retries the slot, and it is not a
 failure: failure streaks, the 30-day failed count and the job's last run leave it out
-(it counts under `refused` outcomes; the Pulse run strip draws it as a skipped tick, and `/api/pulse` leaves it out of `runs_30d` and `failures_30d`).
+(it counts under `refused` outcomes; System > Jobs draws it as a skipped run, and `/api/pulse` leaves it out of `runs_30d` and `failures_30d`).
 
 A run left `running` by a process that ended without recording an outcome is settled
 when its owner starts again. The dashboard settles manual runs (Run now runs in the
@@ -367,8 +365,7 @@ Edges of the derivation:
   not be verified ended is `interrupted` with the reason `interrupted: stopped by the
   scheduler; process cleanup not verified`. Like any interrupted slot it is handled and
   never re-run automatically (a re-run could overlap leftover processes), and it carries a
-  warning over the last 30 days: the run strip's tooltip and the job detail's 30-day
-  line in System > Jobs, a `warning:` line per job under `jobs list`, and
+  warning over the last 30 days: the open job's 30-day line on System > Jobs, a `warning:` line per job under `jobs list`, and
   `jobs.cleanupNotVerified` (a count) in `GET /api/health`.
 - A run that fails on its own, a spawn error, or a cleanup error outside a stop keeps
   its reason and shows as `failed`; a scheduled slot recorded that way is retried once

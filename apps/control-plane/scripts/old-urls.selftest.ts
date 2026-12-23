@@ -51,9 +51,18 @@ void (async () => {
     const { inboundLink } = await import("@dodd/core-lib/inbound-contract");
 
     await check("/pulse opens System, Jobs, and keeps ?job=", async () => {
-      assert.equal(await redirectTarget(pulse, {}), "/system?tab=jobs");
-      assert.equal(await redirectTarget(pulse, { job: "release-check" }), "/system?tab=jobs&job=release-check");
-      assert.equal(await redirectTarget(pulse, { job: "a b&c", tab: "activity" }), "/system?tab=jobs&job=a+b%26c", "the old URL's own tab wins over a stray ?tab=");
+      assert.equal(await redirectTarget(pulse, {}), "/system");
+      assert.equal(await redirectTarget(pulse, { job: "release-check" }), "/system?job=release-check");
+      assert.equal(await redirectTarget(pulse, { jstate: "attention", jq: "notes" }), "/system?status=failing&q=notes", "the former names of its filters, in the same step");
+      assert.equal(await redirectTarget(pulse, { job: "a b&c", tab: "activity" }), "/system?job=a+b%26c", "the old URL's own tab wins over a stray ?tab=");
+    });
+    await check("/system leads its former names to the new ones, and what it knows stays", () => {
+      // The page itself is opened with these in e2e/specs/33-jobs-list.spec.mjs.
+      const rows: [string, string | null][] = [
+        ["", null], ["job=x&status=on&q=notes&source=core&runner=agent", null], ["tab=jobs", ""], ["tab=jobs&job=a+b", "job=a+b"], ["jstate=attention", "status=failing"], ["jstate=on", "status=on"], ["jstate=off&job=x", "job=x&status=off"],
+        ["jstate=elsewhere", ""], ["jrunner=claude", "runner=agent"], ["jrunner=node", "runner=script"], ["jq=notes", "q=notes"], ["jcat=Reports&jgroup=state", ""],
+      ];
+      for (const [from, to] of rows) assert.equal(renamedQuery("/system", from), to, from);
     });
     await check("/system?tab=activity opens Activity > Feed and keeps ?days= and ?area=", async () => {
       assert.equal(systemTabRedirect({ tab: "activity" }), "/activity");

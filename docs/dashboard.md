@@ -771,44 +771,35 @@ date shows it as written, marked "not a real date".
 
 ### Library `/library`
 
-The Library is a **document register** first (Q86, frames 0136 and 0141): one row
-per document with its type, status, folder and age, under the views as chips with their
-counts, a search, and Job, Topic and Type filters. **Register | Feed** switches the
-same list to the day-by-day activity feed (`?layout=feed`, which opens on the
-Activity view). From 1241px the reader is a split beside the list and the first row is
-open; below that, opening a row replaces the list with the reader. The reader's
-revision, restore and citation parts are a placeholder until the document engine
-exists (Q87). The sections are the Knowledge destination's tabs (Library, Lessons,
-Proposals, Next steps, Project context, Health); Dodd's own install is System > Versions and updates.
+The Library lists every document of the workspace on the page kit, **what changed last first**: one row per document with
+its type, title, project and how long ago its file changed. A session without a project of its own shows that of its
+mission. A dot marks a report that was not read. Marking a report read does not count as a change, so the row stays
+where it is. `q`, the filters, `sort` and `item`, the open document, are in the address. The list reads again by itself
+when a document changes (`GET /api/library/events`), and no document opens by itself. The sections are the Knowledge
+destination's tabs (Library, Lessons, Proposals, Next steps, Project context, Health); Dodd's own install is System > Versions and updates.
 
-**Narrow windows and phones.** The title is the top bar and the tabs scroll sideways.
-At 1240px and under, opening an item replaces the list with the reader, and "Back to
-the list" (or Escape) returns to it with the list scrolled where it was and focus on
-the row that was open. The list drops columns by its own width: Location below 860px, Type below
-700px. With the reader open beside it, that hides Location in windows up to about 1700px wide
-and Type at about 1366px and narrower (measured: Type hidden at 1280 and 1366, Location still
-hidden at 1536). On a phone the views are one scrolling row of chips (the
-current one scrolled into view), each document is one block, and every link and button
-is a 44px target (B19 for the Knowledge pages; e2e `11-library`).
-URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?layout=feed`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.
+- **Search** matches every word, in the title, path, type, project and tags, and the whole search in the text of the
+  documents, which the server looks up. It understands `kind:`, `status:`, `tag:` and `job:`. While it looks, the page
+  says so, and not that nothing matches. When the texts can't be searched, an alert says so and the rest is still searched.
+- **Filters:** Type, Project and Updated. The links above the rows are ready-made ones with their numbers: Unread
+  reports, Active missions (as `missions-active` in `views.yaml` defines them) and Last 7 days. `status`, `job` and
+  `tag` have no control: a link sets them, and a button takes them away. A value that no document has (`?project=GONE`)
+  shows an empty list, never all of them. That holds for the choices from the data on every list page.
+- **Mark all read** marks the unread reports among the rows that are drawn. It asks first, with that number, and says how
+  many more are under Show more, also when all of them are.
+- **What can't be read** is named above the rows, without a path of this PC, and the rest stays. A document with a
+  damaged header is listed by its name and place. Retry looks at the files again (`POST /api/library/events`).
+- **The open document** (`?item=<id>`) stands beside the list above 1240px, in a sheet below that, and on a full page
+  with Back on a phone. Opening it writes nothing. It is read again in place when its file changes. A link to one that
+  was moved or deleted says that it no longer exists; one in a folder that can't be read says that instead.
+- **Old addresses:** `?view=` and `?kind=` become the filters that show the same. A view that no filter can say, such as
+  Today or Stale watch, shows everything and says so. `?layout=feed` is the list itself.
 
-**Views** come from `views.yaml`:
-- grouped When (today, activity, stale);
-- Needs action (reading, inbox, active missions);
-- Everything.
+**The document** has these tools: a status picker for missions (it edits the `status:` frontmatter in place); Copy path;
+Mark read for reports (or `m`); Process, Edit and Delete for the notes that wait in the Inbox.
 
-**Search** matches as you type. It understands `kind:`, `status:`, `tag:` and
-`job:` tokens.
-
-**The reader** shows the item. Its tools:
-- a status picker for missions (it edits the `status:`
-  frontmatter in place);
-- Copy path;
-- Mark read for reports;
-- Edit for inbox notes.
-
-The details panel lists properties, links out and linked from. Hovering a
-`[[wiki-link]]` shows a preview. A broken link offers to create the missing item.
+Its details fold holds properties, links out and linked from. Hovering a `[[wiki-link]]` shows a preview. A broken link
+offers to create the missing item.
 A `[[name]]` matches an item's path, slug, file name, title, session or mission
 folder, or one of its frontmatter `aliases:`. When several items match, the one
 whose own slug, file name or title it is wins, then one that lists it as an alias,
@@ -820,10 +811,17 @@ then the most recently changed.
 
 **The inbox editor** edits a brain-dump note: its file name, title, properties,
 content and links.
+- What you type is kept in this browser until you save or discard it: also when the list or the note changes, at another
+  window width, on another page, after a reload, and when the note is gone. Opening another document, closing this one
+  and Cancel ask before they discard it.
+- What you type while a save is on its way stays in the form, marked as not saved yet, and a property that is filled in
+  but not added is saved, too.
+- When the note changed on the disk meanwhile, Save writes nothing and moves your text onto the newer version. Where both
+  changed the same part it shows the newer one, and Save waits: only "Replace it with mine" puts your text in its place.
 - Renaming the file rewrites every `[[link]]` to it in other documents.
 - "Link from…" writes a link into another document, after you confirm.
 
-URL parameters: `?view=`, `?kind=`, `?tag=`, `?job=`, `?item=<id>` (an id with nothing behind it says "Item not found"). The brain-dump view moved to [Inbox](#inbox-inbox): `?view=inbox` redirects there.
+`/library?view=inbox` redirects to [Inbox](#inbox-inbox), keeping `?item=` when it is an inbox note.
 
 **Health** (`/library/health`) is one page (Q97, frame 0170): a summary line, a
 Content band, a Knowledge band, and a preview of the open next steps with "All in
@@ -1277,59 +1275,47 @@ tool, API or file format is involved.
 
 ### System `/system`
 
-System's Jobs tab: job health and control. `/pulse` redirects here keeping `?job=`.
-The activity feed was a second tab here (`?tab=activity`, v0.50-v0.52); it is
-Activity > Feed now, and the old address redirects there keeping `?days=` and `?area=`.
+System > Jobs lists every scheduled job on the page kit (frames `0047`, `0048`; `components/jobs/JobsList.tsx`): is it
+healthy, and when does it run next. One row per job with its name, what runs it, what it does, its state, its schedule, the
+next run and its last ten runs.
 
-**Jobs**: job health and control.
-
-- **Header.** The top bar's context line counts the jobs (on, off, elsewhere, needing
-  attention) and the 30-day Claude spend; Pause/Resume scheduled jobs and Refresh sit at
-  the end of the tools row.
-- **Scheduler off.** When this dashboard's scheduler is not dispatching, a notice above the list
-  is always visible (never folded behind "Show"): "Scheduler off · N enabled jobs will not run
-  on schedule", the reason and how to restore scheduling, and that Run now still works. While it
-  is off or paused, a switched-on job's Next run reads "not scheduled" (off) or "paused", in the
-  list and in the job's inspector, and no job is called Late (on Jobs, Today's Needs you and the
-  brief), since nothing was due to start it. A switched-on job with no next due time reads "none";
-  "unavailable" means the job has no run state to read.
-  The job switch is labelled "Enabled".
-- **Other banners** (jobs paused, another scheduler owns dispatch, `dodd.config.yaml` broken)
-  fold behind one line with "Show". A strip above the table names the worst switched-on job
-  (late, failed, degraded or invalid) with an "Open it" link.
-- **When the jobs cannot be loaded** the page says "The jobs could not be loaded" (with the attempt
-  number and time, which change on each failure so it is announced again), a "Try again" button
-  that reads the jobs again and returns focus to the page, and the raw error under a closed
-  "Technical detail".
-- **Tools row.** The text filter (it also matches the group and the source), the
-  state as one joined control with counts (All, Needs attention, On, Off,
-  Elsewhere), category, runner (Claude or node), and the grouping: by source and group (the default), by state, by
-  category (`display.category`, [jobs.md](jobs.md)) or none. Kept in the URL:
-  `?jcat=`, `?jstate=`, `?jrunner=`, `?jq=`, `?jgroup=state|category|none`.
-- **Rows.** One table with a header row (Job, State, Schedule, Next run, Last runs,
-  30 days). In a narrow list, Next run sits under Schedule and the 30-day summary
-  under Last runs. On a phone each job is a stacked row with the name and state, what it
-  does, then the schedule beside the run strip, which always fits (up to 20 runs).
-  By default in two levels, both collapsible (remembered per browser):
-  the **source**, where the definition was loaded from (Dodd core first, then
-  each pack by name; a new pack gets its own section by itself), then the
-  **group** inside it: the jobs that belong together (`jobs.<name>.group`, else
-  `display.group`, else the job's module; "Other" without one,
-  [jobs.md](jobs.md)). Filters apply inside the grouping; a group or source with
-  nothing left is hidden, and a source heading says "n of m" while filtered. A
-  row says "off", "runs elsewhere" or "paused" (scheduled here while
-  `scheduler.paused`), so nothing the state grouping showed is lost. Grouped by
-  state instead: Invalid config, Scheduled here, Switched off, Runs elsewhere
-  (collapsed). Each row shows the name (and the job id when it differs) with one line on what it does
-  (its `display.summary`, else the first sentence of its `description`,
-  [jobs.md](jobs.md)), the schedule in words, the next fire, the last runs as a strip
-  and the 30-day total. `?job=<name>` opens that job, and opening a row writes it, so Back
-closes the detail; a name with no job shows "Job not found".
-- **Job detail** (the shared Inspector: beside the rows above 1240px, sticky, scrolled
-  fully into view when it opens; a sheet below 1240px; a full page with Back on a phone):
+- **Groups.** By where a job comes from (Core first, then each pack by name) and, inside that, by its purpose
+  (`display.category`, [jobs.md](jobs.md); "Other" without one). Inside a purpose the order is by name, so a refresh moves
+  nothing. Groups fold, and the browser remembers which.
+- **State** is one rule (`lib/job-health.ts`), the same for the row, for `status=` and for a count of failing jobs:
+  Can't be read, State unknown, Runs elsewhere, Running, Off, Failed, Not scheduled, Late, Check result, On, the first that
+  holds. *Check result* is a run that ended well, but a tool was refused to its agent, or the agent's report could not be read
+  (`degraded` in the run history). *Failing* is a job that this scheduler runs, that is on and whose latest run failed. No job is Late while the
+  scheduler is off or the jobs are paused, since nothing was due to start it.
+- **What runs it.** "Agent · claude" spends tokens and says so; "Script · node" does not.
+- **Schedule** in words, at the time it is in the zone of the workspace (this computer): a job kept as 08:05 UTC reads "Daily at 12:05"
+  in Yerevan. Where that can't be said in the same words, it is the job's own time with its zone. A job that is off reads
+  "Would run daily at 07:00" and has no next run.
+- **Address:** `q` (every word, in the name, id, what it does, purpose, group, source or your note), `status` (failing, on,
+  off), `source`, `runner` (agent, script) and `job`, the open one. Older addresses lead to the new ones: `/pulse`,
+  `?tab=jobs`, `?jq=`, `?jstate=` and `?jrunner=`; `?jcat=` and `?jgroup=` have no successor and are dropped.
+  `?tab=activity` is Activity > Feed.
+- **Read again** every minute while the page is visible; "Updated 1 min ago" beside the title says how old it is. What is
+  open, typed or focused stays. The page first asks `GET /api/health?scope=web`: without an answer, or with one from another
+  build, nothing is loaded and the line grows old. The next click loads the new build.
+- **Pause all jobs** asks first; **Resume all jobs** does not. What falls due while paused is skipped, and the answer names
+  the jobs with a missed run that will not be made up, also one missed before the pause. Run now still works, and a job that
+  runs elsewhere goes on.
+- **Alerts** say what is wrong and what it does to the jobs: `dodd.config.yaml` can't be used, the scheduler is off (with
+  the number of jobs that will not start and the reason; the scheduler's own words are under Details), all jobs are paused,
+  or a job that is on has a schedule that can't be used, such as an unknown time zone. A dashboard on standby says that
+  another Dodd process starts the jobs.
+- **What can't be read** is named above the rows with the reason, and the rest stays: one definition, the packs, or the
+  history of runs (then states and runs are "unknown" and "unavailable", never 0; the groups and what a job does stay, from
+  its definition). If the jobs can't be read at all, the
+  page says so and **Retry** reads them again.
+- **The open job** (`?job=<name>`; beside the rows above 1240px, a sheet below that, a full page with Back on a phone; a name
+  with no job shows "Job not found"):
   - what the job does: the summary, then the full `description`;
   - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
-    when you leave the field, and shown on the job's row;
+    when you leave the field. The page keeps what you type here and in Change schedule for each job until it is saved or
+    cancelled: when the list is read again, filtered or shown at another width, while another job is open, and when the
+    job's state can't be read or the job itself goes away. What could not be saved is said, with the name of the job;
   - "Needs attention" for a late, failed or degraded switched-on job: the failure
     streak, the error and the blocked tools;
   - facts as label and value rows: schedule, next run, source, runner, last success,
@@ -1345,7 +1331,7 @@ closes the detail; a name with no job shows "Job not found".
     weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
     asks first, in the footer, for a Claude job. A job another scheduler runs has none
     of these.
-- Module sources with `page: pulse` render below the rows. (`pulse` is the config value;
+- Module sources with `page: pulse` render below the list. (`pulse` is the config value;
   it means System > Jobs.)
 
 **Providers** (`/system?tab=providers`): which agent tools Dodd reads, and from which homes. A home is the folder
@@ -1527,11 +1513,11 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 4 | `tasks.from-today-roadmap` | A task from Today or a roadmap chip is the same inspector |
 | 5 | `today.decide` | Long answer options, answering, undo |
 | 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, the counts |
-| 7 | `system.jobs` | The job inspector, run history, switch off and on, Run now |
+| 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
 | 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), a pack in Versions |
 | 9 | `projects.hub` | Every hub tab |
 | 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
-| 11 | `library` | The kind views, an item in the reader |
+| 11 | `library`, `library.own-change`, `library.day` | The Library pages, an item beside the list; its own changes without a reload; days in the workspace's zone |
 | 12 | `inbound.sessions` | Inbound Details, a session's inspector, Back |
 | 13 | `palette` | Ctrl K, More, Search, query, Enter, Escape |
 | 14 | `empty` | Every main route in the empty workspace, and capture |
@@ -1546,6 +1532,8 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
 | 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
 | 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
+| 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
+| 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
 
 **Known failures.** A bug that exists today is a step wrapped in `bug("B01", title, fn, { on, reason })`
 and listed by id in `e2e/known-bugs.json`. While the id is listed the step must fail (the run stays
@@ -1603,8 +1591,8 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | `j` / `k` | Library, Inbound | Next / previous item (Today has its own, above) |
 | `/` | Library | Focus search |
 | `r` | Library | Refresh |
-| `m` | Library | Mark the selected report read or unread |
-| Esc | Library | Close the reader, or leave the field |
+| `m` | Library | Mark the open report read or unread |
+| Esc | Library | Close the document |
 | `e` | Inbound | Archive or restore, then move to the next row |
 | `o` / Enter | Inbound | Open the item in a new tab |
 | Ctrl S | task notes, inbox editor | Save |
@@ -1665,9 +1653,11 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
 | `POST /links/repair` | Rewrite a broken `[[target]]` in a document. |
 | `POST /missions/move` | Set a mission's `status:`. |
-| `GET /search?q&limit` | Full-text search, at most 200 results. |
+| `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
 | `GET /tags` | Tags in use. |
-| `GET /views` | The Library views. |
+| `GET /views` | The views of `views.yaml`. |
+| `GET /library/events` | An event stream: one message, at most every two seconds, after a document changed on disk. |
+| `POST /library/events` | The next read looks at every file again: what Retry asks for. Writes nothing. |
 
 **Reports**
 
@@ -1675,7 +1665,7 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /reports?filter=unread\|read&job&q` | List reports. |
 | `POST /reports/read` | Set `reviewed` on a report. |
-| `POST /bulk-read` | Mark every unread report up to a date read. |
+| `POST /bulk-read` | Mark reports read: `{ids}` exactly those, `{upToDate, job?}` every unread one up to a date. Answers `marked` and `failed`. |
 
 **Inbox (brain dump)**
 
