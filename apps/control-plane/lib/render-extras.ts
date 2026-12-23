@@ -1,4 +1,4 @@
-// Build "extras" payloads for the reader pane (mission sessions, session
+// Build "extras" payloads for an open document (mission sessions, session
 // context, backlinks, outgoing links, supersede info).
 
 import fs from "node:fs";
@@ -6,7 +6,7 @@ import path from "node:path";
 import { parseFrontmatter } from "@/lib/frontmatter.mjs";
 
 import { CONTENT_ROOT } from "./config";
-import { extractDateFromName, normalizeDate, deriveCard, safeResolveItem } from "./fs-utils";
+import { extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleOf } from "./fs-utils";
 import { classifyItem } from "./scan";
 import { getBacklinks, getLinkIndex, resolveWikiLink, type LinkIndex, type LinkItem } from "./links";
 import { readDoc, readListing } from "./data/doc-cache";
@@ -157,7 +157,7 @@ function sessionsOf(parents: SessionParent[]): MissionSession[] {
       out.push({
         id: `${rel}/${main}`,
         session: entry.name,
-        title: (data.title as string) || card.h1 || entry.name,
+        title: titleOf(data.title) || card.h1 || entry.name,
         summary: (data.summary as string) || card.lead || "",
         date: normalizeDate(data.date) || extractDateFromName(entry.name),
         mtime: stat.mtimeMs,
@@ -195,7 +195,7 @@ export function sessionContext(id: string): SessionContext | null {
       id: parentReadmePath,
       slug: at.parent.slug,
       status: (data.status as string) || null,
-      title: (data.title as string) || card.h1 || at.parent.slug,
+      title: titleOf(data.title) || card.h1 || at.parent.slug,
     };
   }
   // all is sorted newest-first. "Prev" chronologically is later in the list.

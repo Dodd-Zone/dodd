@@ -28,7 +28,7 @@ import "@/lib/workspace-settings"; // the workspace names its acronyms before ti
 //    (@dodd/lessons/session-roots).
 //  - The wiki-link name index. Resolving against the renderer's own index
 //    (lib/links.ts) is what keeps "broken" here identical to the links the
-//    Reader draws as broken. Rebuilding the keys locally would drift.
+//    Library says lead nowhere. Rebuilding the keys locally would drift.
 
 /** Inbox items older than this are flagged. */
 const STALE_DAYS = 14;

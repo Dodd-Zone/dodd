@@ -52,6 +52,7 @@ before(async () => {
     `![Built in](data:image/png;base64,${PNG})`, "![Beside the note](plan.png)", `![Own](${plain.base}/icon.svg)`, "",
   ].join("\n\n");
   put("content/vault/learnings/pictures/README.md", `---\ntype: learning\ntitle: Pictures\ndate: "2026-12-01"\n---\n\n${text}`);
+  fs.writeFileSync(path.join(ws, "content/vault/learnings/pictures/plan.png"), Buffer.from(PNG, "base64"));
   put("content/projects/pictures/README.md", `---\ntype: project\nproject: PICS\n---\n\n${text}`);
   put("content/roadmaps/pictures/roadmap.yaml", "title: Pictures\nstatus: active\nsections:\n  - { title: Notes, file: notes.md }\n");
   put("content/roadmaps/pictures/notes.md", text);
@@ -106,7 +107,8 @@ flow("pictures.look", { server: "empty" }, async ({ page, phone, go, shot }) => 
   await shot("placeholders");
 
   // The owner's own pictures: beside the note, and the dashboard's own address in full.
-  assert.equal(await picture(page, "Beside the note").getAttribute("src"), "plan.png");
+  assert.equal(await picture(page, "Beside the note").getAttribute("src"), "/api/library/picture?id=vault%2Flearnings%2Fpictures%2Fplan.png");
+  await drawn(page, "Beside the note");
   await drawn(page, "Own");
 
   const link = page.getByRole("link", { name: "Badge", exact: true });
@@ -129,9 +131,11 @@ flow("pictures.look", { server: "empty" }, async ({ page, phone, go, shot }) => 
   }
   await shot("loaded-and-failed");
 
-  // The reader drawing itself again keeps a loaded picture.
-  await page.locator("#copy-path").click();
-  await page.locator("#copy-path", { hasText: "Copied!" }).waitFor();
+  // The document that is read again keeps a loaded picture.
+  const again = page.waitForResponse((r) => r.url().includes("/api/library/record"));
+  fs.utimesSync(path.join(ws, "content/vault/learnings/pictures/README.md"), new Date(), new Date());
+  await again;
+  await page.waitForTimeout(300);
   assert.equal(await picture(page, "Build state").count(), 1);
   assert.deepEqual(asked, ["/line.png", "/missing.png", "/missing.png"]);
 });

@@ -4,13 +4,13 @@
 // the owner can do with it. What waits for a decision is decided in Review. Opening a lesson writes nothing.
 
 import Link from "next/link";
-import { useContext, useEffect, useRef } from "react";
-import { CopyButton, Disclosure, Document, InlineAlert, PanelSection, Tag, TextLink, Time } from "@dodd/ui";
+import { useContext } from "react";
+import { CopyButton, Disclosure, InlineAlert, PanelSection, Tag, TextLink, Time } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { watchPictures } from "@/lib/outside-pictures";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { LessonRecord, ListedLesson } from "@/lib/pages/lessons";
 import { reviewHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
@@ -36,12 +36,10 @@ function Held({ lesson: { id, state, waits, problem, paused } }: { lesson: Lesso
 }
 
 function Text({ lesson: { summary, text }, level }: { lesson: LessonRecord } & At) {
-  const pictures = useRef<HTMLElement>(null);
-  useEffect(() => (pictures.current ? watchPictures(pictures.current) : undefined), [text]);
   return (
     <PanelSection title="The lesson" level={level}>
       <p className="lesson-text">{summary}</p>
-      {text === null ? null : <Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} />}
+      {text === null ? null : <RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} />}
     </PanelSection>
   );
 }
