@@ -40,6 +40,8 @@ export interface QueueOptions {
   storeFailed?: () => void;
   /** Leaves out what is never counted: the roadmaps' owner actions and the notices of a paused approval, which are slow to read. */
   itemsOnly?: boolean;
+  /** Told the content path an item was found in, by item id. */
+  onSource?: (id: string, file: string) => void;
 }
 
 /** Everything that waits for the owner. */
@@ -102,7 +104,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     for (const q of decisions.filter((d) => !d.answer && !d.withdrawn)) {
       read("question", `The question ${q.id} can't be read.`, () => {
         const task = q.asked_by.kind === "task" ? taskOf(q, tasks, resolveTask) : undefined;
-        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs), jobsUnread, project: projectKey(task?.project) } });
+        records.push({ kind: "question", record: { question: q, expected: answerPreconditionOf(q), shown: shownQuestionDigest(q), requestId: randomUUID(), askedBy: askerOf(q, task, jobs, options.onSource && ((file) => options.onSource!(`question:${q.id}`, file))), jobsUnread, project: projectKey(task?.project) } });
         if (!q.options.every(isAnswer)) unread.push({ source: "question", reason: `The question ${q.id} has an answer that isn't valid text; that answer isn't offered.` });
       });
     }
@@ -116,6 +118,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     const { items } = readQueue(WORKSPACE_ROOT);
     const add = (item: QueueItem, held: boolean) => read("candidate", "A lesson candidate can't be read.", () => {
       const { id, fm } = lessonFromCandidate(item);
+      options.onSource?.(`candidate:${item.cid}`, item.source.path);
       records.push({ kind: "candidate", record: {
         item, expected: shownDigest("candidate", item), held, exists: ID_RE.test(id) && lessonText(id) !== null, target: (item.suggestion?.action === "merge" ? lessonTarget(item.suggestion.target) : null) ?? lessonTarget(id),
         ...advisedEdits(item), valid: !validateLesson(fm, id).errors.length, ...reachOf(fm), staging, lessonsOn, askedBy: sourceOf(item.source, jobs), changesAsked: changesAskedOf("candidate", item),
@@ -134,7 +137,10 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
       notices.push(pausedNotice("lesson", paused < 0, "/api/lessons", { action: "approve-current", expected, confirmed: true }));
     }, options.storeFailed);
   }
+  // With the items only there is no notice to say it, so a damaged approval record is named as unread.
+  if (paused < 0 && options.itemsOnly) unread.push({ source: "lesson", reason: "The record of approved lessons is damaged or can't be read." });
   const act = wants("activation") ? shared?.activation : null;
+  if (act?.status === "corrupt" && options.itemsOnly) unread.push({ source: "activation", reason: "The record of approved skills, checks and apps is damaged or can't be read." });
   if (act?.status === "ok") {
     // An app's and a check's key name their project: view:<project>/app, check:<project>/<name>.
     for (const group of act.groups) records.push({ kind: "activation", record: { group, project: projectKey(/^(?:view|check):([^/]+)\//.exec(group.group)?.[1]) } });
@@ -151,6 +157,7 @@ export async function readStores(only?: ReviewKind, options: QueueOptions = {}):
     for (const item of pending) {
       const s = item.suggestion, other = s?.action === "merge" ? [...pending, ...sent].find((i) => i.cid === s.target && i !== item) : undefined;
       const target = other ? { id: other.cid, title: other.draft.title, expected: shownDigest("proposal-target", other) } : null;
+      options.onSource?.(`proposal:${item.cid}`, item.source.path);
       records.push({ kind: "proposal", record: { item, expected: shownDigest("proposal", item), repo, work: instance?.kind === "work", target, askedBy: sourceOf(item.source, jobs), changesAsked: changesAskedOf("proposal", item) } });
     }
   }, options.storeFailed);
@@ -223,16 +230,18 @@ export function lessonTarget(id: unknown): ReviewTarget | null {
   return { id, title: typeof title === "string" && title ? title : id, expected: shownDigest("lesson-target", text) };
 }
 
-function askerOf(q: Decision, task: Task | undefined, jobs: Set<string>): ReviewAskedBy {
+function askerOf(q: Decision, task: Task | undefined, jobs: Set<string>, onLog?: (file: string) => void): ReviewAskedBy {
   const { kind, ref } = q.asked_by, name = lastPart(ref);
   if (kind === "job") return jobRef(name, jobs);
   if (kind === "task") return { kind, ref: name, label: task?.key ?? task?.id ?? name, href: task ? `/tasks?${new URLSearchParams({ task: task.id })}` : null };
-  return sessionOf(ref);
+  return sessionOf(ref, onLog);
 }
 
 /** A session by its id: its log's title and a link, else the plain id. */
-export function sessionOf(id: string): ReviewAskedBy {
-  const [log] = findSessionLogs(CONTENT_ROOT, { session_id: id }), name = lastPart(id);
+export function sessionOf(id: string, onLog?: (file: string) => void): ReviewAskedBy {
+  const logs = findSessionLogs(CONTENT_ROOT, { session_id: id }), log = logs.next().value as { path: string } | undefined, name = lastPart(id);
+  // Only who wants every source pays for a look at every log.
+  if (log && onLog) for (const { path } of [log, ...logs]) onLog(path);
   return (log && sessionRef(log.path, id)) || { kind: "session", ref: name, label: name, href: null };
 }
 
