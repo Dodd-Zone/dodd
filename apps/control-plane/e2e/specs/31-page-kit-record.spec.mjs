@@ -398,7 +398,12 @@ flow("record.rename", { kinds: ["desktop"] }, async ({ page, base, go }) => {
   await field.press("Enter");
   await panel(page).getByText("The title is now “From another window”. Press Enter again to replace it.").waitFor();
   assert.deepEqual([await field.inputValue(), await field.evaluate((e) => e === document.activeElement)], ["Mine", true]);
-  await elsewhere({ title: "Once more from there" });
+  // While it is on its way: a change before the press could be read, and shown, before it.
+  let once = 0;
+  await page.route(`**${FROM}*`, async (route) => {
+    if (route.request().method() === "POST" && !once++) await elsewhere({ title: "Once more from there" });
+    await route.continue();
+  });
   await field.press("Enter");
   await panel(page).getByText("The title is now “Once more from there”. Press Enter again to replace it.").waitFor();
   await field.press("Enter");
