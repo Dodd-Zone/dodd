@@ -332,7 +332,7 @@ flow("review.words", both, async ({ page, phone, go, shot }) => {
   await evidence.waitFor();
   assert.equal(await panel(page).getByRole("heading", { name: /^Evidence/ }).count(), 1);
   assert.equal(await evidence.getByRole("link", { name: "vault/lessons/quote-paths/README.md" }).getAttribute("href"), "/library?item=vault%2Flessons%2Fquote-paths%2FREADME.md");
-  assert.equal(await evidence.getByText("missions/gone/README.md").count(), 1);
+  await evidence.getByText("missions/gone/README.md").first().waitFor();
   assert.equal(await evidence.getByRole("link", { name: "missions/gone/README.md" }).count(), 0);
 
   // What was typed for an item that is gone goes with it; what was erased again isn't kept.

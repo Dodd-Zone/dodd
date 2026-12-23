@@ -11,7 +11,7 @@
 
 /* Names and values: the name beside its value where there is room. */
 .rq-facts { display: grid; gap: var(--dodd-space-sm); margin: 0; }
-.rq-facts > div { display: flex; flex-wrap: wrap; gap: 0 var(--dodd-space-md); }
+.rq-facts > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--dodd-space-md); }
 .rq-facts dt { flex: 0 1 140px; min-width: 0; color: var(--dodd-color-text-secondary); }
 .rq-facts dd { flex: 1 1 200px; min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 /* Before and after, told apart without the colour, too. */
