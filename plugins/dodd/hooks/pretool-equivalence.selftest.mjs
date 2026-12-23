@@ -43,13 +43,14 @@ try {
   const cases = [
     [reset, "deny"], ["git clean -fd", "deny"], ["git push origin HEAD:main", "deny"],
     ["git push origin v9.9.9", "deny"], ["git status", "allow"], ["echo hello", "allow"],
-    ["gh pr merge 1 --repo example/project", "ask"], [outward, "ask"],
+    ["gh pr merge 1 --repo example/project && echo ok", "deny"], [outward, "deny"],
     ['gh issue create -R dodd-zone/dodd --body "clean"', "allow"],
     [reset, "deny", { DODD_LESSONS_TOOL: "0" }], [reset, "deny", { DODD_LESSONS: "0" }],
     [reset, "deny", { DODD_OUTWARD_GUARD: "0" }], [reset, "allow", { DODD_GIT_GUARD: "0" }],
-    [outward, "ask", { DODD_LESSONS: "0" }], [outward, "ask", { DODD_LESSONS_TOOL: "0" }],
+    [outward, "deny", { DODD_LESSONS: "0" }], [outward, "deny", { DODD_LESSONS_TOOL: "0" }],
     [outward, "allow", { DODD_OUTWARD_GUARD: "0" }], [outward, "allow", { DODD_GIT_GUARD: "0" }],
-    [`echo x > "${ws}/.dodd/lessons/activations.json"`, "ask", { DODD_GIT_GUARD: "0" }],
+    [`echo x > "${ws}/.dodd/lessons/activations.json"`, "deny", { DODD_GIT_GUARD: "0" }],
+    ["dodd pack-grant tool acme read --yes --confirm 0123456789ab", "ask"],
     [reset, "allow", { DODD_LESSONS_TOOL: "0", DODD_GIT_GUARD: "0" }],
     [`git -C "${repo}" reset --hard`, "deny"], [`git -C "${repo}" clean -fd`, "deny"],
     [`git -C "${repo}" push origin HEAD:main`, "deny"], [`git -C "${repo}" status`, "allow"],
@@ -117,7 +118,7 @@ try {
     });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(fs.readFileSync(counts, "utf8"), "x", args.join(" "));
-    assert.match(r.stdout, /"(?:(?:permissionD|d)ecision)":"(?:ask|deny)"/);
+    assert.match(r.stdout, /"(?:(?:permissionD|d)ecision)":"deny"/);
   }
   console.log(2 * cases.length + " equivalent PreToolUse cases (" + (previous ? "previous registrations" : "split handlers") + ")");
 } finally {

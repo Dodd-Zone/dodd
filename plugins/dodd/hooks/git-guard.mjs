@@ -23,16 +23,17 @@
 // stage, is the one path by which a release reaches main (docs/shipping.md).
 //
 // Release hold (decision C-N3): while a release.hold notice is in force for a repo
-// (<workspace>/.dodd/notices, no release.done after it), a `gh pr merge` on that
-// repo (--repo / -R, else the repo of the directory) is asked about, never denied:
-// a merge into stage then adds unreviewed commits to the open release PR.
+// (<workspace>/.dodd/notices, no release.done after it), a `gh pr merge` into stage of
+// that repo is denied: it would add unreviewed commits to the open release PR. The user
+// is asked for a merge into main and for the release session's own merge into stage;
+// a merge into another branch goes through (holdDecision).
 //
 // Outward text: before `gh pr|issue create/edit/comment`, `gh pr review|merge`,
 // `gh release create/edit`, `gh api` with -f/-F fields or --input, and `git commit
 // -m/-F`, the text (inline or the named file) is leak-scanned when its repo is
 // dodd-zone/dodd (or in DODD_OUTWARD_REPOS): local paths, this machine's name, token
 // shapes and the private denylist (ops/scripts/lib/leak-rules.mjs, scanOutward).
-// A finding asks, never denies. Heredoc and stdin bodies are not seen.
+// A finding denies the call. Heredoc and stdin bodies are not seen.
 //   DODD_OUTWARD_GUARD=0   turn only this check off
 //
 // Fail open, always: a parse error, bad input or a missing workspace allows the call
@@ -55,7 +56,7 @@ const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 // Keep the scanner off the hot path. Only outwardDecision knows which text needs scanning.
 const require = createRequire(import.meta.url);
 // require() of an ES module needs Node 22.12+ (the repo requires 24+). If the scanner cannot
-// load, the outward text is unchecked, so fail closed: a finding makes the guard ask.
+// load, the outward text is unchecked, so fail closed: a finding makes the guard deny.
 function scan(text) {
   let rules;
   try {
@@ -115,12 +116,12 @@ export function evaluateGitGuard(input) {
     const cwd = input.cwd || process.cwd();
     const home = workspace(cwd, process.env);
     verdict = decide(input, { home });
-    // No deny: a gh pr merge on a repo with a release hold in force is asked about (C-N3).
+    // A gh pr merge on a repo with a release hold in force (C-N3).
     if (!verdict && home) {
       const stateDir = stateDirOf(home);
       verdict = holdDecision(input, { holdFor: (repo) => activeHold(stateDir, repo), cwdRepo: () => gitInfo(cwd, repoOfOrigin).repo });
     }
-    // Ask before outward text (PR, issue, release, commit message) to dodd-zone/dodd
+    // No outward text (PR, issue, release, commit message) to dodd-zone/dodd that
     // carries a local path, this machine's name or an org term. Its own fail-open.
     if (!verdict && process.env.DODD_OUTWARD_GUARD !== "0") {
       try {

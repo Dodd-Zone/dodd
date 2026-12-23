@@ -339,6 +339,23 @@ flow("project.parts", desktop, async ({ page, go }) => {
   }
 });
 
+flow("project.without-worktrees", desktop, async ({ page, go }) => {
+  // Without a pack that says whose a worktree is, the Overview has no such part and no word about it. An older pack gives rows without the facts.
+  const older = JSON.stringify({ cached: true, fetchedAt: hoursAgo(1), stale: false, rows: [{ key: "fix/payout-retry", type: "worktree", title: "fix/payout-retry" }] });
+  for (const [rel, content] of [["scan.json", older], ["dodd.config.yaml", "moduleRoots: []\n"]]) {
+    await changed(rel, content, () => eventually(async () => {
+      await go(url("ATLAS", "?tab=overview"));
+      await part(page, "Recent activity").getByRole("link").first().waitFor();
+      assert.equal(await body(page).locator(".dodd-skeleton").count(), 0);
+      assert.equal(await part(page, "Worktrees").count(), 0, rel);
+      assert.doesNotMatch(await text(body(page)), /worktree/i, rel);
+      assert.deepEqual(await alerts(page).allInnerTexts(), [], rel);
+    }));
+  }
+  // The dashboard looks for a change of the packs every two seconds, so the page is opened until it has seen this one.
+  await eventually(async () => { await go(url("ATLAS", "?tab=overview")); await part(page, "Worktrees").getByText("fix/payout-retry").first().waitFor({ timeout: 2_000 }); });
+});
+
 flow("project.quiet", desktop, async ({ page, go }) => {
   await go(url("STILL"));
   await eventually(async () => assert.match(await text(header(page)), /STILL Quiet No activity yet Nothing yet/));
@@ -436,21 +453,32 @@ flow("project.proposal", desktop, async ({ page, go }) => {
     await typed("the document changed");
     assert.ok(await page.getByRole("button", { name: "Prepare proposal" }).isDisabled());
   }));
-  // The raw text leaves it there; another source and Back ask first.
+  // The raw text leaves it there. Another source has a text of its own, and nothing asks: what is typed waits, also over a reload.
   await page.getByRole("link", { name: "Raw text" }).click();
   await page.waitForURL(/view=raw/);
   await typed("the raw text");
   await page.locator("a[data-source-id='rules']").first().click();
-  await dialog.waitFor();
-  await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "detached" });
-  await typed("another source");
-  assert.equal(new URL(page.url()).searchParams.get("item"), "guide");
-  await page.locator("a[data-source-id='rules']").first().click();
-  await dialog.getByRole("button", { name: "Discard changes" }).click();
   await page.waitForURL(/item=rules/);
   await page.getByRole("button", { name: "Propose a change" }).click();
   await eventually(async () => assert.match(await draft.inputValue(), /The rules/));
+  assert.equal(await reason.inputValue(), "");
+  await page.locator("a[data-source-id='guide']").first().click();
+  await page.waitForURL(/item=guide/);
+  await draft.waitFor();
+  await typed("back from another source");
+  await page.reload();
+  await draft.waitFor();
+  await typed("a reload");
+  // Only the owner throws it away, and is asked.
+  const discard = page.getByRole("button", { name: "Discard", exact: true });
+  await discard.click();
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await typed("a no");
+  await discard.click();
+  await dialog.getByRole("button", { name: "Discard my text" }).click();
+  await eventually(async () => assert.match(await draft.inputValue(), /What stands there/));
   assert.equal(await reason.inputValue(), "");
 });
 
