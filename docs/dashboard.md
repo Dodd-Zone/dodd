@@ -395,15 +395,18 @@ closes a dialog, `1`-`9` go to a page.
 The list of missions, built with the page kit (frame `0044`, `components/missions/MissionsList.tsx`). An old
 `/missions?view=map` link shows the same list.
 
-**List.** One row per mission: its project's key, title, checkpoints (done of all, a bar for the rest), when something of it last
-changed (its README, a session's log or one of its tasks), whether an agent works on it now, how many decisions wait on you,
-and its status. The search matches the title, the folder's name and the project; the filters are Project and
+**List.** One row per mission: its project's key, title, checkpoints (done of all, a bar for the rest), its last activity, whether an
+agent works on it now, how many decisions wait on you, and its status. The search matches the title, the folder's name and the project; the filters are Project and
 Status (Active unless you choose another), the orders last activity, progress and title. All of it is in the address:
 `q`, `project` (keys, or `none`), `status` (`draft`, `active`, `on-hold`, `complete`, a word of your own, `all`), `sort`.
 A mission whose README can't be read has no status, so it is named above the list instead of standing in it.
+**Last activity** is the same here, on the project's page and in the project's own last change (`lib/mission-activity.ts`): the latest
+of the mission's tasks (`updated`), its session logs and its own days. A log counts with the time of its file, but no later than the
+day in its folder's name; the mission itself in the same way with the latest of `updated`, `date`, `started`, `created` and the day in its
+folder's name. So a copy, a fresh checkout or an edit of many files at once makes nothing look new, and neither does a change of status.
 
 **A mission** opens beside the list (`/missions?mission=<slug>`):
-- **Status** is a button with every status of the content model. After a confirmation the README is changed, and the panel, the
+- **Status** is a button with every status of the content model. After a confirmation that line of the README is changed and no other, and the panel, the
   row and the counts show the new one. A failed change says why beside the button and keeps the old one; when somebody else has changed
   it meanwhile, nothing is replaced (`POST /api/missions/move` answers 409 when `fromStatus` is another one by now).
 - **Waiting on me** and **Agent working now** come from `GET /api/ties`, which the browser reads after the page (`useTies`).
@@ -427,7 +430,7 @@ A mission whose README can't be read has no status, so it is named above the lis
 
 Projects is a destination of its own. `/projects` lists the projects on the page kit: one row per project with its key,
 name and purpose, its open, overdue and due-today tasks, the decisions waiting on you, its last change (the latest of
-its tasks, missions and sessions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
+its tasks and of what happened in its missions) and how it stands. A row opens the project's page. The numbers are those of Tasks for
 that project; one that can't be read is a dash. **Needs attention**: a decision waits for you or a task is overdue.
 **On track**: a task is due today, or something changed today or yesterday. **Quiet**: everything else. **Unknown**: something that can't be read could change the answer. A paused or
 archived project shows that word. The rule is `projectState` in `lib/pages/projects.ts`. Under **Sort: Attention** a
@@ -552,6 +555,10 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   away closes it with `useContext(RecordContext).leave()`, on its own page to the list. A title that can be
   edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
   is the title that stood there when the editing began, for the route to refuse when it is another one by now.
+- **While the dashboard is away the page stays**, with what was typed: Next would load the whole page anew and end on the browser's own error.
+  So a change is never followed by `router.refresh()` itself. Outside of `useChange()` it is `refreshWhenBack(router)` (`components/page/use-refresh.ts`),
+  which asks for the dashboard first and reads the page again as soon as it answers. A new version of the dashboard loads the whole page, so that waits
+  while a form holds typed text (`useLeaveGuard()`). `refreshWhenBack(router, true)` is for a press of Refresh: there the browser asks.
 - **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
   so that it can call `useChange()`.
 - **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.
@@ -568,9 +575,10 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
-  A filter named `project` shows the names of the projects beside their keys.
+  A filter named `project` shows the names of the projects beside their keys. The `title` (or `name`) of the open row is what the browser's tab says, also after a new reading and for a row that the filters leave out; a record panel says the title of its `header`. The page needs a `<RecordTitle />`.
   A link with a value that a filter doesn't have finds nothing, and the list says which.
-- **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
+- **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} sources={[…]} />` in the page's `notes` (it names a source that
+  can't be read only when it is one of `sources`: those that can belong to a record of this page), `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
 - **Links to other records** are `<LinkedRecords links={[{ what: "Project", label, href }]} />`, the last section.
 - **A tab** inside a page replaces the history entry (`PageTabs`), so Back leaves the page. The tabs of a project don't: each is a page of its own.
@@ -701,14 +709,16 @@ the title and the properties under it, notes and brief, checklist, linked record
 - **The owner's task** is changed in place. The title, a property and a tick of the checklist save at once; Edit opens a form with the notes
   and, under More fields, the smaller ones (labels, do it on, estimate, waiting on, Jira, repository, branch, worktree, pull request, links,
   files), with one Save. What is typed there or into a comment stays in this browser until it is sent or discarded, so another task, Back
-  and a reload don't lose it.
+  and a reload don't lose it. If the task becomes an agent's meanwhile, the panel shows the text as "Typed and not saved", to copy or
+  discard; with something unsaved it can't be given to an agent here.
 - **Changes** (`change-task.ts`) go out one after another, each over the version that the one before left. When somebody else has changed
   the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so.
 - **An agent's task** can only be read, here, in Today and on the board; `PATCH` and `DELETE` refuse it with 403. Comments are open on every
-  task. Giving a task to an agent asks first, as only agents can change it then. One with a `## Brief` that no agent has begun offers
-  **Copy launch command**.
-- **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash.
-- The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place.
+  task. Giving a task to an agent asks first, as only agents can change it then.
+- **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash, as does
+  a panel whose task went there while it was open.
+- The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place and
+  no item has a link or code in it.
 - Missing, damaged and unreadable are told apart for every source: comments, roadmaps, missions, working agents, settings, the file itself.
 - **Today and a roadmap** open the same panel as a sheet over their page, with `?task=` in their address (`useRecordPanel("task", { form: "sheet" })`);
   on a phone it is the page.
@@ -1944,7 +1954,7 @@ fidelity to the design.
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
 then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
-("T-0008 · Work · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so

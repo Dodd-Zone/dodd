@@ -109,6 +109,7 @@ flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await panel(page).getByText("the lesson index is locked").first().waitFor();
   assert.equal(query(page), "?job=content-review");
+  await eventually(async () => assert.equal(await page.title(), "content-review · System · Jobs · Dodd"));
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the job"));
   if (phone) {
     await expectWholeScreen(panel(page), "the job takes the whole screen");

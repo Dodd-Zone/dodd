@@ -12,6 +12,7 @@ import type {
   StatusCounts,
 } from "@dodd/roadmaps/types";
 import { tallyWaiting, waitingText, type WaitingTally } from "@dodd/roadmaps/waiting";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { RenderedMarkdown } from "@/components/ui/RenderedMarkdown";
@@ -212,7 +213,7 @@ export function RoadmapDetailView({
         body: JSON.stringify(answerBody(choice, expected, expected ? requestIdFor(decisionId, expected) : undefined)),
       });
       const outcome = answerOutcome(res.status, (await res.json().catch(() => ({}))) as { error?: string; delivery?: { status?: string; error?: string } });
-      if (outcome.refresh) router.refresh();
+      if (outcome.refresh) void refreshWhenBack(router);
       if (outcome.message) setAnswerError(outcome.message);
     } catch (e) {
       setAnswerError(e instanceof Error ? e.message : String(e));

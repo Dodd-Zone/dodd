@@ -6,6 +6,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useReducer, useState, type MouseEvent } from "react";
 import { Button, InlineAlert, InlineConfirm, Key, Row, Tag, TextLink, Time } from "@dodd/ui";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ListPage } from "@/components/page/ListPage";
 import { useOpenRecord } from "@/components/page/use-open-record";
 import type { Loading } from "@/components/page/use-page-view";
@@ -85,7 +86,7 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
   const { hits, failed, searching, retry } = useTextHits(query.get("q") ?? "", view);
   const [again, readAgain] = useReducer((n: number) => n + 1, 0);
 
-  const readList = useCallback(() => router.refresh(), [router]);
+  const readList = useCallback(() => void refreshWhenBack(router), [router]);
   const readAll = useCallback(() => {
     readAgain();
     readList();
