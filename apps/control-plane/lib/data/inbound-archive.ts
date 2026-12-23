@@ -10,7 +10,10 @@ import "server-only";
 //
 // State, not cache: it lives in .dodd/inbound/archive.json beside the
 // scheduler state, because losing it un-archives everything. Keyed by
-// "<source>:<row key>".
+// "<source>:<row key>". Where the row asked for a decision, the entry also
+// records what it asked, so the Review history keeps it after the source stops
+// sending the row, and it keeps the entry it replaced, so an Undo brings that one
+// back as it was. An older Dodd ignores both fields.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -23,6 +26,37 @@ export interface ArchiveEntry {
   archivedAt: string;
   /** The row's age_iso when it was archived; later activity un-archives it. */
   activityAt: string | null;
+  /** What the row asked, as Dodd read it when it was archived. `null`: it asked for no decision.
+   *  "unknown": the source couldn't say. Absent: an older Dodd wrote the entry. */
+  decision?: ArchivedDecision | null | "unknown";
+  /** The entry this one replaced, for Undo. */
+  replaced?: ArchiveEntry;
+}
+
+/** How many Undo steps an entry can go back. */
+const UNDO_DEPTH = 3;
+
+/** An entry with no more than `depth` earlier ones behind it. */
+function withHistory(entry: ArchiveEntry, depth: number): ArchiveEntry {
+  const { replaced, ...own } = entry;
+  return replaced && depth > 0 ? { ...own, replaced: withHistory(replaced, depth - 1) } : own;
+}
+
+/** The decision request behind an archived row: what it asked, its title and the source's name. */
+export interface ArchivedDecision {
+  label: string | null;
+  title: string;
+  source: string;
+}
+
+const line = (s: string, max: number) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
+
+/** A recorded decision, cut and cleaned, or null. Both what is written and what is read pass through it. */
+export function asArchivedDecision(v: unknown): ArchivedDecision | null {
+  const d = v as Record<string, unknown> | null | undefined;
+  if (!d || typeof d !== "object" || typeof d.title !== "string" || typeof d.source !== "string") return null;
+  if (d.label !== null && typeof d.label !== "string") return null;
+  return { label: d.label === null ? null : line(d.label, 80) || null, title: line(d.title, 200), source: line(d.source, 80) };
 }
 
 export type ArchiveStore = Record<string, ArchiveEntry>;
@@ -67,7 +101,7 @@ export function isReturned(store: ArchiveStore, source: string, key: string, age
   return Number.isFinite(at) && Number.isFinite(was) && at > was && now - at < RETURNED_DAYS * 24 * 3600 * 1000;
 }
 
-/** An entry as the archive stores it, or null: what Undo may write back. */
+/** An entry as a request may name it for Undo, or null. It takes the times only: a request never says what a row asked. */
 export function asArchiveEntry(v: unknown): ArchiveEntry | null {
   if (!v || typeof v !== "object") return null;
   const e = v as Record<string, unknown>;
@@ -76,20 +110,45 @@ export function asArchiveEntry(v: unknown): ArchiveEntry | null {
   return { archivedAt: e.archivedAt, activityAt: e.activityAt };
 }
 
+/** The archive is there and can't be read: nothing may be written over it. */
+export class ArchiveUnreadableError extends Error {}
+
+/** The archive as a write starts from it. A missing file is an empty one. */
+function readToWrite(): Record<string, unknown> {
+  try {
+    const data = JSON.parse(fs.readFileSync(FILE, "utf8")) as unknown;
+    if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+  }
+  throw new ArchiveUnreadableError("The Inbound archive (.dodd/inbound/archive.json) can't be read, so nothing was changed. Repair the file or move it away.");
+}
+
 /** Archive or restore one row; returns the entry it replaced (null when there was none), so an Undo can put it back.
- *  Restoring with `previous` writes that entry back (a row that had returned after new activity returns again)
- *  instead of deleting it. */
-export function setArchived(source: string, key: string, archived: boolean, activityAt: string | null, previous: ArchiveEntry | null = null): ArchiveEntry | null {
-  const store = readArchive();
+ *  Restoring with `previous` brings the replaced entry back as it was (a row that had returned after new
+ *  activity returns again) instead of deleting it. `asked` is what the row asks as Dodd reads it now: null
+ *  for a routine row, "unknown" when it couldn't be read, and then what was recorded stays while the row
+ *  shows no new activity. */
+export function setArchived(source: string, key: string, archived: boolean, activityAt: string | null, previous: ArchiveEntry | null = null, asked?: ArchivedDecision | null | "unknown"): ArchiveEntry | null {
+  const store = readToWrite();
   const id = archiveKey(source, key);
-  const before = store[id] ?? null;
-  if (archived) store[id] = { archivedAt: new Date().toISOString(), activityAt };
-  else if (previous) store[id] = previous;
+  const found = store[id];
+  const before = found && typeof found === "object" ? (found as ArchiveEntry) : null;
+  let entry: ArchiveEntry | null;
+  if (archived) {
+    const decision = asked === "unknown" && before?.decision !== undefined && before.activityAt === activityAt ? before.decision : asked;
+    entry = { archivedAt: new Date().toISOString(), activityAt, ...(decision !== undefined ? { decision } : {}), ...(before ? { replaced: withHistory(before, UNDO_DEPTH - 1) } : {}) };
+  } else {
+    const kept = before?.replaced;
+    entry = previous && kept && kept.archivedAt === previous.archivedAt && kept.activityAt === previous.activityAt ? kept : previous;
+  }
+  if (entry) store[id] = entry;
   else delete store[id];
   const cutoff = Date.now() - KEEP_MS;
   for (const [k, e] of Object.entries(store)) {
-    if (Date.parse(e.archivedAt) < cutoff) delete store[k];
+    const at = (e as Partial<ArchiveEntry> | null)?.archivedAt;
+    if (typeof at === "string" && Date.parse(at) < cutoff) delete store[k]; // an entry that says no date stays
   }
   writeFileAtomic(FILE, JSON.stringify(store, null, 2) + "\n");
-  return before;
+  return before && withHistory(before, 0);
 }

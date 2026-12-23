@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+import { openExamples, ORIGIN } from "../lib/open-examples.mjs";
+import { eventually } from "../lib/page.mjs";
+
+const check = checkOn("row", "row-preset", "group-header", "disclosure");
 
 const boxes = (locator) => locator.evaluateAll((els) => els.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height, right: x + width, bottom: y + height }; }));
 const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;
@@ -418,7 +422,7 @@ describe("Rows", { concurrency: true }, () => {
       const at = await centre(row.locator(part));
       await page.evaluate(() => { history.replaceState(null, "", "/"); globalThis.doddEvents.length = 0; }); // setting the hash would scroll
       await page.mouse.click(...at);
-      assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open #n-3"], "#n-3"], part);
+      await eventually(async () => assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open #n-3"], "#n-3"], part));
       for (const how of ["ctrl", "middle"]) {
         if (how === "ctrl") await page.keyboard.down("Control");
         const [tab] = await Promise.all([page.context().waitForEvent("page"), page.mouse.click(...at, { button: how === "middle" ? "middle" : "left" })]);
@@ -513,17 +517,14 @@ describe("Rows", { concurrency: true }, () => {
   });
 
   check("row tips: the server's rows are taken over without a warning; a link is named by its title and described by the time in the zone passed in", async ({ page: built }) => {
-    // A page of its own with React's development build, which alone compares the attributes too. Its errors at load are another example's.
+    // A page of its own with React's development build, which alone compares the attributes too.
     const page = await built.context().newPage();
     const strict = await examplesPage({ strict: true });
-    await page.route("https://examples.test/**", (route) => route.fulfill({ contentType: "text/html", body: strict }));
-    await page.goto("https://examples.test");
-    await page.locator("main").waitFor();
-    await page.waitForTimeout(500);
+    await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: "text/html", body: strict }));
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => { if (["warning", "error"].includes(m.type())) errors.push(m.text()); });
-    const ex = (component, example) => page.locator(`[data-component="${component}"] [data-example="${example}"]`);
+    const ex = await openExamples(page, { sections: ["row", "row-preset"] });
     const row = (await many(ex, 10)).locator(".dodd-row").nth(2);
     await page.mouse.move(...await centre(row.locator(".dodd-time")));
     assert.deepEqual(await tips(page), [EXACT]);
