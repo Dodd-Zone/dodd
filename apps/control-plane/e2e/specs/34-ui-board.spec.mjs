@@ -94,7 +94,12 @@ describe("Board", { concurrency: true }, () => {
     await eventually(async () => assert.deepEqual([await sides(), await inView("atlas-142")], [["data-more-after"], true]));
     await keys(page, "Space", "End", "Space");
     await eventually(async () => assert.deepEqual([await sides(), await inView("atlas-142")], [["data-more-before"], true]));
-    const wide = await ex("board", "long-texts").locator("[data-part=card] *").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline").map((el) => el.outerHTML.slice(0, 80)));
+    // Measured on the text itself and against the card: a handle reaches into the card's padding, so the row it stands in is no measure.
+    const wide = await ex("board", "long-texts").locator("[data-part=card]").evaluateAll((all) => all.flatMap((card) => {
+      const frame = card.getBoundingClientRect();
+      const out = [...card.querySelectorAll("*")].filter((el) => { const r = document.createRange(); r.selectNodeContents(el); return [el, r].some((x) => { const b = x.getBoundingClientRect(); return b.width && (b.left < frame.left - 1 || b.right > frame.right + 1); }); });
+      return out.map((el) => el.outerHTML.slice(0, 80));
+    }));
     assert.deepEqual(wide, []);
   });
 
@@ -127,12 +132,17 @@ describe("Board", { concurrency: true }, () => {
       for (let i = 1; i <= 6; i += 1) await at("touchMove", from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6);
       await at("touchEnd");
     };
-    const x = 350; // the piece of the next column at the right edge
-    const [grip, card] = [await middle(handle(board, "ATLAS-142")), await middle(board.locator("[data-card=orbit-31]"))];
-    await drag(card, [40, card[1]]);
+    const columns = board.locator("[data-part=columns]");
+    // It starts at its open card, which stands in the last column.
+    const toStart = async () => { await columns.evaluate((el) => { el.scrollLeft = 0; }); await eventually(async () => assert.equal(await columns.evaluate((el) => el.scrollLeft), 0)); };
+    await toStart();
+    const card = await middle(board.locator("[data-card=orbit-31]"));
+    await drag(card, [20, card[1]]);
+    await eventually(async () => assert.ok((await columns.evaluate((el) => el.scrollLeft)) > 40, "the finger scrolled the columns"));
     assert.deepEqual(await events(), []);
-    await board.locator("[data-part=columns]").evaluate((el) => { el.scrollLeft = 0; });
-    await drag(grip, [x, grip[1]]);
+    await toStart();
+    const grip = await middle(handle(board, "ATLAS-142"));
+    await drag(grip, [350, grip[1]]); // to the piece of the next column at the right edge
     assert.equal((await events()).length, 1);
     assert.match((await events())[0], /^move:atlas-142:(doing|blocked)$/);
   }, { view: "phone" });

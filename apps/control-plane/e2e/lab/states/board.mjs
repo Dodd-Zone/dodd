@@ -14,13 +14,14 @@ export const P08 = {
   states: {
     default: { expect: ["To do", "Retry failed payouts after bank timeout", "last 14 days", "Not on the board:"] },
     "empty-column": { change: ({ ws }) => writeTask(ws, 28, { key: "ORBIT-70", title: "Drop the old event format", project: "ORBIT", owner: "ai", due: 12, priority: "p3", status: "doing" }), expect: ["Blocked", "No tasks"] },
-    "many-cards": { once: true, change: ({ ws }) => writeMany(ws, 1200), expect: ["Audit idempotency key TTL in webhook worker", "Not on the board:"] },
+    "many-cards": { once: true, change: ({ ws }) => writeMany(ws, 1200), expect: ["Audit idempotency key TTL in webhook worker", "Task 1 of many"] },
     "move-by-keyboard": { act: ({ page }) => lift(page, "ATLAS-142"), expect: (page) => page.locator("[data-column=blocked][data-drop]") },
     "move-fails": {
       act: async ({ page }) => { await answer(page, 500, { error: "The task's file can't be written now (EACCES). Try again." }); await lift(page, "ATLAS-142"); await page.keyboard.press("Space"); },
       expect: ["Not moved", "was not moved: The task's file can't be written now (EACCES). Try again."],
     },
     "changed-elsewhere": {
+      once: true,
       act: async ({ page, ws }) => {
         const task = (status) => ({ id: "T-0004", title: "Retry failed payouts after bank timeout", status, owner: "me", updated: new Date().toISOString() });
         await answer(page, 409, { error: "changed", current: task("waiting") });

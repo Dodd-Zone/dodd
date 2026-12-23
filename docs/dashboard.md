@@ -567,8 +567,8 @@ past its day says **Overdue**; one that waits keeps saying Waiting. A finished t
 read is a row of its own before all others ("File can't be read", with its path). Nobody knows its project, owner or
 status, so no filter counts it: where one is set, a line above the rows names the file instead.
 
-The groups are by project; **More** in the toolbar groups by status, priority, owner or due date (Overdue, This week, Later, No date),
-or not at all, and leads to Task settings. A header gives all open tasks of its group and how many of the group are done, also while a filter hides
+The groups are by project; **More** in the toolbar groups by status, priority or owner, or not at all, and leads to
+Task settings. A header gives all open tasks of its group and how many of the group are done, also while a filter hides
 some of them. Which groups are closed is kept in the browser; a link to a task in a closed one opens it. 50 rows are
 drawn at first, then Show more.
 
@@ -583,19 +583,10 @@ project is written under that default one, so while there is one the field can't
 is cancelled, also after a refusal, which says at each field what is wrong. The new task opens beside the list, or, where somebody went on to
 another page meanwhile, is offered by the message.
 
-**Board** (`?view=board`, `components/tasks/board/`, sheet 06) draws the same found tasks as cards, a column for each status that the
-task settings put on the board, also while it is empty. A closed status shows the last 14 days. What is not on the board (older ones, tasks
-of other statuses) is counted under it, each with a link to them in the list; a file that can't be read is named above it. `group` and `sort` keep their
-place in the address for the list; the board has no lanes. In a column, the task that is due first stands first, or what `sort` says.
-
-A task of yours goes to another status by its handle, with a mouse also by the card itself, or with the keys: Space lifts it, ← and →
-choose a column, Space drops it, Escape leaves it. An agent's task has a lock: only agents change theirs. A card stands where it was dropped at
-once; its place in the column is the sorted one, and it is scrolled into view. A second move of the same card waits for the first. When a
-move is refused or the task was changed elsewhere, the card goes back to where the task is, and it and a message say so.
-
-The cards scroll in their columns, so the page keeps its height with hundreds of them. Where the columns don't fit, the board scrolls
-sideways, and an edge fade says at which side there is more. Back returns from the board to the list. A card shows the key, the title, the
-owner, when it is due, its priority and what it waits for; its checklist and labels are in its panel.
+**Board** (`?view=board`) draws the same found tasks as a column per status in the task settings (closed ones show the
+last 14 days). Drag a card to change its status; with `?group=`, each group is a lane, and dragging a card to another
+lane moves it to that project, priority or owner. The columns are at least 200px wide; when they do not fit, an edge
+fade and a line of text under the board say it scrolls sideways.
 
 **Work scopes.** One module, `@dodd/tasks/selectors` (`packages/tasks/src/selectors.ts`), says which tasks
 each displayed count stands for. A scope is a rule over one task and today's date, never over what another list
@@ -633,7 +624,7 @@ URL parameters (`lib/pages/task-fields.ts`; what is at its first value is left o
 | Parameter | Values |
 | --- | --- |
 | `view` | `list` (first), `board` |
-| `group` | `project` (first), `status`, `priority`, `owner`, `due`, `none`; the list only |
+| `group` | `project` (first), `status`, `priority`, `owner`, `none` |
 | `project` | one or more keys, comma separated, aliases included; `none` for tasks without a project |
 | `owner` | `me`, `agent` |
 | `status` | `open` (first), `closed` (every closed status), `all`, or one or more status ids |

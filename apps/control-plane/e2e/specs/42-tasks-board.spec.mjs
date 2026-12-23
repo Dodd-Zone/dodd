@@ -61,9 +61,9 @@ async function holdChanges(page) {
 flow("board.look", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url(BOARD));
   assert.deepEqual(await heads(page), ["To do · 17", "Doing · 4", "Blocked · 1", "Waiting · 2", "Done · last 14 days · 15"]);
-  // An agent's task has its mark and no handle.
-  assert.deepEqual([await handle(page, "ATLAS-143").count(), await card(page, "ATLAS-143").getByRole("img", { name: "Read-only" }).count(), /Agent/.test(await card(page, "ATLAS-143").innerText())], [0, 1, true]);
-  assert.match((await card(page, "ATLAS-142").innerText()).replace(/\s+/g, " "), /ATLAS-142.*Retry failed payouts after bank timeout.*Me.*P1/);
+  // An agent's task has its mark and no handle. (textContent: a card outside of the window isn't drawn yet, and has no innerText.)
+  assert.deepEqual([await handle(page, "ATLAS-143").count(), await card(page, "ATLAS-143").getByRole("img", { name: "Read-only" }).count(), /Agent/.test(await card(page, "ATLAS-143").textContent())], [0, 1, true]);
+  assert.match((await card(page, "ATLAS-142").textContent()).replace(/\s+/g, " "), /ATLAS-142.*Retry failed payouts after bank timeout.*Me.*P1/);
   await expectAccessible(page);
   if (phone) await expectTargets(page, { scope: ".dodd-board", allow: "a" }); // a card's link is drawn over all of it
   for (const width of phone ? [360, 390] : [768, 1024, 1440, 1920, 2560]) {

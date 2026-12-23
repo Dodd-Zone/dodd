@@ -37,7 +37,7 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { HowThisWorks } from "@/components/ui/HowThisWorks";
 import { ProjectModal } from "@/components/tasks/ProjectModal";
-import { ProjectDot } from "@/components/tasks/Pickers";
+import { ProjectDot } from "@/components/tasks/ProjectDot";
 import { PathList } from "@/components/tasks/PathList";
 import { PROJECT_COLORS } from "@/lib/tasks-view";
 import { shortDateTime } from "@/lib/format/fixed-date";
