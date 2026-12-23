@@ -9,6 +9,7 @@
 
 import type { Metadata } from "next";
 import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
+import { checkTitle } from "./health-checks";
 import { sessionAgent } from "./session-agents";
 
 export const SITE_TITLE = "Dodd";
@@ -16,7 +17,7 @@ export const SITE_TITLE = "Dodd";
 export const TITLE_TEMPLATE = `%s · ${SITE_TITLE}`;
 
 /** The titles of the pages whose address is fixed. A trailing section follows a "·". Each uses the words its tab and
- *  rail show: the Knowledge destination's pages, "Next steps" (design review N10). */
+ *  rail show: the Knowledge destination's pages, "Versions and updates" (design review N10). */
 export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/": "Today",
   "/tasks": "Work · Tasks",
@@ -33,7 +34,6 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/library": "Knowledge · Library",
   "/library/lessons": "Knowledge · Lessons",
   "/library/proposals": "Knowledge · Proposals",
-  "/library/next": "Knowledge · Next steps",
   "/library/health": "Knowledge · Health",
   "/sessions": "Activity · Sessions",
   "/activity": "Activity · Feed",
@@ -96,6 +96,7 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
   "/review": [["item", bareId]],
   "/library": [["item", itemName]],
   "/library/lessons": [["lesson", asIs]],
+  "/library/health": [["problem", (v) => checkTitle(v) ?? v]],
   "/sessions": [["id", session], ["session", session]],
   "/system": [["job", asIs], ["pack", asIs]],
 };
