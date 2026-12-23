@@ -6,18 +6,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { EmptyState, TextLink } from "@dodd/ui";
 import { PageTitle } from "@/components/shell/TopBar";
-
-/** As it stands in the address: "%20" for a space. */
-const named = (part: string) => {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-};
+import { idOf } from "@/lib/pages/words";
 
 export default function RoadmapNotFound() {
-  const slug = named(String(useParams().slug ?? ""));
+  const slug = idOf(String(useParams().slug ?? ""));
   return (
     <>
       <PageTitle title="Roadmap not found" trail={[{ href: "/roadmaps", label: "Roadmaps" }]} />

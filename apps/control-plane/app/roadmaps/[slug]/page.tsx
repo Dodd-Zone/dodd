@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { RoadmapPage } from "@/components/roadmaps/RoadmapPage";
 import { loadRoadmapPage } from "@/lib/pages/roadmap";
-import { idOf } from "@/lib/pages/record-view";
+import { idOf } from "@/lib/pages/words";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
