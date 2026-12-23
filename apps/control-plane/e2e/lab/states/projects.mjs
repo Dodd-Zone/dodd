@@ -21,6 +21,7 @@ export const P16 = {
     empty: { write: config, expect: "No projects yet" },
     "no-match": { url: "/projects?q=nothing-like-it", expect: ["No projects match these filters", "Clear filters"] },
     "source-unreadable": { change: ({ block }) => block(".dodd/decisions"), expect: ["Some of this page can't be read: Decisions", "– waiting"] },
+    "question-damaged": { change: ({ put }) => put(".dodd/decisions/Q-damaged1.json", "{"), expect: ["Some of this page can't be read: Question Q-damaged1", "+ waiting", "– waiting"] },
     unreadable: { change: twin, expect: ["Projects can't be read", "Retry"], never: "Payments platform" },
     "old-data": {
       once: true,
