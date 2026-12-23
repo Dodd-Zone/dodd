@@ -37,7 +37,7 @@ interface Common {
   current: string;
   /** The page inside it, when there is one. */
   currentPage: string;
-  /** Live counts per page id (Inbound, Dodd status); hidden when null or 0. */
+  /** Live counts per page id (Inbound, Versions and updates); hidden when null or 0. */
   badges: Record<string, number | null>;
   packs: PhonePackGroup[];
   /** The workspace owner's name (identity card). */
@@ -143,7 +143,7 @@ export function MoreSheet({
               {packs.flatMap((pk) => {
                 // A pack's own pages, or its About page when it has none; the pack's id under each.
                 const own = pk.pages.filter((p) => p.id !== "about");
-                const rows = own.length ? own : [{ id: "about", label: pk.label, href: `/packs/${pk.id}` }];
+                const rows = own.length ? own : [{ id: "about", label: pk.label, href: `/system?tab=versions&pack=${pk.id}` }];
                 return rows.map((p) => (
                   <li key={`${pk.id}/${p.id}`}>
                     <Link href={p.href} className="phone-more-row phone-more-pack" onClick={onClose}>

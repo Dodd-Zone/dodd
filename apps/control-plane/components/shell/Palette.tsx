@@ -138,8 +138,8 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
     if (!only) {
       out.push(
         ...nav
-          .filter((p) => matches(q, p.label, p.id))
-          .map((p) => ({ key: `go:${p.id}`, group: "Go to" as const, label: p.label, glyph: "g", kbd: p.num || undefined, run: () => go(p.href) })),
+          .filter((p) => matches(q, p.name, p.label, p.id))
+          .map((p) => ({ key: `go:${p.id}`, group: "Go to" as const, label: p.name ?? p.label, glyph: "g", kbd: p.num || undefined, run: () => go(p.href) })),
       );
     }
     if (only !== "commands") {

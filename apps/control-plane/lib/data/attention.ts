@@ -223,15 +223,15 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
   }
 
   // --- Releases ---------------------------------------------------------
-  // One row for everything waiting: the Update button on Dodd status (/status) takes them all.
+  // One row for everything waiting: the update on System > Versions and updates takes them all.
   if (input.releases?.length) {
     const r = input.releases;
     items.push({
       id: `releases:${r.map((x) => `${x.name}@${x.to}`).join(",")}`,
       severity: "notice",
       title: r.length === 1 ? `${r[0].name} ${r[0].to} is out` : `${r.length} releases are out`,
-      reason: `${r.map((x) => `${x.name} ${x.from} -> ${x.to}`).join(", ")}; Update now on Dodd status stops the dashboard, upgrades and starts it again`,
-      href: "/status",
+      reason: `${r.map((x) => `${x.name} from ${x.from} to ${x.to}`).join(", ")}; Update now in Versions and updates stops the dashboard, upgrades and starts it again`,
+      href: "/system?tab=versions",
       source: "install",
     });
   }
@@ -463,7 +463,7 @@ function applyRule(rule: AttentionRule, inbound: InboundFeed | null): AttentionI
       } catch {
         return [{ id: rule.key, source: rule.module, severity: "notice",
           title: "Package attention check failed", reason: "See package configuration and provider logs.",
-          href: "/status" }];
+          href: "/system?tab=versions" }];
       }
     }
   }

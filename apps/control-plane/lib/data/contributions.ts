@@ -21,6 +21,7 @@ import { jobSources, listModules, loadWorkspaceConfig, moduleContributions, pack
 import { ROOT, WORKSPACE_ROOT, CACHE_ROOT } from "@/lib/config";
 import { loadDashboardProvider, type DashboardProvider } from "@/lib/dashboard-provider";
 import { resolveInboundSources, type InboundSource } from "@/lib/inbound-registry";
+import { readableRoots } from "@/lib/readable-roots";
 import { resolveAttentionRules, resolveOverviewTiles, type AttentionRule, type OverviewTile } from "@/lib/overview-registry";
 
 export interface Contributions {
@@ -41,9 +42,11 @@ export interface Contributions {
 /** `stamp`: null when a module couldn't be read. Its file can be readable again with the same date, so the next check reads anew. */
 let cached: { stamp: string | null; value: Contributions } | null = null;
 
+/** Also when its rights changed, which leaves the time of its content as it was. */
 const mtime = (p: string): string => {
   try {
-    return String(fs.statSync(p).mtimeMs);
+    const { mtimeMs, ctimeMs } = fs.statSync(p);
+    return `${mtimeMs}/${ctimeMs}`;
   } catch {
     return "-";
   }
@@ -87,13 +90,14 @@ export function recheckContributions(): void {
 
 export function contributions(): Contributions {
   if (cached && Date.now() - checkedAt < RECHECK_MS) return cached.value;
-  const { moduleRoots } = jobSources(ROOT, WORKSPACE_ROOT);
+  const named = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots;
+  const moduleRoots = readableRoots(named);
   const stamp = stampOf(moduleRoots);
   checkedAt = Date.now();
   if (cached?.stamp === stamp) return cached.value;
 
   const { modules, errors } = listModules(moduleRoots, { coreVersion: coreVersion(ROOT), workspaceRoot: WORKSPACE_ROOT, coreRoot: ROOT });
-  const both = errors.map((e) => `${e.job.replace(/^module:/, "")}: ${e.message}`);
+  const both = [...errors.map((e) => `${e.job.replace(/^module:/, "")}: ${e.message}`), ...named.filter((r) => !moduleRoots.includes(r)).map((r) => `${path.basename(path.dirname(r))}: its folder can't be opened`)];
   const problems = { inbound: [...both], overview: [...both] };
   const inboundDecls = [];
   const tileDecls = [];
