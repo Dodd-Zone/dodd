@@ -170,6 +170,8 @@ function placed(e: ActivityEvent): Pick<FeedDraft, "type" | "href" | "about"> | 
       return { type: "review", href: history(ref), ...(update ? { about: { kind: "project" as const, ref: update[1]! } } : {}) };
     }
     case "outcome": return { type: "review", href: null };
+    // A rejected report is deleted, and its line names none.
+    case "feedback": return { type: "review", href: ref ? history(`feedback:${ref}`) : null };
     case "inbox": return { type: "inbox", href: e.kind === "inbox.deleted" ? "/inbox" : `/inbox?note=${enc(ref)}` };
     // Only a start names its agent; for the others the loader looks it up.
     case "session": return { type: "session", href: null, about: { kind: "session", ref } };

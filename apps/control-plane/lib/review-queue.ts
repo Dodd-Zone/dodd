@@ -8,6 +8,7 @@
 // isn't counted. Text that agents wrote is quoted and cleaned here, so it can't pass for Dodd's own words.
 
 import type { Decision } from "@dodd/tasks";
+import type { FeedbackReport } from "@dodd/tasks/feedback";
 import type { PendingReview, ProposalItem, QueueItem } from "@dodd/lessons";
 import type { ProjectUpdateSummary } from "@dodd/project-context";
 import type { PendingGroup } from "@dodd/activation";
@@ -163,6 +164,11 @@ export type ReviewItemView =
      *  that can't be seen stand there as [U+202E]. The same field as in the history's item. */
     summary: string | null;
     evidence: ReviewEvidence;
+    /** What its source says about it in a word or an address, such as the page a report is about. `href`: a page of this dashboard. */
+    facts: { label: string; value: string; href: string | null }[];
+    /** Texts that are shown exactly as they were written, whole and not as Markdown: a feedback report's. Characters that can't be seen stand
+     *  there as in `summary`. `code`: technical text, whose lines are not wrapped. */
+    texts: { label: string; value: string; code: boolean }[];
     /** The fields that approving changes, where the store keeps the approved ones: a changed lesson. "" is none. */
     changes: { label: string; before: string; after: string }[];
     /** What this can't show, for the one who approves it; null when there is nothing to say. */
@@ -240,10 +246,12 @@ export interface ProposalRecord {
   changesAsked: ReviewQueueItem["changesAsked"];
 }
 export interface InboundRecord { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; activityAt: string | null }
+/** A report of an agent that waits. `title`: feedbackTitle; `expected`: feedbackDigest, all of it that is shown. */
+export interface FeedbackRecord { report: FeedbackReport; title: string; expected: string }
 
 interface Records {
   question: QuestionRecord; candidate: CandidateRecord; lesson: LessonRecord; update: UpdateRecord;
-  activation: ActivationRecord; proposal: ProposalRecord; inbound: InboundRecord; feedback: never;
+  activation: ActivationRecord; proposal: ProposalRecord; inbound: InboundRecord; feedback: FeedbackRecord;
 }
 export type ReviewRecord = { [K in ReviewKind]: { kind: K; record: Records[K] } }[ReviewKind];
 
@@ -470,10 +478,28 @@ const inbound: Adapter<InboundRecord> = {
   },
 };
 
-/** One per kind. Feedback has no store yet, so nothing hands it a record. */
+const feedback: Adapter<FeedbackRecord> = {
+  id: (r) => r.report.id,
+  toItem: ({ report: { at, by }, title }) => {
+    // Who it is and where it ran are the agent's own words, so the name stands in quotation marks.
+    const [, tool, session] = /^(claude|codex|antigravity):([\w-]+)$/.exec(by.session ?? "") ?? [];
+    return {
+      title: line(title) || "A report without a title", project: null, waitingSince: iso(at), state: WAITING,
+      askedBy: {
+        kind: "agent", ref: by.label ?? "agent", label: by.label ? `Agent ${quote(by.label, 80)}` : "An agent",
+        href: session ? `/sessions?${new URLSearchParams({ session: `${tool === "claude" ? "claude-code" : tool}:${session}` })}` : null,
+      },
+    };
+  },
+  actions: ({ report: { id }, expected }) => [
+    act("keep", "Keep", "Keeps the report in this workspace. Nothing is sent.", post(`/api/feedback/${id}`, { action: "keep", expected }), { primary: true }),
+    act("reject", "Reject", "Deletes the report for good. Only the time is kept, and that a report was rejected.", post(`/api/feedback/${id}`, { action: "reject", expected }), { needs: ["confirm"] }),
+  ],
+};
+
+/** One per kind. */
 export const ADAPTERS: { [K in ReviewKind]: Adapter<Records[K]> } = {
-  question, candidate, lesson, update, activation, proposal, inbound,
-  feedback: { id: () => "", toItem: () => { throw new Error("feedback has no store yet"); }, actions: () => [] },
+  question, candidate, lesson, update, activation, proposal, inbound, feedback,
 };
 export const REVIEW_KINDS = Object.keys(ADAPTERS) as ReviewKind[];
 const REJECT_TOGETHER: ReviewKind[] = ["candidate", "proposal"];
@@ -488,7 +514,7 @@ export const CALLS: Record<ReviewKind, [RegExp, string[] | null][]> = {
   activation: [[/^\/api\/activation$/, ["approve", "approve-restore", "approve-current"]]],
   proposal: [[/^\/api\/proposals$/, ["preview", "task", "issue", "lesson", "merge", "done", "reject"]], ASK_ROUTE],
   inbound: [[/^\/api\/inbound\/archive$/, null]],
-  feedback: [],
+  feedback: [[/^\/api\/feedback\/F-[0-9a-f]{12}$/, ["keep", "reject"]]],
 };
 export function isKnownAction(kind: ReviewKind, a: ReviewAction): boolean {
   const known = (c: ReviewCall) => c.method === "POST" && CALLS[kind].some(([path, names]) => path.test(c.path) && (names === null || names.includes(String(c.body.action))));
@@ -521,7 +547,7 @@ export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]
   question: ["Question", "Questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
   activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
 };
-const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback" };
+const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
 
 export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?: ReviewOwnerAction[]; notices?: ReviewNotice[]; unread?: ReviewUnread[] }): ReviewQueue {
   const items: ReviewQueueItem[] = [], held: ReviewQueueItem[] = [], unread = [...(input.unread ?? [])];
