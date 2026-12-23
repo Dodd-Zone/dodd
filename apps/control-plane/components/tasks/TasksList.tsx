@@ -6,14 +6,14 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps, type StatusName } from "@dodd/ui";
+import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps } from "@dodd/ui";
 import { categoryOfTask, isOpen, type TaskCategory } from "@dodd/tasks/derive";
-import { ListPage, type RowClock } from "@/components/page/ListPage";
+import { ListPage } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
 import { ViewTabs } from "@/components/page/ViewTabs";
 import { filterHref, NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
 import { matching, specOf } from "@/lib/pages/list-spec";
-import { groupOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
+import { groupOf, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
 import { counted, firstNames } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
 import { useDetailParam } from "@/lib/use-detail-param";
@@ -25,15 +25,6 @@ import { TaskDetail } from "./TaskDetail";
 const SHAPE = { view: one(["list", "board"], "list"), group: one([...TASK_GROUPS, NONE]) };
 
 const fileOf = (t: Task) => `content/${t.path}`;
-
-const KIND: Record<TaskCategory, StatusName> = { open: "todo", active: "running", waiting: "waiting", blocked: "blocked", closed: "done" };
-
-/** What the row says about the state of a task. One that is not started is late once its day has passed; one that waits keeps saying so. */
-function statusOf(t: Task, view: TasksView, { now, timeZone }: RowClock): { kind: StatusName; label: string } {
-  const is = categoryOfTask(t);
-  if (is === "open" && t.due && t.due < dateInZone(now, timeZone)) return { kind: "late", label: "Late" };
-  return { kind: t.status === "dropped" ? "skipped" : KIND[is], label: view.statuses.find((s) => s.id === t.status)?.label ?? t.status };
-}
 
 /**
  * A group's header: its name, how many of its tasks are found, and how far all of it is. What was dropped was never done, so it is not in the
@@ -113,7 +104,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
         <TaskRow
           key={t.id} {...clock} className={t.due === dateInZone(clock.now, clock.timeZone) ? "dodd-row-dated dodd-row-today" : "dodd-row-dated"} href={hrefOf(t.id)} linkProps={{ onClick: press(t.id) }} selected={t.id === task.value} recordKey={t.key ?? t.id}
           title={t.broken ? fileOf(t) : t.title} fault={t.broken ? "File can't be read" : undefined}
-          owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={statusOf(t, read, clock)}
+          owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={stateOf(t, read.statuses, dateInZone(clock.now, clock.timeZone))}
         />
       )}
       draw={board ? (tasks, { today, ...read }) => <BoardView tasks={tasks} today={today} meta={read} group={group} selected={task.value} onOpen={task.open} onChanged={refresh} /> : undefined}

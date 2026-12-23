@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import type { NavigationLike } from "@/lib/use-detail-param";
 
@@ -9,6 +10,7 @@ const SCROLLERS = [".page-container", ".app"];
 const scrollers = () => SCROLLERS.map((s) => document.querySelector(s));
 
 interface Place {
+  /** The row to focus: the one that was opened last. */
   href: string;
   limit: number;
   tops: number[];
@@ -31,6 +33,9 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
   const held = useRef<{ in: Element; row: number } | null>(null);
   const rows = () => Array.from(list.current?.querySelectorAll(".dodd-row") ?? []);
 
+  const path = usePathname();
+  const last = useRef("");
+  const leaving = useRef<{ key: string; limit: number } | null>(null);
   useLayoutEffect(() => {
     const key = placeKey();
     const kept = key && sessionStorage.getItem(key);
@@ -44,9 +49,13 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     const place = back.current;
     if (place && ready && limit >= place.limit) {
       back.current = null;
+      last.current = place.href;
       sessionStorage.removeItem(placeKey() ?? "");
-      rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
-      scrollTo(place.tops);
+      // Whoever types in the search by now stays there.
+      if (!document.activeElement?.matches("input")) {
+        rows().map((row) => row.querySelector<HTMLElement>(LINK)).find((a) => a?.getAttribute("href") === place.href)?.focus({ preventScroll: true });
+        scrollTo(place.tops);
+      }
     }
     // React reports no blur for an element it removes, so this still names one that is gone.
     const was = held.current;
@@ -56,6 +65,19 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     const all = rows();
     (all[Math.min(was.row, all.length - 1)]?.querySelector<HTMLElement>(LINK) ?? list.current)?.focus({ preventScroll: true });
   });
+
+  // Whoever leaves without a press on a row, such as with Forward, comes back to the place, too. Not from a list without rows, and not
+  // under the key of the page that comes next: the address changes before the list goes.
+  useLayoutEffect(() => {
+    const key = window.location.pathname === path ? placeKey() : null;
+    if (key) leaving.current = ready && !back.current ? { key, limit } : null;
+  });
+  useLayoutEffect(() => () => {
+    if (!leaving.current) return;
+    const { key, limit } = leaving.current;
+    const row = list.current?.contains(document.activeElement) ? document.activeElement!.closest(".dodd-row")?.querySelector(LINK)?.getAttribute("href") : null;
+    sessionStorage.setItem(key, JSON.stringify({ href: row ?? last.current, limit, tops: scrolled() } satisfies Place));
+  }, []);
 
   // Beside a record the list is narrower and its rows are higher; on a phone the record lies over it. The open row stays where it stood,
   // and once the record is closed, whoever has not scrolled meanwhile has the old place again, to the pixel.
@@ -91,12 +113,12 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
     const key = placeKey();
     const kept = key && sessionStorage.getItem(key);
     if (kept) sessionStorage.removeItem(key);
-    const last = opened.current?.id === id ? opened.current : null;
-    const place = last?.was ?? (kept ? (JSON.parse(kept) as Place).tops : null);
+    const beside = opened.current?.id === id ? opened.current : null;
+    const place = beside?.was ?? (kept ? (JSON.parse(kept) as Place).tops : null);
     queueMicrotask(() => {
       // The focus was in the record: it goes to the row of that one, not to the row that was opened first.
       if (!document.activeElement || document.activeElement === document.body) old.marked?.querySelector<HTMLElement>(LINK)?.focus({ preventScroll: true });
-      if (place && (old.covered || String(last?.now) === String(old.tops))) scrollTo(place);
+      if (place && (old.covered || String(beside?.now) === String(old.tops))) scrollTo(place);
       else keep(old.marked);
     });
   });
@@ -109,6 +131,7 @@ export function useListFocus(pageSize: number, ready: boolean, open?: string | n
       onClickCapture: (e: MouseEvent) => {
         const href = (e.target as Element).closest(LINK)?.getAttribute("href");
         const key = placeKey();
+        if (href) last.current = href;
         if (open || !href || !key || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         sessionStorage.setItem(key, JSON.stringify({ href, limit, tops: scrolled() } satisfies Place));
       },
