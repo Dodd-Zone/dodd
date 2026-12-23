@@ -1241,6 +1241,25 @@ a missing launcher, spawn error or timeout records a restart failure. CLI
 migration/doctor failures produce a failed receipt and nonzero exit. Neither
 command writes receipts with `--check` (release-tag fetching still occurs).
 
+**The update history's read** (`GET /api/install/history?limit=<1-100, default 20>`; the page above doesn't use it
+yet) lists past updates from those receipts, newest first, and stores nothing. It answers `{rows, total, lastCheck, unread}`:
+
+- **A row** is one attempt with its last state: `{id, at, by, outcome, what, reason}`. `by` is `dashboard` (the one-click
+  updater, also as `dodd update`) or `terminal` (`upgrade.mjs`). `outcome` is `updated`, `failed`, `rolled-back`,
+  `rollback-incomplete`, `restarted`, `blocked`, `running` or `stopped`. The last two are an attempt whose last record is
+  a step: `running` for 30 minutes after it, then `stopped`. A step dated more than 5 minutes ahead of the clock counts as
+  `stopped` at once. A rollback in a terminal upgrade is `failed`. A run with
+  nothing to install, or one you declined, is no row. A terminal run that was a step of a dashboard attempt is part of
+  that row; which finished ones count is the Feed's rule. The Feed has no row for a pack whose folder has a space in its
+  name, and this list has one. `id` holds the attempt's own id or time where it looks like one, else a hash.
+- **`reason`** is one of a few fixed sentences, or null: the receipt's own text, with its paths and names, is never
+  shown. A table in `lib/update-history.ts` picks the sentence by a part of the updater's message, the most serious
+  first; what it doesn't know reads "The update failed. Its receipt has the details." (or the words for its outcome).
+- **`what`** lists `{name, from, to}` for the core (`core`) and packs. A name that is not lower-case letters, digits,
+  hyphens and spaces is left out, and a version that is not `x.y.z` is null.
+- **`lastCheck`** is `{at, ok}` of the last release check, `ok` when every repository answered, or null before the first.
+- **`unread`** names a folder, a receipt or the check's record that can't be read; the others are still listed.
+
 **Update now** appears when a release of the core or a pack is waiting (a Needs
 you row links here too). It runs the preflight first (`GET /api/install/update`).
 The preview shows upgrade blockers, such as uncommitted changes in a single
