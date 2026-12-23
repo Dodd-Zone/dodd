@@ -229,11 +229,12 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     setTarget(null);
     at.scrollIntoView({ block: "start" });
     (phase ? at : at.querySelector("summary"))?.focus({ preventScroll: true });
+    // A link is followed once. Left in the address, closing a task would go back to it: the focus and the reader's place would be lost.
+    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
   });
   const go = (anchor: string) => (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    window.history.replaceState(null, "", `#${anchor}`);
     setTarget(anchor);
   };
 

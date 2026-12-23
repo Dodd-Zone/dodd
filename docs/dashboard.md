@@ -614,7 +614,7 @@ their tasks (press it for what it means) and, with more than one stream, a card 
 steps and shows Open (the default), Done or All; both are in the address, as is the open task (`?task=`). Each stream is a fold,
 open while it has open steps, with its count, its progress and its mission; a finished one is folded. A step is one row: its
 state, title, task key, pull requests, how late it is, or "Decide in Review" when a question waits for you. A row with a task
-opens it beside the page; a step without a task is no link. A dropped step is in no count and shows only under All. `j`/`k`
+opens it over the page, in the panel of the Tasks page; a step without a task is no link. A dropped step is in no count and shows only under All. `j`/`k`
 step through the rows, `#stream-<id>` and `#phase-<stream>-<phase>` open the stream they point into, and the page reads again
 by itself when a roadmap file changes. A stream, task or section that can't be read is named where it would stand, and the rest
 stays. An unknown roadmap answers 404.

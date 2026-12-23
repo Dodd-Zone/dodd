@@ -86,6 +86,10 @@ main > .dodd-page.dodd-roadmap { padding: 0 0 var(--dodd-space-xxl); }
   /* One line, never wrapped: a link there is higher than the line for a thumb, and stays centred on it instead of hanging into the title. */
   .rp-phase .dodd-row > [data-part='meta'] { order: -1; flex-wrap: nowrap; justify-content: flex-end; align-items: center; height: var(--dodd-type-meta-line); }
 }
+/* A task that is the page takes the page's own padding with it (dodd-record.css). */
+@media (max-width: 760px) {
+  main > .dodd-page.dodd-roadmap:has(> .dodd-over > .dodd-panel) { padding: 0; }
+}
 /* As the count of a list: in a narrow place the search field needs the room, and the total stands with the open filters. */
 @container (max-width: 480px) {
   .rp-total { display: none; }

@@ -135,6 +135,27 @@ flow("roadmap.panel-link", { server: "empty" }, async ({ page, go }) => {
   }
 });
 
+flow("roadmap.card-task", { server: "empty" }, async ({ page, go }) => {
+  // A stream's card is pressed, then a step: closing its task gives the focus back to the row, and the page stays where it was.
+  await go(url(SLUG, "?status=all"));
+  await cards(page).getByRole("link", { name: /Refunds/ }).click();
+  await eventually(async () => assert.ok(await fold(page, "Refunds").evaluate((d) => d.querySelector("summary") === document.activeElement)));
+  const step = titles(page).filter({ hasText: "Write the refund rules" });
+  await step.scrollIntoViewIfNeeded();
+  const at = await scrolled(page);
+  for (const close of [() => page.keyboard.press("Escape"), () => page.goBack()]) {
+    await step.click();
+    await page.locator('.dodd-panel[data-state="ready"]').waitFor();
+    await settled(page);
+    await close();
+    await panel(page).waitFor({ state: "detached" });
+    await eventually(async () => assert.equal(await focused(page), "Write the refund rules"));
+    await page.waitForTimeout(300);
+    assert.equal(await focused(page), "Write the refund rules", "the card's link is not followed again");
+    assert.deepEqual(await scrolled(page), at, "the page stays where it was");
+  }
+});
+
 flow("roadmap.keys", desktop, async ({ page, go }) => {
   await go(url());
   await titles(page).first().waitFor();
