@@ -1,0 +1,167 @@
+"use client";
+
+// Add project: a name, a key, what it is for and its folder. The colour, the logo and the rest are in the project's settings. Opened from the
+// Projects list and from Task settings. What is typed stays in this browser until the project is there or the
+// form is cancelled, also after closing and a reload. Browser tests: e2e/specs/29-projects-list.spec.mjs.
+
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Button, Dialog, Field, InlineAlert, InlineConfirm, PathPicker, Textarea, TextField } from "@dodd/ui";
+import { refreshWhenBack } from "@/components/page/use-refresh";
+import { leave, useKeptText } from "@/components/shell/leave-guard";
+import { toast } from "@/components/shell/ToastHost";
+import { addProject, ApiError, listFolder, statPaths, type FsListing, type TaskProject } from "@/lib/tasks-client";
+import { afterSending, useTyped } from "@/lib/typed-text";
+import { asKey, bodyOf, keyProblem, NEW_PROJECT, problemsIn, refusedAt, shownIn, type FieldName, type NewProject, type Problems } from "./new-project";
+
+const settingsOf = (key: string) => `/projects/${encodeURIComponent(key)}?tab=settings`;
+
+/** The folders the picker shows, and whether the chosen one is there. */
+function useFolders(dir: string) {
+  const [listing, setListing] = useState<FsListing | null>(null);
+  const [failed, setFailed] = useState<string>();
+  const [gone, setGone] = useState("");
+  const asked = useRef(0);
+  const browse = async (folder?: string) => {
+    const mine = ++asked.current;
+    setListing(null);
+    setFailed(undefined);
+    try {
+      const found = await listFolder(folder);
+      if (mine === asked.current) setListing(found);
+    } catch (e) {
+      if (mine === asked.current) setFailed(e instanceof TypeError ? "The dashboard did not answer" : (e as Error).message);
+    }
+  };
+  useEffect(() => {
+    if (!dir) return;
+    let live = true;
+    statPaths([dir]).then(({ kinds }) => { if (live && kinds[dir] === "missing") setGone(dir); }, () => {});
+    return () => { live = false; };
+  }, [dir]);
+  return { listing, browseError: failed, onBrowse: (folder?: string) => void browse(folder), missing: Boolean(dir) && gone === dir };
+}
+
+/**
+ * Open as long as it is rendered. `name`: what somebody already typed for it. `takenKeys`: as far as the page knows them; the server looks,
+ * too. `onCreated` hears of the project only while the dialog is still open; after that a toast says so and leads to it.
+ */
+export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?: string; takenKeys: readonly string[]; onCreated: (project: TaskProject) => void; onClose: () => void }) {
+  const router = useRouter();
+  const formId = useId();
+  const [form, setForm] = useTyped<NewProject>(name ? `add-project:${name}` : "add-project", NEW_PROJECT);
+  const [wrong, setWrong] = useState<Problems>({});
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  /** Counts the refusals, so that the first wrong field takes the focus once for each. */
+  const [refused, setRefused] = useState(0);
+  const sending = useRef(false);
+  const open = useRef(true);
+  const fields = useRef<HTMLFormElement>(null);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  useEffect(() => { if (refused) fields.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus(); }, [refused]);
+
+  const shown = shownIn(form, name, takenKeys);
+  const typed = JSON.stringify(form) !== JSON.stringify(NEW_PROJECT);
+  useKeptText(typed);
+  const folders = useFolders(shown.dir);
+  const set = (field: FieldName) => (to: string) => {
+    if (sending.current) return;
+    setFailed(null);
+    // The key is suggested from the name, so another name may be another key.
+    setWrong(({ [field]: _, key, ...rest }) => (key && field !== "key" && (field !== "name" || form.key !== null) ? { ...rest, key } : rest));
+    setForm((now) => ({ ...now, [field]: to }));
+  };
+  const refuse = (what: Problems) => {
+    setWrong(what);
+    setRefused((n) => n + 1);
+  };
+
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sending.current) return;
+    const problems = problemsIn(shown, takenKeys);
+    if (Object.keys(problems).length) return refuse(problems);
+    sending.current = true;
+    setBusy(true);
+    setFailed(null);
+    setWrong({});
+    // Back changes the address at once, and this page is still there until the other one is drawn.
+    const from = window.location.pathname;
+    const stays = () => open.current && window.location.pathname === from;
+    try {
+      const project = await addProject(bodyOf(shown, takenKeys));
+      setForm(afterSending(form, NEW_PROJECT));
+      const label = `Added ${project.key} · ${project.name}`;
+      if (stays()) {
+        toast(label);
+        onCreated(project);
+      } else {
+        const href = settingsOf(project.key);
+        toast(label, { action: { label: "Open", onSelect: () => leave(() => router.push(href), new URL(href, window.location.href)) } });
+      }
+      // Also when onCreated went to another page: Back would show the list from before.
+      void refreshWhenBack(router);
+    } catch (e) {
+      const { fields: at, rest } = refusedAt(e instanceof ApiError ? e.issues : []);
+      const known = Object.values(at);
+      const unanswered = e instanceof TypeError;
+      const why = [...known, ...rest].join(" ") || (e as Error).message;
+      if (!stays()) {
+        toast(unanswered ? `The dashboard did not answer, so it is not known whether ${shown.key} was added.` : `${shown.key} was not added: ${why}`, { tone: "error" });
+        return;
+      }
+      if (known.length) refuse(at);
+      if (unanswered) setFailed("The dashboard did not answer, so it is not known whether the project was added. Look in the list before you try again.");
+      else if (rest.length || !known.length) setFailed(`The project was not added: ${rest.join(" ") || why}`);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+  const give = () => {
+    // While it is being sent there is nothing to give up any more: then it only closes.
+    if (!sending.current) setForm(NEW_PROJECT);
+    onClose();
+  };
+
+  return (
+    <Dialog
+      className="dodd-add-project" title="Add project" start={first} onClose={onClose}
+      footer={(
+        <>
+          {failed ? <InlineAlert tone="error" text={failed} /> : null}
+          <div data-part="buttons">
+            {typed && !busy ? (
+              <InlineConfirm
+                question="Discard what you typed?" confirmLabel="Discard" cancelLabel="Keep editing" tone="destructive" open={discarding} onOpenChange={setDiscarding}
+                trigger={<Button variant="quiet">Cancel</Button>} onConfirm={give}
+              />
+            ) : <Button variant="quiet" onClick={give}>Cancel</Button>}
+            {discarding ? null : <Button variant="primary" type="submit" form={formId} busy={busy} busyLabel="Adding…">Add project</Button>}
+          </div>
+        </>
+      )}
+    >
+      <form ref={fields} id={formId} noValidate onSubmit={(e) => void create(e)}>
+        <Field label="Name" required error={wrong.name}>
+          <TextField ref={first} value={shown.name} maxLength={80} readOnly={busy} onChange={(e) => set("name")(e.target.value)} />
+        </Field>
+        <Field label="Key" required error={wrong.key ?? keyProblem(shown.key, takenKeys)} help={`Tasks in it are numbered ${shown.key || "KEY"}-1, ${shown.key || "KEY"}-2 and so on. The key can't change later.`}>
+          <TextField mono value={shown.key} maxLength={10} autoCapitalize="characters" spellCheck={false} readOnly={busy} onChange={(e) => set("key")(asKey(e.target.value))} />
+        </Field>
+        <Field label="Description" error={wrong.description} help="What belongs in this project">
+          <Textarea rows={2} value={shown.description} maxLength={500} readOnly={busy} onChange={(e) => set("description")(e.target.value)} />
+        </Field>
+        <Field label="Folder" error={wrong.dir} help="Where its files are on this computer. A task's files open there.">
+          <PathPicker foldersOnly value={shown.dir} onValueChange={set("dir")} disabled={busy} {...folders} />
+        </Field>
+      </form>
+    </Dialog>
+  );
+}
