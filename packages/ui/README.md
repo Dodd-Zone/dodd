@@ -691,7 +691,8 @@ React only. The choices for one record, for the `footer` of a Side panel or the 
 | **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
 
 - `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
-  Return the promise of the work (an `async` function does): until it settles, the bar sends nothing more, also when `busy` comes late.
+  Return the promise of the work (an `async` function does): until it settles, or `state` is `failed` or `open` again, the bar sends nothing more, also when
+  `busy` comes late. So it must settle, also when no answer comes: give the request a time limit (`AbortSignal.timeout`), and say `uncertain` then.
 - States of the host: `open`, `busy`, `applied`, `already` (nothing was written again), `failed` (everything typed and ticked stays, and "Try “Decline” again"
   sends the same once more, until something is ticked or typed; with `children` there is no such button, as the bar can't see what changed in them) and
   `uncertain` (no answer came: only "Check again", never a second decision). The bar adds two of its own: a question, and a changed revision.

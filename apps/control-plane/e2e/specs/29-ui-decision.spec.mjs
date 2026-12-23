@@ -361,10 +361,32 @@ describe("Decision bar", { concurrency: true }, () => {
     await settled(page);
     await button("Decline").click();
     assert.deepEqual(await events(), ["late approve"]);
-    await page.evaluate(() => globalThis.doddWorked());
+    await page.evaluate(() => globalThis.doddWorked[0]());
     await settled(page);
     await button("Decline").click();
     assert.deepEqual(await events(), ["late approve", "late decline"]);
+  });
+
+  check("a failure opens the choices although the work never ended, and an old end does not open them for a newer decision", async ({ page, ex, events }) => {
+    await standStill(page);
+    const bar = ex("decision-bar", "a-host-that-is-late");
+    const button = (name) => bar.getByRole("button", { name, exact: true });
+    const state = async (next) => { await page.evaluate((s) => globalThis.doddLate(s), next); await bar.locator(`.dodd-decision[data-state=${next}]`).waitFor(); await settled(page); };
+    const worked = async (n) => { await page.evaluate((i) => globalThis.doddWorked[i](), n); await settled(page); };
+    await bar.getByRole("checkbox").check();
+    await settled(page);
+    await button("Approve").click();
+    await state("busy");
+    await state("failed");
+    await button("Decline").click();
+    assert.deepEqual(await events(), ["late approve", "late decline"], "the failure was the answer to the first");
+    await worked(0);
+    await button("Approve").click();
+    assert.equal((await events()).length, 2, "the second is still on its way");
+    await worked(1);
+    await button("Approve").click();
+    assert.equal((await events()).at(-1), "late approve");
+    assert.equal((await events()).length, 3);
   });
 
   check("a question comes in the place of the choices; Escape gives them back and does not close the panel", async ({ page, ex, events }) => {

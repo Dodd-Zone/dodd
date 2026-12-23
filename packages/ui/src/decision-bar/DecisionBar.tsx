@@ -55,7 +55,8 @@ export interface Decision {
 
 export interface DecisionBarProps {
   choices: readonly DecisionChoice[];
-  /** The one thing the bar does. Set `state` to `busy` in it, and return the promise of the work: until it settles, nothing more is sent. */
+  /** The one thing the bar does. Set `state` to `busy` in it, and return the promise of the work: until it settles, or `state` is
+   *  `failed` or `open` again, nothing more is sent. It must settle, also when no answer comes: give the work a time limit. */
   onDecide: (decision: Decision) => void | Promise<unknown>;
   /** `uncertain`: no answer came, so it may have been applied. The choices are then not offered again. */
   state?: DecisionState;
@@ -113,7 +114,10 @@ function Bar(props: DecisionBarProps): ReactElement {
   const [last, setLast] = useState<string | null>(null);
   /** The failure was of the revision before. */
   const [over, setOver] = useState(false);
-  const sent = useRef(false);
+  /** The decision that the host still works on. Each has a token of its own, so that an old promise does not end a newer one. */
+  const sent = useRef<symbol | null>(null);
+  // The host has given its answer, also where its promise is still on the way.
+  useLayoutEffect(() => { if (state === 'failed' || state === 'open') sent.current = null; }, [state]);
 
   const ended = state === 'busy' || state === 'applied' || state === 'already' || state === 'uncertain';
   const phase = ended ? state : revision !== read ? 'stale' : over ? 'open' : state;
@@ -140,11 +144,12 @@ function Bar(props: DecisionBarProps): ReactElement {
   };
   const decide = (choice: DecisionChoice) => {
     if (sent.current || missing(choice)) return; // a second press before the page has changed, or while the host still works on the first
-    sent.current = true;
+    const token = Symbol(choice.id);
+    sent.current = token;
     setLast(choice.id);
     const decision = { choice: choice.id, revision, checks: ticked.filter((t) => checks.some((c) => c.id === t)), note: noted.trim(), text: choice.field ? (texts[choice.id] ?? '').trim() : '' };
     // An error of the host is still reported as its own.
-    void (async () => { try { await onDecide(decision); } finally { sent.current = false; } })();
+    void (async () => { try { await onDecide(decision); } finally { if (sent.current === token) sent.current = null; } })();
   };
 
   // A question whose choice lost what it needs is not asked any more.

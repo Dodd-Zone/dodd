@@ -182,12 +182,15 @@ function LiveReview(): ReactElement {
     </div>
   );
 }
-/** A host that asks something of its own before it says `busy`. The test says when that is over. */
+/** A host that asks something of its own before it says `busy`. The test says when the work on each decision is over, and what the state is. */
 function LateBusy(): ReactElement {
+  const [state, setState] = useState<DecisionState>('open');
+  const host = globalThis as { doddWorked?: (() => void)[]; doddLate?: (state: DecisionState) => void };
+  host.doddLate = setState;
   return (
     <DecisionBar
-      label="Decision, late busy" choices={LESSON} checks={REVIEWED} note={NOTE}
-      onDecide={async (d) => { emit(`late ${d.choice}`); await new Promise<void>((done) => { (globalThis as { doddWorked?: () => void }).doddWorked = done; }); }}
+      label="Decision, late busy" choices={LESSON} checks={REVIEWED} note={NOTE} state={state}
+      onDecide={async (d) => { emit(`late ${d.choice}`); await new Promise<void>((done) => { (host.doddWorked ??= []).push(done); }); }}
     />
   );
 }
