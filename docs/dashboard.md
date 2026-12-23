@@ -905,10 +905,20 @@ read, has damaged front matter or is over 2 MB (links only) keeps its check from
 approved yet, a damaged `content.yaml` (mission statuses) and the skill folders, project files, `MEMORY.md` and known
 issues behind the other checks. A file that isn't there is no fault.
 
-**Lessons** (`/library/lessons`) is the learning loop's review page. One switch,
-Candidates | Lessons | Recurring (Q98), with counts; a line above it states the intake
-policy and links to the changes that wait for approval (lesson approval moves to Review):
-- **Candidates:** queued by the lessons-intake job. Edit each one, then Accept,
+**Lessons** (`/library/lessons`) lists on the page kit what the agents have learned and whether it works, in groups:
+*Waiting for approval* (no session gets it yet), *Recurring* (its problem came back since it was last made stronger),
+*Working*, *Never used* (no session ever got it) and *Not in use* (superseded or retired). A row has the lesson's id and
+title, how it is delivered, its deliveries in 14 days, its recurrences, and when a session last got it. `q`, `status`
+(`waiting`, `recurring`, `working`, `unused`, `inactive`), `category` and `lesson`, the open one, are in the address.
+- **The open lesson** stands beside the list above 1240px, in a sheet below that, and on a full page with Back on a
+  phone: the summary, how sessions get it, each recurrence with the session log that names it, the proposed escalation,
+  its file and its `sources:` (copy, show in Explorer). **Verified** sets `last_verified` to today. **Escalate** applies a
+  proposed rung 4 or 5, asks first, and is approved at once; a lesson with a change that waits for approval has
+  **Review** in place of Escalate. Neither button is there while the lesson's file is missing, not valid or can't be read.
+- **What can't be read** is named above the rows: a lesson file that is not valid, the log of the deliveries
+  (`.dodd/lessons/fired.jsonl`) or the queue. The numbers that come from it are "–", and the lesson's state is "Unknown".
+  While lessons are paused, a line says so and every lesson waits for approval. Opening the page writes nothing.
+- **Candidates** (`?tab=queue`, linked above the list with their number): queued by the lessons-intake job. Edit each one, then Accept,
   Merge into a lesson, or Reject. Each shows where it came from (copy the full
   path, or show it in Explorer), its detail, and a suggestion when `dodd:improve`
   left one: **Use the suggested draft** fills the fields. `?suggested=<action>`
@@ -916,14 +926,8 @@ policy and links to the changes that wait for approval (lesson approval moves to
   candidates the weekly budget did not offer yet (at most 5 are offered in any
   7 days), in the order they will be offered, each with **Admit now**; a
   candidate seen in several sessions says so ([lessons.md](lessons.md), "The queue").
-- **Lessons:** each with its delivery rung, 14-day injections and recurrences,
-  its file and its `sources:` (each with copy and show in Explorer), and a
-  Verified button.
-- **Recurring:** lessons whose problem came back, with the proposed escalation
-  and an Escalate button for rungs 4 and 5 (refused while the lesson has a
-  change waiting for approval; otherwise applied and approved at once).
 - **Lesson approval** moved to Review in v0.53 (Q84): `/review/lessons` (frames 0161 and
-  0129); `/library/lessons?tab=pending` redirects there, and the line above the Lessons switch links there. The waiting changes are a narrow
+  0129); `/library/lessons?tab=pending` redirects there, and a line above the Lessons list links there. The waiting changes are a narrow
   list; the selected one (`?lesson=<id>`, else the first) sits beside it (on a phone it opens on
   its own, with Back), with the approved and proposed value of every changed field (a new
   lesson says "No approved version" once and lists each field with its proposed value), the
@@ -935,7 +939,7 @@ policy and links to the changes that wait for approval (lesson approval moves to
   block stays in reach at the foot of the window. Sessions use the last approved
   version until then. `POST /api/lessons/<id>` with `action: "approve"` accepts
   only a same-origin request from this page (403 otherwise; 409 when the lesson
-  changed since the page loaded). **Accept** on the Candidates tab approves the
+  changed since the page loaded). **Accept** on a candidate approves the
   new lesson in the same request. With no approval state on this machine
   (or a damaged one) no lesson is injected, and the tab offers **Approve current
   lessons**: the set it approves, as committed at git HEAD (`POST /api/lessons`
@@ -1989,9 +1993,9 @@ notice; newest first within a severity.
 | `tasks:due-today` | notice | Tasks due today. |
 | `tasks:ready-for-agent` | notice | Owner `ai`, a status in the `open` category, with a `## Brief`. |
 | `sessions:untracked` | notice | Untracked interactive sessions in the last 7 days. |
-| `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the Recurring tab. |
+| `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the recurring lessons. |
 | `lessons:candidates` | notice | Lesson candidates waiting on the Lessons page. |
-| `lessons:approvals` | notice | Lesson changes waiting for approval. Opens the Pending tab. |
+| `lessons:approvals` | notice | Lesson changes waiting for approval. Opens Review > Lessons. |
 | `lessons:errors` | notice | Lesson files that do not validate (left out of the hooks). |
 | `reports:today` | notice | Unread reports dated today. |
 | module rules | varies | For example the GitHub module's `review-requests`: pull requests awaiting your review. |

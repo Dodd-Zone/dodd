@@ -16,15 +16,12 @@
 .kn-seg-btn:hover { color: var(--fg); background: var(--surface-3); }
 .kn-seg-btn[aria-current="true"], .kn-seg-btn[aria-current="page"] { background: var(--surface-2); color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
 .kn-seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.kn-seg-count { color: var(--fg-3); font: 500 12px var(--font-mono); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 760px) { .kn-seg-btn { min-height: 44px; padding: 0 16px; } }
 
-/* ---- Lessons: the intake line, the one switch, candidates beside their detail (frame 0168) ---- */
+/* ---- Lessons: the intake line, candidates beside their detail (frame 0168) ---- */
 .kn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5) var(--space-6); border-bottom: 1px solid var(--line); padding-bottom: var(--space-5); }
 .kn-intake { flex: 1 1 320px; margin: 0; color: var(--fg-3); font: 500 12px/1.6 var(--font-mono); max-width: none; }
-.kn-waits { flex: none; color: var(--ok); font: 600 13px var(--font-sans); text-decoration: none; display: inline-flex; align-items: center; min-height: 32px; }
-.kn-waits:hover { text-decoration: underline; }
 
 .kn-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 .kn-split[data-detail] .kn-list { display: none; }
@@ -32,7 +29,6 @@
 .kn-split[data-solo] { grid-template-columns: minmax(0, 1fr); }
 .kn-back { display: inline-flex; align-items: center; min-height: 44px; color: var(--fg-2); text-decoration: none; margin-bottom: var(--space-4); }
 .kn-back:hover { color: var(--fg); }
-.kn-empty { margin: 0; padding: var(--space-6); border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); color: var(--fg-3); }
 @media (min-width: 1241px) {
   .kn-split { grid-template-columns: minmax(0, 1fr) minmax(420px, 46%); }
   .kn-split[data-solo] { grid-template-columns: minmax(0, 1fr); }
@@ -64,11 +60,8 @@
   .kn-row-seen { grid-column: 1; }
   .kn-row-sug { display: none; }
   .kn-bar { flex-direction: column; align-items: stretch; }
-  .kn-bar .kn-seg { max-inline-size: 100%; flex-wrap: wrap; }
-  .kn-bar .kn-seg-btn { flex: 1 0 auto; justify-content: center; padding-inline: 8px; }
   .kn-intake { flex: none; }
   .kn-seg { align-self: flex-start; }
-  .kn-waits { min-height: 44px; }
 }
 
 /* ---- Health: one page of bands (frame 0170) ---- */
@@ -86,5 +79,4 @@
   .ll-path a.ll-source { display: inline-flex; align-items: center; min-height: 44px; }
   .ll-path { gap: 0 var(--space-3); }
   .ll-actions .btn.tiny, .ll-actions .btn, .ll-actions select, .ll-page .btn.tiny, .lh-page .btn.tiny, .ll-page .btn, .lh-page .btn { min-height: 44px; }
-  .ll-page .ll-chips { gap: var(--space-3); }
 }
