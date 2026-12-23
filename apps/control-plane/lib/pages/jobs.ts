@@ -3,12 +3,12 @@
 
 import os from "node:os";
 import path from "node:path";
-import { loadWorkspaceConfig, type LoadedWorkspaceConfig } from "@dodd/jobs";
+import { loadWorkspaceConfig, type LoadedWorkspaceConfig, type RestartReason } from "@dodd/jobs";
 import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { listPacks } from "@/lib/data/packs";
 import { inJobOrder, sourceForDir, type JobSource } from "@/lib/job-groups";
-import { allJobsPaused, jobsWithState, workspaceConfigStatus } from "@/lib/jobs";
-import { loadJobsConfig } from "@/lib/scan";
+import { allJobsPaused, jobsWithState, restartReasons, workspaceConfigStatus } from "@/lib/jobs";
+import { jobDefinitions, loadJobsConfig } from "@/lib/scan";
 import { schedulerRunning, schedulerState } from "@/lib/scheduler-state";
 import type { JobState, JobSummary } from "@/lib/types";
 import { pageLoader, type PageError } from "./page-view";
@@ -22,6 +22,9 @@ export interface JobAbout extends Pick<JobState, "description" | "runner"> {
 export interface ListedJob extends Pick<JobSummary, "id" | "name" | "state" | "invalid"> {
   source: JobSource;
   about: JobAbout | null;
+  /** The definition on the disk takes effect only after Dodd is started again: its config.yaml was "changed" since the start, or the
+   *  job was "added" since, and then it has no `state` yet. Null: nothing waits for a restart, or it is not known. */
+  restart: RestartReason | null;
 }
 export interface JobsView {
   rows: ListedJob[];
@@ -42,7 +45,7 @@ function plain(text: string): string {
 
 function definitions() {
   try {
-    return loadJobsConfig();
+    return jobDefinitions();
   } catch (err) {
     throw new Error(`The folders of the jobs can't be read: ${plain((err as Error).message)}`);
   }
@@ -69,18 +72,20 @@ export const loadJobsPage = pageLoader("Jobs", BLANK, () => {
   };
 
   const packs = read("Packs", "All jobs stand under Core.", () => listPacks().map(({ id, label, dir }) => ({ id, label, dir })), []);
-  const { states, paused, configError } = read("Run state", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
+  const found = definitions();
+  const { states, restart, paused, configError } = read("Run state", "Which jobs are on, whether all are paused, their schedules and their runs are not known.", () => ({
     states: new Map(jobsWithState().map((s) => [s.name, s as JobState])),
+    restart: restartReasons(found.jobs),
     paused: allJobsPaused() as boolean | null,
     configError: workspaceConfigStatus().error,
-  }), { states: new Map<string, JobState>(), paused: null, configError: null });
+  }), { states: new Map<string, JobState>(), restart: new Map<string, RestartReason>(), paused: null, configError: null });
 
-  const jobs = Object.entries(definitions()).map(([id, config]): ListedJob => {
+  const jobs = Object.entries(loadJobsConfig(found)).map(([id, config]): ListedJob => {
     const invalid = config.invalid ? plain(String(config.invalid)) : undefined;
     if (invalid) partial.push({ name: id, reason: invalid, item: true });
     const state = states.get(id) ?? null;
     const about = state ?? (invalid ? null : fromDefinition(id, config, loadWorkspaceConfig(WORKSPACE_ROOT)));
-    return { id, name: String(config.name), state, about, invalid, source: sourceForDir(typeof config.defDir === "string" ? config.defDir : null, packs) };
+    return { id, name: String(config.name), state, about, invalid, restart: invalid ? null : restart.get(id) ?? null, source: sourceForDir(typeof config.defDir === "string" ? config.defDir : null, packs) };
   });
   const { state = "unknown", reason = null, message = null } = schedulerState() ?? {};
   return {
