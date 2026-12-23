@@ -16,6 +16,8 @@ export interface SheetProps extends Omit<ComponentPropsWithRef<'dialog'>, 'title
   cross?: boolean;
   /** Other buttons, before that one. */
   actions?: ReactNode;
+  /** What stays at the lower edge while the content scrolls. */
+  footer?: ReactNode;
   /**
    * What has the focus at first. Without it, the first control of the content, else the button that closes the sheet. When the sheet opens
    * without a press while somebody types in the page, only a text field given here takes the focus; else the sheet itself has it.
@@ -35,7 +37,7 @@ const isPressed = (): boolean => /^(?:click|key|mouse|pointer|submit|touch)/.tes
  * is out of reach for keys and screen readers, and Back closes it. The focus goes back by itself. Its presses stay its own.
  * Style it with `sheet.css` and `button.css`, with a cross also `tooltip.css`.
  */
-export function Sheet({ title, onClose, done = 'Close', cross = false, actions, start, className, children, ref, onClick, onKeyDown, ...rest }: SheetProps): ReactElement {
+export function Sheet({ title, onClose, done = 'Close', cross = false, actions, footer, start, className, children, ref, onClick, onKeyDown, ...rest }: SheetProps): ReactElement {
   const dialog = useRef<HTMLDialogElement>(null);
   const dialogRef = useMergedRef(dialog, ref);
   const body = useRef<HTMLDivElement>(null);
@@ -132,6 +134,7 @@ export function Sheet({ title, onClose, done = 'Close', cross = false, actions, 
           </span>
         </div>
         <div ref={body} data-part="body">{children}</div>
+        {footer ? <div data-part="foot">{footer}</div> : null}
       </div>
     </dialog>
   );

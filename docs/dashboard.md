@@ -568,7 +568,7 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
-  A filter named `project` shows the names of the projects beside their keys.
+  A filter named `project` shows the names of the projects beside their keys. The `title` (or `name`) of the open row is what the browser's tab says, also after a new reading and for a row that the filters leave out; a record panel says the title of its `header`. The page needs a `<RecordTitle />`.
   A link with a value that a filter doesn't have finds nothing, and the list says which.
 - **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} />` in the page's `notes`, `ties.now` in its
   rows, and `TiesContext` for the record. It is read after the page, with every reading of it and once a minute.
@@ -1656,7 +1656,7 @@ where a tool keeps its data. The page only reads, and opening it writes nothing.
 - **Folders are shown short**: `~/…` inside your home folder, from the workspace when it reads only homes of its own, else the last
   three parts. Full paths never reach the browser.
 
-**Feedback reports** (`/api/feedback`; the dialog and the list come with the redesign): what the
+**Feedback reports** (`/api/feedback`; the dialog is below, the list comes with the redesign): what the
 user or an agent writes down as wrong or missing in Dodd. Each report is one folder,
 `.dodd/feedback/<id>/`, with `report.json` and, if the user added one, the picture. **Nothing is
 sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ignores the folder.
@@ -1674,6 +1674,24 @@ sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ign
   (the MCP tool `feedback_report`) waits until `POST /api/feedback/<id> { action: "keep" | "reject",
   expected: <digest> }`; reject deletes it for good. At most 20 wait at a time. The one that waits is an item of
   [Review](#review-review), where it is read and kept or rejected.
+
+**The Feedback dialog** opens from the menu's footer, from More on a phone and from the palette.
+It asks for the kind, what happened and what was expected, shows the page and record it was opened from
+as a row that can be taken off, takes one picture that the user chooses or pastes (Dodd never takes one) and shows
+the technical details as text that can be changed or emptied. "Keep in workspace" (or Ctrl+Enter) saves
+the report; nothing is sent.
+- What was typed stays when the dialog is closed (Escape, Back, the cross, a press beside it) and the
+  texts also survive a reload and are the same in another tab (the browser's `localStorage`), until the
+  report is kept or "Cancel" gives them up; "Cancel" asks first. The picture stays until the page is
+  reloaded. A save that fails says why and keeps everything.
+- The technical details start as Dodd's version, the system (`Windows 11, Node 26`), the page's name,
+  the packs and the page's last errors. They never hold a token, a folder, a person's name or the name of
+  a task or project: `GET /api/feedback/context` names a pack only when it is in the public catalog and
+  counts the others, and an error is one line made of known words: the time, then either a method, the
+  route of the API with `:id` for every part a caller names, and the status (500 and more, or "no
+  answer"), or the kind of an error. No message and no query. The last 10 are held in memory until a reload.
+- The record is the address without a typed search (`?q=`). It is a field of its own, not a part of the
+  technical details.
 
 **Feed** (`/activity`, Activity's second tab, on the page kit): what changed, newest first, and who did it. It only reads.
 The rows stand under their day (Today, Yesterday, "19 Dec", in the workspace's time zone). A row is the clock time, the
@@ -1971,7 +1989,7 @@ fidelity to the design.
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
 then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
-("T-0008 · Work · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
