@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { readLogPart } from "@/lib/data/job-log";
-import { getJobsService, oneJobDetail } from "@/lib/jobs";
+import { jobRun, oneRun, recentRunsFor } from "@/lib/jobs";
+import type { JobLogPart } from "@/lib/jobs-data-types";
 
-// GET /api/jobs/[name]/log?run=<id>&from=<byte> -> JobLogPart, of any recorded run of that job (default: the latest).
+// GET /api/jobs/[name]/log?run=<id>&from=<byte> -> JobLogPart, of any recorded run of that job (default: the latest). The history is what
+// counts: the definition of the job can be broken or gone by now.
 export async function GET(req: Request, { params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
   const query = new URL(req.url).searchParams;
@@ -12,12 +14,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
 
   let run;
   try {
-    const detail = oneJobDetail(name);
-    if (!detail) return NextResponse.json({ error: `unknown job: ${name}` }, { status: 404 });
-    run = id === null ? detail.recent[0] : /^\d{1,15}$/.test(id) ? getJobsService().store.getRun(Number(id)) : null;
+    run = id === null ? recentRunsFor(name, 1)[0] : oneRun(name, id);
   } catch {
     return NextResponse.json({ error: "The record of job runs can't be read." }, { status: 500 });
   }
-  if (!run || run.jobName !== name) return NextResponse.json({ error: id === null ? `${name} has no run` : `no run ${id} of ${name}` }, { status: 404 });
-  return NextResponse.json({ run: String(run.id), ...(await readLogPart(run.logPath, Number(from))) });
+  if (!run) return NextResponse.json({ error: id === null ? `${name} has no run.` : `There is no run ${id} of ${name}.` }, { status: 404 });
+  const part: JobLogPart = { run: String(run.id), about: jobRun(run), path: run.logPath, ...(await readLogPart(run.logPath, Number(from))) };
+  return NextResponse.json(part, { headers: { "Cache-Control": "no-store" } });
 }

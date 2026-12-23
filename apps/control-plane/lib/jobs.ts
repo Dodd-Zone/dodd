@@ -21,8 +21,11 @@ import {
   workspaceConfigError,
   restartReason,
   runningJobs,
+  runOutcome,
+  lockBusy,
 } from "@dodd/jobs";
 import type { JobsService, JobDefinition, JobWithState, JobDetail, RestartReason, TriggerResult, EnabledResult, ScheduleResult, PauseResult } from "@dodd/jobs";
+import type { JobRun } from "@/lib/jobs-data-types";
 
 let cached: JobsService | undefined;
 
@@ -38,10 +41,17 @@ export function getJobsService(): JobsService {
   return cached;
 }
 
-/** All jobs that run, with their current run-state, via the cached service. */
-export function jobsWithState(): JobWithState[] {
+/** The service with the definitions that run. After an edit they are the older ones until the restart, and the list, a job, the counts and
+ *  Run now must all go by the same ones. */
+export function runningService(): JobsService {
   const svc = getJobsService();
-  return listJobsWithState({ ...svc, jobs: runningJobs(svc) });
+  return { ...svc, jobs: runningJobs(svc) };
+}
+
+/** All jobs that run, or the one with this name, with their current run-state, via the cached service. */
+export function jobsWithState(only?: string): JobWithState[] {
+  const svc = runningService();
+  return listJobsWithState(only === undefined ? svc : { ...svc, jobs: svc.jobs.filter((j) => j.name === only) });
 }
 
 /** Why each of these definitions, read from the disk now, needs a restart to take effect; by job name, without the ones that don't. */
@@ -71,7 +81,7 @@ export function runsBySessionId() {
 
 /** Detail for one job by name (config + state + recent runs), or null if unknown. */
 export function oneJobDetail(name: string): JobDetail | null {
-  return jobDetail(getJobsService(), name);
+  return jobDetail(runningService(), name);
 }
 
 /** One run of a job, also an old one that `recent` no longer holds; null when this job has none with that number. */
@@ -80,27 +90,38 @@ export function oneRun(name: string, id: string) {
   return run?.jobName === name ? run : null;
 }
 
+/** A run of the history as the job's panel shows it. */
+export function jobRun(r: NonNullable<ReturnType<typeof oneRun>>): JobRun {
+  const { id, degraded, trigger, startedAt, durationMs, exitCode, costUsd, error } = r;
+  return { id, outcome: runOutcome(r), degraded, lockBusy: lockBusy(r), trigger, startedAt, durationMs, exitCode, costUsd, error, deniedTools: r.deniedTools ?? [] };
+}
+
 // --- control passthroughs (the write side; back the /api/jobs/[name]/* routes) ---
 
 /** Manually trigger a job by name. Spends tokens for runner: claude jobs; the
- *  lockfile serializes (result.ran is false if another run holds it). */
-export function triggerJobByName(name: string): Promise<TriggerResult> {
-  return triggerJob(getJobsService(), name);
+ *  lockfile serializes (result.ran is false if another run holds it). `run`: its number in the history. */
+export async function triggerJobByName(name: string): Promise<TriggerResult & { run: number | null }> {
+  const svc = runningService();
+  const done = await triggerJob(svc, name);
+  return { ...done, run: done.ran ? svc.store.getLastRun(name)?.id ?? null : null };
 }
 
 /** Enable/disable a job, written to dodd.config.yaml (null clears the override -> definition default). */
 export function setJobEnabledByName(name: string, enabled: boolean | null): EnabledResult {
-  return setJobEnabled(getJobsService(), name, enabled);
+  return setJobEnabled(runningService(), name, enabled);
 }
 
-/** Set or clear a job's note (jobs.<name>.note: why it is off, say). */
-export function setJobNoteByName(name: string, note: string | null): { job: string; note: string | null } {
-  return setJobNote(getJobsService(), name, note);
+/** Set or clear a job's note (jobs.<name>.note: why it is off, say). `before`: the note that stood there when the typing began; where another
+ *  one stands there by now, nothing is saved. */
+export function setJobNoteByName(name: string, note: string | null, before?: string): { job: string; note: string | null } {
+  const now = before === undefined ? undefined : jobsWithState(name)[0]?.note ?? "";
+  if (now !== before) throw new Error("The note was changed elsewhere in the meantime.");
+  return setJobNote(runningService(), name, note);
 }
 
 /** Set (cron) or clear (null) a job's schedule override; validated, written to dodd.config.yaml. */
 export function setJobScheduleByName(name: string, cron: string | null, timezone?: string): ScheduleResult {
-  return setJobSchedule(getJobsService(), name, cron, timezone);
+  return setJobSchedule(runningService(), name, cron, timezone);
 }
 
 /** scheduler.paused: every scheduled fire is skipped while true. */
@@ -110,7 +131,7 @@ export function allJobsPaused(): boolean {
 
 /** Pause or resume every scheduled job. Resuming never runs what the pause skipped. */
 export function setAllJobsPaused(paused: boolean): PauseResult {
-  return setSchedulerPaused(getJobsService(), paused);
+  return setSchedulerPaused(runningService(), paused);
 }
 
 /** Where enabled lives, and its error when the file is broken (Claude jobs are then off). */

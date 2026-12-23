@@ -148,3 +148,13 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-context [data-part='facts'] > dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .dodd-project-context [data-part='facts'] + p { margin-top: var(--dodd-space-md); }
 .dodd-project-context .dodd-document { max-width: var(--dodd-size-reading-width); }
+
+/* ---- The list of projects, and its dialog "Add project" ---- */
+/* A long description would make one row five lines high beside one of a single line. All of it is in the project's settings. */
+.dodd-page[data-list='projects'] .dodd-row > [data-part='main'] > [data-part='note'] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.dodd-add-project form { display: grid; gap: var(--dodd-space-lg); min-width: 0; padding-top: var(--dodd-space-sm); }
+.dodd-add-project textarea { resize: vertical; }
+.dodd-add-project [data-part='buttons'] { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
+@media (pointer: coarse), (max-width: 760px) {
+  .dodd-add-project [data-part='buttons'] button { min-height: var(--dodd-size-control-phone); }
+}

@@ -11,7 +11,7 @@ export const LOG_PART = 1024 * 1024;
 const continues = (byte: number | undefined) => byte !== undefined && (byte & 0xc0) === 0x80;
 
 /** At most `max` bytes from `from`, up to a line's end; a line longer than that is cut between two characters. */
-export async function readLogPart(file: string | null, from: number, max = LOG_PART): Promise<Omit<JobLogPart, "run">> {
+export async function readLogPart(file: string | null, from: number, max = LOG_PART): Promise<Omit<JobLogPart, "run" | "about" | "path">> {
   const none = (state: "gone" | "unreadable") => ({ from, next: null, size: 0, text: "", state });
   if (!file) return none("gone");
   let handle: fsp.FileHandle | undefined;
