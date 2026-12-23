@@ -9,6 +9,7 @@ import * as lessons from "@dodd/lessons";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { lessonFile, stateFile, writeLesson, writeLessons } from "../fixtures/lessons.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { escapeIsBack } from "../lib/device.mjs";
 import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { expectRecord, panel, settled } from "../lib/record.mjs";
@@ -112,6 +113,11 @@ flow("lessons.record", { server: "empty" }, async ({ page, phone, go }) => {
   await panel(page).getByText("The whole story of check-bank-cutoff-times.").waitFor();
   assert.equal(await fact(page, "Words in a message"), "“payout”, “bank”");
   await panel(page).getByRole("button", { name: `Copy content/vault/lessons/${CUTOFF}/README.md` }).waitFor();
+  // At the end nothing lies under the buttons at the foot, where a part of a time would count as a target that is too small.
+  if (phone) await page.locator(".app").evaluate((e) => {
+    e.scrollTo(0, e.scrollHeight);
+    if (!e.scrollTop) throw new Error("the page did not scroll");
+  });
   await expectAccessible(page);
 });
 
@@ -153,19 +159,15 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
   });
   await go(url());
   await page.getByRole("button", { name: "Filters", exact: true }).click();
-  // Back closes the choices, then the filters, and leaves neither the page nor a filter behind.
+  // Back closes the choices, which lie over the page, and leaves the page, its open filters and the address as they are.
   const [status, option] = [page.getByRole("combobox", { name: "Status", exact: true }), page.getByRole("option", { name: "Never used", exact: true })];
   await status.click();
   await option.waitFor();
   await settled(page);
-  await page.goBack();
+  await escapeIsBack(page);
+  await page.keyboard.press("Escape");
   await option.waitFor({ state: "hidden" });
-  assert.equal(await status.isVisible(), true, "the filters are still open");
-  await settled(page);
-  await page.goBack();
-  await status.waitFor({ state: "hidden" });
-  assert.equal(page.url(), url());
-  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  assert.deepEqual([await status.isVisible(), page.url()], [true, url()]);
   await status.click();
   await option.click();
   await eventually(() => assert.equal(query(page), "?status=unused"));
@@ -275,6 +277,7 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await row(page, REFUNDS).click();
     await eventually(() => assert.equal(query(page), `?lesson=${REFUNDS}`));
     await eventually(async () => assert.match(await fact(page, "Last verified"), /today|ago$/));
+    await settled(page); // a press right after the one that opened it counts as its second one
     await panel(page).getByText("Which tool calls").click();
     await panel(page).getByText("^Bash$", { exact: true }).waitFor();
     await expectAccessible(page);

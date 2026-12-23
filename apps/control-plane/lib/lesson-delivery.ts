@@ -20,7 +20,7 @@ export interface SetOff { words: string[]; tools: string[]; inputs: string[]; fo
 /** Nothing for one that no session gets, and only the folders for one that every session there gets at its start. */
 export function setOffBy({ status, guard, always, triggers: { prompt, tools, input, cwd } }: ActivationRecord): SetOff {
   const matched = status === "active" && (guard || !always);
-  return { words: matched ? prompt : [], tools: matched ? tools : [], inputs: matched && tools.length ? input : [], folders: status === "active" ? cwd : [] };
+  return { words: matched ? prompt.filter((word) => word.trim()) : [], tools: matched ? tools : [], inputs: matched && tools.length ? input : [], folders: status === "active" ? cwd : [] };
 }
 
 /** What sessions get now, and what they would get once this change is approved (the frames' "Active revision remains live"). */

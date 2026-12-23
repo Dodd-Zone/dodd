@@ -88,6 +88,7 @@ void (async () => {
     assert.equal(deliveryOf(rec({ always: true, triggers })).text, "Every session in one of its folders gets it at its start.");
     const all = { words: ["payout"], tools: ["^Bash$"], inputs: ["deploy"], folders: ["C:/work"] };
     assert.deepEqual([{}, { guard: "ask", always: true }, { always: true }, { status: "retired" }].map((over) => setOffBy(rec({ triggers, ...over }))), [all, all, { words: [], tools: [], inputs: [], folders: ["C:/work"] }, { words: [], tools: [], inputs: [], folders: [] }]);
+    assert.deepEqual(setOffBy(rec({ triggers: { ...triggers, prompt: [" ", "payout"] } })).words, ["payout"], "an empty word sets nothing off");
     const back = { lesson: "a", title: "A", recurrences: 2, afterFire: 0, unfired: 0, unknown: 0, last: null };
     assert.equal(whyStronger({ ...back, rung: 2, afterFire: 2, proposal: { next: 4, reason: "", auto: true } }), "Its problem came back 2 times after a session got it, so a reminder alone is not enough.");
     assert.match(whyStronger({ ...back, rung: 4, afterFire: 1, proposal: { next: 3, reason: "", auto: false } }), /1 time after .* To make it a guard, add a tool trigger to its file first\.$/);

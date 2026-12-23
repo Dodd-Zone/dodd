@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useContext, useEffect, useRef } from "react";
-import { CopyButton, Disclosure, Document,InlineAlert, PanelSection, Tag, TextLink, Time } from "@dodd/ui";
+import { CopyButton, Disclosure, Document, InlineAlert, PanelSection, Tag, TextLink, Time } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
