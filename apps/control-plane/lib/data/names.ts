@@ -494,8 +494,8 @@ function readSessions(): Promise<Loaded> {
       } while (before);
       return loaded(
         rows.map((r) => ({ kind: "session", id: r.id, title: r.title, hint: r.where, href: address("/sessions", "session", r.id), keys: [r.id.slice(r.id.indexOf(":") + 1), r.id], closed: false, at: Date.parse(r.lastAt ?? r.startedAt ?? "") || 0 })),
-        // A session log that can't be read takes the missions from the list, no name from here.
-        sources.filter((u) => u.where !== "logs").map((u) => ({ source: "session", reason: `Sessions (${u.where}): ${u.reason}` })),
+        // A session log or a task file that can't be read takes missions and tasks from the list, no name from here.
+        sources.filter((u) => u.where !== "logs" && u.where !== "tasks").map((u) => ({ source: "session", reason: `Sessions (${u.where}): ${u.reason}` })),
       );
     } catch {
       return loaded([], [{ source: "session", reason: "The sessions can't be read." }]);
