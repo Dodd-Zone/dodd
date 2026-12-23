@@ -50,14 +50,18 @@ async function restoring(files, run) {
 }
 
 flow("lessons.list", { server: "empty" }, async ({ page, phone, go }) => {
+  // Once before it counts: the first visit ever also draws the text again when the fonts have come, on every page, and that is the shell's.
+  await openList(page, go, url());
+  await page.evaluate(() => document.fonts.ready);
   await page.addInitScript(() => {
     globalThis.shift = 0;
-    new PerformanceObserver((l) => { for (const e of l.getEntries()) globalThis.shift += e.value; }).observe({ type: "layout-shift", buffered: true });
+    globalThis.moved = [];
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) { globalThis.shift += e.value; globalThis.moved.push(...e.sources.map((s) => `${s.node?.className ?? s.node?.nodeName} ${s.node?.dataset?.part ?? ""} ${s.node?.textContent?.slice(0, 30)} ${s.previousRect.y}+${s.previousRect.height} to ${s.currentRect.y}+${s.currentRect.height}`)); } }).observe({ type: "layout-shift", buffered: true });
   });
   await openList(page, go, url());
   assert.deepEqual(await expectCount(page), [11, 11]);
   const shift = await page.evaluate(() => globalThis.shift);
-  assert.ok(shift < 0.05, `layout shift ${shift}`);
+  assert.ok(shift < 0.05, `layout shift ${shift}: ${await page.evaluate(() => globalThis.moved.join("; "))}`);
   assert.deepEqual(await heads(page), ["Waiting for approval · 1", "Recurring · 3", "Working · 4", "Never used · 2", "Not in use · 1"]);
   if (!phone) await eventually(async () => assert.match(await page.locator(".topbar").innerText(), /11 lessons · 139 deliveries in 14 days/));
   assert.match(await said(page, CUTOFF), /On prompt 18 deliveries 3 recurrences 2h ago Recurring$/);
