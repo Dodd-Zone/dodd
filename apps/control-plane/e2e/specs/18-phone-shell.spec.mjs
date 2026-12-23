@@ -24,7 +24,7 @@ flow("phone.current-link", phone, async ({ page, go }) => {
   await go("/library/health");
   await checkCurrent(".canvas > .dodd-tabs");
   await go("/projects/ATLAS?tab=settings");
-  await checkCurrent(".pf-tabs");
+  await checkCurrent(".dodd-project .dodd-tabs");
 });
 
 flow("phone.filters", phone, async ({ page, go }) => {

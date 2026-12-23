@@ -17,9 +17,8 @@ import { TabStrip } from "@/components/ui/TabStrip";
 import type { PageError, PageView } from "@/lib/pages/page-view";
 import type { LocalRepo, ProjectFacts, ProjectFigures, ProjectTies } from "@/lib/pages/project";
 import type { TabProject } from "@/lib/pages/project-tab";
-import { counted, firstNames } from "@/lib/pages/words";
+import { counted, firstNames, waitingWords } from "@/lib/pages/words";
 import type { Branding } from "@/lib/project-branding";
-import type { ReviewKind } from "@/lib/review-queue";
 import { ProjectPageContext } from "./project-context";
 
 /** Another tab takes the place of this one: Back leaves the project. */
@@ -40,16 +39,6 @@ function series(of: CountSeries | undefined): Pick<MetricProps, "value" | "histo
   if (!of || of.now === null) return { value: null };
   const known = !of.partial && !of.pastPartial && of.yesterday !== null;
   return { value: of.partial ? `${of.now}+` : of.now, history: of.days, ...(known ? { change: { by: of.now - of.yesterday!, since: "since yesterday" } } : {}) };
-}
-
-const NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson", lesson: "lesson", update: "update", activation: "approval", proposal: "idea", inbound: "request", feedback: "feedback" };
-
-/** "1 question · 1 lesson". Nothing where these are not the items that were counted. */
-export function waitingWords(waiting: ProjectTies["waiting"], count: number | null | undefined): string {
-  if (!count || waiting.length !== count) return "";
-  const kinds = new Map<string, number>();
-  for (const { kind } of waiting) kinds.set(NOUN[kind], (kinds.get(NOUN[kind]) ?? 0) + 1);
-  return [...kinds].map(([noun, n]) => (noun === "feedback" ? `${n} ${noun}` : counted(n, noun))).join(" · ");
 }
 
 /** The four numbers. */

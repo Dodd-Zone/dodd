@@ -4,6 +4,7 @@ main > .dodd-project { padding: 0 0 var(--dodd-space-xxl); }
 /* The fonts that the project chose (lib/project-branding.ts), else the dashboard's own. */
 .dodd-project {
   --record-header-inline: var(--frame-px);
+  --project-logo: none; /* the page sets it where the project has one */
   --dodd-type-page-title-family: var(--font-display);
   --dodd-type-section-title-family: var(--font-display);
   --dodd-type-row-title-family: var(--font-sans);

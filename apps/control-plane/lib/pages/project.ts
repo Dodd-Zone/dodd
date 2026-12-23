@@ -10,6 +10,7 @@ import { loadTaskSettings } from "@dodd/tasks";
 import type { CountFlow, CountsUnread, ProjectCountRow } from "@dodd/tasks/counts";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
+import { readDoc } from "@/lib/data/doc-cache";
 import { loadMissionCheckpoints } from "@/lib/data/mission-checkpoints";
 import { loadProjects } from "@/lib/data/projects";
 import { workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
@@ -45,6 +46,28 @@ export function whyUnread(...at: string[]): string | null {
   }
   return null;
 }
+
+/** The missions whose README is there but can't be used. No list names them, and whose they are can't be said, so each project's page does. */
+const lostMissions = cache((): PageError[] => {
+  let folders: fs.Dirent[];
+  try {
+    folders = fs.readdirSync(path.join(CONTENT_ROOT, "missions"), { withFileTypes: true });
+  } catch {
+    return []; // whyUnread() says so for the whole folder
+  }
+  return folders.flatMap((entry): PageError[] => {
+    if (!entry.isDirectory() || /^[_.]/.test(entry.name)) return [];
+    const at = `content/missions/${entry.name}/README.md`, file = path.join(CONTENT_ROOT, "missions", entry.name, "README.md");
+    const doc = readDoc(file);
+    if (doc) return doc.headerError ? [{ name: entry.name, reason: `The header of ${at} is not valid, so whose mission it is isn't known. Correct it, then retry.` }] : [];
+    try {
+      fs.statSync(file);
+    } catch (err) {
+      if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return [];
+    }
+    return [{ name: entry.name, reason: `${at} can't be read, so whose mission it is isn't known. Check who may open it, then retry.` }];
+  });
+});
 
 export const findProject = cache((key: string): FoundProject => {
   const invalid: InvalidProjectManifest[] = [];
@@ -114,19 +137,20 @@ export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key:
 
   const tasks = whyUnread("tasks");
   const missions = read.unread.items ?? whyUnread("missions");
+  const lost = missions ? [] : lostMissions();
   const work = {
     status: project.status, overdue: project.late, dueToday: project.dueToday, decisions: read.unread.questions ? null : project.questions, lastActivity: project.lastActivity,
-    tasksUnread: Boolean(tasks) || read.model.unreadable.some((t) => t.project === key), activityUnread: Boolean(missions),
+    tasksUnread: Boolean(tasks) || read.model.unreadable.some((t) => t.project === key || !t.project), activityUnread: Boolean(missions) || lost.length > 0,
   };
   return {
     state: projectState(work, workspaceToday(), workspaceTimeZone()),
     lastActivity: project.lastActivity,
-    missions: missions ? null : project.missions.filter((m) => m.status === "active").length,
+    missions: missions || lost.length ? null : project.missions.filter((m) => m.status === "active").length,
     repos,
     partial: [
       ...partial,
       ...(tasks ? [{ name: "Tasks", reason: tasks }] : []),
-      ...(missions ? [{ name: "Missions", reason: missions }] : []),
+      ...(missions ? [{ name: "Missions", reason: missions }] : lost),
       ...(read.unread.questions ? [{ name: "Questions", reason: `Which questions wait is not known. The system says: ${read.unread.questions}` }] : []),
     ],
   };
@@ -201,6 +225,6 @@ export const loadProjectMissions = pageLoader("Missions", { rows: [] as ListedMi
   const missions = read.model.detail(key)?.missions ?? [];
   return {
     rows: missions.map(({ slug, title, status, lastActivity }) => ({ slug, title, status, lastActivity, progress: progressOf(bySlug.get(slug)) })).sort((a, b) => b.lastActivity - a.lastActivity),
-    partial: roadmaps || unreadable ? [{ name: "Checkpoints", reason: `${roadmaps ?? `${counted(unreadable, "roadmap")} can't be read.`} Missions can have more checkpoints than are counted here.` }] : [],
+    partial: [...lostMissions(), ...(roadmaps || unreadable ? [{ name: "Checkpoints", reason: `${roadmaps ?? `${counted(unreadable, "roadmap")} can't be read.`} Missions can have more checkpoints than are counted here.` }] : [])],
   };
 });

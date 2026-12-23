@@ -89,12 +89,11 @@ export function ContextTab({ project: { key }, view: { data, query, wholeWord } 
   return <section aria-label="Project context inspector" className={styles.page} data-reading={data.read ? "" : undefined}>
     <ReturnFocus sourceId={readId ?? null} />
     <form method="get" className={`${styles.form} ${styles.picker}`}>
-      <input type="hidden" name="tab" value="context" />
       <div className={styles.searchField}><label htmlFor="project-context-q">Focus on a question</label>
         <input key={query} id="project-context-q" name="q" defaultValue={query} maxLength={500} placeholder="Optional search within this project" />
         <WordToggle key={String(wholeWord)} checked={wholeWord} className={styles.wordToggle} />
       </div>
-      <button type="submit">Search the context</button>
+      <button type="submit" name="tab" value="context">Search the context</button>
     </form>
     {data.project && !data.error && <>
       <section className={`${styles.card} ${styles.overview}`}>

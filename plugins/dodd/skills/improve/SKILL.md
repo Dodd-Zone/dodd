@@ -133,7 +133,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/proposal-suggesti
 **Project knowledge.** If this review changes a lesson or a rule, a project's knowledge or a shared source (`project-context.yaml`) may now say the opposite.
 
 - Search the touched projects (`knowledge_search`) for the changed fact.
-- Draft each correction as a knowledge update (`knowledge_propose_update`; one changed block per proposal, the user applies it on `/library/project-context`).
+- Draft each correction as a knowledge update (`knowledge_propose_update`; one changed block per proposal, the user applies it on `/review/updates`).
 - Leave the wider knowledge audit to `dodd:maintain`.
 
 ### 3. Identify Patterns

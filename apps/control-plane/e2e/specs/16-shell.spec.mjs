@@ -32,7 +32,7 @@ const ROUTES = [
   ["/library/lessons", "/library/lessons", "Knowledge", "knowledge", "lessons"],
   ["/library/proposals", "/library/proposals", "Knowledge", "knowledge", "proposals"],
   ["/library/next", "/library/next", "Knowledge", "knowledge", "next"],
-  ["/library/project-context", "/library/project-context", "Knowledge", "knowledge", "project-context"],
+  ["/library/project-context", "/projects", "Projects", "projects", ""],
   ["/library/health", "/library/health", "Knowledge", "knowledge", "health"],
   ["/library/knowledge", "/library/health", "Knowledge", "knowledge", "health"],
   ["/sessions", "/sessions", "Activity", "activity", "sessions"],

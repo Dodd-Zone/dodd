@@ -39,22 +39,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/app/library/project-context/WordToggle.tsx": {
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/app/library/project-context/page.tsx": {
-    "dodd/raw-button": {
-      "count": 2
-    },
-    "dodd/raw-input": {
-      "count": 3
-    },
-    "dodd/raw-select": {
-      "count": 1
-    }
-  },
   "apps/control-plane/app/library/proposals/page.tsx": {
     "dodd/legacy-class": {
       "count": 17
@@ -85,9 +69,22 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/projects/[key]/page.tsx": {
-    "dodd/legacy-class": {
+  "apps/control-plane/app/projects/[key]/tabs/context/ContextTab.tsx": {
+    "dodd/raw-button": {
       "count": 2
+    },
+    "dodd/raw-input": {
+      "count": 3
+    }
+  },
+  "apps/control-plane/app/projects/[key]/tabs/context/WordToggle.tsx": {
+    "dodd/raw-input": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/app/projects/[key]/tabs/custom/CustomTab.tsx": {
+    "dodd/legacy-class": {
+      "count": 1
     }
   },
   "apps/control-plane/app/review/ReceiptInspector.tsx": {
@@ -568,11 +565,6 @@
       "count": 4
     }
   },
-  "apps/control-plane/components/projects/ProjectFrame.tsx": {
-    "dodd/legacy-class": {
-      "count": 7
-    }
-  },
   "apps/control-plane/components/projects/ProjectOverview.tsx": {
     "dodd/legacy-class": {
       "count": 18
@@ -597,11 +589,6 @@
       "count": 3
     },
     "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/projects/ProjectSwitch.tsx": {
-    "dodd/legacy-class": {
       "count": 1
     }
   },

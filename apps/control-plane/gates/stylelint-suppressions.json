@@ -7,7 +7,7 @@
       "count": 159
     }
   },
-  "apps/control-plane/app/library/project-context/project-context.module.css": {
+  "apps/control-plane/app/projects/[key]/tabs/context/project-context.module.css": {
     "selector-disallowed-list": {
       "count": 3
     }
@@ -98,7 +98,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 133
+      "count": 119
     }
   },
   "apps/control-plane/app/styles/reader-extras.css": {

@@ -1,0 +1,245 @@
+// @selftest react-server, slow
+// What the page of one project reads (lib/pages/project.ts), on a made-up workspace: which project it is, its state, repositories,
+// numbers, ties and missions, never those of another project, and each source missing, damaged and not allowed: only "missing" may look
+// empty. Every answer is a read in a child process of this file; "not allowed" is ops/scripts/lib/fault-preload.mjs.
+// What is drawn of it: e2e/specs/38-project-page.spec.mjs.
+//
+//   node --conditions=react-server --import tsx scripts/project-page.selftest.ts
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+/** The child's part: the project it is asked for. */
+const ASKED = process.env.PROJECT_PAGE_ASK;
+const workspace = ASKED ? process.env.DODD_HOME! : fs.mkdtempSync(path.join(tmpdir(), "dodd-project-page-"));
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0" });
+for (const key of ["DODD_WORKSPACE", "DODD_STAGING", "DODD_GH_ACCOUNTS"]) delete process.env[key];
+
+const at = (rel: string) => path.join(workspace, rel);
+const put = (rel: string, text: string | object) => {
+  fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
+  fs.writeFileSync(at(rel), typeof text === "string" ? text : JSON.stringify(text, null, 1));
+};
+
+// Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+
+let passed = 0, failed = 0;
+const check = async (name: string, fn: () => unknown) => {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (error) {
+    failed += 1;
+    process.exitCode = 1;
+    console.log(`  FAIL  ${name}\n${(error as Error).message.split("\n").slice(0, 12).join("\n")}`);
+  }
+};
+
+/** All that the page of `key` reads. */
+async function read(key: string) {
+  const { findProject, loadProjectFacts, loadProjectFigures, loadProjectMissions, loadProjectTies } = await import("../lib/pages/project");
+  return { found: findProject(key), facts: await loadProjectFacts(key), figures: await loadProjectFigures(key), missions: await loadProjectMissions(key), ties: await loadProjectTies(key) };
+}
+type Answer = Awaited<ReturnType<typeof read>>;
+const PARTS = ["facts", "figures", "missions", "ties"] as const;
+
+const ONE = "2026-01-01-one", TWO = "2026-01-02-two", OTHER = "2026-01-03-other";
+
+async function main() {
+  put("dodd.config.yaml", "moduleRoots: []\n");
+  put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n  - {key: CC, name: Coral, description: Only in the settings}\n");
+  put("content/projects/atlas/project.yaml", "version: 1\nkey: AA\nname: Atlas\npurpose: What it is for\nrepos:\n  - {id: core, remote: Example/Atlas}\n  - {id: tools, remote: Example/Tools}\n  - {id: site, remote: Example/Site}\n");
+  put("content/projects/beacon/project.yaml", "version: 1\nkey: BB\nname: Beacon\n");
+  const here = at("repos/core");
+  fs.mkdirSync(here, { recursive: true });
+  put(".dodd/machine.yaml", `version: 1\nprojects:\n  AA:\n    repos:\n      core: {base: ${JSON.stringify(here)}}\n      tools: {base: ${JSON.stringify(at("repos/gone"))}}\n`);
+  const mission = (slug: string, project: string, status = "active") => put(`content/missions/${slug}/README.md`, `---\nstatus: ${status}\nproject: ${project}\n---\n\n# The mission ${slug.slice(11)}\n`);
+  mission(ONE, "AA");
+  mission(TWO, "AA", "on-hold");
+  mission(OTHER, "BB");
+  put("content/roadmaps/plan/roadmap.json", { title: "Plan" });
+  const steps = (slug: string, ...status: string[]) => put(`content/roadmaps/plan/streams/${slug.slice(11)}.json`, { mission: slug, phases: [{ id: "1", title: "One", items: status.map((s, i) => ({ id: `${s}${i}`, title: s, status: s })) }] });
+  steps(ONE, "done", "doing", "dropped");
+  steps(OTHER, "todo");
+
+  const tasks = await import("@dodd/tasks");
+  const stateDir = at(".dodd"), store = tasks.openTaskStore({ contentDir: at("content"), stateDir });
+  const late = store.create({ title: "Late", project: "AA", due: "2026-01-05", links: [`[[${ONE}]]`] });
+  store.create({ title: "Open", project: "AA" });
+  store.update(store.create({ title: "Finished", project: "AA" }).id, { status: "done" });
+  store.update(store.create({ title: "Dropped", project: "AA" }).id, { status: "dropped" });
+  const foreign = store.create({ title: "Elsewhere", project: "BB", links: [`[[${OTHER}]]`] });
+  for (const task of [late, foreign]) tasks.askDecision(stateDir, { question: `About ${task.title}?`, options: ["Yes", "No"], asked_by: { kind: "task", ref: task.id } }, { resolveTask: tasks.taskResolver(store) });
+  for (const [session, task] of [["agent-0001", late.id], ["agent-0002", foreign.id]] as const) {
+    put(`.dodd/presence/${session}.json`, { session, harness: "claude-code", lastSeen: new Date().toISOString(), lastEvent: "tool", branch: "main", task });
+  }
+
+  const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1]!)).href;
+  const ask = (key = "AA", faults: { op: string; match: string }[] = []): Answer => {
+    const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, process.argv[1]!], {
+      encoding: "utf8", windowsHide: true,
+      env: { ...process.env, PROJECT_PAGE_ASK: key, DODD_FAULTS: JSON.stringify(faults.map((f) => ({ code: "EACCES", times: 10_000, op: f.op, match: at(f.match) }))) },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout.trim().split("\n").at(-1)!) as Answer;
+  };
+  /** What an answer says went wrong, by part. */
+  const wrong = (answer: Answer): Partial<Record<(typeof PARTS)[number], string[]>> => Object.fromEntries(PARTS.flatMap((part) => {
+    const { error, partial } = answer[part];
+    const names = [...(error ? [error.name] : []), ...partial.map((p) => p.name)];
+    return names.length ? [[part, names]] : [];
+  }));
+  /** `rel` as `text` says while `fn` runs; null takes it away. */
+  const changed = (rel: string, text: string | null, fn: () => void) => {
+    const kept = `${workspace}-kept`;
+    fs.renameSync(at(rel), kept);
+    try {
+      if (text !== null) fs.writeFileSync(at(rel), text);
+      fn();
+    } finally {
+      fs.rmSync(at(rel), { recursive: true, force: true });
+      fs.renameSync(kept, at(rel));
+    }
+  };
+
+  const whole = ask();
+  await check("the project, its state, its repositories and its numbers", () => {
+    assert.deepEqual(wrong(whole), {});
+    assert.ok("project" in whole.found);
+    assert.deepEqual([whole.found.project.name, whole.found.project.purpose], ["Atlas", "What it is for"]);
+    assert.deepEqual([whole.facts.state, whole.facts.missions], ["Needs attention", 1]);
+    assert.ok(whole.facts.lastActivity);
+    assert.deepEqual(whole.facts.repos.map((r) => [r.id, r.path, r.state]), [["core", here, "ok"], ["tools", at("repos/gone"), "missing"], ["site", null, "unset"]]);
+    const { open, overdue, waiting, done } = whole.figures.figures!;
+    assert.deepEqual([open.now, overdue.now, waiting.now], [2, 1, 1]);
+    assert.deepEqual([done!.now, done!.before, done!.days.length], [1, 0, 14], "a dropped task isn't done");
+  });
+  await check("its missions with their checkpoints, and who works on what", () => {
+    assert.deepEqual(whole.missions.rows.map((m) => [m.slug, m.status]).sort(), [[ONE, "active"], [TWO, "on-hold"]]);
+    const progress = (slug: string) => whole.missions.rows.find((m) => m.slug === slug)!.progress;
+    assert.deepEqual(progress(ONE), { total: 2, done: 1, running: 1, waiting: 0, blocked: 0 });
+    assert.equal(progress(TWO).total, 0);
+    assert.deepEqual([whole.ties.waiting.map((w) => w.title), whole.ties.working.map((a) => a.session)], [["About Late?"], ["agent-0001"]]);
+    assert.deepEqual(Object.keys(whole.ties.missions), [ONE]);
+  });
+  await check("nothing of another project", () => {
+    assert.doesNotMatch(JSON.stringify(whole), /Beacon|Elsewhere|agent-0002|2026-01-03-other/);
+    const other = ask("BB");
+    assert.doesNotMatch(JSON.stringify(other), /Atlas|About Late|agent-0001|2026-01-01-one/);
+    assert.deepEqual(other.missions.rows.map((m) => m.slug), [OTHER]);
+  });
+  await check("a project that only the settings know, and one that nobody knows", () => {
+    const coral = ask("CC");
+    assert.ok("project" in coral.found);
+    assert.deepEqual([coral.found.project.name, coral.found.project.purpose, coral.found.project.record], ["Coral", "Only in the settings", null]);
+    assert.deepEqual([wrong(coral), coral.facts.repos, coral.missions.rows, coral.figures.figures?.open.now], [{}, [], [], 0]);
+    assert.deepEqual(ask("ZZ").found, { none: true });
+  });
+
+  await check("the project's file: without it the settings still know the project; damaged and not allowed say so", () => {
+    changed("content/projects/atlas", null, () => assert.ok("project" in ask().found));
+    changed("content/projects/atlas/project.yaml", "key: AA\nname: [", () => {
+      const { found } = ask();
+      assert.ok("unread" in found && found.unread.name.includes("atlas"), JSON.stringify(found));
+      assert.ok("project" in ask("BB").found, "its neighbour stays");
+    });
+    for (const fault of [{ op: "readFileSync", match: "content/projects/atlas/project.yaml" }, { op: "readdirSync", match: "content/projects" }]) {
+      const { found } = ask("AA", [fault]);
+      assert.ok("unread" in found, `${fault.op}: ${JSON.stringify(found)}`);
+    }
+  });
+  await check("the task settings: a project of theirs is not called gone while they can't be read", () => {
+    const unread = (answer: Answer, what: string) => assert.ok("unread" in answer.found, `${what}: ${JSON.stringify(answer.found)}`);
+    changed("content/tasks/settings.yaml", "projects: [", () => unread(ask("CC"), "damaged"));
+    unread(ask("CC", [{ op: "readFileSync", match: "content/tasks/settings.yaml" }]), "the file is shut");
+    unread(ask("CC", [{ op: "readdirSync", match: "content/tasks" }]), "the folder is shut");
+  });
+  await check("tasks: a damaged and a shut one are said, and no number is a plain one then", () => {
+    const file = `content/tasks/${fs.readdirSync(at("content/tasks")).find((name) => name.startsWith(late.id))}`;
+    const cut = (answer: Answer, what: string) => {
+      const { figures, facts } = answer;
+      assert.ok(wrong(answer).figures, `${what}: ${JSON.stringify(figures)}`);
+      assert.ok(!figures.figures || figures.figures.open.partial || figures.figures.open.now === null, `${what}: ${JSON.stringify(figures.figures)}`);
+      assert.ok(!["On track", "Quiet"].includes(facts.state), `${what}: ${facts.state}`);
+    };
+    changed(file, "---\nkey: [\n", () => cut(ask(), "damaged"));
+    cut(ask("AA", [{ op: "readFileSync", match: file }]), "the file is shut");
+    const shut = ask("AA", [{ op: "readdirSync", match: "content/tasks" }]);
+    assert.deepEqual([shut.figures.figures, shut.facts.state], [null, "Unknown"]);
+    assert.ok(wrong(shut).facts && wrong(shut).figures);
+  });
+  await check("missions: none is an empty list; a shut folder and a shut file are said", () => {
+    changed("content/missions", null, () => {
+      const none = ask();
+      assert.deepEqual([none.missions.rows, none.missions.error ?? null, none.facts.missions], [[], null, 0]);
+    });
+    const shut = ask("AA", [{ op: "readdirSync", match: "content/missions" }]);
+    assert.deepEqual([shut.missions.rows, shut.missions.error?.name, shut.facts.missions], [[], "Missions", null]);
+    const file = `content/missions/${ONE}/README.md`;
+    const lost = (answer: Answer) => assert.deepEqual([answer.missions.rows.map((m) => m.slug), answer.facts.missions, wrong(answer).missions, wrong(answer).facts], [[TWO], null, [ONE], [ONE]]);
+    lost(ask("AA", [{ op: "readFileSync", match: file }]));
+    changed(file, "---\nstatus: [\n---\n\n# One\n", () => lost(ask()));
+    changed(file, null, () => assert.deepEqual(wrong(ask()), {}, "a folder without a README is no mission"));
+  });
+  await check("roadmaps: none is no checkpoints; a damaged and a shut one are said on the missions", () => {
+    changed("content/roadmaps", null, () => assert.deepEqual(wrong(ask()), {}));
+    changed("content/roadmaps/plan/roadmap.json", "{", () => assert.deepEqual(wrong(ask()).missions, ["Checkpoints"]));
+    for (const fault of [{ op: "readFileSync", match: "content/roadmaps/plan/roadmap.json" }, { op: "readdirSync", match: "content/roadmaps" }]) {
+      const { rows, partial } = ask("AA", [fault]).missions;
+      assert.deepEqual([rows.length, partial.map((p) => p.name)], [2, ["Checkpoints"]], fault.op);
+    }
+  });
+  await check("agents and questions: none is nobody; damaged and shut are said", () => {
+    changed(".dodd/presence", null, () => {
+      const none = ask();
+      assert.deepEqual([wrong(none), none.ties.working], [{}, []]);
+    });
+    changed(".dodd/presence/agent-0001.json", "{", () => assert.deepEqual(wrong(ask()), { ties: ["Agents"] }));
+    assert.deepEqual(wrong(ask("AA", [{ op: "readdirSync", match: ".dodd/presence" }])), { ties: ["Agents"] });
+    const shut = ask("AA", [{ op: "readdirSync", match: ".dodd/decisions" }]);
+    assert.ok(wrong(shut).facts?.includes("Questions") && wrong(shut).figures?.includes("What waits for you"), JSON.stringify(wrong(shut)));
+    assert.ok(shut.figures.figures!.waiting.now === null || shut.figures.figures!.waiting.partial);
+  });
+  await check("the folders of this PC: no file sets none; damaged and shut are said", () => {
+    const states = (answer: Answer) => [wrong(answer), [...new Set(answer.facts.repos.map((r) => r.state))]];
+    changed(".dodd/machine.yaml", null, () => assert.deepEqual(states(ask()), [{}, ["unset"]]));
+    changed(".dodd/machine.yaml", "projects: [", () => assert.deepEqual(states(ask()), [{ facts: [".dodd/machine.yaml"] }, ["unread"]]));
+    assert.deepEqual(states(ask("AA", [{ op: "readFileSync", match: ".dodd/machine.yaml" }])), [{ facts: [".dodd/machine.yaml"] }, ["unread"]]);
+    assert.equal(ask("AA", [{ op: "stat", match: "repos/core" }]).facts.repos[0]!.state, "unread");
+  });
+  await check("no reason holds a path of this PC", () => {
+    const shut = ask("AA", ["content/tasks", "content/missions", "content/roadmaps", ".dodd/presence", ".dodd/decisions"].map((match) => ({ op: "readdirSync", match })));
+    const machine = ask("AA", [{ op: "readFileSync", match: ".dodd/machine.yaml" }]);
+    const said = JSON.stringify([shut, machine].flatMap((answer) => PARTS.map((part) => [answer[part].error, answer[part].partial])));
+    assert.ok(!said.includes(path.basename(workspace)), said);
+  });
+
+  const { waitingWords } = await import("../lib/pages/words");
+  const { doneThisWeek } = await import("../lib/pages/project");
+  await check("what waits, in words; nothing where the items are not the ones that were counted", () => {
+    const items = [{ kind: "question" }, { kind: "candidate" }, { kind: "lesson" }, { kind: "feedback" }] as const;
+    assert.equal(waitingWords(items, 4), "1 question · 2 lessons · 1 feedback");
+    assert.deepEqual([waitingWords(items, 5), waitingWords(items, null), waitingWords([], 0)], ["", "", ""]);
+  });
+  await check("done this week: today and the six days before it, against the seven before", () => {
+    const flow = Array.from({ length: 14 }, (_, i) => ({ day: `2026-01-${i + 1}`, opened: 0, closed: 9, done: i < 7 ? 1 : 2 }));
+    const { now, before } = doneThisWeek(flow)!;
+    assert.deepEqual([now, before, doneThisWeek(null)], [14, 7, null]);
+  });
+  console.log(`project page: ${passed} checks passed${failed ? `, ${failed} FAILED` : ""}`);
+}
+
+if (ASKED) {
+  read(ASKED).then((answer) => process.stdout.write(`\n${JSON.stringify(answer)}\n`, () => process.exit(0)), (err) => { console.error(err); process.exit(1); });
+} else {
+  main().catch((err) => { console.error(err); process.exitCode = 1; }).finally(() => {
+    fs.rmSync(workspace, { recursive: true, force: true });
+    process.exit();
+  });
+}

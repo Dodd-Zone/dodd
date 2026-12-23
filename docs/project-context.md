@@ -449,8 +449,8 @@ callers may supply `maxChars`, `limit` (search), `word=1` (search and context),
 /api/project-context?action=read&project=BUDGET&sourceId=budget-guide
 ```
 
-The inspector at `/library/project-context` is linked from the Library tabs and
-rail. Choose a project explicitly, optionally focus on a question (the **W**
+The inspector is the Context tab of a project's page (`/projects/<KEY>?tab=context`; the old
+`/library/project-context?project=<KEY>` leads there). Optionally focus on a question (the **W**
 switch beside it matches whole words only, and flipping it re-runs a typed
 search), and it shows, top to bottom:
 

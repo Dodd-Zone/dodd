@@ -1,6 +1,6 @@
 // The strip above a project app (frame 0122 H8; on a phone the one-line "Grants (N)" of 0126): which app this is, what it is allowed to do right now
-// (each capability a word and a glyph, never colour alone), a link to review that on the Access tab, and
-// the way back to the native Overview. Server-safe; it reads the same capability list as the Access tab.
+// (each capability a word and a glyph, never colour alone), a link to review that under App access, and
+// the way back to the native Overview. Server-safe; it reads the same capability list as App access.
 
 import Link from "next/link";
 import { accessRows } from "@/lib/project-access";
