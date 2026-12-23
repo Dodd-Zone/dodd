@@ -748,30 +748,6 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/tasks/TaskComments.tsx": {
-    "dodd/legacy-class": {
-      "count": 15
-    },
-    "dodd/raw-button": {
-      "count": 1
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/TaskDetail.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/TaskRead.tsx": {
-    "dodd/legacy-class": {
-      "count": 18
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/tasks/TaskSettingsView.tsx": {
     "dodd/legacy-class": {
       "count": 62
@@ -812,88 +788,6 @@
   "apps/control-plane/components/tasks/marks/TaskMarks.tsx": {
     "dodd/legacy-class": {
       "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/panel/BlurInput.tsx": {
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskActions.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-button": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskAiNote.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskChecklist.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskFacts.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskFields.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskFrame.tsx": {
-    "no-restricted-imports": {
-      "count": 1
-    },
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskNotes.tsx": {
-    "dodd/legacy-class": {
-      "count": 11
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    },
-    "dodd/raw-button": {
-      "count": 4
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskRefs.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskTextField.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/tasks/panel/TaskTitleField.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    },
-    "dodd/raw-button": {
-      "count": 1
     }
   },
   "apps/control-plane/components/tasks/today/TodayRows.tsx": {

@@ -25,6 +25,8 @@ export const P06 = {
     mine: { expect: [(page) => panel(page).getByRole("combobox", { name: "Status" }), (page) => panel(page).getByRole("button", { name: "Delete" })] },
     agents: { url: at(AGENTS), expect: ["Agent task · read-only", "Working now", (page) => panel(page).getByRole("textbox", { name: "Add a comment" })], never: "Notes and brief Edit" },
     page: { url: `/tasks/${MINE}`, expect: ["Payouts reliability", "2 of 5", "Verified the 15m backoff limit"] },
+    "over-today": { url: `/?task=${MINE}`, expect: ["Payouts reliability", "2 of 5", "Verified the 15m backoff limit"] },
+    "over-roadmap": { url: `/roadmaps/payments-2027?task=${MINE}`, expect: ["2 of 5", "Verified the 15m backoff limit"] },
     "in-trash": { change: trash, expect: ["is in the trash", "Restore from trash"] },
     unsaved: { act: ({ page }) => edit(page), expect: ["1 unsaved change: text of the notes", "Discard"] },
     "save-conflict": {

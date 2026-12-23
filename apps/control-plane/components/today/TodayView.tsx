@@ -13,7 +13,7 @@
 //   Right column     Session continuity and Workspace (server-rendered).
 //   Phone            one column, with a row of jump chips (Q98) under the title.
 //
-// A task opens in the same inspector as Tasks (TaskDetail, as a sheet), kept in
+// A task opens in the same panel as on Tasks (useRecordPanel, as a sheet), kept in
 // the address as ?task=; a question's sheet as ?question=. Both are written with
 // the browser's own history (useDetailParam shallow): a router.push from "/" to
 // "/?…" never commits (known issue). j and k move between agenda rows.

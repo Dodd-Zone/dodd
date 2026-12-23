@@ -601,7 +601,7 @@ percent, the status, drift and ready counts, the done steps without proof, and a
 progress bar with a count for each status. Dropped steps have their own count, outside done
 and total, and the Open filter leaves them out. Streams follow as panels with their own header bar. Steps,
 filters, the phases, "Waiting on you" and
-the task inspector (a task chip opens the Tasks page's inspector as a sheet, `?task=`;
+the task panel (a task chip opens the Tasks page's panel as a sheet, `?task=`;
 Back closes it) are unchanged; so is every other URL. A slug with no roadmap shows an
 empty-state block with a way back, with HTTP 404 like every other missing page. Each stream is a fold (a `<details>`): open while it has
 steps left, shut when it is done, and a search or a filter other than Open opens all;
@@ -649,7 +649,7 @@ took, so the number, the Tasks list its link opens, the brief's group and the MC
 same records. A task in two scopes counts in both. "Today" is the workspace's date, on the machine that holds
 the workspace: Today computes with it and Tasks receives it from the server, so a browser in another time
 zone sees the same overdue and due-today records on both pages. The root layout also hands the browser that
-machine's time zone (`components/shell/WorkspaceClock.tsx`, `lib/zone-time.ts`): the task inspector, Quick
+machine's time zone (`components/shell/WorkspaceClock.tsx`, `lib/zone-time.ts`): a task, Quick
 add's `today` and weekdays, Inbox capture times and the Sessions day groups all use it.
 
 | Scope | Records |
