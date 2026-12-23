@@ -205,6 +205,11 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
     return route.fulfill({ json: sent.at(-1).confirm ? { ok: true, result: {} } : QUESTION });
   });
   await go(url("app"));
+  // Its script presses the button, and nobody else did.
+  await inside(page).getByRole("button", { name: "Replay failed payouts" }).evaluate((e) => e.click());
+  await inside(page).getByText("Answer: needs-input").waitFor();
+  assert.equal(sent.length, 0);
+  // The first press counts, however quick it was.
   await inside(page).getByRole("button", { name: "Replay failed payouts" }).click();
   await dialog(page).getByText("Send this request?").waitFor();
   const said = (await dialog(page).innerText()).replace(/\s+/g, " ");
