@@ -111,32 +111,26 @@ route, or drives a browser onto a project's `?tab=settings`, which holds App acc
 
 ### App access
 
-`/projects/<KEY>?tab=settings#access` (frames `0121` to `0126`; the old `?tab=access` leads there) is where the owner
-reviews and decides. It is a section of Settings on any project with an `app/view.yaml`. It shows the approved revision (label, short digest, size) and:
+`/projects/<KEY>?tab=settings#pj-access` (frame `0053`; the old `?tab=access` leads there) is where the owner
+decides. It is a section of Settings on any project with an `app/view.yaml`: one row for each thing the approved
+`view.yaml` asks for, with what the app could do with it in plain words, **Granted** or **Not granted**, and one button,
+**Grant selected capabilities** or **Revoke**. Each press asks one question first and is then saved at once, for this approved revision only
+(its short digest stands under the rows). Nothing is granted by approving the app. A row says when what is granted does
+nothing: a feed or trigger that isn't set up on this machine, a name the approved app no longer asks for, or a saved file,
+feed or trigger without the action that carries it (`project.data.save`, `project.feed.read`, `project.trigger`), because the
+action route needs both. What was granted for an earlier revision says so and is not granted.
 
-- **Requested, not granted** (first, with the Grant button): each capability the approved `view.yaml`
-  declares and the owner has not granted, as a checkbox. **Nothing is ticked.** One that was granted
-  for an earlier revision says so and is still unticked. **Grant N selected** sends the granted set
-  plus the ticks.
-- **Granted now:** each capability in the grant with its consequence in words, `On` or `Off` (a glyph
-  and a word, never colour alone) and, when it does nothing, why: a feed or trigger this machine does
-  not configure, a name the approved app no longer asks for, or a saved file, feed or trigger whose
-  carrying action (`project.data.save`, `project.feed.read`, `project.trigger`) is not granted: the
-  action route needs both, so it is shown Off with "needs <action>". Each has its own **Revoke**.
-- **Scope limits** (fixed by Dodd) and a pointer to the landing tab, which is a presentation choice on
-  Settings and grants nothing.
-
-Both buttons POST to the grant route as the page's own click: the request carries `confirmed: true`
+The buttons POST to the grant route as the page's own click: the request carries `confirmed: true`
 and the artifact and store revision the page showed. A page that is out of date (the app was
-approved again, or another tab changed the grants) gets 409, grants nothing and offers **Reload**;
-a ticked box never survives a reload. A request from an agent, a script or the project's own frame
-is 403. With the app not approved, damaged or invalid, or the grant file unreadable, the tab says
-so and offers nothing to grant.
+approved again, or another tab changed the grants) gets 409, grants nothing, says so and shows how it stands now.
+A request from an agent, a script or the project's own frame
+is 403. With the app not approved, damaged or invalid, the section says why, with a link to its item in Review; with the grant
+file unreadable it offers nothing to grant.
 
 Above the app itself (tab App), a strip shows which capabilities are granted and whether each is
 on, with links to App access and the native Overview; on a phone it is one line, "Grants (N) ·
 Review access". A frame cannot navigate the owner to App access (`navigate` refuses it, like the
-Review pages), and the agent guard blocks a browser tool's click on Grant or Revoke. A refusal for scope shows the banner that
+Review pages), and the agent guard blocks a browser tool that opens Settings or clicks Grant or Revoke. A refusal for scope shows the banner that
 links here.
 
 ## Reports, the app and isolation
