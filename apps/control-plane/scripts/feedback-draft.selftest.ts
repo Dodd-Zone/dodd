@@ -43,9 +43,11 @@ for (const damaged of [null, undefined, "text", [], { happened: 1 }, { kind: "id
 assert.deepEqual(draftOf({ ...typed, about: { page: 1 } })!.about, emptyDraft(null).about);
 assert.equal(draftOf({ ...typed, kind: "gone" })!.kind, "looks-wrong");
 
-// As useTyped reads it back from the browser's storage: every field, the page and record too.
-for (const stored of [typed, { ...typed, detached: false, details: null }]) {
-  assert.deepEqual(draftOf(read(JSON.stringify(stored), emptyDraft(null))), stored, "what was kept comes back");
-}
+// As useTyped reads it back from the browser's storage: every field comes back, the page and record too.
+const full = { ...typed, expected: "as before", details: "{}" };
+const blank = emptyDraft(null);
+for (const field of Object.keys(blank) as (keyof typeof blank)[]) assert.notDeepEqual(full[field], blank[field], `the case fills "${field}"`);
+assert.deepEqual(read(JSON.stringify(full), blank), full, "every field is kept");
+assert.deepEqual(draftOf(read(JSON.stringify({ ...full, details: null }), blank)), { ...full, details: null }, "untouched details stay untouched");
 
 console.log("feedback-draft selftest: ok");
