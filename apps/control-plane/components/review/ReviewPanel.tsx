@@ -23,7 +23,7 @@ import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
 import { KIND_NAMES, type ReviewFile, type ReviewQueueItem } from "@/lib/review-queue";
 import type { ReviewRole } from "@/lib/review-state";
-import { AtLeast, DecisionsContext, deletedHere } from "./decisions";
+import { AtLeast, DecisionsContext } from "./decisions";
 
 const ROLE: Record<ReviewRole, StatusName> = { info: "todo", warn: "attention", danger: "blocked", ok: "done", muted: "off" };
 /** What the store says about an item, where that is more than that it waits. */
@@ -51,17 +51,14 @@ export const REVIEW_ITEM: RecordKind<OpenedItem, ReviewRow> = {
   param: "item",
   parts: ["pane", "file"],
   words: {
-    missing: "Nothing waits under this address. It never did, or it was removed, or rejected and deleted. Close it to see what waits.",
-    gone: "This item isn't there any more: it was removed or replaced, or rejected and deleted. What you see is from before.",
+    missing: "Nothing waits under this address. It never did, or it was removed without a decision. Close it to see what waits.",
+    gone: "This item isn't there any more: it was removed or replaced without a decision. What you see is from before.",
   },
   from: "/api/review/record",
   all: { href: "/review", label: "What waits" },
   of: (row) => row.id,
   // A decision takes nothing away from what is on the page: it is still what was decided on.
-  follow: (was, now) => {
-    const at = now.missing && was.item ? deletedHere.get(was.item.id) : undefined, decided = now.decided ?? (at ? { at } : null);
-    return decided && was.item ? { ...was, asOf: now.asOf, partial: now.partial, decided } : now;
-  },
+  follow: (was, now) => (now.decided && was.item ? { ...was, asOf: now.asOf, partial: now.partial, decided: now.decided } : now),
   known: (row) => (row.item ? headerOf(row.item) : { title: row.action.title }),
   header: ({ item, files }) => (item ? { ...headerOf(item), tabs: files.length ? <Panes files={files}><TabList label="Parts of this item" /></Panes> : undefined } : { title: "Already decided" }),
   sections: (opened, at) => (opened.item ? <Item key={opened.item.id} opened={opened} item={opened.item} {...at} /> : <Decided at={opened.decided?.at ?? null} />),
@@ -256,7 +253,6 @@ function Bar({ opened, item, posting, onPosting }: { opened: OpenedItem; item: R
     if (outcome.state === "applied") {
       setTyped(false);
       decisions.decided(id, asOf);
-      if (outcome.deleted) deletedHere.set(id, new Date().toISOString());
       if (outcome.link) toast(`“${title}” is posted`, { action: { label: "Open", onSelect: () => window.open(outcome.link, "_blank", "noopener") } });
     }
     if (here.current) decisions.set(id, { state: outcome.state, message, heed: outcome.state === "applied" && outcome.heed });

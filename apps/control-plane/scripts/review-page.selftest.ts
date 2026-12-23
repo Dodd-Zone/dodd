@@ -128,8 +128,6 @@ async function main() {
     assert.deepEqual(outcomeOf(ACTION, 200, { approvalError: "the state is locked" }), { state: "applied", message: "Approve: Agents get it. It isn't approved yet: the state is locked.", heed: true });
     assert.deepEqual(outcomeOf(ACTION, 200, { outcome: { ref: "https://github.com/acme/orbit/issues/7" } }), { state: "applied", message: "Approve: Agents get it.", link: "https://github.com/acme/orbit/issues/7" });
     assert.equal("link" in outcomeOf(ACTION, 200, { outcome: { ref: "javascript:alert(1)" } }), false);
-    assert.deepEqual(outcomeOf(ACTION, 200, { id: "x", deleted: true }), { state: "applied", message: "Approve: Agents get it.", deleted: true }, "nothing is left that could say it was decided");
-    assert.equal("deleted" in outcomeOf(ACTION, 200, { deleted: "yes" }), false);
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "decided", at: "2026-12-01T00:00:00.000Z" }), { state: "already", at: "2026-12-01T00:00:00.000Z" });
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "decided" }), { state: "already", at: null });
     assert.deepEqual(outcomeOf(ACTION, 409, { reason: "changed", error: "It changed" }), { state: "failed", message: "It changed.", changed: true });

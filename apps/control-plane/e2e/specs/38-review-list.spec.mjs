@@ -387,7 +387,7 @@ flow("review.gone", desktop, async ({ page, go }) => {
   await button(page, "Accept").waitFor();
   editQueue(ws, "candidate", (all) => all.splice(all.findIndex((i) => i.cid === "c-prune"), 1));
   await press(page, "Accept");
-  await panel(page).getByText("This item isn't there any more: it was removed or replaced, or rejected and deleted.").waitFor();
+  await panel(page).getByText("This item isn't there any more: it was removed or replaced without a decision.").waitFor();
   assert.equal(await button(page, "Accept").getAttribute("aria-disabled"), "true");
 });
 
