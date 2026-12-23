@@ -648,6 +648,49 @@ scan Codex memory. An eligible memory edited after its baseline becomes a new
 reviewable revision. Accepting an older revision preserves the current memory
 file if it has changed since collection and reports that it was not moved.
 
+### A decision applies to what was shown
+
+A page that lists a candidate, or an idea of the Proposals page, can bind the decision to
+the item it shows. It takes `shownDigest(kind, item)` of the stored item (`@dodd/lessons`) and
+sends it back as `expected`; accept, merge, reject and admit, and every decision on an
+idea, take it. The digest covers everything the decision puts into effect, as it is
+stored: the whole draft with `always`, `guard` and the triggers, the source, why it was
+offered and whether a newer draft exists. Suggestions and evidence are left out, because no
+decision writes them.
+
+- The function that lists and the one that checks are the same one, and the check runs in the
+  lock of the write (`queue.json.lock` of the lessons or of the ideas), on the item that is
+  then written. Edits the owner makes in the form don't replace it: `expected` still stands
+  for the stored item.
+- A merge is also bound to what it goes into (`expectedInto`): the lesson's fields and text
+  without `sources` and `last_verified`, which a merge writes itself, or the other idea with
+  its status. A lesson's file has no lock of its own, so the comparison is made on the same
+  text the edit is made on.
+- When something differs, nothing is written and a `ShownStateError` says why: `changed`, or
+  `decided` with the time. The dashboard's routes answer 409 with the same `reason`
+  (docs/dashboard.md, "Review").
+- Without `expected` a decision takes the item as it is stored, as the command line does.
+
+### The owner's notes
+
+A note or reason is at most 800 characters (`NOTE_MAX`); a longer one is refused with a sentence
+that says so, never cut. They are private, like the queue: the tracked outcome of a rejection
+doesn't have them.
+
+- **The reason of a rejection:** `decisionNote` on a candidate (`rejectCandidate`), `outcome.note`
+  on an idea (`rejectProposal`). `decidedBy: "me"` stands beside the time when the owner clicked in
+  the dashboard. Only its own route gives that, after its check of the request; the command line
+  leaves it out. Rejecting a candidate again changes neither.
+- **"Please change this"** (`askCandidateChanges`, `askProposalChanges`) decides nothing: the item
+  waits as before, under the same digest. `changesAsked` holds the last note, its time and the
+  digest of the version it is about (`shown`); `history` holds every one. Read it with
+  `changesAskedOf(kind, item)`: it gives the note only while the item is still that version. When
+  the candidate's source is edited, the revision reads as new, with the note in its history.
+  Agents get the note from `lessons.mjs queue` and `proposals.mjs list` / `show`, which print it
+  with the item while it waits, a held-back one's too; `dodd:improve` and `dodd:maintain` read those
+  and answer it once. Merging another idea into one keeps its note when the note was about
+  the current version.
+
 **Needs you** shows:
 - the number of candidates waiting;
 - lessons that do not validate;
@@ -1097,7 +1140,7 @@ node ops/scripts/lessons.mjs match               # the session-start set
 node ops/scripts/lessons.mjs stats --days 14     # injections per lesson; which never fired
 node ops/scripts/lessons.mjs verify <id>         # last_verified = today
 node ops/scripts/lessons.mjs intake              # what lessons-intake does, once
-node ops/scripts/lessons.mjs queue [--all|--held]  # --held: candidates the weekly budget holds back
+node ops/scripts/lessons.mjs queue [--all|--held]  # pending ones, and held-back ones with a note of yours; --held: all the weekly budget holds back
 node ops/scripts/lessons.mjs admit <cid>         # offer a held-back candidate now, over the budget
 node ops/scripts/lessons.mjs accept <cid> [--id x] [--summary s] [--severity s] [--prompt "a,b"] [--portable]
 node ops/scripts/lessons.mjs accept <cid> --draft-file edits.json  # any draft field: triggers.input, detail, guard

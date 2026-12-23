@@ -352,6 +352,9 @@ For questions that can wait for you. Each is one JSON file under
 
 - A question is 3-500 characters, with 2-6 options. Free-text answers are allowed
   unless `allow_other: false`.
+- A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
+  most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
+  ignores both fields and still reads and answers the question.
 - Open questions show in Needs you, with one button per option. Those buttons
   and the Roadmap page answer with the state they showed and a request id
   (numbered answers, below): a double click is an exact retry, and a stale page
@@ -457,14 +460,18 @@ preserving legacy behavior on unclaimed questions.
 **Dashboard routes.** `POST /api/decisions/:id/answer` and `/withdraw` take an
 optional `expected` (the precondition the form saw, `answerPreconditionOf`) and
 `request_id` (8–80 of `[A-Za-z0-9_-]`, one per click); send both or neither.
-With both, the route claims a numbered revision. An answer to a task's question
+With both, the route claims a numbered revision. With them it also takes `shown`
+(`shownQuestionDigest`: the question's text and context, its options, whether another
+answer is allowed and who asked), and refuses the claim when the stored question differs; the
+comparison runs in the lock of the claim. An answer to a task's question
 is delivered at once (`delivery` in the response, see "Task delivery"); if that
 fails the answer stays saved and pending for the next reader, and `delivery`
 says so (`busy` or `error`, without local paths). A job's answer
 reaches its next successful run's prompt, a session's its next `decision_get`.
 Responses: 200 with the saved question (an exact retry returns it again); 409
-with `current` for a stale or superseded precondition, a reused request id with
-a different answer, or lock contention; 503 with `current` and `retry: true`
+with `current` and a `reason` (`changed`, or `decided` with `at`) for a stale or
+superseded precondition, another question than the one shown, or a reused request id
+with a different answer; 409 without them for lock contention; 503 with `current` and `retry: true`
 when the claim committed but the mirror did not (send the same request again);
 400 for a missing half of the claim fields or an invalid answer; 500 with
 `code` (`filesystem` or `state`) for a storage error, whose detail goes to the
@@ -868,7 +875,7 @@ workspace points at the core checkout.
 | `inbox_triage` | Turn a note into tasks and move it. |
 | `inbox_archive` | Move a note without tasks. |
 | `project_list` | The projects from the task settings (with their keys) and free-text names already on tasks, the labels in use, and the statuses (with categories) and priorities. |
-| `decision_ask` | Ask a question. |
+| `decision_ask` | Ask a question. `references` (paths) and `sessions` (session ids), at most 10 each, name what it rests on. |
 | `decision_get` | Read a question and its answer; delivers a numbered task answer. |
 | `decision_list` | List questions; delivers pending numbered task answers first. |
 | `activity_list` | Recent activity. |

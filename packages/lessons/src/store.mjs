@@ -429,6 +429,17 @@ export function matchPrompt(lessons, prompt, cwd) {
   return scored.slice(0, PROMPT_MAX_LESSONS).map((s) => s.l);
 }
 
+const COMMON_WORDS = new Set("a all also an and any are as at be but by can could do does for from get go have how i if in is it its just let make me my need new no not now of ok on one or our out please should so some than that the their them then there they this to up use want was we what when where which who why will with would yes you your".split(" "));
+
+/** The prompt keywords that nearly every message has, by the rule of matchPrompt: a common English word, or a
+ *  single mark or letter that isn't a-z (only a-z and 0-9 end a word there, so it matches inside longer words). */
+export function broadPrompts(keywords) {
+  return keywords.filter((kw) => {
+    const k = String(kw).toLowerCase().trim();
+    return COMMON_WORDS.has(k) || /^(?![a-z])[\p{L}\p{P}]$/u.test(k);
+  });
+}
+
 /** The text a tool's input is matched against: Bash/PowerShell `command`, else JSON. */
 export function toolInputText(toolInput) {
   if (toolInput && typeof toolInput === "object" && typeof toolInput.command === "string") return toolInput.command;

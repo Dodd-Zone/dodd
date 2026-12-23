@@ -1277,7 +1277,7 @@ activity. A provider's routine rows, with no `decision` marker, appear in Inboun
 Review reads the provider's rows the way the Inbound page does, waiting at most 8 seconds
 for the feed. A source that fails, or a feed that does not answer in time, is named above
 the list, and the page shows the decision requests the caches already hold.
-**History** holds the latest 20 applied or unavailable updates (an unavailable one
+**History** holds the latest 20 applied, declined or unavailable updates (an unavailable one
 gives the engine's reason), the owner's approvals of skills, checks and apps (receipts; the
 first approval of a whole set stays on the activation page), and sets that were applied and then changed ("Changed
 since applied": applying again is impossible, so there is nothing to decide). Each
@@ -1292,16 +1292,132 @@ yet): questions, lesson candidates, lesson changes, knowledge updates, activatio
 from sessions and Inbound requests in one list, oldest first, an item without a date last.
 Each item says what is asked, who asked, its project and what the main choice does, and
 carries the calls that decide it: routes that exist, bound to the digest, revision or answer
-state it shows, so a choice about an old state is refused. `count` is the items that can be
+state it shows. `count` is the items that can be
 decided now. Candidates over the weekly limit (`held`), the owner's actions of roadmaps
 (`ownerActions`) and the paused notices are given beside the list and never counted.
 `unread` names what had to be left out, and `partial` then says that the count is "at
-least": a store or an Inbound source that can't be read, a damaged question, candidate, idea
-or knowledge update, an undecided knowledge update whose file was moved or whose project was
-renamed or removed, damaged requests for checks and restores, and knowledge updates beyond
+least": a store or an Inbound source that can't be read, a module that doesn't load as it should, a damaged question, candidate, idea
+or knowledge update, an undecided knowledge update whose project was renamed or removed, an interrupted one of several files when one of them can't be read, damaged requests for checks and restores, and knowledge updates beyond
 what one read takes. A roadmap that can't be read in full is named without `partial`, because
-owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
-neither listed nor named here. Reading the list decides and writes nothing.
+owner actions aren't counted; so are the projects' settings (`source: "project"`), without
+which items show no project. A skill or app folder that is a link can't be approved; it is
+neither listed nor named here.
+
+Reading the list decides nothing. The readers it shares with other pages write as they do
+there: the lessons' parse cache (`.dodd/lessons/index.json`) is written again when a lesson
+file changed, reading the roadmaps deletes the presence records of sessions that were last
+seen more than 24 hours ago, and the Inbound sources refresh their caches. For the GitHub pack
+that is a `gh` search, at most one a minute, whose result goes into
+`.dodd/cache/github-inbound.json`.
+
+**A decision in Review applies to the item as it was shown.** Every call that depends on the
+item's state carries the digests it was shown with. When the stored item is another one, the
+route writes nothing and answers 409 with a sentence in `error` and a `reason`:
+
+- `{ error, reason: "changed" }`: the item, or what it would be merged into, isn't what was shown;
+- `{ error, reason: "decided", at }`: it was decided meanwhile; `at` is the time, or null when
+  the store keeps none. This one wins when it changed too.
+
+A question that was removed (404) and a candidate whose own lesson id was taken since (400) carry
+`reason: "changed"` too; an id that the owner's edit of the draft leads to doesn't. A refusal without `reason` is another one, for example the leak scan's, a
+busy store, or an update of several files that was interrupted: its `error` says what to do.
+
+These calls sent twice are answered as done the second time: approving a lesson, a skill, a check
+or an app, applying or declining a knowledge update, admitting or rejecting a lesson candidate, and the same
+answer or dismissal of a question with the same `request_id`. Accepting a candidate, a merge, a
+restore and a decision on an idea from a session get `decided` the second time.
+
+**Decline** closes a knowledge update for good without applying it
+([project-context.md](project-context.md)). It is offered for an open one, and it is the only
+choice when a file changed since it was proposed, when a change is longer than Review shows, or
+when a file isn't available any more, is larger than 1 MiB now or can't be changed here. An
+interrupted update is finished first. Only an interrupted update of one file that Apply can't
+finish any more, because the file holds neither the old nor the new text or is out of reach, is
+offered Decline too, and its `effect` says that part of it may be written.
+
+**Reject several** is `POST /api/review/reject-several` with `{ items: [{ id, expected }], reason }`:
+1 to 50 lesson candidates and ideas (`rejectTogether` on the item), each with the `expected` of its
+own Reject. It is as many single decisions as items. The answer names the ones that are `done` and
+the `refused` ones, each with `reason` (`changed`, `decided` or `error`) and a sentence in
+`message`; those stay as they are, and none undoes another. `done` means that the item is stored
+with this reason and as the owner's decision: one that was rejected before in another way is
+`decided`, and the very same request sent again is `done` again. `outcomeFailed` names the ones of
+`done` whose tracked outcome couldn't be written; the same request writes it later. When a list
+stays locked, the rest isn't tried: each is `refused` with `error` and "Try again".
+
+**Ask for changes** (`ask-changes`, with `needs: ["note"]`) is `POST /api/review/ask-for-changes`
+with `{ id: "<kind>:<id>", expected, note }` and answers `{ id, changesAsked: { note, at } }`. It
+decides nothing: the item waits, counts and keeps its `expected` as before, and shows the note in
+`changesAsked`. A second note replaces the first; the store keeps both. Once the item is a new
+version `changesAsked` is null again. It is offered only where an agent reads the note:
+
+- a lesson candidate, a held back one too, and an idea: `lessons.mjs queue` and `proposals.mjs list` /
+  `show` print it, and `dodd:improve` and `dodd:maintain` act on it, once;
+- a knowledge update that isn't interrupted and whose files are there: `knowledge_update_get` and
+  `knowledge_update_list` give it, and the agent answers with a new proposal;
+- not a question (**Another answer** reaches the asker), a lesson change, activation or an Inbound
+  request: no agent reads those again before the decision.
+
+The reason of a Reject or a Decline and a note are kept with the item, at most 800 characters; a
+longer one is refused, never cut. `decidedBy: "me"` is stored only for a click on the dashboard's
+own page. **Decline**, **Reject several** and **Ask for changes** take nothing else: an agent, curl,
+another origin and an address the dashboard doesn't trust get 403 `browser-only`, and no MCP tool
+does any of them.
+
+What an action (`actions[]`) needs before its `call` is sent; `reviewRequest`
+(`lib/review-queue.ts`) builds the body and stops while something is missing:
+
+- `needs`: what the owner gives first (`reviewed`, `confirm`, `reason`, `note`, `text`,
+  `target`). A merge takes the target's id and digest; `target` holds the suggested one, which
+  is still the owner's to choose.
+- `optional`: what the owner may give as well, such as the reason of **Decline** or **Reject**.
+- `first`: a call that runs before it without another click, such as admitting a held candidate.
+- `preview`: a call whose answer the owner reads before a second click. For an issue it gives the
+  exact text and `expectedText`, and only that text is posted.
+- `onlyWith: "findings"`: offered only when the preview found something, as **Post anyway** is.
+
+`risk`, on an action and for the main choice on the item, says that it posts publicly (`public`) or
+writes outside the workspace (`outside`). `suggested` is the advice of the monthly review for a
+candidate or an idea, when the item offers that action: `action` is the action's id, `target` what
+to merge into while that one exists, and `note` the reason. `edits` names the fields of a
+candidate's draft that the advice changes, with a label and the advised value, or is null. Accept
+as it stands writes the original wording, and its `effect` says so. The list cuts the values; the
+item in full has them whole, each with `send`: what the page puts into `edits` of Accept's body
+when the owner takes that change, or null when the route can't take it (folders, or a guard to
+remove), and then the page doesn't offer it. `reach` and `needs` there are those of the lesson with
+the edits sent: whoever sends any of them needs both these and Accept's own `needs`.
+
+`reach` says when a lesson candidate goes to every session (`always`), asks before or refuses
+matching tool calls (`guard`), or has a prompt trigger that fits nearly every message (`prompts`
+names the words, such as "the"); its Accept then needs `reviewed`. Text that agents wrote is quoted
+and cleaned of invisible characters, and an option that reads like one of Dodd's own buttons is
+shown as `Option 1: "…"`. "Asked by" never shows a path, and names a job only when there is one of
+that name now; when not every job definition can be read, the effect of an answer says so.
+
+`GET /api/review/item?id=<kind>:<id>` (`loadReviewItem`) gives one of these items in full, and
+reads only the store of its kind. It also only reads. `status` says what became of it:
+
+- `waiting`: the `item` as in the list, with
+  - `summary`: the whole text as Markdown, never cut. A character that can't be seen is written
+    out, for example `[U+202E]`, except a joiner inside a word that needs it or inside an emoji.
+    For a lesson candidate it is the lesson that Accept writes. It is null for activation and
+    Inbound, whose own pages show the content;
+  - `files`: for a knowledge update, each file it writes: `path`, and from `line` on the text it
+    was proposed on (`before`) and the `proposed` one. `holds` says which of them the file has now,
+    `other`, or `unknown` when a file of the update isn't available any more; `cut` that the change is longer than Review shows; `note` what changes when the
+    two texts can't show it, such as blank lines. When the update isn't the one
+    in the list any more, the answer is `unread`;
+  - `evidence`: `references` (paths, as text; nothing opens them) and `sessions` (with a link
+    when the session's log names it);
+  - `revision`: label and value pairs, such as the triggers of a lesson, the files of an update
+    and the digest it was shown as; for a lesson change also what was approved before;
+  - `mergeTargets`: what Merge can go into now, each with the `expected` that the merge sends as
+    `expectedInto`;
+- `decided`, with `decidedAt`, null when the store keeps no time;
+- `unknown` (404): nothing of that id waits, and nothing says it was decided;
+- `unread` (503): its store can't be read or is paused, and `reason` says which. A lesson, a skill,
+  check or app, and an Inbound request can wait again after a decision, so they are `unread`, not
+  `decided`, while the store that would say so can't be read.
 
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
@@ -1787,11 +1903,13 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
+| `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
+| `POST /review/ask-for-changes` | Keeps the owner's note with a lesson candidate, an idea or a knowledge update that waits; it decides nothing (Review, above). Only from the dashboard's own page. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
-| `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject`, `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. |
+| `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
 | `POST /lessons/:id` | `{ action: "verify" }` sets `last_verified` to today; `{ action: "escalate", rung: 4 \| 5 }` sets `always: true` or `guard: ask`. |
 | `GET /activity?days&kinds&limit` | Activity events. |
 | `GET /brief[?format=json]` | The short brief that the MCP `dodd_brief` returns, at most 3000 characters (the MCP server passes it on unchanged). Sections shrink in turn instead of the end being cut; sources the dashboard could not read are named as unknown. |
