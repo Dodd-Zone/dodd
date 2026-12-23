@@ -16,7 +16,8 @@ export const P16 = {
     "without-project": { url: "/tasks?project=none", expect: "No project" },
     "folder-missing": "waits for the dialog Add project (RD-58)",
     "key-taken": "waits for the dialog Add project (RD-58)",
-    loading: { hold: "Payments platform", expect: "Loading projects", never: "Payments platform" },
+    // Not held at a name: the layout knows the names of all projects, and its part of the answer comes before the page.
+    loading: { hold: "Payouts, refunds and bank connectors", expect: "Loading projects", never: "Payments platform" },
     empty: { write: config, expect: "No projects yet" },
     "no-match": { url: "/projects?q=nothing-like-it", expect: ["No projects match these filters", "Clear filters"] },
     "source-unreadable": { change: ({ block }) => block(".dodd/decisions"), expect: ["Some of this page can't be read: Decisions", "– decisions"] },
