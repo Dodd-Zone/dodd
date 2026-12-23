@@ -5,12 +5,14 @@
 // specs in e2e/specs with Node's test runner in headless Chrome or Edge, each flow at 390x844 (touch)
 // and 1440x900.
 //
-//   node apps/control-plane/e2e/run.mjs [--skip-build] [--only <names>] [--serve-only] [--keep]
-//     [--out <dir>] [--browser <exe>] [--concurrency <n>]
+//   node apps/control-plane/e2e/run.mjs [--skip-build] [--only <names>] [--shard <part>/<parts>] [--list]
+//     [--serve-only] [--keep] [--out <dir>] [--browser <exe>] [--concurrency <n>]
 //   pnpm --filter @dodd/control-plane e2e [--skip-build --only system]
 //
 // --skip-build   reuse .next-e2e from an earlier run (it is kept after a run for that)
 // --only <s>     only the spec files whose name contains <s>, or one of several with commas between them (system,ui-rows)
+// --shard 2/4    one of several parts of those files, filled by their known durations (lib/shard.mjs); CI runs the four parts side by side
+// --list         print the spec files this call would run, and stop
 // --serve-only   build, generate and serve, print the three addresses, wait for Ctrl-C (to explore)
 // --examples     with --serve-only, seed both queues and a sample project app for screenshots
 // --keep         keep the workspaces and all output (a failing run always keeps its screenshots)
@@ -24,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import playwright from "playwright-core";
 import { pick } from "./lib/names.mjs";
+import { shard } from "./lib/shard.mjs";
 import { buildDashboardAsync, dashboardEnv, launchBrowserServer, startDashboard } from "../../../ops/scripts/lib/dashboard-harness.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -35,7 +38,7 @@ const LONG = "e2e-workspace-with-a-deliberately-long-folder-name-for-path-wrappi
 
 const { values } = parseArgs({
   options: {
-    "skip-build": { type: "boolean", default: false }, only: { type: "string", multiple: true }, "serve-only": { type: "boolean", default: false },
+    "skip-build": { type: "boolean", default: false }, only: { type: "string", multiple: true }, shard: { type: "string" }, list: { type: "boolean", default: false }, "serve-only": { type: "boolean", default: false },
     examples: { type: "boolean", default: false },
     keep: { type: "boolean", default: false }, out: { type: "string" }, browser: { type: "string" },
     // Spec files at once: up to six on a laptop with pooled servers and browsers, fewer on small runners.
@@ -44,36 +47,16 @@ const { values } = parseArgs({
 });
 
 // Longest specs first (LPT) so the heaviest suites start at t=0 instead of sitting at the tail.
-const PRIORITY_SPECS = [
-  "17-task-drafts.spec.mjs",
-  "16-shell.spec.mjs",
-  "01-shell-nav.spec.mjs",
-  "06-review.spec.mjs",
-  "15-layout-sweep.spec.mjs",
-  "11-library.spec.mjs",
-  "05-today-decide.spec.mjs",
-  "18-inbox-review-behaviour.spec.mjs",
-  "02-capture-triage.spec.mjs",
-  "00-assertions-selftest.spec.mjs",
-  "07-system-jobs.spec.mjs",
-  "18-dashboard-controls.spec.mjs",
-  "18-phone-shell.spec.mjs",
-  "18-tasks-views.spec.mjs",
-  "12-inbound-sessions.spec.mjs",
-  "08-settings.spec.mjs",
-  "10-roadmaps.spec.mjs",
-  "04-tasks-from-today-roadmap.spec.mjs",
-  "19-tasks-state.spec.mjs",
-  "14-empty.spec.mjs",
-];
-const rankOf = (f) => { const i = PRIORITY_SPECS.indexOf(f); return i >= 0 ? i : PRIORITY_SPECS.length; };
 let specs;
 try {
-  specs = pick(fs.readdirSync(path.join(HERE, "specs")).filter((f) => f.endsWith(".spec.mjs")), values.only?.join(","))
-    .sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
+  specs = shard(pick(fs.readdirSync(path.join(HERE, "specs")).filter((f) => f.endsWith(".spec.mjs")), values.only?.join(",")), values.shard);
 } catch (e) {
   console.error(`e2e: ${e.message}`);
   process.exit(2);
+}
+if (values.list) {
+  console.log(specs.join("\n"));
+  process.exit(0);
 }
 const root = path.join(fs.realpathSync.native(os.tmpdir()), "dodd-e2e");
 if (values.examples && !values["serve-only"]) throw new Error("--examples requires --serve-only");
@@ -226,6 +209,7 @@ try {
       const specEnv = browserServers.length
         ? { ...env, E2E_BROWSER_WS: browserServers[i % browserServers.length].wsEndpoint(), E2E_BROWSER_WS_POOL: JSON.stringify([browserServers[i % browserServers.length].wsEndpoint()]) }
         : env;
+      const fileStart = Date.now();
       const res = await new Promise((resolve) => {
         const child = spawn(process.execPath, ["--test", file], { cwd: APP, env: specEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
         let outText = "";
@@ -245,6 +229,7 @@ try {
       if (mFail) totalFail += Number(mFail[1]);
       if (res.outText) process.stdout.write(res.outText);
       if (res.errText) process.stderr.write(res.errText);
+      console.log(`e2e: ${specs[i]} took ${Math.round((Date.now() - fileStart) / 1000)} s`);
     }
   }));
   const elapsedMs = Date.now() - testStart;

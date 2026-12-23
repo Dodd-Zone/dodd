@@ -32,7 +32,7 @@ export {
 export { addDays, daysBetween, focusStep, compareFocus, isCalendarDate, dateProblem, CLOSE_DAYS } from "./derive.ts";
 export type { TaskStore, TaskStoreOptions, SettingsRemap } from "./store.ts";
 export { briefOf, checklistOf, localDate, slugify, splitFrontmatter, joinFrontmatter } from "./format.ts";
-export { capturedIn, captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";
+export { capturedIn, noteTitleIn, captureNote, captureParts, listNotes, readNotes } from "./inbox.ts";
 export type { InboxNote } from "./inbox.ts";
 export { archiveNote, archivedIdFor, InboxNoteNotFoundError, readNote, updateNote, InboxNoteConflictError, InboxNoteInvalidError } from "./inbox.ts";
 export type { InboxNoteDoc, InboxNotePatch } from "./inbox.ts";

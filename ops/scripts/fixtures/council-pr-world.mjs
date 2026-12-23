@@ -10,7 +10,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const MAP_TEXT = fs.readFileSync(path.join(HERE, '..', '..', '..', '.github', 'path-map.json'), 'utf8');
 export const CI_TEXT = fs.readFileSync(path.join(HERE, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
 export const RULE_TEXT = fs.readFileSync(path.join(HERE, '..', '..', '..', '.github', 'review-rule.json'), 'utf8');
-export const HEAVY = ['checks (26)', 'checks-scripts', 'checks-dashboard', 'dashboard-e2e'];
+export const HEAVY = ['checks (26)', 'checks-scripts', 'checks-dashboard', 'checks-dashboard-scripts', ...[1, 2, 3, 4].map((n) => `dashboard-e2e-${n}`), 'dashboard-e2e'];
 export const BASE = 'b'.repeat(40);
 export const MERGE_BASE = 'c'.repeat(40);
 export const b64 = (s) => Buffer.from(s).toString('base64');
