@@ -72,7 +72,10 @@ const TASK_VIEWS: Record<string, string> = { today: "", week: "Week", board: "Bo
 
 /** The longest a record's name or an id taken from the address may be in a title. */
 const MAX_NAME = 40;
-const clip = (v: string) => (v.length > MAX_NAME ? `${v.slice(0, MAX_NAME - 1)}…` : v);
+const clip = (v: string) => {
+  const line = v.replace(/\s+/g, " ").trim(); // as the browser shows it
+  return line.length > MAX_NAME ? `${line.slice(0, MAX_NAME - 1)}…` : line;
+};
 
 function one(query: TitleQuery, key: string): string {
   const v = query[key];

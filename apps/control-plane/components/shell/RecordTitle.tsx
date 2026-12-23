@@ -36,7 +36,13 @@ export function RecordTitle() {
   const params = useSearchParams();
   useEffect(() => {
     const title = fullTitle(path, titleQueryOf(params), name);
-    const say = () => { if (document.title !== title) document.title = title; };
+    // Compared with what the browser made of our own words, not with the words: it drops spaces, for one, and an answer to that would never end.
+    let wrote = "";
+    const say = () => {
+      if (document.title === wrote) return;
+      document.title = title;
+      wrote = document.title;
+    };
     say();
     // On the way to another page the title is that page's.
     const at = () => window.location.pathname + window.location.search;
