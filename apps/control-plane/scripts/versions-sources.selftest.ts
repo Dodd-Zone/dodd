@@ -77,7 +77,9 @@ async function main() {
       const kept = `${file}.kept`;
       for (const how of hows) {
         const label = `${source.rel}, ${how}`;
-        const mode = fs.existsSync(file) ? fs.statSync(file).mode : 0;
+        const there = fs.existsSync(file);
+        if (how === "rights" && !there) fs.writeFileSync(file, "");
+        const mode = how === "rights" ? fs.statSync(file).mode : 0;
         if (how === "rights") fs.chmodSync(file, 0);
         else {
           if (fs.existsSync(file)) fs.renameSync(file, kept);
@@ -103,7 +105,7 @@ async function main() {
           assert.ok(!JSON.stringify([page.partial, page.install?.alerts]).includes(JSON.stringify(ws).slice(1, -1)), `${label}: without the folders of this PC`);
         } finally {
           if (how === "rights") fs.chmodSync(file, mode);
-          else {
+          if (how !== "rights" || !there) {
             fs.rmSync(file, { recursive: true, force: true });
             if (fs.existsSync(kept)) fs.renameSync(kept, file);
           }
@@ -140,7 +142,7 @@ async function main() {
     const sources: Source[] = [
       { rel: "dodd.config.yaml", junk: "moduleRoots: 5\n", named: /dodd\.config\.yaml/, empty: ["missing"], all: true, never: (p) => { assert.equal(p.packsRead, false, "never \"No pack is installed\""); noAdvice(p); } },
       ...[`packs/${GIT}/modules`, "packs/fx-off/modules"].map((rel): Source => ({ rel, folder: true, named: /the folder of fx-/, never: (p) => { assert.equal(p.packsRead, false); noAdvice(p); } })),
-      { rel: ".dodd/machine.yaml", named: /\.dodd\/machine\.yaml/, empty: ["missing"], all: true, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable", "held, and never on"); noAdvice(p); } },
+      { rel: ".dodd/machine.yaml", junk: "version: 1\npackOverrides: [\n", named: /\.dodd\/machine\.yaml/, empty: ["missing"], all: true, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable", "held, and never on"); noAdvice(p); } },
       { rel: "dodd.packs.lock.json", named: /dodd\.packs\.lock\.json/, empty: ["missing"], all: true, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable"); noAdvice(p); } },
       { rel: `packs/${GIT}/modules/${GIT}/dodd.module.yaml`, junk: "name: 5\nrequires: what\n", named: new RegExp(GIT), empty: ["missing"], never: (p) => assert.equal(p.about[GIT]?.kind, "unread", "the panel says that nothing of it is loaded, not that there is no such pack") },
       { rel: `packs/${CONTRACT_PACK_ID}/modules/fx-notes/jobs/notes-digest/config.yaml`, junk: "name: 5\n", named: /notes-digest/, empty: ["missing"], never: (p) => assert.ok(row(p, GIT)) },
@@ -157,6 +159,8 @@ async function main() {
     for (const [rel, junk] of [[".dodd/cache/updates/release-check.json", "{}"], [".dodd/cache/updates/release-check.json", "[]"], [".dodd/updates/status.json", '{"state":5}'], [".dodd/migrations.json", "null"]] as const) {
       await breaks({ ...sources.find((s) => s.rel === rel)!, junk }, ["damaged"], good);
     }
+    // A registry that has lost the very word for the packs: the pack host takes every pack as on, and the page says why.
+    await breaks({ rel: ".dodd/machine.yaml", named: /\.dodd\/machine\.yaml/, never: (p) => assert.equal(row(p, CONTRACT_PACK_ID)?.state.kind, first.rows.find((r) => r.id === CONTRACT_PACK_ID)!.state.kind) }, ["damaged"], good);
     // The settings are kept as they were read until the file is saved again: rights that were repaired need that, and the page says so.
     if (canDeny) {
       const file = path.join(ws, "dodd.config.yaml");

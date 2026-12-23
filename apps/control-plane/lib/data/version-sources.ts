@@ -11,6 +11,7 @@ import { isVolumeFolder } from "@dodd/core-lib";
 import { readPackOverrides } from "@dodd/core-lib/pack-gate";
 import { LOCK_FILE_NAME, readPacksLockFile } from "@dodd/core-lib/pack-host";
 import { jobSources, loadWorkspaceConfig } from "@dodd/jobs";
+import yaml from "js-yaml";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import type { InstallStatus } from "@/lib/data/install";
 import type { PageError } from "@/lib/pages/page-view";
@@ -35,6 +36,15 @@ function unreadable(file: string): string | null {
     return null;
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : bare((err as Error).message);
+  }
+}
+/** Whether a YAML file holds keys, or is empty or not there. */
+function mapping(file: string): boolean {
+  try {
+    const v: unknown = yaml.load(fs.readFileSync(file, "utf8"));
+    return v == null || (typeof v === "object" && !Array.isArray(v));
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT";
   }
 }
 /** Whether a module's folder is there and can't be opened. */
@@ -81,6 +91,8 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
 
   const overrides = readPackOverrides(WORKSPACE_ROOT);
   if (!overrides.ok) say(".dodd/machine.yaml", "It says which packs are off on this PC, so no pack is loaded until it can be read. Correct the file, then retry.", overrides.message);
+  // The pack host reads such a file as "no pack is named", since it does not have the word for it.
+  else if (!mapping(path.join(WORKSPACE_ROOT, ".dodd", "machine.yaml"))) say(".dodd/machine.yaml", "It says which packs are off on this PC, and its content is damaged, so every pack counts as on. Correct the file, then retry.");
   const lock = readPacksLockFile(path.join(WORKSPACE_ROOT, LOCK_FILE_NAME));
   if (!lock.ok) say(LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", lock.errors[0]?.message);
 
