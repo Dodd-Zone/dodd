@@ -554,6 +554,10 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
   counts are read again, also after a failure and when somebody has moved on meanwhile; a failure is then a toast. A title that can be
   edited is the kind's `rename`, decided for each record: `(task) => (task.owner === "me" ? (title, before) => … : undefined)`; `before`
   is the title that stood there when the editing began, for the route to refuse when it is another one by now.
+- **While the dashboard is away the page stays**, with what was typed: Next would load the whole page anew and end on the browser's own error.
+  So a change is never followed by `router.refresh()` itself. Outside of `useChange()` it is `refreshWhenBack(router)` (`components/page/use-refresh.ts`),
+  which asks for the dashboard first and reads the page again as soon as it answers. A new version of the dashboard loads the whole page, so that waits
+  while a form holds typed text (`useLeaveGuard()`). `refreshWhenBack(router, true)` is for a press of Refresh: there the browser asks.
 - **A control in the header**, such as a status that is a button, is what `header` returns as `status`: a component of its own,
   so that it can call `useChange()`.
 - **The footer** stays in view: `<RecordFooter>` in a section puts a decision or Delete there. A `<DraftBar>` goes there by itself.
@@ -567,7 +571,7 @@ return <MissionPage slug={slug} view={loadMission(slug)} />;
 - **What the kit decides for every page:** the toolbar and a group's header count what is found, drawn already or not (a `count` that
   `groups.head` returns only says that there is one); beside an open record the toolbar stays in view; Enter on a row leads to the title
   of its record, Escape back to the row. A page gives the times in its rows `exact="row"`, and leaves out a button that can do nothing now.
-  A filter named `project` shows the names of the projects beside their keys.
+  A filter named `project` shows the names of the projects beside their keys. The `title` (or `name`) of the open row is what the browser's tab says, also after a new reading and for a row that the filters leave out; a record panel says the title of its `header`. The page needs a `<RecordTitle />`.
   A link with a value that a filter doesn't have finds nothing, and the list says which.
 - **What waits and who works** is `const ties = useTies()`: `<TiesNote ties={ties} asOf={asOf} sources={[…]} />` in the page's `notes` (it names a source that
   can't be read only when it is one of `sources`: those that can belong to a record of this page), `ties.now` in its
@@ -1989,7 +1993,7 @@ fidelity to the design.
 
 Each page sets its browser tab title from `apps/control-plane/lib/page-titles.ts`, page first and
 then the product: "Work · Tasks · Dodd", "Review · Activation · Dodd". A page's view or open record is part of it
-("T-0008 · Work · Tasks · Dodd"). A new page adds an entry there and exports it as its `metadata`;
+("Retry failed payouts · Work · Tasks · Dodd"; its id until the list has read it). A new page adds an entry there and exports it as its `metadata`;
 `scripts/page-titles.selftest.ts` fails for a page without one. The tab icon is `app/icon.svg`, and
 `/favicon.ico` redirects to it. A page that opens records without a server round trip (Today, the
 Tasks list, Missions, Sessions) renders `RecordTitle`, which rebuilds the title from the live address so
