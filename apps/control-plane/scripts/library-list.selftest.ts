@@ -1,15 +1,13 @@
 // Self-test: the Library list (components/library/LibraryList.tsx) and its filters (lib/pages/library-fields.ts), without a browser.
 //   - a row is one link with its type, project and age; a report that was not read has a dot with a name;
 //   - the ready-made filters carry the number they show, and a number that is not known is not drawn;
-//   - an old address of the Library becomes the filters that show the same, or stays, and then the page says so;
-//   - what is typed in a note is kept until it is saved or discarded, also where the browser's storage is closed.
+//   - an old address of the Library becomes the filters that show the same, or stays, and then the page says so.
 // What is read is in library-read.selftest.ts, the rest in e2e/specs/37-library-list.spec.mjs.
 // Run: node --import tsx scripts/library-list.selftest.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentView } from "../lib/content-model-client";
 import { displayTitle } from "../lib/format/display";
-import { formOf, keepNoteDraft, noteDraft, onto, sameText, type NoteDraft } from "../lib/note-draft";
 import type { ListedDocument } from "../lib/pages/library";
 import { libraryFields, libraryQuery } from "../lib/pages/library-fields";
 import { everything, matching } from "../lib/pages/list-spec";
@@ -44,7 +42,7 @@ test("the rows and the ready-made filters", () => {
     ["Last 7 days", undefined, "/library?updated=7d"],
   ]);
   assert.deepEqual(links(draw("", { counts: {}, active: undefined }).html).map((l) => l[1]), [undefined, undefined], "no number and no status, and none made up");
-  assert.deepEqual(links(draw("item=inbox/n.md").html).map((l) => l[2]).at(-1), "/library?updated=7d&item=inbox%2Fn.md", "the open document stays");
+  assert.deepEqual(links(draw("item=inbox/n.md").html).find((l) => l[0] === "Last 7 days")![2], "/library?updated=7d&item=inbox%2Fn.md", "the open document stays");
   // The one that is set is marked and takes only its own filters away.
   const set = (query: string) => [...draw(query).html.matchAll(/<a [^>]*aria-current="true"[^>]*href="([^"]*)"|<a [^>]*href="([^"]*)"[^>]*aria-current="true"/g)].map((m) => (m[1] ?? m[2])!.replaceAll("&amp;", "&"));
   assert.deepEqual(["", "type=report", "type=report&status=unread", "type=report&status=unread&updated=7d&q=health&item=inbox/n.md"].map(set), [[], [], ["/library"], ["/library?updated=7d&q=health&item=inbox%2Fn.md", "/library?type=report&status=unread&q=health&item=inbox%2Fn.md"]]);
@@ -64,7 +62,10 @@ test("the rows and the ready-made filters", () => {
     [true, false, false, false, false],
   );
   assert.match(draw("", { headers: [{ name: "content/a.md", reason: "why" }] }).html, /The details at the top of 1 document can(?:'|&#x27;)t be read: content\/a\.md\. Its title and project may be missing\./);
-  assert.match(draw("item=missions/a/README.md").panel, /Mission<\/h2><p class="c-inspector-meta">changed 3d ago/);
+  const open = draw("item=missions/a/README.md").panel;
+  for (const words of ["Audit payouts", ">Mission<", ">3 days ago<", "content/missions/a/README.md", "Loading"]) assert.ok(open.includes(words), `what the row knows stands there while the rest is read: ${words}`);
+  assert.match(open, /href="\/missions\?mission=a"[^>]*>(<[^>]*>)*Open mission/);
+  assert.match(open, /href="\/library\/item\/missions\/a\/README\.md"/);
 });
 
 test("search, filters and sort", () => {
@@ -111,42 +112,4 @@ test("the addresses from before this page", () => {
   assert.equal(now("tag=Later"), "tag=later");
   for (const lost of ["today", "two", "nowhere"]) assert.equal(now(`view=${lost}`), null, lost);
   assert.ok(contentView().labels["inbox-item"], "the workspace names the type of a captured note");
-});
-
-test("typed text on top of a newer note", () => {
-  const note = (over: object = {}) => ({ id: "inbox/a.md", name: "a", title: "A", body: "text", fields: { type: "inbox", k: "v", tags: ["x"] }, mtime: 1, ...over });
-  const read = formOf(note());
-  assert.deepEqual(read.props, [{ key: "k", value: "v" }, { key: "tags", value: '["x"]' }]);
-  // Only what was typed since stays; the rest is the newer version, also a property that came or went.
-  const typed = { ...read, title: "A, typed" };
-  const side = onto(typed, note({ body: "newer", fields: { k: "v", more: "1" }, mtime: 2 }), read);
-  assert.deepEqual([side.title, side.body, side.props, side.newer, side.doc.mtime], ["A, typed", "newer", [{ key: "k", value: "v" }, { key: "more", value: "1" }], undefined, 2]);
-  // Both changed the same: the typed text stays in the form, the other one beside it, also after a second change elsewhere.
-  const both = onto({ ...read, body: "mine", props: [] }, note({ body: "newer", fields: { k: "w" } }), read);
-  assert.deepEqual([both.body, both.props, both.newer], ["mine", [], [{ label: "Content", value: "newer" }, { label: "k", value: "w" }]]);
-  assert.deepEqual(onto(both, note({ body: "newer", title: "B", fields: {} }), { name: "a", title: "A", body: "newer", props: both.read }).newer, [{ label: "Content", value: "newer" }]);
-  assert.deepEqual([sameText(read, { ...read, newer: [] }), sameText(read, { ...read, newValue: "x" })], [true, false]);
-});
-
-test("what is typed is kept", () => {
-  const read: NoteDraft = { doc: { id: "inbox/a.md", name: "a", title: "A", body: "text", fields: {}, mtime: 1 } as unknown as NoteDraft["doc"], name: "a", title: "A", body: "text", props: [{ key: "k", value: "v" }], read: [{ key: "k", value: "v" }], newKey: "", newValue: "" };
-  const kept = new Map<string, string>();
-  const open = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
-  const closed = { getItem() { throw new Error("no"); }, setItem() { throw new Error("full"); }, removeItem() { throw new Error("no"); } };
-  for (const storage of [open, closed]) {
-    Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
-    keepNoteDraft("inbox/a.md", read);
-    assert.equal(noteDraft("inbox/a.md"), null, "a form in which nothing is typed is not kept");
-    for (const typed of [{ body: "text and more" }, { props: [] }, { newKey: "o" }]) {
-      keepNoteDraft("inbox/a.md", { ...read, ...typed });
-      assert.deepEqual(noteDraft("inbox/a.md"), { ...read, ...typed });
-      assert.equal(noteDraft("inbox/b.md"), null);
-    }
-    keepNoteDraft("inbox/a.md", null);
-    assert.equal(noteDraft("inbox/a.md"), null, "saved or discarded");
-  }
-  assert.equal(kept.size, 0);
-  kept.set("dodd.note-draft:inbox/a.md", "{");
-  Object.defineProperty(globalThis, "localStorage", { value: open, configurable: true });
-  assert.equal(noteDraft("inbox/a.md"), null, "what is not ours is no draft");
 });

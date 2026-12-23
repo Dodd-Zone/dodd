@@ -256,8 +256,22 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     await eventually(async () => assert.equal(await fact(page, "Recurrences"), "3"));
     assert.match(await panel(page).getByRole("link", { name: "Retry payouts after bank timeout" }).getAttribute("href"), /^\/library\?item=missions%2F/);
     await settled(page);
+    // A question that comes up while somebody types isn't answered by the keys meant for the field, a held Enter included.
+    const question = page.getByRole("alertdialog");
+    await page.getByRole("searchbox", { name: "Search lessons" }).focus();
+    await button(page, STRONGER).evaluate((b) => b.click()); // the focus stays in the field
+    await question.waitFor();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.type(" on ");
+    await page.waitForTimeout(300);
+    assert.equal(await question.count(), 1, "typing on answered a question");
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached" });
+    // After a press of the button it opens on Cancel.
     await button(page, STRONGER).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+    await eventually(async () => assert.ok(await question.getByRole("button", { name: "Cancel", exact: true }).evaluate((b) => b === document.activeElement), "a question after a press opens on Cancel"));
+    await question.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
     assert.match(await said(page, CUTOFF), /Recurring$/, "Cancel changes nothing");
     await panel(page).getByRole("heading", { name: "Proposed: Always" }).waitFor();
     await panel(page).getByText("Its problem came back 1 time after a session got it, so a reminder alone is not enough.").waitFor();

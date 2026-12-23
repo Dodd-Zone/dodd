@@ -1150,7 +1150,7 @@ sources:
 - **A `digest`** (from `lessons.mjs cite <path> [--lines a-b]`) makes a later edit
   of the source show as "changed since cited".
 
-The Reader's details panel lists an item's **Sources** (each opens its item, and
+An open document in the Library lists its **Sources** (each opens its item, and
 problems are named) and **Cited by** (the lessons and vault items that cite this
 one). Capture adds `sources: []` to new learnings, decisions and lessons.
 

@@ -4,21 +4,20 @@
 // list. Pinned by scripts/library-list.selftest.ts and e2e/specs/37-library-list.spec.mjs.
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useReducer, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { Button, InlineAlert, InlineConfirm, Key, Row, Tag, TextLink, Time } from "@dodd/ui";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ListPage } from "@/components/page/ListPage";
-import { useOpenRecord } from "@/components/page/use-open-record";
+import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { showNotice } from "@/components/shell/AppDialog";
 import { useShellUI } from "@/components/shell/shell-context";
 import type { LibraryPage, ListedDocument } from "@/lib/pages/library";
-import { isUnread, libraryFields, placeOf, typeLabel } from "@/lib/pages/library-fields";
+import { isUnread, libraryFields, typeLabel } from "@/lib/pages/library-fields";
 import type { PageView } from "@/lib/pages/page-view";
 import { counted, firstNames } from "@/lib/pages/words";
 import { isTypingTarget, pageKeyAllowed } from "@/lib/shortcuts";
-import { DocumentPanel } from "./DocumentPanel";
-import { recordHref, useHeldRecord } from "./use-held-record";
+import { DOCUMENT, OpenDocument } from "./DocumentPanel";
 import { useTextHits } from "./use-text-hits";
 
 /** Another address of this page, without a step for Back and without a read of the page. */
@@ -91,16 +90,11 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
   const router = useRouter();
   const query = useSearchParams();
   const { registerRefresh } = useShellUI();
-  const { id, open, close, link } = useOpenRecord("item");
-  const held = useHeldRecord("item", id);
+  const { record, link, panel, follow } = useRecordPanel(DOCUMENT);
   const { hits, failed, searching, retry } = useTextHits(query.get("q") ?? "", view);
-  const [again, readAgain] = useReducer((n: number) => n + 1, 0);
 
-  const readList = useCallback(() => void refreshWhenBack(router), [router]);
-  const readAll = useCallback(() => {
-    readAgain();
-    readList();
-  }, [readList]);
+  // The open document is read again with the list.
+  const readAll = useCallback(() => void refreshWhenBack(router), [router]);
   useEffect(() => {
     registerRefresh(readAll);
     return () => registerRefresh(() => {});
@@ -127,7 +121,7 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
       layout={{ lead: 104, cells: [72, { width: 88, end: true }] }}
       fields={(read) => libraryFields(read, hits)}
       events="/api/library/events"
-      record={{ id, of: (d) => d.id, open }}
+      record={record}
       toolbar={(shown, found) => ({ action: <MarkAllRead shown={shown} found={found} onChanged={readAll} /> })}
       ready={(read) => <Ready view={read as PageView<LibraryPage> | undefined} />}
       reread={reread}
@@ -157,12 +151,7 @@ export function LibraryList({ view }: { view?: Loading<LibraryPage> }) {
           meta={[d.project ? <Key key="project" value={d.project} /> : null, <Time key="at" value={d.at} {...clock} format="ago" exact="row" />]}
         />
       )}
-      panel={held ? ({ rows, partial, asOf }) => (
-        <DocumentPanel
-          key={held} id={held} row={rows.find((d) => d.id === held)} unread={partial.find((p) => `${placeOf(held)}/`.startsWith(`${p.name}/`))?.reason} now={Date.parse(asOf)} again={again}
-          onClose={close} onOpen={(to) => window.history.pushState(null, "", recordHref("item", to))} onMoved={(to) => goTo(recordHref("item", to))} onChanged={readAll} onGone={readList} onReread={() => void reread().then(readAll, readAll)}
-        />
-      ) : undefined}
+      panel={panel && <OpenDocument.Provider value={follow}>{panel}</OpenDocument.Provider>}
     />
   );
 }

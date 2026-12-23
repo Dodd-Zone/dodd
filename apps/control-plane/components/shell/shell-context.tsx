@@ -1,8 +1,8 @@
 "use client";
 
 // Shell-level UI context. The persistent modals (Ctrl-K palette, capture,
-// feedback, process-inbox) live in the shell so every page can trigger them, and the
-// Library list can re-fetch after a capture/process/move write. Pages register
+// feedback) live in the shell so every page can trigger them, and the
+// Library list can re-fetch after a capture. Pages register
 // a refresh callback; the modals call it on success.
 
 import { createContext, useContext, useCallback, useRef, useState, type ReactNode } from "react";

@@ -1,31 +1,12 @@
 import "server-only";
 
-// Adding a link from one document to another without opening an editor on the
-// first: a "- [[<id>|<title>]]" line under "## Related" at the end of its body.
-// Linking by id (the link index also keys every item by its id) never picks
-// the wrong document the way a bare name like [[README]] or [[summary]] can.
+// Links to a document that got another name or title: they are written anew, so that they still lead to it.
 
 import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib";
 import { CONTENT_ROOT } from "@/lib/config";
 import { safeResolveItem } from "@/lib/fs-utils";
-import { getLinkIndex } from "@/lib/links";
-import { withRelatedLine } from "@/lib/related-text";
-
-export class RelatedLinkError extends Error {
-  constructor(message: string, public readonly status: number) {
-    super(message);
-    this.name = "RelatedLinkError";
-  }
-}
-
-/** The wiki-link that points at an item by id, with its title as the label. */
-export function wikiLinkTo(id: string, title?: string): string {
-  const target = id.replace(/\.md$/i, "");
-  const label = (title || "").replace(/[\]|\n]/g, " ").trim();
-  return label ? `[[${target}|${label}]]` : `[[${target}]]`;
-}
 
 /** After an item moved from oldId to newId (a rename), point every link to it
  *  in `sourceIds` (the documents that linked to it, read from the link index
@@ -74,26 +55,4 @@ export function relinkDocuments(
     }
   }
   return changed;
-}
-
-export function addRelatedLink(fromId: string, toId: string): { added: boolean; line: string } {
-  if (fromId === toId) throw new RelatedLinkError("a document cannot link to itself", 400);
-  const idx = getLinkIndex();
-  const to = idx.itemsById.get(toId);
-  if (!to) throw new RelatedLinkError(`no item ${toId}`, 404);
-  if (!idx.itemsById.has(fromId)) throw new RelatedLinkError(`no item ${fromId}`, 404);
-  const file = safeResolveItem(fromId);
-  const root = path.resolve(CONTENT_ROOT) + path.sep;
-  if (!file || !path.resolve(file).startsWith(root) || !/\.md$/i.test(file)) {
-    throw new RelatedLinkError("links can only be added to markdown files under content/", 403);
-  }
-  if (!fs.existsSync(file)) throw new RelatedLinkError(`no file for ${fromId}`, 404);
-
-  const raw = fs.readFileSync(file, "utf8");
-  const line = `- ${wikiLinkTo(toId, String(to.title || ""))}`;
-  const target = toId.replace(/\.md$/i, "").toLowerCase();
-  if (raw.toLowerCase().includes(`[[${target}|`) || raw.toLowerCase().includes(`[[${target}]]`)) return { added: false, line };
-
-  writeFileAtomic(file, withRelatedLine(raw, line));
-  return { added: true, line };
 }

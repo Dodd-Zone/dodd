@@ -83,31 +83,6 @@ flow("capture.drafts", { server: "rw" }, async ({ page, kind, phone, base, go })
   await page.keyboard.press("Enter");
   await notice.waitFor({ state: "detached" });
   assert.equal(await box.inputValue(), `E2E again ${stamp}\nand then`, "the box after the second refusal");
-  if (phone) return; // no keyboard to type on with
-
-  // A question that comes up while the reader types isn't answered by the keys meant for the field, a held Enter included.
-  const { id } = (await (await page.request.get(`${base}/api/inbox`)).json()).notes.find((n) => n.title.includes(`E2E first ${stamp}`));
-  await go(`/library?item=${encodeURIComponent(id)}`);
-  const remove = page.locator(".reader-actions").getByRole("button", { name: /^Delete note/ });
-  await remove.waitFor();
-  await page.getByRole("searchbox", { name: "Search the library" }).focus();
-  await remove.evaluate((b) => b.click()); // the focus stays in the field
-  const question = page.getByRole("alertdialog").filter({ hasText: "Delete this note?" });
-  await question.waitFor();
-  for (let i = 0; i < 3; i += 1) await page.keyboard.down("Enter");
-  await page.keyboard.up("Enter");
-  await page.keyboard.type(" on ");
-  await page.waitForTimeout(300);
-  assert.equal(await question.count(), 1, "typing on answered a question");
-  await page.keyboard.press("Escape");
-  await question.waitFor({ state: "detached" });
-
-  // After a press of the button it opens on Cancel, as before.
-  await remove.click();
-  await question.waitFor();
-  await eventually(async () => assert.equal(await question.getByRole("button", { name: "Cancel" }).evaluate((b) => b === document.activeElement), true, "a question after a press doesn't open on Cancel"));
-  await page.keyboard.press("Escape");
-  await question.waitFor({ state: "detached" });
 });
 
 flow("inbound.archive-undo", { server: "rw" }, async ({ page, base, go }) => {

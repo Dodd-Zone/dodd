@@ -62,7 +62,7 @@ flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base,
   const note = await (await page.request.post(`${base}/api/inbox`, { headers: { Origin: base }, data: { text: `A note to process ${Date.now() % 100000}`, source: "capture" } })).json();
   assert.ok(note.id, JSON.stringify(note));
   await go(`/library?item=${encodeURIComponent(note.id)}`);
-  await page.locator("#reader").getByRole("button", { name: "Process", exact: true }).click();
+  await page.locator(".dodd-panel").getByRole("link", { name: "Open in Inbox" }).press("Enter");
   await page.waitForURL((u) => u.pathname === "/inbox" && u.searchParams.get("note") === note.id);
   const title = page.locator(".dodd-panel").getByLabel("Title", { exact: true });
   await settle(page);
