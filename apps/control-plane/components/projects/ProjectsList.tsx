@@ -57,7 +57,7 @@ export function ProjectsList({ view }: { view?: Loading<ProjectsPage> }) {
       row={(p, clock) => (
         <ProjectRow
           key={p.key} as={Link} {...clock} href={`/projects/${encodeURIComponent(p.key)}`} recordKey={p.key} title={p.name} description={p.purpose}
-          open={{ count: p.open }} overdue={{ count: p.overdue }} dueToday={{ count: p.dueToday }} decisions={{ count: p.decisions }}
+          open={{ count: p.open }} overdue={{ count: p.overdue }} dueToday={{ count: p.dueToday }} decisions={{ count: p.decisions, atLeast: p.atLeast }}
           lastActivity={p.lastActivity} status={p.state}
         />
       )}

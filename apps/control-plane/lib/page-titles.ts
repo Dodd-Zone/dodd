@@ -117,13 +117,14 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
  */
 export function documentTitle(path: string, query: TitleQuery = {}, named?: NamedRecord | null): string {
   const clean = trimTrailingSlashes(path) || "/";
-  const seg = clean.split("/").filter(Boolean).map((s) => {
+  const parts = clean.split("/").filter(Boolean).map((s) => {
     try {
       return decodeURIComponent(s);
     } catch {
       return s;
     }
-  }).map(clip);
+  });
+  const seg = parts.map(clip);
   let base: string | undefined = PAGE_TITLES[clean];
   if (base === undefined) {
     if (seg[0] === "projects" && seg.length === 2) base = `${seg[1]} · Projects`;
@@ -132,7 +133,10 @@ export function documentTitle(path: string, query: TitleQuery = {}, named?: Name
     else if (seg[0] === "tasks" && seg.length === 2) base = `${seg[1]} · ${PAGE_TITLES["/tasks"]}`;
     else if (seg[0] === "missions" && seg.length === 2) base = `${seg[1]} · ${PAGE_TITLES["/missions"]}`;
     else if (seg[0] === "library" && seg[1] === "item" && seg.length > 2) base = `${clip(itemName(seg.slice(2).join("/")))} · ${PAGE_TITLES["/library"]}`;
-    else if (seg[0] === "review" && seg.length > 2) base = `${clip(seg.slice(2).join("/"))} · Review`;
+    else if (seg[0] === "review" && seg.length > 2) {
+      const id = parts.slice(2).join("/");
+      base = `${clip((named?.id === `${parts[1]}:${id}` && named.title.trim()) || id)} · Review`;
+    }
     else if (seg[0] === "packs" && seg.length === 3) base = `${seg[2]} · ${seg[1]} · Packs`;
     else return NOT_FOUND_TITLES.page;
   }
