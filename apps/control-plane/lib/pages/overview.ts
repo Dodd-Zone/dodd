@@ -1,20 +1,20 @@
 // The loader of Overview, the page at "/". The numbers are the shared counts (lib/data/counts.ts): nothing is counted here, only put
-// into the words of the page. What stands beside them is read in lib/data/overview.ts. What can't be read is named at the part of the
-// page that needs it (`missing`), and the other parts stay.
+// into the words of the page. What stands beside them is read in lib/data/overview.ts. What can't be read is named by the part of the
+// page that needs it (`missing`), and the other parts stay. What only makes the decisions waiting uncertain is said at that number.
 // Pinned by scripts/overview.selftest.ts.
 
 import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 import { readProjectDocuments } from "@dodd/core-lib/project-identity";
 import type { LoadedSettings } from "@dodd/tasks";
-import type { Counts, CountSeries } from "@dodd/tasks/counts";
+import type { Counts, CountSeries, CountsUnread } from "@dodd/tasks/counts";
 import { daysBetween } from "@dodd/tasks/derive";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts, tasksOpen } from "@/lib/data/counts";
-import { readComing, readDone, readHealth, type ComingItem, type DoneItem, type OverviewHealth, type Unread } from "@/lib/data/overview";
+import { CONFIG, configError, readComing, readDone, readHealth, RUNS, type ComingItem, type DoneItem, type OverviewHealth, type Unread } from "@/lib/data/overview";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { frameSent } from "@/lib/frame-sent";
-import type { ReviewKind } from "@/lib/review-queue";
+import { KIND_NAMES, type ReviewKind } from "@/lib/review-queue";
 import { pageLoader, type PageError } from "./page-view";
 import { projectState, type ProjectState } from "./projects";
 import { counted } from "./words";
@@ -30,7 +30,7 @@ export interface OverviewNumber {
   partial: boolean;
   /** Against the end of yesterday; undefined: not known. */
   change?: number;
-  /** One line below the number. */
+  /** One line below the number, and why it isn't whole. */
   note: string;
   /** 14 days, oldest first; null is a day that isn't known. */
   days: (number | null)[];
@@ -47,7 +47,7 @@ export interface OverviewProject {
 }
 export interface OverviewDay { date: string; opened: number; closed: number }
 
-/** A part of the page that can say itself what it misses. */
+/** A part of the page that can miss a source. The page names all of them in one alert. */
 export type OverviewPart = "numbers" | "projects" | "coming" | "health" | "done";
 export interface OverviewPage {
   timeZone: string;
@@ -72,8 +72,14 @@ const blank: OverviewPage = {
   health: { jobs: null, packs: null, backup: null }, done: null, missing: {},
 };
 
-function numberOf({ now, yesterday, days, partial, pastPartial }: CountSeries, note: string, line = days): OverviewNumber {
-  return { value: now, partial, ...(now === null || yesterday === null || partial || pastPartial ? {} : { change: now - yesterday }), note: now === null ? "" : note, days: line };
+/** `unread`: the sources of this number that can't be read. The first words of a reason say what is wrong; the alert has the rest. */
+function numberOf({ now, yesterday, days, partial, pastPartial }: CountSeries, note: string, unread: readonly CountsUnread[], line = days): OverviewNumber {
+  const [why, ...others] = [...new Set(unread.map((u) => u.reason.split(/[,;:.](?: |$)/)[0]!))];
+  const lacks = why && (now === null || partial) ? `${why}${others.length ? ` and ${others.length} more` : ""}` : "";
+  return {
+    value: now, partial, ...(now === null || yesterday === null || partial || pastPartial ? {} : { change: now - yesterday }),
+    note: [now === null ? "" : note, lacks].filter(Boolean).join(" · "), days: line,
+  };
 }
 
 /** A lesson and a change to one are both a lesson to decide on. */
@@ -90,7 +96,11 @@ export function kindsLine(kinds: Counts["detail"]["waitingByKind"]): string {
 /** The days of the chart. `closed` counts dropped tasks too, so it is never called "done". */
 const flowOf = (flow: Counts["flow"]): OverviewDay[] | null => flow?.map(({ day, opened, closed }) => ({ date: day, opened, closed })) ?? null;
 
-const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Job runs", waiting: "Decisions", question: "Questions", update: "Knowledge updates", lesson: "Lessons", activation: "Activation", inbound: "Inbound", roadmap: "Roadmaps", mission: "Missions", proposal: "Ideas", candidate: "Lesson candidates", project: "Projects" };
+/** Kinds whose items belong to no project, and a tab of Inbound that isn't loaded yet: only the decisions waiting are uncertain then. */
+const ONE_NUMBER = new Set(["candidate", "lesson", "proposal", "inbound", "feedback"]);
+/** The names that Review, Jobs and the page of a project have for these. */
+const SOURCES: Record<string, string> = { tasks: "Tasks", jobs: "Jobs", waiting: "What waits for you", project: "Projects of these items" };
+const nameOf = (source: string) => SOURCES[source] ?? KIND_NAMES[source as ReviewKind]?.[1] ?? source;
 
 export const loadOverviewPage = pageLoader("Overview", blank, async () => {
   await frameSent(); // the counts hold the process longer than the head start of every loader (e2e/specs/25-frame-first)
@@ -108,26 +118,32 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
     }
   })();
   const [{ health, unread }, done] = await Promise.all([readHealth(now), readDone()]);
-  const numbers = counts.unread.map(({ source, reason }) => ({ name: SOURCES[source] ?? source, reason }));
+  const of = (...sources: string[]) => counts.unread.filter((u) => sources.includes(u.source));
+  const ofWaiting = counts.unread.filter((u) => !["tasks", "jobs"].includes(u.source)), lostWaiting = ofWaiting.filter((u) => !ONE_NUMBER.has(u.source));
+  // Review misses the projects of its items for a fault that is named here already.
+  const named = lost.length || of("tasks").length ? lostWaiting.filter((u) => u.source !== "project") : lostWaiting;
+  // Without any count of the jobs it is their file or the record of their runs that can't be read.
+  const jobs = of("jobs").map(({ reason }) => ({ name: total.failingJobs.now !== null ? SOURCES.jobs! : configError() ? CONFIG : RUNS, reason }));
 
   return {
     timeZone,
-    waiting: numberOf(total.waiting, kindsLine(detail.waitingByKind)),
-    overdue: numberOf(total.overdue, detail.oldestOverdue ? `oldest ${counted(daysBetween(detail.oldestOverdue, today), "day")}` : ""),
-    dueToday: numberOf(total.dueToday, detail.dueToday ? [total.dueToday.now ? `of which ${detail.dueToday.agent} agent` : "", `${detail.dueToday.tomorrow} tomorrow`].filter(Boolean).join(" · ") : "", detail.perDay.due),
-    failing: { ...numberOf(total.failingJobs, "", detail.perDay.failedRuns), latest: detail.latestFailure },
-    projects: total.open.now === null ? null : projectsOf(counts, settings.projects, today, timeZone, lost.length > 0),
+    waiting: numberOf(total.waiting, kindsLine(detail.waitingByKind), ofWaiting),
+    overdue: numberOf(total.overdue, detail.oldestOverdue ? `oldest ${counted(daysBetween(detail.oldestOverdue, today), "day")}` : "", of("tasks")),
+    dueToday: numberOf(total.dueToday, detail.dueToday ? [total.dueToday.now ? `of which ${detail.dueToday.agent} agent` : "", `${detail.dueToday.tomorrow} tomorrow`].filter(Boolean).join(" · ") : "", of("tasks"), detail.perDay.due),
+    failing: { ...numberOf(total.failingJobs, "", of("jobs"), detail.perDay.failedRuns), latest: detail.latestFailure },
+    projects: total.open.now === null ? null : projectsOf(counts, settings.projects, today, timeZone, lost.length > 0 || lostWaiting.length > 0),
     coming: work?.items ?? null,
     flow: flowOf(counts.flow),
     health,
     done: done.items,
     missing: {
-      numbers,
+      numbers: [...[...of("tasks"), ...named].map(({ source, reason }) => ({ name: nameOf(source), reason })), ...jobs],
       projects: lost,
       coming: work?.unread ?? [],
       // What keeps the failing jobs from being known counts for Health too.
-      health: [...(unread.some((u) => u.name === SOURCES.jobs) ? [] : numbers.filter((u) => u.name === SOURCES.jobs)), ...unread],
-      done: done.unread,
+      health: [...jobs, ...unread.filter((u) => u.name !== RUNS || !jobs.length)],
+      // The Feed's words. Its name for the settings is "Settings", which on this page are those of the tasks.
+      done: done.unread.map((u) => (u.name === "Settings" ? { ...u, name: SETTINGS } : u)),
     },
   };
 });
@@ -138,7 +154,7 @@ function lostProjects({ error, identityError, manifestIssues }: LoadedSettings):
   const own = (error && error !== identityError) || !mayRead("content/tasks/settings.yaml");
   return [
     ...(own ? [{ name: SETTINGS, reason: "The projects and statuses in content/tasks/settings.yaml can't be used, so projects may be missing and numbers too high. Correct the file, then retry." }] : []),
-    ...(identityError && !manifestIssues ? [{ name: "Project files", reason: "The project files in content/projects can't be used, so projects may be missing: the folder can't be read, or two files have the same key. Correct it, then retry." }] : []),
+    ...(identityError && !manifestIssues ? [{ name: "content/projects", reason: "The project files in content/projects can't be used, so projects may be missing: the folder can't be read, or two files have the same key. Correct it, then retry." }] : []),
     ...(manifestIssues?.invalid ?? []).map(({ file, keys }) => ({ name: keys[0] ?? file.split("/").at(-2)!, reason: `${file} can't be read or is not a valid project file, so this project is missing. Correct the file, then retry.` })),
   ];
 }
@@ -154,7 +170,7 @@ function mayRead(rel: string): boolean {
 }
 
 /** The projects in the order of the counts. A name on tasks that is no project has no page, so it is only in the totals. */
-function projectsOf({ projects, total }: Counts, named: readonly { key: string; name: string }[], today: string, timeZone: string, lost: boolean): NonNullable<OverviewPage["projects"]> {
+function projectsOf({ projects, total }: Counts, named: readonly { key: string; name: string }[], today: string, timeZone: string, unsure: boolean): NonNullable<OverviewPage["projects"]> {
   const names = new Map(named.map((p) => [p.key, p.name]));
   const statuses = new Map<string, "active" | "paused" | "archived">();
   try {
@@ -172,6 +188,6 @@ function projectsOf({ projects, total }: Counts, named: readonly { key: string; 
     }),
     more: Math.max(0, rows.length - MOST_PROJECTS),
     quiet: known.length - rows.length,
-    unsure: lost || total.waiting.now === null || total.waiting.partial || total.open.partial,
+    unsure: unsure || total.waiting.now === null || total.open.partial,
   };
 }

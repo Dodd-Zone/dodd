@@ -277,7 +277,8 @@ failure leads to its own page. It is
 **Four numbers** from the [shared counts](tasks-and-mcp.md#shared-counts), each with its last 14 days as a line and a link to what is
 counted: decisions waiting (by kind; the same number as at Review in the menu and on its page), overdue tasks (with
 the oldest), tasks due today (how many are the agent's, how many are due tomorrow) and failing jobs (with the latest
-failure). The change since yesterday is shown only when yesterday is known. A number that can't be read is "–", one read in part says "at least".
+failure). The change since yesterday is shown only when yesterday is known. A number that can't be read is "–". One read in part
+has a "+" ("4+"; a 0 is then "–"), and the line under it says why: "GitHub isn't loaded yet".
 
 **Projects needing attention.** Up to six projects in the order of the counts (3 × decisions + 2 × overdue + 1 × due
 today), with the state word of the Projects list. The line under them says how many more have work waiting and how
@@ -305,8 +306,10 @@ kept in this browser (`dodd.overview.seen`), never in the workspace.
 Job runs, packs and backups show at the next read, every 2 minutes while the page is visible. After 5 minutes without a
 good read the top bar says "Not updated for 6 min" (then hours, then days), with Retry.
 
-**A source that can't be read** is named at its own part with Retry, and the other parts stay. Only a source that
-does not exist counts as empty.
+**A source that can't be read** is named in one alert above the numbers, "Some of this page can't be read: Questions", with
+the reasons, what to correct, and Retry. The part that needs it says what isn't known, and the other parts stay. What only makes the
+decisions waiting uncertain (lesson candidates and changes, ideas, feedback reports, a tab of Inbound) is said at that number, without an
+alert. Only a source that does not exist counts as empty.
 
 **Layout.** At 1920×1080 the page fills the window: two thirds and one third, and "Coming up" and "Since yesterday"
 scroll by themselves. On a lower window the page scrolls. Below 1280px the numbers stand two by two. At 1240px and under it is one column,

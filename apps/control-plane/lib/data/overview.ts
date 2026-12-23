@@ -113,6 +113,10 @@ export interface OverviewHealth {
   backup: { at: string } | "none" | null;
 }
 
+/** The names of two sources that the counts need too. */
+export const CONFIG = "dodd.config.yaml", RUNS = "Run state";
+export const configError = () => loadWorkspaceConfig(WORKSPACE_ROOT).error;
+
 export async function readHealth(now: Date): Promise<{ health: OverviewHealth; unread: Unread }> {
   const unread: Unread = [];
   const ask = async <T>(name: string, reason: string, read: () => T | Promise<T>): Promise<T | null> => {
@@ -123,10 +127,10 @@ export async function readHealth(now: Date): Promise<{ health: OverviewHealth; u
       return null;
     }
   };
-  const config = loadWorkspaceConfig(WORKSPACE_ROOT).error;
+  const config = configError();
   const health = {
-    jobs: await ask("Job runs", "The record of job runs can't be read.", () => readRuns(now)),
-    packs: await ask("Packs", config ? "dodd.config.yaml can't be used, so the installed packs aren't known. Correct the file, then retry." : "The packs can't be read.", () => {
+    jobs: await ask(RUNS, "The record of job runs can't be read.", () => readRuns(now)),
+    packs: await ask(config ? CONFIG : "Packs", config ? "dodd.config.yaml can't be used, so the installed packs aren't known. Correct the file, then retry." : "The packs can't be read.", () => {
       if (config) throw new Error("no config");
       return readPacks(now.getTime(), unread);
     }),

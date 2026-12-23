@@ -303,15 +303,15 @@ flow("overview.unread", { server: "empty" }, async ({ page, go, shot }) => {
   fs.writeFileSync(backup, "{");
   try {
     await open(page, go);
-    await part(page, "health").getByText("Can't be read in full: Backups").waitFor();
+    await part(page, "top").getByText("Some of this page can't be read: Backups").waitFor();
     await shot("unread");
     assert.equal(await page.locator(".dodd-overview .dodd-alert").count(), 1, "the other parts stay");
     assert.match(await part(page, "health").innerText(), /45 of 47 ok/);
     assert.ok(!(await page.locator("main").innerText()).includes(root), "no full path");
     await expectAccessible(page);
     fs.writeFileSync(backup, good);
-    await part(page, "health").getByRole("button", { name: "Retry" }).press("Enter");
-    await part(page, "health").locator(".dodd-alert").waitFor({ state: "detached" });
+    await part(page, "top").getByRole("button", { name: "Retry" }).press("Enter");
+    await part(page, "top").locator(".dodd-alert").waitFor({ state: "detached" });
     await eventually(async () => assert.ok(await page.evaluate(() => document.activeElement !== document.body), "the focus is kept"));
     assert.match(await part(page, "health").innerText(), /Backups/);
   } finally {

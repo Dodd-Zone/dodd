@@ -100,24 +100,23 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
   const clock = { now, timeZone };
 
   // Which Retry was pressed: a refresh that starts by itself turns none of them.
-  const [pressed, setPressed] = useState<OverviewPart | "page" | null>(null);
-  const press = (part: OverviewPart | "page") => () => { setPressed(part); retry(); };
-  const retrying = (part: OverviewPart | "page") => pressed === part && (asking || refreshing);
+  const [pressed, setPressed] = useState<"sources" | "page" | null>(null);
+  const press = (which: "sources" | "page") => () => { setPressed(which); retry(); };
+  const retrying = (which: "sources" | "page") => pressed === which && (asking || refreshing);
 
   // Back gives the focus to the row that was opened, which may lie further down in a list that scrolls by itself.
   useEffect(() => { if (v && list.current?.contains(document.activeElement)) document.activeElement!.scrollIntoView({ block: "nearest" }); }, [Boolean(v)]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the rows are there
 
-  const missing = (part: OverviewPart) => {
-    const sources = v?.missing[part];
-    return sources?.length ? <InlineAlert tone="partial" text={`Can't be read in full: ${firstNames([...new Set(sources.map((s) => s.name))])}`} sources={sources} onRetry={press(part)} retrying={retrying(part)} focusAfter={list} /> : null;
-  };
-  /** The tasks are named under the numbers; a part that is made of them only says why it is empty. */
+  /** What can't be read, each source with each of its reasons once, however many parts need it. The parts only say what isn't known. */
+  const unread = [...new Map(Object.values(v?.missing ?? {}).flat().map((s) => [`${s.name}\n${s.reason}`, s])).values()];
+  const lacks = (part: OverviewPart) => Boolean(v?.missing[part]?.length);
   const noTasks = <EmptyState text="Not known: the tasks can't be read." />;
 
   /** `better` colours the change and says "lower is better", so it is only there beside a change. Due today has no better way. */
   const metric = (n: OverviewNumber | undefined, better?: "down") => ({
     as: Link, layout: "card" as const, loading: !v, history: v ? n?.days : ("loading" as const), note: n?.note,
-    value: n?.partial && n.value !== null ? `at least ${n.value}` : n?.value, change: n?.change === undefined ? undefined : { by: n.change, since: "since yesterday" }, better: n?.change ? better : undefined,
+    // As the menu's badge: "at least none" says nothing, so a zero that isn't whole is not known.
+    value: n?.partial ? (n.value ? `${n.value}+` : null) : n?.value, change: n?.change === undefined ? undefined : { by: n.change, since: "since yesterday" }, better: n?.change ? better : undefined,
   });
   const failing = v?.failing;
   const age = good ? Math.max(0, Math.floor((now - Date.parse(good.asOf)) / 60_000)) : 0;
@@ -136,19 +135,18 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
       />
       <div ref={list} className="dodd-overview" role="group" aria-label="Overview" tabIndex={-1} {...watch}>
         <div data-part="top">
-          {view?.error ? <InlineAlert tone="error" text={good ? "Overview can't be read now. This is what was read before." : "Overview can't be read"} sources={[view.error]} onRetry={press("page")} retrying={retrying("page")} focusAfter={list} /> : null}
+          {view?.error ? <InlineAlert tone="error" text={good ? "Overview can't be read now. This is what was read before." : "Overview can't be read"} sources={[view.error]} onRetry={press("page")} retrying={retrying("page")} focusAfter={list} />
+            : unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(unread.map((s) => s.name))])}`} sources={unread} onRetry={press("sources")} retrying={retrying("sources")} focusAfter={list} /> : null}
           <div data-part="numbers">
             <Metric {...metric(v?.waiting, "down")} label="Decisions waiting" href="/review" tone={v?.waiting.value ? "amber" : "neutral"} />
             <Metric {...metric(v?.overdue, "down")} label="Overdue tasks" href="/tasks?due=overdue" />
             <Metric {...metric(v?.dueToday)} label="Due today" href="/tasks?due=today" />
-            <Metric {...metric(failing, "down")} label="Failing jobs" href="/system?status=failing" tone={failing?.value ? "coral" : "neutral"} note={failing?.latest ? `${failing.latest.label} failed ${clockOf(failing.latest.at, clock)}` : ""} />
+            <Metric {...metric(failing, "down")} label="Failing jobs" href="/system?status=failing" tone={failing?.value ? "coral" : "neutral"} note={[failing?.latest ? `${failing.latest.label} failed ${clockOf(failing.latest.at, clock)}` : "", failing?.note].filter(Boolean).join(" · ")} />
           </div>
-          {missing("numbers")}
         </div>
 
         <div data-part="wide">
           <Section name="projects" title="Projects needing attention">
-            {missing("projects")}
             {!v ? <Skeleton label="Loading projects" layout="project" rows={6} /> : !v.projects ? noTasks : (
               <>
                 {v.projects.rows.length ? (
@@ -168,7 +166,6 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
             )}
           </Section>
           <Section name="coming" title="Coming up · 7 days" more={<TextLink as={Link} kind="more" href="/tasks?due=week" label="All upcoming" />}>
-            {missing("coming")}
             <div data-part="scroll">
               {!v ? <Skeleton label="Loading what comes up" layout="agenda" rows={8} /> : !v.coming ? noTasks : v.coming.length ? (
                 <>
@@ -182,7 +179,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                   </RowList>
                   {v.coming.length > MOST_COMING ? <TextLink as={Link} kind="more" href="/tasks?due=week" label="All upcoming" /> : null}
                 </>
-              ) : v.missing.coming?.length ? null : <EmptyState text="Nothing is due in the next 7 days" />}
+              ) : <EmptyState text={lacks("coming") ? "Nothing is known to be due in the next 7 days" : "Nothing is due in the next 7 days"} />}
             </div>
           </Section>
         </div>
@@ -192,11 +189,9 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
             <FlowChart label="Tasks opened and closed" days={v?.flow} closedHref="/tasks?status=closed&closed=14d" loading={!v} as={Link} {...clock} />
           </Section>
           <Section name="health" title="Health">
-            {missing("health")}
-            <HealthStrip as={Link} lines={v ? healthLines(v, !v.missing.health?.length, clock) : ["Jobs", "Packs", "Backups"].map((name) => ({ name, state: "loading" }))} />
+            <HealthStrip as={Link} lines={v ? healthLines(v, !lacks("health"), clock) : ["Jobs", "Packs", "Backups"].map((name) => ({ name, state: "loading" }))} />
           </Section>
           <Section name="done" title="Since yesterday" more={<TextLink as={Link} kind="more" href="/activity?since=24h" label="All activity" />}>
-            {missing("done")}
             <div data-part="scroll">
               {!v ? <Skeleton label="Loading what was finished" layout={DONE_LAYOUT} rows={6} /> : v.done?.length ? (
                 <RowList label="Finished since yesterday" layout={DONE_LAYOUT}>
@@ -207,7 +202,7 @@ export function Overview({ view: given }: { view?: Loading<OverviewPage> }) {
                     />
                   ))}
                 </RowList>
-              ) : v.missing.done?.length || !v.done ? null : <EmptyState text="No release, mission, roadmap step or agent task was finished since yesterday" />}
+              ) : <EmptyState text={lacks("done") || !v.done ? "Nothing is known to have been finished since yesterday" : "No release, mission, roadmap step or agent task was finished since yesterday"} />}
             </div>
           </Section>
         </div>
