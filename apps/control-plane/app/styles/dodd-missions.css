@@ -55,6 +55,9 @@
 
 @media (max-width: 760px) {
   .mp-road-room, .mp-road > a { max-width: 120px; }
+  /* The header takes two lines here and the link stands at the end of the first: its room is kept, so the stream's name wraps before it. */
+  .mp-stream > .dodd-disclosure > [data-part='header'] { padding-inline-end: calc(120px + 2 * var(--dodd-space-lg)); }
+  .mp-road-room { display: none; }
   .mp-stream .dodd-row [data-part='cell']:has(> .mp-open) { display: none; }
 }
 @media (max-width: 760px), (pointer: coarse) {

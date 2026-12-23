@@ -49,6 +49,15 @@ export const P10 = {
 
 // P11, one mission on its own page: the one of frame 0054.
 const own = "/missions/payouts-reliability";
+// The frame shows a priority on its task rows; the shared fixture gives none.
+const ranked = (ws) => {
+  writeMissions(ws);
+  const tasks = path.join(ws, "content", "tasks");
+  fs.readdirSync(tasks).filter((f) => f.endsWith(".md")).sort().forEach((f, n) => {
+    const file = path.join(tasks, f);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^status: /m, `priority: "p${(n % 3) + 1}"\nstatus: `));
+  });
+};
 const TEXT = "content/missions/payouts-reliability/README.md";
 const made = (status, word) => ({
   change: ({ ws }) => { const file = path.join(ws, TEXT); fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^status: .*$/m, `status: ${status}`)); },
@@ -69,7 +78,7 @@ const failing = {
 
 export const P11 = {
   url: own,
-  write: ({ ws }) => writeMissions(ws),
+  write: ({ ws }) => ranked(ws),
   states: {
     default: { expect: [FIRST, "Retries and backoff", "Should failed payouts retry at once or on the next business day?", "Keep payouts moving"] },
     draft: made("draft", "Draft"),

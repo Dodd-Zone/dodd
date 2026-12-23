@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { readme, works, writeMissions } from "../fixtures/missions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectWidths, focused } from "../lib/list-page.mjs";
+import { expectAccessible, focused } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
@@ -76,8 +76,20 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
 
   await expectNotClipped(page);
   await expectAccessible(page);
-  if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row" });
-  else await expectWidths(page);
+  if (!phone) {
+    for (const width of [800, 1280, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 1080 });
+      await expectNotClipped(page);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth < 1), `no sideways scroll at ${width}px`);
+    }
+    return;
+  }
+  await expectTargets(page, { scope: "main", allow: ".dodd-row" });
+  // The smallest phone: the link to the roadmap does not lie over the name of its stream.
+  await page.setViewportSize({ width: 360, height: 800 });
+  const name = await checkpoints.locator("summary [data-part='label']").first().boundingBox();
+  const road = await checkpoints.getByRole("link", { name: "Payments 2027" }).boundingBox();
+  assert.ok(name.x + name.width <= road.x + 1 || name.y + name.height <= road.y + 1 || road.y + road.height <= name.y + 1, `apart: ${JSON.stringify({ name, road })}`);
 });
 
 flow("mission.page-task", { server: "empty" }, async ({ page, go }) => {
