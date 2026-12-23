@@ -567,10 +567,7 @@
   },
   "apps/control-plane/components/shell/AppDialog.tsx": {
     "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 2
+      "count": 3
     }
   },
   "apps/control-plane/components/shell/AttentionActions.tsx": {

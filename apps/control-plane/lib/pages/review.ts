@@ -6,12 +6,10 @@ import type { CleanHtml } from "@dodd/ui/document/html";
 import { loadReviewItem } from "@/lib/data/review-item";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { renderMarkdown } from "@/lib/markdown";
-import { KIND_NAMES, type ReviewEvidence, type ReviewFile, type ReviewItemView, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewQueueItem, type ReviewTarget } from "@/lib/review-queue";
+import { isCounted, KIND_NAMES, type ReviewEvidence, type ReviewFile, type ReviewGroup, type ReviewItemView, type ReviewNotice, type ReviewOwnerAction, type ReviewQueue, type ReviewQueueItem, type ReviewTarget } from "@/lib/review-queue";
 import { pageLoader, type PageError } from "./page-view";
 import { recordLoader } from "./record-view";
 
-/** `waiting`: it can be decided now, and only these are counted. `later`: it waits, but nothing can be chosen yet. */
-export type ReviewGroup = "waiting" | "later" | "held" | "owner";
 export type ReviewRow =
   | { group: Exclude<ReviewGroup, "owner">; id: string; item: ReviewQueueItem }
   | { group: "owner"; id: string; item: null; action: ReviewOwnerAction };
@@ -27,9 +25,9 @@ export interface ReviewPage {
 /** The rows of a queue, and what could not be read, by the name of its kind. */
 export function reviewRows(queue: ReviewQueue): ReviewPage & { partial: PageError[]; counts: { waiting: number } } {
   const rows: ReviewRow[] = [
-    ...queue.items.map((item): ReviewRow => ({ group: item.decidable ? "waiting" : "later", id: item.id, item })),
+    ...queue.items.map((item): ReviewRow => ({ group: isCounted(item) ? "waiting" : item.decidable ? "leftover" : "later", id: item.id, item })),
     ...queue.held.map((item): ReviewRow => ({ group: "held", id: item.id, item })),
-    ...queue.ownerActions.map((action, i): ReviewRow => ({ group: "owner", id: `owner:${action.roadmap.slug}:${i}`, item: null, action })),
+    ...queue.ownerActions.map((action): ReviewRow => ({ group: "owner", id: action.id, item: null, action })),
   ];
   const name = (source: ReviewQueue["unread"][number]["source"]) => (source === "roadmap" ? "Owner actions of roadmaps" : source === "project" ? "Projects of these items" : KIND_NAMES[source][1]);
   return { rows, notices: queue.notices, atLeast: queue.partial, partial: queue.unread.map((u) => ({ name: name(u.source), reason: u.reason })), counts: { waiting: queue.count } };

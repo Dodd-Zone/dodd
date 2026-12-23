@@ -2,7 +2,7 @@
 // The Review page's one list on a made-up workspace with every kind (lib/data/review-queue.ts):
 //   - loading it only reads: it decides nothing, and its files import only names on a list of reads. Two readers it shares
 //     with other pages write the lessons' parse cache and delete presence records older than 24 hours; nothing else changes;
-//   - order, count, project and "asked by"; paused notices, held candidates and owner actions aren't counted;
+//   - order, count, project and "asked by"; owner actions are counted, paused notices, held candidates and what can only be closed aren't;
 //   - every action's route exists and accepts exactly that body; once the item changed or was decided it answers 409 with
 //     that reason, and writes nothing;
 //   - each broken store is named in `unread`, without a path, and everything else is still there;
@@ -184,7 +184,7 @@ async function main() {
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
       "@dodd/activation": ["PendingGroup", "currentSetPreview", "pendingGroups", "sha256"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
-      "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore"],
+      "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"],
       "@/lib/review-reader": ["ReviewSources", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
@@ -215,7 +215,7 @@ async function main() {
 
   // ---- check 2: the list
   const byId = (id: string) => [...queue.items, ...queue.held].find((i) => i.id === id)!;
-  await check("every kind is in the list, oldest first and without a date last; only what can be decided is counted", () => {
+  await check("every kind is in the list, oldest first and without a date last; counted is what can be decided, and the owner's action", () => {
     assert.deepEqual(queue.unread, []);
     assert.equal(queue.partial, false);
     assert.deepEqual(queue.items.map((i) => i.id).sort(), [
@@ -227,7 +227,8 @@ async function main() {
     assert.deepEqual(queue.items.slice(0, 5).map((i) => i.id), ["candidate:c-new", "proposal:p-1", "candidate:c-known", "proposal:p-2", "inbound:feed/deploy-1"]);
     assert.deepEqual(queue.held.map((i) => i.id), ["candidate:c-held"]);
     assert.deepEqual(byId(`update:AA/${moved.id}`).actions.map((a) => a.id), ["decline", "ask-changes"], "an update whose base changed can still be declined");
-    assert.equal(queue.count, queue.items.length);
+    assert.deepEqual(queue.items.filter((i) => i.leftover).map((i) => i.id), [`update:AA/${moved.id}`]);
+    assert.deepEqual([queue.count, queue.ownerActions.length], [queue.items.length - 1 + 1, 1]);
     assert.deepEqual(queue.notices, []);
   });
   await check("project and asked by: the asking task's, a job that exists, the session's title, or the plain ref", () => {
@@ -247,7 +248,7 @@ async function main() {
     assert.deepEqual(of("inbound:feed/deploy-1"), [null, { kind: "source", ref: "feed", label: "The feed", href: "/inbound?tab=feed" }]);
   });
   await check("owner actions: a shared one once under the newer roadmap; a closed task's, complete and archived roadmaps' not at all", () => {
-    assert.deepEqual(queue.ownerActions, [{ title: "Sign", why: "It blocks the port", project: "AA", roadmap: { slug: "r-new", title: "r-new", href: "/roadmaps/r-new" }, task: { key: asking.key, title: "Which port", href: `/tasks?task=${asking.id}` } }]);
+    assert.deepEqual(queue.ownerActions, [{ id: "owner:r-new:0", title: "Sign", why: "It blocks the port", project: "AA", roadmap: { slug: "r-new", title: "r-new", href: "/roadmaps/r-new" }, task: { key: asking.key, title: "Which port", href: `/tasks?task=${asking.id}` } }]);
   });
 
   // ---- check 4: today's page
@@ -1059,7 +1060,7 @@ async function main() {
       closeContentWatchers(); // the roadmaps are read again at once, whatever the file watcher has seen
       const q = await loadReviewQueue();
       assert.deepEqual(q.unread, [{ source, reason }], reason);
-      assert.equal(q.partial, source !== "roadmap", reason);
+      assert.equal(q.partial, true, reason);
       const lost = source === "question" ? [`question:${byJob.id}`] : reason.includes(cut) ? [`feedback:${cut}`] : reason.startsWith("1 ") ? [`update:AA/${proposed.id}`] : queue.items.filter((i) => i.kind === source).map((i) => i.id);
       assert.deepEqual(q.items.map((i) => i.id), queue.items.map((i) => i.id).filter((id) => !lost.includes(id)), reason);
       assert.doesNotMatch(JSON.stringify(q.unread), /[A-Za-z]:[\\/]|\/(?:tmp|var|home|Users)\//);

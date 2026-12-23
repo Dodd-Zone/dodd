@@ -115,6 +115,7 @@ async function main() {
 
   const { loadTies } = await import("../lib/data/ties");
   const { loadReviewQueue } = await import("../lib/data/review-queue");
+  const { isCounted, waitingOf } = await import("../lib/review-queue");
   const { buildTies, filterTies } = await import("../lib/ties");
   const { closeContentWatchers } = await import("../lib/content-watch");
   const { GET } = await import("../app/api/ties/route");
@@ -162,9 +163,23 @@ async function main() {
   await check("a project's count is the Review list filtered by that project", async () => {
     const queue = await loadReviewQueue();
     for (const key of ["AA", "BB"]) {
-      assert.deepEqual(ties.projects[key].waiting.map((w) => w.id), queue.items.filter((i) => i.project === key && i.decidable).map((i) => i.id), key);
+      assert.deepEqual(ties.projects[key].waiting.map((w) => w.id), queue.items.filter((i) => i.project === key && isCounted(i)).map((i) => i.id), key);
     }
     assert.deepEqual(Object.keys(ties.projects).sort(), ["AA", "BB"]);
+  });
+  await check("an owner action of a roadmap is at its task's project, mission and steps, one without a task at the roadmap's project; the number stays that of the list", async () => {
+    put("content/roadmaps/fourth/roadmap.json", { title: "Fourth", project: "BB", owner_actions: [{ title: "Sign it", task: worked.id }, { title: "Call them" }] });
+    try {
+      const now = await fresh(), queue = await loadReviewQueue();
+      assert.deepEqual(places("owner:fourth:0", now), [`missions/${ALPHA}`, "projects/AA", "steps/first/main:b", "steps/third/two:s1"]);
+      assert.deepEqual(places("owner:fourth:1", now), ["projects/BB"]);
+      assert.deepEqual(now.projects.BB.waiting.at(-1), { id: "owner:fourth:1", kind: "owner", title: "Call them", href: "/roadmaps/fourth", since: null, askedBy: { label: "Fourth", task: false } });
+      assert.equal(now.projects.AA.waiting.at(-1)!.href, `/tasks?task=${worked.id}`);
+      for (const key of ["AA", "BB"]) assert.equal(now.projects[key].waiting.length, waitingOf(queue).filter((w) => w.project === key).length, key);
+    } finally {
+      fs.rmSync(at("content/roadmaps/fourth"), { recursive: true });
+      closeContentWatchers();
+    }
   });
   await check("agents: working only, one row for a parent and its children on a task, without a task by repository", () => {
     assert.deepEqual(sessions(ties.projects.AA.working), [parent, other, inRepo].sort());
@@ -182,7 +197,7 @@ async function main() {
     assert.deepEqual([rows[inRepo].task, rows[inRepo].branch], [null, "feat/loose"]);
     assert.deepEqual([rows[other].startedAt, rows[inRepo].startedAt], [null, null], "a time that isn't one, and none");
     for (const text of ["started 3", "5", "/home/x/1", "2026-02-30T10:00:00.000Z", "2026-12-20", "2026-12-20T10:00:00", 5, {}]) {
-      const { working } = buildTies({ items: [], foundIn: new Map(), tasks: [], projectKey: () => null, missions: new Set(), homes: new Map(), steps: new Map(), repos: new Map([["a/b", ["AA"]]]),
+      const { working } = buildTies({ items: [], ownerActions: [], foundIn: new Map(), tasks: [], projectKey: () => null, missions: new Set(), homes: new Map(), steps: new Map(), repos: new Map([["a/b", ["AA"]]]),
         presence: [{ session: "s", state: "working", lastSeen: began, repo: "a/b", startedAt: text }] as never, unread: [] }).projects.AA;
       assert.equal(working[0].startedAt, null, JSON.stringify(text));
     }
@@ -436,7 +451,7 @@ async function main() {
     const taskFile = fs.readdirSync(at("content/tasks")).find((name) => name.startsWith(first.id))!;
     const read = (file: string, times?: number) => ({ op: "readFileSync", match: at(file), ...(times ? { times } : {}) });
     const [now, again] = notAllowed([
-      read("content/roadmaps/third/streams/two.json", 1),
+      read("content/roadmaps/third/streams/two.json", 2), // for its owner actions, and for its steps
       read(`content/tasks/${taskFile}`), read("content/tasks/settings.yaml"),
       read("content/projects/atlas/project.yaml"), read(".dodd/presence/agent-0005.json"),
       read(`.dodd/decisions/${loose.id}.json`), read(".dodd/lessons/queue.json"), read(".dodd/proposals/queue.json"),

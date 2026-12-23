@@ -48,6 +48,7 @@ async function main() {
   const { workspaceToday } = await import("@/lib/data/tasks");
   const { getJobsService } = await import("@/lib/jobs");
   const { loadReviewQueue } = await import("@/lib/data/review-queue");
+  const { waitingOf } = await import("@/lib/review-queue");
   const { GET } = await import("@/app/api/counts/route");
   const stateDir = at(".dodd"), store = tasks.openTaskStore({ contentDir: at("content"), stateDir });
 
@@ -74,7 +75,7 @@ async function main() {
     const c = await counts(), queue = await loadReviewQueue({ inbound: "cached" });
     assert.equal(c.total.waiting.now, queue.count);
     assert.equal(c.total.waiting.now, 2, "the question and the request in Inbound");
-    const unfiled = queue.items.filter((i) => i.decidable && !i.project).length;
+    const unfiled = waitingOf(queue).filter((i) => !i.project).length;
     assert.equal(c.projects.reduce((n, p) => n + p.waiting.now!, 0) + unfiled, c.total.waiting.now);
     assert.equal(c.detail.waitingByKind.reduce((n, k) => n + k.count, 0), c.total.waiting.now);
     assert.equal(c.total.waiting.pastPartial, true, "lesson changes, activation and Inbound keep nothing closed");
@@ -226,17 +227,17 @@ async function main() {
     const moves = store.create({ title: "Moves", project: "AA" });
     const question = ask("Where does it belong?", moves.id);
     const file = `content/tasks/${fs.readdirSync(at("content/tasks")).find((f) => f.startsWith(moves.id))}`;
-    const waitingOf = (c: import("@dodd/tasks/counts").Counts) => Object.fromEntries(c.projects.map((p) => [p.key, p.waiting.now]));
-    assert.deepEqual(waitingOf(await kept()), { AA: 1, BB: 0 });
+    const byProject = (c: import("@dodd/tasks/counts").Counts) => Object.fromEntries(c.projects.map((p) => [p.key, p.waiting.now]));
+    assert.deepEqual(byProject(await kept()), { AA: 1, BB: 0 });
     rewrite(file, (t) => t.replace(/^project:.*$/m, "project: BB"));
-    assert.deepEqual(waitingOf(await counts()), { AA: 0, BB: 1 }, "written in place: the folder's date is the same");
+    assert.deepEqual(byProject(await counts()), { AA: 0, BB: 1 }, "written in place: the folder's date is the same");
 
     // A change the stamp can't see: the same files with the same dates.
     await kept();
     rewrite(`.dodd/decisions/${question.id}.json`, (t) => JSON.stringify({ ...JSON.parse(t), withdrawn: { at: daysAgo(0), reason: "x" }, answer: { choice: "(x)", at: daysAgo(0) } }));
     quiet();
-    assert.deepEqual(waitingOf(await counts()), { AA: 0, BB: 1 }, "kept");
-    assert.deepEqual(waitingOf(await loadCounts(new Date(Date.now() + 31_000))), { AA: 0, BB: 0 });
+    assert.deepEqual(byProject(await counts()), { AA: 0, BB: 1 }, "kept");
+    assert.deepEqual(byProject(await loadCounts(new Date(Date.now() + 31_000))), { AA: 0, BB: 0 });
   });
 
   await check("the lesson hooks' log and session state don't make it read again", async () => {
@@ -324,6 +325,65 @@ async function main() {
     assert.deepEqual([named(await counts()), await waiting()], [[], 1], "allowed again: seen at once");
     fs.rmSync(folder, { recursive: true });
     assert.equal(await waiting(), 0);
+  });
+
+  await check("owner actions of roadmaps: the menu, the project rows and the list have one number, also after a change; a roadmap that can't be read is named", async () => {
+    const { closeContentWatchers } = await import("../lib/content-watch");
+    const task = store.create({ title: "Sign it", project: "BB" }), file = "content/roadmaps/launch/roadmap.json";
+    const before = await counts(), base = before.total.waiting.now!, of = (c: typeof before, key: string) => c.projects.find((p) => p.key === key)!.waiting.now! - before.projects.find((p) => p.key === key)!.waiting.now!;
+    const launch = (...owner_actions: object[]) => put(file, { title: "Launch", project: "AA", owner_actions });
+    /** All of them, those at AA and those at BB; the list and its count say the same. */
+    const waiting = async () => {
+      closeContentWatchers(); // the roadmaps are read again at once, whatever the file watcher has seen
+      const c = await counts(), queue = await loadReviewQueue({ inbound: "cached" }), n = c.total.waiting.now! - base;
+      assert.deepEqual([queue.count - base, queue.ownerActions.length, c.detail.waitingByKind.find((k) => k.kind === "owner")?.count ?? 0], [n, n, n]);
+      return [n, of(c, "AA"), of(c, "BB")];
+    };
+    launch({ title: "Sign", task: task.id }, { title: "Call" });
+    put("content/roadmaps/loose/roadmap.json", { title: "Loose", owner_actions: [{ title: "Decide where" }] });
+    assert.deepEqual(await waiting(), [3, 1, 1], "at the project of its task, else of its roadmap, else at none");
+    launch({ title: "Sign", task: task.id });
+    assert.deepEqual(await waiting(), [2, 0, 1]);
+    store.update(task.id, { status: "done" });
+    assert.deepEqual(await waiting(), [1, 0, 0], "done with its task");
+    put(file, "{");
+    closeContentWatchers();
+    const broken = await counts();
+    assert.deepEqual([broken.total.waiting.now! - base, broken.total.waiting.partial, broken.unread.filter((u) => u.source === "roadmap").map((u) => u.reason)], [1, true, ["The roadmap launch can't be read in full."]]);
+    // Not allowed, and allowed again without a new date: the roadmap's own file, the README that names its project, and
+    // the folder, whose files then look as if they weren't there.
+    const readme = "content/roadmaps/launch/README.md", folder = "content/roadmaps/launch", { readFileSync, statSync, existsSync } = fs;
+    const refuse = (rel: string | null) => {
+      const inside = (f: unknown) => rel === folder && path.resolve(String(f)).startsWith(path.resolve(at(folder)) + path.sep);
+      const no = (call: string, f: unknown) => { throw Object.assign(new Error(`EACCES: permission denied, ${call} '${String(f)}'`), { code: "EACCES", syscall: call }); };
+      const files = {
+        readFileSync: (f: fs.PathOrFileDescriptor, ...rest: []) => (inside(f) || path.resolve(String(f)) === path.resolve(at(rel!)) ? no("open", f) : readFileSync(f, ...rest)),
+        statSync: (f: fs.PathLike, ...rest: []) => (inside(f) ? no("stat", f) : statSync(f, ...rest)),
+        existsSync: (f: fs.PathLike) => !inside(f) && existsSync(f),
+      };
+      Object.assign(fs, rel ? files : { readFileSync, statSync, existsSync });
+      syncBuiltinESMExports();
+    };
+    put(file, { title: "Launch", owner_actions: [{ title: "Call" }] });
+    put(readme, "---\nproject: AA\n---\n\n# Launch\n");
+    assert.deepEqual(await waiting(), [2, 1, 0]);
+    for (const [rel, left] of [[file, [1, 0, 0]], [readme, [2, 0, 0]], [folder, [1, 0, 0]]] as [string, number[]][]) {
+      quiet();
+      closeContentWatchers();
+      refuse(rel);
+      try {
+        const c = await loadCounts(new Date(Date.now() + 31_000));
+        assert.deepEqual([c.total.waiting.now! - base, of(c, "AA"), of(c, "BB")], left, rel);
+        assert.deepEqual([c.total.waiting.partial, c.unread.filter((u) => u.source === "roadmap").map((u) => u.reason)], [true, ["The roadmap launch can't be read in full."]], rel);
+      } finally { refuse(null); }
+      const again = await counts();
+      assert.deepEqual([again.total.waiting.now! - base, of(again, "AA"), again.unread.some((u) => u.source === "roadmap")], [2, 1, false], `${rel}: allowed again, seen at once`);
+    }
+    put(readme, "---\nproject: [\n---\n");
+    closeContentWatchers();
+    assert.ok((await counts()).unread.some((u) => u.source === "roadmap"), "a damaged one is named too");
+    fs.rmSync(at("content/roadmaps"), { recursive: true });
+    assert.deepEqual(await waiting(), [0, 0, 0]);
   });
 
   runs.close();
