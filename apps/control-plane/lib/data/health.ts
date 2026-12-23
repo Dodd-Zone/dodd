@@ -17,14 +17,13 @@ import { localDate } from "@dodd/tasks/derive";
 import { brokenMarkdownLinksAsync } from "../../../../ops/scripts/lib/markdown-link-check.mjs";
 import { CONTENT_DIRS, CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadContentModel } from "@/lib/content-model";
-import { reuseWhileUnchanged } from "@/lib/content-watch";
+import { bumpContentGeneration, reuseWhileUnchanged } from "@/lib/content-watch";
 import { contentHealth, getContentHealth } from "@/lib/data/content-health";
 import { readDoc } from "@/lib/data/doc-cache";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
-import { getItems } from "@/lib/data/server";
 import { workspaceToday } from "@/lib/data/tasks";
 import { buildHealth, olderThanDays, type CheckId, type Health, type HealthItem, type HealthUnread } from "@/lib/health-checks";
-import { classifyItem } from "@/lib/scan";
+import { classifyItem, itemsList } from "@/lib/scan";
 
 /** Unread reports and waiting decisions are flagged after this many days. */
 const WAITING_DAYS = 7;
@@ -102,8 +101,27 @@ const unreadableFolder = (source: string, reason: string, ids: CheckId[]): Gap[]
   { source, reason, ids: ids.filter((id) => id === "activation"), whole: false },
 ];
 
+/** The folders where something could not be read the last time. */
+let closed = new Set<string>();
+let known = "";
+/** The watcher doesn't hear of a folder's new rights, or of one that took another's place (lib/content-watch.ts): when that happened
+ *  to a folder of content/, or to one that was closed, the scans are done anew. */
+function noticeFolders(): void {
+  const now = ["", ...Object.keys(FOLDERS), ...closed].map((folder) => {
+    try {
+      const { ino, ctimeMs } = fs.statSync(path.join(CONTENT_ROOT, folder));
+      return `${ino} ${process.platform === "win32" ? "" : ctimeMs}`; // there a read may move it
+    } catch {
+      return "";
+    }
+  }).join("\n");
+  if (now !== known) bumpContentGeneration();
+  known = now;
+}
+
 function findGaps(): Gap[] {
   const gaps: Gap[] = [];
+  closed = new Set();
   const all = [...new Set([...Object.values(FOLDERS).flat(), ...LINKS])];
   try {
     fs.readdirSync(CONTENT_ROOT);
@@ -116,8 +134,10 @@ function findGaps(): Gap[] {
     if (!readers.length && !classifyItem(rel)) return;
     const source = /\/(README|summary|interaction-log)\.md$/.test(rel) ? path.posix.dirname(rel) : rel;
     const doc = readDoc(path.join(CONTENT_ROOT, rel));
-    if (!doc) gaps.push({ source, reason: "This file can't be read.", ids: [...readers, "wiki-links"], whole: false });
-    else if (readers.length && damaged(doc.raw, doc.data)) {
+    if (!doc) {
+      closed.add(path.posix.dirname(rel));
+      gaps.push({ source, reason: "This file can't be read.", ids: [...readers, "wiki-links"], whole: false });
+    } else if (readers.length && damaged(doc.raw, doc.data)) {
       gaps.push({ source, reason: "The front matter of this file is damaged.", ids: readers, whole: false });
     }
   };
@@ -130,6 +150,7 @@ function findGaps(): Gap[] {
       } catch (e) {
         // A folder that isn't there is empty, not unreadable.
         if (notThere(e, path.join(CONTENT_ROOT, rel))) return;
+        closed.add(rel);
         if (rel === folder) gaps.push(...unreadableFolder(folder, `The folder content/${folder} can't be read.`, ids));
         else gaps.push({ source: rel, reason: "This folder can't be read.", ids, whole: false });
         return;
@@ -205,8 +226,9 @@ async function contentChecks(now: Date, failed: () => void): Promise<Found & { g
     failed();
     return rest;
   });
-  const items = await getItems();
-  const titles = new Map(items.map((i) => [i.id, i.title]));
+  const items = itemsList(); // as the report reads them, not as this request's frame did
+  // A session whose summary has no title, or a damaged one, is called by its folder, not "summary".
+  const titles = new Map(items.map((i) => [i.id, i.kind === "session" && i.title === "summary" ? path.posix.basename(path.posix.dirname(i.id)) : i.title]));
   const today = workspaceToday();
   const reportDate = (date: string, mtime: number) => {
     const written = /^\d{4}-\d{2}-\d{2}/.exec(date ?? "")?.[0];
@@ -219,7 +241,7 @@ async function contentChecks(now: Date, failed: () => void): Promise<Found & { g
       .map((i) => ({ i, date: reportDate(i.date, i.mtime) }))
       .filter(({ date }) => olderThanDays(date, WAITING_DAYS, now.getTime(), today))
       .map(({ i, date }) => item(i.title, library(i.id), null, date)),
-    "wiki-links": report.brokenLinks.map((b) => item(b.sourceTitle, library(b.sourceId), `[[${b.target}]] names no page`)),
+    "wiki-links": report.brokenLinks.map((b) => item(titles.get(b.sourceId) ?? b.sourceTitle, library(b.sourceId), `[[${b.target}]] names no page`)),
     "mission-status": report.missionProblems.map((m) => item(m.title, `/missions/${encodeURIComponent(m.id.split("/")[1])}`, m.status ? `Unknown status "${m.status}"` : "No status")),
     "inbox-old": report.staleInbox.map((n) => item(n.title, `/inbox?${new URLSearchParams({ note: n.id })}`, null, n.date)),
     roadmaps: report.roadmapProblems.map((r) => item(titles.get(`roadmaps/${r.slug}/README.md`) ?? r.slug, roadmap(r.slug), noPaths(r.message))),
@@ -325,6 +347,7 @@ function projectFiles(): HealthItem[] {
 
 export async function loadHealth(now = new Date()): Promise<Health> {
   const found: Partial<Record<CheckId, HealthItem[] | null>> = {};
+  noticeFolders();
   const gaps = reuseWhileUnchanged("health-unread", [CONTENT_ROOT], findGaps);
   const failed = (source: string, reason: string, ...ids: CheckId[]) => gaps.push({ source, reason, ids, whole: true });
   let titles = new Map<string, string>();
