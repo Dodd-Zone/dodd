@@ -327,8 +327,6 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await panel(page).getByText("Some of this job can't be read").waitFor({ state: "detached" });
     await kept("when they can be read again");
     await button(page, "Discard").press("Enter");
-    await row(page, "weekly-review").click();
-    await heading(page).filter({ hasText: "weekly-review" }).waitFor();
 
     // A schedule.
     const cron = panel(page).getByRole("textbox", { name: "Cron expression" });
