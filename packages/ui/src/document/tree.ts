@@ -22,7 +22,7 @@ export interface DocumentField {
 export interface DocumentOptions {
   /** The document as cleaned HTML, never Markdown, from the one function of the host that makes it. `null` could not be read, which is not the same as empty. */
   html: CleanHtml | null | undefined;
-  /** The level its first headings count as for a screen reader: 2 below the title of a page. Their look stays. */
+  /** What an `h1` counts as for a screen reader: with 2, below the title of a page, an `h1` counts as 2, an `h2` as 3, and so on to 6. Their look stays. */
   headingLevel?: 2 | 3 | 4 | 5 | 6;
   /** What the file says about itself (its frontmatter), in a fold above the text. */
   fields?: readonly DocumentField[] | null;

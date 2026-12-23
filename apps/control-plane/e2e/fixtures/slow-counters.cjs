@@ -18,7 +18,7 @@ const { syncBuiltinESMExports } = require("node:module");
 const { promisify } = require("node:util");
 
 /** A hold nobody ends must not hang the run: after this long the source answers anyway. */
-const GIVE_UP_MS = 15_000;
+const GIVE_UP_MS = 60_000;
 
 const control = process.env.E2E_COUNTERS;
 if (control) {

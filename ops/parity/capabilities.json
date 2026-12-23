@@ -1006,6 +1006,12 @@
       "profile": "shared"
     },
     {
+      "id": "mcp-tool:feedback_report",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/feedback-tools.ts",
+      "profile": "shared"
+    },
+    {
       "id": "mcp-tool:inbox_archive",
       "kind": "mcp-tool",
       "source": "services/mcp/src/server.ts",

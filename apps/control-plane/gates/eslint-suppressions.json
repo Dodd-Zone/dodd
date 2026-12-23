@@ -208,11 +208,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/system/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/inbound/InboundBoard.tsx": {
     "dodd/legacy-class": {
       "count": 26
@@ -271,6 +266,11 @@
   "apps/control-plane/components/inbox/SkippedNotes.tsx": {
     "dodd/legacy-class": {
       "count": 2
+    }
+  },
+  "apps/control-plane/components/jobs/JobPanel.tsx": {
+    "dodd/legacy-class": {
+      "count": 1
     }
   },
   "apps/control-plane/components/library/DeleteNoteButton.tsx": {
@@ -587,6 +587,11 @@
       "count": 1
     }
   },
+  "apps/control-plane/components/pulse/HealthSources.tsx": {
+    "dodd/legacy-class": {
+      "count": 6
+    }
+  },
   "apps/control-plane/components/pulse/JobDetail.tsx": {
     "dodd/legacy-class": {
       "count": 50
@@ -595,17 +600,6 @@
       "count": 7
     },
     "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/pulse/PulseView.tsx": {
-    "dodd/legacy-class": {
-      "count": 52
-    },
-    "dodd/raw-button": {
-      "count": 12
-    },
-    "dodd/raw-input": {
       "count": 1
     }
   },
