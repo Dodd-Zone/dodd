@@ -62,6 +62,7 @@ export function openRuns(ws) {
     const at = Date.now() - minutesAgo * MINUTE;
     const id = store.startRun({ jobName, trigger: "cron", startedAt: new Date(at).toISOString() });
     if (status !== "running") store.finishRun(id, { status, exitCode: status === "failed" ? 1 : 0, durationMs: 4200, endedAt: new Date(at + 4200).toISOString(), costUsd: 0, error: status === "failed" ? "exit 1: the lesson index is locked" : null, ...more });
+    return id;
   };
   const due = (name, minutes) => store.setNextDue(name, minutes === null ? null : new Date(Date.now() + minutes * MINUTE).toISOString());
   return { run, due, raw: store.raw, close: () => store.close() };

@@ -128,7 +128,7 @@ flow("feed.records", desktop, async ({ page, go }) => {
     ["closed", "/tasks?task=T-0001", "Duplicate refund on retry"],
     ["Retry payouts after", "/sessions?id=c1a0de00-0000-4000-8000-000000000001", "Retry payouts after bank timeout"],
     ["installed", "/status?tab=versions", "Core"],
-    ["ledger-check", "/system?job=ledger-check&run=", "1 run: 1 failed"],
+    ["ledger-check", "/system?job=ledger-check&run=", "Run of"],
     ["Step", "/roadmaps/payments-2027#stream-core", "Core"],
     ["Talking points", "/inbox?note=inbox/nova-review.md", "Talking points for the NOVA checkout review"],
     ["Refund flow", "/missions?mission=2026-12-01-refund-flow", "Refund flow cleanup"],

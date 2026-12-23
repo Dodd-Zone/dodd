@@ -53,6 +53,15 @@ const minute = async (page) => {
   assert.ok(read, "the page is read again");
   await read.finished();
 };
+/** The same until the page shows it: a reading that was under way before the change answers with what was there before it. */
+const minuteShows = async (page, target) => {
+  for (let turn = 1; turn < 3; turn++) {
+    await minute(page);
+    if (await target.waitFor({ timeout: 5000 }).then(() => true, () => false)) return;
+  }
+  await minute(page);
+  await target.waitFor();
+};
 
 flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
   await page.addInitScript(() => {
@@ -153,7 +162,7 @@ flow("jobs.address", desktop, async ({ page, go }) => {
     await eventually(() => assert.equal(page.url(), url(to), from));
   }
   await go(`${dashboard.base}/system?tab=activity&days=30`);
-  await page.waitForURL("**/activity?days=30");
+  await page.waitForURL("**/activity?since=30d"); // the feed's own word for it
 
   await go("about:blank");
   await go(url());
@@ -198,8 +207,7 @@ flow("jobs.typed", desktop, async ({ page, go }) => {
 
     await note(page).fill("Half a sentence more");
     fs.renameSync(file, away);
-    await minute(page);
-    await panel(page).getByText("This job is no longer in the workspace. What you typed is still here.").waitFor();
+    await minuteShows(page, panel(page).getByText("This job is no longer in the workspace. What you typed is still here."));
     assert.equal(await note(page).inputValue(), "Half a sentence more");
     fs.renameSync(away, file);
     await minute(page);
@@ -243,8 +251,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await panel(page).getByText("What stands here was read before.").waitFor({ state: "detached" });
 
     fs.renameSync(file, away);
-    await minute(page);
-    await panel(page).getByText("This job is no longer in the workspace. What you typed is still here.").waitFor();
+    await minuteShows(page, panel(page).getByText("This job is no longer in the workspace. What you typed is still here."));
     await kept("while the job is away");
     assert.equal(await panel(page).getByRole("button", { name: "Save schedule" }).isDisabled(), true);
     fs.renameSync(away, file);
@@ -508,5 +515,33 @@ flow("jobs.widths", desktop, async ({ page, go }) => {
       return { apart: side.left - list.right, end: innerWidth - side.right, over: document.documentElement.scrollWidth - innerWidth };
     });
     assert.ok(box.apart >= 0 && Math.abs(box.end) < 1 && box.over < 1, `at ${width}px: ${JSON.stringify(box)}`);
+  }
+});
+
+// The Feed links to one run of a job. It opens with its log, also when newer runs have pushed it out of the history.
+flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
+  const logPath = path.join(ws, ".dodd", "jobs", "old-run.log");
+  fs.writeFileSync(logPath, "Reading 14 documents\nThe index is locked by another process\n");
+  const old = runs.run("content-health", 0, "failed", { logPath });
+  for (let i = 0; i < 21; i++) runs.run("content-health", 0);
+  const linked = panel(page).getByRole("region", { name: "The run of the link" });
+  await go(url(`?job=content-health&run=${old}`));
+  await linked.getByText("The index is locked by another process").waitFor();
+  assert.match((await linked.innerText()).replace(/\s+/g, " "), /^Run of .*failed cron · 4\.2s · exit 1 exit 1: the lesson index is locked/i);
+  assert.equal(await panel(page).locator(`[data-run="${old}"]`).count(), 0, "the history no longer has it");
+  await expectAccessible(page);
+  if (phone) {
+    await panel(page).getByRole("button", { name: "Jobs", exact: true }).tap();
+  } else {
+    // The run belongs to this job: another one, and none, take it out of the address.
+    await row(page, "session-index").click();
+    await eventually(() => assert.equal(query(page), "?job=session-index"));
+    assert.equal(await linked.count(), 0);
+    await page.keyboard.press("Escape");
+  }
+  await eventually(() => assert.equal(query(page), ""));
+  for (const [job, run] of [["content-health", 999999], ["session-index", old]]) {
+    await go(url(`?job=${job}&run=${run}`));
+    await linked.getByText(`There is no run ${run} of ${job}.`).waitFor();
   }
 });
