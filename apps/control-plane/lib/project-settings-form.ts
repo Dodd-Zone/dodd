@@ -24,6 +24,8 @@ export interface ProjectSettingsForm {
   kind: ProjectKind;
   /** Opaque; a save sends it back as `ifRevision`. */
   revision: string;
+  /** ISO time from before it was read: of two forms, the later one is what is stored. */
+  readAt: string;
   values: ProjectValues;
   /** Which of `values`, and "logo", this kind can store. A save that names another one is refused. */
   editable: string[];

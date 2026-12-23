@@ -7,6 +7,13 @@ import { grantView, ProjectGrantError, viewCapabilities } from "@dodd/project-co
 
 /** What `viewCapabilities` reports: the app, the grant store revision and every capability with its state. */
 export type ViewCapabilitiesResult = ReturnType<typeof viewCapabilities>;
+/** With the time from before it was read. */
+export type ReadCapabilities = ViewCapabilitiesResult & { readAt: string };
+
+export function readCapabilities(workspaceRoot: string, key: string): ReadCapabilities {
+  const readAt = new Date().toISOString();
+  return { ...viewCapabilities(workspaceRoot, key), readAt };
+}
 
 const DIGEST = /^[0-9a-f]{64}$/;
 const names = (v: unknown) => Array.isArray(v) && v.length <= 64 && v.every((x) => typeof x === "string" && x.length <= 64);
@@ -14,7 +21,7 @@ const STATUS: Record<ProjectGrantError["code"], number> = { stale: 409, conflict
 
 export function capabilitiesResponse(workspaceRoot: string, key: string): { status: number; body: unknown } {
   if (!PROJECT_KEY.test(key)) return { status: 400, body: { code: "bad-request", error: "bad project key" } };
-  return { status: 200, body: viewCapabilities(workspaceRoot, key) };
+  return { status: 200, body: readCapabilities(workspaceRoot, key) };
 }
 
 /** POST { actions, saves, feeds, triggers, artifact, ifRevision, confirmed: true }. Nothing is preselected: what is sent is the grant. */
