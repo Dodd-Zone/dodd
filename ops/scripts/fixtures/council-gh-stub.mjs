@@ -82,7 +82,7 @@ function round(f) {
     const suites = st.suites?.[head] ?? [{ databaseId: 1, status: 'COMPLETED', conclusion: 'SUCCESS', updatedAt: '2026-12-10T00:00:00Z' }];
     return { number: n, state: (p.state ?? 'open').toUpperCase(), headRefOid: head, baseRefName: p.base ?? 'stage', baseRefOid: p.baseSha ?? 'b'.repeat(40), timelineItems: { filteredCount: p.moves ?? 0 }, commits: { nodes: [{ commit: { oid: p.lastCommit ?? head, status: status(head), checkSuites: { totalCount: suites.length, nodes: suites } } }] } };
   };
-  const entry = (n) => ({ ...n, headCommit: n.headCommit && { status: status(n.headCommit.oid), ...n.headCommit }, pullRequest: n.pullRequest && pull(n.pullRequest.number) });
+  const entry = (n) => ({ ...n, headCommit: n.headCommit && { status: status(n.headCommit.oid), parents: { nodes: ((st.commits ?? []).find((c) => c.sha === n.headCommit.oid)?.parents ?? []).map((oid) => ({ oid })) }, ...n.headCommit }, pullRequest: n.pullRequest && pull(n.pullRequest.number) });
   const open = ({ number, head, parents = [] }) => ({ number, headRefOid: head, baseRefOid: st.prs?.[number]?.baseSha ?? 'b'.repeat(40), commits: { nodes: [{ commit: { oid: head, status: status(head), parents: { nodes: parents.map((oid) => ({ oid, status: status(oid) })) } } }] } });
   const listOf = (all, k, nodes) => ({ totalCount: all.flat().length, pageInfo: { hasNextPage: k + 1 < all.length, endCursor: k + 1 < all.length ? 'p' + (k + 1) : null }, nodes });
   const at = (cursor) => (cursor ? Number(cursor.slice(1)) : 0);

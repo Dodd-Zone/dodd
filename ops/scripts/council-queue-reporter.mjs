@@ -36,10 +36,12 @@
 // runs refuse to post until the configuration changes or last-run.json is deleted (no loop of wrong statuses);
 // --dry-run ignores that marker and does not write the record. GitHub can need some seconds to show a new status: it is looked for again a few
 // times, and one that stays away makes the group an error of this run only (the next run judges it again), since nothing is known about its creator.
+// A run ends by itself before the scheduler would end it (RUN_MS): every call waits only as long as time is left, a withdrawn approval goes
+// first, then the groups without a status, and a group for which no time is left gets the outcome `waiting` and is judged by the next run.
 // The run asks GitHub one question (council-round.mjs, readRound). A group whose status is posted is not judged again while nothing in that
 // answer has changed for it (the memory in queue-memory.json, not used by --dry-run); everything that is posted is read fresh first.
 // Under the scheduler (DODD_WORKSPACE_ROOT) every run, failed ones too, writes its outcome, without any
-// token, to <workspace>/.dodd/cache/council-queue-reporter/last-run.json (the job's declared output).
+// token, to <workspace>/.dodd/cache/council-queue-reporter/last-run.json (the job's declared output), and while it judges what it has done so far.
 // After the queue, and only with a workspace, it carries a PASS over a clean merge of `stage` into an approved pull request
 // (council-carry.mjs, which has the rule). When the machine switched it on (councilSmallChanges, off by default), it then approves
 // small changes that need no review (council-small.mjs, which has that rule). These are the only statuses this script posts on a PR head. One that
@@ -49,21 +51,34 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
+import { writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { replaceTokens } from '../../packages/core-lib/src/token-shapes.mjs';
 import { carryOnce } from './council-carry.mjs';
 import { judgeGroup } from './council-gate.mjs';
-import { codeVersion, digest, levelWith, openMemory, readRound, sameFacts } from './council-round.mjs';
+import { codeVersion, digest, levelWith, openMemory, readMemory, readRound, sameFacts } from './council-round.mjs';
 import { smallOnce } from './council-small.mjs';
 import { attestPr } from './lib/council-pass.mjs';
-import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, ghApi, postCouncilStatus, postedStatusOf, requireCouncilApp, trustedPosters, verifyBot } from './lib/council.mjs';
+import { INTEGRATION_BRANCH, REPO_RE, SHA_RE, appEnv, councilConfig, councilStatusOf, ghApi, postCouncilStatus, postedStatusOf, requireCouncilApp, trustedCouncilPass, trustedPosters, verifyBot } from './lib/council.mjs';
+import { endBy } from './lib/gh.mjs';
 
 const USAGE = 'usage: council-queue-reporter.mjs [--repo <owner/name>] [--dry-run]';
 /** How long the identity of the council app counts as known. The creator of every posted status is still checked. */
 const APP_MS = 60 * 60_000;
-/** How long a run may wait, all in all, for GitHub to show what it posted, and how long after its start: the job ends after two minutes. */
+/** How long a run may wait, all in all, for GitHub to show what it posted. */
 const WAIT_MS = 30_000;
-const WAIT_WINDOW_MS = 75_000;
-/** No small change is looked at this long after the start of a run: the job ends after two minutes. */
+/** The time of a run. The scheduler ends the job after two minutes (timeoutMin), wherever it is; by itself it ends before, with its record written. */
+export const RUN_MS = 105_000;
+/** Kept free at the end of a run: for the status of the group that was judged last, and of that for the post itself. */
+const POST_MS = 15_000;
+const LAST_MS = 7_000;
+/** A group is started only with this much time to judge it, and may take that long: one that hangs leaves time for the others. */
+const GROUP_MIN_MS = 20_000;
+const GROUP_MAX_MS = 45_000;
+/** Approvals are carried, and small changes looked at, only with this much time left and no group waiting. */
+const SPARE_MS = 30_000;
+/** A group that no run has reached for this long is a failure: the runs don't keep up. */
+const LATE_MS = 5 * 60_000;
+/** No small change is looked at this long after the start of a run. */
 const SMALL_WINDOW_MS = 30_000;
 
 /** The groups of the merge queue of <branch>, as readRound (council-round.mjs) gives them. Throws when the listing fails or is not complete. */
@@ -134,14 +149,36 @@ export class FatalError extends Error {
 }
 
 /**
+ * Which group goes first. 0: our success stands on it, but by the listing the approval no longer holds (a pull request is closed, has another
+ * head or no PASS); 1: our success, and the listing is not certain; 2: no status of ours, so the queue waits for it; 3: all others.
+ */
+function urgency(g, posters, botId) {
+  if (g.status?.creatorId !== botId) return 2;
+  if (g.status.state !== 'success') return 3;
+  if (!g.facts) return 1;
+  return g.facts.every((f) => f.state === 'open' && trustedCouncilPass(f.council, posters, f.number).ok) && g.facts.some((f) => f.head === g.merged) ? 3 : 0;
+}
+
+/**
  * One pass. Returns { groups: [{ head, prs, outcome, state, description, latencySec }], failed, carries, small }; outcome is
- * posted | unchanged | decided | landed (a failure not posted: the group commit is already in stage) | would-post (dry run) | retry (a transient failure, nothing posted) | error.
+ * posted | unchanged | decided | landed (a failure not posted: the group commit is already in stage) | would-post (dry run) | retry (a transient failure, nothing posted) | error |
+ * waiting (no time in this run; the next one goes on there). The rows are in queue order; the work is done by urgency, and what an earlier run
+ * could not finish comes after the others of its kind. <progress> gets { failed, groups } whenever a group is about to be judged.
  * `memory` (openMemory; none = everything is asked again) saves the work of a run in which nothing changed.
  * `carryDir` (the bare repository council-carry.mjs may use; none = no carrying) adds `carries`, its rows, and with cfg.smallChanges `small`, the rows of council-small.mjs.
  * Throws FatalError('wrong-token') when a status posted as the app was not created by the configured bot.
  */
-export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup, carryDir = null, carry = carryOnce, small = smallOnce, memory = null, pause }) {
+export function reportOnce(options) {
+  try {
+    return pass(options);
+  } finally {
+    endBy();
+  }
+}
+function pass({ repo, env, cfg, dryRun = false, now = () => Date.now(), judge = judgeGroup, carryDir = null, carry = carryOnce, small = smallOnce, memory = null, pause, progress = () => {} }) {
   const start = now();
+  const left = () => start + RUN_MS - now();
+  endBy(start + RUN_MS, now);
   const time = { ms: WAIT_MS };
   const readEnv = appEnv(env, cfg);
   const app = configKey(cfg);
@@ -152,11 +189,10 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
   const level = levelWith(memory);
   const round = readRound(repo, readEnv, { pulls: !!carryDir });
   const posters = trustedPosters(env, cfg);
-  const out = [];
+  const out = round.groups.map((g) => ({ head: g.head, prs: g.prs, outcome: 'waiting', state: null, description: 'not finished in this run; the next one goes on here', latencySec: null }));
   let failed = false;
-  for (const g of round.groups) {
-    const row = { head: g.head, prs: g.prs, outcome: null, state: null, description: null, latencySec: null };
-    out.push(row);
+  const order = round.groups.map((g, i) => ({ g, row: out[i], rank: urgency(g, posters, cfg.botId), tried: memory?.recall('tried', g.head, app) ?? 0 }));
+  for (const { g, row } of order.sort((a, b) => a.rank - b.rank || a.tried - b.tried)) {
     if (g.baseConflict) {
       row.outcome = 'error';
       row.description = 'the queue entries of one group disagree on its base commit; nothing is posted';
@@ -170,18 +206,26 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
       Object.assign(row, known.row);
       continue;
     }
+    if (left() < POST_MS + GROUP_MIN_MS) continue;
+    progress({ failed, groups: out });
+    memory?.keep('tried', g.head, app, now());
+    endBy(Math.min(now() + GROUP_MAX_MS, start + RUN_MS - POST_MS), now);
+    // The end of the run cut this one off, which says nothing about it: it waits, and doesn't lose its place.
+    const cutOff = () => left() <= POST_MS && (memory?.forget('tried', g.head), true);
     let verdict;
     try {
       verdict = judge({ repo, base: g.base, head: g.head, env: readEnv, posters, expected: g.prs, attest: (a) => attestPr({ ...a, tierOf: level }) });
     } catch (e) {
       // what escapes judgeGroup is the group's commit listing (the PR and base lookups are judged inside it):
       // even a 404 there may be a transient miss (a group commit not yet readable), so it posts nothing and retries
+      if (cutOff()) continue;
       row.outcome = 'retry';
       row.description = e.message;
       failed = true;
       continue;
     }
     if (verdict.retry) {
+      if (cutOff()) continue;
       row.outcome = 'retry';
       row.description = verdict.summary;
       failed = true;
@@ -203,6 +247,7 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
       return new FatalError('wrong-token', `the token command's app is not the configured council app: ${row.description}. Fix DODD_COUNCIL_APP_TOKEN_CMD or DODD_COUNCIL_APP_BOT_ID; the reporter will not post again until the configuration changes or last-run.json is deleted`);
     };
     try {
+      endBy(start + RUN_MS - LAST_MS, now);
       // read again right before posting: another run (or a revoked verdict) may have decided it meanwhile
       const cur = councilStatusOf(repo, g.head, readEnv);
       // what an earlier run posted here and could not see: it is there now, and somebody else created it
@@ -239,9 +284,10 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
         row.outcome = 'would-post';
         continue;
       }
+      endBy(start + RUN_MS, now);
       postCouncilStatus(repo, g.head, state, description, { env: readEnv });
       memory?.keep('unseen', g.head, app, { state, description });
-      time.ms = Math.min(time.ms, start + WAIT_WINDOW_MS - now());
+      time.ms = Math.min(time.ms, left());
       const mine = postedStatusOf(repo, g.head, readEnv, { before: cur, time, pause });
       if (!mine) throw new Error(`GitHub does not show the posted status (${state}) yet; the next run judges this group again`);
       if (mine.creatorId !== cfg.botId) throw wrongApp(mine);
@@ -259,8 +305,23 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
       failed = true;
     }
   }
+  for (const { g, row } of order) {
+    if (row.outcome === 'waiting') {
+      const since = memory?.recall('waits', g.head, app) ?? now();
+      memory?.keep('waits', g.head, app, since);
+      if (now() - since < LATE_MS) continue;
+      failed = true;
+      row.description = `no run has finished this group for ${Math.round((now() - since) / 60_000)} minutes`;
+    } else {
+      memory?.forget('waits', g.head);
+      if (!['retry', 'error'].includes(row.outcome)) memory?.forget('tried', g.head);
+    }
+  }
+  endBy(start + RUN_MS, now);
+  const spare = left() >= SPARE_MS && !out.some((row) => row.outcome === 'waiting');
   let carries = [];
-  if (carryDir) {
+  if (carryDir && !spare) carries = [{ number: null, head: null, from: null, outcome: 'waiting', reason: 'no time left in this run' }];
+  else if (carryDir) {
     try {
       carries = carry({ repo, env: readEnv, cfg, posters, dir: carryDir, dryRun, pulls: round.pulls, tip: round.tip, memory, tierOf: level });
     } catch (e) {
@@ -269,7 +330,7 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     for (const c of carries) if (c.reason) c.reason = shortError(c.reason);
   }
   let smallRows = [];
-  if (carryDir && cfg.smallChanges) {
+  if (carryDir && cfg.smallChanges && spare) {
     try {
       smallRows = small({ repo, env: readEnv, cfg, dir: path.dirname(carryDir), dryRun, until: start + SMALL_WINDOW_MS });
     } catch (e) {
@@ -278,8 +339,7 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
     for (const s of smallRows) if (s.reason) s.reason = shortError(s.reason);
   }
   // What has left the queue or is closed is forgotten.
-  memory?.only('groups', round.groups.map((g) => g.head));
-  memory?.only('unseen', round.groups.map((g) => g.head));
+  for (const kind of ['groups', 'tried', 'unseen', 'waits']) memory?.only(kind, round.groups.map((g) => g.head));
   memory?.only('levels', [...round.open, ...round.groups.flatMap((g) => g.prs)]);
   memory?.only('refused', round.open);
   return { groups: out, failed, carries, small: smallRows };
@@ -289,11 +349,23 @@ export function reportOnce({ repo, env, cfg, dryRun = false, now = () => Date.no
 const memoryOf = (root, repo, cfg) => openMemory({ file: path.join(path.dirname(recordPath(root)), 'queue-memory.json'), owner: digest([repo, configKey(cfg), codeVersion(), process.env.DODD_REVIEW_TIER_FLOOR ?? '']) });
 const recordPath = (root) => path.join(root, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json');
 
-/** Write the outcome of a run (any run, failed ones too) under <root>/.dodd/cache/council-queue-reporter/last-run.json. */
-export function writeLastRun(root, repo, res, at = new Date()) {
+/**
+ * Write the outcome of a run (any run, failed ones too) under <root>/.dodd/cache/council-queue-reporter/last-run.json.
+ * With <unfinished>, the time a run began that is still going on, the file holds the groups of that run, while at, failed, error and fatal
+ * stay those of the last run that ended (a failure of this one counts at once). So a run that is cut leaves what it did, a slow one looks
+ * like the run before it, and when every run is cut, `at` gets older and older.
+ */
+export function writeLastRun(root, repo, res, at = new Date(), unfinished = null) {
   const file = recordPath(root);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ at: at.toISOString(), repo, failed: !!res.failed, error: res.error ?? null, fatal: res.fatal ?? null, groups: res.groups ?? [], carries: res.carries ?? [], small: res.small ?? [] }, null, 2) + '\n');
+  const before = unfinished ? readMemory(file) : {};
+  const last = before.repo === repo ? before : {};
+  const rec = { at: last.at ?? at.toISOString(), repo, failed: !!(last.failed || res.failed), error: res.error ?? last.error ?? null, fatal: res.fatal ?? last.fatal ?? null, groups: res.groups ?? [], carries: res.carries ?? [], small: res.small ?? [], unfinished: unfinished?.toISOString() ?? null };
+  try {
+    writeJsonAtomic(file, rec);
+  } catch (e) {
+    if (unfinished) throw e;
+    fs.writeFileSync(file, JSON.stringify(rec, null, 2) + '\n'); // a stop for good must not get lost because the file can't be replaced
+  }
   return file;
 }
 
@@ -319,10 +391,11 @@ if (isMainModule(import.meta.url)) {
     }
   }
   const root = process.env.DODD_WORKSPACE_ROOT || null;
-  const record = (repo, res) => {
+  const began = new Date();
+  const record = (repo, res, unfinished = null) => {
     if (!root || o.dryRun) return; // a dry run neither posts nor touches the record (it would erase a fatal marker)
     try {
-      writeLastRun(root, repo, res);
+      writeLastRun(root, repo, res, new Date(), unfinished);
     } catch (e) {
       console.error(`council-queue-reporter: could not write the run record (${e.message})`);
     }
@@ -350,7 +423,7 @@ if (isMainModule(import.meta.url)) {
   }
   let res;
   try {
-    res = reportOnce({ repo, env: process.env, cfg, dryRun: o.dryRun, memory: root && !o.dryRun ? memoryOf(root, repo, cfg) : null, carryDir: root && path.join(path.dirname(recordPath(root)), 'repo.git') });
+    res = reportOnce({ repo, env: process.env, cfg, dryRun: o.dryRun, progress: (done) => record(repo, done, began), memory: root && !o.dryRun ? memoryOf(root, repo, cfg) : null, carryDir: root && path.join(path.dirname(recordPath(root)), 'repo.git') });
   } catch (e) {
     console.error(`council-queue-reporter: ${e.message}`);
     if (e instanceof FatalError) record(repo, { failed: true, error: e.message, fatal: { code: e.code, key, at: new Date().toISOString(), message: e.message }, groups: e.groups ?? [] });

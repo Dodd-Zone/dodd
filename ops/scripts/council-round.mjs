@@ -22,7 +22,7 @@ const ACTIONS_APP = 15368;
 const MAX_SUITES = 30;
 const STATUS = `status{context(name:"${COUNCIL_CONTEXT}"){state description creator{__typename login ...on Bot{databaseId} ...on User{databaseId}}}}`;
 const PAGE = 'totalCount pageInfo{hasNextPage endCursor}';
-const QUEUE = `mergeQueue(branch:$branch)@include(if:$queue){entries(first:100,after:$after){${PAGE} nodes{state baseCommit{oid} headCommit{oid committedDate ${STATUS}} pullRequest{number state headRefOid baseRefName baseRefOid timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT],first:1){filteredCount} commits(last:1){nodes{commit{oid ${STATUS} checkSuites(last:${MAX_SUITES},filterBy:{appId:${ACTIONS_APP}}){totalCount nodes{databaseId status conclusion updatedAt}}}}}}}}}`;
+const QUEUE = `mergeQueue(branch:$branch)@include(if:$queue){entries(first:100,after:$after){${PAGE} nodes{state baseCommit{oid} headCommit{oid committedDate parents(first:3){nodes{oid}} ${STATUS}} pullRequest{number state headRefOid baseRefName baseRefOid timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT,AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT],first:1){filteredCount} commits(last:1){nodes{commit{oid ${STATUS} checkSuites(last:${MAX_SUITES},filterBy:{appId:${ACTIONS_APP}}){totalCount nodes{databaseId status conclusion updatedAt}}}}}}}}}`;
 const PULLS = `pullRequests(first:100,after:$pullsAfter,states:OPEN,baseRefName:$branch,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$pulls){${PAGE} nodes{number headRefOid baseRefOid commits(last:1){nodes{commit{oid ${STATUS} parents(first:3){nodes{oid ${STATUS}}}}}}}}`;
 const QUERY = `query($owner:String!,$name:String!,$branch:String!,$ref:String!,$queue:Boolean!,$pulls:Boolean!,$after:String,$pullsAfter:String){repository(owner:$owner,name:$name){ref(qualifiedName:$ref){target{oid}} ${QUEUE} ${PULLS}}}`;
 
@@ -92,7 +92,7 @@ function addEntry(groups, n) {
   const head = given(n.headCommit, 'group commit')?.oid;
   const base = given(n.baseCommit, 'base commit of a group')?.oid;
   if (!SHA_RE.test(head ?? '') || !SHA_RE.test(base ?? '')) return;
-  if (!groups.has(head)) groups.set(head, { head, base, baseConflict: false, committedAt: n.headCommit.committedDate ?? null, prs: [], states: [], status: statusOf(n.headCommit), facts: [] });
+  if (!groups.has(head)) groups.set(head, { head, base, baseConflict: false, committedAt: n.headCommit.committedDate ?? null, prs: [], states: [], merged: listOf(n.headCommit.parents, 'parents of a group commit')[1]?.oid ?? null, status: statusOf(n.headCommit), facts: [] });
   const g = groups.get(head);
   if (g.base !== base) g.baseConflict = true;
   if (n.pullRequest?.number) g.prs.push(n.pullRequest.number);
@@ -113,7 +113,7 @@ function mergedPull(p) {
 /**
  * The one question of a run. Returns
  *   groups: the groups of the merge queue of <branch> in queue order, one per distinct group commit: [{ head, base, baseConflict,
- *           committedAt, prs: [n], states, status (the dodd/council status on it), facts (see factsOf; null: judge it in every run) }];
+ *           committedAt, prs: [n], states, merged (the head that its last merge took in), status (the dodd/council status on it), facts (see factsOf; null: judge it in every run) }];
  *   pulls:  the open pull requests into <branch> whose head is a merge (mergedPull), changed last first;
  *   open:   the numbers of all open pull requests into <branch>;
  *   tip:    the commit refs/heads/<branch> points at.
@@ -197,7 +197,7 @@ export function codeVersion(files = ['council-queue-reporter.mjs', 'review-tier.
 }
 
 const DAY_MS = 24 * 60 * 60_000;
-const KINDS = ['app', 'groups', 'levels', 'refused', 'unseen'];
+const KINDS = ['app', 'groups', 'levels', 'refused', 'tried', 'unseen', 'waits'];
 
 /**
  * The memory of the reporter in <file>, for exactly this <owner> (repository, configuration and code). <kind> is one of KINDS; an entry is

@@ -10,9 +10,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { carryOnce } from './council-carry.mjs';
 import { judgeGroup } from './council-gate.mjs';
-import { reportOnce } from './council-queue-reporter.mjs';
+import { RUN_MS, reportOnce, writeLastRun } from './council-queue-reporter.mjs';
 import { codeVersion, levelWith, openMemory, readRound } from './council-round.mjs';
 import { appEnv, councilConfig } from './lib/council.mjs';
+import { computeLevel } from './lib/council-pass.mjs';
+import { endBy, runGh, waitAtMost } from './lib/gh.mjs';
 import { world as prWorld } from './fixtures/council-pr-world.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -419,7 +421,7 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   const start = t;
   const ends = [];
   res = late(LATE, { memory: null, now: () => t, pause: (ms) => { t += ms; ends.push(t - start); }, judge: (a) => { t += 25_000; return judge(a); } }, 6);
-  check('no wait ends later than 75 seconds after the start of the run', ends.length > 4 && ends.at(-1) <= 75_000 && res.groups.length === 6 && posts().length === 6, { ends });
+  check('no wait ends after the time of the run, and no group is started that could', ends.length > 4 && ends.at(-1) <= RUN_MS && res.groups.length === 6 && posts().length === 2 && res.groups.filter((g) => g.outcome === 'waiting').length === 4, { ends, res });
   // the same few seconds for a carried approval
   put({ posts: [], lag: LATE, queue: null, prs: { 7: { state: 'open', head: hex(0xc1) } }, statuses: { [hex(0xc2)]: [pass(7)] }, openPrs: [{ number: 7, head: hex(0xc1), parents: [hex(0xc2), hex(0xc3)] }], refs: { 'heads/stage': TIP } });
   pauses.length = 0;
@@ -441,6 +443,151 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   check('the queue first, then the carried approvals, then the small changes, with their time limit', order.join() === 'queue,carry,small' && until === start + 30_000, order);
 }
 
+// --- the time of a run, on a made-up clock: only the judge takes time, <slow> per group, or as long as it is allowed to for one that hangs
+{
+  const MINUTE = 60_000;
+  let t = 0;
+  const seen = [];
+  const last = path.join(tmp, '.dodd', 'cache', 'council-queue-reporter', 'last-run.json');
+  const record = () => JSON.parse(fs.readFileSync(last, 'utf8'));
+  const outcomes = (res) => res.groups.map((g) => g.outcome).join();
+  const statusOn = (n) => (get().statuses[group(n)] ?? [])[0];
+  const missing = () => get().queue.map((q) => q.pullRequest.number).filter((n) => !statusOn(n));
+  const fresh = (st) => { put(st); fs.rmSync(memoryFile, { force: true }); fs.rmSync(last, { force: true }); t = Date.parse('2026-12-23T00:00:00Z'); };
+  /** One run at the next full minute: { res, ms (how long it took), judged, carried (was carrying started?) }. */
+  const run = ({ slow = 15_000, hangs = [], ...over } = {}) => {
+    t = Math.ceil((t + 1) / MINUTE) * MINUTE;
+    const start = t;
+    seen.length = 0;
+    let carried = false;
+    const res = reportOnce({
+      repo: REPO, env: base, cfg, carryDir, now: () => t, pause: (ms) => { t += ms; }, memory: open({ now: () => t }), carry: () => { carried = true; return []; },
+      judge: (a) => {
+        seen.push(a.expected.join());
+        const wait = hangs.includes(a.expected[0]) ? Infinity : slow;
+        const ms = waitAtMost(wait);
+        t += ms;
+        return ms < wait ? { ok: false, retry: true, settled: false, prs: [], summary: 'lookup failed (ETIMEDOUT)' } : judgeGroup({ ...a, attest: () => ({ ok: true, why: '' }) });
+      },
+      ...over,
+    });
+    return { res, ms: t - start, judged: seen.join(), carried };
+  };
+
+  // seven new groups, an empty memory and slow answers
+  fresh(world(7));
+  let one = run();
+  check('seven slow groups: the first run does what fits, stops by itself in time and names the others', one.judged === '11,12,13,14,15' && outcomes(one.res) === 'posted,posted,posted,posted,posted,waiting,waiting' && one.ms <= RUN_MS && one.res.groups.slice(5).every((g) => /next one goes on here/.test(g.description)), one);
+  check('... that is no failure, and nothing else is started', one.res.failed === false && !one.carried && one.res.carries[0]?.outcome === 'waiting', one.res);
+  one = run();
+  check('... the second run does the rest and only that, and then carries approvals', one.judged === '16,17' && missing().length === 0 && one.res.failed === false && one.carried && outcomes(one.res) === 'unchanged,unchanged,unchanged,unchanged,unchanged,posted,posted' && posts().length === 7, one);
+
+  // one that hangs, and two that hang: the others get their status, and the runs say that something fails
+  for (const hangs of [[11], [11, 12]]) {
+    fresh(world(7));
+    const runs = Array.from({ length: 5 }, () => run({ hangs }));
+    check(`${hangs.length} of seven hang(s): all others have their status after a few runs`, missing().join() === hangs.join() && posts().length === 7 - hangs.length, { missing: missing(), judged: runs.map((x) => x.judged) });
+    check('... every run ends in time, and is a failure when one took all the time it may', runs.every((x) => x.ms <= RUN_MS && x.res.failed === x.res.groups.some((g) => g.outcome === 'retry')) && [0, 3, 4].every((i) => runs[i].res.failed), runs.map((x) => [x.ms, x.res.failed, outcomes(x.res)]));
+    check('... and in the second run it comes after those that were not reached', runs[0].judged.startsWith('11') && !runs[1].judged.startsWith('11'), runs.map((x) => x.judged));
+  }
+  // cut off by the end of the run: no failure of the group, and it keeps its place
+  fresh(world(5));
+  one = run({ slow: 16_500, hangs: [15] });
+  check('a group that the end of the run cuts off waits', one.judged === '11,12,13,14,15' && one.res.groups[4].outcome === 'waiting' && one.res.failed === false && one.ms <= RUN_MS, one);
+  one = run({ slow: 16_500 });
+  check('... and is done by the next run', one.judged === '15' && missing().length === 0, one);
+
+  // a withdrawal behind six new groups
+  for (const [name, act] of [
+    ['its PASS became a FIX', (st) => { st.statuses[hex(17)].unshift(pass(17, { state: 'failure' })); }],
+    ['its PASS is gone', (st) => { st.statuses[hex(17)] = []; }],
+    ['its PASS is from somebody else', (st) => { st.statuses[hex(17)][0].creator = { login: 'mallory', id: 777 }; }],
+    ['it was closed', (st) => { st.prs[17].state = 'closed'; }],
+    ['it has another head, with a PASS', (st) => { st.prs[17].head = hex(99); st.statuses[hex(99)] = [pass(17)]; }],
+    ['GitHub is still reading its new head', (st) => { st.prs[17].head = hex(99); st.prs[17].lastCommit = hex(17); }],
+  ]) {
+    const st = world(7);
+    st.statuses[group(17)] = [{ context: 'dodd/council', state: 'success', description: 'merge group: council PASS on #17', creator: APP }];
+    act(st);
+    fresh(st);
+    one = run();
+    check(`a withdrawal behind six new groups is posted first: ${name}`, one.judged.startsWith('17,11') && posts()[0].state === 'failure' && statusOn(17).state === 'failure' && one.res.groups.map((g) => g.prs[0]).join() === '11,12,13,14,15,16,17', { one, posts: posts() });
+  }
+  const st = world(3);
+  st.statuses[group(11)] = [{ context: 'dodd/council', state: 'success', description: 'merge group: council PASS on #11', creator: APP }];
+  fresh(st);
+  check('a success that still holds is looked at after the groups without a status', run().judged === '12,13,11');
+
+  // a run that is killed: what it did stays, and it doesn't look like one that ended
+  const kill = (after) => {
+    let n = 0;
+    const memory = open({ now: () => t });
+    const keep = (kind, ...entry) => { memory.keep(kind, ...entry); if (kind === 'tried' && n++ === after) throw new Error('killed'); };
+    try {
+      run({ memory: { ...memory, keep }, progress: (done) => writeLastRun(tmp, REPO, done, new Date(t), new Date(t)) });
+    } catch (e) {
+      if (e.message !== 'killed') throw e;
+    }
+  };
+  fresh(world(4));
+  const FIRST = '2026-12-22T23:59:00.000Z';
+  writeLastRun(tmp, REPO, { failed: false, groups: [] }, new Date(FIRST));
+  kill(2);
+  let rec = record();
+  check('a cut in the middle leaves a record with what was done, and it shows that the run did not end', outcomes(rec) === 'posted,posted,waiting,waiting' && typeof rec.unfinished === 'string' && rec.at === FIRST && rec.failed === false && rec.error === null && rec.fatal === null, rec);
+  one = run();
+  check('... and the next run goes on there', one.judged === '14,13' && missing().length === 0 && posts().length === 4, one);
+  writeLastRun(tmp, REPO, one.res, new Date(t));
+  rec = record();
+  check('... whose end is the new time of the record', rec.at === new Date(t).toISOString() && rec.unfinished === null && rec.groups.length === 4, rec);
+  fresh(world(4));
+  writeLastRun(tmp, REPO, { failed: false }, new Date(FIRST));
+  for (let i = 0; i < 4; i++) kill(0);
+  check('when every run is cut, the time of the record stays the one of the last run that ended', record().at === FIRST && record().unfinished !== null, record());
+  fresh(world(1));
+  kill(0);
+  const firstRun = record().at;
+  kill(0);
+  check('... or of the first one, when none ever ended', record().at === firstRun && Date.parse(firstRun) < t, record());
+  writeLastRun(tmp, REPO, { failed: true, error: 'boom', fatal: { key: 'k', message: 'stop' } }, new Date(t));
+  kill(0);
+  check('a run that goes on hides neither the failure of the last one nor its stop', record().failed === true && record().error === 'boom' && record().fatal.key === 'k', record());
+  writeLastRun(tmp, REPO, { failed: true, groups: [] }, new Date(t), new Date(t));
+  writeLastRun(tmp, REPO, { failed: false, groups: [] }, new Date(t));
+  check('... and the end of a good run clears both', record().failed === false && record().error === null && record().fatal === null, record());
+
+  // the runs don't keep up: before any group is started the time is over, in every run
+  fresh(world(2));
+  const crawl = () => { let first = true; return run({ now: () => { if (!first) return t + 90_000; first = false; return t; } }); };
+  one = crawl();
+  check('a run without time for any group posts nothing and is no failure at first', one.judged === '' && one.res.failed === false && outcomes(one.res) === 'waiting,waiting', one);
+  for (let i = 0; i < 5; i++) one = crawl();
+  check('... after five minutes it is one', one.res.failed === true && /no run has finished this group for 5 minutes/.test(one.res.groups[0].description) && posts().length === 0, one);
+  check('... until the group is done', run().res.failed === false && missing().length === 0);
+
+  // the limit reaches the programs that are started (here with the real clock)
+  const hang = path.join(tmp, 'hang.mjs');
+  fs.writeFileSync(hang, 'setTimeout(() => {}, 60_000);');
+  const env = { ...base, DODD_GH_BIN: hang };
+  const from = Date.now();
+  endBy(from + 1_000);
+  let error = '';
+  try {
+    computeLevel(REPO, 11, env);
+  } catch (e) {
+    error = e.message;
+  }
+  const answer = runGh(['api', 'x'], { env, timeoutMs: 60_000 });
+  endBy();
+  check('a program that hangs is ended when the time is over', /ETIMEDOUT/.test(error) && answer.status === null && Date.now() - from < 20_000, { error, answer, ms: Date.now() - from });
+  check('without a limit a call waits as long as it says', waitAtMost(5_000) === 5_000);
+  put(world(1));
+  report({ memory: null });
+  check('the limit of a run ends with it', waitAtMost(1e9) === 1e9);
+  const timeoutMin = Number(/^timeoutMin: (\d+)$/m.exec(fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'jobs', 'council-queue-reporter', 'config.yaml'), 'utf8'))?.[1]);
+  check('a run ends at least ten seconds before the scheduler ends the job', timeoutMin * MINUTE - RUN_MS >= 10_000, { timeoutMin });
+}
+
 // --- the command itself
 {
   const ws = path.join(tmp, 'ws');
@@ -454,7 +601,8 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   r = run();
   const names = fs.readdirSync(dir).sort().join();
   check('the second run of the job starts gh once and exits 0', r.res.status === 0 && r.calls.join() === 'graphql' && posts().length === 2 && /unchanged success/.test(r.res.stdout) && names === 'last-run.json,queue-memory.json', { r, names });
-  check('last-run.json has the fields it had', Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'last-run.json'), 'utf8'))).join() === 'at,repo,failed,error,fatal,groups,carries,small');
+  const written = JSON.parse(fs.readFileSync(path.join(dir, 'last-run.json'), 'utf8'));
+  check('last-run.json has the fields it had, and says that the run ended', Object.keys(written).join() === 'at,repo,failed,error,fatal,groups,carries,small,unfinished' && written.unfinished === null, written);
   const kept = ['last-run.json', 'queue-memory.json'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
   check('neither file holds a token', kept.every((t) => !t.includes(TOKEN)));
   r = run(['--dry-run']);

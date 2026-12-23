@@ -651,6 +651,17 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    a second dashboard) gives a `refused: run lock busy` record, and the sweep retries that slot. Keep long
    jobs out of the way; the queue's 60-minute check timeout is the bound. Every run, failed ones too, writes `.dodd/cache/council-queue-reporter/last-run.json`.
 
+   **The time of a run.** The scheduler ends the job after two minutes (`timeoutMin`), wherever it is, so a run ends by itself after 105 seconds at most:
+   - **Order:** first the groups whose posted success no longer holds by the listing (a pull request is closed, has another head or has no PASS), then
+     the groups without a status of the app, then all others. A group that an earlier run could not finish comes after the others of its kind.
+   - **Limits:** a group is started only while there is time to judge it and post its status, and judging it may take 45 seconds. Every call waits at most
+     as long as that time lasts. Approvals are carried, and small changes looked at, only when no group waits and 30 seconds are left.
+   - **`waiting`:** the outcome of a group that the run did not reach, or that its end cut off. The next run goes on there. That is no failure, unless no run
+     has finished the group for five minutes.
+   - **The record while a run goes on:** `last-run.json` is written before each group too. It then has the groups of this run and in `unfinished` the time it
+     began (null once a run ended), while `at`, `failed`, `error` and `fatal` are still those of the last run that ended; a failure of this run counts at once.
+     So a slow run looks like the one before it, and when every run is ended from outside, `at` gets old.
+
    **What the reporter remembers** (`council-round.mjs`). A run asks GitHub one question for everything that can change: the queue, its
    pull requests with their approvals and CI runs, and the open pull requests whose head is a merge. When nothing changed since the last run, that
    is the only call, however long the queue is. The rest comes from `queue-memory.json` beside `last-run.json`:
@@ -662,6 +673,7 @@ repository's "Allow auto-merge" setting) and needs the reporter job running ("Se
    - **A refused carry**, for the head, its first parent, the approval there, the base commit and the tip of `stage`: every landing asks again.
    - **The identity of the council app**, for one hour.
    - **A posted status that GitHub did not show yet:** when it turns out later that another app created it, the job stops as described above.
+   - **When a group was tried, and since when it waits**, for the order and the five minutes above.
 
    The memory only saves work that ends in "nothing to do". Before a status is posted, the approval, the head, the CI and the group's own status are read
    from GitHub as before. A lookup that failed, an answer with something missing and a CI that failed or is not finished are never remembered. The file is ignored as a

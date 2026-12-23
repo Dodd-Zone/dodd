@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CI_FILE, attestHeavyJobs, lintHeadWorkflow } from './ci-attest.mjs';
 import { scanPullRequest, scanRefusal } from './council-scan.mjs';
+import { waitAtMost } from './gh.mjs';
 import { REVIEW_WORD } from './review-gate.mjs';
 
 const SCRIPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +27,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const firstLine = (s) => String(s ?? '').trim().split('\n').find((l) => l.trim()) ?? '';
 
 function child(script, args, env, cwd, timeout = 300_000) {
-  const r = spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { cwd, env, encoding: 'utf8', timeout, maxBuffer: 1 << 26, windowsHide: true });
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], { cwd, env, encoding: 'utf8', timeout: waitAtMost(timeout), maxBuffer: 1 << 26, windowsHide: true });
   if (r.error) throw new Error(`${script} could not run (${r.error.code ?? r.error.message})`);
   return r;
 }

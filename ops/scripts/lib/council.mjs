@@ -6,7 +6,7 @@
 // and train.mjs read it. All GitHub access goes through lib/gh.mjs, so the self-tests run
 // against a fake gh (DODD_GH_BIN).
 import { spawnSync } from 'node:child_process';
-import { runGh } from './gh.mjs';
+import { runGh, waitAtMost } from './gh.mjs';
 import { SMALL_CHANGE } from './review-gate.mjs';
 
 export const COUNCIL_CONTEXT = 'dodd/council';
@@ -168,7 +168,7 @@ export function requireCouncilApp(cfg) {
 /** The installation token printed by the token command. Throws (without the token) when it cannot be had. */
 export function appToken(cfg) {
   if (!cfg.tokenCmd) throw new Error('no council app token command is configured (DODD_COUNCIL_APP_TOKEN_CMD: a JSON array that prints an installation token)');
-  const r = spawnSync(cfg.tokenCmd[0], cfg.tokenCmd.slice(1), { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  const r = spawnSync(cfg.tokenCmd[0], cfg.tokenCmd.slice(1), { encoding: 'utf8', timeout: waitAtMost(60_000), windowsHide: true });
   if (r.error || r.status !== 0) throw new Error(`the council app token command failed (${r.error ? r.error.message : `exit ${r.status}`})`);
   const token = String(r.stdout).trim();
   if (!/^[A-Za-z0-9_.-]{10,2048}$/.test(token)) throw new Error('the council app token command printed something that is not a token');

@@ -23,6 +23,7 @@ import { digest, readRound } from './council-round.mjs';
 import { CI_FILE } from './lib/ci-attest.mjs';
 import { computeLevel, lighter } from './lib/council-pass.mjs';
 import { COUNCIL_CONTEXT, INTEGRATION_BRANCH, SHA_RE, bindingSuffix, councilStatusOf, ghApi, postCouncilStatus, postedStatusOf, prNow, trustedCouncilPass } from './lib/council.mjs';
+import { waitAtMost } from './lib/gh.mjs';
 
 /** No new proof starts this long after the first one: the reporter's job ends after two minutes, and the queue comes first. */
 export const PROOF_WINDOW_MS = 40_000;
@@ -50,7 +51,7 @@ function git(dir, args, { timeoutMs = 30_000 } = {}) {
   // Nothing from the caller's git setup: no GIT_DIR, no injected or user config, no credentials, no prompt.
   for (const k of Object.keys(env)) if (/^(GIT_|SSH_ASKPASS$|GH_TOKEN$|GITHUB_TOKEN$)/i.test(k)) delete env[k];
   Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: NO_CONFIG, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:file', GIT_ATTR_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' });
-  const r = spawnSync('git', ['--git-dir', dir, '-c', 'fetch.fsckObjects=true', '-c', 'gc.auto=0', '-c', `core.attributesFile=${NO_CONFIG}`, ...args], { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 26, windowsHide: true });
+  const r = spawnSync('git', ['--git-dir', dir, '-c', 'fetch.fsckObjects=true', '-c', 'gc.auto=0', '-c', `core.attributesFile=${NO_CONFIG}`, ...args], { env, encoding: 'utf8', timeout: waitAtMost(timeoutMs), maxBuffer: 1 << 26, windowsHide: true });
   if (r.error) throw new Error(`git ${args[0]} could not run (${r.error.code ?? r.error.message})`);
   return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim().split('\n')[0] ?? '' };
 }
