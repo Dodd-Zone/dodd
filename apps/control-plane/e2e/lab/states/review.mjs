@@ -1,9 +1,12 @@
 // P02 and P03, what waits on the Review page and one item of each kind. The fixture writes through the packages of the app, so it is a program.
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { settled } from "../../lib/record.mjs";
 import { addIdea, addQuestion, put, writeLesson } from "../../fixtures/review.mjs";
 
 const FIRST = "Which port does the ORBIT preview use?";
+/** The feedback report of the fixture: its id comes from its text. */
+const REPORT = "The Save button is cut off\nIt happens on **every** wide screen.";
 const at = (id) => `/review?item=${encodeURIComponent(id)}`;
 const QUESTION = at("question:Q-port00");
 const bar = (page) => page.locator(".dodd-panel").getByRole("group", { name: "Decision" });
@@ -86,7 +89,7 @@ export const P03 = {
     activation: item("activation:skill:claude/release", "skill claude/release"),
     proposal: item("proposal:p-cache", [choice("Reject"), "Suggested by the monthly review"]),
     inbound: later,
-    feedback: "waits for the feedback reports (RD-67)",
+    feedback: item(`feedback:F-${createHash("sha256").update(REPORT).digest("hex").slice(0, 12)}`, [choice("Keep"), choice("Reject"), "All of it can be seen."]),
     "stale-base": later,
     "own-answer": later,
     "ask-for-changes": later,
