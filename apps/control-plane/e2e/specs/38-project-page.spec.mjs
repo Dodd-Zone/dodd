@@ -230,7 +230,7 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   await says("Agents working now", /1 active.*Agent working now · 1[12] min/);
   await says("Worktrees", /3.*fix\/payout-retry.*Agent working now.*2 changed files.*feat\/refund-screen.*clean.*chore\/bump-deps.*merged, can be removed/);
   await says("Recent tasks", /Done|To do/);
-  await says("Recent activity", /Task/);
+  await says("Recent activity", /Task.*“?"?.*created/);
   assert.doesNotMatch(await text(body(page)), /elsewhere|Webhook/, "nothing of another project");
   assert.deepEqual(writes, [], "opening the Overview writes nothing");
   const href = (name, link) => part(page, name).getByRole("link", { name: link }).first().getAttribute("href");

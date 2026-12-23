@@ -3,9 +3,9 @@
 import { readWidget } from "@dodd/project-context/project-feeds";
 import type { Task } from "@dodd/tasks";
 import { WORKSPACE_ROOT } from "@/lib/config";
-import { loadFeed, type FeedRow } from "@/lib/data/feed";
 import { loadProjectWorktrees } from "@/lib/data/project-worktrees";
 import { ago } from "@/lib/format/display";
+import { loadFeedPage, type FeedEvent } from "@/lib/pages/feed";
 import { pageLoader, type PageError, type PageView } from "@/lib/pages/page-view";
 import { findProject, loadProjectMissions, type ListedMission } from "@/lib/pages/project";
 import { whyUnread } from "@/lib/pages/unread";
@@ -32,7 +32,7 @@ export interface Overview {
   roadmaps: Promise<PageView<{ rows: RoadmapProgress[]; others: number }>>;
   tasks: Promise<PageView<RecentTasks>>;
   worktrees: Promise<PageView<Worktrees>>;
-  activity: Promise<PageView<{ rows: FeedRow[] }>>;
+  activity: Promise<PageView<{ rows: FeedEvent[] }>>;
 }
 
 const loadFacts = pageLoader("Project facts", { facts: [], feeds: null } as Facts, (key: string) => {
@@ -84,9 +84,12 @@ const loadWorktrees = pageLoader("Worktrees", { worktrees: null } as Worktrees, 
   return { worktrees: state === "off" ? null : { state, rows, total, more }, partial: unread.map(({ source, reason }) => ({ name: source === "project" ? "projects" : source, reason })) };
 });
 
-const loadActivity = pageLoader("Recent activity", { rows: [] as FeedRow[] }, async (key: string) => {
-  const { rows, unread } = await loadFeed({ project: [key], limit: EVENTS });
-  return { rows, partial: unread.map(({ source, reason }) => ({ name: source, reason })) };
+const loadActivity = pageLoader("Recent activity", { rows: [] as FeedEvent[] }, async (key: string) => {
+  const { rows, read, partial, error } = await loadFeedPage(`project=${encodeURIComponent(key)}`);
+  if (error) throw new Error(error.reason);
+  // The Feed takes a project that it doesn't know out of its filter, and would then show everybody's.
+  if ((JSON.parse(read) as { project?: string[] }).project?.join() !== key) throw new Error("Its events can't be told from those of other projects. Retry.");
+  return { rows: rows.slice(0, EVENTS), partial };
 });
 
 export const loadOverview = pageLoader("The overview", {} as Overview, (key: string) => ({

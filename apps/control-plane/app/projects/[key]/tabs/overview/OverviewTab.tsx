@@ -4,9 +4,10 @@
 // Styles: app/styles/dodd-project.css. Pinned by scripts/project-page.selftest.ts and e2e/specs/38-project-page.spec.mjs.
 
 import Link from "next/link";
-import { CopyButton, MissionRow, OwnerMark, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, Time, ValueWidget, WorkingNow } from "@dodd/ui";
+import { CopyButton, MissionRow, Progress, Row, RowFact, RowList, Status, Tag, TaskRow, Time, ValueWidget, WorkingNow } from "@dodd/ui";
 import { isOpen } from "@dodd/tasks/derive";
-import type { FeedRow, Task } from "@dodd/tasks";
+import type { Task } from "@dodd/tasks";
+import { FeedRow } from "@/components/activity/FeedRow";
 import { useLast, useProjectPage } from "@/components/projects/project-context";
 import { RefreshControl } from "@/components/ui/RefreshControl";
 import type { PageView } from "@/lib/pages/page-view";
@@ -21,7 +22,6 @@ import type { Fact, Overview } from "./load";
 const enc = encodeURIComponent;
 /** A mission without a change for this long is quiet. */
 const QUIET_MS = 3 * 86_400_000;
-const FEED_TYPE: Record<FeedRow["type"], string> = { task: "Task", mission: "Mission", roadmap: "Roadmap", review: "Review", inbox: "Inbox", session: "Session", job: "Job", release: "Release" };
 
 /** The first agent of each task, for a row that has room for one mark. */
 const first = (working: readonly TieAgent[] = []) => (working[0] ? { startedAt: working[0].startedAt, href: working[0].href } : null);
@@ -63,12 +63,6 @@ function Worktree({ row }: { row: WorktreeRow }) {
       actions={<CopyButton value={path} label={`Copy path of ${repo}, ${branch ?? "no branch"}`} />}
     />
   );
-}
-
-function Event({ event: { type, title, detail, who, whoLabel, at, href } }: { event: FeedRow }) {
-  const { clock } = useProjectPage();
-  const by = who === "me" || who === "agent" ? <OwnerMark owner={who} /> : whoLabel ?? (who === "job" ? "Job" : null);
-  return <Row as={Link} href={href} lead={<Tag kind="kind" label={FEED_TYPE[type]} />} title={title} note={detail} meta={[by, <Time key="at" value={at} {...clock} format="ago" exact="row" />]} />;
 }
 
 export function OverviewTab({ project: { key }, view }: { project: TabProject; view: PageView<Overview> }) {
@@ -142,7 +136,7 @@ export function OverviewTab({ project: { key }, view }: { project: TabProject; v
           {(v) => (v.worktrees ? <RowList label="Worktrees">{v.worktrees.rows.map((w) => <Worktree key={w.path} row={w} />)}</RowList> : null)}
         </Part>
         <Part id="activity" title="Recent activity" view={activity} all={{ href: `/activity?project=${enc(key)}`, label: "All activity" }} none={(v) => (v.rows.length ? null : "Nothing happened yet")} rows={5}>
-          {(v) => <RowList label="Recent activity" layout={{ lead: 72 }}>{v.rows.map((e) => <Event key={e.id} event={e} />)}</RowList>}
+          {(v) => <RowList label="Recent activity" layout={{ lead: 72 }}>{v.rows.map((e) => <FeedRow key={e.id} event={e} {...clock} />)}</RowList>}
         </Part>
       </div>
     </div>

@@ -142,7 +142,7 @@ async function main() {
     assert.deepEqual(roadmaps.rows.map((r) => [r.slug, r.counts.done]), [["plan", 1]]);
     assert.deepEqual(recent.rows.map((t) => t.title).sort(), ["Dropped", "Finished", "Late", "Open"]);
     assert.equal(worktrees.worktrees, null, "no pack brings any");
-    assert.deepEqual([activity.rows.length > 0, activity.rows.every((r) => r.project === "AA")], [true, true]);
+    assert.deepEqual([activity.rows.length > 0, activity.rows.every((r) => !JSON.stringify(r).includes("BB"))], [true, true]);
   });
   await check("a source of the Overview that is damaged or shut is said in its own part only", () => {
     const parts = (answer: Answer) => Object.entries(answer.overview).flatMap(([part, { error, partial }]) => (error || partial.length ? [part] : []));
