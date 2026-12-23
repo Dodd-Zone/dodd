@@ -39,6 +39,13 @@ function Projects({ first = [] }: { first?: string[] }): ReactElement {
   return <Field label="Projects" help="Those that take part."><Combobox multiple placeholder="Add project…" options={PROJECTS} value={value} onValueChange={(v) => { emit(`projects:${v.join()}`); setValue(v); }} /></Field>;
 }
 
+/** Labels as Create task has them: those in use are offered, and a new one is a word without spaces. */
+function Labels(): ReactElement {
+  const [value, setValue] = useState(['backend']);
+  const word = (text: string) => text.replace(/^#/, '').replace(/\s+/g, '-');
+  return <Field label="Labels"><Combobox multiple freeText={word} placeholder="Add label…" options={named('backend', 'bug', 'bug-bash', 'payments')} value={value} onValueChange={(v) => { emit(`labels:${v.join()}`); setValue(v); }} /></Field>;
+}
+
 /** The options are read when the list opens for the first time, one more comes later, and a search may find none of them. */
 function Arrives({ first }: { first?: string }): ReactElement {
   const [options, setOptions] = useState<ListOption[] | null>(null);
@@ -148,6 +155,8 @@ const combos: Example[] = [
   { name: 'required, for a form elsewhere', node: <Elsewhere /> },
   { name: 'in a disabled fieldset', node: <fieldset disabled className="ex-input ex-plain"><Field label="Project"><Combobox options={PROJECTS} defaultValue="nova" /></Field></fieldset> },
   { name: 'multi, nothing chosen', node: box(<Projects />) },
+  { name: 'labels, also new ones', node: box(<Labels />) },
+  { name: 'free text', node: box(<Field label="Area" help="One of these, or your own."><Combobox freeText options={named('Payments', 'Payouts', 'Search')} defaultValue="Ledger" onValueChange={(v) => emit(`area:${v}`)} /></Field>) },
   { name: 'error', node: box(<Field label="Project" error="Choose a project." required><Combobox options={PROJECTS} /></Field>) },
   { name: 'disabled', node: box(<><Combobox aria-label="Project" disabled options={PROJECTS} defaultValue="atlas" /><Combobox aria-label="Projects" multiple disabled options={PROJECTS} defaultValue={['atlas']} /></>) },
   { name: 'loading, then loaded', node: <Arrives /> },

@@ -5,14 +5,14 @@ import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 /** Only lock acquisition contention is retryable, not arbitrary write errors. */
 export class StoreBusyError extends Error {
   readonly errcode = 5;
-  constructor(scope: "decision" | "task") {
+  constructor(scope: "decision" | "task" | "feedback") {
     super(`Another ${scope} write is in progress; try again.`);
   }
 }
 
 /** The OS releases the lock on exit. Keep the backing file in place so all
  *  compatible writers lock the same file; content still lives in JSON/Markdown. */
-export function withStoreWrite<T>(stateDir: string, scope: "decision" | "task", operation: () => T): T {
+export function withStoreWrite<T>(stateDir: string, scope: "decision" | "task" | "feedback", operation: () => T): T {
   const sqlite = loadSqlite();
   if (!sqlite) throw new Error("Store updates require a Node runtime with built-in SQLite.");
   const runDir = join(stateDir, "run");
