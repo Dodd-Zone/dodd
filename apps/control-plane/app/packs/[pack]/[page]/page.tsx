@@ -7,7 +7,7 @@
 // (the first value of each wins, as on Inbound).
 
 import { notFound } from "next/navigation";
-import { HealthSources } from "@/components/pulse/PulseView";
+import { HealthSources } from "@/components/pulse/HealthSources";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
 import { PackAboutBody, PackHostBar } from "@/components/system/PackAbout";

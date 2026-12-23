@@ -77,7 +77,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
 flow("phone.table-headers", phone, async ({ page, go }) => {
   for (const [path, table, expected] of [
     ["/packs", "Installed packs", ["Pack", "Version", "State"]],
-    ["/library", "Library documents", ["Document", "Type", "Status", "Updated", "Actions"]],
   ]) {
     await go(path);
     const grid = page.getByRole("table", { name: table, exact: true });

@@ -24,7 +24,7 @@ export function RoadmapsList({ view, project }: { view?: Loading<View>; project?
   const fields = (read?: View) => {
     const keys = projects(read);
     const all: ListFields<ListedRoadmap> = { q: search("Search roadmaps", (r) => [r.title, r.slug, r.project, r.kind, r.summary, ...r.streams.map((s) => s.title)]) };
-    if (keys.length || project) all.project = choose("Project", [...keys, NONE], (r) => r.project ?? NONE, "No project");
+    if (read || project) all.project = { ...choose("Project", [...keys, NONE], (r) => r.project ?? NONE, "No project"), kind: keys.length || project ? "filter" : "link" };
     all.status = pick("Status", STATUS, (r) => r.status, "active");
     return all;
   };

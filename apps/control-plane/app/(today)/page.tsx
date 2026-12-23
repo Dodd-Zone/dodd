@@ -47,6 +47,7 @@ import { WorkspaceLoading, WorkspaceSummary, type WorkspaceData } from "@/compon
 import { loadProjects } from "@/lib/data/projects";
 import { getShellSignals } from "@/lib/data/server";
 import { inboxNotesChecked } from "@/lib/data/tasks";
+import { jobFails } from "@/lib/job-health";
 import { pageMeta, type TitleQuery } from "@/lib/page-titles";
 
 export const dynamic = "force-dynamic";
@@ -203,7 +204,7 @@ export default async function TodayPage() {
     agentReadyTotal: plan?.readyTotal ?? 0,
     ...releaseFacts(),
     releases: ny.releases.status === "fulfilled" ? ny.releases.value : [],
-    jobs: jobs.status === "fulfilled" ? { on: jobList.filter((j) => j.managedBy === "jobs" && j.enabled).length, failing: jobList.filter((j) => j.managedBy === "jobs" && j.enabled && (j.consecutiveFailures ?? 0) > 0).length } : null,
+    jobs: jobs.status === "fulfilled" ? { on: jobList.filter((j) => j.managedBy === "jobs" && j.enabled).length, failing: jobList.filter(jobFails).length } : null,
     reportsToday: reports.status === "fulfilled" ? [...new Set(reports.value.filter((r) => (r.date || "").slice(0, 10) === localISODate()).map((r) => r.job).filter(Boolean) as string[])] : [],
     notices: noticeFacts(),
     today,

@@ -107,7 +107,7 @@ small { font-size: var(--text-label-sm); }
    Family only: each class keeps its own size and colour. */
 time,
 .s-count, .tab-count, .tk-count, .ll-count, .rm-ph-count,
-.sessions-count, .ss-kind-count, .lib-tag-count, .tbl-group-count,
+.sessions-count, .ss-kind-count, .tbl-group-count,
 .tbl-num, .tc-when, .ac-row-when, .supersede-date, .sd-id, .badge-due {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
