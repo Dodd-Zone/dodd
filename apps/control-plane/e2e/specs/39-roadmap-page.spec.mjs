@@ -99,7 +99,9 @@ flow("roadmap.page", { server: "empty" }, async ({ page, phone, go }) => {
 flow("roadmap.task", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url());
   await expectDetailPattern(page, {
-    param: "task", phone,
+    param: "task", phone, detail: ".dodd-panel",
+    // On a phone the task is the page between the bars of the app, not a dialog that fills the screen.
+    checks: ["focus", "url", "escape", "escape-url", "back", ...(phone ? [] : ["viewport"])],
     open: () => titles(page).filter({ hasText: "Retry failed payouts" }).click(),
     reset: () => go(url()),
   });

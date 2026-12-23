@@ -7,30 +7,18 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import type { ResolvedRoadmap, ResolvedRoadmapItem, ResolvedRoadmapStream, RoadmapCustomSection } from "@dodd/roadmaps/types";
-import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { readMission } from "@/lib/data/missions";
 import { codeOf, withoutPath } from "@/lib/data/read-error";
-import { loadRoadmap, loadRoadmaps, loadRoadmapTaskMeta } from "@/lib/data/roadmaps";
-import { taskChipsFor } from "@/lib/data/task-chips";
+import { loadRoadmap, loadRoadmaps } from "@/lib/data/roadmaps";
 import { taskStore, workspaceToday } from "@/lib/data/tasks";
 import { renderMarkdown } from "@/lib/markdown";
 import { missionSlugOf } from "@/lib/mission-checkpoints";
 import { prSummary, PR_URL_RE, withPrStates } from "@/lib/roadmap-pr";
 import { ago } from "@/lib/format/display";
 import { streamAnchor, phaseAnchor, type Section, type Step, type Stream } from "@/lib/roadmap-view";
-import type { ProjectChoice, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import type { PageError } from "./page-view";
 import { recordLoader } from "./record-view";
-
-export interface RoadmapTaskMeta {
-  projects: ProjectChoice[];
-  labels: string[];
-  statuses: TaskStatusDef[];
-  priorities: TaskPriorityDef[];
-  /** Chips installed packages add, by task id (task detail shows them). */
-  chips?: Record<string, DashboardTaskChip[]>;
-}
 
 export interface RoadmapPageView {
   slug: string;
@@ -54,7 +42,6 @@ export interface RoadmapPageView {
   today: string;
   /** How old the pull request states are, in words; absent where the roadmap links none. */
   prLine?: string;
-  meta: RoadmapTaskMeta;
 }
 
 /** A link to follow: only what can't run a script. */
@@ -197,6 +184,5 @@ function pageOf(slug: string) {
     pct: roadmap.counts.pct,
     today: workspaceToday(),
     ...(prs.total ? { prLine: prSummary(prs, ago) } : {}),
-    meta: { ...loadRoadmapTaskMeta(), chips: taskChipsFor(tasks) },
   };
 }

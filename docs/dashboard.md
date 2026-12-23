@@ -647,8 +647,7 @@ the title and the properties under it, notes and brief, checklist, linked record
   no item has a link or code in it.
 - Missing, damaged and unreadable are told apart for every source: comments, roadmaps, missions, working agents, settings, the file itself.
 
-A roadmap still opens the task inspector from before (`TaskDetail` with `overlay`) as a sheet over its page, with `?task=` in
-its address: read mode with resume commands of its sessions, Edit or Done, and Delete in the footer.
+A roadmap opens the task of a step in the same panel, as a sheet over its page (on a phone it is the page), with `?task=` in its address.
 
 **References** are files and folders on this machine the task is about. "Add files or folders" opens the path picker: places to start from (the workspace,
 the org folder around it, the repos beside the org folder, the core), a folder's
@@ -1885,7 +1884,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 1 | `shell.nav` | Every rail or More link, Back and Forward, deep links, unknown ids, 404s |
 | 2 | `capture.triage` | Capture, Inbox order, Process a note into a task |
 | 3 | `tasks.crud` | Quick add with tokens, edit, status, comment, the four views, the inspector |
-| 4 | `tasks.from-roadmap` | A task from a roadmap chip is the same inspector |
+| 4 | `tasks.from-roadmap` | A task from a step of a roadmap is the panel of the Tasks page |
 | 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, and the item gone from the queue |
 | 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
 | 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), a pack in Versions |
@@ -1901,7 +1900,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 20 | `page.reads` | Opening a roadmap or a project sends only GET and changes no workspace file; its Refresh, and a failed one. Its own server and workspace |
 | 25 | `pictures.click`, `pictures.look`, `pictures.enforce` | A picture from another website: no request before the click, one after it, on every page that renders Markdown, also with `DODD_CSP=enforce`; the look, a failure, the owner's own pictures. Its own servers and workspace |
 | 27 | `page-kit.*` | What every list page does, on the kit's example page: address, count, states, focus, widths |
-| 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and what waits on a roadmap's own page. Its own server and workspace |
+| 28 | `roadmaps.*` | The Roadmaps list, its refresh when a file changes, and a roadmap's question answered on Review. Its own server and workspace |
 | 29 | `projects.*` | The Projects list: its numbers, order and states, the labels that are no project, and files that can't be read. Its own server and workspace |
 | 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
 | 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
