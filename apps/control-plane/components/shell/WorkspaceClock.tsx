@@ -15,6 +15,14 @@ export function WorkspaceClock({ timeZone, offsetMinutes, children }: { timeZone
   return <Zone.Provider value={timeZone}>{children}</Zone.Provider>;
 }
 
+const Names = createContext<Readonly<Record<string, string>>>({});
+
+/** What the projects are called, by key, for every list that offers their keys. */
+export function ProjectNames({ names, children }: { names: Readonly<Record<string, string>>; children: ReactNode }) {
+  return <Names.Provider value={names}>{children}</Names.Provider>;
+}
+export const useProjectNames = () => use(Names);
+
 /** The workspace's IANA zone; undefined outside the provider (the zone the code runs in). */
 export function useWorkspaceZone(): string | undefined {
   return use(Zone);
