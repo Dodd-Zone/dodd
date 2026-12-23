@@ -47,7 +47,7 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
   .dodd-page > [data-part='panel'] { position: sticky; top: 0; height: 100cqb; margin-block: calc(-1 * var(--frame-pt)) calc(-1 * var(--dodd-space-xxl)); }
   .dodd-page > [data-part='panel'] > * { box-sizing: border-box; height: 100%; }
   /* Beside it the toolbar stays in view: an open record moves the rows, never the filters out of sight. It covers the room above it, too. */
-  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar { position: sticky; top: 0; z-index: 2; margin-top: calc(-1 * var(--frame-pt)); padding-top: var(--frame-pt); background: var(--dodd-color-canvas); }
+  .dodd-page[data-panel] > [data-part='list'] > .dodd-toolbar { position: sticky; top: 0; z-index: 2; margin-top: calc(-1 * var(--frame-pt)); padding-top: var(--frame-pt); background: var(--dodd-color-canvas); box-shadow: var(--toolbar-rest) 0 0 var(--dodd-color-canvas); }
   .dodd-page[data-panel] > [data-part='list'] :is(.dodd-row, .dodd-row a) { scroll-margin-top: calc(var(--frame-pt) + var(--dodd-size-control-phone) + var(--dodd-space-lg)); }
 }
 
