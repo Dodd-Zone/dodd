@@ -462,8 +462,8 @@ function namesPackSwitch(tool, args, strings) {
   }
   return strings.some((s) => PACK_SWITCH_LABEL_RE.test(s));
 }
-/** App access's own buttons (Grant access: <what>, Take back access: <what>, and the older Grant N selected, Revoke <name>) and the markup that carries them. */
-const PROJECT_ACCESS_CLICK_RE = /\bgrant (\d+ selected|selected capabilities)\b|\brevoke\b|pj-access|pj-cap-pick|\b(grant|take back) access\b|#access\b|data-part=.{0,2}capabilities\b/i;
+/** App access's own buttons (Grant N selected, Revoke <name>) and the markup that carries them. */
+const PROJECT_ACCESS_CLICK_RE = /\bgrant (\d+ selected|selected capabilities)\b|\brevoke\b|pj-access|pj-cap-pick/i;
 /** Shell constructs that hide what runs: with any of them, naming the state anywhere asks. */
 const SHELL_INDIRECT_RE = /\$\(|`|<<|\bxargs\b|\|\s*(sh|bash|zsh|dash|cmd|powershell|pwsh|iex|invoke-expression|ri|rm|del|remove-item)\b/i;
 /** The lessons API (with or without a trailing slash) and the words that change approval. */

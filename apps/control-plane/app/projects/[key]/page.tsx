@@ -47,7 +47,7 @@ export default async function Page({ params, searchParams }: Props) {
   }
   if ("unread" in found) return <ProjectKeeper key={key} projectKey={key} address={query.toString()} unread={found.unread} />;
   const renamed = renamedQuery("/projects/[key]", query);
-  if (renamed !== null) redirect(`/projects/${encodeURIComponent(key)}${renamed && `?${renamed}`}${query.get("tab") === "access" ? "#access" : ""}`);
+  if (renamed !== null) redirect(`/projects/${encodeURIComponent(key)}${renamed && `?${renamed}`}${query.get("tab") === "access" ? "#pj-access" : ""}`);
   const record = namedRecord(key, query);
   if (record) redirect(record);
 

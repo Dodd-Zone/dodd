@@ -1,7 +1,7 @@
 "use client";
 
 // The settings of a project (frame 0053): one column of sections with one Save for all of them, and under them what is saved by itself:
-// what the project's app may do (#access), and removing a project that has no file of its own.
+// what the project's app may do (#pj-access), and removing a project that has no file of its own.
 // Styles: app/styles/dodd-project.css. Pinned by scripts/project-settings-tab.selftest.ts and e2e/specs/39-project-settings.spec.mjs.
 
 import { useState } from "react";
@@ -124,9 +124,9 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
 
         <Places form={form} />
         {access ? (
-          <section id="access" className="dodd-focus" aria-label="App access" tabIndex={-1}>
+          <section id="pj-access" className="dodd-pj-access dodd-focus" aria-label="App access" tabIndex={-1}>
             <AppAccess project={project} access={access} />
-            <ToAnchor id="access" />
+            <ToAnchor id="pj-access" />
           </section>
         ) : null}
         {removal ? <RemoveProject project={project} removal={removal} aliases={aliases} /> : null}

@@ -1,6 +1,8 @@
 "use client";
 
-// App access (`?tab=settings#access`): what the project's approved app asks to do, and the owner's Grant and Take back for each of it.
+// App access (`?tab=settings#pj-access`): what the project's approved app asks to do, and the owner's Grant and Revoke for each of it.
+// The guard of the plugin (PROJECT_ACCESS_CLICK_RE in lessons-hook.mjs) knows the names of the buttons and the pj-access names of the markup:
+// a new name here has to be one that it catches.
 // Approving an app grants it nothing. Each press is one question and one request to POST /api/projects/<KEY>/app/grants, which takes only
 // the page's own request and refuses one that was read before the app or its grants changed.
 
@@ -25,7 +27,7 @@ const WHY: Record<Closed, { words: string; all?: boolean }> = {
 /** `waits`: another change is being saved. Without `onSend` it is only shown. */
 function Capability({ row, app, busy, waits, onSend }: { row: AccessRow; app: string; busy: boolean; waits: boolean; onSend?: () => void }) {
   const { title, effect, note, granted, earlier } = row;
-  const act = granted ? "Take back" : "Grant";
+  const act = granted ? "Revoke access" : "Grant selected capabilities";
   return (
     <li>
       <div data-part="what">
@@ -35,8 +37,8 @@ function Capability({ row, app, busy, waits, onSend }: { row: AccessRow; app: st
       </div>
       <Status kind={granted ? "done" : "todo"} label={granted ? "Granted" : "Not granted"} />
       {onSend ? <InlineConfirm
-        question={granted ? `Take back “${title}”? ${app} can't do it any more.` : `Grant “${title}” to ${app}?`} confirmLabel={`${act} access`} tone={granted ? "destructive" : "plain"}
-        busy={busy} busyLabel="Saving…" onConfirm={onSend} trigger={<Button variant="secondary" busy={waits} aria-label={`${act} access: ${title}`}>{act}</Button>}
+        question={granted ? `Revoke “${title}”? ${app} can't do it any more.` : `Grant “${title}” to ${app}?`} confirmLabel={act} tone={granted ? "destructive" : "plain"}
+        busy={busy} busyLabel="Saving…" onConfirm={onSend} trigger={<Button variant="secondary" busy={waits} aria-label={`${act}: ${title}`}>{granted ? "Revoke" : "Grant"}</Button>}
       /> : null}
     </li>
   );
@@ -77,7 +79,7 @@ export function AppAccess({ project: { key }, access: read }: { project: TabProj
       {storeError ? <InlineAlert tone="error" text="What the app may do can't be read. Until that is repaired it may do nothing, and nothing can be granted." sources={[{ name: ".dodd/project-grants.json", reason: "It is damaged, or can't be opened." }]} /> : null}
       {error ? <InlineAlert tone="error" text={`Nothing was changed. ${error}`} /> : null}
       {rows.length ? (
-        <ul data-part="capabilities">
+        <ul data-part="pj-access-list">
           {rows.map((row) => <Capability key={row.id} row={row} app={app.label} busy={busy && sent === row.id} waits={busy} onSend={storeError ? undefined : () => void send(row)} />)}
         </ul>
       ) : null}

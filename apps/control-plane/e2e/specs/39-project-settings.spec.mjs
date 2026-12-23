@@ -217,7 +217,7 @@ flow("settings.unread", desktop, async ({ page, go }) => {
 
 flow("settings.access", desktop, async ({ page, go }) => {
   const access = section(page, "App access");
-  await go(url("ATLAS", "#access"));
+  await go(url("ATLAS", "#pj-access"));
   await says(access, /Project apps are paused on this PC until you approve the current ones/);
   assert.equal(await access.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?kind=activation");
   // The owner approves what is there, and then the app of ATLAS, on the page of the dashboard.
@@ -233,18 +233,18 @@ flow("settings.access", desktop, async ({ page, go }) => {
   await says(access, /Waiting for approval/);
   assert.equal(await access.getByRole("link", { name: "Review" }).getAttribute("href"), "/review?item=activation%3Aview%3AORBIT%2Fapp");
 
-  await go(url("ATLAS", "#access"));
-  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.id), "access", "the address leads there"));
+  await go(url("ATLAS", "#pj-access"));
+  await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.id), "pj-access", "the address leads there"));
   const row = access.getByRole("listitem").filter({ hasText: "Read project tasks" });
   await says(access, /Atlas workspace asks for these.*Read feeds.*Not granted.*Read project tasks.*Not granted.*Read the feed “btc”.*Not granted/);
-  await row.getByRole("button", { name: "Grant access: Read project tasks" }).click();
+  await row.getByRole("button", { name: "Grant selected capabilities: Read project tasks" }).click();
   await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
   assert.equal(fs.existsSync(path.join(ws, ".dodd/project-grants.json")), false, "a question grants nothing");
-  await row.getByRole("button", { name: "Grant access", exact: true }).press("Enter");
-  await says(row, /Granted Take back/);
+  await row.getByRole("button", { name: "Grant selected capabilities", exact: true }).press("Enter");
+  await says(row, /Granted Revoke/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views.map((v) => [v.project, v.actions, v.feeds]), [["ATLAS", ["task.get"], []]]);
-  await row.getByRole("button", { name: "Take back access: Read project tasks" }).press("Enter");
-  await row.getByRole("button", { name: "Take back access", exact: true }).press("Enter");
+  await row.getByRole("button", { name: "Revoke access: Read project tasks" }).press("Enter");
+  await row.getByRole("button", { name: "Revoke access", exact: true }).press("Enter");
   await says(row, /Not granted/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views, []);
 
@@ -252,7 +252,7 @@ flow("settings.access", desktop, async ({ page, go }) => {
   await changed(".dodd/project-grants.json", "{", async () => {
     await go(url("ATLAS"));
     await says(access, /What the app may do can't be read/);
-    assert.equal(await access.getByRole("button", { name: /^(Grant|Take back)/ }).count(), 0);
+    assert.equal(await access.getByRole("button", { name: /^(Grant|Revoke)/ }).count(), 0);
   });
 });
 
