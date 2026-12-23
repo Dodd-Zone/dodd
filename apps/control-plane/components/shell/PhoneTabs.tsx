@@ -6,8 +6,8 @@
 // its count, Capture, Work, More (Today, Work, Capture, More without Review). The tab and More model is lib/nav.ts
 // (phoneTabs, moreSections), pinned by scripts/nav.selftest.ts.
 //
-// More (frame 0186) starts with the two actions a phone would otherwise lose,
-// Search (the palette) and Refresh, then the pages of Knowledge, Activity and
+// More (frame 0186) starts with the actions a phone would otherwise lose,
+// Search (the palette), Refresh and Feedback, then the pages of Knowledge, Activity and
 // System, then each installed pack's pages (rule N2), then Work's Task
 // settings; at the foot, the workspace counts and the owner with the date. It is a modal: focus
 // stays inside, Escape or the backdrop closes it, and focus returns to the More
@@ -16,6 +16,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Button } from "@dodd/ui/button";
 import { CountBadge } from "@dodd/ui/count-badge";
 import type { IconName } from "@dodd/ui/icons";
 import { Icon as TabIcon } from "@dodd/ui/icons/react";
@@ -63,6 +64,7 @@ export function MoreSheet({
   onClose,
   onSearch,
   onRefresh,
+  onFeedback,
   sheetRef,
 }: Common & {
   /** Whether the workspace shows Tasks (Work's Task settings row). */
@@ -71,6 +73,7 @@ export function MoreSheet({
   onClose: () => void;
   onSearch: () => void;
   onRefresh: () => void;
+  onFeedback: () => void;
   sheetRef?: React.Ref<HTMLDivElement>;
 }) {
   return (
@@ -115,6 +118,18 @@ export function MoreSheet({
             <Icon name="refresh" />
             <span>Refresh this page</span>
           </button>
+          <Button
+            className="dodd-more-feedback"
+            variant="quiet"
+            icon="message"
+            aria-haspopup="dialog"
+            onClick={() => {
+              onClose();
+              onFeedback();
+            }}
+          >
+            Feedback
+          </Button>
         </div>
         {sections.map((s) => (
           <section key={s.id} aria-label={s.label}>
@@ -202,6 +217,7 @@ export function PhoneTabs({
   onCapture,
   onSearch,
   onRefresh,
+  onFeedback,
 }: Common & {
   nav: NavDestination[];
   /** What waits for the owner at a destination, as in the menu. */
@@ -209,6 +225,7 @@ export function PhoneTabs({
   onCapture: () => void;
   onSearch: () => void;
   onRefresh: () => void;
+  onFeedback: () => void;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const sheetRef = useModalFocus<HTMLDivElement>(moreOpen, () => setMoreOpen(false));
@@ -270,6 +287,7 @@ export function PhoneTabs({
           onClose={() => setMoreOpen(false)}
           onSearch={onSearch}
           onRefresh={onRefresh}
+          onFeedback={onFeedback}
         />
       ) : null}
     </>

@@ -1,8 +1,9 @@
 "use client";
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import type { SaveBarProps } from "@dodd/ui";
 import { useLeaveGuard } from "@/components/shell/leave-guard";
+import { useTyped } from "@/lib/typed-text";
 import { RecordContext, useChange } from "./record-context";
 
 /** What was typed into a field, and what stood there when that began. `over`: what a save would now replace, and the owner has seen it. */
@@ -11,6 +12,26 @@ interface Typed {
   from: string;
   over?: string;
 }
+type Fields = Record<string, Typed>;
+
+/** Fields as text and back. What doesn't have the form of a draft is none. */
+function fieldsOf(text: string): Fields {
+  try {
+    return Object.fromEntries(Object.entries(Object(JSON.parse(text)) as Fields).filter(([, f]) => typeof f?.now === "string" && typeof f.from === "string"));
+  } catch {
+    return {};
+  }
+}
+
+/** The fields somebody typed into: in this form, or with a name in this browser, where they outlive it. */
+function useFields(keep: string | undefined): [Fields, (next: (now: Fields) => Fields) => void] {
+  const here = useState<Fields>({});
+  const [text, setText] = useTyped(`draft:${keep ?? ""}`, "");
+  const kept = useMemo(() => fieldsOf(text), [text]);
+  if (keep === undefined) return here;
+  return [kept, (next) => setText((now) => { const to = next(fieldsOf(now)); return Object.keys(to).length ? JSON.stringify(to) : ""; })];
+}
+
 const SAVED_MS = 4000;
 const short = (text: string) => (text.length > 60 ? `${text.slice(0, 60)}…` : text);
 
@@ -18,19 +39,21 @@ const short = (text: string) => (text.length > 60 ? `${text.slice(0, 60)}…` : 
  * The fields of a form with one Save: `stored` is what was read, `names` what each field is called in the bar. What is typed stays through every
  * reading and every failure; a field nobody has touched shows the new state. Leaving with something unsaved asks first.
  * `bar` goes into <DraftBar>. `save` gets only the fields that changed, and in `from` what stood in them when that began: the page passes
- * it on, so that the server refuses to replace something newer that nobody here has seen.
+ * it on, so that the server refuses to replace something newer that nobody here has seen. It may answer with what is stored now, where that
+ * isn't what was sent (a picture becomes a path). `keep`: a name of this record's own, for what is
+ * long to type: it then stays in this browser until it is saved or discarded, also after closing and a reload, and leaving asks nothing.
  * `at`: what in the address says where the form stands, on a page without a record: its "tab".
  */
-export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<unknown>, at?: string) {
+export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<Partial<F> | void>, { keep, at }: { keep?: string; at?: string } = {}) {
   const { change, busy, error, forget } = useChange();
   const param = useContext(RecordContext)?.param ?? at;
-  const [typed, setTyped] = useState<Record<string, Typed>>({});
+  const [typed, setTyped] = useFields(keep);
   const [saved, setSaved] = useState(false);
-  const changed = Object.keys(typed).filter((name) => typed[name]!.now !== stored[name]);
+  const changed = Object.keys(typed).filter((name) => name in stored && typed[name]!.now !== stored[name]);
   const moved = changed.filter((name) => typed[name]!.from !== stored[name]);
   const over = changed.filter((name) => typed[name]!.over !== undefined);
   const words = (fields: string[]) => fields.map((name) => names[name]).join(", ");
-  useLeaveGuard(changed.length ? words(changed) : null, param);
+  useLeaveGuard(changed.length && keep === undefined ? words(changed) : null, param);
 
   useEffect(() => {
     if (!saved) return;
@@ -41,9 +64,10 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
   const onSave = async () => {
     if (!changed.length || moved.length || busy) return;
     const [sent, from] = (["now", "from"] as const).map((key) => Object.fromEntries(changed.map((name) => [name, typed[name]![key]]))) as [Record<string, string>, Record<string, string>];
-    if (!(await change(() => save(sent as Partial<F>, from as Partial<F>)))) return;
+    let kept: Partial<F> | void;
+    if (!(await change(async () => { kept = await save(sent as Partial<F>, from as Partial<F>); }))) return;
     // What was typed in the meantime is not saved yet.
-    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name, field]) => field.now !== sent[name]).map(([name, field]) => [name, { now: field.now, from: sent[name] ?? field.from }])));
+    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name, field]) => field.now !== sent[name]).map(([name, field]) => [name, { now: field.now, from: name in sent ? kept?.[name] ?? sent[name]! : field.from }])));
     setSaved(true);
   };
   const bar: SaveBarProps = {
@@ -56,18 +80,23 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
     warns: !moved.length && over.length > 0,
     message: !moved.length && error ? `Could not save: ${error}` : undefined,
     onSave: () => void onSave(),
-    onDiscard: () => { forget(); setTyped({}); },
+    onDiscard: () => { forget(); setTyped(() => ({})); },
     // The bar has named what stands there now; from here on a save is meant to replace it.
-    onReview: () => { forget(); setTyped(Object.fromEntries(Object.entries(typed).map(([name, field]) => [name, moved.includes(name) ? { now: field.now, from: stored[name]!, over: stored[name]! } : field]))); },
+    onReview: () => { forget(); setTyped((now) => Object.fromEntries(Object.entries(now).map(([name, field]) => [name, moved.includes(name) ? { now: field.now, from: stored[name]!, over: stored[name]! } : field]))); },
   };
   return {
     values: { ...stored, ...Object.fromEntries(changed.map((name) => [name, typed[name]!.now])) } as F,
-    set: (name: keyof F & string, now: string) => {
+    /** `from`: what stood in the field when it was typed, for a text from an earlier form. */
+    set: (name: keyof F & string, now: string, from: string = stored[name]!) => {
       if (error) forget();
       setSaved(false);
-      setTyped((was) => ({ ...was, [name]: { ...(was[name] && was[name].now !== stored[name] ? was[name] : { from: stored[name]! }), now } }));
+      setTyped(({ [name]: was, ...rest }) => (now === stored[name] ? rest : { ...rest, [name]: { ...(was && was.now !== stored[name] ? was : { from }), now } }));
     },
     save: () => void onSave(),
+    /** Something is typed and not saved. */
+    dirty: changed.length > 0,
+    /** The fields that were changed elsewhere since. */
+    moved: moved as (keyof F & string)[],
     bar,
   };
 }

@@ -17,7 +17,7 @@ import { getRoadmap } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadOpenItems, someRefused } from "@/lib/data/counts";
 import { taskStore } from "@/lib/data/tasks";
-import { buildTies, missionHomes, type TieRecord, type Ties, type TieUnread } from "@/lib/ties";
+import { buildTies, missionHomes, type TieAgent, type TieRecord, type Ties, type TieUnread } from "@/lib/ties";
 
 /** The date and kind of a path, none when it isn't there (on Linux also a file on the way to it); any other failure
  *  is thrown: what isn't allowed isn't missing. */
@@ -59,9 +59,11 @@ function stampUnder(dir: string, into: Stamp, linked = false) {
   }
 }
 
-interface Steps { byTask: Map<string, string[]>; unread: TieUnread[] }
-/** By roadmap, the task and key of each of its steps that uses one. */
-const keptSteps = new Map<string, { key: string; uses: [string, string][] }>();
+/** A roadmap step that uses a task. `key`: as Ties.steps has it. */
+export interface StepOfTask { key: string; title: string; roadmap: string; stream: string; roadmapTitle: string }
+interface Steps { byTask: Map<string, StepOfTask[]>; unread: TieUnread[] }
+/** By roadmap, each of its steps that uses a task, with that task. */
+const keptSteps = new Map<string, { key: string; uses: [string, StepOfTask][] }>();
 /** A file written this shortly before a read may change again under the same date, as in lib/data/counts.ts. */
 const SETTLE_MS = 2_000;
 
@@ -74,7 +76,7 @@ function roadmapSteps(refused: boolean): Steps {
   const ofTasks: Stamp = { lines: [], newest: 0 };
   for (const { name } of entriesIn(tasks)) stamp(path.join(tasks, name), ofTasks);
 
-  const byTask = new Map<string, string[]>(), unread: TieUnread[] = [];
+  const byTask: Steps["byTask"] = new Map(), unread: TieUnread[] = [];
   // The folders listRoadmaps takes for roadmaps: a link is none, so a dangling one costs no other its steps.
   for (const slug of entriesIn(root).filter((e) => e.isDirectory() && !/^[_.]/.test(e.name)).map((e) => e.name).sort()) {
     const own: Stamp = { lines: [], newest: 0 };
@@ -92,9 +94,9 @@ function roadmapSteps(refused: boolean): Steps {
         roadmap = getRoadmap(CONTENT_ROOT, STATE_ROOT, slug);
       } catch { /* named below */ }
       if (!roadmap || roadmap.error || roadmap.streams.some((s) => s.error)) whole = false;
-      uses = (roadmap?.streams ?? []).flatMap((stream) => stream.phases.flatMap((p) => p.items).flatMap((it): [string, string][] => {
+      uses = (roadmap?.streams ?? []).flatMap((stream) => stream.phases.flatMap((p) => p.items).flatMap((it): [string, StepOfTask][] => {
         const id = it.id ?? it.step, task = it.linkedTask?.id;
-        return id && task ? [[task, `${slug}/${stream.id}:${id}`]] : [];
+        return id && task ? [[task, { key: `${slug}/${stream.id}:${id}`, title: it.title, roadmap: slug, stream: stream.id, roadmapTitle: roadmap!.title }]] : [];
       }));
       if (whole && !refused && Math.max(own.newest, ofTasks.newest) < started - SETTLE_MS) keptSteps.set(slug, { key, uses });
       else keptSteps.delete(slug);
@@ -155,7 +157,7 @@ export async function loadTies(): Promise<Ties> {
   // The one read that is awaited comes first. What follows is read in one go, so a task and the agent that names it
   // are of the same moment. The shared counter's read never waits for Inbound: a request of it has no project, task or
   // mission anyway.
-  let open: Awaited<ReturnType<typeof loadOpenItems>> = { items: [], foundIn: new Map(), unread: [] };
+  let open: Awaited<ReturnType<typeof loadOpenItems>> = { items: [], ownerActions: [], foundIn: new Map(), unread: [] };
   try {
     open = await loadOpenItems();
     unread.push(...open.unread);
@@ -192,7 +194,7 @@ export async function loadTies(): Promise<Ties> {
     return found;
   });
 
-  const steps = read("roadmap", "The roadmaps can't be read.", { byTask: new Map<string, string[]>(), unread: [] }, () => roadmapSteps(someRefused(listed ?? [])));
+  const steps = read("roadmap", "The roadmaps can't be read.", { byTask: new Map(), unread: [] } as Steps, () => roadmapSteps(someRefused(listed ?? [])));
   unread.push(...steps.unread);
 
   const repos = new Map<string, string[]>();
@@ -225,5 +227,28 @@ export async function loadTies(): Promise<Ties> {
     return rows;
   });
 
-  return buildTies({ items: open.items, foundIn: open.foundIn, tasks: listed ?? [], projectKey, missions, homes, steps: steps.byTask, repos, presence, unread });
+  return buildTies({ items: open.items, ownerActions: open.ownerActions, foundIn: open.foundIn, tasks: listed ?? [], projectKey, missions, homes, steps: new Map([...steps.byTask].map(([task, uses]) => [task, uses.map((step) => step.key)])), repos, presence, unread });
+}
+
+/** One task's part of it, for the task's own panel: the steps that use it, and the agents that work on it. `tasks`: every one, as an agent
+ *  that names none is matched with all of them. What can't be read goes into `unread`. */
+export function tiesOfTask(id: string, tasks: readonly Task[], unread: TieUnread[]): { steps: StepOfTask[]; working: TieAgent[] } {
+  let steps: StepOfTask[] = [], presence: TieRecord[] = [];
+  try {
+    const all = roadmapSteps(someRefused([...tasks]));
+    steps = all.byTask.get(id) ?? [];
+    unread.push(...all.unread);
+  } catch {
+    unread.push({ source: "roadmap", reason: "The roadmaps can't be read." });
+  }
+  try {
+    const { rows, skipped } = presenceNow();
+    presence = rows;
+    if (skipped) unread.push({ source: "presence", reason: `${skipped} record${skipped === 1 ? "" : "s"} of working agents can't be read.` });
+  } catch {
+    unread.push({ source: "presence", reason: "The working agents can't be read." });
+  }
+  // The task is its own one place here, so the answer holds only what is on it.
+  const nothing = { items: [], ownerActions: [], foundIn: new Map(), projectKey: () => null, missions: new Set<string>(), homes: new Map(), repos: new Map(), unread: [] };
+  return { steps, working: buildTies({ ...nothing, tasks, steps: new Map([[id, [id]]]), presence }).steps[id]?.working ?? [] };
 }

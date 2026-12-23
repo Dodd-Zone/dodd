@@ -18,6 +18,8 @@ export interface Removal {
   /** The names its tasks are filed under. */
   labels: string[];
   others: { key: string; name: string }[];
+  /** New tasks go to it when they name no project. */
+  standard: boolean;
   /** Why its tasks can't be counted, so that it can't go now. */
   unread: string | null;
 }
@@ -45,6 +47,7 @@ function removalOf(key: string): Removal {
   return {
     tasks: own.length,
     labels: [...new Set(own.map((t) => t.project!))],
+    standard: settings.defaultProject === key,
     others: settings.projects.filter((p) => p.key !== key).map((p) => ({ key: p.key, name: p.name })),
     unread: whyUnread("tasks") ?? (broken ? `${broken} task ${broken === 1 ? "file" : "files"} can't be read, and may belong to it.` : null),
   };
@@ -53,7 +56,7 @@ function removalOf(key: string): Removal {
 /** Only what is really missing: a project without a file is a whole project, too. */
 const hintOf = (oldFile: string | undefined) =>
   oldFile
-    ? `Its file ${oldFile} has the form of before: it says "project:" where "key:" is read now. Until that is changed, its logo, repositories and own tabs are not shown.`
+    ? `Its file ${oldFile} is an older Worktrees profile, which has no logo, repositories or tabs of its own for this page. Those need a project file: with "version: 1", "key" and "name", and for each repository an "id" and a "remote".`
     : "This project is kept in the task settings. A logo, repositories and tabs of its own need a file: content/projects/<name>/project.yaml.";
 
 const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
@@ -68,7 +71,8 @@ const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
     unused: project.branding.fallbacks.filter((f) => f.field !== "logo").map((f) => f.reason),
     access: record && hasApp(record) ? viewCapabilities(WORKSPACE_ROOT, key) : null,
     removal: form.kind === "settings" && form.editable.length ? removalOf(key) : null,
-    partial: form.unread.map(({ source, reason }) => ({ name: source === "logo" ? "The logo" : source, reason })),
+    // The header names the folders of this PC, on every tab.
+    partial: form.unread.filter((u) => u.source !== ".dodd/machine.yaml").map(({ source, reason }) => ({ name: source === "logo" ? "The logo" : source, reason })),
   };
 });
 

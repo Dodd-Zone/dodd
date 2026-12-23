@@ -9,8 +9,9 @@ import * as lessons from "@dodd/lessons";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { lessonFile, stateFile, writeLesson, writeLessons } from "../fixtures/lessons.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { expectAccessible, expectCount, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
+import { expectRecord, panel, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lessons-list-")));
@@ -31,18 +32,20 @@ after(() => {
 async function expectToastAbove(page, words) {
   const toast = page.locator(".dodd-toasts [data-part='toast']").filter({ hasText: words });
   await toast.waitFor();
-  const [message, foot] = [await toast.boundingBox(), await panel(page).locator(".c-inspector-actions").boundingBox()];
+  const [message, foot] = [await toast.boundingBox(), await panel(page).locator("> [data-part='footer']").boundingBox()];
   assert.ok(message.y + message.height <= foot.y, `the message ends at ${message.y + message.height}, the buttons start at ${foot.y}`);
 }
 const url = (query = "") => `${dashboard.base}/library/lessons${query}`;
 const query = (page) => new URL(page.url()).search;
 const row = (page, id) => rows(page).filter({ hasText: id });
-const panel = (page) => page.locator(".c-inspector");
+/** What the open lesson says under this name: "3" for its recurrences, "today" for a date, without the exact one that a tip shows. */
+const fact = async (page, name) => (await panel(page).locator(".dodd-linked > div").filter({ has: page.locator("dt", { hasText: name }) }).locator("dd").innerText()).replace(/\s+/g, " ").replace(/ \([^)]*\)$/, "").trim();
 const button = (page, name) => panel(page).getByRole("button", { name, exact: true });
 const said = async (page, id) => (await row(page, id).innerText()).replace(/\s+/g, " ");
 const heads = async (page) => (await page.locator(".dodd-page details[data-variant='group'] > summary").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
 const retry = (page) => page.getByRole("button", { name: "Retry" }).press("Enter");
-const [CUTOFF, PRS] = ["check-bank-cutoff-times", "prefer-small-prs"];
+const [CUTOFF, PRS, REFUNDS] = ["check-bank-cutoff-times", "prefer-small-prs", "use-idempotency-keys-refunds"];
+const STRONGER = "Give it to every session";
 /** Runs with these files as they are now, and puts them back: tests share the workspace. */
 async function restoring(files, run) {
   const was = files.map((f) => [f, fs.readFileSync(f)]);
@@ -82,38 +85,33 @@ flow("lessons.list", { server: "empty" }, async ({ page, phone, go }) => {
     const over = await rows(page).evaluateAll((all) => all.filter((r) => r.querySelector(".dodd-key").getBoundingClientRect().right > r.querySelector("[data-part='title']").getBoundingClientRect().left).length);
     assert.equal(over, 0, "a long id does not run into the title");
   }
-  assert.equal(await page.getByRole("link", { name: "2 lesson candidates wait" }).getAttribute("href"), "/library/lessons?tab=queue");
-  assert.equal(await page.getByRole("link", { name: "2 changes wait for approval" }).getAttribute("href"), "/review/lessons");
+  assert.equal(await page.getByRole("link", { name: "2 lesson candidates wait" }).getAttribute("href"), "/review?kind=candidate");
+  assert.equal(await page.getByRole("link", { name: "2 changes wait for approval" }).getAttribute("href"), "/review?kind=lesson");
   await expectAccessible(page);
 
+  if (phone) return;
+  // With the keys only: from the search to the first row and into it.
   const first = await links(page).first().textContent();
-  if (phone) await rows(page).first().tap();
-  else {
-    // With the keys only: from the search to the first row and into it.
-    await page.getByRole("searchbox", { name: "Search lessons" }).focus();
-    for (let i = 0; i < 12 && (await focused(page)) !== first; i++) {
-      await page.keyboard.press("Tab");
-      assert.ok(await page.evaluate(() => document.activeElement !== document.body), "focus is never lost on the way");
-    }
-    assert.equal(await focused(page), first, "Tab reaches the first row");
-    await page.keyboard.press("Enter");
+  await page.getByRole("searchbox", { name: "Search lessons" }).focus();
+  for (let i = 0; i < 12 && (await focused(page)) !== first; i++) {
+    await page.keyboard.press("Tab");
+    assert.ok(await page.evaluate(() => document.activeElement !== document.body), "focus is never lost on the way");
   }
+  assert.equal(await focused(page), first, "Tab reaches the first row");
+  await page.keyboard.press("Enter");
   await panel(page).getByText("No session gets it before you approve it.").waitFor();
   assert.equal(query(page), "?lesson=name-the-ledger");
-  await eventually(async () => assert.match(await page.title(), /name-the-ledger/));
-  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the lesson"));
-  if (phone) {
-    await expectWholeScreen(panel(page), "the lesson takes the whole screen");
-    await expectTargets(page, { scope: ".c-inspector" });
-    await page.goBack();
-  } else {
-    await expectAccessible(page);
-    assert.notEqual(await rows(page).first().getAttribute("data-selected"), null, "the open row is marked");
-    await page.keyboard.press("Escape");
-  }
-  await panel(page).waitFor({ state: "detached" });
-  assert.equal(page.url(), url());
-  await eventually(async () => assert.equal(await focused(page), first, "focus is back on the row"));
+  await eventually(async () => assert.equal(await page.title(), "Name the ledger in every correction · Knowledge · Lessons · Dodd"));
+  await expectAccessible(page);
+});
+
+flow("lessons.record", { server: "empty" }, async ({ page, phone, go }) => {
+  await expectRecord(page, go, { url: url(), param: "lesson", name: "Check the bank's cut-off time before retrying", noun: "lesson", from: "/api/lesson", phone });
+  assert.equal(await fact(page, "Recurrences"), "3");
+  assert.deepEqual(await panel(page).getByRole("list", { name: "3 recurrences" }).getByRole("link").allTextContents(), ["Retry payouts after bank timeout", "Bank B timeout log review", "Payout batch settlement check"]);
+  await panel(page).getByText("The whole story of check-bank-cutoff-times.").waitFor();
+  await panel(page).getByRole("button", { name: `Copy content/vault/lessons/${CUTOFF}/README.md` }).waitFor();
+  await expectAccessible(page);
 });
 
 flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) => {
@@ -126,15 +124,29 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
       const ids = await page.locator(".dodd-row > [data-part='key']").evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
       assert.ok(ids.length > 0 && Math.max(...ids) < 24, `at ${width}px an id stands on two lines`);
       if (q) assert.ok((await panel(page).getByRole("link", { name: "Bank B timeout log review" }).boundingBox()).height >= 44);
-      const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main, .c-inspector")].map((e) => e.scrollWidth - e.clientWidth)));
+      const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll(".app, .page-container, main, .dodd-panel")].map((e) => e.scrollWidth - e.clientWidth)));
       assert.ok(wide < 1, `at ${width}px something scrolls sideways by ${wide}px`);
     }
   }
   await restoring([lessonFile(ws, PRS)], async () => {
     await go(url(`?lesson=${PRS}`));
-    await afterWrite(page, dashboard.base, () => button(page, "Verified").tap());
-    await expectToastAbove(page, "Verified today");
-    await panel(page).getByRole("button", { name: "Back" }).tap();
+    await button(page, "Mark verified").waitFor();
+    await settled(page);
+    await afterWrite(page, dashboard.base, () => button(page, "Mark verified").tap());
+    await expectToastAbove(page, "“Keep pull requests scoped to one task” is verified today.");
+    // A keyboard of 300px lifts the buttons, and the message with them.
+    const keyboard = (open) => page.evaluate((open) => {
+      if (open) Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - 300 });
+      else delete visualViewport.height;
+      visualViewport.dispatchEvent(new Event("resize"));
+    }, open);
+    const foot = panel(page).locator("> [data-part='footer']");
+    const low = (await foot.boundingBox()).y;
+    await keyboard(true);
+    await eventually(async () => assert.ok((await foot.boundingBox()).y < low - 200, "the buttons stand above the keyboard"));
+    await eventually(() => expectToastAbove(page, "“Keep pull requests scoped to one task” is verified today."));
+    await keyboard(false);
+    await page.locator(".topbar [data-part='back']").tap();
     await panel(page).waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--toast-bottom")), "", "without the panel a message stands at the bottom again");
   });
@@ -165,24 +177,29 @@ flow("lessons.address", desktop, async ({ page, go }) => {
   await page.goBack();
   await eventually(() => assert.equal(page.url(), "about:blank", "filters are no steps of Back"));
 
-  // The tabs of the page before this one. The queue is no filter: it has its own page.
+  // The tabs of the page before this one. What waited there is decided in Review.
   for (const [old, now] of [["?tab=lessons", ""], ["?tab=recurring", "?status=recurring"], ["?tab=recurring&suggested=accept", "?status=recurring"]]) {
     await go(url(old));
     await eventually(() => assert.equal(page.url(), url(now), old));
     await expectCount(page);
   }
-  for (const old of ["?tab=queue", "?candidate=c1", "?candidate=c2", "?suggested=none"]) {
-    await go(url(old));
-    await page.getByRole("list", { name: "Lesson candidates" }).getByText("Ask before a refund above the limit").waitFor();
-    assert.equal(query(page), old);
+  await go(url("?tab=queue"));
+  assert.equal(new URL(page.url()).pathname, "/review");
+  await rows(page).filter({ hasText: "Ask before a refund above the limit" }).waitFor();
+  assert.equal(await rows(page).count(), 2, "only the candidates");
+  for (const old of [url("?candidate=c2"), url("?tab=queue&candidate=c2"), `${dashboard.base}/review/candidate/c2`]) {
+    await go(old);
+    assert.equal(new URL(page.url()).searchParams.get("item"), "candidate:c2", old);
+    await page.locator(".dodd-panel").getByRole("heading", { name: "Name the bank in every alert" }).waitFor();
   }
-  await go(`${dashboard.base}/review/candidate/c2`);
-  await eventually(() => assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { tab: "queue", candidate: "c2" }));
-  await page.getByRole("complementary", { name: "Candidate" }).getByText("It came up twice.").waitFor();
-  await page.getByRole("link", { name: "← Back to the lessons" }).click();
+  // From the list, and Back.
+  await go(url());
+  await page.getByRole("link", { name: "2 lesson candidates wait" }).click();
+  await rows(page).filter({ hasText: "Name the bank in every alert" }).waitFor();
+  await page.goBack();
   await eventually(() => assert.equal(page.url(), url()));
   await go(url("?lesson=never-there"));
-  await panel(page).getByText("There is no lesson with this name").waitFor();
+  await panel(page).getByText("No lesson called “never-there”").waitFor();
   await expectAccessible(page);
   await page.keyboard.press("Escape");
   await eventually(() => assert.equal(page.url(), url()));
@@ -192,44 +209,78 @@ flow("lessons.address", desktop, async ({ page, go }) => {
 
 // Everything the owner could do with a lesson on the page before this one.
 flow("lessons.actions", desktop, async ({ page, go }) => {
-  await restoring([lessonFile(ws, CUTOFF), lessonFile(ws, PRS), stateFile(ws, "queue.json"), stateFile(ws, "activations.json")], async () => {
+  await restoring([lessonFile(ws, CUTOFF), lessonFile(ws, PRS), lessonFile(ws, REFUNDS), stateFile(ws, "queue.json"), stateFile(ws, "activations.json")], async () => {
     await go(url());
     await row(page, PRS).click();
-    await panel(page).getByText("2026-12-01", { exact: true }).waitFor();
+    await eventually(async () => assert.match(await fact(page, "Last verified"), / ago$/));
     await page.context().setOffline(true);
-    await button(page, "Verified").press("Enter");
+    await button(page, "Mark verified").press("Enter");
     await panel(page).getByText("The dashboard did not answer.").waitFor();
     await page.context().setOffline(false);
-    await afterWrite(page, dashboard.base, () => button(page, "Verified").press("Enter"));
-    await panel(page).getByText("2026-12-01", { exact: true }).waitFor({ state: "detached" });
+    await afterWrite(page, dashboard.base, () => button(page, "Mark verified").press("Enter"));
+    await eventually(async () => assert.equal(await fact(page, "Last verified"), "today"));
     assert.match(await said(page, PRS), /Working$/, "a check changes nothing else");
-    assert.ok(await button(page, "Verified").evaluate((e) => e === document.activeElement), "focus after the check");
+    assert.ok(await button(page, "Mark verified").evaluate((e) => e === document.activeElement), "focus after the check");
     // Again, with the date of today: nothing on the page changes, so a word says it.
-    await expectToastAbove(page, "Verified today");
+    await expectToastAbove(page, "“Keep pull requests scoped to one task” is verified today.");
 
+    // The answer comes once another lesson is open: the message still says which one was verified.
+    await row(page, REFUNDS).click();
+    await eventually(() => assert.equal(query(page), `?lesson=${REFUNDS}`));
+    await eventually(async () => assert.match(await fact(page, "Last verified"), / ago$/));
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await page.route("**/api/lessons/*", async (r) => { await held; await r.continue(); }, { times: 1 });
+    await button(page, "Mark verified").press("Enter");
     await row(page, CUTOFF).click();
     await eventually(() => assert.equal(query(page), `?lesson=${CUTOFF}`));
-    await panel(page).getByText("3 recurrences", { exact: true }).waitFor();
+    await button(page, STRONGER).waitFor();
+    await afterWrite(page, dashboard.base, async () => answer());
+    await expectToastAbove(page, "“Preserve idempotency keys across refund retries” is verified today.");
+    await eventually(async () => assert.equal(await fact(page, "Recurrences"), "3"));
     assert.match(await panel(page).getByRole("link", { name: "Retry payouts after bank timeout" }).getAttribute("href"), /^\/library\?item=missions%2F/);
-    await button(page, "Escalate: Always").click();
+    await settled(page);
+    await button(page, STRONGER).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).press("Enter");
     assert.match(await said(page, CUTOFF), /Recurring$/, "Cancel changes nothing");
-    await panel(page).getByText("Proposed: Always, because it recurred 1 time after it was injected: the reminder alone is not enough.").waitFor();
+    await panel(page).getByRole("heading", { name: "Proposed: Always" }).waitFor();
+    await panel(page).getByText("Its problem came back 1 time after a session got it, so a reminder alone is not enough.").waitFor();
     // An answer that the change waits: the page says so.
     await page.route("**/api/lessons/*", (r) => r.fulfill({ json: { approved: false, pending: true } }), { times: 1 });
-    await button(page, "Escalate: Always").click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Always", exact: true }).press("Enter");
-    await expectToastAbove(page, "The change to Always is saved. It now waits for your approval.");
-    await button(page, "Escalate: Always").click();
-    await afterWrite(page, dashboard.base, () => page.getByRole("alertdialog").getByRole("button", { name: "Always", exact: true }).press("Enter"));
+    await button(page, STRONGER).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: STRONGER, exact: true }).press("Enter");
+    await expectToastAbove(page, "The change of “Check the bank's cut-off time before retrying” is saved. It now waits for your approval.");
+    await button(page, STRONGER).click();
+    await afterWrite(page, dashboard.base, () => page.getByRole("alertdialog").getByRole("button", { name: STRONGER, exact: true }).press("Enter"));
     await eventually(async () => assert.match(await said(page, CUTOFF), /Always 18 deliveries 0 recurrences 2h ago Working$/));
-    await panel(page).getByText("3 recurrences, 0 since it was made stronger").waitFor();
-    assert.equal(await button(page, "Escalate: Always").count(), 0);
-    assert.ok(await page.evaluate(() => document.activeElement !== document.body), "focus after the change");
+    await eventually(async () => assert.equal(await fact(page, "Recurrences"), "3, 0 since it was made stronger"));
+    assert.equal(await button(page, STRONGER).count(), 0);
+    assert.ok(await button(page, "Mark verified").evaluate((e) => e === document.activeElement), "focus after the change, whose button is gone");
 
     await row(page, "check-eu-vat-rounding").click();
+    await panel(page).getByRole("link", { name: "Review", exact: true }).waitFor();
+    await settled(page);
     await panel(page).getByRole("link", { name: "Review", exact: true }).click();
-    await page.waitForURL((u) => u.pathname === "/review/lessons" && u.searchParams.get("lesson") === "check-eu-vat-rounding");
+    await page.waitForURL((u) => u.pathname === "/review" && u.searchParams.get("item") === "lesson:check-eu-vat-rounding");
+    await page.locator(".dodd-panel").getByRole("heading", { name: "Round EU VAT line items at invoice total" }).waitFor();
+  });
+});
+
+// The dashboard goes away right after a check: the page stays, and shows the new date once it is back.
+flow("lessons.away", desktop, async ({ page, go }) => {
+  await restoring([lessonFile(ws, PRS), stateFile(ws, "queue.json"), stateFile(ws, "activations.json")], async () => {
+    await go(url(`?lesson=${PRS}`));
+    await eventually(async () => assert.match(await fact(page, "Last verified"), / ago$/));
+    await page.evaluate(() => { globalThis.same = true; });
+    await page.route("**/*", (r) => (r.request().method() === "POST" ? r.continue() : r.abort()));
+    await button(page, "Mark verified").press("Enter");
+    await expectToastAbove(page, "“Keep pull requests scoped to one task” is verified today.");
+    await page.waitForTimeout(1000); // Next would have left the page by then
+    assert.equal(await page.evaluate(() => globalThis.same).catch(() => false), true);
+    assert.match(await fact(page, "Last verified"), / ago$/);
+    await page.unroute("**/*");
+    await eventually(async () => assert.equal(await fact(page, "Last verified"), "today"), { timeout: 15_000 });
+    assert.equal(await page.evaluate(() => globalThis.same), true);
   });
 });
 
@@ -247,7 +298,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       assert.match(await said(page, PRS), /Its file has a problem .*Working$/, "sessions still get the approved version");
       await row(page, PRS).click();
       await panel(page).getByText(/^Its file has a problem: /).waitFor();
-      assert.equal(await button(page, "Verified").count(), 0, "no press that can't work");
+      assert.equal(await button(page, "Mark verified").count(), 0, "no press that can't work");
       await page.keyboard.press("Escape");
       await panel(page).waitFor({ state: "detached" });
       await page.getByText("Details").click();
@@ -272,7 +323,10 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       }
       await go(url("?lesson=name-the-ledger"));
       await page.getByText(/^2 lessons can't be read: /).waitFor();
-      await panel(page).getByText("This lesson can't be read. See the message above the list.").waitFor();
+      await panel(page).getByText("This lesson can't be read").waitFor();
+      await settled(page);
+      await panel(page).getByText("Details").click();
+      await panel(page).getByText(/name-the-ledger\/README\.md can't be read: .* No session gets it/).waitFor();
       assert.match(await said(page, PRS), /Its file can't be read .*Working$/);
       assert.deepEqual(await expectCount(page), [10, 10]);
 
@@ -288,7 +342,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       assert.match(await said(page, CUTOFF), /– deliveries – recurrences – .*Unknown$/);
       assert.deepEqual(await expectCount(page), [11, 11]);
       assert.ok(!/ in 14 days/.test(await page.locator(".topbar").innerText()), "no sum of what is not known");
-      await page.getByRole("link", { name: "Lesson candidates", exact: true }).waitFor();
+      assert.equal(await page.getByRole("link", { name: /lesson candidate/ }).count(), 0, "how many wait is not known, and the message above says so");
       assert.ok(!(await text()).includes(root), "no path of this computer");
 
       fs.writeFileSync(approvals, "{");

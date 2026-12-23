@@ -17,7 +17,7 @@ const list = (v: unknown) =>
 //           (id, title, summary, category, severity, prompt, tools, portable) applied; a
 //           memory candidate's file becomes a pointer and leaves MEMORY.md. Sent by the
 //           dashboard page (same-origin browser request) the new lesson is approved in the
-//           same request; from anything else it waits on the Pending tab (docs/lessons.md).
+//           same request; from anything else it waits in Review (docs/lessons.md).
 //   merge   adds the candidate as a source of lesson `into`
 //   reject  keeps it in the queue as rejected, so it is not offered again; `note` is the reason,
 //           at most 800 characters, and the dashboard page's own request is recorded as decidedBy "me"

@@ -22,7 +22,7 @@ const desktop = { server: "empty", kinds: ["desktop"] };
 let dashboard;
 before(async () => {
   writeProjects(ws);
-  writeContext(ws);
+  await writeContext(ws);
   const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
   for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
   dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });

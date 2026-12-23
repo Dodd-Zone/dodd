@@ -4,23 +4,24 @@
 // ?view=board draws the found tasks as today's board instead. What can be filtered is lib/pages/task-fields.ts.
 // Pinned by scripts/tasks-list.selftest.ts and e2e/specs/30-tasks-list.spec.mjs.
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps } from "@dodd/ui";
 import { categoryOfTask, isOpen, type TaskCategory } from "@dodd/tasks/derive";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ListPage } from "@/components/page/ListPage";
+import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { ViewTabs } from "@/components/page/ViewTabs";
 import { filterHref, NONE, one, readFilters, writeFilters } from "@/lib/filter-params";
 import { matching, specOf } from "@/lib/pages/list-spec";
-import { groupOf, groupsByDate, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
+import { groupOf, groupsByDate, priorityWords, stateOf, TASK_GROUPS, taskFields, UNREADABLE, type TaskGroup, type TasksView } from "@/lib/pages/task-fields";
 import { counted, firstNames } from "@/lib/pages/words";
 import type { Task } from "@/lib/tasks-client";
-import { useDetailParam } from "@/lib/use-detail-param";
 import { dateInZone } from "@/lib/zone-time";
 import { BoardView } from "./board/BoardView";
 import { QuickAdd } from "./QuickAdd";
-import { TaskDetail } from "./TaskDetail";
+import { TASK } from "./task/TaskPanel";
 
 const SHAPE = { view: one(["list", "board"], "list"), group: one([...TASK_GROUPS, NONE]) };
 
@@ -33,7 +34,7 @@ const fileOf = (t: Task) => `content/${t.path}`;
 function headOf(view: TasksView, by: TaskGroup, id: string, tasks: Task[], found: Task[]): Omit<GroupHeaderProps, "children"> {
   if (id === UNREADABLE) return { label: "Can't be read", level: 2, count: found.length };
   const names = { project: "No project", status: id, priority: "No priority", owner: id === "ai" ? "Agent" : "Me" };
-  const known = by === "project" ? view.projects.find((p) => p.value === id && p.group === "project")?.value : by === "status" ? view.statuses.find((s) => s.id === id)?.label : by === "priority" ? view.priorities.find((p) => p.id === id)?.label : undefined;
+  const known = by === "project" ? view.projects.find((p) => p.value === id && p.group === "project")?.value : by === "status" ? view.statuses.find((s) => s.id === id)?.label : by === "priority" ? view.priorities.filter((p) => p.id === id).map(priorityWords)[0] : undefined;
   const label = known ?? (id === NONE || by === "owner" ? names[by] : id);
   if (by === "status") return { label, level: 2, count: found.length };
   const kept = tasks.filter((t) => t.status !== "dropped").map(categoryOfTask);
@@ -57,7 +58,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
   const router = useRouter();
   const path = usePathname();
   const query = useSearchParams();
-  const task = useDetailParam("task", { shallow: true });
+  const task = useRecordPanel(TASK);
   const [adding, setAdding] = useState(false);
   const line = useRef<HTMLDivElement>(null);
   useEffect(() => { if (adding) line.current?.querySelector("input")?.focus(); }, [adding]);
@@ -67,17 +68,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
   const usual = board ? NONE : "project";
   // Every status is a column of the board already, so lanes by status would say it twice.
   const group = ((!(board && shape.group === "status") && shape.group) || usual) as TaskGroup | typeof NONE;
-  const refresh = () => router.refresh();
-  const hrefOf = (id: string) => {
-    const q = new URLSearchParams(query);
-    q.set("task", id);
-    return `${path}?${q.toString().replace(/%2C/g, ",")}`;
-  };
-  const press = (id: string) => (e: MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab or window
-    e.preventDefault();
-    task.open(id);
-  };
+  const refresh = () => void refreshWhenBack(router);
 
   const show = (view: string) => writeFilters(SHAPE, { view, group: "" });
   const viewAt = (view: string) => filterHref(SHAPE, `${path}?${query}`, { view, group: "" });
@@ -109,15 +100,15 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
       })}
       skeleton={{ rows: 12, group: !board && group !== NONE }}
       start={<Button icon="plus" onClick={() => setAdding(true)}>Create task</Button>}
-      record={{ id: task.value, of: (t) => t.id, open: task.open }}
+      record={task.record}
       row={(t, clock, read) => (
         <TaskRow
-          key={t.id} {...clock} className={t.due === dateInZone(clock.now, clock.timeZone) ? "dodd-row-dated dodd-row-today" : "dodd-row-dated"} href={hrefOf(t.id)} linkProps={{ onClick: press(t.id) }} selected={t.id === task.value} recordKey={t.key ?? t.id}
+          key={t.id} {...clock} className={t.due === dateInZone(clock.now, clock.timeZone) ? "dodd-row-dated dodd-row-today" : "dodd-row-dated"} {...task.link(t.id)} recordKey={t.key ?? t.id}
           title={t.broken ? fileOf(t) : t.title} fault={t.broken ? "File can't be read" : undefined}
           owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={stateOf(t, read.statuses, dateInZone(clock.now, clock.timeZone))}
         />
       )}
-      draw={board ? (tasks, { today, ...read }) => <BoardView tasks={tasks} today={today} meta={read} group={group} selected={task.value} onOpen={task.open} onChanged={refresh} /> : undefined}
+      draw={board ? (tasks, { today, ...read }) => <BoardView tasks={tasks} today={today} meta={read} group={group} selected={task.record.id} onOpen={task.go} onChanged={refresh} /> : undefined}
       toolbar={{
         view: board ? views : <span data-part="wide">{views}</span>,
         action: <Button variant="primary" icon="plus" aria-expanded={adding} onClick={() => setAdding(!adding)}>Create task</Button>,
@@ -144,17 +135,12 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
           {read.problems.map(({ text, ...source }) => <InlineAlert key={text} tone="partial" text={text} sources={[source]} />)}
           {adding ? (
             <div ref={line} data-part="create">
-              <QuickAdd projects={read.projects} labels={read.labels} onCreated={(t) => { refresh(); task.open(t.id); }} />
+              <QuickAdd projects={read.projects} labels={read.labels} onCreated={(t) => { refresh(); task.go(t.id); }} />
             </div>
           ) : null}
         </>
       )}
-      panel={task.value ? (read) => (
-        <TaskDetail
-          key={task.value} open id={task.value!} initial={read.rows.find((t) => t.id === task.value) ?? null} chips={read.chips[task.value!]}
-          projects={read.projects} labels={read.labels} statuses={read.statuses} priorities={read.priorities} onClose={task.close} onChanged={refresh}
-        />
-      ) : undefined}
+      panel={task.panel}
     />
   );
 }

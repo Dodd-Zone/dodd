@@ -1,5 +1,5 @@
 // P19, the Context tab of a project: the ATLAS of frame 0052.
-import { fileOf, writeContext } from "../../fixtures/project-context.mjs";
+import { fileOf } from "../../fixtures/project-context.mjs";
 import { writeProjects } from "../../fixtures/projects.mjs";
 
 const at = (more = "", key = "ATLAS") => `/projects/${key}?tab=context${more}`;
@@ -8,7 +8,7 @@ const many = (count) => JSON.stringify({ version: 1, sources: Array.from({ lengt
 
 export const P19 = {
   url: at("&q=retry&item=retry-policy"),
-  write: ({ ws }) => { writeProjects(ws); writeContext(ws); },
+  write: ({ ws, run }) => { writeProjects(ws); run("project-context.mjs"); },
   states: {
     default: { expect: ["Matching evidence", "Sources", "Purpose and summary", "Name the bank before a replay", "2 decided updates", "Sends the payout webhooks", "When to retry"] },
     closed: { url: at(), expect: ["12 sources: 8 own, 4 shared", "Who to ask at the banks"] },

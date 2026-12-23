@@ -44,9 +44,9 @@ const check = (name: string, fn: () => void) => {
   }
 };
 
-function main() {
+async function main() {
   writeProjects(workspace);
-  writeContext(workspace);
+  await writeContext(workspace);
   const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1]!)).href;
   const ask = (what: { key?: string; address?: string; source?: string } = {}, shut: { op: string; match: string }[] = []): Answer => {
     const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", "--import", preload, process.argv[1]!], {
@@ -206,4 +206,4 @@ function main() {
 }
 
 if (ASKED) void read(...(JSON.parse(ASKED) as [string, string, string])).then((answer) => { console.log(JSON.stringify(answer)); process.exit(0); });
-else main();
+else void main();

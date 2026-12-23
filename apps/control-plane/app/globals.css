@@ -38,6 +38,7 @@
 @import "@dodd/ui/choice-chips.css";
 @import "@dodd/ui/select.css";
 @import "@dodd/ui/sheet.css";
+@import "@dodd/ui/dialog.css";
 @import "@dodd/ui/toolbar.css";
 @import "@dodd/ui/show-more.css";
 @import "@dodd/ui/empty-state.css";
@@ -54,6 +55,8 @@
 @import "@dodd/ui/risk-mark.css";
 @import "@dodd/ui/choice.css";
 @import "@dodd/ui/combobox.css";
+@import "@dodd/ui/date-picker.css";
+@import "@dodd/ui/properties.css";
 @import "@dodd/ui/local-tabs.css";
 @import "@dodd/ui/copy.css";
 @import "@dodd/ui/path.css";
@@ -79,10 +82,13 @@
 @import "./styles/feed.css";
 @import "./styles/dodd-library.css";
 @import "./styles/dodd-record.css";
+@import "./styles/dodd-feedback.css";
 @import "./styles/dodd-review.css";
 @import "./styles/dodd-missions.css";
+@import "./styles/dodd-tasks.css";
 @import "./styles/dodd-project.css";
 @import "./styles/dodd-jobs.css";
+@import "./styles/dodd-lessons.css";
 @import "./styles/register.css";
 @import "./styles/review.css";
 @import "./styles/status.css";

@@ -5,8 +5,9 @@
 import type { Task } from "@dodd/tasks";
 import { compareTasks, isOpen } from "@dodd/tasks/derive";
 import { missionStatuses } from "@/lib/capture";
-import { missionSlugs, readAround, readMission, readMissions, readmeOf, sessionsChanged } from "@/lib/data/missions";
+import { missionSlugs, readAround, readMission, readMissions, readmeOf, sessionLogs } from "@/lib/data/missions";
 import { workspaceToday } from "@/lib/data/tasks";
+import { lastActivityOf } from "@/lib/mission-activity";
 import { progressOf, type MissionStream } from "@/lib/mission-checkpoints";
 import type { ListedMission, MissionsView } from "./mission-fields";
 import { pageLoader, type PageError } from "./page-view";
@@ -34,11 +35,11 @@ export const loadMissionsPage = pageLoader<MissionsView, []>("Missions", { rows:
   const partial: PageError[] = [];
   const missions = readMissions(partial);
   const { tasksOf, streamsOf, projectOf } = readAround(missionSlugs(), partial);
-  const rows = missions.map(({ changed, ...m }) => ({
+  const rows = missions.map(({ recorded, ...m }) => ({
     ...m,
     project: projectOf(m.project),
     progress: stepsOf(streamsOf(m.slug)),
-    lastActivity: new Date(Math.max(changed, sessionsChanged(m.slug, partial), ...tasksOf(m.slug).map((t) => Date.parse(t.updated) || 0))).toISOString(),
+    lastActivity: new Date(lastActivityOf(recorded, sessionLogs(m.slug, partial), tasksOf(m.slug))).toISOString(),
   }));
   return { rows, statuses: missionStatuses(), partial };
 });

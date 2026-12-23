@@ -88,7 +88,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
   - `issue` or `task` (with layer, effort and impact);
   - `reject` when obsolete;
   - `keep` with the question.
-- **Each suggestion** is one or two sentences the user reads to decide on the Lessons and Proposals pages.
+- **Each suggestion** is one or two sentences the user reads to decide in Review.
 
 ### 6. Draft knowledge corrections
 
@@ -129,7 +129,7 @@ node <core>/ops/scripts/proposals.mjs suggest --file <scratch>/maintenance/propo
 | Output | Where |
 | --- | --- |
 | The report | `content/ops-runs/dodd-maintain/YYYY-MM/YYYY-MM-DD-dodd-maintain.md` |
-| Suggestions | On the queue items (the Lessons and Proposals pages show them) |
+| Suggestions | On the queue items (Review shows them) |
 | Knowledge-update proposals | `/review/updates` (review and apply) |
 | Applied changes | Lessons, queue decisions, content, `project-context.yaml`, committed |
 

@@ -1,9 +1,10 @@
 // What agents are given of ATLAS in frame 0052: its own and shared sources, related projects, and updates that wait or were decided.
 // For the test workspace (P19), e2e/specs/39-project-context.spec.mjs and scripts/project-context-tab.selftest.ts. After writeProjects().
+// The updates need tsx, so the test workspace runs this file as a program: node --import tsx e2e/fixtures/project-context.mjs <workspace>
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createProjectContextService } from "@dodd/project-context";
+import { pathToFileURL } from "node:url";
 
 const HOUR = 3600_000;
 export const RETRY = `---
@@ -44,7 +45,7 @@ export const fileOf = (id) => `projects/${SOURCES.find((s) => s[0] === id)[2] ==
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 
 /** `updates`: also the ones that wait and the decided ones. */
-export function writeContext(ws, { updates = true } = {}) {
+export async function writeContext(ws, { updates = true } = {}) {
   const at = (rel) => path.join(ws, rel);
   const put = (rel, text) => {
     fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
@@ -58,7 +59,7 @@ export function writeContext(ws, { updates = true } = {}) {
     relationships: [{ from: "ORBIT", to: "ATLAS", type: "depends_on", note: "Sends the payout webhooks" }, { from: "ATLAS", to: "NOVA", type: "related_to", note: "Adds tax lines to payouts" }],
   }, null, 1));
   if (updates) {
-    const service = createProjectContextService({ workspaceRoot: ws });
+    const service = (await import("@dodd/project-context")).createProjectContextService({ workspaceRoot: ws });
     const propose = (sourceId, line, reason) => {
       const text = fs.readFileSync(at(`content/${fileOf(sourceId)}`), "utf8");
       return service.proposeUpdate({ project: "ATLAS", sourceId, expectedDigest: sha(text), text: `${text}\n${line}\n`, reason });
@@ -72,3 +73,5 @@ export function writeContext(ws, { updates = true } = {}) {
   const now = Date.now();
   for (const [id, , , hours] of SOURCES) fs.utimesSync(at(`content/${fileOf(id)}`), new Date(now - hours * HOUR), new Date(now - hours * HOUR));
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) void writeContext(process.argv[2]);

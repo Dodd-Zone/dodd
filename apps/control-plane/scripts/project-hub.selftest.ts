@@ -237,7 +237,8 @@ void (async () => {
     assert.equal(session.title, "First pass on the site");
     assert.match(session.meta, /^Session · site · /);
     assert.match(session.href, /^\/library\?item=missions%2F2026-12-02-site%2Fsessions/);
-    assert.ok(detail("ATL")!.recent.some((r) => r.kind === "mission" && r.title === "Deployment hardening"));
+    assert.equal(new Date(mission.when).toISOString().slice(0, 7), "2026-12", "the day the mission was recorded for, not the date of its file");
+    assert.deepEqual([...new Set(detail("ATL")!.recent.map((r) => r.kind))], ["task"], "seven tasks of today come before a mission of December 1, also when its file is new");
   });
 
   await check("a page read writes nothing", () => {

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NOW, writeState } from "../lab/open.mjs";
-import { COMMON, find, LAB } from "../lab/rows.mjs";
+import { COMMON, find, LAB, pagesIn } from "../lab/rows.mjs";
 
 // ---- the list -------------------------------------------------------------------------------------------
 const number = (n) => String(n).padStart(2, "0");
@@ -27,23 +27,37 @@ assert.throws(() => find(["P99"]), /no row called "P99"/);
 // ---- the files ------------------------------------------------------------------------------------------
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lab-selftest-")));
 try {
-  const print = (page, spec, name) => {
-    const root = path.join(tmp, name);
+  // A page is found by its file alone, and what would be lost without a word stops the run.
+  const finding = (name, files) => {
+    const folder = path.join(tmp, name);
+    fs.mkdirSync(folder);
+    for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(folder, file), text);
+    return pagesIn(folder, ["P01", "P02", "S01"]);
+  };
+  const one = 'export const P01 = { url: "/one" };';
+  assert.deepEqual(await finding("found", { "b.mjs": one, "a.mjs": 'const at = "/two";\nexport const P02 = { url: at }, S01 = { url: "/s" };', "notes.md": "no page" }), { P01: { url: "/one" }, P02: { url: "/two" }, S01: { url: "/s" } });
+  await assert.rejects(finding("twice", { "a.mjs": one, "b.mjs": one }), /a\.mjs and b\.mjs both have the row P01/);
+  await assert.rejects(finding("no-row", { "a.mjs": `${one}\nexport const P99 = {};` }), /a\.mjs exports "P99", which is no row of the acceptance list/);
+  await assert.rejects(finding("nothing", { "a.mjs": "const P01 = {};" }), /a\.mjs exports no row/);
+
+  const print = (page, spec) => {
+    const root = path.join(tmp, "same"); // some files hold their own place
     writeState(page, spec, root);
     const hash = createHash("sha256");
-    const files = fs.readdirSync(root, { withFileTypes: true, recursive: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)).sort();
+    // git's index holds the numbers that the disk gave the files.
+    const files = fs.readdirSync(root, { withFileTypes: true, recursive: true }).filter((f) => f.isFile() && !(f.name === "index" && f.parentPath.endsWith(".git"))).map((f) => path.join(f.parentPath, f.name)).sort();
     for (const file of files) {
       const { mtimeMs } = fs.statSync(file);
       assert.ok(mtimeMs <= NOW, `${path.relative(root, file)} is not from after the time in the workspace`);
-      hash.update(`${path.relative(root, file)}\0${Math.round(mtimeMs)}\0`).update(fs.readFileSync(file).toString("latin1").replaceAll(root, "").replaceAll(JSON.stringify(root).slice(1, -1), ""));
+      hash.update(`${path.relative(root, file)}\0${Math.round(mtimeMs)}\0`).update(fs.readFileSync(file));
     }
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     return hash.digest("hex");
   };
   for (const { row, page, states } of LAB.filter((r) => r.page)) {
-    const usual = print(page, states.default.spec, "a");
-    assert.equal(print(page, states.default.spec, "b"), usual, `${row}: the same files on every run`);
-    for (const [name, { spec }] of Object.entries(states)) if (name !== "default" && (spec?.change || spec?.write)) assert.notEqual(print(page, spec, "c"), usual, `${row} ${name} changes something`);
+    const usual = print(page, states.default.spec);
+    assert.equal(print(page, states.default.spec), usual, `${row}: the same files on every run`);
+    for (const [name, { spec }] of Object.entries(states)) if (name !== "default" && (spec?.change || spec?.write)) assert.notEqual(print(page, spec), usual, `${row} ${name} changes something`);
   }
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
