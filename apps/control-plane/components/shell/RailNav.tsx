@@ -6,7 +6,7 @@
 // so every entry keeps its accessible name, and a tooltip shows it.
 // Built from @dodd/ui parts and tokens; its own rules are app/styles/dodd-rail.css.
 // Pure markup with the state passed in, so scripts/components.selftest.ts can pin it: the current
-// destination carries aria-current="page" when it is the page (Today,
+// destination carries aria-current="page" when it is the page (Overview,
 // Review) and "true" when it holds the page (its tab row marks which).
 
 import Link from "next/link";
@@ -76,7 +76,7 @@ export function RailNav({
   return (
     // Labelled: pages with their own complementary region would otherwise have two unnamed ones (axe landmark-unique).
     <aside className="dodd-rail" data-state={collapsed ? "collapsed" : "expanded"} aria-label="Navigation">
-      <Link href="/" className="dodd-focus" data-part="brand" aria-label="Dōdd workspace, Today">
+      <Link href="/" className="dodd-focus" data-part="brand" aria-label="Dōdd workspace, Overview">
         <DoddMark size={collapsed ? 24 : 32} />
         <span data-part="lockup">
           <span data-part="wordmark">Dōdd</span>

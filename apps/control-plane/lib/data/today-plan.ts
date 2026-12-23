@@ -210,7 +210,7 @@ export function buildWorkPlan(tasks: Task[], today: string, projects: { value: s
   };
   const cat = categoryOfTask;
   // Not work you can do today, even when overdue: they leave the plan. The same scopes the Board's columns
-  // and Tasks count, so Today's "blocked" is the Board's.
+  // and Tasks count, so the plan's "blocked" is the Board's.
   const blocked = take((t) => inScope(t, "blocked", today));
   const waiting = take((t) => inScope(t, "waiting", today));
   const overdue = take((t) => inScope(t, "overdue-workable", today));

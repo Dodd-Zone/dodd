@@ -1,4 +1,4 @@
-// A Needs-you flag on a mission: numbered with its rank on Today, with an icon
+// A Needs-you flag on a mission: numbered with its rank, with an icon
 // and a word for its severity (never colour alone). Used by the map and the register.
 
 import Link from "next/link";

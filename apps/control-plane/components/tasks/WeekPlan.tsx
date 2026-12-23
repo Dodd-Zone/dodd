@@ -16,7 +16,7 @@ import { Icon } from "@/components/ui/Icon";
 import { buildWorkPlan, type PlanTask, type WorkPlan } from "@/lib/data/today-plan";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 
-/** The plan Today summarises, over these tasks, with no limit on the open list (the plan's default keeps Today's list short; "No dates" is built from it). */
+/** The whole plan over these tasks, with no limit on the open list (the plan's default keeps a list short; "No dates" is built from it). */
 export function weekPlanOf(tasks: Task[], today: string, projects: ProjectChoice[], priorities: TaskPriorityDef[]): WorkPlan {
   return buildWorkPlan(tasks, today, projects, { priorities, openLimit: Number.MAX_SAFE_INTEGER });
 }

@@ -15,7 +15,7 @@
 // returns to the row the same way; every page that uses the Inspector gets this
 // here, none repeats it. Opening an inspector never writes anything.
 //
-// A page with no register column to sit in (Today, a roadmap) passes overlay:
+// A page with no register column to sit in (a roadmap) passes overlay:
 // the inspector is then the sheet from the right at every width, a full page on
 // a phone. The page keeps the record in its address with lib/use-detail-param.ts,
 // so Back closes it.

@@ -18,7 +18,7 @@ export const TITLE_TEMPLATE = `%s · ${SITE_TITLE}`;
 /** The titles of the pages whose address is fixed. A trailing section follows a "·". Each uses the words its tab and
  *  rail show: the Knowledge destination's pages, "Next steps", "Dodd status" (design review N10). */
 export const PAGE_TITLES: Readonly<Record<string, string>> = {
-  "/": "Today",
+  "/": "Overview",
   "/tasks": "Tasks",
   "/tasks/settings": "Tasks · Settings",
   "/projects": "Projects",

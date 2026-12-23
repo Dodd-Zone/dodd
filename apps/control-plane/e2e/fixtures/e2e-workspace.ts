@@ -383,7 +383,7 @@ phases:
   // release-check: never run (left alone on purpose). dodd-improve-weekly: off, two old runs.
   run("dodd-improve-weekly", 30, 9, "success"); run("dodd-improve-weekly", 23, 9, "success");
 
-  // ---- owner questions with long options (Today > Decide, Review) -------------------------------------
+  // ---- owner questions with long options (Review) -------------------------------------
   const first = made[0].id;
   const opts = { resolveTask: (ref: string) => store.get(ref)?.id ?? null };
   askDecision(path.join(root, ".dodd"), { question: "Q73: Three pack repos (workspace-automation, widget, GitHub) lack the deploy key secret, so their CI cannot run the contract tests against the private core. How should we fix it?", options: ["A: You add the secret (reuse the Worktrees pack's key), recommended because it is one click per repo", "B: Give the agents App secrets and admin write; the coordinator makes the change itself", "C: Leave it; rely on reviewers' local contract runs until the public release"], asked_by: { kind: "session", ref: "fixture-session" } }, opts);

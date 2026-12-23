@@ -30,7 +30,7 @@
 
 /* ---- Badges (components/ui/Badges.tsx): due date, priority, state ----
    Status tags in the Carbon shape: a tint fill, no border, an icon and a mono
-   word. Shared by Today, Tasks, the task views and Missions. Fixed minimum
+   word. Shared by Tasks, the task views and Missions. Fixed minimum
    widths so a column of rows lines its badges up. Quiet due dates use the muted tint. */
 .badge { justify-content: center; flex: none; }
 .badge .i { flex: none; }

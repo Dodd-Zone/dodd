@@ -5,7 +5,7 @@ import "server-only";
 // before task projects, or its `links` has [[<folder name>]]) and the Needs-you items
 // that concern those tasks as numbered flags. Nothing here is new data: it is
 // the task store, the mission items and the Needs-you ranking read together.
-// The flag number is the item's rank on Today, so the two pages agree.
+// The flag number is the item's rank in that list.
 //
 // What is not mapped: Needs-you items that do not name a task (jobs, lessons,
 // sessions, reports) have no mission, so their flags sit on "Open ground".
@@ -27,7 +27,7 @@ export interface MissionTask {
 }
 
 export interface MissionFlag {
-  /** Rank on Today. */
+  /** Rank among what needs you. */
   rank: number;
   severity: "critical" | "attention" | "notice";
   title: string;

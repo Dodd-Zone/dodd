@@ -86,7 +86,7 @@ check("strip labels", () => assert.deepEqual(plan.horizon.days.map((d) => d.labe
     assert.deepEqual(opened(plan.links.overdue), plan.overdue.map((t) => t.id).sort());
     assert.equal(plan.load.overdue, opened(plan.links.overdue).length);
   });
-  check("overdue including waiting or blocked is its own scope: it holds the waiting task Today leaves out", () => {
+  check("overdue including waiting or blocked is its own scope: it holds the waiting task the plan leaves out", () => {
     assert.deepEqual(tasksAt("/tasks?scope=overdue", all, TODAY).map((t) => t.title).sort(), ["late 13", "late 6", "waiting late"]);
   });
   check("in progress counts every started task, late ones too, and its link opens them", () => {

@@ -33,7 +33,7 @@
 .mr-project { max-width: 16rem; }
 .mr-project:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* A Needs-you flag under a mission's title: its rank and severity, linked to Today. */
+/* A Needs-you flag under a mission's title: its rank and severity, linked to its page. */
 .flag {
   --c: var(--fg-3);
   position: relative;

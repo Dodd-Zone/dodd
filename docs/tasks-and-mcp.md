@@ -230,7 +230,7 @@ priorities:                       # highest first
   task id is taken (the MCP tools, `task_get`), its key works too.
 - **Categories** say what a status means: `open` (to pick up; new tasks start in
   the first one), `active` (in progress), `waiting` (on someone else; keeps
-  `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Today, the board,
+  `waiting_on`), `blocked`, `closed` (finished; sets `done_at`). Overview, the board,
   the counts, the brief and "ready for an agent" (which also skips a task scheduled for a later day) use the category, never the
   status name. Keep at least one `open` and one `closed` status.
 - **The default project** (`defaultProject`, a key from `projects`) is where a

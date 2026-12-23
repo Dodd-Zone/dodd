@@ -79,7 +79,7 @@ Q89 and Q90 (`components/shell/`, `lib/nav.ts`, `app/styles/shell.css`).
 destinations, always in this order, then the owner (`identity.name`) and "Instance: <name>"
 (`instance.name`, left out when it is not set) at the foot. It is built from `@dodd/ui` parts
 (`RailNav.tsx`, `app/styles/dodd-rail.css`), has no page rows and draws no key boxes.
-- **Today** (`/`): the page Overview.
+- **Overview** (`/`): how the work and the workspace are doing. See [Overview](#overview-).
 - **Review** (`/review`): what waits for your decision, with a count beside it as an
   amber tag ("–" when it could not be read; a screen reader hears "3 waiting for a decision"). See
   [Review](#review-review).
@@ -101,7 +101,7 @@ destinations, always in this order, then the owner (`identity.name`) and "Instan
   are listed in `lib/nav.ts` with `ready: false`, which keeps them out of every menu.
 - `display.pages` hides workspace pages from the tabs and More
   ([configuration.md](configuration.md)); their addresses still work.
-- Keys `1`-`7` open the destinations: Today 1, Review 2, Projects 3, Work 4,
+- Keys `1`-`7` open the destinations: Overview 1, Review 2, Projects 3, Work 4,
   Knowledge 5, Activity 6, System 7.
 - The button at the foot collapses the menu to its icons. Every entry then shows its name as a
   tooltip and keeps it for a screen reader. The choice is one word in the cookie `dodd.rail`
@@ -132,7 +132,7 @@ the right. A long title wraps; the context line is one line. On a detail page Ba
 place of the mark: it returns to the page before when that was one of the dashboard's, else to the page above
 (`lib/page-back.ts`). The
 tabs are one scrolling row, 44px high, with a fade at its end; a page with a trail has none, and Back is the way out. A tab bar is fixed to the bottom over the safe area:
-Today, Review (with the same count), Capture (the capture dialog), Work and More, and
+Overview, Review (with the same count), Capture (the capture dialog), Work and More, and
 every page ends with room for it. More (a modal sheet, frame 0186) has Search, jump or
 run a command and Refresh this page; the pages of Knowledge, Activity and System; Installed
 packs (each pack's pages with the pack's id, or its About page); Work's Task settings; and
@@ -179,7 +179,7 @@ The look is Carbon, the v0.50 design system.
   decision or a write, open is platinum for the primary open action (at most one per
   page, panel or dialog: the button that opens what it is for, such as Inbox's Process
   note, a processed note's Open <key>, a mission's Open in
-  workbench, an error page's Try again or the not-found page's Go to Today; any other
+  workbench, an error page's Try again or the not-found page's Go to Overview; any other
   open action there is secondary), then
   secondary, danger on a coral tint, quiet; a disabled button can show why in mono),
   `StatusTag` (a 20px tinted tag with 3px corners, a glyph and a mono word), `tagTone()` (maps a
@@ -206,7 +206,7 @@ The look is Carbon, the v0.50 design system.
   too. `app/error.tsx` is the error boundary inside the shell: a page that throws
   shows it instead of Next's default page (digest only, never the message), with
   Try again (it refreshes the route's server render, then resets; `reset()` alone
-  re-renders the failed response) and a link to Today. `app/global-error.tsx` covers
+  re-renders the failed response) and a link to Overview. `app/global-error.tsx` covers
   the layout itself; its Try again reloads the page.
   Pages move onto the blocks slice by slice.
 - **Icons** are an original line set in `components/ui/Icon.tsx`. Icons are muted
@@ -269,8 +269,8 @@ The look is Carbon, the v0.50 design system.
 ### Overview `/`
 
 How the work and the workspace are doing, and where to look first. The page changes nothing: every number, row and
-failure leads to its own page. The menu, the tab bar and the browser tab still call it "Today" (`lib/nav.ts`,
-`lib/page-titles.ts`). It is `components/overview/Overview.tsx`; its loader is `lib/pages/overview.ts`.
+failure leads to its own page. It is
+`components/overview/Overview.tsx`; its loader is `lib/pages/overview.ts`.
 
 **Four numbers** from the [shared counts](tasks-and-mcp.md#shared-counts), each with its last 14 days as a line and a link to what is
 counted: decisions waiting (by kind), overdue tasks (with the oldest), tasks due today (how many are the agent's,
@@ -1452,7 +1452,7 @@ own within its stream only), and a key without anything is left out, as is a ste
   use it.
 - `working` holds the sessions working now (the last 10 minutes). One that names a task
   (`presence_set` `task`, its id or key) is at that task, open or closed, and at no place when
-  the name leads to none. Otherwise it is on the task "Today" would show it on. Either way it
+  the name leads to none. Otherwise its worker session or its worktree says the task. Either way it
   takes that task's project, missions and steps. A session without a task is at the projects
   whose `project.yaml` (an older Worktrees profile too) lists the repository of its checkout,
   else nowhere. An older profile may write a remote as `owner/name` or as a GitHub address; a
@@ -1840,7 +1840,7 @@ choice is kept in the browser's storage, key `dodd.shortcuts`); Ctrl K and Esc a
 | --- | --- | --- |
 | Ctrl K / Cmd K | dashboard and palette | Open or close the palette. In the palette, `#` shows tasks only and `>` commands only. |
 | `n` | global | Capture (the brain dump) |
-| `1`-`7` | global | Go to the nth rail destination (Today 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
+| `1`-`7` | global | Go to the nth rail destination (Overview 1, Review 2, Projects 3, Work 4, Knowledge 5, Activity 6, System 7) |
 | `j` / `k` | Library, Inbound | Next / previous item |
 | `/` | Library | Focus search |
 | `r` | Library | Refresh |

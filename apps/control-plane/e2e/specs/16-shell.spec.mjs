@@ -241,7 +241,7 @@ flow("shell.collapse", { kinds: ["desktop"] }, async ({ page, go }) => {
   // The menu collapses to 64px, keeps every name and stays so after a load, from the first paint.
   const rail = page.locator(".dodd-rail");
   const width = () => rail.evaluate((e) => e.getBoundingClientRect().width);
-  const names = ["Today", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
+  const names = ["Overview", "Review", "Projects", "Work", "Knowledge", "Activity", "System"];
   await go("/tasks");
   assert.equal(await width(), 208);
   // The button stands at the edge it moves, in line with the end of the divider; in the narrow menu in its middle.

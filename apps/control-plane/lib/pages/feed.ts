@@ -101,7 +101,7 @@ function recordsOf() {
         if (!isIn(path.join(STATE_ROOT, "decisions"), `${ref}.json`)) return null;
         const d = getDecision(STATE_ROOT, ref);
         if (!d) throw new Error("A question can't be read.");
-        // Until Review shows questions, one that waits is on Today.
+        // "/" leads a question that waits to its page (lib/old-addresses.ts).
         return d.withdrawn || d.answer ? `/review?tab=history&item=${encodeURIComponent(`question:${ref}`)}` : `/?question=${id}`;
       }
       case "review": return known ? `/review?tab=history&item=${id}` : null;

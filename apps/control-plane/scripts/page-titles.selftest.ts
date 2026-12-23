@@ -107,11 +107,11 @@ check("a view name from the address cannot reach Object.prototype, and a long na
 check("a repeated key names the first record, as the page opens it", () => {
   const params = new URLSearchParams("task=A&task=B&view=week");
   assert.equal(params.get("task"), "A", "the page opens the first");
-  assert.equal(fullTitle("/", titleQueryOf(params)), "A · Today · Dodd");
+  assert.equal(fullTitle("/", titleQueryOf(params)), "A · Overview · Dodd");
   assert.equal(fullTitle("/tasks", titleQueryOf(params)), "A · Tasks · Week · Dodd");
 });
 
-check("a title names a record only while it is open (Today, Tasks, Missions, Sessions)", () => {
+check("a title names a record only while it is open (Overview, Tasks, Missions, Sessions)", () => {
   // The client keeps the title from the live address (RecordTitle), so opening then closing is these two titles.
   for (const [path, param, id] of [["/", "task", "T-0008"], ["/tasks", "task", "T-0008"], ["/missions", "mission", "m1"], ["/sessions", "id", "c1a0de00-0000"], ["/sessions/codex", "id", "c1a0de00-0000"]] as const) {
     const open = fullTitle(path, { [param]: id });
