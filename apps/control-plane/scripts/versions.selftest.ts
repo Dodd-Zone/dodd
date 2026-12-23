@@ -187,7 +187,6 @@ test("the alerts", () => {
   const [blocked] = installAlerts(install({ lastUpdate: lastUpdate("blocked", 60, { blockers: ["claude (12)"] }) }));
   assert.match(blocked!.text, /nothing was stopped or changed/);
   assert.deepEqual([blocked!.sources!.map((x) => x.name), blocked!.clear, blocked!.retry], [["claude (12)"], true, undefined]);
-  assert.equal(installAlerts(install({ lastUpdate: lastUpdate("failed", 60) }))[0]!.retry, "restart");
   assert.match(installAlerts(install({ lastUpdate: lastUpdate("failed", 60, { what: [], error: "The port is taken" }) }))[0]!.text, /^The last restart failed: The port is taken/, "a restart is not called an update");
   const [half] = installAlerts(install({ lastUpdate: lastUpdate("rollback-incomplete", 60, { error: "2 files changed since" }) }));
   assert.match(half!.text, /files that changed since the update began were left alone.*the command for each is under Details\.$/);
@@ -198,9 +197,18 @@ test("the alerts", () => {
   assert.match(half!.sources![2]!.reason!, /upgrade\.mjs --recover --ws <workspace> --yes --keep-changes in/);
   const text = (state: string, error: string | null, over: object = {}) => installAlerts(install({ lastUpdate: lastUpdate(state, 60, { error, ...over }) }))[0]!;
   assert.equal(text("rolled-back", "The build failed.").text, "The last update failed: The build failed. The version from before is back. The log is under Update history.");
-  assert.equal(text("failed", null).text, "The last update failed. Retry the restart. The log is under Update history.");
-  const tool = "the new release did not start: exit 1; run node ops/scripts/upgrade.mjs --recover";
-  assert.deepEqual([text("failed", tool).text, text("failed", tool).sources], ["The last update failed. Read the details, then retry the restart. The log is under Update history.", [{ name: "Update", reason: tool }]], "a tool's own words are in the fold");
+  // How far it got decides what helps, as ops/scripts/update.mjs writes it.
+  const tool = "the new release did not start: exit 1";
+  const next = (error: string | null, over: object) => { const a = text("failed", error, over); return [a.text.replace(/ The log is under Update history\.$/, ""), a.retry]; };
+  assert.deepEqual(next("No space left on the disk", { phase: "prepare" }), ["The last update failed: No space left on the disk. Nothing was stopped or changed. Correct this, then update again.", undefined]);
+  assert.deepEqual(next("Upgrade preflight found blockers:\n- the tree is not clean", { what: undefined }), ["The last update or restart failed. Nothing was stopped or changed. Correct what the details say, then try again.", undefined], "no plan yet");
+  assert.deepEqual(next("The port is taken", { what: [], upgradeState: "restarted" }), ["The last restart failed: The port is taken. Retry the restart.", "restart"]);
+  assert.deepEqual(next(tool, { upgradeState: "rolled-back" }), ["The last update failed. Read the details, then retry the restart.", "restart"], "the dashboard did not start again");
+  assert.deepEqual(next(`${tool}. Run node "C:/x/upgrade.mjs" --recover --yes`, { upgradeState: "rolled-back" }), ["The last update failed. It has to be finished first: the command is under Details.", undefined]);
+  assert.deepEqual(next("The dashboard was not stopped", {}), ["The last update failed: The dashboard was not stopped. Correct this, then update again.", undefined], "how far it got is not known, so nothing is claimed");
+  assert.deepEqual(next(null, {}), ["The last update failed. Find out why, then update again.", undefined]);
+  assert.deepEqual(text("failed", tool, { upgradeState: "updated" }).sources, [{ name: "Update", reason: tool }], "a tool's own words are in the fold");
+  assert.doesNotMatch(text("failed", "The updater did not start", { what: undefined, log: undefined }).text, /The log is/, "it never got as far as a log");
   const upgrade = (error: string | null) => installAlerts(install({ lastCliUpgrade: { state: "failed", error } as unknown as InstallStatus["lastCliUpgrade"] }))[0]!;
   assert.deepEqual([upgrade(tool).text, upgrade(tool).sources![0]!.reason], ["The last command-line upgrade failed. The log is under Update history.", tool]);
   assert.deepEqual(keys({ lastCheck: check([repo("tools", "1.0.0", { fetchError: "offline" })]), packProblems: [{ module: "m", message: "needs core 0.66" }] }), ["check", "packs"]);

@@ -193,7 +193,10 @@ flow("versions.states", desktop, async ({ page, go }) => {
 
     await again({ state: "blocked", error: "Two programs use the folders.", blockers: ["editor (412)", "terminal (97)"] });
     await alert(page, "The last update was blocked, so nothing was stopped or changed.").waitFor();
-    await again({ state: "failed", error: "The dashboard did not start" });
+    await again({ state: "failed", phase: "prepare", error: "No space left on the disk" });
+    await alert(page, "The last update failed: No space left on the disk. Nothing was stopped or changed. Correct this, then update again.").waitFor();
+    assert.equal(await button(page, "Retry restart").count(), 0, "a restart does not help where nothing was stopped");
+    await again({ state: "failed", upgradeState: "rolled-back", error: "The dashboard did not start" });
     await button(page, "Retry restart").waitFor();
     await again({ state: "updated" });
     assert.equal(await button(page, "Clear message").count(), 0, "an update that worked says nothing above the rows");

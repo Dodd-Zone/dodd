@@ -123,7 +123,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     );
     if (!ok) return;
     setStep("starting");
-    // The question may have been open for long. It was answered with yes, so leaving the page does not stop this look or the start after it.
+    // The question may have been open for long. It was answered with yes, so opening another page does not stop this look or the start after it.
     const { work: other } = await ask();
     if (other) return follow(other, true);
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stopMcp }) });

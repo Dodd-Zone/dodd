@@ -185,6 +185,25 @@ function whyFailed(error: string | null | undefined, name: string): { lead: stri
   return { lead, end: lead ? `: ${lead.replace(/\.$/, "")}.` : ".", sources: detail ? [{ name, reason: detail }] : undefined };
 }
 
+/** The alert of an update or a restart that failed. What helps depends on how far it got (ops/scripts/update.mjs), and a restart helps only
+ *  where the dashboard did not start again. */
+function failedAlert(last: UpdateStatus): PageAlert {
+  const kind = kindOf(last); // it writes no `what` while it has no plan yet
+  const { lead, end, sources } = whyFailed(last.error, kind === "restart" ? "Restart" : "Update");
+  const again = kind === "either" ? "try again" : `${kind} again`;
+  const untouched = kind === "either" || last.phase === "prepare";
+  const restart = last.state === "failed" && (kind === "restart" || Boolean(last.upgradeState));
+  const next = last.state === "rolled-back" ? "The version from before is back."
+    : last.error?.includes("--recover") ? "It has to be finished first: the command is under Details."
+      : restart ? (sources ? "Read the details, then retry the restart." : "Retry the restart.")
+        : `${untouched ? "Nothing was stopped or changed. " : ""}${sources ? "Correct what the details say" : lead ? "Correct this" : "Find out why"}, then ${again}.`;
+  return {
+    key: "failed", tone: "error", clear: true, sources,
+    text: `The last ${kind === "either" ? "update or restart" : kind} failed${end} ${next}${last.log ? " The log is under Update history." : ""}`,
+    retry: restart && !last.error?.includes("--recover") ? "restart" : undefined,
+  };
+}
+
 /** What is wrong with this install, above the rows. `told`: the packs whose own row says why they do not run. An update that waits or runs is not here: its alert has the page's own button. */
 export function installAlerts(s: InstallStatus, told: string[] = []): PageAlert[] {
   const problems = s.packProblems.filter((p) => !told.includes(p.module));
@@ -209,7 +228,7 @@ export function installAlerts(s: InstallStatus, told: string[] = []): PageAlert[
       ],
     });
   } else if (last && UPDATE[last.state]?.kind === "failed") {
-    out.push({ key: "failed", tone: "error", clear: true, text: `The last ${run} failed${why.end} ${last.state === "rolled-back" ? "The version from before is back." : why.sources ? "Read the details, then retry the restart." : "Retry the restart."} The log is under Update history.`, sources: why.sources, retry: last.state === "failed" || last.upgradeState === "updated" ? "restart" : undefined });
+    out.push(failedAlert(last));
   }
   if (s.lastCliUpgrade?.state === "failed" && !s.lastCliUpgradeSuperseded) {
     const { end, sources } = whyFailed(s.lastCliUpgrade.error, "Upgrade");

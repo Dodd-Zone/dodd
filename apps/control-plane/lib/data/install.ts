@@ -135,6 +135,8 @@ export interface UpdateStatus {
   startedAt?: string;
   /** When the restart failed after the upgrade: what the upgrade itself ended as. */
   upgradeState?: string;
+  /** "prepare": it failed while the dashboard still ran, before anything was stopped or changed. */
+  phase?: string;
   port?: number;
 }
 
