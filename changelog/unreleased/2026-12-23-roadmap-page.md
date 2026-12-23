@@ -5,7 +5,7 @@ summary: "A new page for one roadmap — a card and a fold per stream, one row p
 
 ## What changed
 - `/roadmaps/<slug>` is rebuilt. Each stream shows its count, progress and mission, and a step is one row with its task,
-  pull requests, how late it is, or "Decide in Review". A step's task opens beside the page.
+  pull requests, how late it is, or "Decide in Review". A step's task opens over the page, in the panel of the Tasks page.
 - The page no longer lists owner actions or takes answers: both are in Review.
 - Pull request states have one reader for both caches, so the roadmap page and Inbound no longer say two things about one
   pull request. The CI result is no longer shown on the roadmap page.

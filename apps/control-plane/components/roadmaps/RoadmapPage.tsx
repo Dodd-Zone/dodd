@@ -1,20 +1,21 @@
 "use client";
 
 // One roadmap (frame 0055): where the plan stands, stream by stream. It reads, and writes nothing of the workspace: a step opens its
-// task beside the page, and what waits for the owner is decided in Review. The state of the toolbar is in the address; which streams
+// task over the page, in the panel of the Tasks page, and what waits for the owner is decided in Review. The state of the toolbar is in the address; which streams
 // are folded is not kept. Styles: app/styles/dodd-roadmap.css. Pinned by e2e/specs/39-roadmap-page.spec.mjs.
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   Button, ChoiceChips, Disclosure, Document, EmptyState, Icon, InlineAlert, Key, Progress, RecordHeader, RegisterToolbar, Row, RowFact,
   RowList, SearchField, Status, Tag, TextLink, Time, Tooltip, WorkingNow, timeWords, type RowLayout, type StatusName,
 } from "@dodd/ui";
 import type { CleanHtml } from "@dodd/ui/document/html";
 import { FilterSelect } from "@/components/page/FilterSelect";
+import { ListContext } from "@/components/page/record-context";
+import { useRecordPanel } from "@/components/page/RecordPanel";
 import { useListAddress } from "@/components/page/use-list-address";
 import { useListSteps } from "@/components/page/use-list-steps";
-import { useOpenRecord } from "@/components/page/use-open-record";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
 import { usePhone } from "@/components/page/use-phone";
 import { useRefresh } from "@/components/page/use-refresh";
@@ -22,7 +23,7 @@ import { useSearchFocus } from "@/components/page/use-search-focus";
 import { TiesNote, useTies } from "@/components/page/use-ties";
 import { PageTitle } from "@/components/shell/TopBar";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { TaskDetail } from "@/components/tasks/TaskDetail";
+import { TASK } from "@/components/tasks/task/TaskPanel";
 import { one, text } from "@/lib/filter-params";
 import { watchPictures } from "@/lib/outside-pictures";
 import type { ListFields } from "@/lib/pages/list-spec";
@@ -51,6 +52,10 @@ const FIELDS: ListFields<Step> = {
 const EMPTY_TIE: Tie = { waiting: [], working: [] };
 /** What can say something of a step here and that the page doesn't name itself. */
 const TIED = ["presence", "review", "question", "candidate", "proposal"];
+
+/** A step's task, in the panel of the Tasks page, over this one. */
+const useTaskSheet = () => useRecordPanel(TASK, { form: "sheet" });
+type TaskPanels = ReturnType<typeof useTaskSheet>;
 
 interface Clock {
   now: number;
@@ -81,7 +86,7 @@ function Sections({ sections }: { sections: Section[] }) {
   ));
 }
 
-function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; today: string; clock: Clock; link?: ReturnType<ReturnType<typeof useOpenRecord>["link"]> }) {
+function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; today: string; clock: Clock; link?: ReturnType<TaskPanels["link"]> }) {
   const question = tie.waiting[0];
   // A step that a question holds is waiting, whatever its file says.
   const mark = question && isOpenStep(step) ? "waiting" : markOf(step, today);
@@ -131,7 +136,7 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
   );
 }
 
-function PhaseRows({ stream, phase, steps, ...row }: { stream: Stream; phase: Phase; steps: Step[]; slug: string; ties: Record<string, Tie> | undefined; today: string; clock: Clock; panel: ReturnType<typeof useOpenRecord> }) {
+function PhaseRows({ stream, phase, steps, ...row }: { stream: Stream; phase: Phase; steps: Step[]; slug: string; ties: Record<string, Tie> | undefined; today: string; clock: Clock; panel: TaskPanels }) {
   return (
     <div className="rp-phase" id={phase.anchor} tabIndex={-1}>
       {phase.title ? <h3 className="rp-phase-title">{phase.title}</h3> : null}
@@ -232,9 +237,11 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     setTarget(anchor);
   };
 
-  const panel = useOpenRecord("task");
+  const panel = useTaskSheet();
+  // What the panel is told of the page under it: it reads its task again after a newer reading, and asks for one after a change.
+  const under = useMemo(() => ({ list, rows: [], asOf: view.asOf, changed }), [view.asOf, changed]);
   const linked = shown.flatMap(({ phases }) => phases.flatMap((p) => p.steps.flatMap((s) => (opens(s) ? [s.task!.id] : []))));
-  useListSteps(list, { id: panel.id, of: (row: never) => row, open: panel.open }, linked);
+  useListSteps(list, panel.record, linked);
 
   const streams = view.streams;
   const unread = view.damaged && !streams.length;
@@ -346,12 +353,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           </div>
           <Sections sections={view.sections} />
         </div>
-        {panel.id ? (
-          <TaskDetail
-            key={panel.id} id={panel.id} initial={null} projects={view.meta.projects} chips={view.meta.chips?.[panel.id]} labels={view.meta.labels}
-            statuses={view.meta.statuses} priorities={view.meta.priorities} onClose={panel.close} onChanged={changed} open overlay
-          />
-        ) : null}
+        <ListContext.Provider value={under}>{panel.panel}</ListContext.Provider>
       </div>
     </>
   );
