@@ -84,6 +84,9 @@ check("a web address in what a source said is a part of its own, and a Markdown 
     ["See https://example.org/a?b=1#c, twice.", ["See ", "https://example.org/a?b=1#c", ", twice."]],
     ["[the issue](https://example.org/1) says so", ["the issue (", "https://example.org/1", ") says so"]],
     ["[https://example.org](https://example.net/x)", ["", "https://example.org", " (", "https://example.net/x", ")"]],
+    ["https://example.org/Port_(network).", ["", "https://example.org/Port_(network)", "."]],
+    ["(see https://example.org/a_(b)/c)", ["(see ", "https://example.org/a_(b)/c", ")"]],
+    ["[ports](https://example.org/Port_(network)) and https://example.org/x(y", ["ports (", "https://example.org/Port_(network)", ") and ", "https://example.org/x", "(y"]],
     ["[run](javascript:alert(1)) and data:text/html,x", ["[run](javascript:alert(1)) and data:text/html,x"]],
   ] as const) {
     assert.deepEqual(cutAtAddresses(text), parts);
@@ -96,7 +99,7 @@ check("the line under every title: a sentence with its subject, what is asked or
   const advised = (action: string) => ({ suggestion: { action, note: "", at: "" } });
   assert.deepEqual([
     question(), question({ options: ["A", "B", "C", "D", "E"], allow_other: false }), question({ options: [] }), question({ options: [], allow_other: false }),
-    candidate(), candidate(advised("reject")), candidate(advised("accept")), candidate({}, { exists: true }), candidate({}, { staging: true, held: true }), candidate({ suggestion: { action: "merge", target: "alpha", note: "", at: "" } }, { target: ALPHA }),
+    candidate(), candidate(advised("reject")), candidate(advised("accept")), candidate({}, { exists: true }), candidate(advised("accept"), { exists: true }), candidate({}, { staging: true, held: true }), candidate({ suggestion: { action: "merge", target: "alpha", note: "", at: "" } }, { target: ALPHA }),
     lesson(), lesson({ kind: "removal", current: null, currentDigest: null }), lesson({ kind: "too-large" }),
     update("proposed", {}), update("conflict", { changedElsewhere: true }), update("interrupted", { set: true }), update("interrupted", { changedElsewhere: true }), update("proposed", { complete: false }),
     group("new", { approved: null }), group("removal", { current: null }), group("invalid", { current: { digest: null, problem: "binary-member", bytes: 1 } }),
@@ -110,6 +113,7 @@ check("the line under every title: a sentence with its subject, what is asked or
     ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
     ['Make "Check first" a lesson?', "The monthly review advises: Reject."],
     ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
+    ['Add "Check first" to a lesson you have?', '"Merge" adds the source to a lesson you have, without a new lesson.'],
     ['Add "Check first" to a lesson you have?', '"Merge" adds the source to a lesson you have, without a new lesson.'],
     ['Make "Check first" a lesson?', '"Accept" writes the lesson and approves it: agents get it from now on.'],
     ['Make "Check first" a lesson?', 'The monthly review advises: Merge into "Alpha".'],
