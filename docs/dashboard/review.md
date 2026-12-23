@@ -1,0 +1,20 @@
+# Review: the History tab
+
+Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces the paragraph "**History** holds the latest 20" there, and adds to what it says of `GET /api/review/history` and `loadReviewHistoryItem`.
+
+**History** (`/review?tab=history`, frame 0038) lists everything that was decided, of every kind, newest first: what became of it, its kind and title, who decided where the store says so, when, and the project. Search, **Kind** and **Project** narrow it and stand in the address like those of Waiting. The page reads the newest 2,000 decisions; where there are more, a line says so. A store that can't be read is named above the list, and the other rows stay.
+
+- A row opens the decision beside the list (`?item=<kind>:<id>`), read-only: what was asked, the answer or the reason whole, what it led to, and **Compare files** where the files are still kept. Where they aren't, the panel says so. An earlier decision on the same item has its time behind the id (`question:Q-1@2026-12-02T10:00:00.000Z`), so each row has an address of its own.
+- A kept feedback report is shown whole, as it was written.
+- **Propose restore**, at an applied update of which a file still differs from how it was before, asks for a reason and makes an update that puts the files back. It writes none of them: the new update waits in Review like any other. If a file changed while the decision was open, nothing is proposed, and what was typed stays.
+- An address of nothing that was decided says so. When a store that could know it can't be read, the panel names that store instead.
+- An item that was decided elsewhere leads here from Waiting (**Open in History**).
+
+## Routes
+
+| Route | Does |
+| --- | --- |
+| `GET /review/history` | Everything decided in Review, newest first, in pages of at most 100. Read only. The tab reads the same list in one go. |
+| `GET /review/history/record?id=` | One decision as the panel shows it, its texts as HTML: `<kind>:<id>` for the latest on that item, `<kind>:<id>@<time>` for an earlier one. Read only. |
+
+`loadReviewHistoryItem(id, decidedAt?)` gives the row, the summary, the facts and texts and, for an applied update or an approval of a skill, check or app, the files before and after. Where those aren't kept any more, `gone` says why. When nothing is found and a store that could hold it can't be read, it fails with that store's reason.

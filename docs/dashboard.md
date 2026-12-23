@@ -1294,20 +1294,12 @@ kind that doesn't exist shows "Page not found", with HTTP 200, because the loadi
   became of it.
 - Opening and reading an item writes nothing.
 
-**History** (frame 0038) lists everything that was decided, of every kind, newest first: what became of it, its kind and title, who decided
-where the store says so, when, and the project. Search, **Kind** and **Project** narrow it and stand in the address like those of Waiting. The page
-reads the newest 2,000 decisions; where there are more, a line says so. A store that can't be read is named above the list, and the other
-rows stay.
-
-- A row opens the decision beside the list (`?item=<kind>:<id>`), read-only: what was asked, the answer or the reason whole, what it led to, and
-  **Compare files** where the files are still kept. Where they aren't, the panel says so. An earlier decision on the same item has
-  its time behind the id (`question:Q-1@2026-12-02T10:00:00.000Z`), so each row has an address of its own.
-- A kept feedback report is shown whole, as it was written.
-- **Propose restore**, at an applied update of which a file still differs from how it was before, asks for a reason and makes an update that puts
-  the files back. It writes none of them: the new update waits in Review like any other. If a file changed while the decision was open, nothing is
-  proposed, and what was typed stays.
-- An address of nothing that was decided says so. When a store that could know it can't be read, the panel names that store instead.
-- An item that was decided elsewhere leads here from Waiting (**Open in History**).
+**History** holds the latest 20 applied, declined or unavailable updates (an unavailable one
+gives the engine's reason), the owner's approvals of skills, checks and apps (receipts; the
+first approval of a whole set stays on the activation page), and sets that were applied and then changed ("Changed
+since applied": applying again is impossible, so there is nothing to decide). Each
+row opens its receipt in the inspector (`?item=`): the outcome, where and when, and **Open the review page**; it has no
+action. What could not be read is named above the list.
 
 A decision request of Inbound is the same item as its Inbound row: its id is `inbound:<source>/<row key>`, and
 archiving the row there ("Archive in Dodd") clears it from Review until the row shows new
@@ -1454,7 +1446,7 @@ reads only the store of its kind. It also only reads. `status` says what became 
   `decided`, while the store that would say so can't be read.
 
 `GET /api/review/history?kind=&project=&q=&before=&limit=` gives what was decided, of every
-kind, in one list, newest first: answered and withdrawn questions,
+kind, in one list, newest first (no page uses it yet): answered and withdrawn questions,
 decided lesson candidates and ideas, the approvals of lessons and of skills, checks and apps,
 applied and declined knowledge updates, archived Inbound requests and the feedback reports of agents
 that were kept. A row has the id its
@@ -1462,7 +1454,7 @@ item had while it waited. One item can be decided more than once, so a page need
 together as a row's key. The first approval of a whole set on a computer is one row.
 `kind` and `project` take comma lists (`project=none`: no project), `q` looks in title,
 detail, project and target, `limit` is 1 to 100 (50), and `next` goes into `before` for the
-page after. The History tab reads the same list in one go. `total` is what the filters match, `all` what there is.
+page after. `total` is what the filters match, `all` what there is.
 
 The list says only what the stores keep:
 
@@ -1486,10 +1478,8 @@ The list says only what the stores keep:
 
 `loadReviewHistoryItem(id, decidedAt?)` reads one decided item by its address, however far
 back: the row, the summary and, for an applied update or an approval of a skill, check or
-app, the files before and after. Where those aren't kept any more, `gone` says so.
-Without `decidedAt` it is the latest decision with that id. When nothing is found and a store that could hold it can't be
-read, it fails with that store's reason. `GET /api/review/history/record?id=<kind>:<id>`, or `<kind>:<id>@<time>` for an
-earlier decision, gives the same for the panel, with the texts as HTML.
+app, the files before and after. Where those aren't kept any more, `filesGone` says so.
+Without `decidedAt` it is the latest decision with that id.
 
 A store that can't be read is named in `unread` and `partial` is true. The stores are read
 again only after one of their files changed, the applied updates apart from the rest: saying
@@ -2150,7 +2140,6 @@ Ids are workspace-relative paths without `content/`, for example
 | --- | --- |
 | `GET /projects/:key/settings`, `PUT /projects/:key/settings` | The settings form of a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
-| `GET /review/history/record?id=` | One decision as the panel of the History tab shows it. Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |
 | `POST /review/reject-several` | Rejects 1 to 50 lesson candidates and ideas with one reason, each on its own (Review, above). Only from the dashboard's own page. |
