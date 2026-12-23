@@ -45,7 +45,6 @@
    legacy page rules live in globals.css, so these are scoped to the shell.
    ============================================================= */
 
-.sessions-list { border-radius: var(--radius-tile); }
 .ss-copy { border-radius: var(--radius-lg); }
 
 .tx a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }

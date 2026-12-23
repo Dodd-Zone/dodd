@@ -4,7 +4,7 @@
       "count": 1
     },
     "selector-disallowed-list": {
-      "count": 116
+      "count": 92
     }
   },
   "apps/control-plane/app/styles/atlas.css": {
@@ -33,19 +33,9 @@
       "count": 19
     }
   },
-  "apps/control-plane/app/styles/dodd-library.css": {
-    "selector-disallowed-list": {
-      "count": 2
-    }
-  },
   "apps/control-plane/app/styles/inbound.css": {
     "selector-disallowed-list": {
-      "count": 111
-    }
-  },
-  "apps/control-plane/app/styles/inbox-editor.css": {
-    "selector-disallowed-list": {
-      "count": 52
+      "count": 115
     }
   },
   "apps/control-plane/app/styles/library-lessons.css": {
@@ -56,11 +46,6 @@
   "apps/control-plane/app/styles/library-register.css": {
     "selector-disallowed-list": {
       "count": 46
-    }
-  },
-  "apps/control-plane/app/styles/library.css": {
-    "selector-disallowed-list": {
-      "count": 10
     }
   },
   "apps/control-plane/app/styles/packs.css": {
@@ -83,11 +68,6 @@
       "count": 15
     }
   },
-  "apps/control-plane/app/styles/reader-extras.css": {
-    "selector-disallowed-list": {
-      "count": 5
-    }
-  },
   "apps/control-plane/app/styles/register.css": {
     "selector-disallowed-list": {
       "count": 75
@@ -103,7 +83,7 @@
       "count": 2
     },
     "selector-disallowed-list": {
-      "count": 33
+      "count": 32
     }
   },
   "apps/control-plane/app/styles/shell.css": {

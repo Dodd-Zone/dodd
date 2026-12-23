@@ -128,16 +128,20 @@ check("text shown as elements (transcripts, notes, comments) has no pictures at 
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(SafeMarkdown, { text: "![x](https://example.com/a.png)\n\nand ![y](https://example.com/b.png)" })), FETCHES);
 });
 
-check("rendered Markdown reaches a page only through RenderedMarkdown, which has the click", () => {
+check("rendered Markdown reaches a page only through RenderedMarkdown and RenderedDocument, which have the click", () => {
   const app = path.resolve(import.meta.dirname, "..");
-  const uses: string[] = [];
+  const uses: string[] = [], documents: string[] = [];
   for (const dir of ["app", "components", "lib"]) {
     for (const e of fs.readdirSync(path.join(app, dir), { recursive: true, withFileTypes: true })) {
       const file = path.join(e.parentPath, e.name);
-      if (e.isFile() && /\.tsx?$/.test(e.name) && /dangerouslySetInnerHTML=/.test(fs.readFileSync(file, "utf8"))) uses.push(path.relative(app, file).replaceAll("\\", "/"));
+      if (!e.isFile() || !/\.tsx?$/.test(e.name)) continue;
+      const code = fs.readFileSync(file, "utf8"), name = path.relative(app, file).replaceAll("\\", "/");
+      if (/dangerouslySetInnerHTML=/.test(code)) uses.push(name);
+      if (/<Document\b/.test(code)) documents.push(name);
     }
   }
   assert.deepEqual(uses.sort(), ["components/ui/Icon.tsx", "components/ui/RenderedMarkdown.tsx"]);
+  assert.deepEqual(documents, ["components/ui/RenderedDocument.tsx"]);
 });
 
 console.log(`\n${passed} passed, ${failed.length} failed`);

@@ -7,13 +7,14 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
-  Button, ChoiceChips, Disclosure, Document, EmptyState, Icon, InlineAlert, Key, Progress, RecordHeader, RegisterToolbar, Row, RowFact,
+  Button, ChoiceChips, Disclosure, EmptyState, Icon, InlineAlert, Key, Progress, RecordHeader, RegisterToolbar, Row, RowFact,
   RowList, SearchField, Status, Tag, TextLink, Time, Tooltip, WorkingNow, timeWords, type RowLayout, type StatusName,
 } from "@dodd/ui";
 import type { CleanHtml } from "@dodd/ui/document/html";
 import { FilterSelect } from "@/components/page/FilterSelect";
 import { ListContext } from "@/components/page/record-context";
 import { useRecordPanel } from "@/components/page/RecordPanel";
+import { useAdoptedEntries } from "@/components/page/use-adopted-entries";
 import { useListAddress } from "@/components/page/use-list-address";
 import { useListSteps } from "@/components/page/use-list-steps";
 import { usePageRefresh } from "@/components/page/use-page-refresh";
@@ -24,8 +25,8 @@ import { TiesNote, useTies } from "@/components/page/use-ties";
 import { PageTitle } from "@/components/shell/TopBar";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { TASK } from "@/components/tasks/task/TaskPanel";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { one, text } from "@/lib/filter-params";
-import { watchPictures } from "@/lib/outside-pictures";
 import type { ListFields } from "@/lib/pages/list-spec";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { RoadmapPageView } from "@/lib/pages/roadmap";
@@ -72,11 +73,7 @@ const hashTarget = () => {
 };
 
 /** Text of the roadmap's files; a picture from another website waits for a press. */
-function Text({ html }: { html: CleanHtml }) {
-  const at = useRef<HTMLElement>(null);
-  useEffect(() => (at.current ? watchPictures(at.current) : undefined), [html]);
-  return <Document ref={at} html={html} headingLevel={3} />;
-}
+const Text = ({ html }: { html: CleanHtml }) => <RenderedDocument html={html} headingLevel={3} />;
 
 function Sections({ sections }: { sections: Section[] }) {
   return sections.map((s) => (
@@ -218,15 +215,7 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
   }, []);
-  // A change of only the section makes a history entry that Next did not write, and Next ignores Back onto such an entry: a
-  // task's panel would stay open. Writing the address again, unchanged, hands the entry to Next.
-  useEffect(() => {
-    const adopt = () => {
-      if (window.history.state === null) window.history.replaceState(null, "", window.location.href);
-    };
-    window.addEventListener("popstate", adopt);
-    return () => window.removeEventListener("popstate", adopt);
-  }, []);
+  useAdoptedEntries();
   useEffect(() => {
     if (!target) return;
     const stream = view.streams.find((s) => s.anchor === target || s.phases.some((p) => p.anchor === target));

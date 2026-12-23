@@ -1,6 +1,6 @@
-/* Capture new item and File inbox item (J6a; frames 0115, 0116, 0132).
-   Visual only: the markup keeps its ids and the dialogs keep their behaviour.
-   Scoped to .cm (the two dialogs) so the shared .capture-* rules,
+/* Capture new item (J6a; frames 0115, 0132).
+   Visual only: the markup keeps its ids and the dialog keeps its behaviour.
+   Scoped to .cm (the dialog) so the shared .capture-* rules,
    which AppDialog and PathPicker also use, stay as they are. */
 
 /* ---- Dialogs ---- */
@@ -21,7 +21,7 @@
 .cm .capture-body textarea { box-sizing: border-box; width: 100%; padding: 8px 12px; background: var(--surface-0); border: 1px solid var(--line); border-radius: var(--radius); color: var(--fg); font: inherit; font-size: 14px; resize: vertical; }
 .cm .capture-body textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
-/* A fact panel: a mono label over the value (frames: "Original captured text", "Destination"). */
+/* A fact panel: a mono label over the value ("Destination"). */
 .cm .cm-fact { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--surface-0); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .cm .cm-fact-label { font-family: var(--font-mono); font-size: var(--text-mono); font-weight: 500; color: var(--fg-3); }
 .cm .cm-fact-value { font-family: var(--font-mono); font-size: 13px; color: var(--accent); overflow-wrap: anywhere; }

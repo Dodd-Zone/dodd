@@ -5,12 +5,12 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
-import { CodeBlock, CopyButton, Disclosure, Document, InlineAlert, LocalTabs, PanelSection, Path, Row, RowList, TabList, TabPanel, Tag, TextLink, Time, type RecordHeaderProps } from "@dodd/ui";
+import type { ReactNode } from "react";
+import { CodeBlock, CopyButton, Disclosure, InlineAlert, LocalTabs, PanelSection, Path, Row, RowList, TabList, TabPanel, Tag, TextLink, Time, type RecordHeaderProps } from "@dodd/ui";
 import type { RecordKind } from "@/components/page/RecordPanel";
 import { useProjectPage } from "@/components/projects/project-context";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { ContextSource } from "@/lib/data/project-context";
-import { watchPictures } from "@/lib/outside-pictures";
 import type { OpenedSource, WaitingUpdate } from "./load";
 
 export const tagOf = ({ shared }: ContextSource) => <Tag key="whose" kind="kind" label={shared ? "Shared" : "Own"} />;
@@ -59,17 +59,6 @@ function Revision({ source: { at, digest, owner, origin, review, library } }: { 
   );
 }
 
-function Text({ source: { html, fields }, level }: { source: OpenedSource; level: 2 | 3 }) {
-  const text = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!text.current) return;
-    // The other documents a text names open in the Library.
-    for (const a of text.current.querySelectorAll<HTMLAnchorElement>("a.wiki-link[data-target-id]")) a.href = `/library?item=${encodeURIComponent(a.dataset.targetId!)}`;
-    return watchPictures(text.current);
-  }, [html]);
-  return <Document ref={text} html={html} headingLevel={level === 2 ? 3 : 4} fields={fields} />;
-}
-
 function Source({ source, level }: { source: OpenedSource; level: 2 | 3 }) {
   const raw = useSearchParams().get("view") === "raw";
   const { path, why, waiting, text } = source;
@@ -82,7 +71,7 @@ function Source({ source, level }: { source: OpenedSource; level: 2 | 3 }) {
       {waiting.length ? <PanelSection title="Waiting updates" count={waitingCount(waiting)} level={level}><RowList label="Waiting updates of this source">{waiting.map((u) => <WaitingRow key={u.id} update={u} />)}</RowList></PanelSection> : null}
       {why ? null : (
         <div className="dodd-panel-section"><Views>
-          <TabPanel tab="formatted"><Text source={source} level={level} /></TabPanel>
+          <TabPanel tab="formatted"><RenderedDocument html={source.html} headingLevel={level === 2 ? 3 : 4} fields={source.fields} /></TabPanel>
           {/* Up to 1 MB, line by line: only for who asks for it. */}
           <TabPanel tab="raw">{raw ? <CodeBlock name={path} code={text} /> : null}</TabPanel>
         </Views></div>

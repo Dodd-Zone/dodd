@@ -114,7 +114,6 @@
 @import "./styles/outside-pictures.css";
 @import "./styles/tasks.css";
 @import "./styles/sessions.css";
-@import "./styles/inbox-editor.css";
 @import "./styles/library-lessons.css";
 @import "./styles/library-register.css";
 @import "./styles/packs.css";
@@ -334,7 +333,6 @@ a { color: inherit; text-decoration: none; }
 
 #sidebar { background: var(--panel); border-right: 1px solid var(--border); overflow: auto; }
 #list    { background: var(--bg); border-right: 1px solid var(--border); overflow: auto; min-width: 0; }
-#reader  { background: var(--bg); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
 
 .tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 14px; }
 .tag {
@@ -349,16 +347,7 @@ a { color: inherit; text-decoration: none; }
 
 /* Status strip variants */
 
-/* ===== Reader ===== */
-.reader-toolbar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
-.reader-toolbar .crumbs { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
-.reader-toolbar .spacer { margin-left: auto; }
-.reader-body { flex: 1; overflow: auto; }
+/* ===== Rendered Markdown (a project's context; a document of the Library is @dodd/ui's) ===== */
 .markdown {
   padding: 22px 26px 60px;
   max-width: 780px;
@@ -381,14 +370,8 @@ a { color: inherit; text-decoration: none; }
 .markdown th, .markdown td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
 .markdown th { background: var(--panel-2); font-weight: 500; }
 .markdown blockquote { border-left: 2px solid var(--border-strong); padding: 4px 14px; color: var(--fg-dim); margin: 14px 0; }
-.wiki-link { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 3px; text-decoration: none; border-bottom: 1px solid var(--accent-border); font-weight: 500; }
-.wiki-link.broken { background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
-.extras { padding: 18px 26px 60px; max-width: 780px; border-top: 1px solid var(--border); }
-.extras h3 { font-size: 12px; font-weight: 500; color: var(--fg-dim); margin: 16px 0 8px; font-family: var(--font-mono); }
-.backlinks-list, .sessions-list { display: flex; flex-direction: column; gap: 4px; }
-.backlinks-list a, .sessions-list a { font-size: 13px; color: var(--fg); padding: 4px 8px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; }
-.backlinks-list a:hover, .sessions-list a:hover { background: var(--hover); color: var(--accent); }
-.backlinks-list a .path, .sessions-list a .path { color: var(--fg-soft); font-family: var(--font-mono); font-size: 12px; margin-left: 8px; }
+.markdown .wiki-link { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 3px; text-decoration: none; border-bottom: 1px solid var(--accent-border); font-weight: 500; }
+.markdown .wiki-link.broken { background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 
 /* ===== Tabs (Inbound) ===== */
 /* ===== Inbound rows ===== */
@@ -423,17 +406,6 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ===== Sessions ===== */
-.session-row {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  display: grid;
-  grid-template-columns: 24px 1fr auto;
-  gap: 10px; align-items: center;
-  font-size: 13px;
-}
-.session-row:hover { background: var(--hover); }
-
 .timeline {
   border-left: 1px solid var(--border);
   padding-left: 14px;
@@ -464,10 +436,9 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
    Library — supplemental contract styles
    The export/ mockup is the visual source of truth above. These
    rules cover functional-contract surfaces the static mockup did
-   not exercise (search snippets, active-filter bar, the mission
-   status-changer menu, the inbox "Process" affordance, session
-   breadcrumb + extras lists). Tokens are reused verbatim so the
-   Library page stays visually consistent with the rest of the shell.
+   not exercise (search snippets, active-filter bar, the inbox
+   "Process" affordance). Tokens are reused verbatim so they stay
+   visually consistent with the rest of the shell.
    ============================================================= */
 
 /* Search-result snippet highlighting (#list .snippet mark) */
@@ -475,51 +446,8 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
 .snippet { font-size: 13px; color: var(--fg-dim); margin-top: 4px; line-height: 1.45; }
 .snippet mark { background: var(--accent-soft); color: var(--accent); border-radius: 2px; padding: 0 1px; }
 
-/* Reader path crumb (legacy .path hook used in toolbar + card meta) */
+/* A path (legacy .path hook used in card meta) */
 .path { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
-
-/* Mission status-changer popup menu (anchored under #status-changer) */
-.status-menu {
-  position: fixed; z-index: 200;
-  background: var(--surface-1); border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
-  display: flex; flex-direction: column; padding: 4px; min-width: 132px;
-}
-.status-menu button {
-  background: transparent; border: 0; text-align: left;
-  color: var(--fg-dim); padding: 6px 10px; border-radius: 5px;
-  font-size: 13px; cursor: pointer; font-family: inherit;
-  text-transform: capitalize;
-}
-.status-menu button:hover { background: var(--hover); color: var(--fg); }
-
-/* Session breadcrumb (reader) */
-.breadcrumb {
-  display: flex; align-items: center; gap: 8px;
-  padding: 10px 18px 0; font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft);
-}
-.breadcrumb-link { color: var(--accent); cursor: pointer; }
-.breadcrumb-link:hover { text-decoration: underline; }
-.breadcrumb-cur { color: var(--fg-dim); }
-
-/* Reader extras: backlink + session rows (richer than the mockup stub) */
-.backlinks-list, .sessions-list { list-style: none; margin: 0; padding: 0; }
-.backlink-row, .sessions-list .session-row {
-  display: flex; align-items: center; gap: 8px;
-  padding: 5px 8px; border-radius: 5px;
-}
-.backlink-row:hover { background: var(--hover); }
-.backlink-title, .session-title { color: var(--fg); cursor: pointer; font-size: 13px; flex: 1; min-width: 0; }
-.backlink-title:hover, .session-title:hover { color: var(--accent); }
-.backlink-summary, .session-summary { font-size: 12px; color: var(--fg-dim); padding: 0 8px 6px; line-height: 1.4; }
-.session-date { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); flex-shrink: 0; width: 84px; }
-.session-siblings { font-family: var(--font-mono); font-size: 12px; color: var(--fg-soft); }
-.session-siblings-list { font-size: 12px; color: var(--fg-dim); margin-bottom: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
-.session-sibling { color: var(--accent); cursor: pointer; font-family: var(--font-mono); font-size: 12px; }
-.session-sibling:hover { text-decoration: underline; }
-.session-nav { display: flex; justify-content: space-between; gap: 14px; margin-top: 10px; }
-.session-nav-link { color: var(--accent); cursor: pointer; font-size: 13px; }
-.session-nav-link:hover { text-decoration: underline; }
 
 /* =============================================================
    Pulse — job-health view (item 8, Phase 3b)
@@ -582,9 +510,6 @@ kbd { font-family: var(--font-mono); font-size: 12px; color: var(--fg-dim); bord
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
-
-/* The sessions of a mission in the Library's reader (components/library/Reader.tsx). */
-.sessions-list { overflow-y: auto; background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius-tile); min-height: 0; }
 
 /* Shared page-error block (Inbound/Sessions failure state). */
 .page-empty { padding: 40px 24px; text-align: center; }
