@@ -1,3 +1,4 @@
+import { activationDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import {
   ActivationError, approveCurrentGroups, approveGroup, approveRestore, currentSetPreview, listReceipts, pendingGroups, readActivation, requestRestore,
@@ -46,6 +47,10 @@ const bad = (error: string) => NextResponse.json({ error, code: "bad-request" },
 //   request-restore  { group, toRevision }                                                       any local caller; approves nothing
 // 403 browser-only without an owner click; 409 stale | paused | exists | unavailable; 422 invalid; 503 busy.
 export async function POST(req: Request) {
+  return recordingDecision(decide, activationDecided)(req, undefined);
+}
+
+async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
