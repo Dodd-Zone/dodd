@@ -310,7 +310,8 @@ const askChanges = (id: string, expected: string, reader: string): ReviewAction 
   act("ask-changes", "Ask for changes", `Keeps your note with it for the next agent that ${reader}. It waits here as before.`, post("/api/review/ask-for-changes", { id, expected }), { needs: ["note"] });
 /** The effect of a choice where its button isn't in sight: '"Accept" writes the lesson.' An effect that has a subject already stays as it is. */
 const saying = (a: ReviewAction) => (/^(?!Agents\b|Its\b|This\b)[A-Z][a-z]+s\b/.test(a.effect) ? `${quote(a.label)} ${a.effect[0]!.toLowerCase()}${a.effect.slice(1)}` : a.effect);
-/** Advice that isn't what the title asks for stands under the title as advice, so that the two don't contradict each other. */
+/** Advice that isn't what the title asks for stands under the title as advice, so that the two don't contradict each other. To accept a lesson that
+ *  exists by now is advice nobody can follow: the line says what Merge does. */
 const advises = (s: { action: string; target?: string } | undefined, asked: string, target: ReviewTarget | null) => (s && s.action !== asked && Object.hasOwn(ADVICE, s.action)
   ? { note: `The monthly review advises: ${ADVICE[s.action]}${s.action === "merge" && target && target.id === s.target ? ` into ${quote(target.title)}` : ""}.` } : {});
 const aim = (t: ReviewTarget | null) => (t ? { target: { ...t, title: line(t.title, 200) } } : {});
@@ -368,7 +369,7 @@ export const isAnswer = (o: unknown): o is string => typeof o === "string" && o.
 const candidate: Adapter<CandidateRecord> = {
   id: (r) => r.item.cid,
   toItem: ({ item, held, exists, target, edits, advised, valid, always, guard, prompts, staging, askedBy, changesAsked }) => ({
-    title: exists ? `Add ${quote(item.draft.title)} to a lesson you have?` : `Make ${quote(item.draft.title)} a lesson?`, ...advises(item.suggestion, exists ? "merge" : "accept", target), askedBy, project: null, changesAsked,
+    title: exists ? `Add ${quote(item.draft.title)} to a lesson you have?` : `Make ${quote(item.draft.title)} a lesson?`, ...(exists && item.suggestion?.action === "accept" ? {} : advises(item.suggestion, exists ? "merge" : "accept", target)), askedBy, project: null, changesAsked,
     waitingSince: iso(held ? item.reopenedAt ?? item.created : item.admittedAt ?? item.reopenedAt ?? item.created),
     reach: far({ always, guard, prompts }), ...advice(item.suggestion, target, edits, advised),
     blocked: "It would change a memory file outside this staging copy.",
@@ -601,6 +602,15 @@ export function reviewItem({ kind, record }: ReviewRecord): ReviewQueueItem {
 export function parseReviewId(id: string): { kind: ReviewKind; ref: string } | null {
   const at = id.indexOf(":"), kind = id.slice(0, at) as ReviewKind, ref = id.slice(at + 1);
   return at > 0 && ref && REVIEW_KINDS.includes(kind) ? { kind, ref } : null;
+}
+
+/** An item id as it is written now. Until 0.65.0 an update was "<project>:<id>", an Inbound item "<source>:<key>", and an activation had its state behind it;
+ *  links in old messages still say so. Neither form can pass for the other: a project, a source and a group's name hold no ":". */
+export function currentReviewId(id: string): string {
+  const { kind, ref } = parseReviewId(id) ?? {};
+  if (kind === "update" || kind === "inbound") return `${kind}:${ref!.replace(/^([^:/]+):/, "$1/")}`;
+  const [, group, state] = (kind === "activation" && /^([^:|]+:[^:|]+)[:|](new|change|removal|invalid|damaged|restore)$/.exec(ref!)) || [];
+  return group ? `activation:${group}${state === "restore" ? "|restore" : ""}` : id;
 }
 
 /** What a kind is called on its Tag and in the filter, and all of its items together. */

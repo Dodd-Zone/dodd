@@ -1,5 +1,5 @@
 // A made-up workspace in which something of every kind waits on the Review page, for scripts/review-page.selftest.ts and
-// e2e/specs/38-review-list.spec.mjs. As a program it needs tsx: node --import tsx e2e/fixtures/review.mjs <workspace>
+// e2e/specs/38-review-list.spec.mjs, and one in which everything is decided for 38-review-history.spec.mjs. As a program it needs tsx: node --import tsx e2e/fixtures/review.mjs <workspace>
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -125,4 +125,26 @@ export async function addLeftovers(ws, sources = ["ports", "hosts", "runbook"]) 
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await (process.argv[3] === "leftovers" ? addLeftovers(process.argv[2]) : seedReview(process.argv[2], { kinds: process.argv[3] !== "stores" }));
+/** Everything decided: one of each kind and way, and `older` questions before them. */
+export async function addDecided(ws, { older = 60 } = {}) {
+  const answered = (name, question, hours, more) => put(ws, `.dodd/decisions/Q-${name}.json`, { id: `Q-${name}`, question, options: ["Before", "After"], allow_other: true, asked_by: { kind: "session", ref: "session-42" }, created: ago(hours + 5), ...more });
+  answered("rate01", "Ship the ORBIT rate table before or after the freeze?", 3, { asked_by: { kind: "task", ref: "T-0001" }, task_id: "T-0001", context: "The freeze begins on **Friday**.", answer: { choice: "After", note: "Only once the preview is green.\nTell the team.", at: ago(3) } });
+  answered("pause1", "Pause the ATLAS sync over the holidays?", 120, { withdrawn: { at: ago(120), reason: "The sync was stopped" } });
+  for (let i = 1; i <= older; i++) answered(`old${String(i).padStart(3, "0")}`, `Older question ${i}?`, 900 + i, { answer: { choice: "Before", at: ago(900 + i) } });
+  const why = `It repeats what the guide says. ${"The guide has it in its third rule, with an example. ".repeat(12)}End of the reason.`;
+  addCandidate(ws, "c-rerun", "Always rerun the full suite after a rebase", { hours: 60, status: "rejected", decidedAt: ago(50), decidedBy: "me", decisionNote: why });
+  addCandidate(ws, "c-merged", "Quote the path twice", { hours: 80, status: "merged", lesson: "quote-paths", decidedAt: ago(70), decidedBy: "me" });
+  addIdea(ws, "p-split", "Split the checkout into two repositories", { hours: 250, status: "rejected", decided: ago(240), decidedBy: "me", outcome: { note: "Not this year." } });
+  addIdea(ws, "p-flaky", "Report the flaky date parser", { hours: 150, status: "issue", decided: ago(144), decidedBy: "me", outcome: { ref: "https://github.com/acme/orbit/issues/7" } });
+  addFeedback(ws, "Board columns are cut off on narrow windows\nThe last one can't be reached.", { hours: 80, state: "kept", keptAt: ago(75), expected: "All of them can be reached.", page: "Tasks", record: "/tasks?view=board", details: "width: 640" });
+  const context = (await import("@dodd/project-context")).createProjectContextService({ workspaceRoot: ws });
+  const propose = (sourceId, reason, line) => context.proposeUpdate({ project: "ORBIT", sourceId, expectedDigest: sha(GUIDE), text: GUIDE.replace("Rule 4 of the guide.", line), reason });
+  const applied = propose("guide", "ORBIT retry policy: backoff limits", "Deliveries retry up to 6 times.");
+  context.applyUpdate({ project: "ORBIT", proposalId: applied.id, reviewedDigest: applied.nextDigest, confirmed: true });
+  const declined = propose("ports", "Record another port", "Port 4300.");
+  context.declineUpdate({ project: "ORBIT", proposalId: declined.id, expected: declined.nextDigest, reason: "The port stays.", decidedBy: "me" });
+  return applied.id;
+}
+
+const PROGRAMS = { leftovers: addLeftovers, decided: async (ws) => { await seedReview(ws, { kinds: false }); console.log(await addDecided(ws)); } };
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await (Object.hasOwn(PROGRAMS, process.argv[3] ?? "") ? PROGRAMS[process.argv[3]](process.argv[2]) : seedReview(process.argv[2], { kinds: process.argv[3] !== "stores" }));
