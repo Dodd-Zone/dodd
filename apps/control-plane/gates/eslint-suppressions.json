@@ -281,6 +281,11 @@
       "count": 1
     }
   },
+  "apps/control-plane/components/library/DocumentPanel.tsx": {
+    "dodd/legacy-class": {
+      "count": 1
+    }
+  },
   "apps/control-plane/components/library/HeldCandidate.tsx": {
     "dodd/legacy-class": {
       "count": 11
@@ -336,25 +341,6 @@
       "count": 5
     },
     "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/library/LibraryRegister.tsx": {
-    "dodd/legacy-class": {
-      "count": 12
-    },
-    "dodd/raw-button": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/library/LibraryShell.tsx": {
-    "dodd/legacy-class": {
-      "count": 33
-    },
-    "dodd/raw-button": {
-      "count": 4
-    },
-    "dodd/raw-input": {
       "count": 1
     }
   },
@@ -414,7 +400,7 @@
       "count": 22
     },
     "dodd/raw-button": {
-      "count": 7
+      "count": 9
     }
   },
   "apps/control-plane/components/library/RepairLink.tsx": {
@@ -477,6 +463,11 @@
       "count": 3
     },
     "dodd/raw-input": {
+      "count": 1
+    }
+  },
+  "apps/control-plane/components/page/OldPanel.tsx": {
+    "no-restricted-imports": {
       "count": 1
     }
   },

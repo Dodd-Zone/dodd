@@ -16,11 +16,6 @@
   },
   "apps/control-plane/app/styles/library-register.css": {
     "coloured-edge": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/app/styles/library.css": {
-    "coloured-edge": {
       "count": 1
     }
   },

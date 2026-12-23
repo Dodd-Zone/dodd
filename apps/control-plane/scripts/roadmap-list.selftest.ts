@@ -54,6 +54,8 @@ test("the Roadmaps list", async () => {
   assert.deepEqual(draw(ROWS, "status=all").rows.filter((row) => row.includes("Drifting")).length, 2, "no warning is no text");
 
   assert.deepEqual([plain.keys, plain.html.includes("Project")], [[], false], "no roadmap has a project: no column, no filter");
+  const gone = draw(ROWS, "project=GONE");
+  assert.deepEqual([gone.titles, gone.html.includes("Project: GONE")], [[], true], "a link to a project that no roadmap has shows none, and a way to take it away");
   const mixed = [roadmap("Payments", "active", { project: "ATLAS" }), roadmap("Search", "active")];
   const some = draw(mixed);
   assert.deepEqual([some.keys, some.html.includes("Project")], [["ATLAS"], true], "the key of one without a project is empty");
