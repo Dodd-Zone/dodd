@@ -3,9 +3,9 @@
 // Pinned by scripts/tasks-list.selftest.ts, and for the links of Today by scripts/today.selftest.ts.
 
 import type { DashboardTaskChip } from "@dodd/core-lib/dashboard-table";
-import type { StatusName } from "@dodd/ui";
 import { addDays, categoryOfTask, CLOSE_DAYS, compareTasks, isOpen, isReadyForAgent, isScheduledNow, type TaskCategory } from "@dodd/tasks/derive";
 import { projectKeyOfChoices } from "@dodd/tasks/selectors";
+import type { StatusName } from "@dodd/ui";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import { NONE } from "@/lib/filter-params";
 import { stampInZone } from "@/lib/zone-time";
@@ -29,10 +29,10 @@ export interface TasksView {
 
 const MARK: Record<TaskCategory, StatusName> = { open: "todo", active: "running", waiting: "waiting", blocked: "blocked", closed: "done" };
 
-/** What a row says about the state of a task. One that is not started is late once its day has passed; one that waits keeps saying so. */
+/** What a row says about the state of a task. One that is not started is overdue once its day has passed; one that waits keeps saying so. */
 export function stateOf(t: Task, statuses: readonly TaskStatusDef[], today: string): { kind: StatusName; label: string } {
   const is = categoryOfTask(t);
-  if (is === "open" && t.due && t.due < today) return { kind: "late", label: "Late" };
+  if (is === "open" && t.due && t.due < today) return { kind: "late", label: "Overdue" };
   return { kind: t.status === "dropped" ? "skipped" : MARK[is], label: statuses.find((s) => s.id === t.status)?.label ?? t.status };
 }
 

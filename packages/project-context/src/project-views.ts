@@ -133,7 +133,7 @@ export interface Capability {
 
 /**
  * Every capability the approved app declares or the grant names, with its state (W5), plus
- * what the Access tab needs: the app's status and artifact, the store revision, and an
+ * what App access needs: the app's status and artifact, the store revision, and an
  * earlier selection for another revision (offered unticked).
  */
 export function viewCapabilities(workspaceRoot: string, project: string) {

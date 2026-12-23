@@ -144,4 +144,4 @@ main .dodd-tabs { margin: calc(-1 * var(--frame-pt)) calc(-1 * var(--frame-px)) 
 .dodd-tabs[data-earlier-tabs] { --fade-start: 16px; }
 .dodd-tabs[data-more-tabs] { --fade-end: 16px; }
 .dodd-tabs:is([data-earlier-tabs], [data-more-tabs]) { mask-image: linear-gradient(to right, transparent, var(--dodd-color-text) var(--fade-start, 0px), var(--dodd-color-text) calc(100% - var(--fade-end, 0px)), transparent); }
-@media (max-width: 760px) { .dodd-tabs > a { min-height: 44px; } }
+@media (max-width: 760px), (pointer: coarse) { .dodd-tabs > a { min-height: 44px; } }
