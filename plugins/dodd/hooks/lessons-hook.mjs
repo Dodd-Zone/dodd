@@ -383,7 +383,7 @@ const SHELL_KNOWLEDGE_RES = [
 ];
 /**
  * The same for the pack switch (v0.50 package 2.4): the private machine registry that holds packOverrides, and its
- * 8.3 short name. The switch itself is the user's click on Dodd status.
+ * 8.3 short name. The switch itself is the user's click on System > Versions and updates.
  */
 const SHELL_PACK_RES = [stateRe(String.raw`(machine\.ya?ml\b|m[\w-]*[*?[])`), /\bMACHIN~\d/i];
 /**
@@ -468,25 +468,48 @@ const LESSONS_PAGE_RE = /\/(library|api|review)\/lessons\b/i;
 /**
  * The Review page itself, where what waits is decided in place: /review with any query, and what is under it, because the
  * dashboard leads /review/<kind>/<id> there. Only at the root of an address, so /reviews, /review-notes,
- * components/review/Panel.tsx and github.com/owner/repo/review are none. For browser tools, on pagePath.
+ * components/review/Panel.tsx and github.com/owner/repo/review are none. For browser tools, on pageReadings.
  * A full address counts anywhere (with http, or a host with a port, localhost or an IP address; a name with a dot only
- * at the start), a path only where a field or a script holds one: at the start, or after a quote, = or }.
+ * at the start, or as //name after a quote). A path counts only where a field or a script holds one: at the start, or
+ * after a quote, = or } (a regular expression after = is none). Without a slash it counts where a script opens it.
  */
-const REVIEW_URL_RE = /(?:https?:\/*(?:(?:(?!https?:)[^\s"'<>\/?#])+\/+)?|(?:^|[\s"'`=(,>])\/?(?:localhost|\[[\da-f:.]+\]|\d+(?:\.\d+){3}|[\w.-]+(?=:\d))(?::\d+)?\/|^\s*\/?[\w-]+(?:\.[\w-]+)+\/)(?:\.\.\/)*review(?=$|[\/?#\s"'`<>()[\]{},;|&])/i;
-const REVIEW_PATH_RE = /(?:^|["'`=}])\s*(?:\/(?:\.\.\/)*review(?=$|[\/?#\s"'`<>()[\]{},;|&])|\.{1,2}\/(?:\.\.\/)*review\/?(?=$|[?#\s"'`<>()[\]{},;|&])|review\?\w+=)/i;
-/** What two of these tools only take in: the design tool's prompt, and a page that is shown by itself. A path in it leads to no dashboard. */
-const REVIEW_COPY = { mcp__stitch_orchestrator__browser_submit_prompt: "prompt", mcp__t3_code__html_preview: "html" };
+const REVIEW_URL_RE = /(?:https?:\/*(?:(?:(?!https?:)[^\s"'<>\/?#])+\/+)?|(?:^|[\s"'`=(,>])\/?(?:localhost|\[[\da-f:.]+\]|\d+(?:\.\d+){3}|[\w.-]+(?=:\d))(?::\d+)?\/|(?:^\s*\/?|["'`]\s*\/)[\w-]+(?:\.[\w-]+)*\.[a-z][\w-]*\/)(?:\.\.\/)*review(?=$|[\/?#\s"'`<>()[\]{},;|&])/i;
+const REVIEW_PATH_RE = /(?:^|["'`}]|(?<=\b(?:href|src|action|url))=|=(?!\s*\/review\/[dgimsuvy]*(?:[;,.)\s]|$)))\s*(?:\/(?:\.\.\/)*review(?=$|[\/?#\s"'`<>()[\]{},;|&])|\.{1,2}\/(?:\.\.\/)*review\/?(?=$|[?#\s"'`<>()[\]{},;|&])|review\?\w+=)/i;
+const REVIEW_OPEN_RE = /\b(?:(?:href|location|pathname)\s*=|(?:assign|goto|open|navigate|fetch|URL|router\.(?:push|replace)|location\.replace)\()\s*["'`]review(?=["'`\/?#])/i;
+/** What is searched for, in an address: words, not a place to go to. */
+const SEARCH_WORDS_RE = /([?&](?:q|query|search)=)[^\s"'`<>{}$&#]*/gi;
+/** The field of a browser tool that is only text: a design prompt, a page that is shown by itself, what is typed. A path in it leads to no dashboard. */
+function textField(tool, args) {
+  if (/^mcp__stitch[-_]orchestrator__browser_(submit|prepare)_prompt$/.test(tool)) return "prompt";
+  if (/^mcp__t3[-_]code__html_preview$/.test(tool)) return "html";
+  return /__browser_type$/.test(tool) || (/__preview_act$/.test(tool) && args.action === "type") ? "text" : "";
+}
 /** The words with which a browser tool names the Review page, or "". A browser drops tabs and line ends in an address. */
-function reviewPage(tool, args) {
-  const copy = REVIEW_COPY[tool.replaceAll("-", "_")];
-  const words = (re, value) => {
-    for (const v of stringsIn(value)) {
-      const at = found([re], pagePath(v)) || (/[\t\r\n]/.test(v) ? found([re], pagePath(v.replace(/[\t\r\n]+/g, ""))) : "");
-      if (at) return at;
+function reviewPage(tool, args, asked) {
+  const words = (patterns, values, read = (v) => v) => {
+    for (const v of values) {
+      const oneAddress = /[\t\r\n]/.test(v) && !v.trim().split(/[?#]/, 1)[0].includes(" ");
+      for (const text of oneAddress ? [v, v.replace(/[\t\r\n]+/g, "")] : [v]) {
+        for (const page of pageReadings(read(text))) {
+          const at = found(patterns, page);
+          if (at) return at;
+        }
+      }
     }
     return "";
   };
-  return words(REVIEW_URL_RE, args) || words(REVIEW_PATH_RE, copy && typeof args[copy] === "string" ? { ...args, [copy]: "" } : args);
+  const field = textField(tool, args);
+  const rest = field && typeof args[field] === "string" ? { ...args, [field]: "" } : args;
+  return words([REVIEW_URL_RE], [...stringsIn(args), ...asked])
+    || words([REVIEW_PATH_RE, REVIEW_OPEN_RE], [...stringsIn(rest), ...asked], (v) => v.replace(SEARCH_WORDS_RE, "$1"));
+}
+/** Addresses that a browser tool completes itself: a target's path without its first slash, and a host without http. */
+function askedAddresses(args) {
+  const { target, url } = args;
+  const asked = [];
+  if (typeof target?.path === "string" && !target.path.startsWith("/")) asked.push(`/${target.path}`);
+  if (typeof url === "string" && /^\s*[\w-]+[\\/]/.test(url)) asked.push(`http://${url.trim()}`);
+  return asked;
 }
 /** A URL on this machine's dashboard (any loopback port). */
 const DASHBOARD_URL_RE = /\bhttps?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|\b)/i;
@@ -574,7 +597,10 @@ function decoded(value) {
       if (next === v) break;
       v = next;
     } catch {
-      break;
+      // One broken escape doesn't hide the others.
+      const next = v.replace(/%[0-7][\da-f]/gi, (c) => String.fromCharCode(parseInt(c.slice(1), 16)));
+      if (next === v) break;
+      v = next;
     }
   }
   return v;
@@ -593,6 +619,11 @@ function pagePath(value) {
     v = next;
   }
   return v;
+}
+/** pagePath, and where an address holds an encoded slash also the reading in which that slash is part of a name. */
+function pageReadings(value) {
+  const kept = value.replace(/%(?:25)*(?:2f|5c)/gi, "~");
+  return kept === value ? [pagePath(value)] : [pagePath(value), pagePath(kept)];
 }
 
 /** Does one shell segment only read? (Its first word is a reader, or a read-only git subcommand; no output redirection; find without actions; sed without -i.) */
@@ -1051,6 +1082,11 @@ function* approvalReasons(call, textOnly = false) {
   } else if (tool.startsWith("mcp__")) {
     if (APPLY_TOOL_RE.test(tool)) yield hit("knowledge", tool);
     const strings = stringsIn(args);
+    const browser = BROWSER_TOOLS.test(tool);
+    const asked = browser ? askedAddresses(args) : [];
+    /** Every address and text of a browser tool, as the page rules read it. */
+    const pages = browser ? [...strings, ...asked].flatMap(pageReadings) : [];
+    const inPages = (re) => inStrings(re, undefined, pages);
     /** The words of the first string in which `re` finds something, after `read`, or "". */
     const inStrings = (re, read = (v) => v, of = strings) => {
       for (const v of of) {
@@ -1068,15 +1104,14 @@ function* approvalReasons(call, textOnly = false) {
     if (lock) yield hit("lock", lock);
     let trust = inStrings(SHELL_TRUST_RES[1], bare, lines);
     if (trust && long) yield hit("trust", trust);
-    const browser = BROWSER_TOOLS.test(tool);
-    const page = browser && (inStrings(LESSONS_PAGE_RE, pagePath) || inStrings(REVIEW_PAGE_RE, pagePath) || inStrings(ACTIVATION_PAGE_RE, pagePath) || reviewPage(tool, args));
+    const page = browser && (inPages(LESSONS_PAGE_RE) || inPages(REVIEW_PAGE_RE) || inPages(ACTIVATION_PAGE_RE) || reviewPage(tool, args, asked));
     if (page) yield hit("browserTool", page);
     if (namesPackSwitch(tool, args, strings)) yield hit("registry", inStrings(PACK_SWITCH_LABEL_RE));
     const packRoute = inStrings(PACK_ROUTE_RE, decoded);
     if (packRoute) yield hit("registry", packRoute);
-    const project = (browser && (inStrings(PROJECT_ACCESS_PAGE_RE, pagePath) || inStrings(PROJECT_ACCESS_CLICK_RE)))
+    const project = (browser && (inPages(PROJECT_ACCESS_PAGE_RE) || inStrings(PROJECT_ACCESS_CLICK_RE)))
       || inStrings(PROJECT_GRANT_ROUTE_RE, decoded) || inStrings(PROJECT_ACTION_ROUTE_RE, decoded)
-      || (browser && (inStrings(PROJECT_CONFIRM_RE) || (/\bsend\b/i.test(toolInputText(args)) && inStrings(PROJECT_APP_PAGE_RE, pagePath))));
+      || (browser && (inStrings(PROJECT_CONFIRM_RE) || (/\bsend\b/i.test(toolInputText(args)) && inPages(PROJECT_APP_PAGE_RE))));
     if (project) yield hit("projectGrant", project);
     // Multi-line strings are text, not paths; a single-line one is resolved whatever its length.
     // Once the trust record is found, the text of the other paths decides: a lookup could hang the hook.

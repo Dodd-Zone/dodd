@@ -103,10 +103,24 @@ try {
   for (const expression of ["location.href='/review?item=a'", "location.assign(`/review`)", "router.push( '/review' )", "document.querySelector('a[href=\"/review\"]').click()", "a[href=/review]", "location.href = `${location.origin}/review?kind=lesson`", "open(`http://localhost:${port}/review`)", "location.assign('review?item=a')", "location.href='./review'", "location.replace('../../review/')", "location.pathname='\\/review'", 'const a = 1;\nlocation = "/review"\n', "fetch('http://localhost:3000/review')"]) {
     check("blocks a browser script that goes to the Review page", blocks(RUN, { expression }), expression);
   }
+  const OPEN = "mcp__t3-code__preview_open";
+  const target = (p) => ({ target: { kind: "environment-port", port: 38472, path: p } });
+  for (const p of ["/review", "review", "review/", "review#x", "review?item=a", "review/lesson/a", "\\review", "%72eview", "a/../review", "review/lessons", "review/updates?project=AA", "library/lessons", "review/activation"]) {
+    check("blocks a browser tool on an approval page given as a target", blocks(OPEN, target(p)), p);
+  }
+  for (const p of ["reviews", "review-notes", "tasks", "", "tasks?q=/review"]) check("no block for another page given as a target", silent(OPEN, target(p)), p);
+  for (const url of ["lab-pc/review", DASH + "/%72eview?item=%", DASH + "/review/a/x%2f..%2f..%2f..%2ftasks", DASH + "/review/a/x%252f..%252f..%252f..%252ftasks", DASH + "/review?q=100%", "https://login.example/start?next=/review", DASH + "/%6cibrary/lessons?a=%"]) {
+    check("blocks a browser tool on an approval page in another writing", blocks(NAV, { url }), url);
+  }
+  for (const expression of ["location.href = 'review'", "location.assign('review/lesson/a')", "location.href = new URL('review', location.origin)", "location.href='//dash.example/review'", "router.push('review')", "document.body.innerHTML = '<a href=/review/ >x</a>'"]) {
+    check("blocks a browser script that opens the Review page by a relative address", blocks(RUN, { expression }), expression);
+  }
   const PREVIEW = "mcp__t3-code__html_preview";
   const DESIGN = "mcp__stitch-orchestrator__browser_submit_prompt";
   check("blocks a shown page that leads to a dashboard's Review page", blocks(PREVIEW, { html: "<script>location='http://localhost:3000/review'</script>" }));
   check("blocks another field beside the text of a design prompt", blocks(DESIGN, { prompt: "x", url: "/review" }));
+  check("blocks another field beside what is typed", blocks("mcp__t3-code__preview_act", { action: "type", text: "x", locator: 'a[href="/review"]' }));
+  check("blocks the text of a click", blocks("mcp__t3-code__preview_act", { action: "click", text: "/review" }));
   for (const [tool, args] of [
     ...["/reviews", "/reviews/a", "/review-notes", "/reviewer", "/review_x", "/preview", "/tasks", "/tasks?from=/reviews", "/tasks#review", "/projects/AA/review"].map((p) => [NAV, { url: DASH + p }]),
     ...["https://github.com/example/repo/review", "https://github.com/example/repo/pull/3/reviews", "github.com/example/repo/review", "https://github.com/example/repo/blob/main/app/review/page.tsx", "file:///C:/a/review/x.html"].map((url) => [NAV, { url }]),
@@ -117,6 +131,12 @@ try {
     ["mcp__playwright__browser_type", { text: "review? Yes, in the code review." }],
     [PREVIEW, { html: '<a href="/review">Review</a>' }],
     [DESIGN, { prompt: 'The menu shows "/review" as its address' }],
+    ["mcp__stitch-orchestrator__browser_prepare_prompt", { prompt: 'The menu shows "/review" as its address' }],
+    ...["/review the open pull request", "The page `/review` lists what waits.", 'The page "/review" lists what waits.', "Start at http://localhost:3000/\nReview the list, then close."].map((text) => ["mcp__playwright__browser_type", { text }]),
+    ["mcp__t3-code__preview_act", { action: "type", text: "Look at `/review?kind=lesson` first." }],
+    ...["https://github.com/search?q=/review&type=code", "https://github.com/search?type=code&q=%22%2Freview%22", DASH + "/activity?q=/review"].map((url) => [NAV, { url }]),
+    ...["() => { const re = /review/i; return re.test(document.title) }", "const re=/review/;", "document.title.replace('review', '')"].map((expression) => [RUN, { expression }]),
+    ["mcp__t3-code__preview_act", { action: "upload", paths: ["2026.12/review/shot.png"] }],
     ["mcp__dodd__content_read", { path: "/review" }],
     ["Bash", { command: "node e2e/run.mjs 38-review-list" }],
   ]) check("no block for what only looks like the Review page", silent(tool, args), JSON.stringify([tool, args]));
