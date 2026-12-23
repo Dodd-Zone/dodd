@@ -69,8 +69,14 @@ export const P06 = {
     "no-match": "not on this page: a panel has no filters",
     "old-data": {
       once: true,
-      act: async ({ page, block }) => { block("content/tasks"); await lower(page); },
-      expect: ["This task can't be read now. What you see is from before.", "2 of 5"],
+      act: async ({ page, ws, block }) => {
+        await panel(page).getByText("Fix payout queue timeout backoff").waitFor(); // the last that comes
+        // In one step: file by file, the page would read the task when its comments are gone already and its own file isn't.
+        fs.renameSync(path.join(ws, "content", "tasks"), path.join(ws, "content", ".tasks-away"));
+        block("content/tasks");
+        await lower(page);
+      },
+      expect: ["This task can't be read now. What you see is from before.", "2 of 5", "Verified the 15m backoff limit"],
     },
     one: "not on this page: a panel shows one record",
     many: "not on this page: a panel shows one record",
