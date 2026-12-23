@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useRefresh } from "@/components/page/use-refresh";
 
 /** Typing has paused, or the choice in an open list has. */
 const PAUSE_MS = 250;
@@ -12,7 +12,7 @@ const PAUSE_MS = 250;
  * stands. Before a read it asks whether the dashboard answers at all, because Next leaves the page for the browser's error page when it does not.
  */
 export function useFeedRead(query: string, wanted: string | undefined, have: string | undefined, now: boolean) {
-  const router = useRouter();
+  const [, refresh] = useRefresh();
   const [lost, setLost] = useState<string>();
   const latest = useRef(query);
   /** Rows that are there at once are the ones Next kept for Back: what happened since is missing. */
@@ -25,7 +25,7 @@ export function useFeedRead(query: string, wanted: string | undefined, have: str
       return setLost(wanted);
     }
     setLost(undefined);
-    if (latest.current === query) router.refresh();
+    if (latest.current === query) refresh();
   };
   // By the address as it stands, also when its values are the same as before (a space typed): Next drops a read on its way when it changes.
   useEffect(() => {

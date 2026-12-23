@@ -2,7 +2,7 @@
 // Self-test: what the Feed page says (lib/pages/feed-words.ts) and where a row leads (lib/pages/feed.ts), on a made-up workspace.
 //   - each change is made by the code that really makes it, so that a new wording in the log is noticed here;
 //   - every event there is has a sentence, which claims no more than the event says; an unknown one is said in the entry's own words;
-//   - a record that is gone, or that the Inbox can't show, has no link; a question is found by its id and leads to where it is now;
+//   - a record that is gone has no link, and a note that left the Inbox leads to its place there; a question is found by its id and leads to where it is now;
 //   - a source that is missing is empty; one that is damaged or not allowed is named, and read again once it is fine;
 //   - "Who: Me" without a row knows since when Dodd has recorded it, and says no date when it does not;
 //   - what the address holds, old names included.
@@ -81,24 +81,31 @@ test("what the Feed page says", async (t) => {
   await t.test("notes, questions, roadmap steps, missions", async () => {
     const note = tasks.captureNote(at.contentDir, "Talking points: for the NOVA review", "capture");
     await next(); tasks.updateNote(at.contentDir, note.id, { body: "Longer." });
-    await next(); tasks.archiveNote(at.contentDir, note.id, { became: ["T-0002"] });
+    await next(); const processed = tasks.archiveNote(at.contentDir, note.id, { became: ["T-0002"] });
     const gone = tasks.captureNote(at.contentDir, "Not needed", "agent");
     await next(); const archived = tasks.archiveNote(at.contentDir, gone.id, { reason: "duplicate" });
     const notes = await says("type=inbox");
     assert.deepEqual(notes.map((s) => s.split(" | ")[0]), ['Note captured "Talking points"', 'Note changed "Talking points": content', 'Note "Talking points" became T-0002', 'Note captured "Not needed"', 'Note archived "Not needed": duplicate']);
-    const result = `/inbox?status=processed&note=${encodeURIComponent(note.id)}`;
-    assert.deepEqual(notes.map((s) => s.split(" | ")[1]), ["-", "-", result, "-", "-"], "the Inbox shows what a note became; one that was only archived it can't show");
-    assert.ok(fs.existsSync(path.join(at.contentDir, archived)));
+    const leads = (all: string[]) => all.map((s) => s.split(" | ")[1]);
+    assert.deepEqual(leads(notes), ["-", "-", `/inbox?status=processed&note=${encodeURIComponent(processed)}`, "-", `/inbox?status=archived&note=${encodeURIComponent(archived)}`]);
 
     // The day's file name is free again once a note was archived. The rows of the old note must not open the new one.
     const first = tasks.captureNote(at.contentDir, "Todo: call bank", "capture");
-    await next(); tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
+    await next(); const old = tasks.archiveNote(at.contentDir, first.id, { became: ["T-0002"] });
     await next(); const second = tasks.captureNote(at.contentDir, "Todo: buy milk", "capture");
     assert.equal(second.id, first.id);
     await next(); tasks.updateNote(at.contentDir, second.id, { fields: { colour: "red" } });
     const again = (await says("type=inbox")).slice(5);
     const open2 = `/inbox?note=${encodeURIComponent(second.id)}`;
-    assert.deepEqual(again.map((s) => s.split(" | ")[1]), ["-", "-", open2, open2], again.join("\n"));
+    assert.deepEqual(leads(again), ["-", `/inbox?status=processed&note=${encodeURIComponent(old)}`, open2, open2], again.join("\n"));
+    // Each of these addresses opens its own note there, by the rules of the Inbox's list.
+    const { notes: listed } = (await import("../lib/data/inbox")).readInbox(at.contentDir);
+    for (const lead of leads([...notes, ...again]).filter((s) => s !== "-")) {
+      const query = new URL(lead!, "http://dodd.invalid").searchParams;
+      const id = query.get("note");
+      const found = listed.find((n) => n.id === id) ?? listed.find((n) => n.file === id);
+      assert.deepEqual([found?.file, found?.status], [id, query.get("status") ?? "waiting"]);
+    }
     assert.ok(again[3]!.startsWith('Note changed "Todo"') && again[3]!.includes("colour"), `a changed property is no second capture: ${again[3]}`);
     fs.rmSync(path.join(at.contentDir, second.id));
 
@@ -271,13 +278,13 @@ test("what the Feed page says", async (t) => {
     /** Its name in the alert, a file and what damages it, the folders above it, and what of it only the page looks at. */
     const sources: [string, string, string | null, string[]][] = [
       ["Tasks", file("content/tasks", "T-0002"), "---\ntitle: [\n---\n", ["content/tasks"]],
-      ["Task settings", "content/tasks/settings.yaml", "projects: [\n", []],
+      ["Settings", "content/tasks/settings.yaml", "projects: [\n", []],
       ["Projects", "content/projects/atlas/project.yaml", "version: [\n", ["content/projects", "content/projects/atlas"]],
       ["Missions", "content/missions/2026-12-01-refunds/README.md", "---\ntitle: [\n---\n", ["content/missions", "content/missions/2026-12-01-refunds"]],
       ["Roadmaps", "content/roadmaps/plan/README.md", null, ["content/roadmaps"]],
       ["Questions", `.dodd/decisions/${asked.id}.json`, "{", [".dodd/decisions"]],
       ["Inbox", `content/${note.id}`, "---\ncaptured: [\n---\n", ["content/inbox", triaged]],
-      ["Activity log", file(".dodd/activity", "20"), "not a line\n", [".dodd/activity"]],
+      ["Activity", file(".dodd/activity", "20"), "not a line\n", [".dodd/activity"]],
       ["Releases", ".dodd/updates/history/a.json", "{", [".dodd/updates/history"]],
     ];
     const wrong: string[] = [];

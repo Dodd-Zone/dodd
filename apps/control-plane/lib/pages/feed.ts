@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { findTriaged, getDecision, loadTaskSettings, splitFrontmatter, type FeedRow, type FeedType, type FeedWho } from "@dodd/tasks";
+import { getDecision, loadTaskSettings, splitFrontmatter, type FeedRow, type FeedType, type FeedWho } from "@dodd/tasks";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { loadFeed, type FeedQuery } from "@/lib/data/feed";
 import { sessionAgentOf } from "@/lib/data/sessions";
@@ -62,18 +62,14 @@ function recordsOf() {
     const file = inboxItemName(ref);
     return Boolean(file && orNone(() => fs.statSync(path.join(inbox, file))));
   };
-  const left = once(() => (orNone(() => fs.readdirSync(path.join(inbox, "triaged"))) ?? []).flatMap((month) => orNone(() => fs.readdirSync(path.join(inbox, "triaged", month))) ?? []));
 
-  /** A note that became tasks, by the name it had: the Inbox shows what became of the last one of that name. One that was only archived it can't show yet. */
-  const processed = (ref: string): string | null => {
+  /** A note that has left the Inbox, in the list it is in now. The Inbox finds it by its file, also where a later note has its name. */
+  const left = (ref: string): string | null => {
     const text = /^inbox\/triaged\/[\d-]+\/[^/\\]+\.md$/.test(ref) ? orNone(() => fs.readFileSync(path.join(CONTENT_ROOT, ref), "utf8")) : null;
     if (text === null) return null;
-    const { data } = splitFrontmatter(text);
-    const from = typeof data.triaged_from === "string" ? data.triaged_from : `inbox/${path.basename(ref)}`;
-    const name = from.replace(/^inbox\//, "").replace(/\.md$/, "");
-    if (!Array.isArray(data.became) || !data.became.length || isNote(`inbox/${name}.md`)) return null;
-    const alone = left().filter((f) => f.startsWith(name) && /^(-\d+)?\.md$/.test(f.slice(name.length))).length === 1;
-    return alone || findTriaged(CONTENT_ROOT, from)?.archivedAs === ref ? `/inbox?status=processed&note=${encodeURIComponent(from)}` : null;
+    const { became } = splitFrontmatter(text).data;
+    const status = Array.isArray(became) && became.some((id) => typeof id === "string") ? "processed" : "archived";
+    return `/inbox?status=${status}&note=${encodeURIComponent(ref)}`;
   };
 
   return (row: FeedRow): string | null => {
@@ -93,7 +89,7 @@ function recordsOf() {
       case "inbox":
         // Without an address the name belongs to a newer note by now, and of a deleted one nothing says that.
         if (!href || event === "inbox.deleted") return null;
-        if (ref.startsWith("inbox/triaged/")) return processed(ref);
+        if (ref.startsWith("inbox/triaged/")) return left(ref);
         return isNote(ref) ? `/inbox?note=${id}` : null;
       case "session": {
         // A row of the agents' own store has a transcript; a line of the log can name one that is gone.
@@ -137,7 +133,6 @@ const attempt = <T>(read: () => T): T | undefined => {
     return undefined;
   }
 };
-const SOURCES: Record<string, string> = { activity: "Activity log", jobs: "Job runs", settings: "Task settings", tasks: "Tasks" };
 /** What a row's event is about, as the feed's data names its source, for a look that was refused. */
 const STORES: Record<string, string> = { task: "tasks", mission: "missions", roadmap: "roadmaps", decision: "questions", session: "sessions", job: "jobs" };
 
@@ -171,6 +166,6 @@ export const loadFeedPage = pageLoader("Events", { rows: [], projects: [], read:
     read: JSON.stringify(values),
     more: next !== null,
     ...(!rows.length && values.who.join() === "me" && !values.q ? { recordedSince: attempt(recordedSince) } : undefined),
-    partial: [...partial].map(([source, reason]) => ({ name: SOURCES[source] ?? source[0]!.toUpperCase() + source.slice(1), reason })),
+    partial: [...partial].map(([source, reason]) => ({ name: source[0]!.toUpperCase() + source.slice(1), reason })),
   };
 });

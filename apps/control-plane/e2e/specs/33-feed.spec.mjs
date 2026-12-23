@@ -100,7 +100,7 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(heads.slice(0, 2), ["Today", "Yesterday"]);
   assert.match(heads[2], /^\d{1,2} [A-Z][a-z]{2}( \d{4})?$/);
   await expectAccessible(page);
-  if (!phone) return expectKeyboard(page);
+  if (!phone) return expectKeyboard(page, ".feed");
 
   // Two lines: time, type and who, then the sentence. All of it opens the record.
   const at = await rows(page).first().evaluate((e) => ["time", ".dodd-tag", "[data-part='cell']", "[data-part='name']"].map((s) => { const r = e.querySelector(s).getBoundingClientRect(); return (r.top + r.bottom) / 2; }));
@@ -110,7 +110,7 @@ flow("feed.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.ok(Math.min(...await rows(page).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height))) >= 44);
   const box = await rows(page).first().boundingBox();
   await page.touchscreen.tap(box.x + box.width - 6, box.y + 6);
-  await openedRow(page);
+  await openedRow(page, ".feed");
   assert.equal(new URL(page.url()).pathname, "/tasks");
 });
 
@@ -127,7 +127,7 @@ flow("feed.records", desktop, async ({ page, go }) => {
   ]) {
     await go(url());
     await row(page, words).locator("a").click();
-    await openedRow(page);
+    await openedRow(page, ".feed");
     await eventually(() => assert.ok(decodeURIComponent(page.url().slice(main.base.length)).startsWith(address), `${words}: ${page.url()}`));
     await page.locator("main").getByText(there).first().waitFor();
   }
@@ -168,7 +168,7 @@ flow("feed.address", desktop, async ({ page, go }) => {
   await link.scrollIntoViewIfNeeded();
   const was = [await link.getAttribute("data-event"), await page.locator(".page-container").evaluate((e) => e.scrollTop)];
   await link.click();
-  await openedRow(page);
+  await openedRow(page, ".feed");
   await page.goBack();
   await eventually(async () => assert.deepEqual(await page.evaluate(() => [document.activeElement.dataset.event, document.querySelector(".page-container").scrollTop]), was));
   await total(page, 100);
@@ -321,7 +321,7 @@ flow("feed.back-after-events", desktop, async ({ page, go }) => {
     await scrollTo(page, false, 800);
     const link = links(page).nth(20);
     await link.click();
-    await openedRow(page);
+    await openedRow(page, ".feed");
     add("While a record was open");
     await page.goBack();
     await row(page, "While a record was open").waitFor({ state: "attached" });
@@ -394,20 +394,27 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("?who=me&q=nothing-has-this"));
   await page.getByText("No events match these filters").waitFor();
 
-  // A source that can't be read is named, and the others stay.
+  // A source that can't be read is named, in the words of the feed's data, and the others stay.
   const receipt = path.join(main.ws, ".dodd", "updates", "history", "b.json");
+  const settings = path.join(main.ws, "content", "tasks", "settings.yaml");
+  const before = fs.existsSync(settings) ? fs.readFileSync(settings) : null;
   fs.writeFileSync(receipt, "{");
+  fs.writeFileSync(settings, "projects: [\n");
   try {
     await go(url());
-    const alert = page.locator(".feed").getByRole("status").filter({ hasText: "could not be read" }).first();
+    const alert = page.locator(".feed").getByRole("status").filter({ hasText: "can't be read" }).first();
     await alert.waitFor();
-    assert.match(await alert.textContent(), /Some of this page could not be read: Releases/);
+    assert.match(await alert.textContent(), /Some of this page can't be read: Releases, Settings/);
+    await page.locator(".feed").locator("summary", { hasText: "2 sources" }).press("Enter"); // an alert refuses the pointer at first
+    await page.getByText("The task settings can't be read, so closed tasks and projects may show wrongly.").waitFor();
     await total(page, 50);
     if (phone) await expectAccessible(page);
   } finally {
+    if (before) fs.writeFileSync(settings, before);
+    else fs.rmSync(settings);
     fs.rmSync(receipt);
   }
-  await page.getByText("could not be read").first().waitFor({ state: "detached" }); // the page follows that folder
+  await page.getByText("Some of this page can't be read").first().waitFor({ state: "detached" }); // the page follows that folder
 
   // No network: what was read stays, also when something else is chosen.
   await go(url());
