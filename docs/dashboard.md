@@ -4,7 +4,7 @@ A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-contex
 purpose and setup, the project's knowledge-update proposals, its sources
 grouped by mission or folder, a compact overview and relationships.
 It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
+Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. What is typed stays in this browser, for each source, until the proposal is prepared or you press Discard; if you have left the page by then, a message says that the proposal is ready, or why not. A proposal in its list opens the separate
 update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
 glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
 reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
@@ -614,27 +614,25 @@ decision for you") and the brief; a question belongs to the first stream whose s
 task. In the brief a complete or archived roadmap's leftovers do not count (`countsAsWaiting`);
 its own page still shows them.
 
-A roadmap uses the shared page frame (`components/ui/PageFrame.tsx`, frame `0104`). It opens
-under a heading with a record key line (slug and kind) and, on a phone, Back. Under it a summary card shows done, total and
-percent, the status, drift and ready counts, the done steps without proof, and a stacked
-progress bar with a count for each status. Dropped steps have their own count, outside done
-and total, and the Open filter leaves them out. Streams follow as panels with their own header bar. Steps,
-filters, the phases, "Waiting on you" and
-the task inspector (a task chip opens the Tasks page's inspector as a sheet, `?task=`;
-Back closes it) are unchanged; so is every other URL. A slug with no roadmap shows an
-empty-state block with a way back, with HTTP 404 like every other missing page. Each stream is a fold (a `<details>`): open while it has
-steps left, shut when it is done, and a search or a filter other than Open opens all;
-its Mission link opens the mission inspector, and Document opens the mission file. On a
-phone (frame `0134`) the stream cards are left out, since the stream headers repeat them,
-a step is its title and status on one row with its task under it, and the controls are
-44px.
+A roadmap's own page (frame `0055`, `components/roadmaps/RoadmapPage.tsx`) says where the plan stands, stream by stream,
+and writes nothing of the workspace. The header has the state, the percent done, a "Drifting" warning when steps disagree with
+their tasks (press it for what it means) and, with more than one stream, a card per stream that opens it. The toolbar searches
+steps and shows Open (the default), Done or All; both are in the address, as is the open task (`?task=`). Each stream is a fold,
+open while it has open steps, with its count, its progress and its mission; a finished one is folded. A step is one row: its
+state, title, task key, pull requests, how late it is, or "Decide in Review" when a question waits for you. A row with a task
+opens it over the page, in the panel of the Tasks page; a step without a task is no link. A dropped step is in no count and shows only under All. `j`/`k`
+step through the rows, `#stream-<id>` and `#phase-<stream>-<phase>` open the stream they point into, and the page reads again
+by itself when a roadmap file changes. A stream, task or section that can't be read is named where it would stand, and the rest
+stays. An unknown roadmap answers 404.
 
-Opening a roadmap only reads. A step's GitHub pull request links show the cached state
-(`.dodd/cache/roadmap-prs.json`, or the newer Inbound GitHub result), and the summary card
-says how long ago it was checked, or that it was not. Its **Refresh** button asks `gh`
-(`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it says how many
-are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing refreshes
-them on a timer.
+Owner actions are not on this page: they are in Review ("Owner actions of roadmaps"), where questions are answered too.
+
+Opening a roadmap only reads. A step's GitHub pull request links show the cached state from two files,
+`.dodd/cache/roadmap-prs.json` and the Inbound GitHub result, read by one reader (`@dodd/roadmaps/pr-states`): the newer
+wins, and merged stays merged. A state older than a day says so. The header says how long ago it was checked, or that it was
+not. Its **Refresh** button asks `gh` (`POST /api/roadmaps/pr-status`, 25 pull requests a press, longest ago first, and it
+says how many are left; a merged one is not asked again) and says so when `gh` is missing, offline or refused. Nothing
+refreshes them on a timer.
 
 ### Tasks `/tasks`
 

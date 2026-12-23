@@ -188,24 +188,38 @@ try {
     check("wt land <path> counts as a target too (no error, no repeat)", !ctx.includes("moved again"), ctx);
   }
 
-  // ---------------------------------------------------------------- release hold: session start, guard ask
+  // ---------------------------------------------------------------- release hold: session start, guard
   check("prMerges: finds gh pr merge and its --repo / -R", JSON.stringify(prMerges("GH_TOKEN=$(gh auth token --user u) gh pr merge 71 --repo Dodd-Zone/dodd --merge && echo ok")) === '[{"repo":"dodd-zone/dodd"}]' && prMerges("gh pr merge 5 -R o/x")[0].repo === "o/x" && prMerges("gh pr view 5").length === 0 && prMerges("gh pr merge 3")[0].repo === null);
   const holdFor = (repo) => (repo === "o/x" ? { id: "N-1", at: "2026-11-08T10:00:00Z", data: { version: "1.2.0" }, session: A } : null);
-  const ask = holdDecision({ tool_name: "Bash", tool_input: { command: "gh pr merge 71 --repo o/x --merge" } }, { holdFor });
-  check("guard: with a hold, gh pr merge on that repo -> ask with the reason", ask?.decision === "ask" && /release 1\.2\.0 of o\/x/.test(ask.reason));
+  // The branch a pull request goes into decides. The lookup is injected here; the hook asks gh.
+  const looked = [];
+  const into = (base, command, session = B, tool_name = "Bash") => holdDecision({ tool_name, session_id: session, cwd: work, tool_input: { command } }, { holdFor, cwdRepo: () => "o/x", baseOf: (repo, number) => (looked.push(`${repo}#${number}`), base) });
+  const MERGE = "gh pr merge 71 --repo o/x --merge";
+  const toMain = into("main", MERGE);
+  check("guard: with a hold, a merge into main -> ask with the reason, the exact command and a code", toMain?.decision === "ask" && /#71 of o\/x into main, which publishes it\?/.test(toMain.reason) && toMain.reason.includes(MERGE) && /\(code [0-9a-f]{12}\)/.test(toMain.reason), JSON.stringify(toMain));
+  check("guard: ... and it looked up exactly that pull request", looked.join() === "o/x#71", looked.join());
+  check("guard: with a hold, a merge into stage -> ask for the session that prepares the release, deny for another", into("stage", MERGE, A)?.decision === "ask" && into("stage", MERGE)?.decision === "deny", JSON.stringify([into("stage", MERGE, A), into("stage", MERGE)]));
+  check("guard: with a hold, a merge into another branch -> allowed", into("feat/big", MERGE) === null);
+  check("guard: ... but not with --auto or --admin, or with an option not on the list", ["--auto", "--admin", "--delete-branch"].every((f) => into("feat/big", `${MERGE} ${f}`)?.decision === "deny"));
+  check("guard: with a hold, a branch that can't be looked up -> deny", ["", null, undefined].every((b) => into(b, MERGE)?.decision === "deny"));
+  const inexact = ["gh pr merge 71 --merge", "gh pr merge --repo o/x --merge", "gh pr merge feat/x --repo o/x", `cd /w && ${MERGE}`, `${MERGE} && echo ok`, `${MERGE} 2>&1`, `${MERGE}; gh pr merge 72 --repo o/x`, `GH_TOKEN=x ${MERGE}`, "gh pr merge $N --repo o/x", `${MERGE}\ngh pr merge 72 --repo o/x`];
+  looked.length = 0;
+  check("guard: with a hold, a merge that is not one exact command -> deny, whatever its branch, with no lookup", inexact.every((c) => into("feat/big", c, A)?.decision === "deny") && looked.length === 0, inexact.filter((c) => into("feat/big", c, A)?.decision !== "deny").join(" | "));
+  check("guard: ... and the reason names the exact form", /gh pr merge/.test(into("main", inexact[4])?.reason ?? "") && /release 1\.2\.0 of o\/x/.test(into("main", inexact[4]).reason), into("main", inexact[4])?.reason);
   check("guard: every spelling of the repo is the same repo", ["/", ".git", ".git/", ".git//", "//.git"].every((end) => ["o/x", "https://github.com/O/x"].every((repo) => prMerges(`gh pr merge 71 --repo ${repo}${end}`)[0].repo === "o/x")));
   check("guard: a GitHub address as --repo or -R is the same repo", ["o/x", "github.com/o/x", "GitHub.com/O/x", "https://github.com/o/x", "https://www.github.com/o/x.git", "git@github.com:o/x.git", "ssh://git@github.com:22/o/x"].every((v) =>
-    [`--repo ${v}`, `--repo=${v}`, `-R ${v}`, `-R${v}`].every((flag) => holdDecision({ tool_name: "Bash", tool_input: { command: `gh pr merge 71 ${flag} --merge` } }, { holdFor })?.decision === "ask")));
+    [`--repo ${v}`, `--repo=${v}`, `-R ${v}`, `-R${v}`].every((flag) => holdDecision({ tool_name: "Bash", tool_input: { command: `gh pr merge 71 ${flag} --merge` } }, { holdFor, baseOf: () => "" })?.decision === "deny")));
   check("guard: another repo -> allowed", holdDecision({ tool_name: "Bash", tool_input: { command: "gh pr merge 71 --repo o/y" } }, { holdFor }) === null);
-  check("guard: no --repo uses the directory's repo", holdDecision({ tool_name: "PowerShell", tool_input: { command: "gh pr merge 71" } }, { holdFor, cwdRepo: () => "o/x" })?.decision === "ask");
+  check("guard: no --repo uses the directory's repo", holdDecision({ tool_name: "PowerShell", tool_input: { command: "gh pr merge 71" } }, { holdFor, cwdRepo: () => "o/x", baseOf: () => "" })?.decision === "deny");
 
   let g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/x --merge" } });
   check("guard hook: without a hold, gh pr merge is allowed (no output)", g === null, JSON.stringify(g));
   appendNotice(st, { kind: "release.hold", repo: "o/x", text: "Core release 1.2.0 of o/x is being prepared by session aaaaaaaa. Do not merge PRs into stage until it is merged and finished.", session: A, data: { version: "1.2.0" } });
-  g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/x --merge" } });
-  check("guard hook: with a hold, gh pr merge into the held repo -> ask (not deny)", g?.hookSpecificOutput?.permissionDecision === "ask" && /Dodd release hold/.test(g.hookSpecificOutput.permissionDecisionReason), JSON.stringify(g));
+  // Not one exact command, so the hook answers without asking gh.
+  g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/x --merge && echo ok" } });
+  check("guard hook: with a hold, gh pr merge into the held repo -> deny", g?.hookSpecificOutput?.permissionDecision === "deny" && /Dodd release hold/.test(g.hookSpecificOutput.permissionDecisionReason), JSON.stringify(g));
   g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71" } });
-  check("guard hook: gh pr merge with no --repo in a checkout of the held repo -> ask", g?.hookSpecificOutput?.permissionDecision === "ask", JSON.stringify(g));
+  check("guard hook: gh pr merge with no --repo in a checkout of the held repo -> deny", g?.hookSpecificOutput?.permissionDecision === "deny", JSON.stringify(g));
   g = run(GUARD, [], { tool_name: "Bash", cwd: work, tool_input: { command: "gh pr merge 71 --repo o/y" } });
   check("guard hook: another repo -> allowed", g === null, JSON.stringify(g));
   const C = "cccccccc-3333-4333-8333-333333333333";
@@ -213,7 +227,7 @@ try {
   check("a session starting during a hold is told about it", ctx.startsWith(NOTICE_HEADER) && /being prepared/.test(ctx), ctx);
   ctx = ctxOf(run(HOOK, ["prompt"], { session_id: B, cwd: other, prompt: "x" }));
   check("the hold is not shown to a session on another repo", !/being prepared/.test(ctx), ctx);
-  // ---------------------------------------------------------------- the guard's questions in a checkout, by its origin
+  // ---------------------------------------------------------------- the guard's answers in a checkout, by its origin
   {
     const secret = "pw-selftest-1";
     const homePath = ["C:", "Users", "alice", "notes.txt"].join("\\"); // built here, so the repo's own leak scan does not flag this file
@@ -223,13 +237,13 @@ try {
     const shell = (command) => ({ session_id: B, cwd: dir, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
     const agy = (command) => ({ conversationId: B, cwd: dir, toolCall: { id: "tc-1", name: "run_command", args: { CommandLine: command } } });
     const [commit, prText, merge] = [`git commit -m "see ${homePath}"`, `gh pr create --title t --body "see ${homePath}"`, "gh pr merge 71 --merge"];
-    // Antigravity's hook asks about the release hold only.
+    // Antigravity's hook checks the release hold only.
     const cases = [[GUARD, [], shell, [commit, prText, merge]], [path.join(HERE, "codex-hook.mjs"), ["tool", "--ws", ws], shell, [commit, prText, merge]], [path.join(HERE, "agy-hook.mjs"), ["pre-tool-use", "--ws", ws], agy, [merge]]];
     const answers = (origin) => {
       git(dir, "remote", "set-url", "origin", origin);
       return cases.flatMap(([script, args, payload, commands]) => commands.map((command) => {
         const r = spawnSync(process.execPath, [script, ...args], { input: JSON.stringify(payload(command)), encoding: "utf8", env: { ...baseEnv(), DODD_OUTWARD_REPOS: "o/x" }, timeout: 30_000 });
-        return { asks: /outward-text guard|Dodd release hold/.test(r.stdout), text: `${path.basename(script)} ${command.slice(0, 12)}: ${r.stdout}${r.stderr}` };
+        return { stops: /outward-text guard|Dodd release hold/.test(r.stdout), text: `${path.basename(script)} ${command.slice(0, 12)}: ${r.stdout}${r.stderr}` };
       }));
     };
     const named = ["https://github.com/o/x", "work-github.com:o/x.git", "ssh://work-github.com/o/x", `https::https://user:${secret}${"@"}github.com/o/x`, `https://user:${secret}${"@"}example.org/https://github.com/o/x`, `https://user:${secret}${"@"}example.org/github.com/o/x.git`];
@@ -238,11 +252,11 @@ try {
     for (const [i, origin] of named.entries()) {
       const all = answers(origin);
       seen.push(...all);
-      check(`origin ${i + 1} of ${named.length} that reaches the repo: each question comes in each hook that has it`, all.length === 7 && all.every((r) => r.asks), all.filter((r) => !r.asks).map((r) => r.text).join(" | "));
+      check(`origin ${i + 1} of ${named.length} that reaches the repo: each block comes in each hook that has it`, all.length === 7 && all.every((r) => r.stops), all.filter((r) => !r.stops).map((r) => r.text).join(" | "));
     }
     for (const [i, origin] of silent.entries()) {
       const all = answers(origin);
-      check(`origin ${i + 1} of ${silent.length} on another host or in a local folder: no question`, all.every((r) => !r.asks), all.filter((r) => r.asks).map((r) => r.text).join(" | "));
+      check(`origin ${i + 1} of ${silent.length} on another host or in a local folder: no block`, all.every((r) => !r.stops), all.filter((r) => r.stops).map((r) => r.text).join(" | "));
     }
     git(dir, "remote", "set-url", "origin", named[3]);
     touchPresence(st, { session: "dddddddd-5555-4555-8555-555555555555", event: "prompt", cwd: dir });
