@@ -14,11 +14,11 @@ const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 const git = (dir, ...args) => ownGit(dir, args);
 
 /** A pack at `version`; `newer` is a release that its tags know already. */
-function pack(ws, id, version, { newer, label, host = ">=0.41.0 <1.0.0", pages = [], jobs = [] } = {}) {
+function pack(ws, id, version, { newer, label, description, host = ">=0.41.0 <1.0.0", pages = [], jobs = [], module = "" } = {}) {
   const dir = path.join(ws, "packs", id);
   put(path.join(dir, "package.json"), { name: id, version, private: true });
-  put(path.join(dir, "dodd.pack.yaml"), `schema: dodd.pack/1\nid: ${id}\n${label ? `label: ${label}\n` : ""}version: ${version}\npackApi: 1\nhost:\n  core: "${host}"\ncontributions:${[...pages.map((page) => `\n  - { id: ${page}, type: page, entry: modules/${id}/dodd.module.yaml }`), ...jobs.map((job) => `\n  - { id: ${job}, type: job, entry: modules/${id}/jobs/${job}/config.yaml }`)].join("") || " []"}\n`);
-  put(path.join(dir, "modules", id, "dodd.module.yaml"), `name: ${id}\ndescription: What ${id} does, in one sentence.\n${pages.length ? `contributes:\n  pages:\n${pages.map((page) => `    - { id: ${page}, label: ${page[0].toUpperCase()}${page.slice(1)}, snapshot: true }\n`).join("")}` : ""}`);
+  put(path.join(dir, "dodd.pack.yaml"), `schema: dodd.pack/1\nid: ${id}\n${label ? `label: ${label}\n` : ""}${description ? `description: ${description}\n` : ""}version: ${version}\npackApi: 1\nhost:\n  core: "${host}"\ncontributions:${[...pages.map((page) => `\n  - { id: ${page}, type: page, entry: modules/${id}/dodd.module.yaml }`), ...jobs.map((job) => `\n  - { id: ${job}, type: job, entry: modules/${id}/jobs/${job}/config.yaml }`)].join("") || " []"}\n`);
+  put(path.join(dir, "modules", id, "dodd.module.yaml"), `name: ${id}\ndescription: What ${id} does, in one sentence.\n${pages.length ? `contributes:\n  pages:\n${pages.map((page) => `    - { id: ${page}, label: ${page[0].toUpperCase()}${page.slice(1)}, snapshot: true }\n`).join("")}` : ""}${module}`);
   for (const job of jobs) put(path.join(dir, "modules", id, "jobs", job, "run.mjs"), "");
   for (const job of jobs) put(path.join(dir, "modules", id, "jobs", job, "config.yaml"), `name: ${job}\ndescription: A made-up job.\nfrequency: daily\ntime: "09:00"\ntimezone: UTC\ndisplay: { name: "${job}", label: "FX", color: "#888888" }\nrunner: node\nexec: { command: node, args: ["run.mjs"], base: job }\nallowedTools: []\nmodel: none\ntimeoutMin: 5\nenabled: false\nmanagedBy: jobs\ningestsExternalContent: false\noutputs: [.dodd/cache/${id}/${job}.json]\n`);
   git(path.dirname(dir), "init", "--quiet", id);
@@ -57,7 +57,10 @@ export function writeVersions(ws) {
     pack(ws, "disk-space", "0.3.0", { newer: "0.4.0", label: "Disk space" }),
     pack(ws, "maps", "3.0.0", { host: ">=9.0.0" }),
     pack(ws, "notes", "1.0.0"),
-    pack(ws, "worktrees", "2.1.0", { pages: ["trees"], jobs: ["tree-scan", "tree-cleanup"] }),
+    pack(ws, "worktrees", "2.1.0", {
+      description: "Keeps a checkout for each branch and adds `Stale` rows.", pages: ["trees"], jobs: ["tree-scan", "tree-cleanup"],
+      module: "requires:\n  secrets: [FX_TREES_TOKEN]\nconfig:\n  keepDays: { default: 14 }\n",
+    }),
   ];
   put(path.join(ws, "dodd.config.yaml"), `moduleRoots:\n${roots.join("")}jobs:\n  tree-scan: { enabled: true }\n`);
   writeOff(ws, "notes");

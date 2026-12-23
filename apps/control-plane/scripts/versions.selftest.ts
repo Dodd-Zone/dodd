@@ -235,7 +235,7 @@ test("the list as it is drawn", async () => {
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   const draw = (s: InstallStatus | null, states: PackStateRow[], query = "tab=versions", migrations: WaitingMigration[] = []) => {
     const view = {
-      rows: versionRows(s, states, [], {}, NOW), about: {}, core: [], packsRead: true, checkedAt: null, checkUnread: false, partial: [], counts: {}, asOf: new Date(NOW).toISOString(),
+      rows: versionRows(s, states, [], {}, NOW), packsRead: true, checkedAt: null, checkUnread: false, partial: [], counts: {}, asOf: new Date(NOW).toISOString(),
       install: s && { staging: s.staging, running: null, alerts: installAlerts(s), migrations, migrated: 3, unreleased: [], noneUnreleased: "Nothing", history: historyRows(s, NOW), packNotes: [] },
     } satisfies VersionsPage & object;
     return renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: "/system" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(VersionsList, { view })))));
@@ -260,5 +260,6 @@ test("the list as it is drawn", async () => {
   const unread = draw(null, [pack("backups", "disabled")]);
   assert.doesNotMatch(unread, /Update history|Up to date|Update now/);
   assert.match(unread, /Single-key shortcuts/, "what does not hang on the versions stays");
-  assert.match(draw(two, [], "tab=versions&pack=gone"), /Not installed/, "an address of a pack that is not there says so");
+  const [, panel = ""] = draw(two, [pack("backups")], "tab=versions&pack=backups").split('data-part="panel"');
+  assert.match(panel.replace(/<[^>]+>/g, " "), /Version 1\.4\.2[\s\S]*Loading backups/, "what the row knows stands in the panel while the rest is read");
 });

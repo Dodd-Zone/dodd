@@ -26,7 +26,7 @@
   },
   "apps/control-plane/app/packs/[pack]/[page]/page.tsx": {
     "dodd/legacy-class": {
-      "count": 8
+      "count": 5
     }
   },
   "apps/control-plane/app/packs/[pack]/not-found.tsx": {
@@ -330,6 +330,11 @@
       "count": 2
     }
   },
+  "apps/control-plane/components/packs/PackHostBar.tsx": {
+    "dodd/legacy-class": {
+      "count": 2
+    }
+  },
   "apps/control-plane/components/page/OldPanel.tsx": {
     "no-restricted-imports": {
       "count": 1
@@ -572,11 +577,6 @@
     },
     "dodd/raw-button": {
       "count": 1
-    }
-  },
-  "apps/control-plane/components/system/PackAbout.tsx": {
-    "dodd/legacy-class": {
-      "count": 32
     }
   },
   "apps/control-plane/components/tasks/PathList.tsx": {

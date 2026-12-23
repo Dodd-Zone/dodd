@@ -1,0 +1,125 @@
+// @selftest react-server
+// One row of System > Versions and updates with everything about it (lib/pages/version.ts), over a made-up workspace:
+//   - every kind of row: the core, a pack that runs, one that is off, one that does not fit this core, one that is not loaded, none;
+//   - a pack has its own settings only, and of its secrets the names and no value;
+//   - the list and the open row say the same, and the list sends neither a folder nor a setting;
+//   - of two packs with one name, each address opens its own.
+// Each source broken once is in versions-sources.selftest.ts, the browser in e2e/specs/36-versions-list.spec.mjs.
+//   node --conditions=react-server --import tsx scripts/version-record.selftest.ts   (from apps/control-plane)
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { registerHooks } from "node:module";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import type { loadVersion as Load } from "../lib/pages/version";
+import type { loadVersionsPage as LoadPage } from "../lib/pages/versions";
+// @ts-expect-error plain ESM fixture without type declarations
+import { CONTRACT_PACK_ID, installContractPack, writeMachineFile } from "../../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs";
+
+const fx = installContractPack("dodd-version-record-");
+const ws: string = fx.ws;
+const prior = process.env.DODD_HOME;
+const VALUE = "made-up-value-that-stays-in-the-env-file";
+let loadVersion: typeof Load;
+let loadVersionsPage: typeof LoadPage;
+let close = () => {};
+
+const put = (rel: string, text: string) => {
+  fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
+  fs.writeFileSync(path.join(ws, rel), text);
+};
+function pack(folder: string, { id = folder, host = ">=0.41.0 <1.0.0", more = "", module = `name: ${folder}\n` } = {}) {
+  put(`packs/${folder}/dodd.pack.yaml`, `schema: dodd.pack/1\nid: ${id}\nversion: 1.0.0\npackApi: 1\nhost:\n  core: "${host}"\n${more}`);
+  put(`packs/${folder}/modules/${folder}/dodd.module.yaml`, module);
+}
+
+before(async () => {
+  process.env.DODD_HOME = ws;
+  pack("fx-reader", {
+    more: "label: Reader\ndescription: Reads a folder and adds `Today` rows.\n",
+    module: "name: fx-reader\nrequires:\n  secrets: [FX_READER_TOKEN]\nconfig:\n  folder: { default: notes }\n  limit: { default: 5 }\n",
+  });
+  pack("fx-plain");
+  pack("fx-off");
+  pack("fx-ahead", { host: ">=9.0.0" });
+  pack("fx-damaged", { module: "name: 5\n" });
+  put(".env", `FX_READER_TOKEN=${VALUE}\n`);
+  put("dodd.config.yaml", `moduleRoots:\n${[CONTRACT_PACK_ID, "fx-reader", "fx-plain", "fx-off", "fx-ahead", "fx-damaged"].map((name) => `  - packs/${name}/modules\n`).join("")}`);
+  writeMachineFile(ws, "version: 1\npackOverrides:\n  fx-off: { enabled: false }\n");
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+  ({ loadVersion } = await import("../lib/pages/version"));
+  ({ loadVersionsPage } = await import("../lib/pages/versions"));
+  const { getJobsService } = await import("../lib/jobs");
+  close = () => getJobsService().close();
+});
+after(() => {
+  close();
+  if (prior === undefined) delete process.env.DODD_HOME;
+  else process.env.DODD_HOME = prior;
+  try {
+    fx.cleanup();
+  } catch (err) {
+    console.error(`cleanup: ${(err as Error).message}`);
+  }
+});
+const fact = (record: Awaited<ReturnType<typeof Load>>, label: string) => record.release.find((f) => f.label === label)?.value;
+
+test("every row opens, says what the list says, and has its own kind", async () => {
+  const page = await loadVersionsPage();
+  assert.equal(page.error, undefined);
+  const kinds: Record<string, string> = {};
+  for (const row of page.rows) {
+    const record = await loadVersion(row.id);
+    assert.equal(record.error, undefined, row.id);
+    assert.deepEqual(record.row, row, `${row.id}: the same as in the list`);
+    kinds[row.id] = record.kind;
+  }
+  assert.deepEqual(kinds, { core: "core", [CONTRACT_PACK_ID]: "pack", "fx-reader": "pack", "fx-plain": "pack", "fx-off": "off", "fx-ahead": "held", "fx-damaged": "unread" });
+  const sent = JSON.stringify(page);
+  for (const text of [path.basename(ws), "FX_READER_TOKEN", "fx-reader/modules"]) assert.ok(!sent.includes(text), `the list does not send ${text}`);
+});
+
+test("a pack that runs: what it says of itself, its pages, jobs, settings and the names of its secrets", async () => {
+  const notes = await loadVersion(CONTRACT_PACK_ID);
+  assert.deepEqual(notes.pages.map((p) => p.href), [`/packs/${CONTRACT_PACK_ID}/notes`]);
+  assert.deepEqual(notes.jobs?.map((j) => [j.name, j.last]), [["notes-digest", null]]);
+  assert.equal(fact(notes, "Installed"), "1.0.0");
+  assert.equal(fact(notes, "Release"), "Not a release checkout");
+
+  const reader = await loadVersion("fx-reader");
+  assert.equal(reader.row.name, "Reader");
+  assert.equal(reader.description, "Reads a folder and adds `Today` rows.");
+  assert.deepEqual(reader.modules, [{ name: "fx-reader", secrets: ["FX_READER_TOKEN"], config: [{ name: "folder", value: "notes" }, { name: "limit", value: "5" }] }]);
+  assert.deepEqual([reader.jobs, reader.pages, reader.partial], [[], [], []]);
+  assert.ok(!JSON.stringify(reader).includes(VALUE), "never the value of a secret");
+  const plain = JSON.stringify(await loadVersion("fx-plain"));
+  for (const other of ["FX_READER_TOKEN", "limit", "notes-digest"]) assert.ok(!plain.includes(other), `nothing of another pack: ${other}`);
+});
+
+test("a pack that does not run says why, and keeps its folder and its version", async () => {
+  const off = await loadVersion("fx-off");
+  assert.deepEqual([off.pages, off.jobs, off.modules], [[], [], []]);
+  assert.equal(path.basename(off.dir!), "fx-off");
+  const ahead = await loadVersion("fx-ahead");
+  assert.match(ahead.why ?? "", /outside the tested range >=9\.0\.0/);
+  const damaged = await loadVersion("fx-damaged");
+  assert.match(damaged.why ?? "", /fx-damaged/);
+  for (const record of [off, ahead, damaged]) assert.equal(fact(record, "Installed"), "1.0.0");
+  assert.ok(!`${ahead.why}${damaged.why}`.includes(path.basename(ws)), "without the folders of this PC");
+});
+
+test("the core, and one that is not there", async () => {
+  const core = await loadVersion("core");
+  assert.equal(core.dir, null);
+  assert.ok(fact(core, "Installed"));
+  assert.equal(fact(core, "Newest release"), "Not checked yet");
+  for (const id of ["never-there", "", "../core", "__proto__"]) assert.equal((await loadVersion(id)).missing, true, `${id} is not installed`);
+});
+
+test("two packs with one name: each address opens its own folder", async () => {
+  const { placedRows } = await import("../lib/version-rows");
+  const { placeOf } = await import("../lib/pages/versions");
+  const state = (dir: string) => ({ id: "same", version: "1.0.0", state: "active" as const, reasons: [], modules: [], dir, override: null, switchable: false, switchBlocked: null });
+  const placed = placedRows(null, [state("/packs/one"), state("/packs/two")]);
+  assert.deepEqual(["same", "same-2", "core"].map((id) => placeOf(placed, id)?.dir), ["/packs/one", "/packs/two", null]);
+});

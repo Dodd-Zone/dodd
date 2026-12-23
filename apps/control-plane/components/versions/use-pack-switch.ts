@@ -6,7 +6,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type { Switched } from "@/lib/pack-row";
+import { shownState, stillSo, type Switched } from "@/lib/pack-row";
 import type { VersionRow } from "@/lib/version-rows";
 import { refreshWhenBack } from "@/components/page/use-refresh";
 
@@ -23,6 +23,16 @@ export interface SwitchPress {
   message?: string;
   /** It did not work, or nobody knows. */
   failed?: "Not changed" | "Not known";
+}
+
+/** A row as it stands after the last press of its switch, until the page was read again, and what is still to be said of that press. */
+export function afterSwitch(row: VersionRow, readAt: string, press: SwitchPress | undefined): { row: VersionRow; said?: string } {
+  if (!row.switch || !press) return { row };
+  const read = row.switch.state;
+  const state = shownState(read, readAt, press.switched);
+  const said = press.failed || !press.switched || stillSo(read, readAt, press.switched) ? press.message : undefined;
+  if (state === read) return { row, said };
+  return { row: { ...row, switch: { state, blocked: null }, state: state === "disabled" ? { kind: "off", label: "Off" } : { kind: "done", label: "Turned on" }, reasons: [] }, said };
 }
 
 function inWords(on: boolean, { services = [], skippedFires, restartNote }: Answer): string {

@@ -70,7 +70,7 @@
   },
   "apps/control-plane/app/styles/packs.css": {
     "selector-disallowed-list": {
-      "count": 44
+      "count": 8
     }
   },
   "apps/control-plane/app/styles/page-frame.css": {

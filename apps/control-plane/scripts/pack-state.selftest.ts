@@ -183,6 +183,7 @@ async function main() {
     // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
     registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
     const { loadVersionsPage } = await import("../lib/pages/versions");
+    const { loadVersion } = await import("../lib/pages/version");
     const readFiles = () => fs.readdirSync(ws, { recursive: true, encoding: "utf8" }).sort().join("\n");
     const filesBefore = readFiles();
     const page = await loadVersionsPage();
@@ -190,9 +191,9 @@ async function main() {
     const listed = Object.fromEntries(page.rows.map((r) => [r.id, r]));
     assert.deepEqual([listed["fx-incompat"]?.state.label, listed["damaged-pack"]?.state.label], ["Not compatible", "Unavailable"]);
     assert.equal(listed[CONTRACT_PACK_ID]?.facts?.includes("page"), true, JSON.stringify(listed[CONTRACT_PACK_ID]));
-    assert.deepEqual(page.rows.filter((r) => r.id !== "core" && !page.about[r.id]), [], "a panel for each");
-    assert.equal(page.about[CONTRACT_PACK_ID]?.kind, "pack");
-    assert.equal(page.about["fx-incompat"]?.kind, "unavailable");
+    for (const { id } of page.rows) assert.equal((await loadVersion(id)).row?.id, id, "each one opens");
+    assert.equal((await loadVersion(CONTRACT_PACK_ID)).kind, "pack");
+    assert.equal((await loadVersion("fx-incompat")).kind, "held");
     assert.equal(readFiles(), filesBefore, "reading the page writes nothing");
     // One store that can't be read is named, and the rest is shown.
     writeMachineFile(ws, "version: 1\npackOverrides: [\n");
