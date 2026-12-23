@@ -28,6 +28,9 @@ export function readFeedAddress(projects: readonly string[], source: FilterSourc
 /** Something is chosen in the toolbar. */
 export const isNarrowed = ({ q, type, project, who }: FeedValues) => Boolean(q || type.length || project.length || who.length);
 
+/** The filters of `read`, the values some rows were read for: without how many were asked for. */
+export const filtersOf = (read: string) => JSON.stringify({ ...(JSON.parse(read || "{}") as Partial<FeedValues>), limit: undefined });
+
 /** A piece of a sentence: a key or a job's name (`key`), or the word of a failed run. */
 export interface Part { text: string; as?: "key" | "failed" }
 /** What the question of a row became, where its own record says it. */

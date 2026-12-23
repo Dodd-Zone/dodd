@@ -245,6 +245,130 @@ flow("feed.new-events", { server: "empty" }, async ({ page, phone, go }) => {
   });
 });
 
+/** What a reader has before them: the first row in view, by its event, and where it stands. */
+const inView = (page, phone) => page.evaluate((s) => {
+  const top = document.querySelector(s).getBoundingClientRect().top;
+  const row = [...document.querySelectorAll(".feed .dodd-row")].find((r) => r.getBoundingClientRect().top >= top);
+  return [row.querySelector("a").dataset.event, Math.round(row.getBoundingClientRect().top)];
+}, phone ? ".app" : ".page-container");
+const scrollTo = (page, phone, to) => page.locator(phone ? ".app" : ".page-container").evaluate((e, y) => { e.scrollTop = y; }, to);
+const byEvent = (page, id) => page.locator(".feed .dodd-row", { has: page.locator(`[data-event="${id}"]`) });
+
+const arrive = async (page, n, words) => { for (let i = 0; i < n; i++) add(`${words} ${i}`); await row(page, `${words} ${n - 1}`).waitFor({ state: "attached" }); };
+/** Opens the page and waits until it follows the log. */
+const follow = async (page, go, at) => {
+  const follows = page.waitForResponse((r) => r.url().endsWith("/api/feed/events"));
+  await go(url(at));
+  await follows;
+};
+
+// After "Show more", before anything else is touched.
+flow("feed.place-after-more", { server: "empty" }, ({ page, phone, go }) => restoring(async () => {
+  await follow(page, go);
+  await total(page, 50);
+  await page.getByRole("button", { name: "Show more" }).press("Enter");
+  await total(page, 100);
+  await page.waitForTimeout(300); // the browser's own scroll events are over
+  const was = await inView(page, phone);
+  await arrive(page, 1, "After more");
+  assert.deepEqual(await inView(page, phone), was);
+}));
+
+// New rows don't push out the last ones: the one with the focus, and the ones somebody has come down to.
+flow("feed.place-at-the-end", { server: "empty" }, ({ page, phone, go }) => restoring(async () => {
+  await follow(page, go);
+  await total(page, 50);
+  const last = links(page).last();
+  const id = await last.getAttribute("data-event");
+  await last.focus();
+  const top = await topOf(byEvent(page, id));
+  await arrive(page, 1, "One pushes");
+  assert.deepEqual([await page.evaluate(() => document.activeElement.dataset.event), await byEvent(page, id).count()], [id, 1], "the last row is still there, with the focus");
+  assert.equal(await topOf(byEvent(page, id)), top);
+  await page.evaluate(() => document.activeElement.blur());
+  const was = await inView(page, phone);
+  await arrive(page, 25, "Many push");
+  assert.deepEqual(await inView(page, phone), was, "25 at once");
+  // More than a page at once: the rows between are read too, so nothing is left out unseen.
+  await arrive(page, 60, "A flood");
+  assert.deepEqual(await inView(page, phone), was, "60 at once");
+  const times = await page.locator(".feed .dodd-row time").evaluateAll((all) => all.map((t) => t.dateTime));
+  assert.deepEqual(times, [...times].sort().reverse());
+  assert.equal(await rows(page).filter({ hasText: /One pushes|Many push|A flood/ }).count(), 86);
+  // Read anew, the limit counts again.
+  await go(url());
+  await total(page, 50);
+}));
+
+// The room that a short list got below goes when it is not needed.
+flow("feed.place-room", { server: "empty" }, ({ page, go }) => restoring(async () => {
+  await follow(page, go, "?q=points");
+  await total(page, 1);
+  await links(page).first().focus();
+  await arrive(page, 4, "More points");
+  const room = () => page.locator(".feed").evaluate((e) => e.style.paddingBlockEnd);
+  assert.notEqual(await room(), "");
+  await search(page).fill("nova");
+  await total(page, 43);
+  assert.equal(await room(), "");
+}));
+
+flow("feed.back-after-events", desktop, async ({ page, go }) => {
+  await restoring(async () => {
+    await go(url());
+    await scrollTo(page, false, 800);
+    const link = links(page).nth(20);
+    await link.click();
+    await openedRow(page);
+    add("While a record was open");
+    await page.goBack();
+    await row(page, "While a record was open").waitFor({ state: "attached" });
+  });
+});
+
+flow("feed.slow-answers", desktop, async ({ page, go }) => {
+  await page.route((u) => u.pathname === "/activity" && u.searchParams.has("_rsc"), async (r) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await r.continue().catch(() => {});
+  });
+  const settled = async (n) => {
+    await total(page, n);
+    await eventually(async () => assert.equal(await page.locator(".feed").getAttribute("aria-busy"), "false"));
+  };
+  for (const change of [async () => { await page.keyboard.type("x"); await page.keyboard.press("Backspace"); }, () => page.keyboard.type(" ")]) {
+    await go(url());
+    await total(page, 50);
+    await search(page).fill("nova");
+    await page.waitForTimeout(500); // the read is under way
+    await change();
+    await settled(43);
+  }
+});
+
+flow("feed.midnight", desktop, async ({ page, go }) => {
+  const heads = () => page.locator(".feed").getByRole("heading", { level: 2 }).allTextContents();
+  await page.clock.install();
+  await go(url());
+  assert.deepEqual((await heads()).slice(0, 2), ["Today", "Yesterday"]);
+  await page.clock.fastForward("24:00:00");
+  await eventually(async () => assert.equal((await heads())[0], "Yesterday"));
+  assert.match((await heads())[1], /^\d+ [A-Z]/);
+});
+
+flow("feed.end", desktop, async ({ page, go }) => {
+  const file = logOf(main.ws);
+  await restoring(async () => {
+    const many = Array.from({ length: 520 }, (_, i) => JSON.stringify({ at: new Date(Date.now() - 60_000 - i * 1000).toISOString(), kind: "inbox.captured", ref: `inbox/m-${i}.md`, title: `Many ${i}` }));
+    fs.appendFileSync(file, `${many.join("\n")}\n`);
+    await go(url("?limit=450"));
+    await total(page, 450);
+    await page.getByRole("button", { name: "Show more" }).press("Enter");
+    await total(page, 500);
+    await page.getByText(/These are the newest 500 events/).waitFor();
+    assert.match(await focused(page), /newest 500 events/);
+  });
+});
+
 flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
   await go(url("?q=nothing-has-this"));
   await page.getByText("No events match these filters").waitFor();
@@ -264,6 +388,9 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
     await go(`/activity${address}`);
     await page.getByText(words, { exact: true }).waitFor();
   }
+
+  await go(url("?who=me&q=nothing-has-this"));
+  await page.getByText("No events match these filters").waitFor();
 
   // A source that can't be read is named, and the others stay.
   const receipt = path.join(main.ws, ".dodd", "updates", "history", "b.json");

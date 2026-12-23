@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { NavigationLike } from "@/lib/use-detail-param";
 
 const EVENT = "a[data-event]";
@@ -16,35 +16,50 @@ function scrollerOf(el: HTMLElement): HTMLElement {
  * - New rows come in at the top. The browser keeps a scrolled page still, but not one at its very top, and not when a row leaves the middle
  *   for the top (a job that ran again). So the row under the pointer, else the one with the focus, else the first in view stays where it is.
  * - The page kit finds the row to go Back to by its address, and several events can have the same record: this one goes by the event.
- * `asks`: what the address asks for. After a change of it the rows are others, and nothing is held.
+ * `chosen`: the filters the rows were read for. With others the rows are others, and nothing is held.
+ * The answer says whether somebody is on a row or has gone down the list.
  */
-export function useFeedPlace(root: RefObject<HTMLElement | null>, asks: string | undefined) {
-  const held = useRef<{ row: Element; top: number } | null>(null);
-  useEffect(() => { held.current = null; }, [asks]);
+export function useFeedPlace(root: RefObject<HTMLElement | null>, chosen: string | undefined): () => boolean {
+  /** The row to keep, and after it the others in view, for when it goes away itself. */
+  const held = useRef<{ row: Element; top: number }[]>([]);
+  const start = useRef<() => void>(undefined);
 
   useLayoutEffect(() => {
     const page = root.current!;
     const rows = page.querySelector<HTMLElement>("[data-part='rows']")!;
     const scroller = scrollerOf(page);
     const topOf = (row: Element) => row.getBoundingClientRect().top - rows.getBoundingClientRect().top;
+    /** Scrolls to `top`. A list that does not reach that far gets the room for it below, and only as long as it needs it. */
+    const scrollTo = (top: number) => {
+      page.style.paddingBlockEnd = "";
+      const short = top - (scroller.scrollHeight - scroller.clientHeight);
+      if (top > 0 && short > 0) page.style.paddingBlockEnd = `${parseFloat(getComputedStyle(page).paddingBlockEnd) + short + Math.max(0, scroller.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom)}px`;
+      scroller.scrollTop = top;
+    };
     const hold = () => {
-      const edge = scroller.getBoundingClientRect().top;
-      const row = rows.querySelector(".dodd-row:hover") ?? rows.querySelector(".dodd-row:focus-within")
-        ?? (scroller.scrollTop > 0 ? Array.from(rows.querySelectorAll(".dodd-row")).find((r) => r.getBoundingClientRect().bottom > edge) : null);
-      held.current = row ? { row, top: topOf(row) } : null;
+      const { top, bottom } = scroller.getBoundingClientRect();
+      const inView = Array.from(rows.querySelectorAll(".dodd-row")).filter((r) => { const at = r.getBoundingClientRect(); return at.bottom > top && at.top < bottom; });
+      const on = inView.find((r) => r.matches(":hover")) ?? inView.find((r) => r.matches(":focus-within"));
+      held.current = (on ? [on, ...inView] : scroller.scrollTop > 0 ? inView : []).map((row) => ({ row, top: topOf(row) }));
     };
     const changed = new MutationObserver(() => {
-      const was = held.current;
-      const by = was?.row.isConnected ? topOf(was.row) - was.top : 0;
-      if (Math.abs(by) >= 1) {
-        const short = scroller.scrollTop + by - (scroller.scrollHeight - scroller.clientHeight);
-        // A list that does not fill the page can't be scrolled: it gets the room for it.
-        if (short > 0) page.style.paddingBlockEnd = `${parseFloat(getComputedStyle(page).paddingBlockEnd) + short + Math.max(0, scroller.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom)}px`;
-        scroller.scrollTop += by;
-      }
-      if (was) hold();
+      const was = held.current.find(({ row }) => row.isConnected);
+      const by = was ? topOf(was.row) - was.top : 0;
+      if (Math.abs(by) >= 1) scrollTo(scroller.scrollTop + by);
+      hold();
     });
     changed.observe(rows, { childList: true, subtree: true });
+    // A day that is folded, another width: the rows stand elsewhere, and no row is new.
+    const resized = new ResizeObserver(hold);
+    resized.observe(rows);
+    const scrolled = () => {
+      if (page.style.paddingBlockEnd) scrollTo(scroller.scrollTop);
+      hold();
+    };
+    start.current = () => {
+      page.style.paddingBlockEnd = "";
+      hold();
+    };
 
     const goBack = (to: Element | null) => {
       const left = sessionStorage.getItem(leftKey());
@@ -63,14 +78,19 @@ export function useFeedPlace(root: RefObject<HTMLElement | null>, asks: string |
     rows.addEventListener("pointerleave", hold);
     rows.addEventListener("focusin", focused);
     rows.addEventListener("click", leave, true);
-    scroller.addEventListener("scroll", hold, { passive: true });
+    scroller.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       changed.disconnect();
+      resized.disconnect();
       rows.removeEventListener("pointerover", hold);
       rows.removeEventListener("pointerleave", hold);
       rows.removeEventListener("focusin", focused);
       rows.removeEventListener("click", leave, true);
-      scroller.removeEventListener("scroll", hold);
+      scroller.removeEventListener("scroll", scrolled);
     };
   }, [root]);
+
+  // Before the observer hears of the new rows, which then stand where they are held.
+  useLayoutEffect(() => start.current?.(), [chosen]);
+  return () => held.current.length > 0;
 }
