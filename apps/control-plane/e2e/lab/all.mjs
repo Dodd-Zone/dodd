@@ -20,7 +20,7 @@ export function labAll(part, parts) {
     const code = await new Promise((resolve, reject) => lab.on("error", reject).on("close", resolve));
     console.log(said);
     const bad = said.split("\n").filter((line) => line.startsWith("FAIL ") || line.includes(", with an error in the browser: "));
-    for (const line of bad) await t.test(line, () => assert.fail("see its name"));
+    for (const line of bad) await t.test(line.replace(/^\S+ +/, "").replace(/ \(\d+ ms\)/, ""), () => assert.fail("see its name"));
     assert.match(said, /^lab: \d+ of \d+ states reached$/m, `lab.mjs ended before its last state, exit code ${code}`);
     assert.ok(code === 0 || bad.length, `exit code ${code}`);
   });
