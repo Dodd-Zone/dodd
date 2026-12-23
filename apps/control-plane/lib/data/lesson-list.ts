@@ -1,6 +1,6 @@
 // The lessons as the Lessons page lists them: each one once, also the ones that no session gets because they wait for your approval, with
 // how often sessions got it, how often its problem came back and what is wrong with its file. Each source is read once and nothing is
-// written, the lesson index included. The candidate queue and the approvals have their own reader (lessons.ts).
+// written, the lesson index included. The approvals have their own reader (lessons.ts).
 // Pinned by scripts/lessons-read.selftest.ts.
 import "server-only";
 import fs from "node:fs";
@@ -48,8 +48,10 @@ export interface ListedLesson {
 }
 export interface LessonList {
   lessons: ListedLesson[];
-  /** What waits for you: candidates to decide, and changes to approve. `null`: not known. */
-  waiting: { candidates: number | null; approvals: number };
+  /** The ids of what waits for you in Review: candidates to decide, and changes to approve. `null`: not known. */
+  waiting: { candidates: string[] | null; approvals: string[] };
+  /** What the last intake could not read, each file once: the rest of it became candidates. */
+  intake: { name: string; reason: string }[];
   activation: ActivationStatus["status"];
   unreadable: PageError[];
 }
@@ -178,8 +180,10 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
         : `Its approval in .dodd/lessons/activations.json is damaged, so no session gets it. Approve it again in Review, then retry.`,
     });
   }
+  const faulty = [queue?.intake?.errors ?? []].flat().filter((e) => typeof e?.path === "string");
   return {
     lessons: rows, activation: activation.status, unreadable,
-    waiting: { candidates: queue ? queue.items.filter((i) => i.status === "pending").length : null, approvals: pending.length },
+    waiting: { candidates: queue ? queue.items.filter((i) => i.status === "pending").map((i) => i.cid) : null, approvals: pending.map((p) => p.id) },
+    intake: [...new Set(faulty.map((e) => e.path))].map((name) => ({ name, reason: faulty.filter((e) => e.path === name).map((e) => (typeof e.error === "string" && e.error) || "it could not be read").join("; ") })),
   };
 }

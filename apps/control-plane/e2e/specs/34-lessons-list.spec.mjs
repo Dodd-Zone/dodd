@@ -82,8 +82,8 @@ flow("lessons.list", { server: "empty" }, async ({ page, phone, go }) => {
     const over = await rows(page).evaluateAll((all) => all.filter((r) => r.querySelector(".dodd-key").getBoundingClientRect().right > r.querySelector("[data-part='title']").getBoundingClientRect().left).length);
     assert.equal(over, 0, "a long id does not run into the title");
   }
-  assert.equal(await page.getByRole("link", { name: "2 lesson candidates wait" }).getAttribute("href"), "/library/lessons?tab=queue");
-  assert.equal(await page.getByRole("link", { name: "2 changes wait for approval" }).getAttribute("href"), "/review/lessons");
+  assert.equal(await page.getByRole("link", { name: "2 lesson candidates wait" }).getAttribute("href"), "/review?kind=candidate");
+  assert.equal(await page.getByRole("link", { name: "2 changes wait for approval" }).getAttribute("href"), "/review?kind=lesson");
   await expectAccessible(page);
 
   const first = await links(page).first().textContent();
@@ -165,21 +165,26 @@ flow("lessons.address", desktop, async ({ page, go }) => {
   await page.goBack();
   await eventually(() => assert.equal(page.url(), "about:blank", "filters are no steps of Back"));
 
-  // The tabs of the page before this one. The queue is no filter: it has its own page.
+  // The tabs of the page before this one. What waited there is decided in Review.
   for (const [old, now] of [["?tab=lessons", ""], ["?tab=recurring", "?status=recurring"], ["?tab=recurring&suggested=accept", "?status=recurring"]]) {
     await go(url(old));
     await eventually(() => assert.equal(page.url(), url(now), old));
     await expectCount(page);
   }
-  for (const old of ["?tab=queue", "?candidate=c1", "?candidate=c2", "?suggested=none"]) {
-    await go(url(old));
-    await page.getByRole("list", { name: "Lesson candidates" }).getByText("Ask before a refund above the limit").waitFor();
-    assert.equal(query(page), old);
+  await go(url("?tab=queue"));
+  assert.equal(new URL(page.url()).pathname, "/review");
+  await rows(page).filter({ hasText: "Ask before a refund above the limit" }).waitFor();
+  assert.equal(await rows(page).count(), 2, "only the candidates");
+  for (const old of [url("?candidate=c2"), url("?tab=queue&candidate=c2"), `${dashboard.base}/review/candidate/c2`]) {
+    await go(old);
+    assert.equal(new URL(page.url()).searchParams.get("item"), "candidate:c2", old);
+    await page.locator(".dodd-panel").getByRole("heading", { name: "Name the bank in every alert" }).waitFor();
   }
-  await go(`${dashboard.base}/review/candidate/c2`);
-  await eventually(() => assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { tab: "queue", candidate: "c2" }));
-  await page.getByRole("complementary", { name: "Candidate" }).getByText("It came up twice.").waitFor();
-  await page.getByRole("link", { name: "← Back to the lessons" }).click();
+  // From the list, and Back.
+  await go(url());
+  await page.getByRole("link", { name: "2 lesson candidates wait" }).click();
+  await rows(page).filter({ hasText: "Name the bank in every alert" }).waitFor();
+  await page.goBack();
   await eventually(() => assert.equal(page.url(), url()));
   await go(url("?lesson=never-there"));
   await panel(page).getByText("There is no lesson with this name").waitFor();
@@ -229,7 +234,8 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
 
     await row(page, "check-eu-vat-rounding").click();
     await panel(page).getByRole("link", { name: "Review", exact: true }).click();
-    await page.waitForURL((u) => u.pathname === "/review/lessons" && u.searchParams.get("lesson") === "check-eu-vat-rounding");
+    await page.waitForURL((u) => u.pathname === "/review" && u.searchParams.get("item") === "lesson:check-eu-vat-rounding");
+    await page.locator(".dodd-panel").getByRole("heading", { name: "Round EU VAT line items at invoice total" }).waitFor();
   });
 });
 
@@ -306,7 +312,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       assert.match(await said(page, CUTOFF), /– deliveries – recurrences – .*Unknown$/);
       assert.deepEqual(await expectCount(page), [11, 11]);
       assert.ok(!/ in 14 days/.test(await page.locator(".topbar").innerText()), "no sum of what is not known");
-      await page.getByRole("link", { name: "Lesson candidates", exact: true }).waitFor();
+      assert.equal(await page.getByRole("link", { name: /lesson candidate/ }).count(), 0, "how many wait is not known, and the message above says so");
       assert.ok(!(await text()).includes(root), "no path of this computer");
 
       fs.writeFileSync(approvals, "{");

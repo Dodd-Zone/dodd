@@ -36,7 +36,7 @@ test("the lessons are read once and as they are", async () => {
     ["unused", "audit-legacy-csv-exporter", 0, 0], ["unused", "verify-helix-archive-bucket", 0, 0],
     ["inactive", "split-dead-letter-replays", 0, 0],
   ]);
-  assert.deepEqual([page.counts, page.waiting], [{ lessons: 11, deliveries: 139 }, { candidates: 2, approvals: 2 }]);
+  assert.deepEqual([page.counts, page.waiting], [{ lessons: 11, deliveries: 139 }, { candidates: ["c1", "c2"], approvals: ["check-eu-vat-rounding", "name-the-ledger"] }]);
   const lesson = (id: string, rows = page.rows) => rows.find((l) => l.id === id)!;
   assert.deepEqual([lesson("check-eu-vat-rounding").waits, lesson("check-eu-vat-rounding").rung], ["change", 2], "sessions get the approved version, so that is shown");
   assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { next: 4, reason: "recurred 1 time after it was injected: the reminder alone is not enough", auto: true });
@@ -101,11 +101,17 @@ test("the lessons are read once and as they are", async () => {
 
   // The queue: the candidates and what came back.
   broken("no queue", missing(queue!), (read) => {
-    assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [[], 0, "working", 0]);
+    assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [[], [], "working", 0]);
   });
   const shape = JSON.stringify({ ...JSON.parse(fs.readFileSync(queue!, "utf8")), recurrences: { [CUTOFF]: [null] } });
   for (const put of [...shut, text("{"), text("[]"), text(shape)]) broken("the queue is shut or damaged", put(queue!), (read) => {
     assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [["Candidates and recurrences"], null, "unknown", null]);
+  });
+
+  // What the last intake could not read: each file once, with all that is wrong with it. An entry of another shape hides nothing.
+  const errors = [{ path: "missions/a/summary.md", error: "title is required" }, { path: "missions/b/summary.md", error: "Could not read source" }, { path: "missions/a/summary.md", error: "summary is required" }, null, { path: "missions/c/summary.md" }];
+  broken("an intake with errors", text(JSON.stringify({ ...JSON.parse(fs.readFileSync(queue!, "utf8")), intake: { at: new Date().toISOString(), errors } }))(queue!), (read) => {
+    assert.deepEqual([names(read), read.waiting.candidates, read.intake], [[], ["c1", "c2"], [{ name: "missions/a/summary.md", reason: "title is required; summary is required" }, { name: "missions/b/summary.md", reason: "Could not read source" }, { name: "missions/c/summary.md", reason: "it could not be read" }]]);
   });
 
   // The approvals: without them no session gets a lesson, and each one is there and waits, with its true numbers.
@@ -150,7 +156,7 @@ test("the lessons are read once and as they are", async () => {
   const places = (id: string) => [...shut.map((put) => put.bind(null, lessonFile(ws, id))), ...(root ? [] : [held.bind(null, path.dirname(lessonFile(ws, id)))])];
   for (const put of places(PRS)) broken("an approved lesson is shut", put(), (read) => {
     const l = lesson(PRS, read.lessons);
-    assert.deepEqual([names(read), read.waiting.approvals, l.state, l.waits, l.deliveries, l.writable], [[PRS], 2, "working", undefined, 41, false]);
+    assert.deepEqual([names(read), read.waiting.approvals.length, l.state, l.waits, l.deliveries, l.writable], [[PRS], 2, "working", undefined, 41, false]);
     assert.match(l.problem!, /^Its file can't be read: the system says E[A-Z]+$/);
     assert.match(read.unreadable[0]!.reason, /^content\/vault\/lessons\/prefer-small-prs\/README\.md can't be read: the system says E[A-Z]+\. Sessions get the approved version\. Check the file, then retry\.$/);
   });

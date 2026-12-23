@@ -33,7 +33,7 @@ test("the Lessons list and its panel", async () => {
   const { PathnameContext, SearchParamsContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
   const router = { refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} };
   const draw = (query = "", over: Partial<LessonsPage> = {}) => {
-    const view = { rows: ROWS, waiting: { candidates: 2, approvals: 1 }, activation: "ok" as const, partial: [], counts: {}, asOf: new Date(NOW).toISOString(), ...over };
+    const view = { rows: ROWS, waiting: { candidates: ["c1", "c2"], approvals: ["changed"] }, intake: [], activation: "ok" as const, partial: [], counts: {}, asOf: new Date(NOW).toISOString(), ...over };
     const html = renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: "/library/lessons" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(LessonsList, { view })))));
     const [list, panel = ""] = html.split('data-part="panel"');
     const words = (s: string) => s.replace(/<span[^>]*class="dodd-tip".*?<\/span>/g, "").replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
@@ -57,10 +57,13 @@ test("the Lessons list and its panel", async () => {
   assert.equal(all.html.match(/<details[^>]*data-variant="group"[^>]*open/g)?.length, 6, "every group is open");
   assert.deepEqual([draw("status=recurring").count, draw("category=topic").count, draw("q=summary+never").count, draw("status=unknown").count], ["1 of 8", "1 of 8", "1 of 8", "1 of 8"]);
 
-  assert.match(all.html, /href="\/library\/lessons\?tab=queue"[^>]*>.*?2 lesson candidates wait</);
-  assert.match(all.html, /href="\/review\/lessons"[^>]*>.*?1 change waits for approval</);
-  const none = draw("", { waiting: { candidates: null, approvals: 0 } });
-  assert.ok(none.list.includes("Lesson candidates") && !none.html.includes('href="/review/lessons"'), "the queue can always be reached");
+  assert.match(all.html, /href="\/review\?kind=candidate"[^>]*>.*?2 lesson candidates wait</);
+  assert.match(all.html, /href="\/review\?kind=lesson&amp;item=lesson%3Achanged"[^>]*>.*?1 change waits for approval</, "one alone opens at once");
+  assert.match(draw("", { waiting: { candidates: ["c1"], approvals: ["changed", "new-one"] } }).html, /item=candidate%3Ac1"[^>]*>.*?1 lesson candidate waits<.*href="\/review\?kind=lesson"[^>]*>.*?2 changes wait for approval</);
+  for (const candidates of [null, []]) assert.ok(!draw("", { waiting: { candidates, approvals: [] } }).html.includes('href="/review'), "nothing that waits, or not known: no line");
+  const intake = draw("", { intake: [{ name: "missions/a/summary.md", reason: "title is required" }] }).list;
+  assert.match(intake, /1 session log or report could not be read for new lessons\. Correct what is named, and the next intake reads it again .*missions\/a\/summary\.md.*title is required/);
+  assert.ok(!all.list.includes("could not be read"));
   assert.ok(!all.list.includes("paused"));
   for (const activation of ["none", "corrupt"] as const) assert.match(draw("", { activation }).list, /Lessons are paused: .* Review/);
   assert.ok(!draw("", { activation: "none", rows: [] }).list.includes("paused"), "without a lesson nothing is paused");
@@ -70,7 +73,10 @@ test("the Lessons list and its panel", async () => {
   assert.ok(!back.includes("Review"));
   const waits = draw("lesson=new-one");
   assert.ok(waits.panel.includes("No session gets it before you approve it.") && !waits.panel.includes("Verified"), waits.panel);
-  assert.ok(waits.html.includes('href="/review/lessons?lesson=new-one"'));
+  const toReview = (html: string) => /href="([^"]*)"[^>]*>Review</.exec(html.split('data-part="panel"')[1]!)?.[1];
+  assert.equal(toReview(waits.html), "/review?kind=lesson&amp;item=lesson%3Anew-one");
+  for (const activation of ["none", "corrupt"] as const) assert.equal(toReview(draw("lesson=new-one", { activation }).html), "/review/lessons", "while lessons are paused Review has no single one");
+  assert.ok(waits.html.includes('href="/review?kind=lesson&amp;item=lesson%3Anew-one"'));
   const changed = draw("lesson=changed").panel;
   assert.ok(changed.includes("Verified") && changed.includes("Review") && !changed.includes("Escalate"), "a lesson with a change that waits can be verified, but not made stronger");
   // No press that can't work: the file is not valid, can't be read, or is gone.

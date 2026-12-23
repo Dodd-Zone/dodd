@@ -950,14 +950,12 @@ title, how it is delivered, its deliveries in 14 days, its recurrences, and when
 - **What can't be read** is named above the rows: a lesson file that is not valid, the log of the deliveries
   (`.dodd/lessons/fired.jsonl`) or the queue. The numbers that come from it are "–", and the lesson's state is "Unknown".
   While lessons are paused, a line says so and every lesson waits for approval. Opening the page writes nothing.
-- **Candidates** (`?tab=queue`, linked above the list with their number): queued by the lessons-intake job. Edit each one, then Accept,
-  Merge into a lesson, or Reject. Each shows where it came from (copy the full
-  path, or show it in Explorer), its detail, and a suggestion when `dodd:improve`
-  left one: **Use the suggested draft** fills the fields. `?suggested=<action>`
-  filters by the suggested action. Below them, **Held back (n)** lists the new
-  candidates the weekly budget did not offer yet (at most 5 are offered in any
-  7 days), in the order they will be offered, each with **Admit now**; a
-  candidate seen in several sessions says so ([lessons.md](lessons.md), "The queue").
+- **What waits** is decided in Review and only linked above the list, with its number: the lesson candidates
+  (`/review?kind=candidate`) and the changes of lessons (`/review?kind=lesson`). A single one opens at once. The old
+  addresses of the queue (`?tab=queue`, `?candidate=<id>`) lead there. A candidate isn't edited on the page any more: Accept writes
+  its own wording, "Ask for changes" sends a note, and `lessons.mjs accept` takes other texts (`--use-suggestion`: the advised ones).
+- **What the last intake could not read** is named above the list, file by file, with the reason
+  ([lessons.md](lessons.md), "The queue").
 - **Lesson approval** moved to Review in v0.53 (Q84): `/review/lessons` (frames 0161 and
   0129); `/library/lessons?tab=pending` redirects there, and a line above the Lessons list links there. The waiting changes are a narrow
   list; the selected one (`?lesson=<id>`, else the first) sits beside it (on a phone it opens on
@@ -2062,7 +2060,7 @@ notice; newest first within a severity.
 | `tasks:ready-for-agent` | notice | Owner `ai`, a status in the `open` category, with a `## Brief`. |
 | `sessions:untracked` | notice | Untracked interactive sessions in the last 7 days. |
 | `lesson:<id>:recurred` | attention | A lesson's problem came back after the lesson was injected in that session. Opens the recurring lessons. |
-| `lessons:candidates` | notice | Lesson candidates waiting on the Lessons page. |
+| `lessons:candidates` | notice | Lesson candidates waiting in Review. |
 | `lessons:approvals` | notice | Lesson changes waiting for approval. Opens Review > Lessons. |
 | `lessons:errors` | notice | Lesson files that do not validate (left out of the hooks). |
 | `reports:today` | notice | Unread reports dated today. |

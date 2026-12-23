@@ -121,7 +121,7 @@ export function ProposalCard(p: ProposalCardProps) {
           : action === "task"
             ? `Task ${ref} created.`
             : action === "lesson"
-              ? "Queued on the Lessons page."
+              ? "It waits in Review now, as a lesson candidate."
               : action === "merge"
                 ? "Merged."
                 : action === "done"
