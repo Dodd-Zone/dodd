@@ -449,8 +449,8 @@ callers may supply `maxChars`, `limit` (search), `word=1` (search and context),
 /api/project-context?action=read&project=BUDGET&sourceId=budget-guide
 ```
 
-The inspector at `/library/project-context` is linked from the Library tabs and
-rail. Choose a project explicitly, optionally focus on a question (the **W**
+The inspector is the Context tab of a project's page (`/projects/<KEY>?tab=context`; the old
+`/library/project-context?project=<KEY>` leads there). Optionally focus on a question (the **W**
 switch beside it matches whole words only, and flipping it re-runs a typed
 search), and it shows, top to bottom:
 
@@ -483,8 +483,7 @@ It uses the same service as MCP and HTTP. Source text is displayed literally,
 without executing markup. Selecting a source preserves the active project; an
 unavailable source clears the preview and shows an error. Each source path (in
 the lists, the selected source and the knowledge-update review page) has buttons
-that copy its full path and show it in Explorer, as on the Lessons and Proposals
-pages. Machine-bound sources display their root ID and relative path.
+that copy its full path and show it in Explorer, as on the Proposals page. Machine-bound sources display their root ID and relative path.
 
 `dodd:improve` checks this knowledge as part of its review. For each project its
 sessions touched, and for every shared source, it searches for the facts the
@@ -535,7 +534,7 @@ not permission to execute a workflow.
 
 `GET /api/knowledge-updates?project=...&proposalId=...` reads a proposal;
 without `proposalId` it lists the project's proposals. `POST
-/api/knowledge-updates` accepts JSON with `action: propose`, `propose-related`, `apply`,
+/api/knowledge-updates` accepts JSON with `action: propose`, `propose-related`, `apply`, `decline`,
 `reconcile`, `restore` or `propose-related-restore` and the corresponding inputs above (also `get` and `list`). JSON requests are
 stream-bounded to 8 MiB; source replacements remain limited to 1 MiB of UTF-8.
 Invalid Unicode, NUL characters and unchanged replacements are rejected.
@@ -581,6 +580,31 @@ malformed body still gets its 400, 413 or 415 first). Behind a remote-access pac
 `restore`, `propose-related-restore` and `reconcile` need no click: they change
 no source. Reconcile records what the files hold, and at most returns a set to
 Review.
+
+`action: decline` (`project`, `id`, `expected`, optional `reason`) is the user's click under
+the same check, and no MCP tool does it. It closes an open proposal for good without applying
+it, a related set as a whole, also when a file changed since or is gone. `expected` is the
+digest it was shown with (`nextDigest`, or a set's `revisionSetDigest`); the reason is at most
+800 characters, and a longer one is refused. It writes only the private receipt: `status:
+"declined"`, `digest`, `declinedAt`, `decidedBy: "me"` and `reason`. Declining twice gives the
+first decision back. An apply and a decline at the same moment both create that receipt, so
+only the first counts. `getUpdate` and the lists then say `status: "declined"` with `declined:
+{ at, reason, by }`, which agents read too, also when a file of the update is gone: its
+`currentDigest` is then `""`.
+
+An interrupted update is finished first: a set is reconciled, and a single file is applied
+again. When Apply can't finish a single file any more, because it holds neither the old nor the
+new text, is gone or can't be used here, the decline closes it, under Apply's own lock. The
+receipt then has `applyBegun: true`, and `declined.warning` says that part of it may be written. A
+Dodd up to 0.65.0 can't read such a receipt: it shows the update as unavailable and never
+applies it.
+
+**Ask for changes** in Review (`POST /api/review/ask-for-changes`, the user's click too) keeps a
+note with an update that nobody decided, and decides nothing. It is one JSON line in
+`.dodd/knowledge-updates/<id>.changes-asked.jsonl`; the last one counts and the earlier ones stay.
+An agent reads it as `changesAsked: { note, at }` in `knowledge_update_get` and
+`knowledge_update_list` and answers once, with a new proposal, because a stored one never changes; the
+user then declines the old one. A line that can't be read is skipped, and the others still count. An older Dodd doesn't read that file.
 
 What this does not stop: a local process that forges the browser headers, a
 script that drives a browser already on the page, and a script that imports
@@ -632,8 +656,12 @@ Independent editors do not take this lock, so the service cannot guarantee a
 filesystem-wide compare-and-swap against every external writer. Applied retries
 are idempotent and never reapply over later manual edits. An interrupted apply
 can be retried: its receipt and current digest determine recovery. A crash can
-leave a lock; inspect the proposal, receipt and source before deliberately
-removing a stale lock once no writer is active. Do not automatically clear it.
+leave a lock (`.dodd/knowledge-updates/<digest>.lock`). It names its process, so
+the next apply, decline or reconcile takes it over when that process is dead for
+certain. It never does so by age, nor when the process lives or can't be told:
+another machine or system, a lock without a process (written up to 0.65.0) or
+one that can't be read. The refusal then says which file to remove once no Dodd
+is running.
 
 An applied proposal offers a restore action. It prepares another proposal
 against the current digest; the source changes only after that proposal receives
@@ -664,7 +692,6 @@ Reconciliation compares each file with its approved base and target:
 - every file is back at its original: the receipt is removed and the set
   returns to Review, where it can be approved again. This step takes the
   files' update locks, so it reports busy while an apply is still running;
-  after a crashed apply, inspect and remove its stale lock files first;
 - anything else stays in Needs decision with the observed outcomes recorded.
   Finish the remaining files by hand and reconcile, or restore the changed
   files and reconcile.

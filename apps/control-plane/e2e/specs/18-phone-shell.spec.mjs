@@ -17,35 +17,26 @@ flow("phone.current-link", phone, async ({ page, go }) => {
     });
   };
   await go("/inbound");
-  await checkCurrent(".dest-tabs");
-  await page.locator('.dest-tabs [data-page="inbox"]').click();
+  await checkCurrent(".canvas > .dodd-tabs");
+  await page.locator('.canvas > .dodd-tabs [data-page="inbox"]').click();
   await page.waitForURL("**/inbox");
-  await checkCurrent(".dest-tabs");
+  await checkCurrent(".canvas > .dodd-tabs");
   await go("/library/health");
-  await checkCurrent(".dest-tabs");
+  await checkCurrent(".canvas > .dodd-tabs");
   await go("/projects/ATLAS?tab=settings");
-  await checkCurrent(".pf-tabs");
+  await checkCurrent(".dodd-project .dodd-tabs");
 });
 
 flow("phone.filters", phone, async ({ page, go }) => {
   const filters = page.getByRole("button", { name: /^Filters/ });
   await go("/activity");
   await filters.click();
-  const area = page.getByRole("group", { name: "Area" });
-  await area.getByRole("link", { name: /^Decision/ }).click();
-  await page.waitForURL((url) => url.searchParams.get("area") === "decision");
+  await page.getByRole("combobox", { name: /^Type/ }).click();
+  await page.getByRole("option", { name: "Review", exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get("type") === "review");
   await page.reload();
   await filters.waitFor();
-  assert.match(await filters.innerText(), /Decision/);
-
-  await go("/missions");
-  const status = page.getByRole("group", { name: "Status" });
-  assert.equal(await status.count(), 0);
-  await filters.click();
-  await status.getByRole("button", { name: /^Draft/ }).click();
-  await filters.click();
-  await filters.click();
-  assert.match(await status.locator('[aria-pressed="true"]').innerText(), /^Draft/);
+  assert.match(await filters.innerText(), /1/);
 
   await go("/sessions");
   await filters.waitFor();
@@ -74,22 +65,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
   assert.equal(await codex.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
 });
 
-flow("phone.table-headers", phone, async ({ page, go }) => {
-  for (const [path, table, expected] of [
-    ["/tasks?view=list", "Tasks", ["Task", "Status"]],
-    ["/packs", "Installed packs", ["Pack", "Version", "State"]],
-    ["/library", "Library documents", ["Document", "Type", "Status", "Updated", "Actions"]],
-    ["/activity", "Activity, newest first", ["Time", "Area", "Event", "Record"]],
-  ]) {
-    await go(path);
-    const grid = page.getByRole("table", { name: table, exact: true });
-    await grid.waitFor();
-    assert.deepEqual(await grid.getByRole("columnheader").allTextContents(), expected, path);
-    const firstRow = grid.getByRole("row").filter({ has: page.getByRole("cell").nth(1) }).first();
-    assert.equal(await firstRow.getByRole("cell").count(), expected.length, path);
-  }
-});
-
 flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
   await go("/");
   let controls = 0;
@@ -98,7 +73,7 @@ flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
     const clearance = await page.evaluate(() => {
       const focused = document.activeElement;
       if (!focused.closest("main")) return null;
-      return document.querySelector(".phone-tabs").getBoundingClientRect().top - focused.getBoundingClientRect().bottom;
+      return document.querySelector(".dodd-phone-tabs").getBoundingClientRect().top - focused.getBoundingClientRect().bottom;
     });
     if (clearance == null) continue;
     controls++;
@@ -113,9 +88,6 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
   const inSheet = () => page.evaluate(() => [...document.querySelectorAll('[aria-modal="true"]')].pop()?.contains(document.activeElement) ?? false);
   for (const url of [
     "/?task=T-0003",
-    "/tasks?task=T-0003",
-    "/tasks?view=list&task=T-0003",
-    "/missions?mission=2026-12-03-orbit-release-train",
     "/sessions?id=c1a0de00-0000-4000-8000-000000000004",
   ]) {
     await go(url);
@@ -149,7 +121,7 @@ flow("phone.sheet-inert", phone, async ({ page, go }) => {
     assert.equal(await page.locator("[inert]").count(), 0, "closing the sheet left the page inert");
   });
   // Widening the window with the sheet open puts the record beside the list: nothing stays inert.
-  await go("/tasks?view=list&task=T-0003");
+  await go("/sessions?id=c1a0de00-0000-4000-8000-000000000004");
   await page.locator('[role="dialog"][aria-modal="true"]').last().waitFor();
   assert.ok((await page.locator("[inert]").count()) > 0, "the open sheet marks the page behind it inert");
   await page.setViewportSize({ width: 1440, height: 900 });

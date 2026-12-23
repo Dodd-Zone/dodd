@@ -11,10 +11,7 @@ import { EmptyBlock, ErrorBlock } from "@/components/ui/StateBlocks";
 import { ApproveCurrentLessons } from "@/components/library/LessonApproval";
 import { PendingLesson } from "@/components/library/PendingLesson";
 import { getLessonsState, type LessonsState } from "@/lib/data/lessons";
-import { getReviewIndex } from "@/lib/data/review";
-import { activationTab } from "@/lib/review-index";
 import { lessonSourceRefs } from "@/lib/data/source-paths";
-import { ReviewTabs } from "../ReviewTabs";
 import { LessonHash } from "./LessonHash";
 import { LESSON_KIND_WORD, RoleTag } from "../RoleTag";
 import type { ReviewRole } from "@/lib/review-state";
@@ -32,19 +29,16 @@ export default async function ReviewLessonsPage({ searchParams }: { searchParams
   } catch (e) {
     failure = e instanceof Error ? e.message : String(e);
   }
-  const index = await getReviewIndex().catch(() => null);
   const list = data?.approvals ?? [];
   const activation = data?.activation;
   const selected = list.find((p) => p.id === want) ?? list[0] ?? null;
-  const counts = { needs: index?.needs.length ?? null, activation: index ? activationTab(index.needs, index.needs.filter((i) => i.kind === "activation").length) : null, history: index?.history.length ?? null };
   return (
     <section aria-label="Lesson approval" className="jv-page rv-page rl-page" data-open={want && selected?.id === want ? "" : undefined}>
       <PageHeading
-        title="Review"
-        sub={`Lessons · ${list.length} change${list.length === 1 ? "" : "s"} wait${list.length === 1 ? "s" : ""} · approval applies on this machine`}
-        back={want ? { href: "/review/lessons", label: "Lesson changes" } : undefined}
+        title={want ? "Lesson change" : "Lesson changes"}
+        sub={`${list.length} change${list.length === 1 ? "" : "s"} wait${list.length === 1 ? "s" : ""} · approval applies on this machine`}
+        trail={[{ href: "/review", label: "Review" }, ...(want ? [{ href: "/review/lessons", label: "Lesson changes" }] : [])]}
       />
-      <ReviewTabs current="needs" counts={counts} />
       <LessonHash active={!want} />
       {!data ? <ErrorBlock title="Lessons could not be read" label="Could not load">{failure}</ErrorBlock> : null}
       {activation?.status === "none" ? (

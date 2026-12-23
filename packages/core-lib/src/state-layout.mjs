@@ -47,7 +47,7 @@ export const STATE_LAYOUT = Object.freeze([
   E("pack-grants.json", "core", "machine", "private", "never", false,
     "Task read grants bound to this install. Private backup omits authority so recovery needs a fresh grant."),
   E("project-grants.json", "core", "machine", "private", "never", false,
-    "Project app grants bound to the approved app revision (docs/project-hub.md). Never backed up: recovery is a fresh grant on the project's Access tab."),
+    "Project app grants bound to the approved app revision (docs/project-hub.md). Never backed up: recovery is a fresh grant in the project's Settings tab."),
   E("remote/tunnel-token", "pack:remote-access", "durable", "secret", "required", true,
     "A remote-access pack's tunnel credential. Retain it in the owner's private credential backup for rollback. Exclude it from previews, logs, prompts and shared artifacts."),
   E("remote/", "pack:remote-access", "durable", "local", "required", true,
@@ -66,6 +66,7 @@ export const STATE_LAYOUT = Object.freeze([
   // Pending decisions, approvals and queues: private durable stores.
   E("decisions/", "core", "durable", "private", "required", true, "Question JSON, optional immutable numbered claims and acknowledgment markers; retain the complete tree.", { expected: true }),
   E("approvals/", "core", "durable", "private", "required", true, "Approval records and receipts."),
+  E("feedback/", "core", "durable", "private", "required", true, "Feedback reports, one folder each: report.json and the user's picture."),
   E("questions/", "core", "durable", "private", "required", true, "Pending question state."),
   E("queues/", "core", "durable", "private", "required", true, "Pending review and work queues."),
   E("outcomes-pending/", "core", "durable", "private", "required", true, "Shareable outcomes whose tracked file could not be written yet: one private marker per intent, published again by reconcile."),

@@ -1,8 +1,8 @@
 // Self-test: every page names itself in the browser tab (lib/page-titles.ts; WCAG 2.4.2).
 // Checks:
-//   - the 37 addresses the v0.60 UI sweep opened (every page, with its views and open records, and a missing
+//   - the 35 addresses that are left of the v0.60 UI sweep (every page, with its views and open records, and a missing
 //     page) each get a title of their own, and the layout's template adds " · Dodd";
-//   - the titles read as designed: the page first ("Review · Activation"), an open record leading ("T-0008 · Tasks");
+//   - the titles read as designed: the page first ("Work · Tasks"), an open record leading ("T-0008 · Work · Tasks");
 //   - every page file under app/ exports its metadata from lib/page-titles.ts (or only redirects), every fixed
 //     address has a PAGE_TITLES entry, and the three not-found pages and the layout carry theirs.
 // Run: node --import tsx scripts/page-titles.selftest.ts
@@ -43,13 +43,13 @@ const SWEEP = [
   "/tasks?task=T-0008", "/tasks/settings", "/projects", "/projects/ATLAS", "/missions", "/missions?mission=2026-12-03-orbit-release-train",
   "/roadmaps", "/roadmaps/2026-q4-orbit-release", "/inbox", "/inbound", "/review", "/review/activation",
   "/review/lessons", "/review/updates", "/library", "/library?item=missions%2F2026-12-03-orbit-release-train%2FREADME.md",
-  "/library/lessons", "/library/proposals", "/library/next", "/library/project-context", "/library/health", "/sessions",
-  "/sessions?id=c1a0de00-0000-4000-8000-000000000004", "/activity", "/system", "/status", "/packs", "/packs/fx-notes-pack",
+  "/library/lessons", "/library/proposals", "/library/health", "/sessions",
+  "/sessions?id=c1a0de00-0000-4000-8000-000000000004", "/activity", "/system", "/system?tab=versions", "/system?tab=versions&pack=core", "/system?tab=versions&pack=fx-notes-pack",
   "/packs/fx-notes-pack/notes", "/no-such-page",
 ];
 
-check("the 37 swept addresses each have a title of their own", () => {
-  assert.equal(SWEEP.length, 37);
+check("the 35 swept addresses each have a title of their own", () => {
+  assert.equal(SWEEP.length, 35);
   const titles = SWEEP.map(tab);
   const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
   assert.deepEqual(dupes, [], "two addresses share a tab title");
@@ -57,40 +57,73 @@ check("the 37 swept addresses each have a title of their own", () => {
 });
 
 check("a page reads page first, an open record leads", () => {
-  assert.equal(tab("/tasks"), "Tasks · Dodd");
+  assert.equal(tab("/tasks"), "Work · Tasks · Dodd");
+  assert.equal(tab("/tasks/settings"), "Work · Task settings · Dodd");
+  assert.equal(tab("/library"), "Knowledge · Library · Dodd");
   assert.equal(tab("/review/activation"), "Review · Activation · Dodd");
-  assert.equal(tab("/status"), "System · Dodd status · Dodd");
-  assert.equal(tab("/library/next"), "Knowledge · Next steps · Dodd");
-  assert.equal(tab("/tasks?view=week"), "Tasks · Week · Dodd");
-  assert.equal(tab("/tasks?task=T-0008"), "T-0008 · Tasks · Dodd");
+  assert.equal(tab("/system?tab=versions"), "System · Versions and updates · Dodd");
+  assert.equal(tab("/system?tab=versions&pack=fx-notes-pack"), "fx-notes-pack · System · Versions and updates · Dodd");
+  assert.equal(tab("/library/health"), "Knowledge · Health · Dodd");
+  assert.equal(tab("/library/health?problem=wiki-links"), "Broken wiki-links · Knowledge · Health · Dodd");
+  assert.equal(tab("/library/health?problem=constructor"), "constructor · Knowledge · Health · Dodd");
+  assert.equal(tab("/tasks?view=week"), "Work · Tasks · Week · Dodd");
+  assert.equal(tab("/tasks?task=T-0008"), "T-0008 · Work · Tasks · Dodd");
   assert.equal(tab("/projects/ATLAS"), "ATLAS · Projects · Dodd");
   assert.equal(tab("/packs/fx-notes-pack/notes"), "notes · fx-notes-pack · Packs · Dodd");
-  assert.equal(tab("/library?item=missions%2Fm1%2FREADME.md"), "m1 · Library · Dodd");
+  assert.equal(tab("/library?item=missions%2Fm1%2FREADME.md"), "m1 · Knowledge · Library · Dodd");
   assert.equal(tab("/sessions/codex"), "Activity · Codex sessions · Dodd");
+});
+
+check("the redesign's addresses have their titles already", () => {
+  for (const [url, title] of [
+    ["/tasks/T-0008", "T-0008 · Work · Tasks"],
+    ["/missions/2026-12-03-orbit", "2026-12-03-orbit · Work · Missions"],
+    ["/library/item/missions/m1/README.md", "m1 · Knowledge · Library"],
+    ["/review/lesson/quote-paths", "quote-paths · Review"],
+    ["/review?tab=history", "Review · History"],
+    ["/review?item=lesson:quote-paths", "quote-paths · Review"],
+    ["/system?tab=versions", "System · Versions and updates"],
+    ["/system?tab=providers", "System · Providers"],
+    ["/system?tab=feedback", "System · Feedback"],
+    ["/system?tab=constructor", "System · Jobs"],
+    ["/system?job=release-check", "release-check · System · Jobs"],
+    ["/sessions?session=codex:01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
+    ["/sessions?id=01a0aaaa-0000", "Session 01a0aaaa · Activity · Sessions"],
+  ]) assert.equal(tab(url), `${title} · Dodd`, url);
 });
 
 check("an unknown address and a bad query get a sane title", () => {
   assert.equal(documentTitle("/no-such-page"), NOT_FOUND_TITLES.page);
-  assert.equal(documentTitle("/tasks/", { view: ["week", "board"] }), "Tasks · Week");
-  assert.equal(documentTitle("/tasks", { view: "nonsense", task: "  " }), "Tasks");
+  assert.equal(documentTitle("/tasks/", { view: ["week", "board"] }), "Work · Tasks · Week");
+  assert.equal(documentTitle("/tasks", { view: "nonsense", task: "  " }), "Work · Tasks");
   assert.equal(documentTitle("/projects/%E0%A4%A"), "%E0%A4%A · Projects"); // a malformed escape does not throw
-  assert.deepEqual(pageMeta("/inbox"), { title: "Inbox" });
+  assert.deepEqual(pageMeta("/inbox"), { title: "Work · Inbox" });
 });
 
 check("a view name from the address cannot reach Object.prototype, and a long name is cut", () => {
-  assert.equal(documentTitle("/tasks", { view: "constructor" }), "Tasks");
-  assert.equal(documentTitle("/tasks", { view: "__proto__" }), "Tasks");
+  assert.equal(documentTitle("/tasks", { view: "constructor" }), "Work · Tasks");
+  assert.equal(documentTitle("/tasks", { view: "__proto__" }), "Work · Tasks");
   const long = "T-" + "9".repeat(200);
-  assert.ok(documentTitle("/tasks", { task: long }).length <= 40 + " · Tasks".length, "record cut");
+  assert.ok(documentTitle("/tasks", { task: long }).length <= 40 + " · Work · Tasks".length, "record cut");
   assert.ok(documentTitle("/projects/" + "x".repeat(200)).length <= 40 + " · Projects".length, "project id cut");
-  assert.equal(fullTitle("/tasks", { task: "$&$1" }), "$&$1 · Tasks · Dodd", "no replacement patterns in a record name");
+  assert.equal(fullTitle("/tasks", { task: "$&$1" }), "$&$1 · Work · Tasks · Dodd", "no replacement patterns in a record name");
 });
 
 check("a repeated key names the first record, as the page opens it", () => {
   const params = new URLSearchParams("task=A&task=B&view=week");
   assert.equal(params.get("task"), "A", "the page opens the first");
   assert.equal(fullTitle("/", titleQueryOf(params)), "A · Today · Dodd");
-  assert.equal(fullTitle("/tasks", titleQueryOf(params)), "A · Tasks · Week · Dodd");
+  assert.equal(fullTitle("/tasks", titleQueryOf(params)), "A · Work · Tasks · Week · Dodd");
+});
+
+check("the open record is called by its title once the page has read it", () => {
+  const named = { id: "T-0008", title: "Retry failed payouts" };
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, named), "Retry failed payouts · Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0009" }, named), "T-0009 · Work · Tasks · Dodd", "the title of another record is not used");
+  assert.equal(fullTitle("/tasks", {}, named), "Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " Call the bank  about\n the card " }), "Call the bank about the card · Work · Tasks · Dodd", "one space, as the browser has it");
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " " }), "T-0008 · Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: "🚲".repeat(50) }), `${"🚲".repeat(39)}… · Work · Tasks · Dodd`, "no half sign at the cut");
 });
 
 check("a title names a record only while it is open (Today, Tasks, Missions, Sessions)", () => {
@@ -123,7 +156,7 @@ const routeOf = (file: string) => {
 
 check("every page file sets its title from lib/page-titles.ts or only redirects", () => {
   const pages = walk(APP).filter((f) => /[\\/]page\.tsx$/.test(f));
-  assert.ok(pages.length >= 30, `found ${pages.length} pages`);
+  assert.ok(pages.length >= 24, `found ${pages.length} pages`);
   const bad: string[] = [];
   for (const f of pages) {
     const src = fs.readFileSync(f, "utf8");
@@ -145,7 +178,7 @@ check("every PAGE_TITLES entry is a page that exists and the titles are distinct
 });
 
 check("the pages that open records by shallow routing keep their tab title in step", () => {
-  for (const file of ["components/today/TodayView.tsx", "components/tasks/TasksView.tsx", "components/missions/MissionsView.tsx", "components/sessions/SessionsView.tsx"]) {
+  for (const file of ["components/today/TodayView.tsx", "app/tasks/page.tsx", "app/missions/page.tsx", "app/system/page.tsx", "components/sessions/SessionsView.tsx"]) {
     assert.match(fs.readFileSync(path.join(APP, "..", file), "utf8"), /<RecordTitle \/>/, file);
   }
   assert.match(fs.readFileSync(path.join(APP, "missions", "page.tsx"), "utf8"), /pageMeta\("\/missions", await searchParams\)/, "a direct load of /missions?mission=");
@@ -163,10 +196,10 @@ check("the layout and the not-found pages carry titles", () => {
   assert.ok(/template: TITLE_TEMPLATE/.test(layout) && /default: SITE_TITLE/.test(layout), "layout title template");
   assert.ok(fs.readFileSync(path.join(APP, "not-found.tsx"), "utf8").includes("title: NOT_FOUND_TITLES.page"), "not-found.tsx");
   // A dynamic page answers its own metadata before its not-found page is read, so it picks the missing-page title itself.
-  for (const [file, key] of [["packs/[pack]/page.tsx", "packPage"], ["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "page"], ["sessions/[agent]/page.tsx", "page"]] as const) {
+  for (const [file, key] of [["packs/[pack]/[page]/page.tsx", "packPage"], ["roadmaps/[slug]/page.tsx", "roadmap"], ["projects/[key]/page.tsx", "project"], ["sessions/[agent]/page.tsx", "page"]] as const) {
     assert.ok(fs.readFileSync(path.join(APP, file), "utf8").includes(`title: NOT_FOUND_TITLES.${key}`), file);
   }
-  assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 3);
+  assert.equal(new Set(Object.values(NOT_FOUND_TITLES)).size, 4);
 });
 
 console.log(`\npage titles selftest: ${passed} passed, ${failed.length} failed`);

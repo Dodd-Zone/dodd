@@ -81,9 +81,11 @@ function everyState(x: Fixture) {
   { const { p } = interrupt("r-interrupted"); note("set interrupted", "BB", p.id, "interrupted"); }
   { const { files, p } = interrupt("r-reconciled"); for (const f of files) fs.appendFileSync(f.file, LINE); const r = svc.reconcileUpdate({ project: "BB", proposalId: p.id }); assert.equal(r.status, "reconciled"); note("set reconciled", "BB", p.id, "applied"); }
   { const { s, p } = single(x, "CC", "s-gone"); x.registry.sources = x.registry.sources.filter((item) => item.id !== s.id); x.save(); note("source removed", "CC", p.id, "unavailable"); }
+  { const { p } = single(x, "AA", "s-declined"); svc.declineUpdate({ project: "AA", proposalId: p.id, expected: p.nextDigest, reason: "Not now.", decidedBy: "me" }); note("single declined", "AA", p.id, "declined"); }
+  { const { files, p } = related(x, "BB", "r-declined"); svc.declineUpdate({ project: "BB", proposalId: p.id, expected: p.revisionSetDigest }); fs.rmSync(files[0].file); note("set declined, then a file removed", "BB", p.id, "declined"); }
   return want;
 }
-const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, review: _v, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
+const strip = ({ project: _p, paths: _paths, receipt: _r, unavailableReason: _u, review: _v, declinable: _d, ...rest }: ProjectUpdateSummary): UpdateSummary => rest;
 
 const states = make("states", true);
 const want = everyState(states);
@@ -131,7 +133,8 @@ test("each summary carries every file of its record, a set's receipt, and the re
 test("each summary carries what a decision is bound to, as getUpdate gives it for one record", () => {
   const all = states.service().listAllUpdates().updates;
   const of = (name: string) => all.find((u) => u.id === want[name].id)!.review;
-  for (const u of all.filter((x) => x.status !== "unavailable")) {
+  assert.deepEqual([of("single declined"), of("set declined, then a file removed")], [undefined, undefined], "decided: nothing to decide on");
+  for (const u of all.filter((x) => x.status !== "unavailable" && x.status !== "declined")) {
     const one = states.service().getUpdate({ project: u.project, proposalId: u.id });
     assert.deepEqual([u.review?.set, u.review?.digest], "files" in one ? [true, one.revisionSetDigest] : [false, one.nextDigest]);
   }
@@ -171,13 +174,17 @@ test("undecided records nobody can decide are counted: unavailable ones and thos
   for (const file of [waiting.s.file, applied.s.file, damaged.s.file, set.files[0].file, appliedSet.files[0].file]) move(file);
   x.receipt(damaged.p.id, "not a receipt"); // it says nothing, so it doesn't count as applied
   const moved = x.service().listAllUpdates();
-  assert.deepEqual(moved.undecided, { unavailable: 3, unregistered: 0 }, "the single one, the set and the one with a damaged receipt");
+  assert.deepEqual(moved.undecided, { unavailable: 1, unregistered: 0 }, "the one with a damaged receipt");
+  assert.deepEqual(moved.updates.flatMap((u) => (u.declinable ? [[u.id, u.declinable]] : [])).sort(), [[waiting.p.id, { digest: waiting.p.nextDigest, set: false, file: "gone" }], [set.p.id, { digest: set.p.revisionSetDigest, set: true, file: "gone" }]].sort(), "the single one and the set can still be declined");
   assert.equal(moved.updates.filter((u) => u.status === "unavailable").length, 5, "all five are listed as unavailable, as before");
 
   x.put("content/tasks/settings.yaml", "projects:\n  - {key: AA, name: Atlas}\n  - {key: BB, name: Beacon}\n");
   x.registry.sources = x.registry.sources.filter((s) => s.owner !== "CC"); x.save();
   const removed = x.service().listAllUpdates();
-  assert.deepEqual(removed.undecided, { unavailable: 3, unregistered: 1 });
+  assert.deepEqual(removed.undecided, { unavailable: 1, unregistered: 1 });
+  for (const { p } of [waiting, set]) svc.declineUpdate({ project: "AA", proposalId: p.id, expected: "revisionSetDigest" in p ? p.revisionSetDigest : p.nextDigest });
+  assert.deepEqual(x.service().listAllUpdates().undecided, { unavailable: 1, unregistered: 1 });
+  assert.ok(x.service().listAllUpdates().updates.every((u) => !u.declinable), "declined: nothing waits any more");
   assert.ok(![goneWaiting, goneApplied].some((g) => removed.updates.some((u) => u.id === g.p.id)), "not listed, as before");
 });
 
@@ -237,6 +244,26 @@ test("a record on a frontmatter-discovered source is listed with the same status
   assert.deepEqual(all.updates.map(strip), x.service().listUpdates({ project: "AA" }).updates);
   assert.equal(calls.filter((d) => d).length, 1, "the discovered snapshot is built once, because the registry cannot place the record");
 });
+
+{
+  // The form for a caller that mustn't hold the process, with the file heads it keeps between calls.
+  const x = make("in-pieces", true);
+  const note = (title: string) => `---\nstatus: active\nproject: AA\n---\n# ${title}\n`;
+  const file = x.put("content/missions/2026-01-01-alpha/README.md", note("Alpha"));
+  x.service().proposeUpdate({ project: "AA", sourceId: "2026-01-01-alpha", expectedDigest: hash(read(file)), text: `${read(file)}${LINE}`, reason: "in pieces" });
+  const heads = new Map();
+  const first = await x.service().listAllUpdatesAsync({ heads });
+  const kept = await x.service().listAllUpdatesAsync({ heads });
+  fs.writeFileSync(file, note("Alpha").replace("project: AA", "project: BB"));
+  const changed = await x.service().listAllUpdatesAsync({ heads });
+  test("the form that gives the turn back lists the same, and reads a changed head again", () => {
+    assert.ok(heads.size > 0);
+    assert.deepEqual(kept, first);
+    assert.deepEqual(first.updates.map((u) => u.status), ["proposed"]);
+    assert.deepEqual(changed, x.service().listAllUpdates());
+    assert.deepEqual(changed.updates.map((u) => u.status), ["unavailable"], "the file is another project's now");
+  });
+}
 
 test("a failed snapshot fails the listing with the error listUpdates gives; it is never an empty list", () => {
   const code = (run: () => unknown): string => {

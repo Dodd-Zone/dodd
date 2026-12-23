@@ -1,24 +1,21 @@
-// A roadmap address with no roadmap behind it: HTTP 404 (the page calls
-// notFound()), with the roadmap's own heading and a way back to the list.
+"use client";
+
+// A roadmap address with no roadmap behind it: HTTP 404 (the page calls notFound()), with the name that was asked for and a way back.
 
 import Link from "next/link";
-import { PageHeading } from "@/components/ui/PageFrame";
-import { EmptyBlock } from "@/components/ui/StateBlocks";
+import { useParams } from "next/navigation";
+import { EmptyState, TextLink } from "@dodd/ui";
+import { PageTitle } from "@/components/shell/TopBar";
+import { idOf } from "@/lib/pages/words";
 
 export default function RoadmapNotFound() {
+  const slug = idOf(String(useParams().slug ?? ""));
   return (
-    <div className="rm-page">
-      <PageHeading title="Roadmap not found" back={{ href: "/roadmaps", label: "Roadmaps" }} />
-      <EmptyBlock
-        title="No roadmap at this address"
-        actions={
-          <Link href="/roadmaps" className="a-link">
-            ← Back to Roadmaps
-          </Link>
-        }
-      >
-        It may have been renamed or removed. Each roadmap is a folder under <code>content/roadmaps/</code>.
-      </EmptyBlock>
-    </div>
+    <>
+      <PageTitle title="Roadmap not found" trail={[{ href: "/roadmaps", label: "Roadmaps" }]} />
+      <div className="dodd-page dodd-roadmap">
+        <EmptyState text={`No roadmap called “${slug}”. It may have been renamed or deleted.`} action={<TextLink as={Link} href="/roadmaps" label="All roadmaps" />} />
+      </div>
+    </>
   );
 }

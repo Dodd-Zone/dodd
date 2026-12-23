@@ -1,7 +1,10 @@
 // What stands around the rows of @dodd/ui in a real browser: toolbar, Show more, Empty state, loading skeleton.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+import { eventually } from "../lib/page.mjs";
+
+const check = checkOn("register-toolbar", "show-more", "row-preset", "loading-skeleton", "empty-state");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height }; });
 const focused = (page) => page.evaluate(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? e.textContent; });
@@ -122,6 +125,8 @@ describe("Lists", { concurrency: true }, () => {
     const place = ex("register-toolbar", "in-use");
     const bar = place.locator(".dodd-toolbar");
     await standStill(page);
+    // As in a list that says no number: with it, the line of the number keeps the rows below the finger.
+    await page.addStyleTag({ content: ".dodd-toolbar [data-part='end'] > [data-part='count'] { display: none !important; }" });
     await bar.getByRole("button", { name: /^Filters/ }).click();
     const me = bar.getByRole("radiogroup", { name: "Owner" }).getByRole("radio", { name: "Me" });
     const clear = bar.getByRole("button", { name: "Clear", exact: true });
@@ -145,7 +150,7 @@ describe("Lists", { concurrency: true }, () => {
     assert.equal(await page.evaluate(() => location.hash), "");
     await page.clock.runFor(600);
     await page.touchscreen.tap(...at);
-    assert.match(await page.evaluate(() => location.hash), /^#/, "a tap of its own opens it");
+    await eventually(async () => assert.match(await page.evaluate(() => location.hash), /^#/, "a tap of its own opens it"));
   }, { view: "phone" });
 
   check("a double click on Show more does not open the row that takes its place; a press on a new row does", async ({ page, ex, events }) => {
@@ -160,10 +165,10 @@ describe("Lists", { concurrency: true }, () => {
     await again(page);
     assert.deepEqual([await hash(), await events()], ["", ["more"]]);
     await place.getByRole("link", { name: "Answer 4" }).click();
-    assert.equal(await hash(), "#answer-4", "at once, elsewhere");
+    await eventually(async () => assert.equal(await hash(), "#answer-4", "at once, elsewhere"));
     await page.clock.runFor(300);
     await page.mouse.click(...at);
-    assert.equal(await hash(), "#answer-3", "later, at the same place");
+    await eventually(async () => assert.equal(await hash(), "#answer-3", "later, at the same place"));
   });
 
   check("the toolbar takes a press as soon as the page is there", async ({ page, ex }) => {

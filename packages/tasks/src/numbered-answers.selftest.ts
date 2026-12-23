@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { answerDecision, answerPreconditionOf, askDecision, claimAnswer, claimWithdrawal, DecisionConflictError, DecisionFilesystemError, DecisionPartialWriteError, getDecision, listDecisions, markDelivered, withdrawDecision, type Decision } from "./decisions.ts";
+import { answerDecision, answerPreconditionOf, askDecision, claimAnswer, claimWithdrawal, DecisionConflictError, DecisionFilesystemError, DecisionPartialWriteError, getDecision, listDecisions, markDelivered, shownQuestionDigest, withdrawDecision, type Decision } from "./decisions.ts";
 
 const [, , mode, childState, childId] = process.argv;
 if (mode) {
@@ -69,6 +69,26 @@ if (mode) {
     assert.equal(claimWithdrawal(stateDir, r2.id, withdraw).answer!.rev, 3);
     assert.throws(() => save(r2, "stale-answer"), DecisionConflictError);
     console.log("PASS dormant/no migration, exact legacy identity, explicit claims, retries, supersession and withdrawal");
+
+    const change = (q: Decision, more: object) => fs.writeFileSync(file(q), JSON.stringify({ ...JSON.parse(fs.readFileSync(file(q), "utf8")), ...more }));
+    for (const more of [{ question: "Drop it on Friday?" }, { options: ["yes", "never"] }, { options: ["no", "maybe"] }, { allow_other: true }, { context: "It can't be undone." }, { references: ["docs/other.md"] }, { sessions: ["another"] }, { asked_by: { kind: "job", ref: "fixture" } }]) {
+      const asked = ask(), bound = { expected: "unanswered", requestId: "shown-request", shown: shownQuestionDigest(asked) };
+      change(asked, more);
+      for (const act of [() => claimAnswer(stateDir, asked.id, { ...bound, choice: "yes" }), () => claimWithdrawal(stateDir, asked.id, { ...bound, reason: "dismissed" })]) assert.throws(act, DecisionConflictError, JSON.stringify(more));
+      assert.equal(fs.existsSync(revs(asked)), false, "nothing is written");
+    }
+    const asked = ask(), bound = { expected: "unanswered", requestId: "shown-request", shown: shownQuestionDigest(asked), choice: "yes" };
+    assert.throws(() => claimAnswer(stateDir, asked.id, { ...bound, shown: "x" }));
+    const given = claimAnswer(stateDir, asked.id, bound);
+    assert.equal(given.answer!.rev, 1);
+    assert.ok(!fs.readFileSync(join(revs(given), "1"), "utf8").includes("shown\":"), "the claim's format stays as it was");
+    change(given, { question: "Something else?" });
+    assert.equal(claimAnswer(stateDir, asked.id, bound).answer!.rev, 1, "the same request again is the same answer");
+    assert.throws(() => claimAnswer(stateDir, asked.id, { ...bound, requestId: "another-request" }), DecisionConflictError);
+    const unbound = ask();
+    change(unbound, { question: "Something else?" });
+    assert.equal(save(unbound).answer!.rev, 1, "without `shown` only the answer state counts, as before");
+    console.log("PASS an answer or a withdrawal applies to the question as it was shown");
 
     const corrupt = save(ask()); markDelivered(stateDir, [corrupt]);
     const good = JSON.parse(fs.readFileSync(marker(corrupt), "utf8"));

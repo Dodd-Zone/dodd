@@ -11,7 +11,9 @@ use made-up data only: the repository is public.
 **Fonts.** Nothing here ships an `@font-face`. The host app or document must load Space Grotesk,
 Inter and JetBrains Mono itself; the tokens name them with system fallbacks.
 
-Consumed as TypeScript source (like `@dodd/tasks`); there is no bundle step. The two generated
+Consumed as TypeScript source (like `@dodd/tasks`); there is no bundle step. The dashboard lists the package in
+`transpilePackages` and imports `tokens.css` and the CSS of each component it uses in `app/globals.css`: a component
+needs the CSS files named at the top of its own (Metric needs `focus.css` and `sparkline.css`). The two generated
 inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 
 | Entry | What it gives |
@@ -39,7 +41,10 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/date-picker`, `/time-picker` | A day and a time, typed or picked, each with its `.css` and with `combobox.css`. See "Dates and times". |
 | `@dodd/ui/path-picker` | A file or a folder by its path, with `path-picker.css`. See "Paths". |
 | `@dodd/ui/colour-field`, `/editable-collection` | A colour, and a list of things in an order of their own, each with its `.css`. See "Colours and collections". |
+| `@dodd/ui/schedule-editor` | When something runs, with `schedule-editor.css`. See "Schedules". |
 | `@dodd/ui/sheet`, `/sheet.css` | What a phone opens over the page. `useCloseRequest` (Back for what is open) and `usePhone` come from `@dodd/ui`. See "Sheets, and Back on a phone". |
+| `@dodd/ui/dialog`, `/dialog.css` | A modal for one task: in the middle of a wide window, at the lower edge of a phone. It is a `Sheet` (with `sheet.css`) and takes a `footer`. |
+| `@dodd/ui/file-button` | `<FileButton accept="image/png" inputLabel="Image file" onFile={pick}>Upload image</FileButton>`: a `Button` that opens the file chooser. |
 | `@dodd/ui/toast`, `/inline-alert`, `/freshness`, `/form-section`, `/save-bar` | The feedback and form components, each with its `.css`; `/inline-alert/html` and `/freshness/html` are the plain forms. See "Feedback and forms". |
 | `@dodd/ui/document`, `/code-block` | The reading components, each with its `.css`; `/document/html` and `/code-block/html` are the plain forms. See "Reading". |
 
@@ -81,7 +86,7 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Count badge** (React only) | `count`, `label` (what is counted, for assistive technology), `partial` ("12+"), `tone` (`amber`, `coral`) | `--count-badge-padding` | `value`, `name` |
+| **Count badge** (React only) | `count`, `label` (what is counted, for assistive technology), `partial` ("12+"), `max` (99 draws 120 as "99+"), `tone` (`amber`, `coral`) | `--count-badge-padding` | `value`, `name` |
 | **Key** | `value` (missing: "–") | `--key-width` | none |
 | **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
 | **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
@@ -173,9 +178,9 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
+| **Button** | `variant` (`primary`, one per screen; `secondary`, the default; `quiet`; `destructive`), `icon`, `label`, `size="phone"` for 44px everywhere, `busy` with `busyLabel`, `disabledReason` with `blocked`, `aria-label` for a longer name; the rest goes to the `<button>`, `className` to the wrapper | `--button-height`, `--button-padding`, `--button-gap` | `control`, `content`, `label`, `busy`, `reason`, `tip` |
 | **Text link** | `href`, `label`, `kind` (`inline`, `external`, `page`, `filter` with `count`, `more`), `as` for the host's router link | `--link-gap` | `label`, `count` |
-| **Tooltip** | `text`, `side`, `align`, `className`, one control as the child | `--tooltip-max-width` | `tip` |
+| **Tooltip** | `text`, `side`, `align`, `className`, `press` (`toggle`: a press shows and hides it), one control as the child | `--tooltip-max-width` | `tip` |
 | **Copy button** | `value`, `label` (its name and tooltip), `words`, `align="end"` (plain form), `write`, `onResult`, `ref` | `--copy-size` | `control`, `label`, `words`, `glyph`, `result`, `tip`, `live` |
 | **Path** | `path`, `copy={false}` for text only, `missing`, `write`, `onResult`, `ref` | `--path-height`, `--path-padding`, `--path-max-width` | `control`, `full`, `text`, `lead`, `head`, `tail`, `missing`, `icon`, `result`, `tip`, `live`, `none` |
 | **Menu** | `items` (`id`, `label`, `icon`, `destructive`), `onSelect(id)`, `label`, `open`, `defaultOpen`, `onOpenChange`, `ref` (its button) | `--menu-min-width`, `--menu-item-height` | `list`, `item`, `label` |
@@ -184,12 +189,16 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 - An icon-only button needs a `label`: leaving it out is a type error, and a blank one throws. It is the accessible name and the tooltip.
 - A text button that repeats in rows can carry a longer name, such as `aria-label="Run now, night-reconcile"` on "Run now". It must contain
   the visible text, or the button throws; while `busyLabel` shows, that is the name.
-- There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. A busy or
+- There is no plain `disabled`. `disabledReason` disables the button and shows why in text under it. With `blocked`, for a reason that
+  nobody can do anything about here, the text is amber and has a sign. A busy or
   disabled button stays focusable (`aria-disabled`) and refuses the press.
 - `busyLabel` reserves its width from the start, so the button does not change size when the work begins.
+- `side="right"` puts a tooltip beside its control: in a narrow column of controls, one underneath would cover the next.
 - A tooltip repeats what the control's name or description already says and is hidden from assistive technology. Never put
-  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it.
-- A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:`, is drawn as text without a link.
+  anything in it that is said nowhere else. One Escape closes the tip only, not the panel around it. A button that opens a popup
+  (`aria-haspopup`), such as a menu button, gives its tip up while the popup is open; one that only stays open (`aria-expanded`), such as
+  "Collapse sidebar", keeps it.
+- A text link takes relative, `http(s)` and `mailto` addresses. Any other one, such as `javascript:` or a blank one, is drawn as text without a link.
   A blank `label` gives way to the address.
 - `inline` and `external` links keep the line height of their sentence; the other kinds stand alone and are 44px targets on a phone.
 - Copy button and Path write to the browser's clipboard unless the host passes `write`, as a sandboxed app does with its bridge.
@@ -210,8 +219,12 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
   plain form the host's own script does that.
 - A menu takes focus when it opens and gives it back to its button. Up, Down, Home, End, Enter, Escape and Tab work as in any menu.
   When the host closes it or removes the focused item, focus goes to the button or to a remaining item.
-- An inline confirm puts focus on Cancel, and ignores the pointer on its action for half a second, so a double-click on the trigger never
-  confirms. Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. A Side panel does that by itself, for its own record. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
+- An inline confirm puts focus on Cancel. When the host opens it while somebody types, focus goes to the question itself, so the next Space or Enter answers nothing.
+  It ignores the pointer on its action for half a second, so a double-click on the trigger never
+  confirms. The half second runs from when the question appears; a refused press does not start it again, so repeated taps confirm in the end.
+  Where one confirm serves changing records, pass the record's id as `record`: an open question closes when it changes. One confirm for
+  several rows also needs `key={record}` and a host that keeps which record it asks about: `open={askedFor === id}`, and on closing
+  `setAskedFor((now) => (now === id ? null : now))`. With a plain yes or no, the question that goes away closes the next one too. A Side panel closes the question by itself, for its own record. Set `busy` inside `onConfirm`: the question then gives way to `busyLabel`, with nothing left to
   press. Without a `trigger` the host opens it with `open`, for example from a menu. Keep it mounted, so that focus can go back.
   One that goes away while it is open calls `onOpenChange(false)`, so the next one does not come up open.
 
@@ -219,6 +232,11 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 (`apps/control-plane/e2e/specs/20-ui-actions.spec.mjs`, `21-ui-status.spec.mjs`, `22-ui-numbers.spec.mjs`, `23-ui-charts.spec.mjs`) and the examples page use the same list;
 `src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
+
+A browser spec names the components it checks once, at its top: `const check = checkOn("toast", "save-bar")` from `e2e/lib/examples.mjs`. Its tests then load
+only these sections (`?sections=toast,save-bar`), so a new component doesn't make them slower. A test about the whole page adds `whole: true`. A section or an
+example that isn't on the page fails at once, with its name. Only `ex()` and `plain()` check that: a selector of your own, such as
+`page.locator("[data-component=menu]")`, silently finds nothing when the section of that component isn't loaded.
 
 ### Link button
 
@@ -287,7 +305,7 @@ The same contract. A **Field** gives one input its label, help and error; the in
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
 | **Select** (`select.css`) | `options` (`value`, `label`, `disabled`, `recordKey`, `hint`), `value` or `defaultValue`, `onValueChange`, `label`, `placeholder`, `name`, `loading`, `empty`, `open`, `defaultOpen`, `onOpenChange`, and every other prop of the `<button>` | `--select-max-width`, `--select-list-height`, `--input-height` | `control`, `line`, `name`, `between`, `value`, `count`, `spoken`; of the list `box`, `list`, `option`, `tick`, `key`, `text`, `hint`, `note`, `said`, and in a sheet `body` |
-| **MultiSelect** (`select.css`) | the same, with a list as `value` | the same | the same |
+| **MultiSelect** (`select.css`) | the same, with a list as `value`, and `none`: the words for nothing chosen, such as "All", which are its first option then | the same | the same |
 | **Combobox** (`combobox.css` and `select.css`) | the same without `label`, with `multiple`, `freeText`, and every other prop of the `<input>` | `--combobox-gap`, `--input-height` | `frame`, `chip`, `chosen`, `remove`, `control`, `spoken`, and in a sheet `search` |
 
 - All three need `text-field.css`, `sheet.css`, `button.css` and `focus.css` too.
@@ -351,7 +369,7 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 | | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `start` (a ref: what has the focus first; else the first control of the content; when it opens without a press while somebody types, only a text field given here, else the sheet itself, so that the next space presses nothing), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body` |
+| **Sheet** (`sheet.css`, `button.css`) | `title` (its name), `onClose(press?)`, `done` ("Close"), `cross` (an × in its place, named by it; needs `tooltip.css`), `actions` (other buttons), `footer` (stays at the foot of the box while the content scrolls), `start` (a ref: what has the focus first; else the first control of the content; when it opens without a press while somebody types, only a text field given here, else the sheet itself, so that the next space presses nothing), and every other prop of the `<dialog>` | `--sheet-max-height` | `scrim`, `box`, `head`, `title`, `actions`, `body`, `foot` |
 
 - **Which one:** `Sheet` for what a phone opens over the page. A modal `<dialog>` of your own needs neither: it hears Back as `cancel`, or as `close`
   alone when the browser no longer lets it be refused, so close your state in both. `useCloseRequest` is for everything else: a panel, a list, a popover.
@@ -438,6 +456,28 @@ A panel that is no dialog calls the hook instead: `useCloseRequest(open, () => s
 
 `src/examples/fields.tsx` has the examples, `src/fields.selftest.ts` the self-test and `apps/control-plane/e2e/specs/31-ui-fields.spec.mjs` the browser tests.
 
+### Schedules
+
+```tsx
+<ScheduleEditor label={job.name} cron={job.cron} timezone={job.timezone} localTimezone={zone} now={now} describe={describeCron} onSave={save} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **ScheduleEditor** (`schedule-editor.css`) | `label`, `cron`, `timezone`, `localTimezone`, `now`, `timezones`, `onTimezoneChange`, `next`, `describe`, `validate`, `onSave`, `onReset`, `open`, `defaultOpen`, `onOpenChange` | `--schedule-max-width` | `line`, `code`, `box`, `choices`, `mode`, `time`, `expression`, `days`, `day`, `zone`, `words`, `error`, `actions` |
+
+- **ScheduleEditor** makes an hourly, daily, weekday or weekly schedule by choices. Any other expression stays as it is: `describe` gives its words, and
+  without them the expression itself is shown. `validate` says what is wrong with one that was typed.
+- The clock is named beside the schedule: "local time (UTC+4)", or the place of `timezone` when it is not `localTimezone`, which the closed line says
+  too. With `timezones` another one can be chosen: `onTimezoneChange` tells it at once, `onSave(cron, timezone)` saves both. Until then
+  `timezone` stays the saved one, or Cancel would leave the chosen one on the page.
+- With another `label`, `cron` or `timezone` from the host the changes that are not saved are dropped, so one editor can serve every job. Two jobs
+  with the same label and schedule need a `key`.
+- `onSave` and `onReset` may return a promise: the editor closes when it is fulfilled, and stays open with the message of its error when it is not,
+  or with what somebody changed in the meantime. Leave `onReset` out while the default is in use.
+
+`src/examples/schedules.tsx` has the examples, `src/schedule.selftest.ts` the self-test and `apps/control-plane/e2e/specs/33-ui-schedule.spec.mjs` the browser tests.
+
 ## Rows and lists
 
 The same contract. Every list of records is a **RowList** of **Row**s: one row for every kind, and a preset only fills its slots.
@@ -452,12 +492,12 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
+| **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `tags`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `tags`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
 | **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions`, `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
 | **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
-| **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
+| **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `urgent` (a larger label, and the count as a Count badge: what needs the owner; also needs `count-badge.css`), `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
 | **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 3: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
 | **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
@@ -465,7 +505,7 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |
 
 - The link of a row holds its title alone and covers the whole row. What stands in a slot lies above it: a link, a checkbox, a switch or a menu is a target of its own
-  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `meta` and `note` only the links, buttons and
+  and never opens the row. Put controls in `lead` and `actions`: there the whole slot is theirs, so a press just beside one does nothing. In `tags` (beside the title), `meta` and `note` only the links, buttons and
   form controls themselves are. `actions` keeps its presses also while a button in it is only words, such as "Saved".
 - `selected` is the row whose panel is open. Give focus back to it with a `ref` in `linkProps`.
 - The columns belong to the list, so they line up inside it by themselves. A preset's `layout` also gives them the same width from one list to the next. Keep an
@@ -610,7 +650,7 @@ The same contract. One record, in the same elements everywhere: a column beside 
 
 | Component | Props | Knobs | Parts |
 | --- | --- | --- | --- |
-| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `reading`, `header`, `body`, `notice`, `footer`, `spoken` |
+| **Side panel**, **Panel section** (React only) | `record`, `form` (`auto`, `panel`, `sheet`, `page`), `state` (`ready`, `loading`, `missing`, `error`), `message`, `action` (a button under the words of `missing`), `sources`, `onRetry` with `retrying`, `onClose`, `fullPage`, `takeFocus`, `list`, `footer`, and all of the header's; a section takes those of Section header | `--panel-width`, `--panel-height`, `--panel-top`, `--panel-bottom`, `--panel-padding`, `--panel-layer` | `reading`, `header`, `body`, `notice`, `footer`, `spoken` |
 | **Record header** | `record` (React only), `title`, `hideTitle`, `level`, `recordKey`, `status`, `facts`, `aside`, `details`, `metrics`, `tabs`; in React also `onRename` with `renaming` and `renameError` | `--record-header-block`, `--record-header-inline`, `--record-header-line`, `--record-header-ground` | `frame`, `head`, `line`, `key`, `status`, `facts`, `fact`, `tools`, `title`, `name`, `edit`, `rename`, `field`, `error`, `aside`, `details`, `metrics`, `tabs` |
 | **Local tabs**, **Tab list**, **Tab panel** | `tabs` (`id`, `label`, `count`), `value` or `defaultValue`, `onValueChange`, `id`; the list has a `label`, a panel the id of its `tab` | `--tabs-gap`, `--tabs-line` | `tab`, `label`, `count` |
 | **Section header** | `title`, `level`, `href`, `count`, `action` | `--section-header-gap` | `title`, `name`, `count`, `action` |
@@ -658,6 +698,70 @@ The same contract. One record, in the same elements everywhere: a column beside 
 
 `src/examples/panels.tsx` has the examples, `src/panels.selftest.ts` the self-test and `apps/control-plane/e2e/specs/27-ui-panel.spec.mjs` the browser tests.
 
+## Properties line and Property chip
+
+React only. What a record is, in small boxes. A chip is text until the host passes `onChoose`; then it is a button that opens the list of a Select, on a phone in a `Sheet`, which Back closes.
+
+```tsx
+<PropertiesLine label="Properties of ATLAS-142">
+  <PropertyChip label="Status" value={task.status} options={statuses} onChoose={save} state={saving} next={wanted} message={problem} onRetry={again} />
+  <PropertyChip label="Due" value="24 Dec" />
+</PropertiesLine>
+<RecordHeader title={mission.title} status={<PropertyChip label="Status" record={mission.id} value={mission.status} options={…} onChoose={save} />} />
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Properties line** | `label`, `children`: chips, and other small controls such as a date picker | | |
+| **Property chip** | `label`, `value`, `text`, `kind`, `mono`, `options` (those of a Select, with `status` for its mark and `confirm` for a question), `onChoose`, `state` (`idle`, `saving`, `failed`, `changed`), `next`, `message`, `onRetry`, `record`, `loading`, `open` | `--property-height` | `control` or `fact`, `value`, `saving`, `spoken` |
+
+- The chip saves nothing. `onChoose(value, from)` also says which value was shown, for a host that saves only over that one. Set `state="saving"` and `next` in it: the chip then shows the new word, and
+  opens nothing until the host is done. After `failed` it shows `value` again, with the reason and Retry.
+- An option with `confirm` is asked about first. The question closes when `value` changes under it, and the chip says "Changed elsewhere"; it closes without a word when `record` changes.
+- In a line, the question or the error of a chip stands under all chips. Alone it stands beside it.
+- Pass `record` for a chip that stands alone on a page: nothing that was asked about one record is answered for the next. In a Side panel or a Record header their own `record` does that.
+
+## Decision bar and Applied confirmation
+
+React only. The choices for one record, for the `footer` of a Side panel or the end of a page. The bar knows no kind of record and writes nothing.
+
+```tsx
+<DecisionBar
+  record={item.id} revision={item.revision} revisionLabel="r4" state={state} message={message}
+  choices={[
+    { id: 'approve', label: 'Approve', effect: 'Delivered to every session', tone: 'primary', needs: ['reviewed'] },
+    { id: 'decline', label: 'Decline', effect: 'The change is dropped', confirm: 'Decline this change? It is dropped.' },
+  ]}
+  checks={[{ id: 'reviewed', label: 'I reviewed this revision' }]} note={{ label: 'Note' }}
+  onDecide={send} onCheck={lookUp} after={{ waiting: 3, onNext: openNext, onAnnounced: openNext }}
+/>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Decision bar** | `choices` (`id`, `label`, `effect`, `tone`, `needs`, `needsNote`, `field`, `blocked`, `confirm`), `onDecide`, `state`, `message`, `record`, `revision`, `revisionLabel`, `revisionNote`, `onReview`, `checks`, `note`, `typed`, `onTyped`, `children`, `onCheck`, `after`, `label` | `--decision-gap`, `--decision-note-height` | `line`, `status`, `glyph`, `revision`, `needs`, `choices`, `choice`, `effect` |
+| **Applied confirmation** | `text`, `already`, `waiting`, `onNext`, `action`, `onAnnounced` | `--applied-gap` | `words`, `glyph`, `text`, `clear` |
+
+- `onDecide({ choice, revision, checks, note, text })` is called once per decision. Set `state="busy"` in it, and check `revision` when you save.
+  Return the promise of the work (an `async` function does): until it settles, or `state` is `failed` or `open` again, the bar sends nothing more, also when
+  `busy` comes late. So it must settle, also when no answer comes: give the request a time limit (`AbortSignal.timeout`), and say `uncertain` then.
+- States of the host: `open`, `busy`, `applied`, `already` (nothing was written again), `failed` (everything typed and ticked stays, and "Try “Decline” again"
+  sends the same once more, until something is ticked or typed; with `children` there is no such button, as the bar can't see what changed in them) and
+  `uncertain` (no answer came: only "Check again", never a second decision). The bar adds two of its own: a question, and a changed revision.
+- `state` and `message` belong to one record, and only the host knows which: keep them with its id, `state={sent?.id === item.id ? sent.state : 'open'}`. Otherwise the next record stands there as applied, or shows the error of the one before.
+- When `revision` changes, the ticks go and the choices wait until somebody presses Review. A typed text stays. When `record` changes, everything goes.
+- To keep a typed text longer, for another record and back, hold it yourself: `typed={{ note, texts }}` (`texts` by the id of the choice, `NOTHING_TYPED` at first) and `onTyped`.
+  Keep it by record, and empty it once the decision has gone through: then the bar no longer does.
+- Give every choice an `effect`. What it still needs stands under its button, in words; on a phone in place of the effect.
+- `blocked` says that nobody can do this here ("Needs core 0.66"), in amber, with a sign. It is not for a step that somebody still has to do, such as
+  "Pick the idea to merge into": begin such a picker with the best match and name it in the `effect`, or leave the choice out until something is picked.
+- `onAnnounced` comes 2 seconds after the words, and not after a press on Next. Open the next item in it, not in `onDecide`.
+  Keep the decided record open until then, also when it has left your list. Otherwise the panel says that the record is missing, and nobody sees the result.
+- The way on in `after.action` is a `LinkButton`.
+- Applied confirmation alone: keep it mounted with `text={null}`, or the words are not announced. A count that is not known is no "Queue clear".
+
+`src/examples/decisions.tsx` has the examples of these four, `src/decisions.selftest.ts` the self-test and `apps/control-plane/e2e/specs/29-ui-decision.spec.mjs` the browser tests.
+
 ## Reading
 
 One function of the host turns Markdown into HTML, and only that one calls `asCleanHtml`. Pages call the function and never `asCleanHtml`, or each of them would vouch for its own HTML.
@@ -671,11 +775,12 @@ export function renderMarkdown(markdown: string): CleanHtml {
 ```
 
 ```tsx
-import { CodeBlock, CompareFiles, Document, Log } from '@dodd/ui';
+import { CodeBlock, CompareFiles, Document, Log, Transcript } from '@dodd/ui';
 
 const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value }));
 <Document html={renderMarkdown(text)} fields={fields} source={{ path: 'content/missions/atlas/README.md', href: '/missions/atlas' }} />
 <CodeBlock name="services/payments/retry.ts" code={source} />
+<Transcript key={session.id} label={session.title} entries={entries} live={session.live} defaultQuery={q} />
 <Log label="Log of maintenance-review" text={log} whole={false} status="Failed" />
 <CompareFiles files={[{ path: 'knowledge/limits.md', before: approved, after: proposed, stale: base !== current }]} />
 ```
@@ -686,6 +791,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 | **Picture from another website** (`pictureHtml`) | `address`, `description`, `title`, `place` (`box`, `line`), `named`, `state` (`idle`, `loading`, `failed`) | none | `glyph`, `about`, `name`, `site`, `state` |
 | **Code block** | `code`, `name`, `numbers`; in React also `write` and `onResult` of the copy button | `--code-max-height` | `header`, `name`, `code`, `line`, `none` |
 | **Log** (React only) | `label`, `text`, `whole`, `note`, `status`, `reason`, `onRetry`; `write` and `onResult` of the copy button | `--log-max-height` | `header`, `status`, `note`, `none`, `words`, `reason`, `retry`, `lines`, `earlier`, `line`, `time`, `text` |
+| **Transcript** (React only) | `label`, `entries` (`message`, `tools`, `event`, `gap`), `live`, `gone`, `reason`, `onRetry`, `query`, `defaultQuery`, `onQueryChange`, `link`, `write` | `--transcript-max-height`, `--transcript-top` | `header`, `hits`, `count`, `query`, `none`, `title`, `reason`, `retry`, `messages`, `entry`, `who`, `name`, `time`, `text`, `missing`, `fold`, `words`, `failed`, `refused`, `calls`, `tool`, `input`, `state`, `result`, `more`, `link`, `fact`, `glyph`, `live` |
 | **Compare files** (React only) | `files` (`path`, `before`, `after`, `from`, `firstLine`, `stale`, `cut`, `fault`), `reason`, `onRetry`, `file`, `defaultFile`, `onFileChange`, `layout`, `defaultLayout`, `onLayoutChange`, `sides` | `--compare-max-height` | `header`, `total`, `files`, `file`, `name`, `counts`, `count`, `change`, `warning`, `pane`, `path`, `alerts`, `note`, `none`, `sides`, `lines`, `block`, `pair`, `line`, `number`, `sign`, `text`, `fold`, `words`, `reason`, `retry` |
 
 - **Document takes HTML that the host has already cleaned.** It never turns Markdown or HTML into markup by itself, and it can't tell whether HTML is safe: `asCleanHtml` is the host's word for it and checks
@@ -704,7 +810,7 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
 - `fields` take the values as YAML gives them: a list, yes or no and a date are shown in words, and only a missing one is "–". `html` is `null` when the document could not be read; it says so, as blank
   HTML says that the document is empty.
 - A page that has a title of its own passes `headingLevel={2}`: the document's first heading then counts as the second level for a screen reader, the next ones follow, and all keep their look. Without it a
-  page would have two titles. After the first SVG, MathML or other content that isn't plain markup, headings keep the level of their tag, and code, tables and lists get no name and no direction.
+  page would have two titles. The number is what an `h1` counts as: with 2 an `h1` counts as 2, an `h2` as 3, and so on to 6. After the first SVG, MathML or other content that isn't plain markup, headings keep the level of their tag, and code, tables and lists get no name and no direction.
 - The document has no border, no title of its own and no controls: marking it read is the page's.
 - **Code block** shows and copies the code as it is; its line numbers are drawn, so they are never selected with it. They stand there when there is more than one line, unless `numbers` says otherwise.
   Empty code and code that could not be read (`null`) say so, and have no copy button.
@@ -723,13 +829,29 @@ const fields = Object.entries(frontmatter).map(([name, value]) => ({ name, value
   `note` replaces that sentence: say there where the whole log is.
   While `text` is `undefined` it is being fetched; `null` is a log that is gone or could not be read, with the host's `reason` and a way to try again.
 - With `--log-max-height` a log opens at its end and stays there while it grows, until the reader scrolls away. Then the line at the top stays where it is, also when the host cuts off the first lines.
-  Another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
+  The `label` names the run, so it must stay the same while the run goes on: another `label` is another run, which starts at its end again. It draws its last 2000 lines first; earlier ones wait behind a button.
 - A time at the beginning of a line is grey, and a line that begins like an error ("ERROR", "Error:", "TypeError:") is coral. Colours of a terminal are taken out of what is shown, not out of what is copied.
+- **Transcript** shows every text of a session as text: nothing of it becomes markup or a link. Of Markdown it reads only fences, which become a Code block, and `words of code`.
+- **Give every entry an `id` when the session is live or the host leaves entries out.** An open fold, the place of the reader and the hit they are at stay with the `id`. Without one the number of the entry counts, and they move to
+  another entry as soon as one before it comes or goes. An entry that says the same as before is not worked out again; one that changed must be a new object. The fields, beside `id` and `kind`:
+
+  | `kind` | Fields |
+  | --- | --- |
+  | `message` | `from` (`me`, `agent`), `text` (`null`: it could not be read), `name` in place of "Me" and "Agent", `time`, `cut` |
+  | `tools` | `calls` (`name`, `input`, `state` (`done`, `failed`, `refused`), `result`), `label` in place of the words on the fold, `omitted` (how many more calls there were) |
+  | `event` | `text`, `time`, `href`, `status` (a kind of Status, such as `running` or `done`) |
+  | `gap` | `count`: how many messages the host left out |
+- Its search starts with `defaultQuery` or `query`, such as the words of the search that led here, and counts every hit in the messages, their code, the events and the tool calls: also in folded ones, which open when the reader gets there. Names of senders and of code boxes, times and states are not searched. Next and
+  previous, or Enter and Shift+Enter in the field, go round. The search bar stays in sight; set `--transcript-top` to the height of what the page keeps at its top. It needs two characters, and marks the first 1000 hits.
+- Tool calls are folded under what ran; how many failed or were refused stands on the fold. `gap` says how many messages the host left out, `cut` that a message is only a beginning.
+- `entries` is `undefined` while they are read, and `null` when they can't be shown: with `gone` the session is not there any more, otherwise `onRetry` offers to try again. A `reason` beside entries stands above them. While `live`, the end stays in sight
+  until the reader scrolls away, opens something there or searches. That needs `--transcript-max-height`: without it the page scrolls, and stays where it is. Give each session a `key` of its own, so that another one starts fresh. Load its CSS after that of the search field.
 - `CopyButton` has `words`: `true` shows its label beside the icon ("Copy path"), a text shows a short form of it, as the "Copy" of a Code block. Use it wherever there is room, because a phone has no
   tooltip.
 
 `src/examples/reading.tsx` has the examples, `src/reading.selftest.ts` the self-test and `apps/control-plane/e2e/specs/28-ui-reading.spec.mjs` the browser tests.
-Compare files and Log have `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`.
+Compare files and Log have `src/examples/compare.tsx`, `src/compare.selftest.ts` and `29-ui-compare.spec.mjs`;
+the Transcript has `src/examples/transcript.tsx`, `src/transcript.selftest.ts` and `30-ui-transcript.spec.mjs`.
 
 ## Tokens
 
@@ -751,9 +873,9 @@ JSON stops it naming the file.
 | Token (`--dodd-color-…`) | Use |
 | --- | --- |
 | `emerald-hover` | An emerald fill under the pointer (the primary button). Not a text colour. |
-| `hover` | A row or an unfilled control under the pointer: subtler than `selected`, with no bar. A control filled with `raised` uses `selected` on hover. |
+| `hover` | A row or an unfilled control under the pointer: subtler than `selected`. A control filled with `raised` uses `selected` on hover. |
 | `outline` | A control's edge and state indicators: at least 3:1 on every ground. `separator` stays decorative. |
-| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. |
+| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. The row whose panel is open has `tint-emerald` over all of it, and no line at its edge. |
 
 The self-test computes contrast for every text colour on `canvas`, `sidebar`, `surface`, `raised`,
 `hover` and `selected`, and on every tint, and fails under 4.5:1. Every colour a glyph, mark, line or bar is drawn in must reach 3:1 there. The exceptions are the empty part of a

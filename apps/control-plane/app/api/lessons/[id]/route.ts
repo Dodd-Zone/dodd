@@ -1,8 +1,10 @@
 import { lessonDecided, recordingDecision } from "@/lib/review-record";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { ActivationError, ID_RE, applyEscalation, approveLesson, currentLesson, escalatedRecord, lessonDigests, loadLessons, recordDigest, verifyLesson } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
+import { lessonRefusal } from "@/lib/review-refusal";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,21 @@ export const dynamic = "force-dynamic";
 // See docs/lessons.md, "Approving lesson changes".
 const STATUS: Record<string, number> = { "bad-id": 400, invalid: 400, "too-large": 400, "not-found": 404, stale: 409, corrupt: 409, "no-baseline": 409 };
 const headers = { "Cache-Control": "no-store" };
+/** What went wrong and what to do, without the path of this computer that the messages of the file system and of @dodd/lessons carry. */
+function plain(err: unknown, id: string): string {
+  if (err instanceof ActivationError) return err.message;
+  const { code, message, path: at = "" } = err as NodeJS.ErrnoException;
+  if (/^(no lesson "|only rungs|a guard needs)/.test(message)) return message;
+  const file = `content/vault/lessons/${id}/README.md`;
+  if (code && /^E[A-Z]+$/.test(code)) {
+    const store = ["queue.json", "activations.json"].find((name) => path.basename(at).startsWith(name));
+    return `The file ${store ? `.dodd/lessons/${store}` : file} can't be read or written: the system says ${code}. Check it, then try again.`;
+  }
+  if (/frontmatter/.test(message)) return `In ${file} the fields at the top are missing or damaged. Correct the file, then try again.`;
+  if (/^Queue is locked/.test(message)) return "Another change is being written, or one was interrupted. Try again in a moment.";
+  if (/queue/i.test(message)) return "The file .dodd/lessons/queue.json is damaged, so this did not finish. Correct the file, then reload the page.";
+  return "This did not work. Reload the page to see how the lesson stands now, then try again.";
+}
 const digestOrNull = (v: unknown) => v === null || (typeof v === "string" && /^[0-9a-f]{64}$/.test(v));
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -38,11 +55,16 @@ async function decide(req: Request, { params }: { params: Promise<{ id: string }
   try {
     if (body.action === "verify") return NextResponse.json(verifyLesson(WORKSPACE_ROOT, id), { headers });
     if (body.action === "approve") {
-      if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving a lesson change needs a click on the dashboard's Lessons page (Pending).", code: "browser-only" }, { status: 403, headers });
+      if (!sameOriginBrowserRequest(req)) return NextResponse.json({ error: "Approving a lesson change needs a click in the dashboard's Review.", code: "browser-only" }, { status: 403, headers });
       if (body.confirmed !== true) return NextResponse.json({ error: "Confirm that you reviewed the change.", code: "unconfirmed" }, { status: 400, headers });
       if (!digestOrNull(body.expectedCurrentDigest) || !digestOrNull(body.expectedApprovedDigest)) return NextResponse.json({ error: "expectedCurrentDigest and expectedApprovedDigest are required (a digest or null)", code: "bad-request" }, { status: 400, headers });
-      const r = approveLesson(WORKSPACE_ROOT, id, { expectedCurrentDigest: body.expectedCurrentDigest as string | null, expectedApprovedDigest: body.expectedApprovedDigest as string | null });
-      return NextResponse.json(r, { headers });
+      const expectedApprovedDigest = body.expectedApprovedDigest as string | null;
+      try {
+        return NextResponse.json(approveLesson(WORKSPACE_ROOT, id, { expectedCurrentDigest: body.expectedCurrentDigest as string | null, expectedApprovedDigest }), { headers });
+      } catch (err) {
+        if (!(err instanceof ActivationError) || err.code !== "stale") throw err;
+        return NextResponse.json({ error: err.message, code: err.code, ...lessonRefusal(WORKSPACE_ROOT, id, expectedApprovedDigest) }, { status: 409, headers });
+      }
     }
     if (body.action === "escalate") {
       const before = loadLessons(WORKSPACE_ROOT, { useCache: false });
@@ -54,18 +76,17 @@ async function decide(req: Request, { params }: { params: Promise<{ id: string }
       if (was.status !== "ok" || !sameOriginBrowserRequest(req)) return NextResponse.json({ ...r, approved: false, pending: was.status === "ok" }, { headers });
       // Approve only the person's change: the escalated version of what they saw, never a concurrent edit.
       const intended = seen.record ? recordDigest(escalatedRecord(seen.record, Number(body.rung))) : null;
-      if (r.digest !== intended) return NextResponse.json({ ...r, approved: false, pending: true, approvalError: "The lesson changed while it was escalated; review it on the Pending tab." }, { headers });
+      if (r.digest !== intended) return NextResponse.json({ ...r, approved: false, pending: true, approvalError: "The lesson changed while it was escalated; review it in Review." }, { headers });
       try {
         approveLesson(WORKSPACE_ROOT, id, { expectedCurrentDigest: r.digest, expectedApprovedDigest: was.approvedDigest });
         return NextResponse.json({ ...r, approved: true, pending: false }, { headers });
       } catch (err) {
-        return NextResponse.json({ ...r, approved: false, pending: true, approvalError: (err as Error).message }, { headers });
+        return NextResponse.json({ ...r, approved: false, pending: true, approvalError: plain(err, id) }, { headers });
       }
     }
     return NextResponse.json({ error: "action must be verify, escalate or approve" }, { status: 400, headers });
   } catch (err) {
     if (err instanceof ActivationError) return NextResponse.json({ error: err.message, code: err.code }, { status: STATUS[err.code] ?? 500, headers });
-    const msg = (err as Error).message;
-    return NextResponse.json({ error: msg }, { status: /^no lesson|only rungs|needs/.test(msg) ? 400 : 500, headers });
+    return NextResponse.json({ error: plain(err, id) }, { status: /^(no lesson|only rungs|a guard needs)/.test((err as Error).message) ? 400 : 500, headers });
   }
 }

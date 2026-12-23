@@ -13,6 +13,7 @@ import { listOpenTasks, type Task } from "@/lib/tasks-client";
 import { KindChip } from "@/components/ui/Chips";
 import { useShellUI } from "@/components/shell/shell-context";
 import { useModalFocus } from "@/lib/use-modal-focus";
+import { leave } from "@/components/shell/leave-guard";
 import { navigating } from "@/components/shell/navigating";
 import type { NavPage } from "@/lib/nav";
 import type { Item } from "@/lib/types";
@@ -56,7 +57,7 @@ function rankItems(pool: Item[], query: string): Item[] {
 const matches = (q: string, ...fields: (string | undefined)[]) => !q || fields.some((f) => (f || "").toLowerCase().includes(q));
 
 export function Palette({ nav = [] }: { nav?: NavPage[] }) {
-  const { paletteOpen, closePalette, openCapture } = useShellUI();
+  const { paletteOpen, closePalette, openCapture, openFeedback } = useShellUI();
   const router = useRouter();
   const [pool, setPool] = useState<Item[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -103,8 +104,10 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
   const go = useCallback(
     (href: string) => {
       closePalette();
-      navigating(href);
-      router.push(href);
+      leave(() => {
+        navigating(href);
+        router.push(href);
+      });
     },
     [closePalette, router],
   );
@@ -128,6 +131,16 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
           },
         },
         { key: "cmd:task", group: "Commands", label: "Add a task", glyph: ">", run: () => go("/tasks") },
+        {
+          key: "cmd:feedback",
+          group: "Commands",
+          label: "Feedback",
+          glyph: ">",
+          run: () => {
+            closePalette();
+            openFeedback();
+          },
+        },
         { key: "cmd:activity", group: "Commands", label: "See what happened today", glyph: ">", run: () => go("/activity?days=1") },
       ];
       out.push(...commands.filter((c) => matches(q, c.label)));
@@ -135,8 +148,8 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
     if (!only) {
       out.push(
         ...nav
-          .filter((p) => matches(q, p.label, p.id))
-          .map((p) => ({ key: `go:${p.id}`, group: "Go to" as const, label: p.label, glyph: "g", kbd: p.num || undefined, run: () => go(p.href) })),
+          .filter((p) => matches(q, p.name, p.label, p.id))
+          .map((p) => ({ key: `go:${p.id}`, group: "Go to" as const, label: p.name ?? p.label, glyph: "g", kbd: p.num || undefined, run: () => go(p.href) })),
       );
     }
     if (only !== "commands") {
@@ -165,7 +178,7 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
       );
     }
     return out;
-  }, [query, nav, tasks, pool, go, closePalette, openCapture]);
+  }, [query, nav, tasks, pool, go, closePalette, openCapture, openFeedback]);
 
   useEffect(() => {
     setCursor((c) => Math.min(c, Math.max(0, entries.length - 1)));

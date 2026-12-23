@@ -1,9 +1,11 @@
 // Workspace (frame 0111): the workspace in three counts (projects, active
 // missions, inbox notes / inbound items) and each project's open tasks and open
-// questions. Server-safe. A count that could not be read shows "–" and the
+// questions. Missions is a @dodd/ui Metric that opens /missions, which starts on
+// the active ones: the same count. Server-safe. A count that could not be read shows "–" and the
 // block names what failed; it is never shown as zero.
 
 import Link from "next/link";
+import { Metric } from "@dodd/ui/metric";
 import { EmptyBlock, LoadingBlock } from "@/components/ui/StateBlocks";
 
 export interface WorkspaceProject {
@@ -41,22 +43,19 @@ export function WorkspaceSummary({ data }: { data: WorkspaceData }) {
           All projects
         </Link>
       </header>
-      <dl className="td-ws-counts">
-        <div>
+      <div className="td-ws-counts">
+        <dl>
           <dt>Projects</dt>
           <dd>{data.projects ? projects.length : "–"}</dd>
-        </div>
-        <div>
-          <dt>Missions</dt>
-          <dd>{n(data.missions)}</dd>
-        </div>
-        <div>
+        </dl>
+        <Metric label="Missions" value={data.missions} href="/missions" as={Link} layout="card" />
+        <dl>
           <dt>Inbox / Inbound</dt>
           <dd>
             {n(data.inbox)} / {n(data.inbound)}
           </dd>
-        </div>
-      </dl>
+        </dl>
+      </div>
       {projects.length ? (
         <ul className="td-ws-list">
           {projects.slice(0, ROWS).map((p) => (

@@ -68,7 +68,7 @@ try {
   check("the core has no exchange_* tools, and the parity catalog lists none", !tools.some(name => name.startsWith("exchange_")) && !declaredTools.some(name => name.startsWith("exchange_")));
 
   const expected = ["activity_list", "content_read", "content_search", "decision_ask", "decision_get", "decision_list", "inbox_archive", "inbox_capture", "inbox_list", "inbox_triage", "project_list", "task_comment", "task_create", "task_get", "task_link_session", "task_list", "task_update", "dodd_brief", "project_get", "knowledge_search", "knowledge_read", "project_context", "project_relationships", "knowledge_propose_update", "knowledge_propose_related_update", "knowledge_update_get", "knowledge_update_list", "knowledge_reconcile_update", "knowledge_propose_restore", "knowledge_propose_related_restore"].sort();
-  expected.push("presence_list", "presence_set", "notice_send", "session_find", "session_log_write", "roadmap_list", "roadmap_get", "roadmap_step_update", "roadmap_sync"); expected.sort();
+  expected.push("presence_list", "presence_set", "notice_send", "session_find", "session_log_write", "roadmap_list", "roadmap_get", "roadmap_step_update", "roadmap_sync", "feedback_report"); expected.sort();
   check("lists task, workspace and knowledge tools", JSON.stringify(tools) === JSON.stringify(expected), tools.join(","));
   const registeredTools = await client.listTools();
   const sessionFindRegistration = registeredTools.tools.find((tool) => tool.name === "session_find");
@@ -250,6 +250,12 @@ try {
   }
   const qa = body(await call("decision_ask", { question: "Ship on Friday?", options: ["yes", "wait"], asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" } }));
   check("decision_ask stores an open question", /^Q-/.test(qa.id) && body(await call("decision_list")).total === 1);
+  const named = { references: ["docs/ports.md", "D:\\not there\\x.md"], sessions: ["0f0e0d0c-0b0a"] };
+  const withEvidence = body(await call("decision_ask", { question: "Rests on something?", options: ["yes", "no"], asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" }, ...named }));
+  const kept = body(await call("decision_get", { id: withEvidence.id }));
+  check("decision_ask keeps references and sessions as text, whether they exist or not", JSON.stringify([kept.references, kept.sessions]) === JSON.stringify([named.references, named.sessions]), JSON.stringify(kept));
+  check("decision_ask takes at most 10 of each, and a question without them has no such field", (await call("decision_ask", { question: "Too many?", options: ["yes", "no"], asked_by: { kind: "job", ref: "x" }, references: Array(11).fill("a.md") }) as Result).isError === true && !("references" in qa) && !("sessions" in qa));
+  answerDecision(stateDir, withEvidence.id, "no");
   check("decision_ask with one option is a tool error", (await call("decision_ask", { question: "Ok?", options: ["yes"], asked_by: { kind: "job", ref: "x" } }) as Result).isError === true);
   check("an unanswered question has no answer yet", body(await call("decision_get", { id: qa.id })).answer === undefined);
   answerDecision(stateDir, qa.id, "wait");

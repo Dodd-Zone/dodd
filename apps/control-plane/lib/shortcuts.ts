@@ -1,4 +1,4 @@
-// The dashboard's single-key shortcuts (n, 1-6, j, k, r, /, m, e, o) and the one switch that turns them off.
+// The dashboard's single-key shortcuts (n, 1-7, j, k, r, /, m, e, o) and the one switch that turns them off.
 // They are on by default; the switch is a per-browser preference, kept in localStorage like the other
 // dashboard preferences (`dodd.*` keys, e.g. the collapsed Jobs sections), so it survives a reload and
 // a restart of the dashboard. WCAG 2.1.4: a single-character shortcut must be turnable off or need focus.

@@ -1,0 +1,10 @@
+---
+type: Added
+summary: "System has a new page, Providers: from which folders Dodd reads the sessions of Claude Code, Codex and Antigravity."
+---
+
+## What changed
+- Each folder has a row with its number of sessions, the last one, and whether it can be read, is missing or holds no sessions.
+- Further folders from `agentHomes` in `.dodd/machine.yaml` that are missing or hold no sessions show here. Sessions still leaves them out.
+- Entries of that list that are skipped, and a file that can't be read, are named above the list.
+- The page only reads. Folders are shown short, and full paths never reach the browser.

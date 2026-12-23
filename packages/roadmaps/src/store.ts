@@ -6,6 +6,7 @@ import { loadTaskSettings, openTaskStore, projectResolver, recordActivity, type 
 import { answerPreconditionOf, listDecisions, type Decision } from "@dodd/tasks/decisions";
 import { listPresence } from "@dodd/core-lib/presence";
 import { hasProof } from "./proof.ts";
+import { readPrStates } from "./pr-states.ts";
 import { countsAsWaiting, tallyWaiting } from "./waiting.ts";
 import type {
   LinkedTaskSnapshot,
@@ -361,45 +362,6 @@ function stalledSince(dates: readonly (string | undefined)[], nowMs: number): st
   return Number.isFinite(last) && nowMs - last > STALLED_MS ? new Date(last).toISOString() : undefined;
 }
 
-function readPrCache(stateDir: string): Map<string, PrStatusSnapshot> {
-  const map = new Map<string, PrStatusSnapshot>();
-  const rmFile = join(stateDir, "cache", "roadmap-prs.json");
-  if (existsSync(rmFile)) {
-    try {
-      const parsed = JSON.parse(readFileSync(rmFile, "utf8")) as Record<
-        string,
-        { state?: string; ci?: string; draft?: boolean }
-      >;
-      for (const [url, v] of Object.entries(parsed)) {
-        if (v && typeof v.state === "string") {
-          map.set(url.toLowerCase(), { state: v.state.toLowerCase(), ci: v.ci, draft: v.draft });
-        }
-      }
-    } catch {
-      /* ignore corrupt cache */
-    }
-  }
-  const file = join(stateDir, "cache", "github-inbound.json");
-  if (!existsSync(file)) return map;
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as {
-      data?: { rows?: { type?: string; url?: string; meta?: Record<string, unknown> }[] };
-    };
-    for (const row of parsed.data?.rows ?? []) {
-      if (row.type !== "pr" || !row.url) continue;
-      const m = row.meta ?? {};
-      map.set(row.url.toLowerCase(), {
-        state: typeof m.state === "string" ? m.state.toLowerCase() : "open",
-        ci: typeof m.ci === "string" ? m.ci : undefined,
-        draft: m.draft === true,
-      });
-    }
-  } catch {
-    /* ignore corrupt cache */
-  }
-  return map;
-}
-
 /** Nothing is left to do: every step is done or dropped, and there is at least one. */
 function allSettled(c: StatusCounts): boolean {
   return c.total + c.dropped > 0 && c.done === c.total;
@@ -453,6 +415,8 @@ function baseStatus(it: RoadmapStreamItem, resolveTask: TaskResolver): RoadmapIt
 }
 
 /** A dropped blocker will never be done, and nobody said the step can go without it: a person decides. */
+/** A status as a person says it. */
+const inWords = (status: string) => (status === "todo" ? "to do" : status);
 const DROPPED_BLOCKER = "was dropped; if this step can go on without it, remove it from the list";
 
 const normRef = (s: string) => s.trim().toLowerCase();
@@ -550,14 +514,18 @@ function missionReadme(contentDir: string, ref: string): string | undefined {
   return inside(resolve(contentDir), file) ? file : undefined;
 }
 
-/** `project:` of a mission's README; undefined when it can't be read. A link that leads out of the content folder
- *  is not followed. */
+const UNREAD = Symbol("unread");
+
+/** `project:` of a mission's README; UNREAD when the file is there and can't be read. A link that leads out of the
+ *  content folder is not followed. */
 function missionProject(contentDir: string, file: string): unknown {
   try {
     if (!inside(realpathSync(contentDir), realpathSync(file))) return undefined;
-    return parseFrontmatter(readFileSync(file, "utf8").replace(/^\uFEFF/, "")).data.project;
-  } catch {
-    return undefined;
+    const doc = parseFrontmatter(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+    return doc.broken ? UNREAD : doc.data.project;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : UNREAD;
   }
 }
 
@@ -573,10 +541,15 @@ function projectFinder(contentDir: string) {
     return key && keys.has(key) ? key : undefined;
   };
   const byMission = new Map<string, string | undefined>();
+  const unreadable = new Set<string>();
   const ofMission = (ref: string): string | undefined => {
     const file = missionReadme(contentDir, ref);
     if (!file) return undefined;
-    if (!byMission.has(file)) byMission.set(file, keyOf(missionProject(contentDir, file)));
+    if (!byMission.has(file)) {
+      const found = missionProject(contentDir, file);
+      if (found === UNREAD) unreadable.add(file);
+      byMission.set(file, keyOf(found));
+    }
     return byMission.get(file);
   };
   /** The one project all `missions` belong to. */
@@ -584,7 +557,9 @@ function projectFinder(contentDir: string) {
     const found = new Set(missions.map(ofMission));
     return found.size === 1 ? [...found][0] : undefined;
   };
-  return { keyOf, sharedBy };
+  /** Whether one of `missions` is there and can't be read, so that its project is not known. */
+  const anyUnread = (missions: string[]) => missions.some((ref) => (ofMission(ref), unreadable.has(missionReadme(contentDir, ref) ?? "")));
+  return { keyOf, sharedBy, anyUnread };
 }
 
 /** Why a stream file can't be read, without a path of this machine: a file error says what kind, a YAML error
@@ -756,9 +731,9 @@ function readRoadmapDir(
         if (linked) {
           const isClosed = linked.category === "closed";
           if (isClosed && it.status !== effectiveStatus) {
-            drift = `Task ${linked.id} is ${linked.status}, stream says ${it.status}`;
+            drift = `Task ${linked.id} is ${inWords(linked.status)}, but the plan says ${inWords(it.status)}`;
           } else if (!isClosed && (it.status === "dropped" ? !taskHeld.has(linked.id) : it.status === "done" && (taskUse.get(linked.id) ?? 0) < 2)) {
-            drift = `Stream says ${it.status}, task ${linked.id} is still ${linked.status}`;
+            drift = `The plan says ${inWords(it.status)}, but task ${linked.id} is still ${inWords(linked.status)}`;
           } else if (it.status === "dropped" && isClosed && taskStatusToRoadmap(linked) === "done" && !taskHeld.has(linked.id)) {
             // Dropped by hand, or by a sync before the task was reopened and finished: the file can't tell, so a person decides.
             drift = `Task ${linked.id} is ${linked.status}, but this step is dropped: mark it done with proof, or remove the task from it`;
@@ -917,6 +892,8 @@ function readRoadmapDir(
   // What can't be read may name another project or another mission, so then the missions don't speak for the roadmap.
   const unread = !!parseError || readmeBroken || streamErrors.length > 0 || ![fm.missions, cfg.missions].every(isTextList);
   const project = written !== undefined ? projects.keyOf(written) : unread ? undefined : projects.sharedBy(missions);
+  // The project may stand in a file that can't be read, or follow from a mission that such a file names.
+  const projectUnread = written === undefined && (unread || projects.anyUnread(missions));
   if (written !== undefined && !project) {
     notes.projectProblem =
       typeof written === "object"
@@ -940,6 +917,7 @@ function readRoadmapDir(
     summary,
     updated,
     ...(project ? { project } : {}),
+    ...(projectUnread ? { projectUnread } : {}),
     missions,
     milestones,
     sections: normalizeSections(cfg.sections, dir, "roadmap"),
@@ -968,7 +946,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
-  const prCache = readPrCache(stateDir);
+  const prCache = readPrStates(stateDir);
   const projects = projectFinder(contentDir);
 
   return slugs
@@ -984,6 +962,7 @@ export function listRoadmaps(contentDir: string, stateDir: string): RoadmapSumma
         summary: r.summary,
         updated: r.updated,
         ...(r.project ? { project: r.project } : {}),
+        ...(r.projectUnread ? { projectUnread: true } : {}),
         streamCount: r.streams.length,
         streams: r.streams.map((s) => ({ id: s.id, title: s.title, pct: s.counts.pct })),
         waiting,
@@ -1010,7 +989,7 @@ export function getRoadmap(contentDir: string, stateDir: string, slug: string): 
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
-  const prCache = readPrCache(stateDir);
+  const prCache = readPrStates(stateDir);
   return readRoadmapDir(dir, slug, allTasks, openDecisions, presenceRows, prCache, projectFinder(contentDir));
 }
 
@@ -1161,7 +1140,8 @@ export function syncRoadmap(opts: {
 }): { updatedCount: number; remainingDrifts: number } {
   const rm = getRoadmap(opts.contentDir, opts.stateDir, opts.slug);
   if (!rm) throw new Error(`Roadmap not found: ${opts.slug}`);
-  const resolveTask = taskResolver(openTaskStore({ contentDir: opts.contentDir, stateDir: opts.stateDir }).list());
+  // From the disk, not list(): their status is written into the steps.
+  const resolveTask = taskResolver(openTaskStore({ contentDir: opts.contentDir, stateDir: opts.stateDir }).listFromDisk());
   const dir = join(opts.contentDir, "roadmaps", opts.slug);
   let updatedCount = 0;
   for (const id of new Set(rm.streams.filter((s) => !s.error).map((s) => s.id))) {
@@ -1198,7 +1178,7 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
   const taskIds = new Set(allTasks.map((t) => t.id));
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false }) as PresenceRow[];
-  const prCache = readPrCache(stateDir);
+  const prCache = readPrStates(stateDir);
   const projects = projectFinder(contentDir);
   const nowMs = Date.now();
   const problems: RoadmapHealthProblem[] = [];

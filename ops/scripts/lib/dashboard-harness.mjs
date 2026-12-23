@@ -39,12 +39,12 @@ export async function waitForHealth(base, getLog) {
   }
 }
 
-export async function launchBrowser(playwright, explicit) {
+export async function launchBrowser(playwright, explicit, more = {}) {
   const attempts = [explicit && { executablePath: explicit }, { channel: "chrome" }, { channel: "msedge" }, {}].filter(Boolean);
   const errors = [];
   for (const a of attempts) {
     try {
-      return await playwright.chromium.launch({ headless: true, ...a });
+      return await playwright.chromium.launch({ headless: true, ...more, ...a });
     } catch (e) {
       errors.push(`${JSON.stringify(a)}: ${String(e.message).split("\n")[0]}`);
     }
@@ -90,9 +90,10 @@ export function buildDashboard({ app, env }) {
 }
 
 /** Async `next build` so callers can overlap fixture generation with compilation. */
-export function buildDashboardAsync({ app, env }) {
+export function buildDashboardAsync({ app, env, signal }) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [nextBin(app), "build"], { cwd: app, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    signal?.addEventListener("abort", () => stopTree(child), { once: true });
     let out = "";
     const append = (d) => { out = (out + d).slice(-16_000); };
     child.stdout.on("data", append);

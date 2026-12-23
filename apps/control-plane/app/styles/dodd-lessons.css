@@ -1,0 +1,24 @@
+/* The open lesson (components/lessons/LessonPanel.tsx): its sentences, its lists and its buttons. The rest is @dodd/ui's and the page kit's.
+   Built on the @dodd/ui tokens. */
+.lesson-text { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; }
+.lesson-text > .dodd-tag { margin-inline-end: var(--dodd-space-xs); }
+
+/* A name, and at the right end its date or the button that copies it. */
+.lesson-list { display: grid; margin: 0; padding: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); list-style: none; }
+.lesson-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--dodd-space-md); min-height: var(--dodd-size-control); }
+.lesson-list > li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.lesson-list > li > :not(:first-child) { flex: none; }
+
+/* The patterns that a tool call has to match. */
+.lesson-rules { display: grid; gap: var(--dodd-space-sm); padding: var(--dodd-space-md); }
+.lesson-rules > dl { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.lesson-rules dt:not(:first-child) { margin-block-start: var(--dodd-space-sm); }
+.lesson-rules dd { margin: 0; overflow-wrap: anywhere; }
+
+.lesson-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
+.lesson-actions > [role='alert'] { flex: 1 0 100%; margin: 0; color: var(--dodd-color-coral); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .lesson-list > li, .lesson-list .dodd-link { min-height: var(--dodd-size-control-phone); }
+  .lesson-list .dodd-link { display: inline-flex; align-items: center; min-width: var(--dodd-size-control-phone); }
+}

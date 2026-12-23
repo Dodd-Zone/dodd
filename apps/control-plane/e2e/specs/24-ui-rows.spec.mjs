@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+import { openExamples, ORIGIN } from "../lib/open-examples.mjs";
+import { eventually } from "../lib/page.mjs";
+
+const check = checkOn("row", "row-preset", "group-header", "disclosure");
 
 const boxes = (locator) => locator.evaluateAll((els) => els.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height, right: x + width, bottom: y + height }; }));
 const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;
@@ -102,14 +106,14 @@ describe("Rows", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["host click", "open #nightly"]);
   });
 
-  check("states: the bar stands on every selected row, and hover, read-only, no link and a fault differ by more than colour", async ({ page, ex }) => {
+  check("states: every selected row is green over all of it with no line at its edge, and hover, read-only, no link and a fault differ by more than colour", async ({ page, ex }) => {
     const rows = ex("row", "states").locator(".dodd-row");
     const [plain, selected, readOnly, noLink, fault] = [0, 1, 2, 3, 4].map((i) => rows.nth(i));
     for (const row of [selected, ex("row-preset", "task").locator("[data-selected]")]) {
-      assert.deepEqual([await pseudo(row, "::before", "width"), await pseudo(row, "::before", "backgroundColor"), await style(row, "backgroundColor")], ["2px", rgb("emerald"), rgb("selected")]);
+      await row.hover();
+      assert.deepEqual([await style(row, "backgroundColor"), await pseudo(row, "::before", "content"), await style(row, "boxShadow"), await style(row, "borderLeftWidth")], [rgb("tint-emerald"), "none", "none", "0px"]);
       assert.equal(await row.locator("[aria-current=true]").count(), 1);
     }
-    assert.equal(await pseudo(plain, "::before", "content"), "none");
     await plain.hover();
     assert.deepEqual([await style(plain, "backgroundColor"), await style(plain.getByRole("link"), "textDecorationLine")], [rgb("hover"), "underline"]);
     await noLink.hover();
@@ -117,9 +121,6 @@ describe("Rows", { concurrency: true }, () => {
     assert.notEqual(await style(noLink.locator("[data-part=title]"), "fontWeight"), await style(plain.locator("[data-part=title]"), "fontWeight"));
     await readOnly.getByText("read-only", { exact: true }).waitFor();
     await fault.getByText("File can't be read").waitFor();
-    // A list that draws its dividers with a border colour does not recolour the bar.
-    await page.addStyleTag({ content: ".dodd-row { border-color: rgb(255, 0, 0) !important; }" });
-    assert.equal(await pseudo(selected, "::before", "backgroundColor"), rgb("emerald"));
   });
 
   check("a line is 48px high, a title of two lines makes it grow, and a longer one is cut", async ({ ex }) => {
@@ -281,12 +282,12 @@ describe("Rows", { concurrency: true }, () => {
     assert.deepEqual(await groups.evaluateAll((els) => els.map((e) => e.open)), [true, true, false]);
   });
 
-  check("forced colours: the selected bar and the ring are drawn in system colours", async ({ ex }) => {
+  check("forced colours: a frame marks the selected row, and the ring is wider", async ({ ex }) => {
     const selected = ex("row", "states").locator("[data-selected]");
-    assert.notEqual(await pseudo(selected, "::before", "backgroundColor"), rgb("emerald"));
+    assert.deepEqual([await style(selected, "outlineStyle"), await style(selected, "outlineWidth")], ["solid", "1px"]);
     const link = selected.getByRole("link");
     await link.focus();
-    assert.equal(await pseudo(link, "::after", "outlineStyle"), "solid");
+    assert.deepEqual([await pseudo(link, "::after", "outlineStyle"), await pseudo(link, "::after", "outlineWidth")], ["solid", "2px"]);
   }, { forcedColors: "active" });
 
   check("row tips: the time and the bar each show their own, inside the window, and never two", async ({ page, ex }) => {
@@ -418,7 +419,7 @@ describe("Rows", { concurrency: true }, () => {
       const at = await centre(row.locator(part));
       await page.evaluate(() => { history.replaceState(null, "", "/"); globalThis.doddEvents.length = 0; }); // setting the hash would scroll
       await page.mouse.click(...at);
-      assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open #n-3"], "#n-3"], part);
+      await eventually(async () => assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open #n-3"], "#n-3"], part));
       for (const how of ["ctrl", "middle"]) {
         if (how === "ctrl") await page.keyboard.down("Control");
         const [tab] = await Promise.all([page.context().waitForEvent("page"), page.mouse.click(...at, { button: how === "middle" ? "middle" : "left" })]);
@@ -513,17 +514,14 @@ describe("Rows", { concurrency: true }, () => {
   });
 
   check("row tips: the server's rows are taken over without a warning; a link is named by its title and described by the time in the zone passed in", async ({ page: built }) => {
-    // A page of its own with React's development build, which alone compares the attributes too. Its errors at load are another example's.
+    // A page of its own with React's development build, which alone compares the attributes too.
     const page = await built.context().newPage();
     const strict = await examplesPage({ strict: true });
-    await page.route("https://examples.test/**", (route) => route.fulfill({ contentType: "text/html", body: strict }));
-    await page.goto("https://examples.test");
-    await page.locator("main").waitFor();
-    await page.waitForTimeout(500);
+    await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: "text/html", body: strict }));
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => { if (["warning", "error"].includes(m.type())) errors.push(m.text()); });
-    const ex = (component, example) => page.locator(`[data-component="${component}"] [data-example="${example}"]`);
+    const ex = await openExamples(page, { sections: ["row", "row-preset"] });
     const row = (await many(ex, 10)).locator(".dodd-row").nth(2);
     await page.mouse.move(...await centre(row.locator(".dodd-time")));
     assert.deepEqual(await tips(page), [EXACT]);

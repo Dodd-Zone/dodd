@@ -5,6 +5,7 @@
 // in one app) — these functions are its logic, minus a speculative HTTP surface.
 
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { configFileOf, repoRootFrom, resolveWorkspace } from "@dodd/core-lib";
 import cron from "node-cron";
 import { CronExpressionParser } from "cron-parser";
@@ -80,6 +81,35 @@ export function openJobsService(opts: JobsServiceOptions = {}): JobsService {
     stateDir: opts.stateDir ?? ws.stateDir,
     close: () => store.close(),
   };
+}
+
+/** The definitions the scheduler in this process runs. On globalThis, because Next loads this file once for the start
+ *  and once more for the pages. */
+const scheduled = globalThis as typeof globalThis & { __doddScheduledJobs?: Pick<JobsService, "workspaceRoot" | "jobs"> };
+
+/** Called by the scheduler: with its service when it starts, with null once it has stopped. */
+export function noteScheduledJobs(svc: Pick<JobsService, "workspaceRoot" | "jobs"> | null): void {
+  scheduled.__doddScheduledJobs = svc ? { workspaceRoot: svc.workspaceRoot, jobs: svc.jobs } : undefined;
+}
+
+/** The definitions that run for this service's workspace: the ones the scheduler of this process read when it started, and
+ *  without one the service's own. A page can open its service long after that start, when the files are already other ones. */
+export function runningJobs(svc: Pick<JobsService, "workspaceRoot" | "jobs">): JobsService["jobs"] {
+  const running = scheduled.__doddScheduledJobs;
+  return running?.workspaceRoot === svc.workspaceRoot ? running.jobs : svc.jobs;
+}
+
+export type RestartReason = "changed" | "added";
+
+/**
+ * Why a definition, as it is on the disk now, only takes effect after a restart: it isn't among the ones that run
+ * ("added"), or it is another one than the one that runs ("changed"). Null: what runs is what is there. The scheduler
+ * of another process can't be asked; then this compares with what the service read.
+ */
+export function restartReason(svc: Pick<JobsService, "workspaceRoot" | "jobs">, now: JobConfig): RestartReason | null {
+  const cfg = runningJobs(svc).find((j) => j.name === now.name);
+  if (!cfg) return "added";
+  return isDeepStrictEqual(cfg, now) ? null : "changed";
 }
 
 /**
@@ -478,6 +508,15 @@ export function setJobEnabled(svc: JobsService, name: string, enabled: boolean |
   const wasEnabled = isJobEnabled(svc, cfg);
   writeJobEnabled(svc.workspaceRoot, name, enabled, svc.workspaceConfigPath);
   const effective = isJobEnabled(svc, cfg);
+  // "On since": the last switch from off to on; a second "on" changes nothing. The switch stands if this can't be
+  // written (a locked run database): the date is then missing, or an older one.
+  if (effective !== wasEnabled) {
+    try {
+      svc.store.setOnSince(name, effective ? new Date().toISOString() : null);
+    } catch {
+      /* no date is shown, and none is guessed */
+    }
+  }
   // next_due only advances when the cron ticks or a run finishes, so a job
   // that sat switched off keeps a fire weeks in the past. Switching it on
   // re-seeds the next fire from its schedule; otherwise every page reads it
@@ -492,7 +531,7 @@ export function setJobEnabled(svc: JobsService, name: string, enabled: boolean |
   // seed it now and catch it up later.
   const skippedCatchup = effective && !wasEnabled && settleCatchup(svc, cfg, "switched on");
   recordActivity(svc.stateDir, {
-    kind: "job.enabled",
+    kind: effective ? "job.enabled" : "job.disabled",
     ref: name,
     title: `${cfg.display?.name || name} switched ${effective ? "on" : "off"}`,
     detail: skippedCatchup ? "the fire that had just passed is not run" : undefined,
