@@ -26,7 +26,7 @@ export interface RecordKind<T extends object, R = never> {
   /** What else in the address belongs to the open record, such as its tab. It goes when another one opens, and when it closes. */
   parts?: readonly string[];
   /** In place of the words for one that was never there (`missing`), and for one that has gone while it was open (`gone`). */
-  words?: { missing: string; gone: string };
+  words?: { missing: string | ((id: string) => string); gone?: string };
   /** What a new reading leaves of the last one. */
   follow?: Follow<T>;
   /** The route that reads one, made with recordRoute(). */
@@ -122,6 +122,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const sections = useRef<HTMLDivElement>(null);
   const param = panel ? kind.param : undefined;
   const { noun } = kind;
+  const missing = kind.words?.missing;
   const header = record ? kind.header(record) : known ?? { title: state === "loading" ? undefined : id };
   const title = typeof header.title === "string" ? header.title : id;
   const current = state === "ready";
@@ -156,7 +157,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
         {...(panel ?? { form: "page", level: 1, takeFocus: false })}
         {...(rename ? { onRename, ...(renamed === id ? { renaming: renaming.busy, renameError: said && (other === null ? `Could not save the title: ${said}` : `The title is now “${other}”. Press Enter again to replace it.`) } : {}) } : {})}
         className={(record ? rename : kind.rename) && "dodd-renamable"} record={id} state={state} onRetry={() => void again()} retrying={reading}
-        message={state === "missing" ? kind.words?.missing ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? kind.words?.gone ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
+        message={state === "missing" ? (typeof missing === "function" ? missing(id) : missing) ?? `No ${noun} called “${id}”. It may have been renamed or deleted.` : gone ? kind.words?.gone ?? `This ${noun} is not there any more. It may have been renamed or deleted. What you see is from before.` : record ? `This ${noun} can't be read now. What you see is from before.` : `This ${noun} can't be read`}
         sources={error && [error]}
         footer={<div ref={setFooter} data-part="slot" />}
       >

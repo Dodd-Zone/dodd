@@ -64,19 +64,13 @@
   .kn-seg { align-self: flex-start; }
 }
 
-/* ---- Health: one page of bands (frame 0170) ---- */
-.kn-band { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding-top: var(--space-6); border-top: 1px solid var(--line-strong); }
-.kn-band-title { margin: 0; font: 600 18px/1.3 var(--font-display); color: var(--fg); }
-.kn-summary { margin: 0; color: var(--fg-3); font: 500 12px/1.6 var(--font-mono); }
-
 /* ---- Phone: every link, filter and copy button on the Knowledge pages is a 44px target (B19, Knowledge) ---- */
 @media (max-width: 760px) {
-  .ll-page .s-link, .lh-page .s-link, .kn-bar .s-link, .kn-intake .s-link {
+  .ll-page .s-link, .kn-bar .s-link, .kn-intake .s-link {
     display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 var(--space-3);
   }
-  .ll-page .ns-text, .lh-page .ns-text, .ll-page .lh-cell, .lh-page .lh-cell { min-height: 44px; align-items: center; }
   .ll-path .ts-icon { width: 44px; height: 44px; }
   .ll-path a.ll-source { display: inline-flex; align-items: center; min-height: 44px; }
   .ll-path { gap: 0 var(--space-3); }
-  .ll-actions .btn.tiny, .ll-actions .btn, .ll-actions select, .ll-page .btn.tiny, .lh-page .btn.tiny, .ll-page .btn, .lh-page .btn { min-height: 44px; }
+  .ll-actions .btn.tiny, .ll-actions .btn, .ll-actions select, .ll-page .btn.tiny, .ll-page .btn { min-height: 44px; }
 }
