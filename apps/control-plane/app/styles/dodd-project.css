@@ -109,7 +109,7 @@ main .dodd-project > .dodd-record-header .dodd-tabs { margin: 0; padding: 0; bor
 .dodd-project-settings ul { margin: 0; padding: 0; list-style: none; }
 .dodd-project-settings ul > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); min-width: 0; }
 .dodd-project-settings [data-part='places'] { display: grid; gap: var(--dodd-space-sm); }
-.dodd-project-settings [data-part='places'] > li { min-height: var(--dodd-size-row-min); box-sizing: border-box; padding-inline: var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+.dodd-project-settings [data-part='places'] > li { min-height: var(--dodd-size-row-min); box-sizing: border-box; padding: var(--dodd-space-sm) var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
 .dodd-project-settings [data-part='places'] > li > svg { flex: none; }
 .dodd-project-settings [data-part='place'] { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 .dodd-project-settings [data-part='remote'] { display: block; color: var(--dodd-color-text-muted); }
