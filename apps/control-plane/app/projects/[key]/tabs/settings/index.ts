@@ -1,5 +1,4 @@
 import { projectResolver } from "@dodd/tasks";
-import { viewCapabilities } from "@dodd/project-context/project-views";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { loadProjectSettings } from "@/lib/data/project-settings-form";
 import { taskStore } from "@/lib/data/tasks";
@@ -7,7 +6,7 @@ import { pageLoader } from "@/lib/pages/page-view";
 import { findProject } from "@/lib/pages/project";
 import { projectTab } from "@/lib/pages/project-tab";
 import { whyUnread } from "@/lib/pages/unread";
-import type { ViewCapabilitiesResult } from "@/lib/project-app-api";
+import { readCapabilities, type ReadCapabilities } from "@/lib/project-app-api";
 import type { ProjectSettingsForm } from "@/lib/project-settings-form";
 import { customTabs, hasApp } from "../custom";
 import { SettingsTab } from "./SettingsTab";
@@ -33,12 +32,12 @@ export interface SettingsView {
   widgets: string[];
   /** What of the branding can't be used, so that the dashboard's own stands there. The logo says so in its field. */
   unused: string[];
-  access: ViewCapabilitiesResult | null;
+  access: ReadCapabilities | null;
   /** null: a project with a file of its own is not removed here. */
   removal: Removal | null;
 }
 
-const OWN_TABS = [{ id: "overview", name: "Overview" }, { id: "tasks", name: "Tasks" }, { id: "missions", name: "Missions" }, { id: "roadmaps", name: "Roadmaps" }, { id: "context", name: "Context" }, { id: "settings", name: "Settings" }];
+const OWN_TABS = [{ id: "overview", name: "Overview" }, { id: "tasks", name: "Tasks" }, { id: "missions", name: "Missions" }, { id: "roadmaps", name: "Roadmaps" }, { id: "context", name: "Context" }];
 
 function removalOf(key: string): Removal {
   const store = taskStore(), settings = store.settings(), keyOf = projectResolver(settings);
@@ -69,7 +68,7 @@ const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
     first: [...OWN_TABS, ...customTabs(project).tabs.map(({ id, name }) => ({ id, name }))],
     widgets: (record?.manifest.ui?.widgets ?? []).map((w) => w.label),
     unused: project.branding.fallbacks.filter((f) => f.field !== "logo").map((f) => f.reason),
-    access: record && hasApp(record) ? viewCapabilities(WORKSPACE_ROOT, key) : null,
+    access: record && hasApp(record) ? readCapabilities(WORKSPACE_ROOT, key) : null,
     removal: form.kind === "settings" && form.editable.length ? removalOf(key) : null,
     // The header names the folders of this PC, on every tab.
     partial: form.unread.filter((u) => u.source !== ".dodd/machine.yaml").map(({ source, reason }) => ({ name: source === "logo" ? "The logo" : source, reason })),

@@ -67,7 +67,7 @@ export function useDraft<F extends Record<string, string>>(stored: F, names: Rec
     let kept: Partial<F> | void;
     if (!(await change(async () => { kept = await save(sent as Partial<F>, from as Partial<F>); }))) return;
     // What was typed in the meantime is not saved yet.
-    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name, field]) => field.now !== sent[name]).map(([name, field]) => [name, { now: field.now, from: kept?.[name] ?? sent[name] ?? field.from }])));
+    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([name, field]) => field.now !== sent[name]).map(([name, field]) => [name, { now: field.now, from: name in sent ? kept?.[name] ?? sent[name]! : field.from }])));
     setSaved(true);
   };
   const bar: SaveBarProps = {
