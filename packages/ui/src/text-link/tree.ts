@@ -16,6 +16,8 @@ export interface TextLinkOptions {
   kind?: TextLinkKind;
   /** The number beside a `filter` link. */
   count?: number;
+  /** A `filter` link whose filter is set now. The host leads it to the list without that filter. */
+  current?: boolean;
   className?: string;
 }
 
@@ -30,7 +32,7 @@ export function isSafeHref(href: unknown): href is string {
 }
 
 /** An unsafe address leaves an `<a>` without `href`: plain text that cannot be followed. Parts: label, count. */
-export function textLinkTree({ href, label, kind = 'inline', count, className }: TextLinkOptions): El {
+export function textLinkTree({ href, label, kind = 'inline', count, current, className }: TextLinkOptions): El {
   if (!TEXT_LINK_KINDS.includes(kind)) throw new Error(`unknown text link kind: ${String(kind)}`);
   const safe = isSafeHref(href);
   const text = [label, href].find((t) => t?.trim()) ?? 'No address';
@@ -43,6 +45,7 @@ export function textLinkTree({ href, label, kind = 'inline', count, className }:
       ['class', className ? `dodd-link dodd-focus ${className}` : 'dodd-link dodd-focus'],
       ['data-kind', kind],
       ...(safe ? ([['href', href]] as const) : []),
+      ...(kind === 'filter' && current ? ([['aria-current', 'true']] as const) : []),
       ...(newTab ? ([['target', '_blank'], ['rel', 'noopener noreferrer']] as const) : []),
     ],
     [

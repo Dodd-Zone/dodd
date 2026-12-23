@@ -161,13 +161,14 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   useRecordName(record?.id, called?.title ?? called?.name);
   const enter = usePanelEntry(list, record?.id);
   const chosen = useToolbarInView(list, record?.id, values); // before the open row comes into view
-  const set = (patch: ListValues) => {
-    chosen();
-    write(patch);
-  };
   const inRow = inOrder.flatMap(([, all]) => all);
   const foundIds = record ? inRow.map((r) => record.of(r)).join("\n") : "";
-  useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
+  const stay = useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
+  const set = (patch: ListValues) => {
+    chosen();
+    stay();
+    write(patch);
+  };
   // The same rows in the same order are the same `found`: a letter in the search that changes nothing draws no record again.
   const host = useMemo(() => ({ list, rows: good?.rows ?? [], found: inRow, asOf: good?.asOf, changed: again }), [list, good, again, foundIds]); // eslint-disable-line react-hooks/exhaustive-deps -- `inRow` by its ids
 
