@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { joinFrontmatter, localDate, slugify, splitFrontmatter } from "./format.ts";
 import { recordActivity, stateDirOf } from "./activity.ts";
+import { withStoreWrite } from "./write-lock.ts";
 
 export interface InboxNote {
   /** Content-relative id, e.g. "inbox/2026-10-22-call-the-vendor.md". */
@@ -224,6 +225,10 @@ export function readNote(contentDir: string, noteId: string): InboxNoteDoc {
  *  into InboxNoteConflictError. Returns the note as written (its id changes
  *  with its name). */
 export function updateNote(contentDir: string, noteId: string, patch: InboxNotePatch, ifMtime?: number): InboxNoteDoc {
+  return alone(contentDir, () => updateLocked(contentDir, noteId, patch, ifMtime));
+}
+
+function updateLocked(contentDir: string, noteId: string, patch: InboxNotePatch, ifMtime?: number): InboxNoteDoc {
   const { name: oldName, file } = notePath(contentDir, noteId);
   if (ifMtime !== undefined && Math.abs(statSync(file).mtimeMs - ifMtime) > 1) throw new InboxNoteConflictError(noteId);
   const { data, body: oldBody } = splitFrontmatter(readFileSync(file, "utf8"));
@@ -292,11 +297,17 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
   return readNote(contentDir, `inbox/${newName}`);
 }
 
-/** The last step of a move: the copy is written, the old file goes. Where it can't, the copy goes instead, so there is one note and not two. */
+/** One move of a note at a time, across processes (the dashboard, the MCP server): two that write the same copy would take it from each other.
+ *  The lock is that of the tasks, which triage holds, too. Held too long, it is a StoreBusyError and nothing was written. */
+const alone = <T>(contentDir: string, move: () => T): T => withStoreWrite(stateDirOf(contentDir), "task", move);
+
+/** The last step of a move: the copy is written, the old file goes. Where it can't, the copy goes instead, so there is one note and not two.
+ *  Somebody else may have moved the old one meanwhile: then the copy stays, because it may be the only one. */
 function leaveOne(old: string, copy: string): void {
   try {
     unlinkSync(old);
   } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
     unlinkSync(copy);
     throw err;
   }
@@ -337,6 +348,11 @@ export interface ArchiveOptions {
  *  before the original is removed, so a crash in between leaves a duplicate,
  *  never a lost note. A note that can't be removed stays, and it throws. Returns the archived id. */
 export function archiveNote(contentDir: string, noteId: string, opts: ArchiveOptions = {}): string {
+  return alone(contentDir, () => archiveLocked(contentDir, noteId, opts));
+}
+
+/** The same for triage, which holds the lock already. */
+export function archiveLocked(contentDir: string, noteId: string, opts: ArchiveOptions): string {
   const { file } = notePath(contentDir, noteId);
   const to = opts.to ?? archivedIdFor(contentDir, noteId);
   const { data, body } = splitFrontmatter(readFileSync(file, "utf8"));
@@ -410,6 +426,10 @@ function freeName(dir: string, name: string): string {
 /** Take an archived note back into the inbox, under the name it had there unless another note has it by now. The new file is
  *  written before the old one is removed, as in archiveNote. Returns its inbox id. */
 export function unarchiveNote(contentDir: string, archivedId: string): string {
+  return alone(contentDir, () => unarchiveLocked(contentDir, archivedId));
+}
+
+function unarchiveLocked(contentDir: string, archivedId: string): string {
   const { name, file, data, body } = archivedNote(contentDir, archivedId);
   const { triaged: _when, triaged_from: from, triage_reason: _why, became: _tasks, ...fields } = data;
   const dir = join(contentDir, "inbox");

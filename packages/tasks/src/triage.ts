@@ -10,13 +10,14 @@
 //
 // Not atomic across files: if a write fails half way, the tasks already made
 // stay and the note stays in the inbox, so it is triaged again rather than lost.
-// The next call finds those tasks by their source and makes only what is missing.
+// They are written down until the note has left (triage-unfinished.json), so the next call knows them and makes only what is missing.
 // A note that can't be taken out of the inbox is said in `warning`: its tasks are there.
 
-import { existsSync } from "node:fs";
-import { basename, join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { stateDirOf } from "./activity.ts";
-import { InboxNoteNotFoundError, archiveNote, archivedIdFor, findTriaged, readNote } from "./inbox.ts";
+import { InboxNoteNotFoundError, archiveLocked, archivedIdFor, findTriaged, readNote } from "./inbox.ts";
 import { TaskValidationError, type Task } from "./schema.ts";
 import type { TaskStore } from "./store.ts";
 import { withStoreWrite } from "./write-lock.ts";
@@ -38,16 +39,28 @@ export interface TriageResult {
   warning?: string;
 }
 
-/** The tasks an earlier call made from the note before it failed. Their source names a place in the archive where no note is, and they are not
- *  older than the note: a later note of the same name has its own. */
-function madeBefore(store: TaskStore, contentDir: string, noteId: string): Task[] {
-  const captured = Date.parse(String(readNote(contentDir, noteId).fields.captured ?? ""));
-  const name = basename(noteId, ".md");
-  return store.list().filter(({ source, created }) => {
-    const at = /^inbox\/triaged\/\d{4}-\d{2}\/([^/\\]+)\.md$/.exec(source ?? "")?.[1];
-    if (!at || (at !== name && !(at.startsWith(`${name}-`) && /^\d+$/.test(at.slice(name.length + 1))))) return false;
-    return !existsSync(join(contentDir, ...source!.split("/"))) && !(Date.parse(created) < captured);
-  });
+/** The tasks that were made from a note while it could not leave the inbox, by the note: its id and the time it was captured, so a later note
+ *  of the same name has its own. In the state folder, and only until the note has left. */
+type Unfinished = Record<string, string[]>;
+const unfinishedFile = (contentDir: string) => join(stateDirOf(contentDir), "triage-unfinished.json");
+
+function readUnfinished(contentDir: string): Unfinished {
+  try {
+    return JSON.parse(readFileSync(unfinishedFile(contentDir), "utf8")) as Unfinished | null ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Whether it could be written. Without it the triage goes on, and only a second try would not know of the first one. */
+function writeUnfinished(contentDir: string, now: Unfinished): boolean {
+  try {
+    if (Object.keys(now).length) writeFileAtomic(unfinishedFile(contentDir), JSON.stringify(now));
+    else rmSync(unfinishedFile(contentDir), { force: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** One triage at a time per workspace, across processes (the dashboard, the MCP server, a second dashboard):
@@ -84,19 +97,32 @@ function triageLocked(store: TaskStore, contentDir: string, noteId: string, inpu
     }
     return { fields, body: input.body ?? "" };
   });
-  const made = inputs.length ? madeBefore(store, contentDir, noteId) : [];
+  const note = `${noteId}@${String(readNote(contentDir, noteId).fields.captured ?? "")}`;
+  const unfinished = readUnfinished(contentDir);
+  const made = inputs.length ? (unfinished[note] ?? []).flatMap((id) => store.get(id) ?? []) : [];
   const missing = made.length >= inputs.length ? [] : prepared.filter(({ fields }) => !made.some((t) => t.title === String(fields.title).trim()));
-  const tasks = [...made, ...missing.map((p) => store.create(p.fields, p.body))];
+  const tasks = [...made];
+  let known = true;
+  for (const p of missing) {
+    tasks.push(store.create(p.fields, p.body));
+    unfinished[note] = tasks.map((t) => t.id);
+    known = writeUnfinished(contentDir, unfinished);
+  }
   const result: TriageResult = { note: noteId, archivedAs, tasks, ...(made.length && !missing.length ? { repeated: true } : {}) };
   try {
-    archiveNote(contentDir, noteId, {
+    archiveLocked(contentDir, noteId, {
       to: archivedAs,
       became: tasks.map((t) => t.id),
       reason: tasks.length ? undefined : reason ?? "no task",
     });
   } catch (e) {
     if (!tasks.length) throw e;
-    result.warning = `The note is still in the Inbox, because it could not be moved (${(e as NodeJS.ErrnoException).code ?? "unknown error"}). Process it again to finish: no second task is made.`;
+    result.warning = `The note is still in the Inbox, because it could not be moved (${(e as NodeJS.ErrnoException).code ?? "unknown error"}). ${known ? "Process it again to finish: no second task is made." : "Archive or delete it there: processing it again would make a second task."}`;
+    return result;
+  }
+  if (note in unfinished) {
+    delete unfinished[note];
+    writeUnfinished(contentDir, unfinished);
   }
   return result;
 }

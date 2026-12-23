@@ -309,6 +309,16 @@ test("what is typed about a note stays with it, and so does the answer", async (
   assert.match(document.body.textContent!, /“Note b” became a task\. The note is still in the Inbox, because it could not be moved \(EPERM\)/);
   assert.equal(value("Title"), "Title for b");
 
+  // Somebody else made a task of the note a moment before: this title is in no task, so it stays.
+  await type("Title", "Mine for b");
+  await press("Create");
+  await waiting("/api/inbox/triage").answer({ tasks: [{ id: "T-0102", title: "Theirs" }], repeated: true });
+  assert.match(document.body.textContent!, /“Note b” had already become a task\. Nothing was created again, and your title is not in it\./);
+  assert.equal(value("Title"), "Mine for b");
+  await show("b", { status: "processed", became: [{ id: "T-0102", title: "Theirs", gone: false }] });
+  assert.match(text(), /Typed and not saved[\s\S]*Mine for b/);
+  await show("b");
+
   // The note goes away while something is typed about it: the words can be copied, and nothing is offered.
   await type("Title", "Half a senten");
   await show("b", {}, true);

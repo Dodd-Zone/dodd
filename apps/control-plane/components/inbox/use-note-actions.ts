@@ -49,10 +49,12 @@ export function useNoteActions(note: NoteRecord) {
     async create(form: ProcessForm, title: string, project: string) {
       let made = { what: "a task", href: "/tasks" };
       let warning: string | undefined;
+      let another = false;
       const done = await run("create", "was not processed", async () => {
         if (form.kind === TASK) {
-          const { tasks, warning: stays } = await triageInboxNote(note.file, { title, ...(project ? { project } : {}) });
+          const { tasks, warning: stays, repeated } = await triageInboxNote(note.file, { title, ...(project ? { project } : {}) });
           warning = stays;
+          another = Boolean(repeated && tasks[0]?.title !== title);
           if (tasks[0]) made = { ...made, href: `/tasks?task=${encodeURIComponent(tasks[0].id)}` };
           return;
         }
@@ -60,12 +62,18 @@ export function useNoteActions(note: NoteRecord) {
         warning = stays;
         made = { what: kindLabel(form.kind), href: `/library?item=${encodeURIComponent(id)}` };
       });
+      const action = { label: "Open", onSelect: () => router.push(made.href) };
       // It is made, and the note still waits: what is typed stays for the next try.
       if (done && warning) {
-        toast(`${name} became ${made.what}. ${warning}`, { tone: "error", action: { label: "Open", onSelect: () => router.push(made.href) } });
+        toast(`${name} became ${made.what}. ${warning}`, { tone: "error", action });
         return false;
       }
-      if (done && !here.current) toast(`${name} became ${made.what}`, { action: { label: "Open", onSelect: () => router.push(made.href) } });
+      // Somebody else was first, with another title: what is typed here is in no task, and stays where it can be copied.
+      if (done && another) {
+        toast(`${name} had already become ${made.what}. Nothing was created again, and your title is not in it.`, { tone: "error", action });
+        return false;
+      }
+      if (done && !here.current) toast(`${name} became ${made.what}`, { action });
       return done;
     },
 

@@ -61,7 +61,13 @@ function noteOf(file: string, raw: string, mtime: number): StoredNote {
 export function trashedTitle(id: string, content = CONTENT_ROOT): string | undefined {
   const name = path.basename(id);
   const file = path.join(content, ".trash", "inbox", name);
-  if (!name.endsWith(".md") || !fs.existsSync(file)) return undefined;
+  if (!name.endsWith(".md")) return undefined;
+  try {
+    fs.statSync(file);
+  } catch (err) {
+    if (["ENOENT", "ENOTDIR"].includes(codeOf(err) ?? "")) return undefined;
+    throw new Error(`The folder content/.trash/inbox can't be read: ${why(err)}. Check it, then retry.`);
+  }
   try {
     return noteTitleIn(fs.readFileSync(file, "utf8"), name);
   } catch {

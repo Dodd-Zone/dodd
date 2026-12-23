@@ -26,12 +26,17 @@ export const nameOf = ({ id, captured }: Pick<NoteRecord, "id" | "captured">) =>
 export const useProcessForm = (note: NoteRecord) => useTyped<ProcessForm>(`note-process:${nameOf(note)}`, NO_FORM);
 export const useReason = (note: NoteRecord) => useTyped(`note-archive:${nameOf(note)}`, "");
 
+/** A new title or file name is saved, but some documents still have the old link. */
+export function sayNotRelinked({ title, notRelinked }: InboxNoteDoc & { notRelinked?: string[] }): void {
+  if (notRelinked?.length) toast(`“${title}” is saved, but a link to it could not be changed in ${notRelinked.join(", ")}`, { tone: "error" });
+}
+
 /** Saves over what the owner saw, and refuses where the file says something else by now. A change of anything else in it stays. */
 async function saveOver(id: string, seen: (now: InboxNoteDoc) => boolean, to: Pick<InboxNoteSave, "title" | "body">): Promise<InboxNoteDoc> {
   const now = await getInboxNote(id);
   if (!seen(now)) throw new ChangedElsewhere();
   const saved = await saveInboxNote({ id, ifMtime: now.mtime, ...to });
-  if (saved.notRelinked?.length) toast(`“${saved.title}” is saved, but a link to it could not be changed in ${saved.notRelinked.join(", ")}`, { tone: "error" });
+  sayNotRelinked(saved);
   return saved;
 }
 

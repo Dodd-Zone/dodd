@@ -384,7 +384,7 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     await page.unroute("**/api/inbox/archive");
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
-    assert.deepEqual(await expectCount(page), [19, all - 1], "only the filed one is in no list");
+    assert.deepEqual(await expectCount(page), [19, all], "every note is in a list, the filed one among the processed");
   } finally {
     clean.forEach((rm) => rm());
     const content = path.join(ws, "content");

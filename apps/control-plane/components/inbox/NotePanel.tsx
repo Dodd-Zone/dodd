@@ -74,7 +74,8 @@ function Result({ note, level }: { note: NoteRecord } & At) {
 
 function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; draft: Draft; editing: boolean; setEditing: (on: boolean) => void } & At) {
   const { values, set, save, dirty, moved, bar } = draft;
-  const waits = note.status === "waiting" && !useContext(RecordContext)?.gone;
+  const { gone = false } = useContext(RecordContext) ?? {};
+  const waits = note.status === "waiting" && !gone;
   const field = useRef<HTMLTextAreaElement>(null);
   const read = useRef<HTMLElement>(null);
   // The focus goes into the text when somebody asked for it, not when a note with something typed is opened.
@@ -107,7 +108,7 @@ function Text({ note, draft, editing, setEditing, level }: { note: NoteRecord; d
 function Archive({ reason, setReason, button, failed, level }: { reason: string; setReason: (to: string) => void; button: ReactNode; failed: NoteActions["failed"] } & At) {
   return (
     <PanelSection title="Archive" level={level}>
-      <Field label="Reason"><TextField placeholder="Why it needs no action" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      <Field label="Reason"><TextField placeholder="Why it needs no action" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       {button ? <div className="note-buttons">{button}</div> : null}
       {button && failed?.action === "archive" ? <InlineAlert tone="error" text={`${FAILED.archive}: ${failed.why}`} /> : null}
     </PanelSection>

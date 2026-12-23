@@ -596,6 +596,21 @@ try {
   const thereToo = notesNow();
   check("and bringing it back", heldFast(putAway, () => refused(() => unarchiveNote(contentDir, putAway), Error)) && notesNow() === thereToo);
 
+  // Somebody else moved the note between its copy and this step: the copy may be the only one, and stays.
+  const raced = captureNote(contentDir, "archived twice at once");
+  fs.unlinkSync = (file) => { unlink(file); if (String(file) === join(contentDir, ...raced.id.split("/"))) unlink(file); };
+  syncBuiltinESMExports();
+  let racedTo = "";
+  try { racedTo = archiveNote(contentDir, raced.id); } finally { fs.unlinkSync = unlink; syncBuiltinESMExports(); }
+  check("a note whose old file is gone by itself keeps its copy", textOf(racedTo).includes("archived twice at once"));
+
+  const alone = captureNote(contentDir, "moved by one at a time");
+  const thereYet = notesNow();
+  const whileHeld = withStoreWrite(stateDirOf(contentDir), "task", () => [
+    () => archiveNote(contentDir, alone.id), () => updateNote(contentDir, alone.id, { name: "another" }), () => unarchiveNote(contentDir, racedTo),
+  ].map((go) => refused(go, StoreBusyError)));
+  check("a note is archived, renamed and brought back by one process at a time", whileHeld.every(Boolean) && notesNow() === thereYet);
+
   const two = [{ fields: { title: "First of the held note" } }, { fields: { title: "Second of the held note" } }];
   const tasksBefore = store.list().length;
   const firstTry = heldFast(stuck.id, () => triageNote(store, contentDir, stuck.id, two));
@@ -607,6 +622,20 @@ try {
   check("a later try makes only the task that is missing, and the note leaves naming both", !lastTry.warning && !lastTry.repeated && lastTry.tasks.length === 2 && store.list().length === tasksBefore + 2 && lastTry.tasks.every((t) => textOf(lastTry.archivedAs).includes(`- ${t.id}`)), JSON.stringify(lastTry.tasks.map((t) => t.title)));
   writeFileSync(join(contentDir, ...stuck.id.split("/")), `---\ntitle: a note that is held\ncaptured: ${new Date(Date.now() + 1000).toISOString()}\n---\n`);
   check("a later note with the same name gets a task of its own", triageNote(store, contentDir, stuck.id, [two[0]!]).tasks[0]!.id !== lastTry.tasks[0]!.id && store.list().length === tasksBefore + 3);
+  const unfinished = join(stateDirOf(contentDir), "triage-unfinished.json");
+  check("nothing is written down about a note that has left", !fs.existsSync(unfinished));
+  // A task may name another source than its note, and two notes may have names like two copies of one.
+  const own = captureNote(contentDir, "Call about the rates");
+  const sourced = [{ fields: { title: "With a source of its own", source: "session 42" } }];
+  const once = heldFast(own.id, () => triageNote(store, contentDir, own.id, sourced));
+  const countOnce = store.list().length;
+  check("a task with a source of its own is known, too", heldFast(own.id, () => triageNote(store, contentDir, own.id, sourced)).tasks[0]!.id === once.tasks[0]!.id && store.list().length === countOnce);
+  const like = own.id.replace(/\.md$/, "-2.md");
+  writeFileSync(join(contentDir, ...like.split("/")), "---\ntitle: Call about something else\n---\n");
+  const ofLike = heldFast(like, () => triageNote(store, contentDir, like, [{ fields: { title: "Of the other note" } }]));
+  const ofOwn = triageNote(store, contentDir, own.id, sourced);
+  check("the task of a note with a similar name is not taken", ofOwn.tasks.map((t) => t.id).join() === once.tasks[0]!.id && !ofOwn.warning);
+  check("and that note still knows its own", triageNote(store, contentDir, like, [{ fields: { title: "Of the other note" } }]).tasks[0]!.id === ofLike.tasks[0]!.id && !fs.existsSync(unfinished));
   check("only a file of the archive can be brought back", ["inbox/x.md", "inbox/triaged/2026-12/../../../tasks/x.md", "inbox/triaged/../x.md", "tasks/x.md", ""].every((id) => refused(() => unarchiveNote(contentDir, id), InboxNoteNotFoundError)));
 
   // --- session tracking ---

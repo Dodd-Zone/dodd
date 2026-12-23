@@ -71,7 +71,7 @@ export async function POST(req: Request) {
   try {
     const raw = fs.readFileSync(srcAbs, "utf8");
     note = splitFrontmatter(raw);
-    title = shownTitle(noteTitleIn(raw, path.basename(id)), note.body).replace(/\s+/g, " ");
+    title = shownTitle(noteTitleIn(raw, path.basename(id)), note.body).replace(/\s+/g, " ").trim() || slug;
   } catch (err) {
     const why = cantRead(id, err);
     log.warn(`move-inbox refused`, { id, toKind, error: why });

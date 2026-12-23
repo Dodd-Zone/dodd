@@ -354,8 +354,8 @@ dashboard and an agent racing on one note (two processes) make one task, and a c
 second fails busy with nothing written. **Archive** moves the note the same way without
 creating tasks. Every task is validated before any is written. The note moves
 after the tasks exist, so a failure in between leaves tasks and an unmoved note,
-never the reverse. Where only the move failed, the answer has the tasks and a `warning`. The next call for that note finds
-the tasks by their `source` and makes only the missing ones.
+never the reverse. Where only the move failed, the answer has the tasks and a `warning`. Until the note has left the inbox its
+tasks are written down in `.dodd/triage-unfinished.json`, so the next call for that note makes only the missing ones.
 
 A note filed as another kind in the dashboard moves the same way, with `filed_as` (the id of the document) and `filed_kind`
 instead of `became`.

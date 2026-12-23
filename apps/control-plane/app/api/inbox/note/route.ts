@@ -12,6 +12,7 @@ import {
   InboxNoteConflictError,
   InboxNoteInvalidError,
   InboxNoteNotFoundError,
+  StoreBusyError,
   readNote,
   trashNote,
   updateNote,
@@ -27,6 +28,7 @@ const log = makeLogger("inbox");
 function errorResponse(e: unknown) {
   if (e instanceof InboxNoteNotFoundError) return NextResponse.json({ error: e.message }, { status: 404 });
   if (e instanceof InboxNoteConflictError) return NextResponse.json({ error: "The note changed since you opened it. Reopen it and edit again." }, { status: 409 });
+  if (e instanceof StoreBusyError) return NextResponse.json({ error: e.message }, { status: 409 });
   if (e instanceof InboxNoteInvalidError) return NextResponse.json({ error: e.message }, { status: 400 });
   throw e;
 }
