@@ -36,7 +36,7 @@ test("the Lessons list and its panel", async () => {
     const view = { rows: ROWS, waiting: { candidates: 2, approvals: 1 }, activation: "ok" as const, partial: [], counts: {}, asOf: new Date(NOW).toISOString(), ...over };
     const html = renderToStaticMarkup(h(AppRouterContext.Provider, { value: router as never }, h(PathnameContext.Provider, { value: "/library/lessons" }, h(SearchParamsContext.Provider, { value: new URLSearchParams(query) as never }, h(LessonsList, { view })))));
     const [list, panel = ""] = html.split('data-part="panel"');
-    const words = (s: string) => s.replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+    const words = (s: string) => s.replace(/<span[^>]*class="dodd-tip".*?<\/span>/g, "").replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
     return { html, list: words(list!), panel: words(panel.slice(1)), rows: list!.split('<li class="dodd-row"').slice(1).map((r) => ({ html: r.split("</li>")[0]!, text: words(`<li${r.split("</li>")[0]!}`) })), count: /data-part="count"[^>]*>([^<]*)/.exec(html)?.[1] };
   };
 

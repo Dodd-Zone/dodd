@@ -68,9 +68,10 @@ flow("page-kit.widths", { kinds: ["desktop"], timeout: 180_000 }, async ({ page,
 flow("page-kit.more", desktop, async ({ page, ctx, base, go }) => {
   await show(ctx, base, "many");
   await go(`${URL_}?status=all`);
-  assert.deepEqual(await expectCount(page), [50, 120]);
+  assert.deepEqual([await expectCount(page), await rows(page).count()], [[120, 120], 50], "it says how many are found, not how many are drawn");
   await page.getByRole("button", { name: "Show 50 more" }).click();
-  await says(page, "100 of 120");
+  const drawn = async (n) => eventually(async () => assert.equal(await rows(page).count(), n));
+  await drawn(100);
   const row = links(page).nth(80);
   await row.scrollIntoViewIfNeeded();
   const top = () => page.locator(".page-container").evaluate((e) => e.scrollTop);
@@ -85,15 +86,15 @@ flow("page-kit.more", desktop, async ({ page, ctx, base, go }) => {
   await Promise.all([page.waitForResponse((r) => r.url().includes("_rsc=") && r.url().includes("/T-")), page.getByRole("button", { name: "Read again" }).click()]);
   await page.getByText("Read 2 times").waitFor();
   await page.goBack();
-  await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2, await count(page)], [name, true, "100 of 120"], "Back after a refresh finds it, too"));
+  await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2, await rows(page).count()], [name, true, 100], "Back after a refresh finds it, too"));
   // Forward and Back again: nobody pressed a row this time.
   await page.goForward();
   await openedRow(page);
   await page.goBack();
-  await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2, await count(page)], [name, true, "100 of 120"], "Back, Forward, Back finds it, too"));
+  await eventually(async () => assert.deepEqual([await focused(page), Math.abs((await top()) - was) < 2, await rows(page).count()], [name, true, 100], "Back, Forward, Back finds it, too"));
   // With the key: this button stands where "Show 50 more" was, and a press there within half a second counts as a double click.
   await page.getByRole("button", { name: "Show 20 more" }).press("Enter");
-  await says(page, "120 of 120");
+  await drawn(120);
   assert.equal(await focused(page), "That's everything");
   await expectCount(page);
 });
@@ -268,6 +269,20 @@ flow("page-kit.phone", { kinds: ["phone"] }, async ({ page, go }) => {
   await page.getByRole("button", { name: "Filters · 2" }).waitFor();
   await expectCount(page);
   await expectAccessible(page);
+});
+
+flow("page-kit.touch", { kinds: ["tablet"] }, async ({ page, go }) => {
+  // The menu, the tabs and the search of the top bar have the size of a finger on a tablet, and in the narrow menu, too.
+  const small = () => page.evaluate(() => [...document.querySelectorAll(".dodd-rail [data-part='entry'], .dodd-tabs > a, .topbar [data-part='search']")]
+    .map((e) => ({ name: e.getAttribute("aria-label") ?? e.textContent, box: e.getBoundingClientRect() })).filter(({ box }) => box.width && (box.width < 43.5 || box.height < 43.5)).map(({ name, box }) => `${name} ${box.width}x${box.height}`));
+  for (const width of [768, 1180]) {
+    await page.setViewportSize({ width, height: 1024 });
+    await go("/library/health");
+    assert.ok(await page.locator(".dodd-rail [data-part='entry']").count() > 5 && await page.locator(".dodd-tabs > a").count() > 1);
+    assert.deepEqual(await small(), [], `at ${width}px`);
+    const over = await page.locator(".dodd-rail").evaluate((e) => e.scrollWidth - e.clientWidth);
+    assert.ok(over <= 0, "nothing in the menu is cut off at its side");
+  }
 });
 
 flow("page-kit.top-bar", { kinds: ["tablet"] }, async ({ page, go }) => {

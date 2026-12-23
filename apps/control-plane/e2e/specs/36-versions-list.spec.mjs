@@ -104,6 +104,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   await page.waitForURL((u) => u.search === "?tab=versions&pack=backups");
   assert.match(await panel(page).innerText(), /backups/);
   assert.match(await page.title(), /^backups · /);
+  if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the pack"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the pack takes the whole screen");

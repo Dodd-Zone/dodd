@@ -25,11 +25,12 @@ export async function openList(page, go, url) {
   assert.deepEqual(writes, [], "opening the page sends no write");
 }
 
-/** "N of M" is the number of rows. Returns [N, M]. */
+/** "N of M": N are found, and all of them are rows, or the button for more of them is there. Returns [N, M]. */
 export async function expectCount(page) {
   return eventually(async () => {
     const [n, m] = (await count(page)).split(" of ").map(Number);
-    assert.equal(await rows(page).count(), n, `the toolbar says ${n} of ${m}`);
+    const [drawn, more] = [await rows(page).count(), await page.getByRole("button", { name: /^Show \d+ more/ }).count()];
+    assert.ok(more ? drawn < n : drawn === n, `the toolbar says ${n} of ${m}, with ${drawn} rows`);
     return [n, m];
   });
 }
