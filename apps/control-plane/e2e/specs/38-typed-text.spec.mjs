@@ -65,9 +65,10 @@ flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base,
   await page.locator("#reader").getByRole("button", { name: "Process", exact: true }).click();
   await page.waitForURL((u) => u.pathname === "/inbox" && u.searchParams.get("note") === note.id);
   const title = page.locator(".dodd-panel").getByLabel("Title", { exact: true });
+  await settle(page);
   await title.fill("A better title");
   await page.keyboard.press("Escape");
-  await page.locator(".dodd-panel").waitFor({ state: "detached" });
+  await page.waitForURL((u) => u.pathname === "/library"); // closing leads back to where the note was opened from
   await go(`/inbox?note=${encodeURIComponent(note.id)}`);
   await eventually(async () => assert.equal(await title.inputValue(), "A better title"));
 });
