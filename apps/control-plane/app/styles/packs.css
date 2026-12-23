@@ -1,15 +1,8 @@
 /* =============================================================
-   System > Packs (frame 0180): the packs register, a pack's About
-   (inspector and page), and the host frame of a pack's own pages
+   What a pack installs (frame 0180), in the panel of System >
+   Versions and updates, and the host frame of a pack's own pages
    (0188, phone 0181). Role variables only (tokens.css).
    ============================================================= */
-
-/* ---- Register (components/register, R4): fills the canvas; the About pane pads its own body ---- */
-.sys-body > .pk-register { height: 100%; }
-.pk-row-name { display: flex; flex-direction: column; gap: 2px; }
-.pk-row-name b { font: 500 14px/20px var(--font-sans); }
-.pk-row-name code { color: var(--fg-3); font: 400 12px/16px var(--font-mono); }
-.pk-pane { padding: 4px 20px 20px; }
 
 /* ---- About: the summary strip, sections, label/value rows ---- */
 .pk-about { display: flex; flex-direction: column; gap: 0; }

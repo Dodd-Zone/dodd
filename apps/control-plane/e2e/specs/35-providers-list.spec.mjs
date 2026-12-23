@@ -108,7 +108,7 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
   await page.getByText("Saved on this computer only. Each home must hold the tool's session folder.").waitFor();
   assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked (just now|\d+ min ago)$/);
   assert.equal(await page.title(), "System · Providers · Dodd");
-  assert.deepEqual(await page.locator(".canvas > .dodd-tabs a").allTextContents(), ["Jobs", "Dodd status", "Packs", "Providers"]);
+  assert.deepEqual(await page.locator(".canvas > .dodd-tabs a").allTextContents(), ["Jobs", "Versions and updates", "Providers"]);
   assert.equal(await page.getByRole("link", { name: "Open Sessions" }).getAttribute("href"), "/sessions");
   await expectAccessible(page);
 

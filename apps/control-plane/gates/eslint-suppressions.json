@@ -60,16 +60,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/app/packs/[pack]/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 3
-    }
-  },
-  "apps/control-plane/app/packs/page.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
   "apps/control-plane/app/projects/[key]/page.tsx": {
     "dodd/legacy-class": {
       "count": 2
@@ -187,11 +177,6 @@
     }
   },
   "apps/control-plane/app/roadmaps/[slug]/not-found.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/app/status/page.tsx": {
     "dodd/legacy-class": {
       "count": 2
     }
@@ -414,22 +399,6 @@
   "apps/control-plane/components/library/SourceProposals.tsx": {
     "dodd/legacy-class": {
       "count": 2
-    }
-  },
-  "apps/control-plane/components/library/UpdateButton.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-button": {
-      "count": 4
-    }
-  },
-  "apps/control-plane/components/library/UpdatesSection.tsx": {
-    "dodd/legacy-class": {
-      "count": 23
-    },
-    "dodd/raw-button": {
-      "count": 3
     }
   },
   "apps/control-plane/components/library/health-sections.tsx": {
@@ -776,32 +745,9 @@
       "count": 1
     }
   },
-  "apps/control-plane/components/system/DoddStatus.tsx": {
-    "dodd/legacy-class": {
-      "count": 18
-    }
-  },
   "apps/control-plane/components/system/PackAbout.tsx": {
     "dodd/legacy-class": {
-      "count": 33
-    }
-  },
-  "apps/control-plane/components/system/PacksRegister.tsx": {
-    "dodd/legacy-class": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/components/system/ShortcutsSwitch.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/system/VersionRow.tsx": {
-    "dodd/legacy-class": {
-      "count": 4
+      "count": 32
     }
   },
   "apps/control-plane/components/tasks/PathList.tsx": {

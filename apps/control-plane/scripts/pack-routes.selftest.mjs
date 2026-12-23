@@ -119,25 +119,30 @@ async function run(workspace) {
     const origin = `http://127.0.0.1:${port}`;
     const get = (route, init = {}) => fetch(`${origin}${route}`, { redirect: "error", signal: AbortSignal.timeout(120_000), ...init });
 
-    for (const route of ["/packs/fx-unknown", "/packs/fx-unknown/notes"]) {
-      const response = await get(route);
-      await response.text();
-      check(`${route} returns HTTP 404`, () => assert.equal(response.status, 404));
-    }
-    for (const route of [`/packs/${CONTRACT_PACK_ID}`, `/packs/${CONTRACT_PACK_ID}/notes`]) {
-      const response = await get(route);
-      const html = await response.text();
-      check(`${route} reports the installed pack is off`, () => {
-        assert.equal(response.status, 200);
-        assert.match(html, /This pack is turned off/);
-        assert.match(html, /in the Versions table/);
+    const unknown = await get("/packs/fx-unknown/notes");
+    await unknown.text();
+    check("a page of an unknown pack returns HTTP 404", () => assert.equal(unknown.status, 404));
+    const off = await get(`/packs/${CONTRACT_PACK_ID}/notes`);
+    const offHtml = await off.text();
+    check("a page of a pack that is off says so and leads to its switch", () => {
+      assert.equal(off.status, 200);
+      assert.match(offHtml, /This pack is turned off/);
+      assert.match(offHtml, new RegExp(`href="/system\\?tab=versions&amp;pack=${CONTRACT_PACK_ID}"`));
+    });
+    // What was a pack's own About page is its record in System > Versions and updates.
+    for (const id of ["fx-unknown", "fx-held", CONTRACT_PACK_ID]) {
+      const moved = await get(`/packs/${id}`, { redirect: "manual" });
+      check(`/packs/${id} leads to its record in Versions`, () => {
+        assert.ok(moved.status === 307 || moved.status === 308, String(moved.status));
+        assert.equal(moved.headers.get("location"), `/system?tab=versions&pack=${id}`);
       });
     }
-    const heldResponse = await get("/packs/fx-held");
-    const heldHtml = await heldResponse.text();
-    check("a held pack keeps its About page", () => {
-      assert.equal(heldResponse.status, 200);
-      assert.ok(heldHtml.includes("This pack is installed and its pages are unavailable."));
+    const versions = await get("/system?tab=versions");
+    const versionsHtml = await versions.text();
+    // The rows reach the browser as data and are drawn there.
+    check("a pack that is off and one that is held keep their rows", () => {
+      assert.equal(versions.status, 200);
+      for (const id of ["fx-held", CONTRACT_PACK_ID]) assert.ok(versionsHtml.includes(`\\"id\\":\\"${id}\\"`), id);
     });
 
     // Warm Today's job list while the pack is off.
