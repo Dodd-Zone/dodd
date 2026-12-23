@@ -12,7 +12,8 @@ summary: "Sessions is one list of the sessions of Claude Code, Codex, T3 Code an
 - The list reads itself again every minute while you look at it.
 - A folder of session logs that can't be opened, and a listed transcript folder that is missing, are named instead of left out without a word.
 - **Gone from this page:** the Kind filter, the strip about untracked sessions, and the buttons that link a session to a task, make a task from it or dismiss it. Today still counts untracked sessions, and an agent links its session with `task_link_session`.
+- Old links to `/sessions/codex`, `/sessions/claude` and `/sessions?id=` still lead to the right place.
 - In @dodd/ui a toolbar may have four controls, the order counted as one. It was three filters and the order.
 
 ## Upgrade steps
-None. Old links to `/sessions/codex`, `/sessions/claude` and `/sessions?id=` still lead to the right place.
+None.
