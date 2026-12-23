@@ -107,13 +107,18 @@ export function DocumentPanel({ id, row, unread, now, again, onClose, onOpen, on
   const failed = unread ?? (gone ? null : error);
 
   const report = row?.kind === "report" && !gone ? row : undefined;
+  /** What the key `m` has done: the word "Read" at the top changes without saying so. */
+  const [marked, setMarked] = useState("");
   useEffect(() => {
     if (!report) return;
     const onKey = (e: KeyboardEvent) => {
       if (!pageKeyAllowed(e)) return; // m can be switched off
       if (e.key !== "m") return;
       e.preventDefault();
-      markReportRead(report.id, !report.reviewed).then(onChanged, (err: Error) => showNotice(err.message, { title: "Could not change the read state" }));
+      markReportRead(report.id, !report.reviewed).then(() => {
+        setMarked(report.reviewed ? "Marked unread" : "Marked read");
+        onChanged();
+      }, (err: Error) => showNotice(err.message, { title: "Could not change the read state" }));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -167,6 +172,7 @@ export function DocumentPanel({ id, row, unread, now, again, onClose, onOpen, on
             <div className="placeholder" role="status">Loading…</div>
           </section>
         )}
+        <span className="sr-only" role="status">{marked}</span>
       </div>
     </OldPanel>
   );

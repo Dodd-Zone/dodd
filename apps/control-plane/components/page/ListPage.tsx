@@ -233,7 +233,9 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           active={free.filter(([name, field]) => field.kind === "filter" && hides(values[name]!)).length}
           onClear={changed.length ? () => set(first) : undefined}
           // How many are found, not how many of them are drawn: "Show 50 more" says that.
-          shown={draw ? undefined : good ? found.filter(counts).length : view ? null : undefined}
+          shown={good ? found.filter(counts).length : view ? null : undefined}
+          // A board shows how many each of its columns has: the number of all that are found is only said.
+          countUnseen={Boolean(draw)}
           total={good ? scope.filter(counts).length : null}
           {...(typeof toolbar === "function" ? toolbar(drawn.flatMap(({ rows }) => rows), found, good ?? undefined) : toolbar)}
         />

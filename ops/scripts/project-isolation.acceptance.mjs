@@ -134,7 +134,7 @@ try {
 
   // U2: before any approval the app is paused; ?tab=overview is always native.
   await page.goto(`${base}/projects/ATLAS?tab=app`, { waitUntil: "load" });
-  check("U2", "an app that is not approved shows the native Overview with one notice", (await page.locator(".dodd-project .dodd-alert").first().textContent())?.includes("paused") && !(await page.$("iframe")), await page.content());
+  check("U2", "an app that is not approved has a tab that says so, and no frame", (await page.locator(".dodd-project .dodd-alert").first().textContent())?.includes("paused") && !(await page.$("iframe")), await page.content());
   await page.goto(`${base}/projects/ATLAS?tab=overview`, { waitUntil: "load" });
   check("U2", "?tab=overview is native: no frame", !(await page.$("iframe")));
 
@@ -150,6 +150,9 @@ try {
 
   // Overview with widgets (U9 tier 2): a file, an invalid value, a feed and a revoked feed.
   await page.goto(`${base}/projects/ATLAS`, { waitUntil: "load" });
+  // Opening the page fetches nothing: the feeds come with Refresh.
+  await page.locator(".dodd-project-overview").getByRole("button", { name: "Refresh" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".dodd-project-overview .dodd-value-widget")[2]?.getAttribute("data-state") === "ok", null, { timeout: 15000 }).catch(() => {});
   const widget = (id) => page.locator(".dodd-project-overview .dodd-value-widget").nth(["open-incidents", "broken", "btc", "eth"].indexOf(id)).getAttribute("data-state");
   check("U9", "widgets: a project file, an invalid value, a feed and a feed scoped elsewhere", [await widget("open-incidents"), await widget("broken"), await widget("btc"), await widget("eth")].join() === "ok,invalid,ok,revoked");
   const accent = await page.evaluate(() => ({ region: getComputedStyle(document.querySelector(".dodd-project")).getPropertyValue("--project-accent").trim(), body: getComputedStyle(document.body).getPropertyValue("--project-accent").trim() }));

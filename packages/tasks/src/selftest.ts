@@ -520,6 +520,8 @@ try {
   check("a broken settings file is ignored with a reason", Boolean(store.settings().error) && store.settings().statuses.length === 6);
   store.update(qa.id, { labels: ["release"] });
   check("an edit under broken settings keeps a status they do not know", readFileSync(join(contentDir, qa.path), "utf8").includes("\nstatus: qa\n") && store.get(qa.id)?.category === "open");
+  check("a save over a broken settings file is refused", (() => { try { store.saveSettings(clean); return false; } catch (e) { return e instanceof TaskSettingsInvalidError; } })());
+  unlinkSync(join(contentDir, "tasks", "settings.yaml")); // repaired by hand
   store.saveSettings(clean);
   store.update(qa.id, { status: "todo" });
 
