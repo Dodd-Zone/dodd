@@ -1,3 +1,4 @@
+import { updateDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
@@ -14,6 +15,10 @@ export async function GET(request: Request) {
   return NextResponse.json(result.body, { status: result.status, headers });
 }
 export async function POST(request: Request) {
+  return recordingDecision(decide, updateDecided)(request, undefined);
+}
+
+async function decide(request: Request) {
   // Existing middleware guards writes. Bound streamed JSON before parsing it. Only the
   // dashboard page's own request (same-origin browser, trusted host) may apply.
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return NextResponse.json({ error: "JSON is required" }, { status: 415, headers });
@@ -21,7 +26,7 @@ export async function POST(request: Request) {
   if (!reader) return NextResponse.json({ error: "A body is required" }, { status: 400, headers });
   const parts: Uint8Array[] = []; let size = 0;
   try {
-    for (;;) { const chunk = await reader.read(); if (chunk.done) break; size += chunk.value.byteLength; if (size > 8 * 1024 * 1024) { await reader.cancel(); return NextResponse.json({ error: "Request is too large" }, { status: 413, headers }); } parts.push(chunk.value); }
+    for (;;) { const chunk = await reader.read(); if (chunk.done) break; size += chunk.value.byteLength; if (size > 8 * 1024 * 1024) { /* not awaited: the copy made for the feed's line holds the stream too */ void reader.cancel().catch(() => {}); return NextResponse.json({ error: "Request is too large" }, { status: 413, headers }); } parts.push(chunk.value); }
     const result = knowledgeUpdateResponse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts))), WORKSPACE_ROOT, { ownerClick: sameOriginBrowserRequest(request) });
     return NextResponse.json(result.body, { status: result.status, headers });
   } catch { return NextResponse.json({ error: "The request could not be read as JSON" }, { status: 400, headers }); }

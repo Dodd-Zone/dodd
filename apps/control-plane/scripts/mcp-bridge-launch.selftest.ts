@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createServer } from "node:http";
 import path from "node:path";
 import { register } from "../instrumentation.ts";
 import { mcpBridgePlan, startMcpBridge } from "../lib/mcp-bridge-launch.ts";
 import { mcpPlan } from "../lib/mcp-launch.ts";
 import { checkMcpBridge } from "../../../ops/scripts/lib/doctor-mcp-bridge.mjs";
 import { startupEnvironments, prepareStartup } from "../../../ops/scripts/start-dashboard.mjs";
+import { freePort } from "../../../ops/scripts/lib/free-port.mjs";
 
 async function main() {
   const coreRoot = path.resolve(__dirname, "../../..");
@@ -71,10 +71,7 @@ async function main() {
   const os = await import("node:os");
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-bridge-test-"));
   fs.mkdirSync(path.join(workspace, "content"));
-  const listener = createServer();
-  await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const port = (listener.address() as { port: number }).port;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
+  const port = await freePort();
   const options = { coreRoot, workspace, dashboardPort: 38472, env: { ...env, DODD_MCP_BRIDGE_PORT: String(port) } };
   const health = async () => {
     try {

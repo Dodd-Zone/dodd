@@ -1,3 +1,4 @@
+import { candidateDecided, recordingDecision } from "@/lib/review-record";
 import { NextResponse } from "next/server";
 import { acceptCandidate, admitCandidate, approveLesson, mergeCandidate, readActivationState, readQueue, rejectCandidate, rejectionOutcomeOf, CATEGORIES, type CandidateDraft } from "@dodd/lessons";
 import { publishOutcome } from "@dodd/core-lib/outcomes";
@@ -21,6 +22,10 @@ const list = (v: unknown) =>
 //   admit   offers a held-back candidate now, over the weekly budget (it counts in the window)
 // 400 with the validation errors when the lesson would not validate.
 export async function POST(req: Request) {
+  return recordingDecision(decide, candidateDecided)(req, undefined);
+}
+
+async function decide(req: Request) {
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;

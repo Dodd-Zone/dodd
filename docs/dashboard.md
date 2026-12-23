@@ -206,7 +206,8 @@ The look is Carbon, the v0.50 design system.
   (`components/shell/AppDialog.tsx`, `askConfirm` / `showNotice`), never the
   browser's `confirm()` or `alert()`. Every dialog (the palette, Capture, Process
   and these) keeps Tab inside it, closes on Escape and gives focus back to the
-  control that opened it (`lib/use-modal-focus.ts`). The Inspector does the same where it
+  control that opened it (`lib/use-modal-focus.ts`). One that comes up while the reader types
+  takes the focus itself, not a button, so the next space or Enter doesn't answer it unread. The Inspector does the same where it
   is a sheet; beside the list it closes on Escape too (not while a dialog or the palette is
   open or focus is in a text field) and returns focus to the row. The Sessions detail is the
   shared Inspector too.
@@ -921,8 +922,13 @@ Archiving a row means it is done in Dodd; it changes nothing at the source. A no
 register confirms "Archived in Dodd · source unchanged" and offers **Undo**, which writes back
 the archive entry the row had before (a row that had returned is marked Returned again). It returns if the item gets new activity, and for
 three days after that the row is marked **Returned** (a banner above the register counts them and **Show them** lists only those).
-The archive lives in `.dodd/inbound/archive.json`. A row whose source marked it as an
-owner decision shows **Owner decision**; it is the same record as the item in Review.
+The archive lives in `.dodd/inbound/archive.json`. Where the row asked for a decision, its
+entry also records what it asked (`decision`: the label, the title and the source's name),
+read from the source when the row is archived; the Review history uses it. A routine row is
+recorded as `null`, one the source couldn't send as `"unknown"`. An entry keeps the one it
+replaced (up to three back), so Undo brings it back as it was. A file that can't be read is
+never written over: archiving is refused until it is repaired or moved away. A row whose
+source marked it as an owner decision shows **Owner decision**; it is the same record as the item in Review.
 Its inspector links to Review and warns that archiving it here removes it from Inbound and Review
 until it is restored or shows new activity, without resolving the decision; the archive notice
 says so again, and Undo puts it back in both.
@@ -1258,6 +1264,44 @@ what one read takes. A roadmap that can't be read in full is named without `part
 owner actions aren't counted. A skill or app folder that is a link can't be approved; it is
 neither listed nor named here. Reading the list decides and writes nothing.
 
+`GET /api/review/history?kind=&project=&q=&before=&limit=` gives what was decided, of every
+kind, in one list, newest first (no page uses it yet): answered and withdrawn questions,
+decided lesson candidates and ideas, the approvals of lessons and of skills, checks and apps,
+applied knowledge updates and archived Inbound requests. A row has the id its item had while
+it waited. One item can be decided more than once, so a page needs `id` and `decidedAt`
+together as a row's key. The first approval of a whole set on a computer is one row.
+`kind` and `project` take comma lists (`project=none`: no project), `q` looks in title,
+detail, project and target, `limit` is 1 to 100 (50), and `next` goes into `before` for the
+page after. `total` is what the filters match, `all` what there is.
+
+The list says only what the stores keep:
+
+- `decidedBy` is `me` for lesson and activation approvals, for a candidate whose lesson was
+  approved with the same click, and for a question decided with the state its page showed.
+  Otherwise it is `null`: applied updates, merged and rejected candidates, ideas and archived
+  requests don't record who.
+- A lesson's approval state keeps the latest approval of each lesson only, and an approved
+  removal leaves no record.
+- An archived Inbound request is listed from the source's row while the source sends it, and
+  from what the archive recorded after that. A row archived as routine stays routine, also if
+  its source marks it later. A request archived before the archive recorded it is listed only
+  while its source sends the row; a row that couldn't be read when it was archived is counted
+  in `unread` once its source no longer sends it. The archive drops entries after 120 days.
+- Skills, checks and apps keep a limited number of earlier revisions.
+- Where a private record is gone, its shared outcome under `content/outcomes/` stands in,
+  with less in it.
+- The outcomes `declined` and `kept` are reserved: nothing records them yet.
+
+`loadReviewHistoryItem(id, decidedAt?)` reads one decided item by its address, however far
+back: the row, the summary and, for an applied update or an approval of a skill, check or
+app, the files before and after. Where those aren't kept any more, `filesGone` says so.
+Without `decidedAt` it is the latest decision with that id.
+
+A store that can't be read is named in `unread` and `partial` is true. The stores are read
+again only after one of their files changed, the applied updates apart from the rest: saying
+which can be restored takes the most time, so a changed task or question doesn't pay it.
+Reading decides and writes nothing.
+
 The count beside Review in the rail is read from the proposals through a cache with
 no timer, because reading them takes about 2 s on a real workspace and blocks the
 dashboard while it runs. It is kept until something it depends on changes: the
@@ -1346,6 +1390,24 @@ closes the detail; a name with no job shows "Job not found".
 - Module sources with `page: pulse` render below the rows. (`pulse` is the config value;
   it means System > Jobs.)
 
+**Feedback reports** (`/api/feedback`; the dialog and the list come with the redesign): what the
+user or an agent writes down as wrong or missing in Dodd. Each report is one folder,
+`.dodd/feedback/<id>/`, with `report.json` and, if the user added one, the picture. **Nothing is
+sent anywhere.** A backup that includes `.dodd` includes them; an older Dodd ignores the folder.
+- A report has a kind (`looks-wrong`, `doesnt-work`, `confusing`, `missing`, `idea`), what happened and
+  what was expected (5000 characters each), the page's name, a dashboard address of the record, and the
+  technical details, kept character for character in that one file and in no log. The title is the first
+  line with something to see; it and the page's name carry no hidden characters. The address is kept as a
+  browser resolves it and never leads to another site or to `/api`.
+- A picture is PNG, JPEG or WebP by its first bytes and at most 5 MB, else nothing is stored.
+  `GET /api/feedback/<id>/image` serves it with the response rules of a project's logo.
+- `GET /api/feedback?kind=&who=me|agent&status=waiting|kept&q=` gives `{ reports, total, all, unread }`,
+  newest first; `GET /api/feedback/<id>` one report. Each has a `title` and a `digest`. A report that is
+  damaged or made by a newer Dodd is in `unread` with its `id` and a `digest`, and can only be rejected.
+- Writing is accepted from the dashboard's own page only. The user's report is kept at once. An agent's
+  (the MCP tool `feedback_report`) waits until `POST /api/feedback/<id> { action: "keep" | "reject",
+  expected: <digest> }`; reject deletes it for good. At most 20 wait at a time.
+
 **Feed** (`/activity`, Activity's second tab; the empty window uses the state kit's empty block): up to 1000 events: task, inbox, decision, session,
 job and mission changes from `.dodd/activity/`, plus job runs from run-state, as one
 table grouped by day: time, area (a failed or degraded run says so in words), the
@@ -1356,6 +1418,23 @@ Filter with:
 - `?days=1|7|30|90` and `?area=task|inbox|decision|session|job|mission`, two joined
   controls with a count per area;
 - `?q=`, the text filter.
+
+**The feed's read** (`GET /api/feed`, for the redesigned Feed, Overview and a project's page; today's page doesn't
+use it): `?type=` (task, mission, roadmap, review, inbox, session, job, release), `?project=` (keys; `none` is a row
+without one), `?who=me|agent|job`, `?since=24h|7d|30d|90d`, `?q=`, `?before=` (the `next` of the page before) and
+`?limit=` (50, at most 100; the page's own loader takes 500). It answers `{rows, next, partial, unread}`; a row is
+`{id, at, type, title, detail, who, whoLabel, project, href}`, and its `id` is the same at the next load. A store that
+can't be read is named in `unread`.
+
+- **Who.** `me` is only what the dashboard's own page sent: such a line carries `via: "page"`. An MCP tool call is
+  `agent`, a job's run or script is `job`. A script, the command line, a call of the API without the page, an
+  installed update and every line written before this can't show it are `null`.
+- **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
+  question withdrawn without a numbered claim (`decision.withdrawn`; a numbered one is logged as
+  `decision.answered`) and a roadmap step that changed its status (`roadmap.step`). Job runs,
+  agents' sessions and installed releases are read from the stores that keep them.
+- **Rows.** A burst of edits to one task is one row (15 minutes from the first). Clean scheduled runs of a job fold
+  by six hours of the clock. The log is read a month at a time, and a month again only after its file changed.
 
 
 ## Capture
@@ -1699,6 +1778,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
+| `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
