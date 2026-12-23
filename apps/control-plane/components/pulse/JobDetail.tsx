@@ -10,7 +10,7 @@
 // because it spends tokens.
 
 import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { InlineAlert } from "@dodd/ui";
+import { Disclosure, InlineAlert, Status } from "@dodd/ui";
 import type { JobRunRow } from "@/lib/types";
 import { getJobDetail, triggerJobRun, setJobEnabled, setJobNote, StagingConfirmNeeded } from "@/lib/api-client";
 import { askConfirm } from "@/components/shell/AppDialog";
@@ -20,18 +20,11 @@ import { RegisterInspector } from "@/components/register/RegisterInspector";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { whyNot, type TypedJob, type TypeJob } from "@/components/jobs/use-typed-jobs";
 import { draftOf, ScheduleEditor } from "@/components/pulse/ScheduleEditor";
-import { CHECK_RESULT, jobIsLate } from "@/lib/job-health";
+import { purposeOf } from "@/lib/job-groups";
+import { CHECK_RESULT, jobIsLate, jobStatus, jobSummary, runsLine } from "@/lib/job-health";
 import { scheduleWords } from "@/lib/job-schedule";
 import type { ListedJob } from "@/lib/pages/jobs";
 import { formatCost, formatDuration, formatTokens, nextDueLabel, relativeTime } from "@/lib/pulse-format";
-
-// Completed, failed, interrupted, refused and missed work kept apart (plan 2.5),
-// for example ": 5 completed, 1 interrupted, 2 missed". Empty when nothing counts.
-const OUTCOME_ORDER = ["completed", "failed", "interrupted", "refused", "missed", "skipped"] as const;
-function outcomeSummary(outcomes: Partial<Record<string, number>> | undefined): string {
-  const parts = OUTCOME_ORDER.filter((o) => (outcomes?.[o] ?? 0) > 0).map((o) => `${outcomes![o]} ${o}`);
-  return parts.length ? `: ${parts.join(", ")}` : "";
-}
 
 /** A run's state as a chip: failed is critical, a degraded success attention, a success success. */
 function runChip(r: Pick<JobRunRow, "status" | "degraded">): { severity: Severity; label: string } {
@@ -41,11 +34,11 @@ function runChip(r: Pick<JobRunRow, "status" | "degraded">): { severity: Severit
   return { severity: "notice", label: r.status };
 }
 
-/** "Dec 7, 03:30" in the viewer's time zone. */
+/** "Dec 7, 03:30" in the viewer's time zone, with the year when it is another one. */
 function when(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" })}, ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
 
 function AgentSettings({ agent, jobName }: { agent: NonNullable<import("@/lib/types").JobState["agent"]>; jobName: string }) {
@@ -63,6 +56,65 @@ function AgentSettings({ agent, jobName }: { agent: NonNullable<import("@/lib/ty
 }
 
 type LogState = { text: string | null; loading: boolean; error: string | null };
+
+/** What a run says: its error and the end of its log. */
+function RunSays({ run, log }: { run: JobRunRow; log?: LogState }) {
+  return (
+    <div className="jd-run-body">
+      {run.error ? <pre className="err-pre">{run.error}</pre> : null}
+      {log?.error ? <span className="pulse-late">{log.error}</span> : log?.text ? <pre className="log" role="region" aria-label="End of the log" tabIndex={0}>{log.text}</pre> : (
+        <span className="pulse-dim">{!run.logPath ? "This run kept no log." : !log || log.loading ? "Loading the log…" : "The log is empty or gone."}</span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The run that a link names (?run=), however old, with its log: first in the panel, because it is what was asked for. It is read again when
+ * `last`, the job's last run, changes: it can be that one, and still running.
+ */
+function LinkedRun({ job, id, last, isClaude }: { job: string; id: string; last: string; isClaude: boolean }) {
+  const [read, setRead] = useState<{ id: string; run?: JobRunRow; log: string | null; error?: string; missing?: boolean } | null>(null);
+  const [turn, setTurn] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const say = (answer: Omit<NonNullable<typeof read>, "id">) => {
+      if (cancelled) return;
+      setRead({ id, ...answer });
+      setRetrying(false);
+    };
+    getJobDetail(job, 200, id)
+      .then((d) => say({ run: d.run, log: d.logTail }))
+      .catch((e) => say({ log: null, error: whyNot(e), missing: (e as { missing?: boolean }).missing }));
+    return () => {
+      cancelled = true;
+    };
+  }, [job, id, last, turn]);
+  const now = read?.id === id ? read : null;
+  const run = now?.run;
+  return (
+    <section className="dodd-job-run" aria-label="The run of the link" aria-busy={!now}>
+      <h3 ref={heading} tabIndex={-1}>{run ? <>Run of <span suppressHydrationWarning>{when(run.startedAt)}</span></> : "Run"}</h3>
+      {!now ? <p>Reading the run…</p> : now.error || !run ? (
+        <InlineAlert tone="error" text={now.error ?? "The run can't be read."} focusAfter={heading} retrying={retrying} onRetry={now.missing ? undefined : () => { setRetrying(true); setTurn((n) => n + 1); }} />
+      ) : (
+        <>
+          <p>
+            <SeverityChip {...runChip(run)} />{" "}
+            <span>
+              {run.trigger} · {formatDuration(run.durationMs)}
+              {run.exitCode != null ? ` · exit ${run.exitCode}` : ""}
+              {isClaude && run.costUsd != null ? ` · ${formatCost(run.costUsd)}` : ""}
+            </span>
+          </p>
+          <RunSays run={run} log={{ text: now.log, loading: false, error: null }} />
+        </>
+      )}
+    </section>
+  );
+}
 
 /** The job's last 20 runs, newest first, each with its log on demand (B21). */
 function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunRow[] | null; error: string | null; isClaude: boolean }) {
@@ -100,10 +152,7 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
               </button>
             </div>
             {open === r.id ? (
-              <div className="jd-run-body">
-                {r.error ? <pre className="err-pre">{r.error}</pre> : null}
-                {log?.loading ? <span className="pulse-dim">Loading the log…</span> : log?.error ? <span className="pulse-late">{log.error}</span> : log?.text ? <pre className="log">{log.text}</pre> : <span className="pulse-dim">The log is empty or gone.</span>}
-              </div>
+              <RunSays run={r} log={log} />
             ) : null}
           </li>
         );
@@ -113,8 +162,9 @@ function RunHistory({ job, runs, error, isClaude }: { job: string; runs: JobRunR
 }
 
 /** `away`: the job is shown as it was read last, since the workspace has it no longer (it stays for what was typed) or its state can't be read. */
-export function JobDetail({ job, away, panel, typed, onType, onChanged, schedulerOff = false, paused = false }: {
+export function JobDetail({ job, run, away, panel, typed, onType, onChanged, schedulerOff = false, paused = false }: {
   job: ListedJob;
+  run: string | null;
   away?: "gone" | "unread";
   panel: Pick<ComponentProps<typeof RegisterInspector>, "mode" | "onClose" | "backLabel">;
   typed?: TypedJob;
@@ -230,7 +280,10 @@ export function JobDetail({ job, away, panel, typed, onType, onChanged, schedule
   const streak = st?.consecutiveFailures ?? 0;
   const local = !!st && !elsewhere && enabled;
   const attention = !!st && local && (late || lastRun?.status === "failed" || !!lastRun?.degraded);
-  const head = job.invalid ? { severity: "critical" as Severity, label: "Invalid" } : lastRun ? runChip(lastRun) : null;
+  // The same words as in the job's row.
+  const is = jobStatus({ ...job, state: st && { ...st, enabled } }, firing);
+  const about = jobSummary(st);
+  const more = st?.description && st.description.replace(/\s+/g, " ").trim() !== about ? st.description : null;
 
   const actions =
     away ? undefined : st && !job.invalid && !elsewhere ? (
@@ -246,7 +299,7 @@ export function JobDetail({ job, away, panel, typed, onType, onChanged, schedule
             title={enabled ? "Switched on: click to switch off" : "Switched off: click to switch on"}
           >
             <span className="knob" />
-            <span>Enabled: {enabled ? "On" : "Off"}</span>
+            <span>Runs by itself: {enabled ? "on" : "off"}</span>
           </button>
           <span className="jd-foot-btns">
             <button type="button" className="abtn" onClick={() => onType(job, { schedule: draftOf(st.cron) })} disabled={editing}>
@@ -293,7 +346,7 @@ export function JobDetail({ job, away, panel, typed, onType, onChanged, schedule
       {...panel}
       onClose={close}
       recordKey={job.id}
-      tag={head ? <SeverityChip severity={head.severity} label={head.label} /> : undefined}
+      tag={<Status kind={is.kind} label={is.label} />}
       title={name}
       meta={st ? `${isClaude ? "Claude" : st.agent?.harness ?? st.runner} · ${words ?? "no schedule"} · ${job.source.label}` : undefined}
       actions={actions}
@@ -304,12 +357,13 @@ export function JobDetail({ job, away, panel, typed, onType, onChanged, schedule
             {gone ? "This job is no longer in the workspace. What you typed is still here." : `${job.invalid ? "The definition of this job can't be used now" : "The state of this job can't be read now"}. What stands here was read before.`}
           </p>
         ) : null}
-        {(st?.display.summary || st?.description) && (
-          <section aria-label="What this job does">
-            {st?.display.summary && <p className="lead">{st.display.summary}</p>}
-            {st?.description && st.description !== st.display.summary && <p className="pulse-detail-description">{st.description}</p>}
+        {run ? <LinkedRun job={job.id} id={run} last={`${lastRun?.id} ${lastRun?.status}`} isClaude={isClaude} /> : null}
+        {about ? (
+          <section className="dodd-job-about" aria-label="What this job does">
+            <p>{about}</p>
+            {more ? <Disclosure label="More about this job"><p className="pulse-detail-description">{more}</p></Disclosure> : null}
           </section>
-        )}
+        ) : null}
 
         {job.invalid ? (
           <section className="jd-sec">
@@ -353,7 +407,7 @@ export function JobDetail({ job, away, panel, typed, onType, onChanged, schedule
               <dt>Source</dt>
               <dd>
                 {job.source.label}
-                {st.display.group ? ` · ${st.display.group}` : ""}
+                {` · ${purposeOf(job)}`}
               </dd>
               <dt>Runner</dt>
               <dd>
@@ -362,19 +416,7 @@ export function JobDetail({ job, away, panel, typed, onType, onChanged, schedule
               <dt>Last success</dt>
               <dd>{relativeTime(st.lastSuccessAt)}</dd>
               <dt>30 days</dt>
-              <dd>
-                {w && (w.runs || outcomeSummary(w.outcomes)) ? (
-                  <>
-                    {w.runs} run{w.runs === 1 ? "" : "s"}
-                    {w.outcomes ? outcomeSummary(w.outcomes) : w.failed ? `, ${w.failed} failed` : ""}
-                    {w.degraded ? `, ${w.degraded} to check` : ""}
-                    {w.cleanupNotVerified ? `, ${w.cleanupNotVerified} stopped with process cleanup not verified (leftover processes may still run)` : ""}
-                    {isClaude ? `, ${formatCost(w.costUsd)}${w.costUnknown ? ` (+${w.costUnknown} unknown)` : ""}` : ""}
-                  </>
-                ) : (
-                  "no runs"
-                )}
-              </dd>
+              <dd>{runsLine(w, w && isClaude ? `${formatCost(w.costUsd)}${w.costUnknown ? ` (+${w.costUnknown} unknown)` : ""}` : undefined)}</dd>
             </dl>
             {st.scheduleError ? <p className="pulse-late">Not scheduled: {st.scheduleError}</p> : null}
             {typed?.schedule ? (
