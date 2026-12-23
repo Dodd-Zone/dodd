@@ -48,6 +48,7 @@ async function main() {
   writeHealth(ws, path.join(root, "outside"));
   const { loadHealthPage, loadHealthProblem } = await import("../lib/pages/health");
   const { bumpContentGeneration } = await import("../lib/content-watch");
+  const { getContentHealth } = await import("../lib/data/content-health");
   let passed = 0;
   const check = async (name: string, fn: () => unknown) => { await fn(); passed += 1; console.log(`OK   ${name}`); };
   const load = async () => {
@@ -178,6 +179,24 @@ async function main() {
     await heard();
     const after = await load();
     assert.deepEqual([said(after), after.partial], [sound, []], "right again after the repair");
+  });
+
+  // What the checks find is kept for later requests: half from before and half from after would stay on the page without a word.
+  if (RIGHTS) await check("a folder that opens while the checks run: they are all from one moment", async () => {
+    const [lock, open] = locked("content/missions", 0);
+    let reading: ReturnType<typeof getContentHealth> | undefined;
+    lock();
+    try {
+      bumpContentGeneration();
+      await heard();
+      reading = getContentHealth();
+    } finally {
+      open();
+    }
+    const { missionProblems, sessionGaps } = await reading;
+    assert.deepEqual([missionProblems.length, sessionGaps.length], [0, 0], "nothing of the missions, as it was when they began");
+    const after = await load();
+    assert.deepEqual([said(after), after.partial], [sound, []], "right again on the next read");
   });
 
   // Single files. With a file that is damaged or locked a check has more to say, or can't say that all is well.

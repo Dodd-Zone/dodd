@@ -21,10 +21,9 @@ import { bumpContentGeneration, reuseWhileUnchanged } from "@/lib/content-watch"
 import { contentHealth, getContentHealth } from "@/lib/data/content-health";
 import { readDoc } from "@/lib/data/doc-cache";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
-import { getItems } from "@/lib/data/server";
 import { workspaceToday } from "@/lib/data/tasks";
 import { buildHealth, olderThanDays, type CheckId, type Health, type HealthItem, type HealthUnread } from "@/lib/health-checks";
-import { classifyItem } from "@/lib/scan";
+import { classifyItem, itemsList } from "@/lib/scan";
 
 /** Unread reports and waiting decisions are flagged after this many days. */
 const WAITING_DAYS = 7;
@@ -227,7 +226,7 @@ async function contentChecks(now: Date, failed: () => void): Promise<Found & { g
     failed();
     return rest;
   });
-  const items = await getItems();
+  const items = itemsList(); // as the report reads them, not as this request's frame did
   const titles = new Map(items.map((i) => [i.id, i.title]));
   const today = workspaceToday();
   const reportDate = (date: string, mtime: number) => {

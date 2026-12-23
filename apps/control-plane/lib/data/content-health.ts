@@ -9,16 +9,16 @@ import { localDate } from "@dodd/tasks/derive";
 import { auditRoadmaps, type RoadmapHealthProblem } from "@dodd/roadmaps";
 import { contentModel } from "@/lib/content-model";
 import { readDoc } from "@/lib/data/doc-cache";
-import { getItems } from "@/lib/data/server";
 import { extractDateFromName, safeResolveItem } from "@/lib/fs-utils";
 import { getLinkIndex } from "@/lib/links";
-import { itemRoots, type Item } from "@/lib/scan";
+import { itemRoots, itemsList, type Item } from "@/lib/scan";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
 import { timed } from "@/lib/perf";
+import "@/lib/workspace-settings"; // the workspace names its acronyms before titles are made (as lib/data/server.ts does)
 
 // Content health: structural problems in the content tier.
 //
-// Everything is derived from the memoised getItems() scan plus the
+// Everything is derived from the reused itemsList() scan plus the
 // mtime-keyed doc cache, so a page render reads each document at most once.
 // Two inputs cannot come from the item list, and are read directly:
 //
@@ -208,7 +208,9 @@ export const getContentHealth = cache(async (): Promise<HealthReport> =>
 
 /** `audit`: the roadmap audit; Knowledge > Health's read leaves it out when it fails, to keep the rest. */
 export async function contentHealth(audit = () => auditRoadmaps(CONTENT_ROOT, STATE_ROOT)): Promise<HealthReport> {
-  const items = await getItems();
+  // Not getItems(): the page's frame may have asked for that before a folder opened again, and what is computed here is kept for later requests.
+  // Nothing waits before the report is complete, so it is all from one moment.
+  const items = itemsList();
   return {
     brokenLinks: brokenLinks(items),
     missionProblems: missionProblems(items.filter((it) => it.kind === "mission"), contentModel().statuses),
