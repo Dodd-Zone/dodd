@@ -84,6 +84,8 @@ const ADDRESSES: [string, string, string][] = [
   ["/library/project-context", "/projects", "/projects"],
   ["/library/project-context?project=ATLAS", "/projects/ATLAS?project=ATLAS&tab=context", "/projects/ATLAS?project=ATLAS&tab=context"],
   ["/library/project-context?project=ATLAS&sourceId=s1", "/projects/ATLAS?project=ATLAS&sourceId=s1&tab=context&item=s1", "/projects/ATLAS?project=ATLAS&sourceId=s1&tab=context&item=s1"],
+  ["/library/project-context?project=atlas", "/projects?project=atlas", "/projects?project=atlas"],
+  ["/library/project-context?project=An%20old%20label", "/projects?project=An+old+label", "/projects?project=An+old+label"],
   ["/sessions", "", ""],
   ["/sessions/codex", "", "/sessions?where=codex"],
   ["/sessions/codex?id=s-1", "", "/sessions?id=s-1&where=codex&session=codex%3As-1"],

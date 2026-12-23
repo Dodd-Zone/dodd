@@ -9,7 +9,7 @@ import { loadFeedPage, type FeedEvent } from "@/lib/pages/feed";
 import { pageLoader, type PageError, type PageView } from "@/lib/pages/page-view";
 import { findProject, loadProjectMissions, type ListedMission } from "@/lib/pages/project";
 import { whyUnread } from "@/lib/pages/unread";
-import { loadRoadmapsPage, type ListedRoadmap } from "@/lib/pages/roadmaps";
+import { loadRoadmapsPage, ofNobodyKnown, type ListedRoadmap } from "@/lib/pages/roadmaps";
 import type { TasksView } from "@/lib/pages/task-fields";
 import type { ProjectWorktrees } from "@/lib/project-worktrees";
 import { widgetFeeds } from "@/lib/project-widgets";
@@ -65,6 +65,7 @@ const loadRoadmapProgress = pageLoader("Roadmaps", { rows: [], others: 0 } as { 
     partial: [
       // Whose a roadmap is stands in the file that can't be read.
       ...all.partial.map(({ name }) => ({ name, reason: `content/roadmaps/${name} can't be read, so whose roadmap it is isn't known. Correct the file, then retry.` })),
+      ...ofNobodyKnown(all.rows),
       ...active.flatMap(({ slug, streamErrors = [] }) => streamErrors.map(({ stream, reason }) => ({ name: `${slug}, stream ${stream}`, reason }))),
     ],
   };
@@ -81,7 +82,7 @@ const loadWorktrees = pageLoader("Worktrees", { worktrees: null } as Worktrees, 
   const read = loadProjectWorktrees(key, WORKTREES);
   if (!read) return { worktrees: null };
   const { state, rows, total, more, unread } = read;
-  return { worktrees: state === "off" ? null : { state, rows, total, more }, partial: unread.map(({ source, reason }) => ({ name: source === "project" ? "projects" : source, reason })) };
+  return { worktrees: state === "off" ? null : { state, rows, total, more }, partial: unread.map(({ source, reason }) => ({ name: source === "project" ? "content/projects" : source, reason })) };
 });
 
 const loadActivity = pageLoader("Recent activity", { rows: [] as FeedEvent[] }, async (key: string) => {

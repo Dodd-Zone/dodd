@@ -57,6 +57,8 @@ before(async () => {
   put("content/projects/atlas/reports/weekly.html", "<p>All is well this week.</p>");
   put("content/projects/many/project.yaml", `version: 1\nkey: MANY\nname: ${JSON.stringify(LONG)}\n${repos(...Array.from({ length: 12 }, (_, i) => `repository-${i + 1}`))}ui:\n  nav:\n${nine.map((label, i) => `    - {id: report-${i + 1}, label: ${label}, path: r${i + 1}.html}\n`).join("")}`);
   nine.forEach((label, i) => put(`content/projects/many/r${i + 1}.html`, `<p>${label}</p>`));
+  for (const name of ["guide", "rules"]) put(`content/projects/atlas/${name}.md`, `# The ${name}\n\nWhat stands there.\n`);
+  put("project-context.yaml", JSON.stringify({ version: 1, sources: ["guide", "rules"].map((name) => ({ id: name, path: `projects/atlas/${name}.md`, owner: "ATLAS" })) }));
   put("content/projects/quiet/project.yaml", "version: 1\nkey: STILL\nname: Nothing yet\n");
   put("content/tasks/settings.yaml", `projects:\n  - {key: WORDY, name: ${JSON.stringify(LONGER)}}\n`);
   put(".dodd/machine.yaml", `version: 1\nprojects:\n  ATLAS:\n    repos:\n      core: {base: ${JSON.stringify(here)}}\n      tools: {base: ${JSON.stringify(path.join(root, "repos", "gone"))}}\n`);
@@ -194,6 +196,23 @@ flow("project.addresses", desktop, async ({ page, go }) => {
     assert.match(await text(page.locator("main")), /This project can't be read.*content\/projects\/broken\/project\.yaml/);
   });
 
+  // A name that every object has is no tab either.
+  for (const name of ["constructor", "__proto__"]) {
+    assert.equal((await go(url("ATLAS", `?tab=${name}`))).status(), 200, name);
+    await eventually(async () => assert.match(await text(alerts(page).first()), new RegExp(`This project has no tab “${name}”`)));
+  }
+  // An own page under the name of another tab is not lost without a word, and Settings opens only when somebody asks for it.
+  await changed("content/projects/shadow/project.yaml", "version: 1\nkey: SHADOW\nname: Shadow\nui:\n  defaultTab: settings\n  nav:\n    - {id: missions, label: Plan, path: reports/plan.html}\n", async () => {
+    await go(url("SHADOW"));
+    await eventually(async () => assert.match(await text(alerts(page).first()), /The page reports\/plan\.html has no tab: “missions”/));
+    assert.deepEqual(await tabs(page).locator("[aria-current='page']").allInnerTexts(), ["Overview"]);
+  });
+  // A link to one task shows it, also a finished one that the filters leave out.
+  await changed("content/tasks/T-9996-finished.md", "---\nid: T-9996\ntitle: Finished long ago\nstatus: done\nowner: me\nproject: ATLAS\ncreated: \"2026-12-01T00:00:00Z\"\nupdated: \"2026-12-01T00:00:00Z\"\n---\n", async () => {
+    await go(url("ATLAS", "?tab=tasks&task=T-9996"));
+    await body(page).getByRole("list", { name: "The task you opened" }).getByText("Finished long ago").waitFor();
+  });
+
   for (const [from, to] of [
     ["/projects/ATLAS?tab=configuration", "/projects/ATLAS?tab=settings"],
     ["/projects/ATLAS?tab=access", "/projects/ATLAS?tab=settings#access"],
@@ -275,10 +294,10 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
 const UNREAD = /can't be read|Not all of it can be read/;
 flow("project.parts", desktop, async ({ page, go }) => {
   // Each source damaged by itself: its part says so, and no other part does but the one that needs it, too: checkpoints are steps of a
-  // roadmap, the project of an event is its task's, and who uses a worktree is an agent.
+  // roadmap, the project of an event and of an agent is its task's, and who uses a worktree is an agent.
   for (const [rel, name, ...also] of [
     ["content/projects/atlas/_local/widgets/lag.json", "Project facts"], ["content/missions/2026-12-03-damaged/README.md", "Active missions"], ["content/roadmaps/broken/roadmap.json", "Roadmap progress", "Active missions"],
-    ["content/tasks/T-9998-broken.md", "Recent tasks", "Recent activity"], [".dodd/presence/agent-0001.json", "Agents working now", "Worktrees"], ["scan.json", "Worktrees"],
+    ["content/tasks/T-9998-broken.md", "Recent tasks", "Agents working now", "Recent activity"], [".dodd/presence/agent-0001.json", "Agents working now", "Worktrees"], ["scan.json", "Worktrees"],
   ]) {
     await changed(rel, rel.endsWith(".md") ? "---\nproject: [\n---\n" : "{", async () => {
       await go(url("ATLAS", "?tab=overview"));
@@ -327,6 +346,9 @@ flow("project.long", desktop, async ({ page, go }) => {
   assert.equal(await header(page).getByRole("button", { name: "Show fewer" }).getAttribute("aria-expanded"), "true");
 });
 
+/** Another task is written, as an agent would do it: the open page reads again. */
+const meanwhile = (run) => changed("content/tasks/T-9997-meanwhile.md", "---\nid: T-9997\ntitle: Made meanwhile\nstatus: todo\nowner: me\nproject: ATLAS\ncreated: \"2026-12-01T00:00:00Z\"\nupdated: \"2026-12-01T00:00:00Z\"\n---\n", run);
+
 flow("project.typed", desktop, async ({ page, go }) => {
   await go(url("ATLAS", "?tab=missions"));
   await tab(page, "Settings").click();
@@ -335,7 +357,7 @@ flow("project.typed", desktop, async ({ page, go }) => {
   await purpose.fill("Half a senten");
   // Another file changes and the page reads again: what was typed stays.
   const read = page.waitForResponse((r) => r.url().includes("/projects/ATLAS") && r.request().method() === "GET");
-  await changed("content/tasks/T-9997-meanwhile.md", "---\nid: T-9997\ntitle: Made meanwhile\nstatus: todo\nowner: me\nproject: ATLAS\ncreated: \"2026-12-01T00:00:00Z\"\nupdated: \"2026-12-01T00:00:00Z\"\n---\n", async () => {
+  await meanwhile(async () => {
     await read;
     await eventually(async () => assert.match(await text(header(page).locator(".dodd-metric").filter({ hasText: "Open" })), /10/));
     assert.equal(await purpose.inputValue(), "Half a senten");
@@ -353,6 +375,54 @@ flow("project.typed", desktop, async ({ page, go }) => {
   assert.equal(new URL(page.url()).searchParams.get("tab"), "settings");
   await dialog.getByRole("button", { name: "Discard changes" }).click();
   await opened(page, "Missions", "missions");
+});
+
+flow("project.unread", desktop, async ({ page, go }) => {
+  await go(url("ATLAS", "?tab=settings"));
+  const purpose = page.getByLabel("Purpose");
+  await purpose.fill("Half a senten");
+  // Its file can't be read for a moment: the page stays, says so, and keeps what was typed.
+  await changed("content/projects/atlas/project.yaml", "version: 1\nkey: ATLAS\nname: [\n", () => meanwhile(async () => {
+    await alerts(page).filter({ hasText: "Payments platform can't be read now. This is from before." }).waitFor();
+    assert.equal(await purpose.inputValue(), "Half a senten");
+  }));
+  await alerts(page).first().getByRole("button", { name: "Retry" }).press("Enter");
+  await eventually(async () => assert.deepEqual(await alerts(page).filter({ hasText: "from before" }).allInnerTexts(), []));
+  assert.equal(await purpose.inputValue(), "Half a senten");
+});
+
+flow("project.proposal", desktop, async ({ page, go }) => {
+  await go(url("ATLAS", "?tab=context&item=guide"));
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  const draft = page.getByLabel("New text"), reason = page.getByLabel("Reason"), dialog = page.getByRole("alertdialog");
+  const typed = async (when) => assert.deepEqual([await draft.inputValue(), await reason.inputValue()], ["My long draft", "My reason"], when);
+  // Nothing is typed yet: the editor takes the text as it stands now.
+  await changed("content/projects/atlas/guide.md", "# The guide\n\nA first change.\n", () => meanwhile(() => eventually(async () => assert.match(await draft.inputValue(), /A first change/))));
+  await meanwhile(() => eventually(async () => assert.match(await draft.inputValue(), /What stands there/)));
+  await draft.fill("My long draft");
+  await reason.fill("My reason");
+  // The document changes: the draft stays, says so, and can't replace what it doesn't know.
+  await changed("content/projects/atlas/guide.md", "# The guide\n\nA line from an agent.\n", () => meanwhile(async () => {
+    await body(page).getByText("This document has changed since you began to write").waitFor();
+    await typed("the document changed");
+    assert.ok(await page.getByRole("button", { name: "Prepare proposal" }).isDisabled());
+  }));
+  // The raw text leaves it there; another source and Back ask first.
+  await page.getByRole("link", { name: "Raw text" }).click();
+  await page.waitForURL(/view=raw/);
+  await typed("the raw text");
+  await page.locator("a[data-source-id='rules']").first().click();
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await typed("another source");
+  assert.equal(new URL(page.url()).searchParams.get("item"), "guide");
+  await page.locator("a[data-source-id='rules']").first().click();
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
+  await page.waitForURL(/item=rules/);
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await eventually(async () => assert.match(await draft.inputValue(), /The rules/));
+  assert.equal(await reason.inputValue(), "");
 });
 
 flow("project.other", desktop, async ({ page, go }) => {

@@ -54,12 +54,12 @@ function mount(dir: string, id: string, label: string, relative: string): Mount 
  * in the project folder or its `views/` folder by name. Reserved ids are not mounted and are
  * listed in `refused`.
  */
-export function projectMounts(workspaceRoot: string, record: ManifestRecord): { mounts: Mount[]; refused: { id: string; reason: string }[] } {
+export function projectMounts(workspaceRoot: string, record: ManifestRecord): { mounts: Mount[]; refused: { id: string; path: string; reason: string }[] } {
   const dir = path.join(workspaceRoot, record.directory);
-  const mounts: Mount[] = [], refused: { id: string; reason: string }[] = [];
+  const mounts: Mount[] = [], refused: { id: string; path: string; reason: string }[] = [];
   const taken = new Set<string>(), used = new Set<string>();
   for (const nav of record.manifest.ui?.nav ?? []) {
-    if (RESERVED_TABS.has(nav.id) || !TAB_ID.test(nav.id) || taken.has(nav.id)) { refused.push({ id: nav.id, reason: RESERVED_TABS.has(nav.id) ? "reserved tab id" : "duplicate or invalid tab id" }); continue; }
+    if (RESERVED_TABS.has(nav.id) || !TAB_ID.test(nav.id) || taken.has(nav.id)) { refused.push({ id: nav.id, path: nav.path, reason: RESERVED_TABS.has(nav.id) ? "reserved tab id" : "duplicate or invalid tab id" }); continue; }
     taken.add(nav.id); used.add(nav.path);
     mounts.push(mount(dir, nav.id, nav.label, nav.path));
   }

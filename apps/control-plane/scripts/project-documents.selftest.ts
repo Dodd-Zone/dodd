@@ -67,7 +67,7 @@ async function main() {
   await check("V2 mounts: nav order, then other .html by name; a reserved id, a link, a missing or oversized file is never shown, never falls through", () => {
     const { mounts, refused } = documents.projectMounts(workspace, record());
     assert.deepEqual(mounts.map((m) => [m.id, m.state]), [["weekly", "ok"], ["linked", "unavailable"], ["gone", "unavailable"], ["big", "unavailable"], ["views-board", "ok"]]);
-    assert.deepEqual(refused, [{ id: "settings", reason: "reserved tab id" }]);
+    assert.deepEqual(refused, [{ id: "settings", path: "reports/weekly.html", reason: "reserved tab id" }]);
     assert.match(mounts.find((m) => m.id === "linked")!.reason!, /link/);
     assert.match(mounts.find((m) => m.id === "big")!.reason!, /1 MiB/);
     assert.equal(mounts[0].provenance!.bytes, fs.statSync(path.join(workspace, "content/projects/atlas/reports/weekly.html")).size);

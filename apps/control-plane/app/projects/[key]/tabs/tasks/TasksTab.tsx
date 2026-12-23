@@ -21,7 +21,9 @@ export function TasksTab({ project, view }: { project: TabProject; view: PageVie
   const query = useSearchParams();
   const { project: _fixed, ...fields } = taskFields(view);
   const values = readFilters(specOf(fields), query);
-  const found = matching(fields, values, view.rows);
+  const found = matching(fields, values, view.rows), shown = found.slice(0, MOST);
+  // The one that a link names stands there also when the filters, or the length of the list, leave it out.
+  const named = view.rows.find((t) => t.id === query.get("task") && !shown.includes(t));
   const set = Object.entries(fields).filter(([name, f]) => f.kind !== "sort" && isSet(f, values[name]!)).map(([name, f]) => `${f.label}: ${wordsOf(f.options, values[name]!)}`);
   const there = new URLSearchParams(query);
   there.delete("tab");
@@ -31,20 +33,22 @@ export function TasksTab({ project, view }: { project: TabProject; view: PageVie
     if (task) to.set("task", task);
     return `/tasks?${to}`;
   };
+  const row = (t: TasksView["rows"][number]) => (
+    <TaskRow
+      key={t.id} {...clock} as={Link} href={hrefOf(t.id)} recordKey={t.key ?? t.id} title={t.title} selected={t.id === query.get("task")}
+      owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={taskStatus(t, view, clock)}
+    />
+  );
   return (
     <>
+      {named ? <RowList label="The task you opened" layout="task">{row(named)}</RowList> : null}
       <p className="dodd-page-links">
         <span>{counted(found.length, "task")}{set.length ? ` · ${set.join(" · ")}` : ""}{found.length > MOST ? ` · the first ${MOST} are here` : ""}</span>
         <TextLink as={Link} href={hrefOf()} label="Open in Tasks" />
       </p>
       {found.length ? (
         <RowList label="Tasks" layout="task">
-          {found.slice(0, MOST).map((t) => (
-            <TaskRow
-              key={t.id} {...clock} as={Link} href={hrefOf(t.id)} recordKey={t.key ?? t.id} title={t.title} selected={t.id === query.get("task")}
-              owner={t.owner} due={isOpen(t) ? t.due : null} priority={t.priority?.toUpperCase()} status={taskStatus(t, view, clock)}
-            />
-          ))}
+          {shown.map(row)}
         </RowList>
       ) : <EmptyState text="No tasks match these filters" />}
     </>

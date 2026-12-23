@@ -158,6 +158,17 @@ async function main() {
     assert.ok(shut.overview.tasks.error, JSON.stringify(shut.overview.tasks));
     assert.deepEqual([shut.overview.values.error ?? null, shut.overview.roadmaps.error?.reason], [null, "The folder content/tasks can't be read. Check who may open it, then retry."], "the steps take their state from their tasks");
   });
+  await check("a roadmap that has its project from a mission: named while that isn't known", () => {
+    put("content/roadmaps/shared/roadmap.json", { title: "Shared", status: "active", missions: [ONE] });
+    put("content/roadmaps/shared/streams/a.json", { phases: [{ id: "1", title: "One", items: [{ id: "a", title: "A", status: "doing" }] }] });
+    const seen = ({ overview: { roadmaps } }: Answer) => [roadmaps.rows.map((r) => r.slug), roadmaps.partial.map((p) => p.name).filter((name) => name === "shared")];
+    assert.deepEqual(seen(ask()), [["plan", "shared"], []]);
+    const readme = `content/missions/${ONE}/README.md`;
+    changed(readme, "---\nproject: [\n---\n", () => assert.deepEqual(seen(ask()), [["plan"], ["shared"]]));
+    assert.deepEqual(seen(ask("AA", [{ op: "readFileSync", match: readme }])), [["plan"], ["shared"]]);
+    changed("content/roadmaps/shared/streams/a.json", "{", () => assert.deepEqual(seen(ask()), [["plan"], ["shared"]]));
+    fs.rmSync(at("content/roadmaps/shared"), { recursive: true });
+  });
   await check("nothing of another project", () => {
     assert.doesNotMatch(JSON.stringify(whole), /Beacon|Elsewhere|agent-0002|2026-01-03-other/);
     const other = ask("BB");
@@ -231,6 +242,13 @@ async function main() {
       assert.deepEqual([wrong(none), none.ties.working], [{}, []]);
     });
     changed(".dodd/presence/agent-0001.json", "{", () => assert.deepEqual(wrong(ask()), { ties: ["Agents"] }));
+    // An agent is found through the task it names, or through the repositories of a project's file.
+    const file = `content/tasks/${fs.readdirSync(at("content/tasks")).find((name) => name.startsWith(late.id))}`;
+    const without = (answer: Answer, name: string) => assert.deepEqual([answer.ties.working, answer.ties.partial.map((p) => p.name)], [[], [name]], JSON.stringify(answer.ties.partial));
+    changed(file, "---\nid: [\n---\n", () => without(ask(), "Tasks"));
+    without(ask("AA", [{ op: "readFileSync", match: file }]), "Tasks");
+    without(ask("AA", [{ op: "readdirSync", match: "content/tasks" }]), "Tasks");
+    changed("content/projects/beacon/project.yaml", "version: 1\nkey: BB\nname: [\n", () => assert.deepEqual(ask().ties.partial.map((p) => p.name), ["content/projects"]));
     assert.deepEqual(wrong(ask("AA", [{ op: "readdirSync", match: ".dodd/presence" }])), { ties: ["Agents"] });
     const shut = ask("AA", [{ op: "readdirSync", match: ".dodd/decisions" }]);
     assert.ok(wrong(shut).facts?.includes("Questions") && wrong(shut).figures?.includes("What waits for you"), JSON.stringify(wrong(shut)));

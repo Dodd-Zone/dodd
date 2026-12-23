@@ -13,6 +13,8 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
+/** A project's key, as every project file and the task settings write it. */
+const KEY = "[A-Z][A-Z0-9]{1,9}";
 const has = (key, value) => ({ type: "query", key, ...(value ? { value } : {}) });
 
 // The page files the rows ask for.
@@ -67,8 +69,8 @@ export const ROWS = [
   { from: "/review/activation", to: "/review?kind=activation", without: ACTIVATION },
   { from: "/library/proposals", has: [has("idea", "(?<id>.+)")], to: "/review?kind=proposal&item=proposal::id", without: PROPOSALS },
   { from: "/library/proposals", to: "/review?kind=proposal", without: PROPOSALS },
-  { from: "/library/project-context", has: [has("project", "(?<project>.+)"), has("sourceId", "(?<id>.+)")], to: "/projects/:project?tab=context&item=:id" },
-  { from: "/library/project-context", has: [has("project", "(?<project>.+)")], to: "/projects/:project?tab=context" },
+  { from: "/library/project-context", has: [has("project", `(?<project>${KEY})`), has("sourceId", "(?<id>.+)")], to: "/projects/:project?tab=context&item=:id" },
+  { from: "/library/project-context", has: [has("project", `(?<project>${KEY})`)], to: "/projects/:project?tab=context" },
   { from: "/library/project-context", to: "/projects" },
   { from: "/library/next", to: "/tasks", without: "library/next/page.tsx" }, // next steps are tasks now (D18)
   { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },

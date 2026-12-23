@@ -41,16 +41,18 @@ export function hasApp(record: NonNullable<OpenProject["record"]>): boolean {
   }
 }
 
-/** `closed`: why a tab can't be shown now, by its id. */
-export function customTabs({ key, record }: OpenProject): { tabs: ProjectTab[]; closed: Record<string, string> } {
-  if (!record) return { tabs: [], closed: {} };
-  const { mounts } = projectMounts(WORKSPACE_ROOT, record);
-  const closed = Object.fromEntries(mounts.flatMap((m) => (m.state === "ok" ? [] : [[m.id, m.reason!]])));
+/** `closed`: why a tab can't be shown now, by its id. `refused`: the entries of project.yaml that are no tab at all. */
+export function customTabs({ key, record }: OpenProject): { tabs: ProjectTab[]; closed: Map<string, string>; refused: string[] } {
+  if (!record) return { tabs: [], closed: new Map(), refused: [] };
+  const { mounts, refused } = projectMounts(WORKSPACE_ROOT, record);
+  const closed = new Map(mounts.flatMap((m) => (m.state === "ok" ? [] : [[m.id, m.reason!]])));
   const tabs = mounts.map((m) => projectTab<Report>({ id: m.id, name: m.state === "ok" ? m.label : `${m.label} (unavailable)`, load: () => loadReport(key, m.id), Content: ReportTab }));
   if (hasApp(record)) {
     const { status } = approvedApp(WORKSPACE_ROOT, key);
     tabs.push(projectTab<App>({ id: "app", name: "App", load: () => loadApp(key), Content: AppTab }));
-    if (status !== "ok") closed.app = appReason(status);
+    if (status !== "ok") closed.set("app", appReason(status));
   }
-  return { tabs, closed };
+  // A report in the project's folder or its views/ stands there under the name of its file.
+  const lost = refused.filter((r) => !mounts.some((m) => m.path === r.path));
+  return { tabs, closed, refused: lost.map(({ id, path: at }) => `The page ${at} has no tab: “${id}” in project.yaml is the name of another tab, or not valid. Give it another id.`) };
 }

@@ -457,10 +457,11 @@ The tabs are Overview, Tasks, Missions, Roadmaps, Context and Settings, then the
 (`ui.nav[]`, then other `*.html` in the folder or its `views/`) and **App** when `app/view.yaml` exists. Each tab
 is a page of its own in the browser's history: Back returns to the tab before it, and from the first one to where the
 project was opened. Left and Right go along the tabs, Enter opens one. `ui.defaultTab` is used only when that tab is
-available now. An unavailable report says why in its own place; an app that is not approved or damaged falls back to the Overview with one notice, as does a tab that
-doesn't exist. An unknown key is a 404 with a link to all projects; a project whose file can't be read says so, and is
-not called gone. Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows its cached value and how
-long ago it was fetched, and only its **Refresh** button fetches it again. How reports and apps are isolated, their
+available now, and never for Settings. An unavailable report says why in its own place; an app that is not approved or
+damaged falls back to the Overview with one notice, as does a tab that doesn't exist. An entry of `ui.nav[]` whose id is
+taken, or not valid, is named. An unknown key is a 404 with a link to all projects; a project whose file can't be read says so, and is
+not called gone; when that happens while its page is open, the page stays under that message
+(`ProjectKeeper`). Reading a page changes nothing under `content/` or `.dodd/`: a feed widget shows its cached value and how long ago it was fetched, and only its **Refresh** button fetches it again. How reports and apps are isolated, their
 routes and the bridge: [project-hub.md](project-hub.md).
 
 **Overview** (`tabs/overview/`) has, on the left, the project's facts (its `ui.widgets`, only when it has any), its active missions with
@@ -484,7 +485,7 @@ shown before stays under the alert), the names of what is missing in `partial`, 
 tab is drawn, which ends there. A list page gives `List` in place of `Content`: it gets the promise and draws those
 states, its filters and its side panel itself. The address is in `useSearchParams`, and `writeFilters` changes it.
 `useProjectPage()` gives the time of the page, who works on the project and what waits in it, and `refresh`. What is typed in a
-tab is guarded with `useLeaveGuard(what, "tab")`.
+tab is guarded with `useLeaveGuard(what, "tab")`; `["tab", "item"]` when it belongs to one record of the tab.
 
 **Settings (`?tab=settings`, frame `0119`; `?tab=configuration` leads there).** The metadata editor for a project with a `project.yaml`, and under it
 **App access** (`#access`, [project-hub.md](project-hub.md#app-access)), where `?tab=access` leads. The editor holds

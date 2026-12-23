@@ -153,7 +153,7 @@ flow("jobs.address", desktop, async ({ page, go }) => {
     await eventually(() => assert.equal(page.url(), url(to), from));
   }
   await go(`${dashboard.base}/system?tab=activity&days=30`);
-  await page.waitForURL("**/activity?days=30");
+  await page.waitForURL("**/activity?since=30d"); // the feed's own word for it
 
   await go("about:blank");
   await go(url());

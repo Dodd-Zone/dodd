@@ -19,6 +19,7 @@ import type { TabProject } from "@/lib/pages/project-tab";
 import { counted, firstNames, waitingWords } from "@/lib/pages/words";
 import type { Branding } from "@/lib/project-branding";
 import { ProjectPageContext, useLast } from "./project-context";
+import { useLost } from "./ProjectKeeper";
 import { TabLink } from "./TabLink";
 
 // ---- The numbers
@@ -108,6 +109,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
   const timeZone = useWorkspaceZone() ?? "UTC";
   const page = useMemo(() => ({ clock: { now, timeZone }, ties, refresh, refreshing }), [now, timeZone, ties, refreshing]); // eslint-disable-line react-hooks/exhaustive-deps -- `refresh` does the same each time
   const unread = [facts, figures].flatMap((view): PageError[] => (view ? [...(view.error ? [view.error] : []), ...view.partial] : []));
+  const lost = useLost();
   const at = `/projects/${encodeURIComponent(project.key)}`;
   const since = !facts ? "…" : facts.lastActivity ? <Time value={facts.lastActivity} now={now} timeZone={timeZone} format="ago" /> : null;
   return (
@@ -131,6 +133,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
           }
         />
         <div data-part="tab">
+          {lost ? <InlineAlert tone="error" text={`${project.name} can't be read now. This is from before.`} sources={[lost]} onRetry={refresh} retrying={refreshing} /> : null}
           {notices.map((text) => <InlineAlert key={text} tone="warning" text={text} />)}
           {unread.length ? <InlineAlert tone="partial" text={`Some of what stands above can't be read: ${firstNames([...new Set(unread.map((u) => u.name))])}`} sources={unread} onRetry={refresh} retrying={refreshing} /> : null}
           <ProjectPageContext.Provider value={page}>{children}</ProjectPageContext.Provider>

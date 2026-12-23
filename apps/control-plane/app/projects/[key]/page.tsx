@@ -3,9 +3,9 @@
 
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { ProjectKeeper } from "@/components/projects/ProjectKeeper";
 import { ProjectPage } from "@/components/projects/ProjectPage";
 import { TabBoundary, TabContent, TabLoading } from "@/components/projects/ProjectTabFrame";
-import { ProjectUnread } from "@/components/projects/ProjectUnread";
 import { renamedQuery } from "@/lib/old-addresses";
 import { NOT_FOUND_TITLES, pageMeta } from "@/lib/page-titles";
 import { findProject, loadProjectFacts, loadProjectFigures, loadProjectTies } from "@/lib/pages/project";
@@ -38,22 +38,24 @@ export default async function Page({ params, searchParams }: Props) {
   // Before anything is sent: only now can the answer still be "there is none", or another address.
   const found = findProject(key);
   if ("none" in found) notFound();
-  if ("unread" in found) return <ProjectUnread projectKey={key} source={found.unread} />;
   const query = new URLSearchParams(Object.entries(asked).flatMap(([name, value]) => [value ?? []].flat().map((v) => [name, v])));
+  if ("unread" in found) return <ProjectKeeper key={key} projectKey={key} address={query.toString()} unread={found.unread} />;
   const renamed = renamedQuery("/projects/[key]", query);
   if (renamed !== null) redirect(`/projects/${encodeURIComponent(key)}${renamed && `?${renamed}`}${query.get("tab") === "access" ? "#access" : ""}`);
 
   const { name, record, branding } = found.project;
-  const { tabs, open, notice } = tabsFor(found.project, query.get("tab"));
+  const { tabs, open, notices } = tabsFor(found.project, query.get("tab"));
   const project = { key, name };
   return (
-    <ProjectPage
-      key={key} project={project} branding={branding} tabs={tabs.map((t) => ({ id: t.id, name: t.name }))} open={open.id} ownEvents={Boolean(open.List)}
-      notices={[...(notice ? [notice] : []), ...(record ? [] : ["This project is only in the task settings. Its settings, branding and own tabs need a file: content/projects/<name>/project.yaml."])]}
-      facts={loadProjectFacts(key)} figures={loadProjectFigures(key)} ties={loadProjectTies(key)}
-    >
-      <TabBoundary key={open.id} name={open.name}><OpenTab tab={open} project={project} query={query.toString()} /></TabBoundary>
-    </ProjectPage>
+    <ProjectKeeper key={key} projectKey={key} address={query.toString()}>
+      <ProjectPage
+        project={project} branding={branding} tabs={tabs.map((t) => ({ id: t.id, name: t.name }))} open={open.id} ownEvents={Boolean(open.List)}
+        notices={[...notices, ...(record ? [] : ["This project is only in the task settings. Its settings, branding and own tabs need a file: content/projects/<name>/project.yaml."])]}
+        facts={loadProjectFacts(key)} figures={loadProjectFigures(key)} ties={loadProjectTies(key)}
+      >
+        <TabBoundary key={open.id} name={open.name}><OpenTab tab={open} project={project} query={query.toString()} /></TabBoundary>
+      </ProjectPage>
+    </ProjectKeeper>
   );
 }
 

@@ -157,6 +157,8 @@ export function doneThisWeek(flow: CountFlow): ProjectFigures["done"] {
   return { now: sum(days.slice(-7)), before: sum(days.slice(-14, -7)), days };
 }
 
+/** What says that an agent works on a project: its record, the task it names, and the repositories of the project files. */
+const AGENTS: Record<string, string> = { presence: "Agents", tasks: "Tasks", project: "content/projects" };
 const SOURCE: Record<string, string> = { tasks: "Tasks", waiting: "What waits for you" };
 /** One line for each thing that can't be read, however many sources say it. */
 export const sourcesOf = (unread: readonly CountsUnread[], of: (source: string) => string): PageError[] =>
@@ -185,7 +187,7 @@ export const loadProjectTies = pageLoader("Who works on this project", NO_TIES, 
     ...(ties.projects[key] ?? { waiting: [], working: [] }),
     missions: Object.fromEntries(own.flatMap((slug) => (ties.missions[slug] ? [[slug, ties.missions[slug]]] : []))),
     unread: [...new Set(ties.unread.map((u) => u.source))],
-    partial: sourcesOf(ties.unread.filter((u) => u.source === "presence"), () => "Agents"),
+    partial: sourcesOf(ties.unread.filter((u) => Object.hasOwn(AGENTS, u.source)), (source) => AGENTS[source]!),
   };
 });
 

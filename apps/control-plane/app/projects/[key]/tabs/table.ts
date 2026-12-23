@@ -15,18 +15,20 @@ const TABS: readonly ProjectTab[] = [overview, tasks, missions, roadmaps, contex
 export interface OpenTabs {
   tabs: ProjectTab[];
   open: ProjectTab;
-  /** Why the tab that was asked for is not the open one. */
-  notice?: string;
+  /** Why the tab that was asked for is not the open one, and what of the project's own tabs can't be shown at all. */
+  notices: string[];
 }
 
 /** `asked`: `?tab=` of the address. Without one the tab that the project opens with, if it can be shown now. */
 export function tabsFor(project: OpenProject, asked: string | null): OpenTabs {
   const custom = customTabs(project);
   const tabs = [...TABS, ...custom.tabs];
-  const wanted = asked ?? project.record?.manifest.ui?.defaultTab;
+  const own = project.record?.manifest.ui?.defaultTab;
+  // Settings opens only when somebody asks for it.
+  const wanted = asked ?? (own === settings.id ? undefined : own);
   const tab = tabs.find((t) => t.id === wanted);
-  const why = wanted ? custom.closed[wanted] : undefined;
+  const why = wanted ? custom.closed.get(wanted) : undefined;
   // A report that can't be read says so in its own place. An app that may not run has none.
-  if (tab && (!why || (asked && tab.id !== "app"))) return { tabs, open: tab };
-  return { tabs, open: overview, ...(asked ? { notice: why ?? `This project has no tab “${asked.slice(0, 40)}”, so the overview is shown.` } : {}) };
+  if (tab && (!why || (asked && tab.id !== "app"))) return { tabs, open: tab, notices: custom.refused };
+  return { tabs, open: overview, notices: [...(asked ? [why ?? `This project has no tab “${asked.slice(0, 40)}”, so the overview is shown.`] : []), ...custom.refused] };
 }

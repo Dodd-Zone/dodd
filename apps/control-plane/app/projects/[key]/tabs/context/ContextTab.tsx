@@ -56,18 +56,20 @@ function SourceBadges({ source }: { source: SourceDescriptor }) {
   </span>;
 }
 
-/** The open proposals that start from the source being read, and "Propose a change" when the whole text is in hand. */
-function SourceChange({ project, source, rv, proposals, formattedHref }: { project: string; source: SourceDescriptor; rv: ReadView; proposals: ProjectUpdateSummary[]; formattedHref: string }) {
-  const open = openProposalsFor(project, source, proposals);
+/** The open proposals that start from the source being read, and "Propose a change" when the whole text is in hand. `readable`: a registered project's
+ *  source that can be read now. It stands here also when that is not so: a proposal that somebody is writing must not go with one read. */
+function SourceChange({ project, source, rv, proposals, formattedHref, readable }: { project: string; source: SourceDescriptor; rv: ReadView; proposals: ProjectUpdateSummary[]; formattedHref: string; readable: boolean }) {
+  const open = readable ? openProposalsFor(project, source, proposals) : [];
   const can = editableText(rv.fullText, rv.totalChars);
   const digest = source.provenance?.digest;
   return <>
     <SourceProposals items={open} />
-    {can === "yes" && digest
-      ? <ProposeChange key={`${source.id}:${digest}`} project={project} sourceId={source.id} digest={digest} text={rv.fullText!} openCount={open.length} />
-      : <p className={styles.meta}>{can === "too-large" ? `This document is over ${EDIT_LIMIT.toLocaleString("en-US")} characters, so it is not edited here: ask your agent to propose the change.`
+    <ProposeChange
+      key={source.id} project={project} sourceId={source.id} openCount={open.length} now={readable && can === "yes" && digest ? { digest, text: rv.fullText! } : null}
+      instead={readable ? <p className={styles.meta}>{can === "too-large" ? `This document is over ${EDIT_LIMIT.toLocaleString("en-US")} characters, so it is not edited here: ask your agent to propose the change.`
         : can === "partial" ? "The source changed while it was being read. Reload to propose a change."
-        : <>To propose a change, <Link href={formattedHref}>open the formatted view</Link>, which reads the whole document.</>}</p>}
+        : <>To propose a change, <Link href={formattedHref}>open the formatted view</Link>, which reads the whole document.</>}</p> : null}
+    />
   </>;
 }
 
@@ -144,7 +146,7 @@ export function ContextTab({ project: { key }, view: { data, query, wholeWord } 
               {rv.mode === "raw" ? <span aria-current="page">Raw text</span> : <Link href={sourceLink(readId, { view: "raw" })}>Raw text</Link>}
               <span className={styles.meta}>{count(rv.totalChars)} characters</span>
             </nav>}
-            {data.project?.status === "registered" && data.read.source.status === "ready" && <SourceChange project={key} source={data.read.source} rv={rv} proposals={data.proposals} formattedHref={sourceLink(readId)} />}
+            <SourceChange readable={data.project?.status === "registered" && data.read.source.status === "ready"} project={key} source={data.read.source} rv={rv} proposals={data.proposals} formattedHref={sourceLink(readId)} />
             {rv.mode === "formatted" && rv.fullText !== undefined
               ? <RenderedMarkdown className={`markdown ${styles.rendered}`} html={renderMarkdown(withoutFrontmatter(rv.fullText))} />
               : (rv.fullText ?? data.read.text) && <>
