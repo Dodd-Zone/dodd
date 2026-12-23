@@ -584,7 +584,7 @@ check('an identity that is wrong is refused in every run, and nothing is remembe
   put(world(1));
   report({ memory: null });
   check('the limit of a run ends with it', waitAtMost(1e9) === 1e9);
-  const timeoutMin = Number(/^timeoutMin: (\d+)$/m.exec(fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'jobs', 'council-queue-reporter', 'config.yaml'), 'utf8'))?.[1]);
+  const timeoutMin = Number(/^timeoutMin: (\d+)\b/m.exec(fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'jobs', 'council-queue-reporter', 'config.yaml'), 'utf8'))?.[1]);
   check('a run ends at least ten seconds before the scheduler ends the job', timeoutMin * MINUTE - RUN_MS >= 10_000, { timeoutMin });
 }
 
