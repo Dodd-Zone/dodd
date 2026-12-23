@@ -9,7 +9,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useRefresh } from "@/components/page/use-refresh";
+import { refreshWhenBack, useRefresh } from "@/components/page/use-refresh";
 import { Select } from "@/components/primitives/Select";
 import { SourcePath, type SourcePathProps } from "@/components/library/SourcePath";
 import { askConfirm } from "@/components/shell/AppDialog";
@@ -102,7 +102,7 @@ export function LessonCandidate({ cid, source, sourceKind, reviewNotice, why, dr
           ? "Rejected."
           : `${action === "accept" ? "Lesson written" : "Merged into"}: vault/lessons/${data.lesson}/${data.memoryError ? ` (the memory file was not moved: ${data.memoryError})` : ""}`,
       );
-      router.refresh();
+      void refreshWhenBack(router);
     } catch (e) {
       setState("error");
       setMessage((e as Error).message);

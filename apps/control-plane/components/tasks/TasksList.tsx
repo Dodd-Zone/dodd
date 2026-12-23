@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button, InlineAlert, Menu, TaskRow, type GroupHeaderProps } from "@dodd/ui";
 import { categoryOfTask, isOpen, type TaskCategory } from "@dodd/tasks/derive";
+import { refreshWhenBack } from "@/components/page/use-refresh";
 import { ListPage } from "@/components/page/ListPage";
 import type { Loading } from "@/components/page/use-page-view";
 import { ViewTabs } from "@/components/page/ViewTabs";
@@ -67,7 +68,7 @@ export function TasksList({ view }: { view?: Loading<TasksView> }) {
   const usual = board ? NONE : "project";
   // Every status is a column of the board already, so lanes by status would say it twice.
   const group = ((!(board && shape.group === "status") && shape.group) || usual) as TaskGroup | typeof NONE;
-  const refresh = () => router.refresh();
+  const refresh = () => void refreshWhenBack(router);
   const hrefOf = (id: string) => {
     const q = new URLSearchParams(query);
     q.set("task", id);

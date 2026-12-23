@@ -367,6 +367,25 @@ flow("review.fail", both, async ({ page, phone, go }) => {
   await eventually(async () => assert.equal((await stored(id)).status, "decided"));
 });
 
+// The whole dashboard is away, not only the answer: the page and the note stay, and the decision goes through once it is back.
+flow("review.away", desktop, async ({ page, go }) => {
+  const id = addIdea(ws, "p-nut-c", "Nut idea");
+  await go(at(id));
+  await noteOf(page).fill("Not before spring.");
+  await page.evaluate(() => { globalThis.same = true; });
+  await page.route("**/*", (r) => r.abort());
+  await press(page, "Reject");
+  await bar(page).getByText("No answer came, so it is not known whether this was applied").waitFor();
+  await page.waitForTimeout(1000); // Next would have left the page by then
+  assert.deepEqual([await page.evaluate(() => globalThis.same), await noteOf(page).inputValue()], [true, "Not before spring."]);
+  await page.unroute("**/*");
+  await press(page, "Check again");
+  await bar(page).getByRole("alert").filter({ hasText: "It still waits, so nothing was decided." }).waitFor();
+  await press(page, "Reject");
+  await eventually(async () => assert.equal((await stored(id)).status, "decided"));
+  assert.equal(await page.evaluate(() => globalThis.same), true, "without loading the page anew");
+});
+
 flow("review.merge", desktop, async ({ page, go }) => {
   const from = addIdea(ws, "p-date", "Date idea", { suggestion: { action: "merge", target: "p-ports", note: "The same thing." } });
   await go(at(from));
