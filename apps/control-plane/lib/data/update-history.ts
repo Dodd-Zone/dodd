@@ -6,11 +6,8 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import { isFeedReceipt } from "@dodd/tasks/feed";
-import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { STATE_ROOT } from "@/lib/config";
 import { UPDATE_SOURCE, releaseCheck, updateHistoryRows, type StoredReceipt, type UpdateHistory, type UpdateHistoryUnread } from "@/lib/update-history";
-
-/** Folders an error message may name: the workspace, the folder it lies in, the core and the releases beside it. */
-const ROOTS = [WORKSPACE_ROOT, path.dirname(WORKSPACE_ROOT), ROOT, path.dirname(ROOT)];
 
 /** Nothing there at all. A file in the place of a folder on the way is damage: Linux says ENOTDIR then, Windows ENOENT. */
 function missing(error: unknown, folder: string): boolean {
@@ -67,7 +64,7 @@ function lastCheck(unread: UpdateHistoryUnread[]): UpdateHistory["lastCheck"] {
 /** The newest `limit` attempts to update, and how many there are. */
 export function loadUpdateHistory(limit: number): UpdateHistory {
   const unread: UpdateHistoryUnread[] = [];
-  const list = updateHistoryRows({ updater: receiptsIn("updates/history", "updater", unread), cli: receiptsIn("upgrades", "cli", unread) }, ROOTS);
+  const list = updateHistoryRows({ updater: receiptsIn("updates/history", "updater", unread), cli: receiptsIn("upgrades", "cli", unread) });
   const check = lastCheck(unread);
   for (const u of list.unread) if (!unread.some((x) => x.reason === u.reason)) unread.push(u);
   return { rows: list.rows.slice(0, limit), total: list.rows.length, lastCheck: check, unread };

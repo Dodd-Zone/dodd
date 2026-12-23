@@ -1,7 +1,7 @@
 // @selftest react-server
 // The list of past updates on a made-up workspace (lib/update-history.ts, lib/data/update-history.ts,
 // GET /api/install/history): every outcome, two attempts in one second, older and torn receipts, the counts
-// beside the Feed's, and each source broken in turn. Temp workspace only; no updater runs.
+// beside the Feed's, what a reason and a name may say, and each source broken in turn. Temp workspace only; no updater runs.
 //
 //   node --conditions=react-server --import tsx scripts/update-history.selftest.ts
 import assert from "node:assert/strict";
@@ -50,7 +50,7 @@ async function main() {
   put("dodd.config.yaml", "jobs: {}\n");
   put("content/README.md", "# Made up\n");
   const { loadUpdateHistory } = await import("../lib/data/update-history");
-  const { plainReason, updateHistoryRows } = await import("../lib/update-history");
+  const { REASONS, updateHistoryRows } = await import("../lib/update-history");
   const { GET } = await import("../app/api/install/history/route");
   const { loadFeed } = await import("../lib/data/feed");
   if (CHILD) return void process.stdout.write(JSON.stringify(loadUpdateHistory(100)));
@@ -61,6 +61,10 @@ async function main() {
   const all = () => loadUpdateHistory(100);
   const row = (id: string) => all().rows.find((r) => r.id === id);
   const brief = (h: UpdateHistory) => h.rows.map((r) => `${r.id}=${r.outcome}`);
+  /** The row of an attempt with one receipt. */
+  const one = (error: unknown, state = "failed", extra: object = {}) =>
+    updateHistoryRows({ updater: [{ file: "a-1-1.json", receipt: { source: "updater", attempt: "a", state, at: time(1), error, ...extra } }], cli: [] } as unknown as UpdateReceipts).rows[0]!;
+  const OTHER = "The update failed. Its receipt has the details.";
 
   await check("a fresh workspace: nothing, no check yet, nothing unread; a bad limit is refused", async () => {
     const r = await get();
@@ -88,32 +92,91 @@ async function main() {
     assert.deepEqual([h.total, h.unread], [9, []]);
     assert.deepEqual(row("dashboard:done"), { id: "dashboard:done", at: time(14), by: "dashboard", outcome: "updated", what: [{ name: "core", from: "0.1.0", to: "0.2.0" }], reason: null });
     assert.deepEqual(row("terminal:t-done"), { id: "terminal:t-done", at: time(101), by: "terminal", outcome: "updated", what: [{ name: "core", from: "0.2.0", to: "0.3.0" }], reason: null });
-    assert.equal(row("dashboard:broke")!.reason, "pnpm install failed in <path>");
-    assert.equal(row("dashboard:held")!.reason, "2 running programs held the files of the core or a pack.");
+    assert.equal(row("dashboard:broke")!.reason, "The new release could not be installed or did not pass its check.");
+    assert.equal(row("dashboard:held")!.reason, "A running program or another installer was in the way of the update.");
+    assert.equal(row("terminal:t-broke")!.reason, "The update was rolled back: the previous release is in place.");
     assert.deepEqual(row("terminal:t-broke")!.what, []);
   });
 
   await check("an attempt whose last step is less than 30 minutes old is running, an older one stopped", () => {
-    for (const [minutes, outcome] of [[1, "running"], [29, "running"], [31, "stopped"]] as const) {
-      const at = new Date(Date.now() - minutes * 60_000).toISOString();
-      const { rows } = updateHistoryRows({ updater: [{ file: "a-1-1.json", receipt: { source: "updater", attempt: "now", state: "upgrading", at } }], cli: [] } as unknown as UpdateReceipts);
-      assert.deepEqual(rows.map((r) => r.outcome), [outcome], `${minutes} minutes`);
+    // A negative age is a step ahead of the clock: written before the clock was set back.
+    for (const [minutes, outcome] of [[1, "running"], [29, "running"], [31, "stopped"], [-4, "running"], [-6, "stopped"], [-40 * 24 * 60, "stopped"]] as const) {
+      assert.equal(one(undefined, "upgrading", { at: new Date(Date.now() - minutes * 60_000).toISOString() }).outcome, outcome, `${minutes} minutes`);
     }
   });
 
-  await check("a reason holds no path and no secret, whatever the form", () => {
-    for (const [text, plain] of [
-      ["spawn C:\\Program Files\\nodejs\\node.exe ENOENT", "spawn <path> ENOENT"],
-      ["no start.sh at /srv/work/acme/start.sh.", "no start.sh at <path>."],
-      ['run node "D:\\My Dodd\\upgrade.mjs" --ws "/home/a b/ws" --yes', "run node <path> --ws <path> --yes"],
-      ["cannot open \\\\server\\share\\x:\nlocked", "cannot open <path>: locked"],
-      [`output is in ${path.join(os.homedir(), "a b", "x.log")}`, "output is in <path>"],
-      ["fetch https://me:s3cretvalue1@example.com/r.git failed; token=abcdefgh123456", "fetch https://example.com/r.git failed; token=•••"],
-      ["the dashboard did not listen on port 38472 within 30 seconds", "the dashboard did not listen on port 38472 within 30 seconds"],
-    ]) assert.equal(plainReason(text), plain, text);
-    assert.deepEqual([plainReason(undefined), plainReason("  "), plainReason({})], [null, null, null]);
-    assert.ok(plainReason("word ".repeat(200))!.length === 300);
-    assert.ok(!JSON.stringify(all()).includes(workspace.split(path.sep).at(-1)!), "no row names the workspace folder");
+  await check("a reason is a sentence of the table: each part gives its row, and the row higher up wins", () => {
+    REASONS.forEach(([says, ...parts], i) => {
+      const below = REASONS.slice(i + 1).flatMap(([, ...p]) => p).join(" ");
+      for (const part of parts) assert.equal(one(`x ${part} y ${below}`).reason, says, part);
+    });
+    for (const [error, says] of [
+      ["the new release did not start: no listener; the rollback left files a migration changed (x)", "The rollback left files that a migration had changed. They have to be restored or kept."],
+      ["the new release did not start (no listener), and its rollback did not finish (x)", "The update failed, and the way back did not finish. Its receipt says how to recover."],
+      ["the new release did not start: dashboard did not listen on port 38472 within 30 seconds", "The new release did not start, so the previous one runs again."],
+      ["doctor exited 1 (failed: comm folder); restart failed: dashboard did not listen on port 38472", "The dashboard did not start again."],
+      ["workspace migrations exited 1. Rolled back: the previous release set is back in place.", "The workspace's migrations failed."],
+      ["not upgrading:\n- /srv/x is on feat/y, not main\n- these run from the checkouts being upgraded; stop them", "The core or a pack has changes of its own, or is on another branch."],
+    ]) assert.equal(one(error).reason, says, error);
+  });
+
+  await check("what the table doesn't know is named by its outcome only", () => {
+    for (const [state, says] of [
+      ["failed", OTHER], ["rolled-back", "The update was rolled back. Its receipt has the details."],
+      ["rollback-incomplete", "The rollback did not finish. Its receipt has the details."], ["blocked", "The update could not start. Its receipt has the details."],
+      ["upgrading", "The update reported a problem. Its receipt has the details."], ["updated", "The update reported a problem. Its receipt has the details."],
+    ]) assert.equal(one("something new", state).reason, says, state);
+    assert.deepEqual([one(undefined).reason, one("").reason, one({ toString: "x" }).reason], [null, null, OTHER]);
+    assert.equal(one(undefined, "updated", { unfinalized: "x" }).reason, "The new release runs, but the update was not finalized. Its receipt has the details.");
+  });
+
+  await check("every part of the table still stands in a writer's source", () => {
+    const scripts = path.join(path.dirname(SELF), "..", "..", "..", "ops", "scripts");
+    const source = ["update", "upgrade", ...["releases", "upgrade-launch", "upgrade-txn", "versions", "release-fetch", "pnpm"].map((n) => `lib/${n}`)]
+      .map((f) => fs.readFileSync(path.join(scripts, `${f}.mjs`), "utf8")).join("\n");
+    // Node's own words for a locked file are in no writer.
+    assert.deepEqual(REASONS.flatMap(([, ...parts]) => parts).filter((part) => !/^E[A-Z]+:/.test(part) && !source.includes(part)), []);
+  });
+
+  await check("nothing of a receipt's text reaches the answer, and a huge one is quick", async () => {
+    const texts = [
+      "uncommitted changes in D:\\Acme Secret Client\\dodd-acme:\n M x.txt",
+      "D:\\Acme Secret Client\\dodd-acme is on feat/x, not main",
+      "spawn C:\\Program Files (x86)\\Git\\cmd\\git.exe ENOENT",
+      `cannot open ${["C:", "Users", "Pat van Dyke", "acme"].join("\\")}`,
+      "fatal: unable to access '//nas/team/dodd.git'",
+      "file:///opt/acme/x and file://nas/acme/x",
+      "‘/opt/acme/x’ /acme /müller/dodd/x ~/acme/dodd",
+      "no /srv/Pat's files/acme/start.sh or /srv/a,b/acme/start.sh",
+      "https://me:hun@ter22secret@example.com https://me:hun/ter22secret@example.com",
+      "--password hunter22secret password=abc12 by DESK/patricia",
+      `/acme${".".repeat(40_000)}`,
+      `/acme ${"acme/x ".repeat(300_000)}`,
+    ];
+    const names = texts.map((error, i) => `.dodd/updates/history/leak${i}-1-1.json`);
+    texts.forEach((error, i) => put(names[i]!, { source: "updater", attempt: `leak${i}`, state: "failed", at: time(500 + i), error }));
+    const from = performance.now();
+    const { body } = await get("?limit=100");
+    assert.ok(performance.now() - from < 2000, "quick");
+    const sentences = new Set([...REASONS.map(([says]) => says), OTHER]);
+    const rows = body.rows.filter((r) => r.id.startsWith("dashboard:leak"));
+    assert.deepEqual([rows.length, rows.every((r) => sentences.has(r.reason!))], [texts.length, true]);
+    assert.doesNotMatch(JSON.stringify(body), /acme secret|dodd-acme:|\/acme|secret|\/opt|\bnas\b|müller|hunter|abc12|patricia|dyke|program files|example/i);
+    names.forEach(drop);
+  });
+
+  await check("a name or a version that isn't one is left out, and no value makes the list fail", async () => {
+    const bad = { toString: "x" };
+    put(".dodd/updates/history/odd-1-1.json", { source: "updater", attempt: bad, startedAt: time(350), state: "updated", at: time(351),
+      what: [bad, 7, "/opt/acme/pk 1.0.0 -> 1.1.0", "D:\\acme 1.0.0 -> 1.1.0", "my pack 1.0.0 -> 1.1.0", "dodd-acme main -> /opt/acme"] });
+    put(".dodd/upgrades/odd.json", { source: "cli", state: "updated", at: time(352), parentAttempt: bad, before: [{ name: "core", version: bad }],
+      after: [{ name: "core", version: "0.4.0" }, { name: "/opt/acme/pk", version: "1.0.0" }, { name: "dodd-x", version: bad }] });
+    const { status, body } = await get("?limit=100");
+    assert.equal(status, 200);
+    assert.deepEqual(body.rows.find((r) => r.id === `dashboard:${time(350)}`)!.what, [{ name: "my pack", from: "1.0.0", to: "1.1.0" }, { name: "dodd-acme", from: null, to: null }]);
+    assert.deepEqual(body.rows.find((r) => r.id === "terminal:odd")!.what, [{ name: "core", from: null, to: "0.4.0" }]);
+    drop(".dodd/updates/history/odd-1-1.json");
+    drop(".dodd/upgrades/odd.json");
   });
 
   await check("the limit cuts the rows and not the total", async () => {
@@ -141,6 +204,15 @@ async function main() {
     // Two steps in the same millisecond: the file's number says which was last.
     for (const [n, state] of [[2, "preparing"], [10, "updated"]] as const) put(`.dodd/updates/history/fast-1-${n}.json`, { source: "updater", attempt: "fast", state, at: time(210), what: ["core 0.1.0 -> 0.2.0"] });
     assert.deepEqual(brief(all()).filter((r) => /twin|fast|00:05/.test(r)), ["dashboard:fast=updated", "dashboard:twin-b=failed", "dashboard:twin-a=updated", `dashboard:${time(5)}=updated`]);
+  });
+
+  await check("the clock set back between two steps: the step's number says which was last", () => {
+    for (const [name, second, last, back] of [["clock-u", 600, "updated", 10], ["clock-f", 620, "failed", 10], ["clock-40", 640, "updated", 40 * 86_400]] as const) {
+      for (const [n, state, when] of [[1, "upgrading", second], [2, last, second - back]] as const) {
+        put(`.dodd/updates/history/${name}-1-${n}.json`, { source: "updater", attempt: name, state, at: time(when), what: ["core 0.1.0 -> 0.2.0"] });
+      }
+      assert.deepEqual([row(`dashboard:${name}`)!.outcome, row(`dashboard:${name}`)!.at], [last, time(second - back)], name);
+    }
   });
 
   await check("as many updates as the Feed shows installed releases", async () => {
