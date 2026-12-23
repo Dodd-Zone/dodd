@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { expectDetailPattern, expectPersisted } from "../lib/assertions.mjs";
 import { eventually } from "../lib/page.mjs";
+import { settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
 
 const DETAIL = ".dodd-panel";
@@ -14,7 +15,9 @@ flow("system.jobs", { server: "rw" }, async ({ page, phone, base, go, bug }) => 
   await job("Lessons Intake").waitFor();
 
   await bug("B01", "a job opens as an inspector, with ?job= and Escape and Back closing it", async () => {
-    await expectDetailPattern(page, { open: () => job("Lessons Intake").click(), reset: () => go("/system"), param: "job", detail: DETAIL, phone });
+    // On a phone the job is the page between the bars of the app, not a dialog that fills the screen.
+    const checks = ["focus", "url", "escape", "escape-url", "back", ...(phone ? [] : ["viewport"])];
+    await expectDetailPattern(page, { open: () => job("Lessons Intake").click(), reset: () => go("/system"), param: "job", detail: DETAIL, phone, checks });
   }, { reason: /detail pattern: / });
 
   // The fixture gives notes-digest 15 runs and lessons-intake 13; a row shows the last ten.
@@ -31,6 +34,7 @@ flow("system.jobs", { server: "rw" }, async ({ page, phone, base, go, bug }) => 
   await job("Proposals Intake").click();
   const detail = page.locator(DETAIL).last();
   await detail.waitFor();
+  await settled(page);
   await bug("B21", "the detail lists earlier runs, each with its log", async () => {
     const history = detail.locator("[data-run]");
     const runs = await eventually(async () => {
@@ -39,7 +43,9 @@ flow("system.jobs", { server: "rw" }, async ({ page, phone, base, go, bug }) => 
       return n;
     }, { timeout: 10_000 });
     // An earlier run (not the latest) opens its own log.
-    await history.nth(Math.min(2, runs - 1)).click();
+    const earlier = history.nth(Math.min(2, runs - 1));
+    await earlier.click();
+    assert.equal(new URL(page.url()).searchParams.get("run"), await earlier.getAttribute("data-run"));
     await eventually(async () => assert.match(await detail.locator(".dodd-log [data-part='lines']").innerText(), /\[proposals-intake\] step 40/, "the run's log did not open"));
   }, { reason: /the detail lists \d+ runs/ });
 
@@ -54,12 +60,16 @@ flow("system.jobs", { server: "rw" }, async ({ page, phone, base, go, bug }) => 
   });
   await go("/system");
   await job("Proposals Intake").click();
+  await toggle().waitFor();
+  await settled(page);
   await toggle().click();
   await eventually(async () => assert.equal(await enabled("proposals-intake"), true, "the job did not switch back on"));
 
   // Run now on a node job finishes, and the detail shows the manual run.
   await go("/system");
   await job("notes-digest").click();
+  await detail.getByRole("button", { name: /run now/i }).waitFor();
+  await settled(page);
   await detail.getByRole("button", { name: /run now/i }).click();
   await eventually(async () => assert.match((await detail.innerText()).replace(/\s+/g, " "), /Run of .* Started by hand · .*exit 0/, "no finished manual run in the detail"), { timeout: 30_000 });
 });
