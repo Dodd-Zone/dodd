@@ -114,8 +114,8 @@ flow("review.history-item", both, async ({ page, phone, go, shot }) => {
     assert.equal(await panel(page).getByText("Nothing that was decided has this address.").count(), 0);
     await page.locator(".dodd-page > [data-part='list'] .dodd-alert").filter({ hasText: "Some of this page can't be read: Ideas" }).waitFor();
     await row(page, "Ship the ORBIT rate table").waitFor();
-    assert.match(await count(page), /^(\d+) of \1\+$/, "at least");
-    await page.getByRole("status").filter({ hasText: /^\d+ of at least \d+ shown$/ }).waitFor({ state: "attached" });
+    assert.match(await count(page), /^(\d+) of at least \1$/, "as it is said");
+    assert.match(await page.locator(".dodd-toolbar [data-part='count']").innerText(), /^(\d+) of \1\+$/, "as it is seen");
   } finally {
     fs.writeFileSync(file, kept);
   }
