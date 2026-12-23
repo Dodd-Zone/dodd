@@ -37,7 +37,8 @@ const isOpen = (page, name) => group(page, name).evaluate((e) => e.open);
 const row = (page, title) => rows(page).filter({ has: page.getByRole("link", { name: title, exact: true }) });
 const said = async (page, title) => (await row(page, title).locator("[data-part='cell'], [data-part='note'], .dodd-status > [data-part='label']").allTextContents()).join(" | ");
 const sections = (page) => panel(page).locator(".dodd-section-header").evaluateAll((all) => all.map((h) => h.innerText.replace(/\s+/g, " ").trim()));
-const affected = (page) => panel(page).locator(".dodd-row");
+// Not the rows of the loading picture, which have the same class.
+const affected = (page) => panel(page).locator("[data-part='sections'] .dodd-row");
 const alert = (page) => page.locator(".dodd-page > [data-part='list'] .dodd-alert");
 
 flow("health.list", { server: "empty" }, async ({ page, phone, go }) => {
