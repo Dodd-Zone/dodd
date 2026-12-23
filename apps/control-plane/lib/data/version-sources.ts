@@ -17,8 +17,21 @@ import type { InstallStatus } from "@/lib/data/install";
 import type { PageError } from "@/lib/pages/page-view";
 import { entriesOf } from "@/lib/readable-roots";
 
-/** An error message without the folders of this PC, which are in the text of every failed command. */
-export const bare = (text: string) => [[STATE_ROOT, "the state folder"], [WORKSPACE_ROOT, "the workspace"], [ROOT, "the core"]].reduce((t, [dir, name]) => t.replaceAll(dir!, name!).replaceAll(dir!.replaceAll("\\", "/"), name!), text).split("\n")[0]!;
+/** The folder of the pack that a line of moduleRoots names. */
+const packOf = (root: string) => (path.basename(root) === "modules" ? path.dirname(root) : root);
+
+/**
+ * An error message without the folders of this PC, which are in the text of every failed command. A pack can stand anywhere, mostly
+ * beside the workspace, so its own folder is one of them. The longest comes first: the state folder is inside the workspace.
+ */
+export function bare(text: string): string {
+  const packs = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1).map(packOf); // the first is the core's own
+  const folders = [[STATE_ROOT, "the state folder"], [WORKSPACE_ROOT, "the workspace"], [ROOT, "the core"], ...packs.flatMap((dir) => [[dir, `the pack ${path.basename(dir)}`], [real(dir), `the pack ${path.basename(dir)}`]])] as [string, string][];
+  return folders
+    .sort(([a], [b]) => b.length - a.length)
+    .reduce((t, [dir, name]) => t.replaceAll(dir, name).replaceAll(dir.replaceAll("\\", "/"), name), text)
+    .split("\n")[0]!;
+}
 
 /** Why a file of the state folder can't be used; null when it can, or was never written. */
 function broken(rel: string, fits: (v: Record<string, unknown>) => boolean): string | null {
@@ -58,11 +71,12 @@ function shut(dir: string): boolean {
 }
 const real = (dir: string) => {
   try {
-    return fs.realpathSync.native(dir).toLowerCase();
+    return fs.realpathSync.native(dir);
   } catch {
-    return dir.toLowerCase();
+    return dir;
   }
 };
+const same = (dir: string) => real(dir).toLowerCase();
 
 /** `dirs`: the folders of the packs that the page lists. */
 export function versionSources(s: InstallStatus | null, dirs: string[]) {
@@ -80,7 +94,7 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   const roots = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1); // the first is the core's own
   const missing = roots.filter((dir) => !entriesOf(dir));
   for (const dir of missing) {
-    const pack = path.basename(path.basename(dir) === "modules" ? path.dirname(dir) : dir);
+    const pack = path.basename(packOf(dir));
     // A pack that the shared list names and this PC never had has its note already.
     if (!fs.existsSync(dir) && s?.packNotes.some((n) => n.pack === pack && !n.stale)) continue;
     say(`the folder of ${pack}`, "dodd.config.yaml names this folder, and it is not there or can't be opened. Put it back, or take its line out of moduleRoots, then retry.");
@@ -97,8 +111,8 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   if (!lock.ok) say(LOCK_FILE_NAME, "It is the shared list of packs, and no pack is loaded until it can be read. Correct the file, then retry.", lock.errors[0]?.message);
 
   for (const p of s?.packs ?? []) if (!p.version) say(`the version of ${p.name}`, "Its package.json is damaged or does not say a version, so nobody can say if a newer release is out.");
-  const known = new Set((s?.packs ?? []).map((p) => real(p.dir)));
-  for (const dir of s ? dirs : []) if (fs.existsSync(path.join(dir, ".git")) && !known.has(real(dir)) && fs.existsSync(path.join(dir, "package.json"))) say(`the checkout of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
+  const known = new Set((s?.packs ?? []).map((p) => same(p.dir)));
+  for (const dir of s ? new Map(dirs.map((d) => [same(d), d])).values() : []) if (fs.existsSync(path.join(dir, ".git")) && !known.has(same(dir)) && fs.existsSync(path.join(dir, "package.json"))) say(`the checkout of ${path.basename(dir)}`, "Git can't read it, so its releases are not known.");
 
   const unread = {
     check: broken("cache/updates/release-check.json", (v) => typeof v.checkedAt === "string" && Array.isArray(v.repos)),

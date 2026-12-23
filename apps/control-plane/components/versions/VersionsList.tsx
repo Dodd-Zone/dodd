@@ -99,7 +99,7 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
 function VersionPanel({ id, page, readAt, press, onClose }: { id: string; page: VersionsPage; readAt: string; press?: SwitchPress; onClose: () => void }) {
   const given = page.rows.find((r) => r.id === id);
   const { row, said } = given ? afterSwitch(given, readAt, press) : {};
-  const about = page.about[id];
+  const about = Object.hasOwn(page.about, id) ? page.about[id] : undefined; // the id is what the address says
   const title = row?.name ?? id;
   // What a pack that does not run says of itself already has the reasons.
   const reasons = about?.kind === "unavailable" || about?.kind === "unread" ? "" : row?.reasons.join(". ") ?? "";

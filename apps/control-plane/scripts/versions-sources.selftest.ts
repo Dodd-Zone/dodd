@@ -38,17 +38,19 @@ const noAdvice = (page: Page) => assert.ok(!JSON.stringify(page.install?.packNot
 async function main() {
   const fx = installContractPack("dodd-versions-sources-");
   const ws: string = fx.ws;
+  const beside = `${ws}-beside`; // a pack stands beside the workspace, as docs/setup.md puts it
   const prior = process.env.DODD_HOME;
   let close = () => {};
   try {
     process.env.DODD_HOME = ws;
-    const charts = installSiblingPack(ws, GIT, "1.0.0");
+    const charts = installSiblingPack(beside, GIT, "1.0.0");
+    const GIT_AT = path.relative(ws, charts.dir).replaceAll("\\", "/");
     const off = installSiblingPack(ws, "fx-off", "1.0.0");
     const put = (rel: string, body: unknown) => {
       fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
       fs.writeFileSync(path.join(ws, rel), typeof body === "string" ? body : `${JSON.stringify(body)}\n`);
     };
-    put(`packs/${GIT}/package.json`, { name: GIT, version: "1.0.0", private: true });
+    put(`${GIT_AT}/package.json`, { name: GIT, version: "1.0.0", private: true });
     const git = (...args: string[]) => execFileSync("git", ["-C", charts.dir, "-c", "user.name=Fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { stdio: "ignore", windowsHide: true });
     git("init", "--quiet");
     git("add", ".");
@@ -103,7 +105,8 @@ async function main() {
             assert.equal(row(page, CONTRACT_PACK_ID)?.installed, "1.0.0", `${label}: the other packs stay`);
             assert.equal(page.about[CONTRACT_PACK_ID]?.kind, "pack", `${label}: with what they hold`);
           }
-          assert.ok(!JSON.stringify([page.partial, page.install?.alerts]).includes(JSON.stringify(ws).slice(1, -1)), `${label}: without the folders of this PC`);
+          assert.ok(!JSON.stringify([page.partial, page.install?.alerts]).includes(path.basename(ws)), `${label}: without the folders of this PC: ${JSON.stringify([page.partial, page.install?.alerts])}`);
+          assert.equal(new Set(page.partial.map((p) => p.name)).size, page.partial.length, `${label}: named once`);
         } finally {
           if (how === "rights") fs.chmodSync(file, mode);
           if (how !== "rights" || !there) {
@@ -120,7 +123,8 @@ async function main() {
     // The run store first: once it is open, it stays open.
     const store = path.join(ws, ".dodd", "jobs", "run-state.db");
     fs.mkdirSync(path.dirname(store), { recursive: true });
-    for (const how of ["damaged", "kind"] as const) {
+    // Windows keeps a damaged one open until this process ends, so it could not be put right again here.
+    for (const how of process.platform === "win32" ? (["kind"] as const) : (["damaged", "kind"] as const)) {
       if (how === "damaged") fs.writeFileSync(store, "this is no database, and it is long enough to be taken for one".repeat(20));
       else fs.mkdirSync(store);
       const page = await loadVersionsPage();
@@ -142,17 +146,17 @@ async function main() {
 
     const sources: Source[] = [
       { rel: "dodd.config.yaml", junk: "moduleRoots: 5\n", named: /dodd\.config\.yaml/, empty: ["missing"], all: true, never: (p) => { assert.equal(p.packsRead, false, "never \"No pack is installed\""); noAdvice(p); } },
-      ...[`packs/${GIT}/modules`, "packs/fx-off/modules"].map((rel): Source => ({ rel, folder: true, named: /the folder of fx-/, never: (p) => { assert.equal(p.packsRead, false); noAdvice(p); } })),
+      ...[`${GIT_AT}/modules`, "packs/fx-off/modules"].map((rel): Source => ({ rel, folder: true, named: /the folder of fx-/, never: (p) => { assert.equal(p.packsRead, false); noAdvice(p); } })),
       { rel: ".dodd/machine.yaml", junk: "version: 1\npackOverrides: [\n", named: /\.dodd\/machine\.yaml/, empty: ["missing"], all: true, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable", "held, and never on"); noAdvice(p); } },
       { rel: "dodd.packs.lock.json", named: /dodd\.packs\.lock\.json/, empty: ["missing"], all: true, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable"); noAdvice(p); } },
-      { rel: `packs/${GIT}/modules/${GIT}/dodd.module.yaml`, junk: "name: 5\nrequires: what\n", named: new RegExp(GIT), empty: ["missing"], never: (p) => assert.equal(p.about[GIT]?.kind, "unread", "the panel says that nothing of it is loaded, not that there is no such pack") },
+      { rel: `${GIT_AT}/modules/${GIT}/dodd.module.yaml`, junk: "name: 5\nrequires: what\n", named: new RegExp(GIT), empty: ["missing"], never: (p) => assert.equal(p.about[GIT]?.kind, "unread", "the panel says that nothing of it is loaded, not that there is no such pack") },
       { rel: `packs/${CONTRACT_PACK_ID}/modules/fx-notes/jobs/notes-digest/config.yaml`, junk: "name: 5\n", named: /notes-digest/, empty: ["missing"], never: (p) => assert.ok(row(p, GIT)) },
       { rel: ".dodd/migrations.json", named: /the record of the migrations|Migrations/, empty: ["missing"], never: (p) => assert.ok(!p.install || p.install.migrated === null, "never \"None waits\"") },
       { rel: ".dodd/updates/status.json", named: /the last update/, empty: ["missing"], never: (p) => assert.equal(history(p, "update"), "Could not be read") },
       { rel: ".dodd/updates/cli-status.json", named: /the last command-line upgrade/, empty: ["missing"], never: (p) => assert.equal(history(p, "command-line"), "Could not be read") },
       { rel: ".dodd/cache/updates/release-check.json", named: /the last release check/, empty: ["missing"], never: (p) => { assert.equal(p.checkUnread, true); assert.equal(history(p, "check"), "Could not be read"); assert.ok(!JSON.stringify(p.rows).toLowerCase().includes("not checked yet")); } },
-      { rel: `packs/${GIT}/package.json`, named: /the version of fx-charts|the checkout of fx-charts/, empty: ["missing"], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
-      { rel: `packs/${GIT}/.git/HEAD`, named: /the checkout of fx-charts/, never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
+      { rel: `${GIT_AT}/package.json`, named: /the version of fx-charts|the checkout of fx-charts/, empty: ["missing"], never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
+      { rel: `${GIT_AT}/.git/HEAD`, named: /the checkout of fx-charts/, never: (p) => assert.notEqual(row(p, GIT)?.state.label, "Up to date") },
     ];
     for (const source of sources) await breaks(source, source.folder ? every.filter((h) => h !== "damaged") : every, good);
 
@@ -182,13 +186,14 @@ async function main() {
       assert.equal(shape(await loadVersionsPage()), good, "right again once it is saved");
     }
     // A module folder inside a pack that can't be opened.
-    if (canDeny) await breaks({ rel: `packs/${GIT}/modules/${GIT}`, folder: true, named: /the folder of the module fx-charts/, never: (p) => assert.equal(p.about[GIT]?.kind, "unread") }, ["rights"], good);
+    if (canDeny) await breaks({ rel: `${GIT_AT}/modules/${GIT}`, folder: true, named: /the folder of the module fx-charts/, never: (p) => assert.equal(p.about[GIT]?.kind, "unread") }, ["rights"], good);
     console.log(`Versions and updates: ${ran} broken sources named, the good ones kept, and right again after each repair${canDeny ? "" : " (without \"not allowed\": this user can't be denied)"}`);
   } finally {
     if (prior === undefined) delete process.env.DODD_HOME;
     else process.env.DODD_HOME = prior;
     close();
     try {
+      fs.rmSync(beside, { recursive: true, force: true });
       fx.cleanup();
     } catch (e) {
       console.error(`cleanup: ${(e as Error).message}`);

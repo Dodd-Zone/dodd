@@ -319,6 +319,15 @@ flow("versions.elsewhere", desktop, async ({ page, go }) => {
   await press(updateNow(page));
   await alert(page, "The dashboard is restarting.").waitFor();
   assert.equal(await page.getByText("An update is running").count(), 0, "a restart is not called an update");
+  status = null;
+  await page.waitForLoadState("load");
+  await eventually(async () => assert.equal(await updateNow(page).count(), 1, "the page loads again"), { timeout: 20_000 });
+  // The other window starts it while the question is open here: "Update" follows it too.
+  await press(updateNow(page));
+  await dialog(page).getByText("This updates backups").waitFor();
+  status = { state: "upgrading", at: new Date().toISOString(), what: ["disk-space 0.3.0 -> 0.4.0"] };
+  await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  await alert(page, "An update is running: Disk space 0.3.0 to 0.4.0.").waitFor();
   assert.deepEqual(calls.filter((c) => c.startsWith("POST")), []);
 });
 

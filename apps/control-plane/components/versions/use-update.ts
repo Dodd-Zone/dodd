@@ -122,6 +122,8 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     );
     if (!ok) return;
     setStep("starting");
+    const { work: other } = await ask(left.current!.signal); // the question may have been open for long
+    if (other) return follow(other, true);
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stopMcp }) });
     if (!r.ok) return showNotice(await problem(r), { title: "The update did not start" });
     await follow({ kind: "update", what: [] }, true);

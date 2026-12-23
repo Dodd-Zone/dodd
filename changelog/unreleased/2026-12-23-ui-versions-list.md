@@ -9,7 +9,7 @@ summary: "System > Versions and updates lists the core and every pack in one pla
 - Update now is one update of the core and every pack, as before, and says what it takes. Restart and Check for releases stand above the list.
 - A pack is turned on or off with the switch on its row, and the row says what came of it.
 - Migrations with their commands, what waits for a release, and the update history stand under the list.
-- An update or a restart that another window started is followed, never started twice, and the page loads again when the dashboard is back.
+- An update or a restart that another window started is followed instead of started again, and the page loads again when the dashboard is back.
 - A file or folder that can't be read is named, and never shown as "none" or "not checked yet".
 - A question or notice of the dashboard closes when the browser goes back to another page, and does nothing. On an Android phone, Back closes only the question.
 - The old addresses of Dodd status and Packs lead to the new page. `status` in `display.pages` has no effect any more, since the page is always shown.
