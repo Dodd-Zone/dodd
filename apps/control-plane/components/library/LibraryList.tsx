@@ -72,7 +72,7 @@ function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; fou
       const { marked = 0, failed = [], error } = (await r.json().catch(() => ({}))) as { marked?: number; failed?: string[]; error?: string };
       if (!r.ok) throw new Error(error ?? `HTTP ${r.status}`);
       if (failed.length) await showNotice(`${counted(marked, "report")} marked read. Not marked, because the file can't be written: ${firstNames(failed)}.`, { title: "Some reports are still unread" });
-      else setSaid(`${counted(marked, "report")} marked read`);
+      else if (marked) setSaid(`${counted(marked, "report")} marked read`);
     } catch (e) {
       await showNotice(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message, { title: "Could not mark the reports read" });
     } finally {
