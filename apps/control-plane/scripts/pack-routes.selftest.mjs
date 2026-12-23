@@ -119,25 +119,30 @@ async function run(workspace) {
     const origin = `http://127.0.0.1:${port}`;
     const get = (route, init = {}) => fetch(`${origin}${route}`, { redirect: "error", signal: AbortSignal.timeout(120_000), ...init });
 
-    for (const route of ["/packs/fx-unknown", "/packs/fx-unknown/notes"]) {
-      const response = await get(route);
-      await response.text();
-      check(`${route} returns HTTP 404`, () => assert.equal(response.status, 404));
-    }
-    for (const route of [`/packs/${CONTRACT_PACK_ID}`, `/packs/${CONTRACT_PACK_ID}/notes`]) {
-      const response = await get(route);
-      const html = await response.text();
-      check(`${route} reports the installed pack is off`, () => {
-        assert.equal(response.status, 200);
-        assert.match(html, /This pack is turned off/);
-        assert.match(html, /in the Versions table/);
+    const unknown = await get("/packs/fx-unknown/notes");
+    await unknown.text();
+    check("a page of an unknown pack returns HTTP 404", () => assert.equal(unknown.status, 404));
+    const off = await get(`/packs/${CONTRACT_PACK_ID}/notes`);
+    const offHtml = await off.text();
+    check("a page of a pack that is off says so and leads to its switch", () => {
+      assert.equal(off.status, 200);
+      assert.match(offHtml, /This pack is turned off/);
+      assert.match(offHtml, new RegExp(`href="/system\\?tab=versions&amp;pack=${CONTRACT_PACK_ID}"`));
+    });
+    // What was a pack's own About page is its record in System > Versions and updates.
+    for (const id of ["fx-unknown", "fx-held", CONTRACT_PACK_ID]) {
+      const moved = await get(`/packs/${id}`, { redirect: "manual" });
+      check(`/packs/${id} leads to its record in Versions`, () => {
+        assert.ok(moved.status === 307 || moved.status === 308, String(moved.status));
+        assert.equal(moved.headers.get("location"), `/system?tab=versions&pack=${id}`);
       });
     }
-    const heldResponse = await get("/packs/fx-held");
-    const heldHtml = await heldResponse.text();
-    check("a held pack keeps its About page", () => {
-      assert.equal(heldResponse.status, 200);
-      assert.ok(heldHtml.includes("This pack is installed and its pages are unavailable."));
+    const versions = await get("/system?tab=versions");
+    const versionsHtml = await versions.text();
+    // The rows reach the browser as data and are drawn there.
+    check("a pack that is off and one that is held keep their rows", () => {
+      assert.equal(versions.status, 200);
+      for (const id of ["fx-held", CONTRACT_PACK_ID]) assert.ok(versionsHtml.includes(`\\"id\\":\\"${id}\\"`), id);
     });
 
     // Warm Today's job list while the pack is off.
@@ -253,7 +258,12 @@ async function checkInbound(workspace, get, origin) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(120_000),
   });
-  const reviewIds = (html) => [...html.matchAll(/<li[^>]*data-item-id="([^"]+)"/g)].map(match => match[1]);
+  // What the Review page lists: its loader reads this queue, and draws it in the browser.
+  const review = async () => {
+    assert.match(await page("/review"), /<h1>Review<\/h1>/);
+    return (await get("/api/review/queue")).json();
+  };
+  const reviewIds = (queue) => queue.items.map(item => item.id);
   // The menu's number follows the frame: the response carries it as data for the shell, not as markup. "unavailable" also
   // stands for "at least 0": nothing waits, but a source (here the broken one) could not be read.
   const railCount = (html) => {
@@ -310,14 +320,14 @@ async function checkInbound(workspace, get, origin) {
   assert.deepEqual(before.sources.github.rows.map(row => row.id), [`github:${REVIEW_KEY}`, `github:${ROUTINE_KEY}`], "rows carry the host identity");
   assert.equal((await post("/api/inbound/archive", { source: "github", key: "bad\nkey", archived: true })).status, 400, "an unusable key cannot be archived");
   assert.equal(before.sources.broken.error, "Synthetic sibling read failed");
-  // One review request, one identity: the Review item id is the Inbound row id with its prefix. The routine PR update is Inbound only.
-  const review = await page("/review");
-  assert.deepEqual(reviewIds(review), [`inbound:${before.sources.github.rows[0].id}`], "the review request is in Review, the routine update is not");
+  // One review request, one identity: the Review item id names the source and the key of the Inbound row. The routine PR update is Inbound only.
+  const waiting = await review();
+  assert.deepEqual(reviewIds(waiting), [`inbound:github/${REVIEW_KEY}`], "the review request is in Review, the routine update is not");
   assert.deepEqual(before.all.map(row => row.id).sort(), [`github:${REVIEW_KEY}`, `github:${ROUTINE_KEY}`].sort(), "both rows are in Inbound");
-  assert.ok(review.includes("Review requested") && !review.includes("Older duplicate"), "Review shows the provider's label, from the newest of two rows with one key");
+  assert.equal(waiting.items[0].state.word, "Review requested", "Review shows the provider's label, from the newest of two rows with one key");
   assert.deepEqual(before.sources.github.rows.map(row => row.key), [REVIEW_KEY, ROUTINE_KEY], "the repeated key is one row in Inbound");
   assert.equal(railCount(await page(BOOKMARK)), "1", "the rail count includes the Inbound decision request");
-  assert.match(review, /could not be read in full: [^<]*broken: Synthetic sibling read failed/, "a failing sibling source is named in Review, not read as nothing waiting");
+  assert.ok(waiting.partial && waiting.unread.some(u => u.source === "inbound" && /can't be read/.test(u.reason)), "a failing sibling source is named in Review, not read as nothing waiting");
   assert.match(await page("/inbound?tab=broken"), /Synthetic sibling read failed/);
   const archived = await post("/api/inbound/archive", { source: "github", key: REVIEW_KEY, archived: true, activityAt: REVIEW_AT });
   assert.equal(archived.status, 200);
@@ -327,11 +337,11 @@ async function checkInbound(workspace, get, origin) {
   assert.equal(JSON.parse(archive)[`github:${REVIEW_KEY}`].activityAt, REVIEW_AT);
   assert.deepEqual(rowKeys(await page(BOOKMARK)), []);
   assert.deepEqual((await feed()).all.map(row => row.key), [ROUTINE_KEY]);
-  assert.deepEqual(reviewIds(await page("/review")), [], "archiving the row in Inbound clears it from Review");
+  assert.deepEqual(reviewIds(await review()), [], "archiving the row in Inbound clears it from Review");
   assert.equal(railCount(await page(BOOKMARK)), "unavailable", "and from the rail count, which stays open while a source is broken");
   writeGithubRows(github, "2026-01-02T00:00:00Z");
   assert.deepEqual(rowKeys(await page(BOOKMARK)), [REVIEW_KEY], "new activity resurfaces the same row");
-  assert.deepEqual(reviewIds(await page("/review")), [`inbound:github:${REVIEW_KEY}`], "and the same Review item");
+  assert.deepEqual(reviewIds(await review()), [`inbound:github/${REVIEW_KEY}`], "and the same Review item");
   assert.equal(railCount(await page(BOOKMARK)), "1", "and the rail count");
   console.log("PASS Inbound source identity, archive, reappearance and independent source failure");
 
@@ -341,7 +351,7 @@ async function checkInbound(workspace, get, origin) {
   const fallback = await page(BOOKMARK);
   assert.match(fallback, /Synthetic sibling read failed/);
   assert.deepEqual(rowKeys(fallback), []);
-  assert.deepEqual(reviewIds(await page("/review")), [], "a disabled provider leaves no decision request in Review");
+  assert.deepEqual(reviewIds(await review()), [], "a disabled provider leaves no decision request in Review");
   assert.equal(railCount(fallback), "unavailable", "a disabled provider is not counted in the rail");
   assert.equal(fs.readFileSync(archiveFile, "utf8"), archive);
   console.log("PASS Inbound with an absent or disabled provider");
@@ -355,10 +365,10 @@ async function checkInbound(workspace, get, origin) {
   writeConfig(workspace, [GITHUB_PACK, BROKEN_PACK, HUNG_PACK]);
   await delay(2100);
   const started = Date.now();
-  const slow = await page("/review");
+  const slow = await review();
   assert.ok(Date.now() - started < 60_000, "Review answered while a provider never did");
-  assert.match(slow, /could not be read in full: [^<]*Inbound: Inbound feed did not respond within \d+ms/, "the hung provider is named as a partial state");
-  assert.deepEqual(reviewIds(slow), [`inbound:github:${REVIEW_KEY}`], "the item the caches know is still listed");
+  assert.ok(slow.partial && slow.unread.some(u => u.source === "inbound" && /only requests that were loaded before/.test(u.reason)), "the hung provider is named as a partial state");
+  assert.deepEqual(reviewIds(slow), [`inbound:github/${REVIEW_KEY}`], "the item the caches know is still listed");
   console.log("PASS Review with a provider that never answers");
 
   await checkPackPage(workspace, page, get);

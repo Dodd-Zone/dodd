@@ -36,6 +36,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { sameDashboard } from "@/components/page/use-refresh";
 
 type Router = ReturnType<typeof useRouter>;
+const NO_PARTS: readonly string[] = [];
 export type Entry = { url: string | null; key: string };
 export type NavigationLike = {
   currentEntry: { index: number; key: string } | null;
@@ -110,9 +111,7 @@ export function closeDetail(router: Router, param: string | string[], { shallow 
   } else router.replace(target, { scroll: false }); // a navigation: it reads the page itself
 }
 
-const NO_PARTS: readonly string[] = [];
-
-/** `parts`: parameters that say what of the record is open (?run= of a job). Another record, or none, takes them away. */
+/** `parts`: other names in the address that belong to the open record, such as its tab. They go with it. */
 export function useDetailParam(param: string, { shallow = false, parts = NO_PARTS }: { shallow?: boolean; parts?: readonly string[] } = {}) {
   const router = useRouter();
   const pathname = usePathname();
@@ -134,8 +133,8 @@ export function useDetailParam(param: string, { shallow = false, parts = NO_PART
       asked.current = id;
       // This page's address with the record set, the other query kept.
       const next = new URLSearchParams(params.toString());
-      next.set(param, id);
       for (const part of parts) next.delete(part);
+      next.set(param, id);
       const href = `${pathname}?${next.toString()}`;
       // The live address, not `value`: useSearchParams lags behind it (a second key press before the first lands).
       const held = new URL(window.location.href).searchParams.has(param);

@@ -200,7 +200,7 @@ internal keys removed. A crashed service (non-zero exit) is restarted with back-
 any role; one that exits cleanly (0) is recorded as stopped (`service-stopped`) and not
 restarted. Every launch, a restart included, re-checks discovery: a service whose pack is
 now held or off, or that is no longer declared, is refused and not started (turning a pack
-off does not stop a service that is already running; Dodd status says a restart applies
+off does not stop a service that is already running; Versions and updates says a restart applies
 it). The heartbeat records the service's pid, spawn time and creation time, so after a hard
 kill of the supervisor (without its tree) the next supervisor ends the service it left,
 proven by the stale record's token and the creation time (on Windows an orphan is found

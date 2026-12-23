@@ -42,16 +42,20 @@ const panel = (page) => page.locator(".rg-inspector");
 const note = (page) => panel(page).locator("textarea");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const alerts = (page) => page.locator(".dodd-page .dodd-alert");
-/** The page is read again as its own clock does it: 61 s pass at once. Where a save has just read it, the minute begins anew with that. */
+/**
+ * The page is read again as its own clock does it: 61 s pass at once. Where a save has just read it, the minute begins anew with that. Only a
+ * reading asked for after this call counts: one that a save asked for before can still be under way, with what was there before the change.
+ */
 const minute = async (page) => {
+  const reads = (r) => new URL(r.url()).pathname === new URL(page.url()).pathname && r.url().includes("_rsc=") && !r.headers()["next-router-prefetch"];
   let read = null;
   for (let turn = 1; turn <= 3 && !read; turn++) {
-    const asked = page.waitForResponse((r) => r.url().includes("_rsc="), { timeout: 5000 }).catch(() => null);
+    const asked = page.waitForRequest(reads, { timeout: 5000 }).catch(() => null);
     await page.clock.fastForward(61_000);
     read = await asked;
   }
   assert.ok(read, "the page is read again");
-  await read.finished();
+  await (await read.response())?.finished();
 };
 
 flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
