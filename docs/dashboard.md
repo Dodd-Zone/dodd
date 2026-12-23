@@ -1235,14 +1235,14 @@ a missing launcher, spawn error or timeout records a restart failure. CLI
 migration/doctor failures produce a failed receipt and nonzero exit. Neither
 command writes receipts with `--check` (release-tag fetching still occurs).
 
-**The update history's read** (`GET /api/install/history?limit=<1-100, default 20>`, for the redesigned Versions and
-updates; today's page doesn't use it) lists past updates from those receipts, newest first, and stores nothing. It
-answers `{rows, total, lastCheck, unread}`:
+**The update history's read** (`GET /api/install/history?limit=<1-100, default 20>`; the page above doesn't use it
+yet) lists past updates from those receipts, newest first, and stores nothing. It answers `{rows, total, lastCheck, unread}`:
 
 - **A row** is one attempt with its last state: `{id, at, by, outcome, what, reason}`. `by` is `dashboard` (the one-click
   updater, also as `dodd update`) or `terminal` (`upgrade.mjs`). `outcome` is `updated`, `failed`, `rolled-back`,
   `rollback-incomplete`, `restarted`, `blocked`, `running` or `stopped`. The last two are an attempt whose last record is
-  a step: `running` for 30 minutes after it, then `stopped`. A rollback in a terminal upgrade is `failed`. A run with
+  a step: `running` for 30 minutes after it, then `stopped`. A step dated more than 5 minutes ahead of the clock counts as
+  `stopped` at once. A rollback in a terminal upgrade is `failed`. A run with
   nothing to install, or one you declined, is no row. A terminal run that was a step of a dashboard attempt is part of
   that row; which finished ones count is the Feed's rule.
 - **`reason`** is one of a few fixed sentences, or null: the receipt's own text, with its paths and names, is never
