@@ -11,7 +11,7 @@ export const report = (title, more = "") => `<dodd-header title="${title}" statu
 <tbody><tr><td>Bank A</td><td>812</td><td>4</td><td>98%</td></tr><tr><td>Bank B</td><td>472</td><td>10</td><td>91%</td></tr></tbody></table></dodd-table>
 <p><a href="https://example.com/statements">The statements online</a></p>${more}
 `;
-const VIEW = `schema: dodd.view/1
+export const VIEW = `schema: dodd.view/1
 label: Payout desk
 entry: index.html
 scripts: [app.js]

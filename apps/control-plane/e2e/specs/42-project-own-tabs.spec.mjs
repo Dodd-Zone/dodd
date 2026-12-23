@@ -8,7 +8,7 @@ import path from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
-import { APP, MANIFEST, QUESTION, REPORT, app, approveApp, manifestWith, report, writeOwnTabs } from "../fixtures/own-tabs.mjs";
+import { APP, MANIFEST, QUESTION, REPORT, VIEW, app, approveApp, manifestWith, report, writeOwnTabs } from "../fixtures/own-tabs.mjs";
 import { writeProjects } from "../fixtures/projects.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { expectAccessible, focused } from "../lib/list-page.mjs";
@@ -40,6 +40,7 @@ const body = (page) => page.locator(".dodd-project > [data-part='tab']");
 const alert = (page, words) => body(page).locator(".dodd-alert").filter({ hasText: words });
 const frame = (page) => page.locator(".dodd-project-document iframe");
 const inside = (page) => page.frameLocator(".dodd-project-document iframe");
+const atDocument = (page) => page.evaluate(() => document.activeElement.className.includes("dodd-project-document"));
 const dialog = (page) => page.getByRole("dialog");
 /** Longer than a question refuses a press. */
 const settled = (page) => page.waitForTimeout(600);
@@ -98,7 +99,7 @@ flow("own.report-fails", desktop, async ({ page, go, shot }) => {
   await alert(page, "The report didn't start").getByRole("button", { name: "Retry" }).press("Enter");
   await heading(page).waitFor();
   assert.equal(await alert(page, "The report didn't start").count(), 0);
-  assert.equal(await page.evaluate(() => document.activeElement.className.includes("dodd-project-document")), true, "the focus is at the report, and never in its frame by itself");
+  assert.equal(await atDocument(page), true, "the focus is at the report, and never in its frame by itself");
   await alert(page, "This report has a script of its own").waitFor();
 
   await go(url("gone"));
@@ -139,6 +140,13 @@ flow("own.app", desktop, async ({ page, go, shot }) => {
   elsewhere();
   await eventually(async () => assert.equal(await heading(page).innerText(), "Payout desk 2"));
   await newer.waitFor({ state: "detached" });
+  // Only what the document doesn't show changes: that is another approval too, with a frame of its own.
+  await inside(page).locator("html").evaluate((e) => { e.dataset.kept = "yes"; });
+  put(`${APP}/view.yaml`, `${VIEW}# reviewed again\n`);
+  approveApp(ws);
+  elsewhere();
+  await eventually(async () => assert.equal(await inside(page).locator("html").getAttribute("data-kept"), null));
+  await heading(page).waitFor();
   assert.equal(await body(page).locator("[data-fallback]").count(), 0);
 
   // What it may not do is said in the words of App access.
@@ -173,6 +181,7 @@ flow("own.questions", { server: "empty" }, async ({ page, phone, go, shot }) => 
   else await expectAccessible(page);
   await page.keyboard.press("Escape");
   await dialog(page).waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await atDocument(page), true, "the keyboard goes on at the report"));
 
   // Two at once: one after the other.
   await page.evaluate(() => { window.open = (href) => { (window.opened ??= []).push(href); return null; }; });

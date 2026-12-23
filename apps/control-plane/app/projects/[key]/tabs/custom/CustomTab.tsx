@@ -54,6 +54,7 @@ export function AppTab({ project: { key, name }, view: { access, version, newer 
   return (
     <>
       {newer ? <InlineAlert tone="info" text="Another version of this app waits for approval. This is the approved one." action={review(appReviewHref(key))} /> : null}
+      {newer === null ? <InlineAlert tone="warning" text="The app's folder can't be read now, so nobody can tell whether another version waits for approval. This is the approved one." /> : null}
       <ProjectDocument
         projectKey={key} tab="app" mode="app" label={app.label} version={version!} artifact={app.artifact} access={{ revision, titles }} src={`/api/projects/${encodeURIComponent(key)}/documents/app?rev=${app.artifact.digest}`}
         about={<ProjectAppStrip projectKey={key} projectName={name} access={access} />}

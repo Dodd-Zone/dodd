@@ -13,6 +13,7 @@ release. Until then it counts where the two differ.
 | App, no approval was ever made on this PC | "Project apps are paused on this PC until you approve the current ones.", with a link to Review |
 | App, damaged or not valid | that it doesn't run, with a link to its item in Review |
 | App, another version waits | the approved version, under a line that says so |
+| App, its folder can't be read now | the approved version, under a line that nobody can tell whether another one waits |
 
 These are the words of App access on the Settings tab (`closedApp` in `lib/project-access.ts`).
 
@@ -22,7 +23,9 @@ opens and says so.
 **Ids that Dodd took later.** `missions`, `roadmaps`, `context` and `configuration` were free for a project's own pages up to
 0.65. A page in `ui.nav[]` with such an id keeps its label and stands under the id with "-page" behind it;
 `ui.defaultTab` with that name leads to it, an address with `?tab=missions` to Dodd's own tab. The page says so until
-project.yaml has another id. `overview`, `tasks`, `settings`, `access` and `app` were never free.
+project.yaml has another id. An HTML file in the project's folder that isn't in `ui.nav[]` takes its id from its name:
+`missions.html` stands under `missions-2`, `ui.defaultTab` leads to it too, and another file name gives it another id.
+`overview`, `tasks`, `settings`, `access` and `app` were never free.
 
 **A report** has a line over it with its name and path, when it changed, and in a fold its size and hash; **Reload** loads it
 anew. How reports and apps are isolated: [project-hub.md](../project-hub.md).

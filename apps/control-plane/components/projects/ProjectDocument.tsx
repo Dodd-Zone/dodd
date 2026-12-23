@@ -25,6 +25,8 @@ type Answer = { ok: boolean; result?: unknown; code?: string; digest?: string; p
 
 /** How long the document may take until the page says that something is wrong. */
 const START_MS = 5000;
+/** How long a request waits for the browser to report the press it came from. */
+const PRESS_MS = 300;
 /** More questions than that at once come from no press: the rest are declined. */
 const MOST_QUESTIONS = 5;
 
@@ -134,6 +136,13 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
     else reply(question.id, { ok: false, code: "declined" });
   };
 
+  // After the last question the focus stays at this document: to the frame it may not go back.
+  const open = questions.length > 0, wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open && document.activeElement === document.body) focusAfter.current?.focus({ preventScroll: true });
+    wasOpen.current = open;
+  }, [open, focusAfter]);
+
   useEffect(() => {
     // The frame took focus through the owner's input in this page view: the window loses
     // focus to the iframe element. A new page view starts unfocused.
@@ -163,8 +172,13 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
         else if (target?.kind === "external" && waiting.current.length < MOST_QUESTIONS && !waiting.current.some((q) => q.kind === "link" && q.href === target.href)) ask({ kind: "link", href: target.href });
       } else if (m.type === "action") {
         if (mode !== "app") return;
-        if (!READ_ACTIONS.has(m.action!) && !focused.current) { reply(m.id, { ok: false, code: "needs-input" }); return; }
-        void call(m.id, m.action!, m.input);
+        if (READ_ACTIONS.has(m.action!) || focused.current) { void call(m.id, m.action!, m.input); return; }
+        // After a quick press the request is here before the browser reports the press. It goes on only if that comes, to the same document.
+        setTimeout(() => {
+          if (!live.current) return;
+          if (focused.current) void call(m.id, m.action!, m.input);
+          else reply(m.id, { ok: false, code: "needs-input" });
+        }, PRESS_MS);
       }
     };
     // The newest of these answers, also for a port that was opened before.

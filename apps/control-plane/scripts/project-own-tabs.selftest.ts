@@ -10,7 +10,7 @@ import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const workspace = fs.mkdtempSync(path.join(tmpdir(), "dodd-own-tabs-"));
+const workspace = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), "dodd-own-tabs-")));
 Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0" });
 for (const key of ["DODD_WORKSPACE", "DODD_STAGING"]) delete process.env[key];
 // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
@@ -31,6 +31,17 @@ const check = async (name: string, fn: () => unknown) => {
     process.exitCode = 1;
     console.log(`  FAIL  ${name}\n${(error as Error).message.split("\n").slice(0, 12).join("\n")}`);
   }
+};
+/** Nothing in this folder can be opened meanwhile. Rights can't do that on every system. */
+const shut = async (rel: string, fn: () => Promise<void>) => {
+  const real = { openSync: fs.openSync, readFileSync: fs.readFileSync, readdirSync: fs.readdirSync } as Record<string, unknown>;
+  for (const [name, call] of Object.entries(real)) {
+    Object.assign(fs, { [name]: (file: unknown, ...rest: unknown[]) => {
+      if (typeof file === "string" && !path.relative(at(rel), file).startsWith("..")) throw Object.assign(new Error(`EACCES: permission denied, open '${file}'`), { code: "EACCES" });
+      return (call as (...all: unknown[]) => unknown).call(fs, file, ...rest);
+    } });
+  }
+  try { await fn(); } finally { Object.assign(fs, real); }
 };
 const DIR = "content/projects/atlas", WEEKLY = `${DIR}/reports/weekly.html`;
 const manifest = (nav: string, more = "") => put(`${DIR}/project.yaml`, `version: 1\nkey: AA\nname: Atlas\nui:\n${more}  nav:\n${nav}`);
@@ -99,6 +110,16 @@ async function main() {
     assert.match(notices[0]!, /^“missions” is now one of Dodd's own tabs, so the page reports\/weekly\.html has the id “missions-page-2”/);
     assert.match(notices[1]!, /reports\/set\.html has no tab: “settings”/);
     assert.ok((await loadReport("AA", "missions-page-2")).shown);
+    // Until 0.65 a file of that name in the project's folder had the id without a line in project.yaml.
+    manifest(NAV, "  defaultTab: roadmaps\n");
+    put(`${DIR}/roadmaps.html`, "<h1>Our roads</h1>");
+    const byName = own();
+    assert.deepEqual([[...byName.moved], byName.reports.filter((r) => r.was).map((r) => r.path)], [[["roadmaps", "roadmaps-2"]], ["roadmaps.html"]]);
+    assert.match(byName.notices.join(), /the page roadmaps\.html has the id “roadmaps-2”\. Give the file another name/);
+    // A page in project.yaml that has the id goes first.
+    manifest("    - {id: roadmaps, label: Written, path: reports/weekly.html}\n");
+    assert.deepEqual([...own().moved], [["roadmaps", "roadmaps-page"]]);
+    fs.rmSync(at(`${DIR}/roadmaps.html`));
     manifest(NAV);
   });
 
@@ -132,7 +153,21 @@ async function main() {
     put(`${DIR}/app/index.html`, "<h1>Atlas app, better</h1>");
     assert.deepEqual([await status(), (await loadApp("AA")).version], [[undefined, "ok", true, true], version], "the approved one goes on");
     approve();
-    assert.notEqual((await loadApp("AA")).version, version);
+    const { version: second } = await loadApp("AA");
+    assert.notEqual(second, version);
+    put(`${DIR}/app/view.yaml`, "schema: dodd.view/1\nlabel: Atlas app\nentry: index.html\nactions: [task.get, task.update]\n");
+    assert.deepEqual(await status(), [undefined, "ok", true, true]);
+    approve();
+    assert.notEqual((await loadApp("AA")).version, second, "the document is the same, the approval is another one");
+    // A folder that can't be opened: of another project it is no matter, of this one the approved app goes on and nobody knows what waits.
+    put("content/projects/bolt/project.yaml", "version: 1\nkey: BB\nname: Bolt\n");
+    put("content/projects/bolt/app/view.yaml", "schema: dodd.view/1\nlabel: Bolt app\nentry: index.html\n");
+    put("content/projects/bolt/app/index.html", "<h1>Bolt app</h1>");
+    await shut("content/projects/bolt/app", async () => {
+      assert.throws(() => activation.pendingGroups(workspace), /EACCES/, "it really can't be opened");
+      assert.deepEqual(await status(), [undefined, "ok", true, false]);
+    });
+    await shut(`${DIR}/app`, async () => assert.deepEqual(await status(), [undefined, "ok", true, null]));
     const objects = at(".dodd/activation/objects");
     for (const file of fs.readdirSync(objects, { recursive: true, withFileTypes: true })) if (file.isFile()) fs.writeFileSync(path.join(file.parentPath, file.name), "damaged");
     assert.deepEqual([own().closed.has("app"), (await status()).slice(0, 2)], [true, [undefined, "damaged"]]);

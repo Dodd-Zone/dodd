@@ -31,8 +31,10 @@ export interface Mount {
   path: string;
   state: "ok" | "unavailable";
   reason?: string;
+  /** There is no such file; else it is there and can't be shown. */
+  missing?: boolean;
   provenance?: { sha256: string; bytes: number; modifiedAt: string };
-  /** The id in project.yaml, where that is now the name of one of Dodd's own tabs. */
+  /** The id it had in project.yaml or by its file name, where that is now the name of one of Dodd's own tabs. */
   was?: string;
 }
 
@@ -50,7 +52,7 @@ function mount(dir: string, id: string, label: string, relative: string): Mount 
     const { bytes, modifiedAt } = readProjectFile(dir, relative, REPORT_MAX_BYTES);
     return { id, label, path: relative, state: "ok", provenance: { sha256: sha256(bytes), bytes: bytes.length, modifiedAt } };
   } catch (error) {
-    return { id, label, path: relative, state: "unavailable", reason: reasonOf(error) };
+    return { id, label, path: relative, state: "unavailable", reason: reasonOf(error), missing: error instanceof ProjectFileError && error.code === "missing" };
   }
 }
 
@@ -88,8 +90,9 @@ export function projectMounts(workspaceRoot: string, record: ManifestRecord): { 
       const base = `${folder ? `${folder}-` : ""}${name.slice(0, -5)}`.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 60) || "page";
       let id = base;
       for (let n = 2; RESERVED_TABS.has(id) || taken.has(id); n++) id = `${base}-${n}`;
-      taken.add(id);
-      mounts.push(mount(dir, id, name, relative));
+      const was = TAKEN_LATER.has(base) && !taken.has(base) ? base : undefined;
+      taken.add(base).add(id);
+      mounts.push({ ...mount(dir, id, name, relative), ...(was ? { was } : {}) });
     }
   }
   return { mounts, refused };
