@@ -20,7 +20,7 @@ export const ROUTES: readonly string[] = [
   "projects/[key]/assets/logo", "projects/[key]/documents/[tab]", "projects/[key]/feeds", "projects/[key]/settings", "projects/[key]/worktrees", "proposals", "pulse",
   "reports", "reports/read", "reports/render", "review/ask-for-changes", "review/history", "review/item", "review/queue", "review/record",
   "review/reject-several", "roadmaps", "roadmaps/events", "roadmaps/pr-status", "search", "sessions", "sessions/[id]/track",
-  "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/projects", "tasks/record", "tasks/settings",
+  "sessions/list", "tags", "tasks", "tasks/[id]", "tasks/[id]/comments", "tasks/[id]/sessions", "tasks/links", "tasks/projects", "tasks/record", "tasks/settings",
   "tasks/trash", "ties", "views", "workspace-config",
 ];
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
