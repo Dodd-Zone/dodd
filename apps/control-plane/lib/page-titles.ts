@@ -3,7 +3,7 @@
 // app/layout.tsx adds the shared suffix (" · Dodd") through its title template.
 //
 // A title reads general to specific: "Work · Tasks". A chosen record leads,
-// because a tab shows the start of its title: "T-0008 · Work · Tasks".
+// because a tab shows the start of its title: "Retry failed payouts · Work · Tasks".
 // Client-safe and pure: no data is read, only the address (path and query).
 // Pinned by scripts/page-titles.selftest.ts, which also checks that every page file uses it.
 
@@ -54,6 +54,12 @@ export const ERROR_TITLES = {
   frame: "Something went wrong",
 } as const;
 
+/** What the open record is called, where the page knows it: a title says more than an id. */
+export interface NamedRecord {
+  id: string;
+  title: string;
+}
+
 export type TitleQuery = Record<string, string | string[] | undefined>;
 
 /** The pages that are a `?tab=` of an address: today's and the redesign's (lib/nav.ts). The first tab has the address's own title. */
@@ -103,9 +109,9 @@ const OPEN_RECORD: Record<string, [string, (v: string) => string][]> = {
 /**
  * The title of the page at `path` with the given query, without the " · Dodd" suffix.
  * `path` is the address without its query: "/tasks", "/projects/ATLAS", "/packs/notes/page".
- * An address no page serves gets the missing-page title.
+ * An address no page serves gets the missing-page title. `named`: the open record, if the page has read it.
  */
-export function documentTitle(path: string, query: TitleQuery = {}): string {
+export function documentTitle(path: string, query: TitleQuery = {}, named?: NamedRecord | null): string {
   const clean = trimTrailingSlashes(path) || "/";
   const seg = clean.split("/").filter(Boolean).map((s) => {
     try {
@@ -136,7 +142,9 @@ export function documentTitle(path: string, query: TitleQuery = {}): string {
   if (TAB_TITLES[clean] && Object.hasOwn(TAB_TITLES[clean], tab)) base = TAB_TITLES[clean][tab];
   // Sessions has a page per agent (/sessions/codex), all opening a record through ?id=.
   const open = OPEN_RECORD[seg[0] === "sessions" ? "/sessions" : clean]?.find(([param]) => one(query, param));
-  return open ? `${clip(open[1](one(query, open[0])))} · ${base}` : base;
+  if (!open) return base;
+  const id = one(query, open[0]);
+  return `${clip((named?.id === id && named.title.trim()) || open[1](id))} · ${base}`;
 }
 
 /** Next metadata for the page at `path`; pass the page's query where a view or record changes the title. */
@@ -152,6 +160,6 @@ export function titleQueryOf(params: { keys(): Iterable<string>; getAll(key: str
 }
 
 /** The whole tab title, suffix included (what Next's title template makes of documentTitle). */
-export function fullTitle(path: string, query: TitleQuery = {}): string {
-  return `${documentTitle(path, query)} · ${SITE_TITLE}`;
+export function fullTitle(path: string, query: TitleQuery = {}, named?: NamedRecord | null): string {
+  return `${documentTitle(path, query, named)} · ${SITE_TITLE}`;
 }
