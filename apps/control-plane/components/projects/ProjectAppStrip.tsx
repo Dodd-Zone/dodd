@@ -12,7 +12,7 @@ export function ProjectAppStrip({ projectKey, projectName, access }: { projectKe
   return (
     <>
     <p className="pj-strip-compact" role="region" aria-label="Access granted to this app">
-      <span>Grants ({rows.length})</span> · <Link href={`/projects/${projectKey}?tab=settings#access`}>Review access</Link> · <Link href={`/projects/${projectKey}?tab=overview`}>Native Overview</Link>
+      <span>Grants ({rows.length})</span> · <Link href={`/projects/${projectKey}?tab=settings#pj-access`}>Review access</Link> · <Link href={`/projects/${projectKey}?tab=overview`}>Native Overview</Link>
     </p>
     <div className="pj-strip" role="region" aria-label="Access granted to this app">
       <span className="pj-strip-name">Custom workspace · {label} <small>{projectName ? `Project-scoped to ${projectName} (${projectKey})` : "runs in the host, isolated"} · Opening performs no writes</small></span>
@@ -22,7 +22,7 @@ export function ProjectAppStrip({ projectKey, projectName, access }: { projectKe
         )) : <li>No access granted</li>}
       </ul>
       <span className="pj-strip-links">
-        <Link href={`/projects/${projectKey}?tab=settings#access`}>Review access</Link>
+        <Link href={`/projects/${projectKey}?tab=settings#pj-access`}>Review access</Link>
         <Link href={`/projects/${projectKey}?tab=overview`}>Native Overview</Link>
       </span>
     </div>

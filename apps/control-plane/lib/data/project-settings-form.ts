@@ -135,7 +135,7 @@ function formOf(key: string, found: Found): ProjectSettingsForm {
   const editable = blocked ? [] : EDITABLE[found.kind].filter((field) => !found.unreadable.length || (field !== "name" && field !== "aliases"));
   const unread: ProjectSettingsForm["unread"] = blocked
     ? [blocked]
-    : found.unreadable.map((source) => ({ source, reason: "It can't be read, so the name and aliases can't change." }));
+    : found.unreadable.map((source) => ({ source, reason: "It can't be read, so the name and the other names can't change." }));
   const base = { key, kind: found.kind, revision: revisionOf(found), values: valuesOf(found), editable };
   if (found.kind === "settings") return { ...base, logo: null, folder: found.row.dir ?? null, repositories: [], unread };
   const { manifest, directory } = found.record;
@@ -159,8 +159,8 @@ function formOf(key: string, found: Found): ProjectSettingsForm {
   const named = manifest.branding?.logo;
   if (named) {
     const read = readProjectLogo(folder, named);
-    if (read.ok) logo = { href: `/api/projects/${key}/assets/logo?v=${hash(read.bytes).slice(0, 12)}`, path: named };
-    else unread.push({ source: "logo", reason: `${named} can't be shown: ${read.reason}.` });
+    logo = { href: read.ok ? `/api/projects/${key}/assets/logo?v=${hash(read.bytes).slice(0, 12)}` : null, path: named };
+    if (!read.ok) unread.push({ source: "logo", reason: `${named} can't be shown: ${read.reason}.` });
   }
   return { ...base, logo, folder, repositories, unread };
 }

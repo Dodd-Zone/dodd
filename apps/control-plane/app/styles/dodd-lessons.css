@@ -9,6 +9,12 @@
 .lesson-list > li > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .lesson-list > li > :not(:first-child) { flex: none; }
 
+/* The patterns that a tool call has to match. */
+.lesson-rules { display: grid; gap: var(--dodd-space-sm); padding: var(--dodd-space-md); }
+.lesson-rules > dl { margin: 0; color: var(--dodd-color-text-secondary); font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); }
+.lesson-rules dt:not(:first-child) { margin-block-start: var(--dodd-space-sm); }
+.lesson-rules dd { margin: 0; overflow-wrap: anywhere; }
+
 .lesson-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--dodd-space-sm); }
 .lesson-actions > [role='alert'] { flex: 1 0 100%; margin: 0; color: var(--dodd-color-coral); }
 

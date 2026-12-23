@@ -1,19 +1,8 @@
 // Every row of the redesign's acceptance list with its states. A row whose page has a file in states/ is ready as far as that file says;
 // any other waits for its states, which come with the step it names. `common` are the states that every page has.
-import { P02, P03 } from "./states/review.mjs";
-import { P05 } from "./states/tasks.mjs";
-import { P06 } from "./states/task.mjs";
-import { P10 } from "./states/missions.mjs";
-import { P12 } from "./states/roadmaps.mjs";
-import { P14 } from "./states/inbox.mjs";
-import { P16 } from "./states/projects.mjs";
-import { P22 } from "./states/library.mjs";
-import { P23 } from "./states/lessons.mjs";
-import { P26 } from "./states/feed.mjs";
-import { P27 } from "./states/jobs.mjs";
-import { P28 } from "./states/versions.mjs";
-import { P29 } from "./states/providers.mjs";
-import { S06 } from "./states/feedback.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const COMMON = [
   "loading", "empty", "no-match", "source-unreadable", "unreadable", "old-data", "unknown-record", "long", "one", "many", "change-fails", "offline", "read-only",
@@ -68,7 +57,26 @@ const ROWS = [
   ["S14", "Printing, zoom, motion", "RD-71", "zoom-200 motion-off print"],
 ].map(([row, name, step, own]) => ({ row, name, step, states: [...own.split(" "), ...(row.startsWith("P") ? COMMON.filter((s) => !own.split(" ").includes(s)) : [])] }));
 
-const PAGES = { P02, P03, P05, P06, P10, P12, P14, P16, P22, P23, P26, P27, P28, P29, S06 };
+/**
+ * What the files of a folder say of their rows, { <row>: page }: each file exports a page under the name of its row. A new page is a new
+ * file and no line here. Throws on two files with one row, and on an export that is no row, which nothing would ever open.
+ */
+export async function pagesIn(folder, rows) {
+  const from = {}, pages = {};
+  for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".mjs")).sort()) {
+    const found = Object.entries(await import(pathToFileURL(path.join(folder, file)).href));
+    if (!found.length) throw new Error(`${file} exports no row`);
+    for (const [row, page] of found) {
+      if (!rows.includes(row)) throw new Error(`${file} exports "${row}", which is no row of the acceptance list`);
+      if (from[row]) throw new Error(`${from[row]} and ${file} both have the row ${row}`);
+      from[row] = file;
+      pages[row] = page;
+    }
+  }
+  return pages;
+}
+
+const PAGES = await pagesIn(path.join(import.meta.dirname, "states"), ROWS.map((r) => r.row));
 
 /**
  * All rows: { row, name, step, page?, states: { <name>: { ready, spec?, why? } } }. `page` holds what its states share (states/*.mjs).

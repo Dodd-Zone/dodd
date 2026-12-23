@@ -40,8 +40,6 @@ a.ll-source:hover { color: var(--fg-3); text-decoration: underline; }
 .ll-field textarea { resize: vertical; line-height: 1.5; min-height: 56px; }
 .ll-field input:focus, .ll-field select:focus, .ll-field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
 .ll-field input[data-mono] { font-family: var(--font-mono); font-size: 12px; }
-.ll-count { font-size: 12px; color: var(--fg-faint); align-self: flex-end; }
-.ll-count[data-over] { color: var(--danger); }
 
 .ll-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ll-issue-preview { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }

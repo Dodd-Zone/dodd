@@ -11,7 +11,7 @@ import {
 } from "@dodd/lessons";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { contentRef, lessonSourceRefs, type SourceRef } from "@/lib/data/source-paths";
-import { deliveryOf, whyStronger } from "@/lib/lesson-delivery";
+import { deliveryOf, setOffBy, whyStronger, type SetOff } from "@/lib/lesson-delivery";
 import type { PageError } from "@/lib/pages/page-view";
 import { counted } from "@/lib/pages/words";
 
@@ -42,6 +42,7 @@ export interface ListedLesson {
 export interface Lesson extends ListedLesson {
   /** How sessions get it, in words. */
   delivery: string;
+  setOff: SetOff;
   /** Every time its problem came back, the newest first, each with the session log that says so. */
   cases: { what: string; date: string | null; href: string }[];
   /** The rung that would make it stronger, why, and whether one press can apply it. */
@@ -69,6 +70,8 @@ const LESSONS = FOLDER.replaceAll("\\", "/");
 const DAYS = 14 * 86_400_000;
 /** How @dodd/lessons starts a problem with the approval of one lesson, not with its file. */
 const APPROVAL = "approval record:";
+/** What @dodd/lessons says about a file, for a reader who doesn't know the word. */
+const plain = (fault: string) => (fault.startsWith("no frontmatter") ? "the fields at its top are missing or damaged" : fault);
 const sourceOf = ({ label, abs, href, meta }: SourceRef): LessonSource => {
   const at = abs && path.relative(WORKSPACE_ROOT, abs).replaceAll("\\", "/");
   return { label, href, meta, copy: at && !at.startsWith("..") && !path.isAbsolute(at) ? at : undefined };
@@ -159,14 +162,14 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
   const known = [...lessons, ...held.flatMap(({ id, record }) => (record ? [{ ...record, id }] : []))];
   const back = new Map((queue ? escalationReport(ws, { lessons: known as typeof lessons, queue }) : []).map((e) => [e.lesson, e]));
 
-  const wrong = new Map(problems.map(({ id, errors: [error], warnings }) => [id, error?.startsWith(APPROVAL) ? "Its approval on this machine is damaged" : error ? `Its file has a problem: ${error}` : `Its file could be better: ${warnings[0]}`]));
+  const wrong = new Map(problems.map(({ id, errors: [error], warnings }) => [id, error?.startsWith(APPROVAL) ? "Its approval on this machine is damaged" : error ? `Its file has a problem: ${plain(error)}` : `Its file could be better: ${warnings[0]}`]));
   for (const [id, reason] of closed) wrong.set(id, `Its file can't be read: ${reason}`);
   // @dodd/lessons names a lesson twice when its file and its approval are both wrong. Here it is one lesson with two faults.
   const faults = new Map<string, { file: string[]; approval: boolean }>();
   for (const { id, errors } of problems) {
     if (!errors.length) continue;
     const was = faults.get(id) ?? { file: [], approval: false };
-    const file = errors.filter((e) => !e.startsWith(APPROVAL));
+    const file = errors.filter((e) => !e.startsWith(APPROVAL)).map(plain);
     faults.set(id, { file: [...was.file, ...file], approval: was.approval || file.length < errors.length });
   }
   // One whose folder is gone, too, is in no list of @dodd/lessons, but its approval waits as the others do.
@@ -179,7 +182,7 @@ export function readLessonList(ws = WORKSPACE_ROOT, now = Date.now()): LessonLis
     const cases = [...(queue?.recurrences[id] ?? [])].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || String(b.recordedAt ?? "").localeCompare(String(a.recordedAt ?? "")));
     const state = record.status !== "active" ? "inactive" : e ? "recurring" : log || !queue ? "unknown" : last ? "working" : bad ? "unknown" : "unused";
     return {
-      id, title: record.title, summary: record.summary, category: record.category, status: record.status, state, rung, delivery: deliveryOf(record).text,
+      id, title: record.title, summary: record.summary, category: record.category, status: record.status, state, rung, delivery: deliveryOf(record).text, setOff: setOffBy(record),
       deliveries: log || (bad && !deliveries) ? null : deliveries, last, recurrences: queue ? e?.recurrences ?? (record.status === "active" ? 0 : cases.length) : null,
       cases: cases.map((r) => ({ what: r.what, date: r.date, href: logHref(r.path) })),
       proposal: e?.proposal ? { next: e.proposal.next, why: whyStronger(e), auto: e.proposal.auto } : undefined,
