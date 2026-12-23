@@ -85,7 +85,8 @@ export const P11 = {
     active: "the same as the usual state: this mission is active",
     "on-hold": made("on-hold", "On hold"),
     complete: made("complete", "Complete"),
-    "task-open": { act: async ({ page }) => { await page.locator("#tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).click(); }, expect: (page) => page.locator(".dodd-over > .dodd-panel[data-state='ready']") },
+    // What waits is drawn above the tasks and later than they are: a press before that lands beside the row.
+    "task-open": { act: async ({ page }) => { await page.locator("#waiting").getByText("Should failed payouts").waitFor(); await settled(page); await page.locator("#tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).click(); }, expect: (page) => page.locator(".dodd-over > .dodd-panel[data-state='ready']") },
     "status-fails": failing,
     "change-fails": failing,
     offline: { act: async ({ page, ctx }) => { await page.locator(".dodd-record-header").getByRole("combobox").waitFor(); await ctx.setOffline(true); await holdOwn(page); }, expect: "Could not change the status: The dashboard did not answer" },

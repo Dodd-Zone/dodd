@@ -4,7 +4,7 @@
 // the tasks on the left, the README on the right. A task opens over the page (?task=). Styles: app/styles/dodd-missions.css.
 
 import Link from "next/link";
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, type MouseEvent } from "react";
 import { Disclosure, Document, Icon, Key, Metric, PanelSection, Path, Progress, Row, RowFact, RowList, Status, TaskRow, TextLink, Time, WorkingNow, type RowProps } from "@dodd/ui";
 import { RecordPage } from "@/components/page/RecordPage";
 import { useRecordPanel, type RecordKind } from "@/components/page/RecordPanel";
@@ -170,6 +170,16 @@ function numbers(mission: Page, ties: TiesRead) {
   ];
 }
 
+/**
+ * A row is about to open its task over the page: the address loses its section first. Back on an address that names one, the
+ * browser goes to that section by itself, and the focus would leave the row.
+ */
+function leaveSection(e: MouseEvent) {
+  if (!window.location.hash || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = (e.target as Element).closest("a");
+  if (a && a.pathname === window.location.pathname && new URLSearchParams(a.search).has("task")) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
 /** The page's kind of record. It is made anew with each drawing: what waits and which row is open come into it from the page. */
 function missionPage({ ties, open, timeZone }: { ties: TiesRead; open: OpenTask; timeZone: string }): RecordKind<MissionPageRecord> {
   return {
@@ -198,7 +208,7 @@ function missionPage({ ties, open, timeZone }: { ties: TiesRead; open: OpenTask;
       <>
         <Arrival />
         <div className="mp-notes"><TiesNote ties={ties} asOf={mission.asOf} sources={TIED} /></div>
-        <div className="mp-columns">
+        <div className="mp-columns" onClickCapture={leaveSection}>
           <div className="mp-work">
             <div id="waiting" tabIndex={-1} className="dodd-focus"><WaitingOnMe slug={mission.slug} page level={level} /></div>
             <div id="checkpoints" tabIndex={-1} className="dodd-focus"><Checkpoints mission={mission} ties={ties.now} open={open} level={level} /></div>
