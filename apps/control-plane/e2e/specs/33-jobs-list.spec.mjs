@@ -16,6 +16,15 @@ const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-
 const ws = path.join(root, "ws");
 const desktop = { server: "empty", kinds: ["desktop"] };
 let dashboard;
+/**
+ * The same workspace, in a zone where it is noon now, for the tests that move the clock of the page on. After midnight in the workspace a page
+ * is read once more than these tests count on (page/use-page-refresh.ts, page-kit.midnight), so in the last minutes of the day they failed.
+ */
+let noon;
+const noonZone = () => {
+  const ahead = 12 - new Date().getUTCHours();
+  return `Etc/GMT${ahead > 0 ? "-" : "+"}${Math.abs(ahead)}`; // written the other way round: Etc/GMT-4 is four hours ahead
+};
 let runs;
 let config;
 before(async () => {
@@ -25,16 +34,20 @@ before(async () => {
   config = fs.readFileSync(configFile(ws), "utf8");
   const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
   for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
-  dashboard = await startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", TZ: ZONE, ...homes } }) });
+  const start = (TZ) => startDashboard({ app: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", TZ, ...homes } }) });
+  dashboard = await start(ZONE);
+  noon = await start(noonZone());
 });
 after(() => {
   runs?.close();
   dashboard?.stop();
+  noon?.stop();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 /** What the owner has set in dodd.config.yaml is as before. */
 const reset = () => fs.writeFileSync(configFile(ws), config);
-const url = (query = "") => `${dashboard.base}/system${query}`;
+const url = (query = "", { base } = dashboard) => `${base}/system${query}`;
+const atNoon = (query) => url(query, noon);
 const query = (page) => new URL(page.url()).search;
 const row = (page, name) => rows(page).filter({ has: page.getByRole("link", { name, exact: true }) });
 const said = async (page, name) => (await row(page, name).innerText()).replace(/\s+/g, " ").trim();
@@ -184,7 +197,7 @@ flow("jobs.typed", desktop, async ({ page, go }) => {
   const file = path.dirname(definition(ws, "lessons-digest"));
   const away = path.join(root, "lessons-digest");
   try {
-    await go(url("?job=lessons-digest"));
+    await go(atNoon("?job=lessons-digest"));
     await note(page).fill("Half a senten");
     const top = () => page.locator(".page-container").evaluate((e) => e.scrollTop);
     const at = await top();
@@ -229,7 +242,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
   let blind = false;
   const see = () => { if (blind) runs.raw.exec("ALTER TABLE jobs_away RENAME TO jobs_state"); blind = false; };
   try {
-    await go(url("?job=session-index"));
+    await go(atNoon("?job=session-index"));
     await editor();
     await cron.fill("*/20 * * * *");
     await row(page, "weekly-review").click();
@@ -276,7 +289,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
     await row(page, "weekly-review").click();
     assert.equal(await note(page).inputValue(), "After the holidays");
     await note(page).focus();
-    await afterWrite(page, dashboard.base, () => note(page).blur());
+    await afterWrite(page, noon.base, () => note(page).blur());
     assert.match(fs.readFileSync(configFile(ws), "utf8"), /note: "?After the holidays/);
     await eventually(async () => assert.equal(await page.getByText("could not be").count(), 0));
     assert.equal(await note(page).inputValue(), "After the holidays");
@@ -290,7 +303,7 @@ flow("jobs.drafts", desktop, async ({ page, go }) => {
 // Next answers a refresh that fails, or that another build answers, by loading the whole page anew. The one of every minute must not cause that.
 flow("jobs.lost", desktop, async ({ page, go }) => {
   await page.clock.install();
-  const at = url("?job=weekly-review");
+  const at = atNoon("?job=weekly-review");
   await go(at);
   await note(page).fill("Half a senten");
   await page.evaluate(() => { globalThis.same = true; });
@@ -526,7 +539,7 @@ flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
   const old = runs.run("content-health", 0, "failed", { logPath });
   for (let i = 0; i < 21; i++) runs.run("content-health", 0);
   const linked = panel(page).getByRole("region", { name: "The run of the link" });
-  await go(url(`?job=content-health&run=${old}`));
+  await go(atNoon(`?job=content-health&run=${old}`));
   await linked.getByText("The index is locked by another process").waitFor();
   assert.match((await linked.innerText()).replace(/\s+/g, " "), /^Run of .*failed cron · 4\.2s · exit 1 exit 1: the lesson index is locked/i);
   assert.equal(await panel(page).locator(`[data-run="${old}"]`).count(), 0, "the history no longer has it");
@@ -542,7 +555,7 @@ flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await eventually(() => assert.equal(query(page), ""));
   for (const [job, run] of [["content-health", 999999], ["content-health", "1e1"], ["session-index", old]]) {
-    await go(url(`?job=${job}&run=${run}`));
+    await go(atNoon(`?job=${job}&run=${run}`));
     await linked.getByText(`There is no run ${run} of ${job}.`).waitFor();
     assert.equal(await linked.getByRole("button", { name: "Retry" }).count(), 0, "it will not be there the next time");
   }
@@ -550,7 +563,7 @@ flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
   // No answer: Retry stands beside the words, and the focus goes to the run once it is there.
   const reading = /\/api\/jobs\/content-health\?.*run=/;
   await page.route(reading, (route) => route.abort());
-  await go(url(`?job=content-health&run=${old}`));
+  await go(atNoon(`?job=content-health&run=${old}`));
   await linked.getByText("The dashboard did not answer.").waitFor();
   await page.unroute(reading);
   await linked.getByRole("button", { name: "Retry" }).press("Enter");
@@ -559,7 +572,7 @@ flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
 
   // One that is still going is read again when it has ended.
   const going = runs.run("content-health", 0, "running");
-  await go(url(`?job=content-health&run=${going}`));
+  await go(atNoon(`?job=content-health&run=${going}`));
   await linked.getByText("running", { exact: true }).waitFor();
   runs.end(going);
   await minute(page);
