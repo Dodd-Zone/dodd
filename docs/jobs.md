@@ -331,7 +331,7 @@ job definitions it isn't allowed to look into.
 
 | Route | What |
 | --- | --- |
-| `GET /api/jobs/facts` | Per job: `failing` (on, and its latest run failed), `onSince`, `lastTokens` (input and output tokens of the last run of an agent job that reported them; no cache tokens) and `runner` (`agent` or `script`). |
+| `GET /api/jobs/facts` | Per job: `failing` (on, and its latest run failed), `onSince`, `lastTokens` (input and output tokens of the last run of an agent job that reported them; no cache tokens) and `runner` (`agent` or `script`). After an edit of a definition they go by the one the scheduler runs until the restart, as the list does. |
 | `GET /api/jobs/<name>/log?run=<id>&from=<byte>` | A run's whole log in parts of up to 1 MB, cut at a line end. Pass `next` as `from` until it is `null`. Without `run`, the latest run. |
 | `GET /api/jobs/outside` | What Claude Code, Codex and T3 Code on this computer run on their own schedule: title, the prompt's first line, when, on or off, next run. Each tool is `ok`, `none` or `unreadable`. |
 

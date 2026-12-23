@@ -4,7 +4,7 @@ import "server-only";
 // so that a job without an entry, or a count of 0, is never taken for "all is well".
 
 import {
-  discoverJobDefinitions, effectiveJob, isJobEnabled, loadWorkspaceConfig, lockBusy, runOutcome, standsAt, unreadableDefinitions,
+  discoverJobDefinitions, effectiveJob, isJobEnabled, loadWorkspaceConfig, lockBusy, runningJobs, runOutcome, standsAt, unreadableDefinitions,
   type JobDefinition, type JobsService,
 } from "@dodd/jobs";
 import { runFailed } from "@dodd/tasks/counts";
@@ -16,14 +16,16 @@ import type { JobFacts } from "@/lib/jobs-data-types";
 const RUNS_BACK = 200;
 const RAN = new Set(["completed", "failed", "interrupted"]);
 
-function factsOf(svc: JobsService, defined: JobDefinition): JobFacts["jobs"][string] {
-  const job = effectiveJob(svc, defined);
+/** `runs`: the definition the scheduler runs. After an edit it is the older one until the restart, and the job list goes by it, too. */
+function factsOf(svc: JobsService, defined: JobDefinition, runs: JobDefinition | undefined): JobFacts["jobs"][string] {
+  const job = effectiveJob(svc, runs ?? defined);
   const on = isJobEnabled(svc, job);
   const runner = job.runner === "claude" ? "agent" : "script";
   const ran = runner === "agent" ? svc.store.recentRuns(job.name, RUNS_BACK).find((r) => RAN.has(runOutcome(r)) && !lockBusy(r)) : undefined;
   return {
-    // The rule of System > Jobs' filter and of the shared counter: on, run here, and the latest run failed.
-    failing: on && job.managedBy === "jobs" && runFailed(svc.store.getLastRun(job.name)),
+    // The rule of System > Jobs' filter and of the shared counter: on, run here, and the latest run failed. A job that waits for a restart to be
+    // run at all has no state in the list, so it isn't failing there either.
+    failing: Boolean(runs) && on && job.managedBy === "jobs" && runFailed(svc.store.getLastRun(job.name)),
     onSince: on ? svc.store.onSince(job.name) : null,
     lastTokens: ran?.tokensEstimate ?? null,
     runner,
@@ -58,9 +60,10 @@ export async function loadJobFacts(): Promise<JobFacts> {
   const settings = loadWorkspaceConfig(WORKSPACE_ROOT, svc.workspaceConfigPath);
   if (settings.error || standsAt(svc.workspaceConfigPath) === "hidden") unread("settings", "The settings can't be read, so which jobs are on may be wrong.");
 
+  const running = new Map(runningJobs(svc).map((job) => [job.name, job]));
   for (const defined of found.jobs) {
     try {
-      const one = factsOf(svc, defined);
+      const one = factsOf(svc, defined, running.get(defined.name));
       facts.jobs[defined.name] = one;
       if (one.failing) facts.failing += 1;
     } catch {

@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { JobState } from "../lib/types";
 
 const child = process.env.FACTS_CHILD;
 const root = child ?? fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-facts-")));
@@ -77,6 +78,7 @@ if (child) {
   test("failing, on since and tokens", async () => {
     const { getJobsService, setJobEnabledByName } = await import("../lib/jobs");
     const { listJobsWithState } = await import("@dodd/jobs");
+    const { jobStatus } = await import("../lib/job-health");
     const { buildCounts } = await import("@dodd/tasks/counts");
     const svc = getJobsService();
     const store = svc.store;
@@ -102,7 +104,7 @@ if (child) {
 
     // The filter's rule, and the shared counter's own number.
     const listed = listJobsWithState(svc);
-    const filtered = listed.filter((j) => j.enabled && j.managedBy === "jobs" && j.lastRun?.status === "failed").map((j) => j.name).sort();
+    const filtered = listed.filter((j) => jobStatus({ state: j as JobState }, true).is.includes("failing")).map((j) => j.name).sort();
     assert.deepEqual(Object.entries(facts.jobs).filter(([, f]) => f.failing).map(([name]) => name).sort(), filtered);
     const counts = buildCounts({
       now: new Date(), zone: "UTC", tasks: { items: [] }, waiting: { items: [] },
@@ -115,6 +117,38 @@ if (child) {
     store.recordSkip({ jobName: "agent-job", trigger: "cron", reason: "paused" });
     facts = await load();
     assert.deepEqual([facts.jobs["agent-job"]!.lastTokens, facts.jobs["agent-job"]!.failing], [null, false]);
+  });
+
+  test("until a restart the facts go by the definition that runs, as the list does", async () => {
+    const { getJobsService, jobsWithState, restartReasons } = await import("../lib/jobs");
+    const { discoverJobDefinitions } = await import("@dodd/jobs");
+    const { jobStatus } = await import("../lib/job-health");
+    const { ROOT, WORKSPACE_ROOT } = await import("../lib/config");
+    const failed = (name: string) => {
+      const { store } = getJobsService();
+      store.finishRun(store.startRun({ jobName: name, trigger: "manual" }), { status: "failed" });
+    };
+    const both = async () => {
+      const { jobs, failing } = await load();
+      const names = Object.keys(jobs).filter((name) => jobs[name]!.failing).sort();
+      assert.equal(failing, names.length);
+      return [names, jobsWithState().filter((j) => jobStatus({ state: j as JobState }, true).is.includes("failing")).map((j) => j.name).sort()];
+    };
+    failed("script-job");
+    assert.deepEqual(await both(), [["script-job"], ["script-job"]]);
+    const file = definition("script-job");
+    const text = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, text.replace("managedBy: jobs", "managedBy: cowork"));
+    const good = fs.readFileSync(config, "utf8");
+    job("late-job", "node");
+    fs.writeFileSync(config, `${good}  late-job:\n    enabled: true\n`);
+    failed("late-job");
+    const waits = restartReasons(discoverJobDefinitions(ROOT, WORKSPACE_ROOT).jobs);
+    assert.deepEqual([waits.get("script-job"), waits.get("late-job")], ["changed", "added"]);
+    assert.deepEqual(await both(), [["script-job"], ["script-job"]], "not the edited one, and not one that nothing runs yet");
+    fs.writeFileSync(file, text);
+    fs.writeFileSync(config, good);
+    fs.rmSync(path.dirname(definition("late-job")), { recursive: true });
   });
 
   test("settings and job definitions that can't be read are named, and count again once fine", async () => {
