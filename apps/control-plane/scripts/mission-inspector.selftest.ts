@@ -212,7 +212,7 @@ void (async () => {
 
   check("phone card meta items share a centre line; a phone reader hides the picker, overview and updates", () => {
     assert.match(css, /\.mr-card-top, \.mr-card-meta \{[^}]*align-items: center/);
-    const pc = readFileSync(new URL("../app/library/project-context/project-context.module.css", import.meta.url), "utf8");
+    const pc = readFileSync(new URL("../app/projects/[key]/tabs/context/project-context.module.css", import.meta.url), "utf8");
     assert.match(pc, /\.page\[data-reading\] \.sources, \.page\[data-reading\] \.picker, \.page\[data-reading\] \.overview, \.page\[data-reading\] \.updates \{ display: none; \}/);
   });
 

@@ -7,7 +7,7 @@ import path from "node:path";
 import { cache } from "react";
 import { invalidManifestMessage, readMachineRegistry, readProjectDocuments, ProjectRegistryError, type InvalidProjectManifest, type ManifestRecord } from "@dodd/core-lib/project-identity";
 import { loadTaskSettings } from "@dodd/tasks";
-import type { CountsUnread, ProjectCountRow } from "@dodd/tasks/counts";
+import type { CountFlow, CountsUnread, ProjectCountRow } from "@dodd/tasks/counts";
 import { CONTENT_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts } from "@/lib/data/counts";
 import { loadMissionCheckpoints } from "@/lib/data/mission-checkpoints";
@@ -132,15 +132,14 @@ export const loadProjectFacts = pageLoader("This project", NO_FACTS, async (key:
   };
 });
 
-/** `done` of a day leaves out what was dropped, which `closed` counts. */
 export type ProjectFigures = Pick<ProjectCountRow, "open" | "overdue" | "waiting"> & { done: { now: number; before: number; days: number[] } | null };
 
-/** The last seven days, today among them, against the seven before. null while a day does not say what was done. */
-export function doneThisWeek(flow: readonly { closed: number; done?: number }[] | null | undefined): ProjectFigures["done"] {
-  const days = flow?.map((d) => d.done) ?? [];
-  if (days.length !== 14 || !days.every((n) => typeof n === "number")) return null;
+/** The last seven days, today among them, against the seven before. A dropped task was never done. */
+export function doneThisWeek(flow: CountFlow): ProjectFigures["done"] {
+  if (!flow) return null;
+  const days = flow.map((d) => d.done);
   const sum = (of: number[]) => of.reduce((n, d) => n + d, 0);
-  return { now: sum(days.slice(7)), before: sum(days.slice(0, 7)), days };
+  return { now: sum(days.slice(-7)), before: sum(days.slice(-14, -7)), days };
 }
 
 const SOURCE: Record<string, string> = { tasks: "Tasks", waiting: "What waits for you" };

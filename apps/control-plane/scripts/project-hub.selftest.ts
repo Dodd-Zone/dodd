@@ -127,6 +127,9 @@ void (async () => {
       return real(file, ...rest);
     }) as typeof fs.readFileSync;
     syncBuiltinESMExports();
+    // The store keeps what it read of a file until its date changes.
+    for (const t of store.list()) fs.utimesSync(path.join(root, "content", t.path), new Date(), new Date(Date.now() - 60_000));
+    seen.clear();
     await loadProjectsPage();
     fs.readFileSync = real;
     syncBuiltinESMExports();

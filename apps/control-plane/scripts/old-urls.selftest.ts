@@ -85,7 +85,10 @@ void (async () => {
         ["/system", "jstate=attention&jrunner=claude&jq=a+b&jcat=x", "status=failing&runner=agent&q=a+b"],
         ["/system", "jstate=elsewhere&status=off", "status=off"],
         ["/projects/[key]", "tab=configuration", "tab=settings"],
+        ["/projects/[key]", "tab=access", "tab=settings"],
         ["/projects/[key]", "tab=weekly&task=T-1", null],
+        // What is left of /library/project-context once its row has brought the new names.
+        ["/projects/[key]", "project=ATLAS&sourceId=s1&q=retry&view=raw&tab=context&item=s1", "q=retry&view=raw&item=s1&tab=context"],
         ["/activity", "area=constructor", "type=constructor"],
       ];
       for (const [page, from, to] of rows) {

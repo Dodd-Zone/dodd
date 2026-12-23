@@ -134,14 +134,14 @@ check("a failure is announced; a second proposal on the same source is warned ab
 
 check("the page shows this only for a registered project's readable source, and never calls a source protected", () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const page = fs.readFileSync(path.join(here, "..", "app", "library", "project-context", "page.tsx"), "utf8");
+  const page = fs.readFileSync(path.join(here, "..", "app", "projects", "[key]", "tabs", "context", "ContextTab.tsx"), "utf8");
   assert.ok(page.includes('data.project?.status === "registered" && data.read.source.status === "ready" && <SourceChange'));
   assert.ok(page.includes("editableText(rv.fullText, rv.totalChars)"));
   assert.ok(page.includes("openProposalsFor(project, source, proposals)"));
   assert.ok(page.includes("data.proposals.filter(isOpen)") && !/const OPEN\b/.test(page), "the Knowledge updates list splits open from closed the same way");
   assert.ok(page.includes('u.receipt ? "Changed since applied" : "Blocked: base changed"'), "and uses the Review page's words for a conflict");
   // The text this slice puts on screen never says "protected": the engine has no such marker for a source.
-  const added = page.slice(page.indexOf("function SourceChange"), page.indexOf("export default async function ProjectContextPage"));
+  const added = page.slice(page.indexOf("function SourceChange"), page.indexOf("export function ContextTab"));
   assert.ok(added.length > 200);
   const shown = [added, panel({ openCount: 2, message: "x", changed: true, reason: "r" }), html(h(SourceProposals, { items: openProposalsFor("ATL", { path: NOTES }, [row("p", [NOTES], "proposed")]) }))].join("\n");
   assert.doesNotMatch(shown, /protected/i);

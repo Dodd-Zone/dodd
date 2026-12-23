@@ -24,7 +24,6 @@ const LESSONS = "review/lessons/page.tsx";
 const UPDATES = "review/updates/page.tsx";
 const ACTIVATION = "review/activation/page.tsx";
 const PROPOSALS = "library/proposals/page.tsx";
-const CONTEXT = "library/project-context/page.tsx";
 const STATUS = "status/page.tsx";
 const PACKS = "packs/page.tsx";
 const AGENT = "sessions/[agent]/page.tsx";
@@ -68,9 +67,9 @@ export const ROWS = [
   { from: "/review/activation", to: "/review?kind=activation", without: ACTIVATION },
   { from: "/library/proposals", has: [has("idea", "(?<id>.+)")], to: "/review?kind=proposal&item=proposal::id", without: PROPOSALS },
   { from: "/library/proposals", to: "/review?kind=proposal", without: PROPOSALS },
-  { from: "/library/project-context", has: [has("project", "(?<project>.+)"), has("sourceId", "(?<id>.+)")], to: "/projects/:project?tab=context&item=:id", without: CONTEXT },
-  { from: "/library/project-context", has: [has("project", "(?<project>.+)")], to: "/projects/:project?tab=context", without: CONTEXT },
-  { from: "/library/project-context", to: "/projects", without: CONTEXT },
+  { from: "/library/project-context", has: [has("project", "(?<project>.+)"), has("sourceId", "(?<id>.+)")], to: "/projects/:project?tab=context&item=:id" },
+  { from: "/library/project-context", has: [has("project", "(?<project>.+)")], to: "/projects/:project?tab=context" },
+  { from: "/library/project-context", to: "/projects" },
   { from: "/library/next", to: "/tasks", without: "library/next/page.tsx" }, // next steps are tasks now (D18)
   { from: "/library/knowledge", to: "/library/health", without: "library/knowledge/page.tsx" },
   { from: "/sessions/:agent", has: [has("id", "(?<id>.+)")], to: "/sessions?where=:agent&session=:agent::id", without: AGENT },
