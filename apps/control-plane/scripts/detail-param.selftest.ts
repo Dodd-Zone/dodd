@@ -112,6 +112,10 @@ check("a record opened from its own list goes back to it", () => {
   assert.deepEqual(close(["/", "/?task=T-0003"], "task", { shallow: true }), ["back to /"]);
 });
 
+// The page is read again only while the same dashboard answers.
+let answers = true;
+globalThis.fetch = (async () => (answers ? Response.json({ buildId: null, roles: { web: { dev: true } } }) : new Response("Bad gateway", { status: 502 }))) as typeof fetch;
+
 // The read of the page is asked for in a later task.
 const settled = () => new Promise((r) => setTimeout(r, 10));
 
@@ -199,6 +203,13 @@ await checkAsync("after going back the page is read again, also when the travers
     await settled();
     assert.deepEqual(b.calls, [`back to ${urls[0]}`, "refresh"]);
   }
+});
+
+await checkAsync("while the dashboard is away the record closes, and nothing is read", async () => {
+  answers = false;
+  assert.deepEqual(await closeShallow(["/tasks?task=T-0003"]), ["replaceState /tasks"]);
+  assert.deepEqual(await closeShallow(["/tasks", "/tasks?task=T-0003"]), ["back to /tasks"]);
+  answers = true;
 });
 
 await checkAsync("a page the user has already left again is not read", async () => {
