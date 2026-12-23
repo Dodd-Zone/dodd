@@ -11,7 +11,7 @@ The Settings button of Tasks. The page edits the statuses, the priorities and th
 - **A change from elsewhere:** if it is in another part, your save goes in beside it. If it is in the same list, the Save bar asks which
   one counts.
 - **A status or a priority that tasks use** says how many; for a status the number is a link to them. Removing one asks where its tasks go, and
-  says the number again; a new entry of the same draft can take them. The last status of Open and the last one of Done stay.
+  says the number again; a new entry of the same draft can take them. One status of the kind To do and one of the kind Done always stay.
 - A status or priority that tasks have and the list doesn't gets its own line with **Move**: a save could not move them, or a file was
   written by hand.
 - **When the task files can't be read,** no number is shown, and none is taken for 0. When `settings.yaml` or the file of a project
