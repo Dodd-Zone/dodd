@@ -150,6 +150,9 @@ try {
 
   // Overview with widgets (U9 tier 2): a file, an invalid value, a feed and a revoked feed.
   await page.goto(`${base}/projects/ATLAS`, { waitUntil: "load" });
+  // Opening the page fetches nothing: the feeds come with Refresh.
+  await page.locator(".dodd-project-overview").getByRole("button", { name: "Refresh" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".dodd-project-overview .dodd-value-widget")[2]?.getAttribute("data-state") === "ok", null, { timeout: 15000 }).catch(() => {});
   const widget = (id) => page.locator(".dodd-project-overview .dodd-value-widget").nth(["open-incidents", "broken", "btc", "eth"].indexOf(id)).getAttribute("data-state");
   check("U9", "widgets: a project file, an invalid value, a feed and a feed scoped elsewhere", [await widget("open-incidents"), await widget("broken"), await widget("btc"), await widget("eth")].join() === "ok,invalid,ok,revoked");
   const accent = await page.evaluate(() => ({ region: getComputedStyle(document.querySelector(".dodd-project")).getPropertyValue("--project-accent").trim(), body: getComputedStyle(document.body).getPropertyValue("--project-accent").trim() }));

@@ -90,6 +90,8 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
   const [questions, setQuestions] = useState<Question[]>([]);
   const waiting = useRef<Question[]>([]);
   const asked = useRef(0);
+  /** Cancel of the question that is open. */
+  const cancel = useRef<HTMLButtonElement>(null);
   const keep = useCallback((next: Question[]) => { waiting.current = next; setQuestions(next); }, []);
   /** `n` is ours: the frame chooses its ids, and two questions with one id would be one dialog. */
   const ask = useCallback((question: Question) => keep([...waiting.current, { ...question, n: ++asked.current }]), [keep]);
@@ -135,7 +137,12 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
   useEffect(() => {
     // The frame took focus through the owner's input in this page view: the window loses
     // focus to the iframe element. A new page view starts unfocused.
-    const onBlur = () => setTimeout(() => { if (frame.current && document.activeElement === frame.current) focused.current = true; }, 0);
+    const onBlur = () => setTimeout(() => {
+      if (!frame.current || document.activeElement !== frame.current) return;
+      focused.current = true;
+      // The browser reports a quick press in the frame only after the question it asked is open: the focus belongs to the question.
+      cancel.current?.focus();
+    }, 0);
     const onPortMessage = (event: MessageEvent) => {
       if (loads.current > 1) return;
       let size = Infinity;
@@ -226,7 +233,7 @@ function Frame({ projectKey, tab, src, mode, label, artifact, access, onRetry, r
           }}
         />
       )}
-      {question && !left && !late ? <DocumentQuestion key={question.n} question={question} from={`${label} (${projectKey})`} onAnswer={answered} /> : null}
+      {question && !left && !late ? <DocumentQuestion key={question.n} question={question} from={`${label} (${projectKey})`} cancel={cancel} onAnswer={answered} /> : null}
     </div>
   );
 }

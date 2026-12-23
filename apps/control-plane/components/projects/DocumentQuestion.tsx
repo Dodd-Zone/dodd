@@ -3,7 +3,7 @@
 // What a report or app of a project may do only after a press here: open a link in the web, or send a request that leaves this PC.
 // The guard of the plugin knows `data-confirm` and `pj-confirm-title` (plugins/dodd/hooks/lessons-hook.mjs), so that no agent presses Send.
 
-import { useRef, type MouseEvent } from "react";
+import type { MouseEvent, RefObject } from "react";
 import { Button, Dialog, RiskMark, usePressGuard } from "@dodd/ui";
 
 export type Question = { n?: number } & (
@@ -12,8 +12,7 @@ export type Question = { n?: number } & (
 );
 
 /** The focus starts on Cancel, and a press in the first half second counts for nothing: the frame decides when it asks, and may do that under a press or a key that was meant for the page. */
-export function DocumentQuestion({ question, from, onAnswer }: { question: Question; from: string; onAnswer: (yes: boolean) => void }) {
-  const cancel = useRef<HTMLButtonElement>(null);
+export function DocumentQuestion({ question, from, cancel, onAnswer }: { question: Question; from: string; cancel: RefObject<HTMLButtonElement | null>; onAnswer: (yes: boolean) => void }) {
   const tooSoon = usePressGuard(true);
   const press = (yes: boolean) => (e: MouseEvent) => { if (!tooSoon(e)) onAnswer(yes); };
   const no = () => onAnswer(false);
