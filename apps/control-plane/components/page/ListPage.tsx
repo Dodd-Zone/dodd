@@ -84,6 +84,8 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   none?: string;
   /** The button under it that makes the first record. */
   start?: ReactNode;
+  /** The rows are only those that match, and the filters are not at their first values: none found is no empty page, also where something can't be read. */
+  narrowed?: boolean;
   pageSize?: number;
   /** The rows without content of the first load: about as many as come, `note` if they have a second line, and `group` if a header stands above them. */
   skeleton?: Pick<SkeletonOptions, "rows" | "note"> & { group?: boolean };
@@ -101,7 +103,7 @@ export interface ListPageProps<V extends { rows: unknown[] }, R = RowOf<V>> {
   record?: OpenRecord<R>;
 }
 
-export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, counts = () => true, reread, searching, none, start, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, widePanel, after, record }: ListPageProps<V>) {
+export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [one, many], layout: columns, fields: of, row, fixed = {}, groups: grouping, events, ready, notes, counts = () => true, reread, searching, none, start, narrowed = false, pageSize = 50, skeleton: { group: headed, ...empty } = { rows: 12 }, toolbar, draw, panel, widePanel, after, record }: ListPageProps<V>) {
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
@@ -151,7 +153,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
-  const called = opened as { title?: unknown; name?: unknown } | null | undefined;
+  // Also of one that the filters leave out, such as a finished task from a link.
+  const called = (opened ?? (record?.id ? good?.rows.find((r) => record.of(r) === record.id) : undefined)) as { title?: unknown; name?: unknown } | undefined;
   useRecordName(record?.id, called?.title ?? called?.name);
   const enter = usePanelEntry(list, record?.id);
   const inRow = inOrder.flatMap(([, all]) => all);
@@ -254,7 +257,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
             return <GroupHeader key={id} {...headOf(within, id, all)} {...folds}>{drawn.filter((g) => outerOf(g.id) === id).map(group)}</GroupHeader>;
           })}
           {draw && good && found.length ? draw(found, good) : null}
-          {good && !scope.length && !partial.length && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
+          {good && !scope.length && (narrowed || !partial.length) && !view?.error ? <EmptyState text={none ?? `No ${many} yet`} action={start} /> : null}
           {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
           {scope.length && !found.length && !searching ? (
             <EmptyState

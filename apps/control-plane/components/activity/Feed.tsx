@@ -6,7 +6,7 @@
 // Pinned by scripts/feed-page.selftest.ts and e2e/specs/33-feed.spec.mjs.
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, } from "react";
+import { useEffect, useRef, useState } from "react";
 import { addDays } from "@dodd/tasks/derive";
 import { Button, InlineAlert, MultiSelect, refuseSecondPress, ShowMore, timeWords } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
@@ -15,7 +15,7 @@ import { useProjectNames, useWorkspaceZone } from "@/components/shell/WorkspaceC
 import { NONE, writeFilters } from "@/lib/filter-params";
 import type { FeedPage } from "@/lib/pages/feed";
 import { feedSpec, filtersOf, isNarrowed, MOST, PAGE, RANGES, readFeedAddress, TYPES, WHO, type FeedValues } from "@/lib/pages/feed-words";
-import type { ListField } from "@/lib/pages/list-spec";
+import { notThere, type ListField } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
 import { dateInZone } from "@/lib/zone-time";
 import { FEED_LAYOUT, FeedRow } from "./FeedRow";
@@ -110,8 +110,9 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
     ...(whole ? undefined : { total: undefined }),
   };
 
+  const wrong = read ? (Object.keys(FILTERS) as Chosen[]).flatMap((name) => notThere({ kind: "filter", label: FILTERS[name], param: feedSpec([])[name], options: options[name] }, read[name]) ?? []) : [];
   const none = !narrowed ? (read?.since ? "Nothing happened in this range" : "No events yet")
-    : read.who.join() !== "me" || read.q ? "No events match these filters"
+    : read.who.join() !== "me" || read.q ? `No events match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`
     : view?.recordedSince ? `Dodd records who did something since ${timeWords({ value: view.recordedSince, now: Date.now(), timeZone: zone, format: "date" })?.text}.`
     : "Dodd records who did something only for newer events.";
 
@@ -128,6 +129,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
         row={(event, clock) => <FeedRow key={event.id} event={event} clock={clock} />}
         events="/api/feed/events"
         none={none}
+        narrowed={narrowed}
         start={narrowed ? (
           <Button onClick={(e) => {
             refuseSecondPress(e.nativeEvent);

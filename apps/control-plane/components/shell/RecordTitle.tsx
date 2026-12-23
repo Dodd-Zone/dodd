@@ -3,7 +3,8 @@
 // Sessions): the address changes through the browser's own pushState/replaceState, so Next does not re-run
 // the page's metadata. The title is made from the live address by the same function the server used
 // (lib/page-titles.ts), so opening a record names it and closing it drops the name. A list that has read the open
-// record says what it is called (useRecordName); until then, and without a list, the id stands there.
+// record says what it is called (useRecordName); until then, and without a list, the id stands there. Next writes the server's
+// title, made from the address alone, late on a first load and again with each new reading of the page: ours is put back then.
 import { useEffect, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { fullTitle, titleQueryOf, type NamedRecord } from "@/lib/page-titles";
@@ -35,7 +36,14 @@ export function RecordTitle() {
   const params = useSearchParams();
   useEffect(() => {
     const title = fullTitle(path, titleQueryOf(params), name);
-    if (document.title !== title) document.title = title;
+    const say = () => { if (document.title !== title) document.title = title; };
+    say();
+    // On the way to another page the title is that page's.
+    const at = () => window.location.pathname + window.location.search;
+    const here = at();
+    const written = new MutationObserver(() => { if (at() === here) say(); });
+    written.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => written.disconnect();
   }, [path, params, name]);
   return null;
 }
