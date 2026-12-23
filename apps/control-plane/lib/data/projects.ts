@@ -52,20 +52,20 @@ function askedIn({ asker }: UnreadDecision, tasks: Task[], projectOf: ProjectKey
 /**
  * What waits in each project: the number of the shared counter (GET /api/counts), which the project's page shows too.
  * It is null, not 0, where what can't be read could hold something: the counter, the tasks, the folder of the questions,
- * another store of a project's items, or a question this project could have asked.
+ * another store of a project's items, or a question this project could have asked. What belongs to no project that is
+ * there (`elsewhere`) says nothing about one.
  */
 function waitingIn(counted: Counts | null, shut: string | null | undefined, asked: (string | null | undefined)[]) {
-  const total = counted?.total.waiting;
-  const elsewhere = counted?.unread.filter((u) => OF_PROJECTS.has(u.source)) ?? [];
-  const failed = !total || total.now === null ? "What waits for you can't be read." : shut;
-  const of = new Map(counted?.projects.map((p) => [p.key, p.waiting.now]));
+  const unread = counted?.unread.filter((u) => OF_PROJECTS.has(u.source) && !u.elsewhere) ?? [];
+  const failed = !counted || counted.total.waiting.now === null ? "What waits for you can't be read." : shut;
+  const rows = new Map(counted?.projects.map((p) => [p.key, p.waiting]));
   return {
-    why: failed ? [failed] : [...new Set(elsewhere.map((u) => u.reason))],
+    why: failed ? [failed] : [...new Set(unread.map((u) => u.reason))],
     of: (key: string): Pick<ProjectCard, "questions" | "atLeast"> => {
       if (failed) return { questions: null };
-      const found = of.get(key) ?? 0;
-      const short = elsewhere.length > 0 || asked.some((p) => p === undefined || p === key);
-      return { questions: found || !short ? found : null, ...(total!.partial || short ? { atLeast: true } : {}) };
+      const row = rows.get(key), found = row?.now ?? 0;
+      const short = unread.length > 0 || asked.some((p) => p === undefined || p === key);
+      return { questions: found || !short ? found : null, ...(row?.partial || short ? { atLeast: true } : {}) };
     },
   };
 }

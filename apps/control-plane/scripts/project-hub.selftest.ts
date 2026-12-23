@@ -33,7 +33,9 @@ const snapshot = () => {
 
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
-  put("dodd.config.yaml", "moduleRoots: []\n");
+  put("dodd.config.yaml", "moduleRoots: [mods]\n");
+  // An Inbound source that nothing here loads, as after each start of the dashboard. It says nothing about a project.
+  put("mods/remote/dodd.module.yaml", "name: remote\ncontributes:\n  inbound:\n    - { id: pulls, label: Pull requests, reader: gh-search, renderer: github }\n");
   put("content/projects/atlas/project.yaml", [
     "version: 1", "key: ATL", "name: Atlas deployment platform with a deliberately long display name", "kind: software",
     "purpose: Deployment reliability and recovery readiness.", "branding:", '  accent: "#f3b15d"',
@@ -236,11 +238,16 @@ void (async () => {
   };
   const ask = (question: string, ref: string, kind: "task" | "job" = "task") =>
     askDecision(path.join(root, ".dodd"), { question, options: ["yes", "no"], asked_by: { kind, ref } }, { resolveTask: (r: string) => store.get(r)?.id ?? null });
+  /** The sources of the shared counter that miss something. */
+  const missing = async () => (await counter.loadCounts()).unread.map((u) => u.source).sort();
   const named = (view: Awaited<ReturnType<typeof listed>>["view"], id: string) => view.partial.find((p) => p.name === `Question ${id}`)?.reason ?? "";
 
   await check("a question that can't be read: its project's number is not known, or of every project when the file can't say, and the file is named", async () => {
     const quiet = await listed();
     assert.deepEqual([quiet.is("SOLO"), quiet.is("DUO")], [[0, "Quiet"], [0, "Quiet"]]);
+    assert.deepEqual(await missing(), ["inbound"]);
+    assert.deepEqual(quiet.view.rows.filter((p) => p.atLeast), [], "a source that isn't loaded yet makes no project's number short");
+    await samePage("SOLO", "DUO", "ATL");
     // Missing is empty: no folder, no question.
     fs.renameSync(at(".dodd/decisions"), at("decisions-away"));
     const none = await listed();
@@ -347,13 +354,25 @@ void (async () => {
     const view = await listed();
     assert.deepEqual([view.is("SOLO"), view.is("DUO")], [[1, "Needs attention"], [0, "Quiet"]]);
     await samePage("SOLO", "DUO", "ATL");
+    // Its project is gone: the update is still undecided, and says nothing about the projects that are there.
+    fs.renameSync(at("content/projects/solo"), at("solo-away"));
+    fs.renameSync(at("project-context.yaml"), at("context-away.yaml"));
+    const left = await listed();
+    assert.deepEqual(await missing(), ["inbound", "update"]);
+    assert.deepEqual([left.is("DUO"), left.of("DUO").atLeast, left.of("ATL").atLeast], [[0, "Quiet"], undefined, undefined]);
+    assert.ok(!left.view.partial.some((p) => p.name === "What waits for you"), JSON.stringify(left.view.partial));
+    await samePage("DUO", "ATL");
+    fs.renameSync(at("solo-away"), at("content/projects/solo"));
+    fs.renameSync(at("context-away.yaml"), at("project-context.yaml"));
     service.declineUpdate({ project: "SOLO", proposalId: update.id, expected: service.getStoredUpdate({ project: "SOLO", proposalId: update.id }).digest });
     assert.deepEqual((await listed()).is("SOLO"), [0, "Quiet"]);
 
-    // Read in part, by a store that holds nothing of a project: at least what was read.
-    put(".dodd/feedback/F-damaged/report.json", "{");
-    const atLeast = await listed();
-    assert.deepEqual([atLeast.of("DUO").decisions, atLeast.of("DUO").state], [0, "Quiet"]);
+    // A store that holds nothing of a project is damaged: no project's number is short by it.
+    put(".dodd/feedback/F-0123456789ab/report.json", "{");
+    const feedback = await listed();
+    assert.deepEqual(await missing(), ["feedback", "inbound"]);
+    assert.deepEqual([feedback.is("DUO"), feedback.view.rows.filter((p) => p.atLeast)], [[0, "Quiet"], []]);
+    await samePage("SOLO", "DUO", "ATL");
     fs.rmSync(at(".dodd/feedback"), { recursive: true });
     // By one that can hold a project's items: none found is not none.
     for (const file of [stateFile(root), activationsFile(root)]) fs.mkdirSync(path.dirname(file), { recursive: true });
