@@ -247,7 +247,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "attention",
         title: r.title,
         reason: `lesson ${r.id} recurred ${r.times} time${r.times === 1 ? "" : "s"} after it was injected; consider escalating it`,
-        href: "/library/lessons?tab=recurring",
+        href: "/library/lessons?status=recurring",
         source: "lessons",
       });
     }
@@ -257,7 +257,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${input.lessons.pending} lesson candidate${input.lessons.pending === 1 ? "" : "s"} to review`,
         reason: "accept, merge or reject them; nothing becomes a lesson until you do",
-        href: "/library/lessons",
+        href: "/library/lessons?tab=queue",
         source: "lessons",
       });
     }
@@ -289,7 +289,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${input.lessons.errors} lesson file${input.lessons.errors === 1 ? " does" : "s do"} not validate`,
         reason: "a lesson with an error is left out of the hooks until it is fixed",
-        href: "/library/lessons?tab=lessons",
+        href: "/library/lessons",
         source: "lessons",
       });
     }
@@ -300,7 +300,7 @@ export function buildAttention(input: AttentionInput): AttentionItem[] {
         severity: "notice",
         title: `${n} session log${n === 1 ? "" : "s"} or report${n === 1 ? "" : "s"} could not be read into the lessons queue`,
         reason: "the rest was read; fix the listed fields and the next intake reads it again",
-        href: "/library/lessons",
+        href: "/library/lessons?tab=queue",
         source: "lessons",
       });
     }
