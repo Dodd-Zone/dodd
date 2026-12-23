@@ -588,8 +588,10 @@ const isNestedCopy = (dir) => ['.dodd', '.jarvis', 'dodd.config.yaml', 'jarvis.c
 /** State folders that belong to the running workspace on this machine and never go into a
  *  copy: remote/ holds its remote access; run/ and services/ hold what its processes write
  *  about themselves (owner, control, lease and process ID files), so a command on the copy
- *  could stop the real ones. Dodd creates run/ and services/ again when it needs them. */
-const MACHINE_ONLY = new Set(['remote', 'run', 'services']);
+ *  could stop the real ones. Dodd creates run/ and services/ again when it needs them.
+ *  cache/ is built again too, and can hold private text of this machine's sessions
+ *  (the session search index), which must not lie in a second place. */
+const MACHINE_ONLY = new Set(['remote', 'run', 'services', 'cache']);
 
 /** Is this path one of those folders, or inside one? At any depth: a workspace can hold
  *  an older copy of itself. */
