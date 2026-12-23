@@ -32,7 +32,7 @@ export function PausedNotice({ notice: { title, why, effect, set, actions: [acti
     if (outcome.state === "applied" || outcome.state === "already") {
       if (outcome.state === "already") toast("This set was already approved. Nothing was written again.");
       else if (outcome.heed) toast(outcome.message, { tone: "error" });
-      else toast(n ? `Approved the ${n} shown. Agents get what is in the set from now on.` : "Approved. Each new skill, check or app waits here for its own approval.");
+      else toast(n ? `Approved the ${n === 1 ? "one" : n} shown. Agents get what is in the set from now on.` : "Approved. Each new skill, check or app waits here for its own approval.");
       focusAfter.current?.focus({ preventScroll: true }); // the notice goes with the next reading
     } else setError(outcome.state === "failed" ? outcome.message : "No answer came, so it is not known whether the set was approved. The page is read again.");
     void refreshWhenBack(router);

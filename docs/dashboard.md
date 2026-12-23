@@ -1335,7 +1335,7 @@ phone the panel fills the screen, with Back.
 there and keeps the filter and the open tab; "What waits" and the trail lead back to the queue with that filter. An id is one part of the
 address, so a "/" in it is written `%2F`. After a decision nothing else opens by itself. An address of nothing that waits says that it
 was decided and when, that nothing records what became of it, or, for an item that goes away while it is open, that it doesn't wait any more. A
-kind that doesn't exist is a 404.
+kind that doesn't exist shows "Page not found", with HTTP 200, because the loading screen was already sent.
 
 - The panel offers what the item's `actions` say and nothing else; it knows no kind. `apps/control-plane/lib/review-decision.ts` turns
   the actions into choices, and `scripts/review-page.selftest.ts` holds every kind to it.

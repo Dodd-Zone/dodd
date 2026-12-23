@@ -12,7 +12,7 @@ import { toast } from "@/components/shell/ToastHost";
 import type { ReviewRow } from "@/lib/pages/review";
 import { counted } from "@/lib/pages/words";
 import type { ReviewQueueItem } from "@/lib/review-queue";
-import { cameWords, chosenOf, closable, declineEach, rejectChosen, type Came, type Chosen } from "@/lib/review-several";
+import { cameWords, chosenOf, closable, declineEach, notAmong, rejectChosen, type Came, type Chosen } from "@/lib/review-several";
 import { afterSending, useTyped } from "@/lib/typed-text";
 
 type Trouble = { text: string; sources: Came["named"] } | null;
@@ -92,12 +92,15 @@ export function useSeveral() {
       </span>
     );
   };
-  const notes = (
-    <>
-      {choosing ? <p className="rq-line rq-hint">Lesson candidates and ideas can be rejected together. Everything else is decided by itself.</p> : null}
-      {trouble ? <Troubled trouble={trouble} hide={hide} /> : null}
-    </>
-  );
+  const notes = (found: readonly ReviewRow[]) => {
+    const unseen = notAmong(chosen ?? [], found.flatMap((r) => r.item ?? []));
+    return (
+      <>
+        {choosing ? <p className="rq-line rq-hint">Lesson candidates and ideas can be rejected together. Everything else is decided by itself.{unseen ? ` ${unseen} of the ${n} chosen ${unseen === 1 ? "isn't" : "aren't"} in the list you see.` : ""}</p> : null}
+        {trouble ? <Troubled trouble={trouble} hide={hide} /> : null}
+      </>
+    );
+  };
   return { choosing, toolbar, pick, notes };
 }
 
@@ -105,24 +108,31 @@ function Troubled({ trouble: { text, sources }, hide }: { trouble: NonNullable<T
   return <InlineAlert tone="error" text={text} sources={sources} action={<Button variant="quiet" onClick={hide}>Hide</Button>} />;
 }
 
-/** Above the rows of what can only be closed: all of it with one press, after a question that says how many. */
-export function DeclineAll({ rows }: { rows: readonly ReviewRow[] }) {
+/**
+ * What can only be closed: `all` stands above its rows and closes them with one press, after a question that says how many. What went wrong stands
+ * there, too, and as `notes` at the top of the page once none of these rows is left.
+ */
+export function useDeclineAll() {
   const { busy, trouble, run, hide } = useOneAtATime();
-  const items = closable(rows.flatMap((r) => r.item ?? []));
-  const many = items.length > 1;
-  if (!many && !busy && !trouble) return null;
-  return (
-    <div className="rq-all">
-      {many || busy ? (
-        <InlineConfirm
-          // Another set is another question.
-          record={items.map((i) => i.id).join(" ")}
-          question={`Decline all ${items.length}? This closes them for good, and nothing more of them is written.`} confirmLabel={`Decline ${items.length}`} busy={busy} busyLabel="Declining…"
-          trigger={<Button>{`Decline all ${items.length}`}</Button>}
-          onConfirm={() => void run(items.length, "Declined", () => declineEach(items))}
-        />
-      ) : null}
-      {trouble ? <Troubled trouble={trouble} hide={hide} /> : null}
-    </div>
-  );
+  const notes = trouble ? <Troubled trouble={trouble} hide={hide} /> : null;
+  const all = (rows: readonly ReviewRow[]) => {
+    const items = closable(rows.flatMap((r) => r.item ?? []));
+    const many = items.length > 1;
+    if (!many && !busy && !notes) return null;
+    return (
+      <div className="rq-all">
+        {many || busy ? (
+          <InlineConfirm
+            // Another set is another question.
+            record={items.map((i) => i.id).join(" ")}
+            question={`Decline all ${items.length}? This closes them for good, and nothing more of them is written.`} confirmLabel={`Decline ${items.length}`} busy={busy} busyLabel="Declining…"
+            trigger={<Button>{`Decline all ${items.length}`}</Button>}
+            onConfirm={() => void run(items.length, "Declined", () => declineEach(items))}
+          />
+        ) : null}
+        {notes}
+      </div>
+    );
+  };
+  return { all, notes };
 }

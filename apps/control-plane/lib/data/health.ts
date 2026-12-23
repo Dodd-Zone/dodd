@@ -23,6 +23,7 @@ import { readDoc } from "@/lib/data/doc-cache";
 import { getKnowledgeHealth } from "@/lib/data/lessons";
 import { workspaceToday } from "@/lib/data/tasks";
 import { buildHealth, olderThanDays, type CheckId, type Health, type HealthItem, type HealthUnread } from "@/lib/health-checks";
+import { pausedWords } from "@/lib/review-paused";
 import { classifyItem, itemsList } from "@/lib/scan";
 
 /** Unread reports and waiting decisions are flagged after this many days. */
@@ -311,7 +312,7 @@ function unapprovedLessons(): { reason: string; fixes: Partial<Record<CheckId, s
   const first = "You approve the lessons first, in Review.";
   const rest = "agents repair what else is listed.";
   if (activation.status === "corrupt") {
-    return { reason: "The approval state of the lessons is damaged.", whole: true, fixes: { "lessons-unverified": first, lessons: `You approve the lessons again, in Review; ${rest}` } };
+    return { reason: pausedWords("lesson", true).why, whole: true, fixes: { "lessons-unverified": first, lessons: `You approve the lessons again, in Review; ${rest}` } };
   }
   if (activation.status === "none") {
     // With only damaged lessons there is nothing to approve.
@@ -388,7 +389,7 @@ export async function loadHealth(now = new Date()): Promise<Health> {
   await single("file-links", "links", "The links between files can't be checked.", () =>
     fileLinks((source, reason) => gaps.push({ source, reason, ids: ["file-links"], whole: false })));
   await single("project-files", "projects", "The project files can't be checked.", projectFiles);
-  await single("activation", "activation", "The activation state can't be read.", () => {
+  await single("activation", "activation", pausedWords("activation", true).why, () => {
     const { status, held } = pendingGroups(WORKSPACE_ROOT);
     if (status === "corrupt") throw new Error(status);
     // Review history doesn't hold these; the reason stands in the row.

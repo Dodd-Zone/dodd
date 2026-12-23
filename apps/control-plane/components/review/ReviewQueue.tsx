@@ -21,7 +21,7 @@ import { forgetTyped } from "@/lib/typed-text";
 import { AtLeast, DecisionsContext, useDecisions, useFollow, type Decisions } from "./decisions";
 import { PausedNotice } from "./PausedNotice";
 import { REVIEW_ITEM, statusOf } from "./ReviewPanel";
-import { DeclineAll, useSeveral } from "./several";
+import { useDeclineAll, useSeveral } from "./several";
 
 const GROUPS: Record<ReviewGroup, Omit<GroupHeaderProps, "children" | "count">> = {
   waiting: { label: "Waiting", level: 2 },
@@ -85,7 +85,7 @@ export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
   const decisions = useDecisions(go);
   const follow = useFollow(decisions);
   const opened = useRecordPanel(useMemo(() => ({ ...REVIEW_ITEM, follow }), [follow]));
-  const several = useSeveral();
+  const several = useSeveral(), decline = useDeclineAll();
   useEffect(() => { latest.current = opened; });
   return (
     <DecisionsContext.Provider value={decisions}>
@@ -97,12 +97,13 @@ export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
         layout={{ lead: several.choosing ? 160 : 128, cells: [0, 128, { width: 72, end: true }, 64], wide: true }}
         skeleton={{ rows: 8, note: true }}
         counts={counted}
-        groups={({ rows }) => (rows.every((r) => r.group === "waiting") ? undefined : { of: (r) => r.group, order: ORDER, keep: "review", folded: ["held"], head: (id, all) => ({ ...GROUPS[id as ReviewGroup], count: all.length }), top: (id, found) => (id === "leftover" ? <DeclineAll rows={found} /> : null) })}
+        groups={({ rows }) => (rows.every((r) => r.group === "waiting") ? undefined : { of: (r) => r.group, order: ORDER, keep: "review", folded: ["held"], head: (id, all) => ({ ...GROUPS[id as ReviewGroup], count: all.length }), top: (id, found) => (id === "leftover" ? decline.all(found) : null) })}
         toolbar={(_, found) => several.toolbar(found)}
-        notes={({ rows, notices, atLeast }, { focusAfter }) => (
+        notes={({ rows, notices, atLeast }, { focusAfter, found }) => (
           <>
             {notices.map((n) => <PausedNotice key={n.id} notice={n} focusAfter={focusAfter} />)}
-            {several.notes}
+            {several.notes(found)}
+            {found.some((r) => r.group === "leftover") ? null : decline.notes}
             <ForgetTyped rows={rows} paused={notices.map((n) => n.kind)} atLeast={atLeast} />
             {rows.length && !atLeast && !rows.some(counted) ? <EmptyState text="Nothing waits for you" /> : null}
           </>

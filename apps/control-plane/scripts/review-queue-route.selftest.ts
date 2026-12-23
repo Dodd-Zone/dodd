@@ -182,7 +182,7 @@ async function main() {
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
-      "@dodd/activation": ["PendingGroup", "currentSetPreview", "pendingGroups", "sha256"], "@dodd/project-context": ["ProjectUpdateSummary"],
+      "@dodd/activation": ["PendingGroup", "SKILL_ROOTS", "currentSetPreview", "pendingGroups", "sha256"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
       "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["isRefused", "loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"],
@@ -202,7 +202,7 @@ async function main() {
       }).replace(/^import "server-only";$/m, "");
       // What is left must hold no import in another form, no call to the outside, and only reads of files and tasks.
       for (const [m] of code.matchAll(/\bimport\b|\brequire\b|\bfrom\s*["']|\bgetBuiltinModule\b|\bfetch\s*\(/g)) found.push(m);
-      for (const [m, name] of code.matchAll(/\bfs\s*(?:\.\s*(\w+)|\[)/g)) if (!["readFileSync", "statSync"].includes(name)) found.push(m);
+      for (const [m, name] of code.matchAll(/\bfs\s*(?:\.\s*(\w+)|\[)/g)) if (!["readFileSync", "readdirSync", "statSync"].includes(name)) found.push(m);
       for (const [m, name] of code.matchAll(/\bstore\s*(?:\.\s*(\w+)|\[)/g)) if (!["settings", "list"].includes(name)) found.push(m);
       return found;
     };
@@ -407,7 +407,7 @@ async function main() {
     }
     // Applying it was interrupted: Decline closes it once Apply can't finish it any more.
     const label = `update:AA/${proposed.id}`, inList = async () => (await loadReviewQueue()).items.find((i) => i.id === label)!, choices = async () => (await inList()).actions.map((a) => a.id);
-    for (const [write, word, holds] of [[() => put(file, "# Notes\nAnother edit.\n"), "Interrupted: the file changed since", "other"], [() => fs.rmSync(at(file)), "A file isn't available", "unknown"], [() => put(file, "x".repeat(1_048_577)), "A file is too large", "unknown"]] as [() => void, string, string][]) {
+    for (const [write, word, holds] of [[() => put(file, "# Notes\nAnother edit.\n"), "Interrupted, and the file changed since", "other"], [() => fs.rmSync(at(file)), "A file isn't available", "unknown"], [() => put(file, "x".repeat(1_048_577)), "A file is too large", "unknown"]] as [() => void, string, string][]) {
       put(`.dodd/knowledge-updates/${proposed.id}.receipt.json`, { status: "intent", nextDigest: proposed.nextDigest });
       assert.deepEqual(await choices(), ["apply"], "the file is as it was: Apply finishes it");
       write();
@@ -1051,6 +1051,22 @@ async function main() {
     for (const n of q.notices) for (const a of n.set.approve) assert.equal(a.commands.length > 0, a.kind === "Check", a.id);
     for (const n of q.notices) { const r = await send(reviewRequest(n.actions[0], { confirm: true })); assert.equal(r.status, 200, `${n.id}: ${JSON.stringify(r.body)}`); }
     assert.deepEqual((await loadReviewQueue()).notices, []);
+    restore(clean);
+  });
+  await check("a folder of skills that can't be opened is named, and no set is offered; one that isn't there is empty", async () => {
+    const clean = snapshot(), skills = path.join(workspace, ".claude", "skills"), { readdirSync } = fs;
+    fs.rmSync(activation.stateFile(workspace));
+    const offered = async (code?: string) => {
+      if (code) fs.readdirSync = ((dir: fs.PathLike, ...rest: []) => { if (path.resolve(String(dir)) === skills) throw Object.assign(new Error(`${code}: made up`), { code }); return readdirSync(dir, ...rest); }) as unknown as typeof fs.readdirSync;
+      syncBuiltinESMExports();
+      try {
+        const q = await loadReviewQueue();
+        return [q.notices.map((n) => n.id), q.unread.filter((u) => u.source === "activation").map((u) => u.reason)];
+      } finally { fs.readdirSync = readdirSync; syncBuiltinESMExports(); }
+    };
+    assert.deepEqual(await offered(), [["activation-paused"], []]);
+    assert.deepEqual(await offered("EACCES"), [[], ["The set of skills, checks and apps to approve can't be read."]]);
+    assert.deepEqual(await offered("ENOENT"), [["activation-paused"], []]);
     restore(clean);
   });
   await check("each broken store is named, without a path; the others are still listed", async () => {
