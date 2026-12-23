@@ -71,7 +71,7 @@ if (mode) {
     console.log("PASS dormant/no migration, exact legacy identity, explicit claims, retries, supersession and withdrawal");
 
     const change = (q: Decision, more: object) => fs.writeFileSync(file(q), JSON.stringify({ ...JSON.parse(fs.readFileSync(file(q), "utf8")), ...more }));
-    for (const more of [{ question: "Drop it on Friday?" }, { options: ["yes", "never"] }, { options: ["no", "maybe"] }, { allow_other: true }, { context: "It can't be undone." }, { asked_by: { kind: "job", ref: "fixture" } }]) {
+    for (const more of [{ question: "Drop it on Friday?" }, { options: ["yes", "never"] }, { options: ["no", "maybe"] }, { allow_other: true }, { context: "It can't be undone." }, { references: ["docs/other.md"] }, { sessions: ["another"] }, { asked_by: { kind: "job", ref: "fixture" } }]) {
       const asked = ask(), bound = { expected: "unanswered", requestId: "shown-request", shown: shownQuestionDigest(asked) };
       change(asked, more);
       for (const act of [() => claimAnswer(stateDir, asked.id, { ...bound, choice: "yes" }), () => claimWithdrawal(stateDir, asked.id, { ...bound, reason: "dismissed" })]) assert.throws(act, DecisionConflictError, JSON.stringify(more));

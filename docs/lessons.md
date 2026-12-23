@@ -671,6 +671,26 @@ decision writes them.
   (docs/dashboard.md, "Review").
 - Without `expected` a decision takes the item as it is stored, as the command line does.
 
+### The owner's notes
+
+A note or reason is at most 800 characters (`NOTE_MAX`); a longer one is refused with a sentence
+that says so, never cut. They are private, like the queue: the tracked outcome of a rejection
+doesn't have them.
+
+- **The reason of a rejection:** `decisionNote` on a candidate (`rejectCandidate`), `outcome.note`
+  on an idea (`rejectProposal`). `decidedBy: "me"` stands beside the time when the owner clicked in
+  the dashboard. Only its own route gives that, after its check of the request; the command line
+  leaves it out. Rejecting a candidate again changes neither.
+- **"Please change this"** (`askCandidateChanges`, `askProposalChanges`) decides nothing: the item
+  waits as before, under the same digest. `changesAsked` holds the last note, its time and the
+  digest of the version it is about (`shown`); `history` holds every one. Read it with
+  `changesAskedOf(kind, item)`: it gives the note only while the item is still that version. When
+  the candidate's source is edited, the revision reads as new, with the note in its history.
+  Agents get the note from `lessons.mjs queue` and `proposals.mjs list` / `show`, which print it
+  with the item while it waits, a held-back one's too; `dodd:improve` and `dodd:maintain` read those
+  and answer it once. Merging another idea into one keeps its note when the note was about
+  the current version.
+
 **Needs you** shows:
 - the number of candidates waiting;
 - lessons that do not validate;
@@ -1139,7 +1159,7 @@ node ops/scripts/lessons.mjs match               # the session-start set
 node ops/scripts/lessons.mjs stats --days 14     # injections per lesson; which never fired
 node ops/scripts/lessons.mjs verify <id>         # last_verified = today
 node ops/scripts/lessons.mjs intake              # what lessons-intake does, once
-node ops/scripts/lessons.mjs queue [--all|--held]  # --held: candidates the weekly budget holds back
+node ops/scripts/lessons.mjs queue [--all|--held]  # pending ones, and held-back ones with a note of yours; --held: all the weekly budget holds back
 node ops/scripts/lessons.mjs admit <cid>         # offer a held-back candidate now, over the budget
 node ops/scripts/lessons.mjs accept <cid> [--id x] [--summary s] [--severity s] [--prompt "a,b"] [--portable]
 node ops/scripts/lessons.mjs accept <cid> --draft-file edits.json  # any draft field: triggers.input, detail, guard

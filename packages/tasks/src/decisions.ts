@@ -39,6 +39,9 @@ export const DecisionInputSchema = z
     allow_other: z.boolean().default(true),
     /** What the user needs to know to answer, in a few lines of markdown. */
     context: z.string().max(2000).optional(),
+    /** What the question rests on. `references`: paths, kept as text and never opened; `sessions`: Claude session ids. */
+    references: z.array(z.string().trim().min(1).max(300)).max(10).optional(),
+    sessions: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
     asked_by: AskerSchema,
   })
   .strict();
@@ -51,6 +54,9 @@ export interface Decision {
   options: string[];
   allow_other: boolean;
   context?: string;
+  /** Paths and session ids the asker named as evidence. Absent when it named none; an older Dodd ignores them. */
+  references?: string[];
+  sessions?: string[];
   asked_by: { kind: "task" | "job" | "session"; ref: string };
   /** A task's question only: the task id its ref named when it was asked, or null
    *  if it named none then. Absent when an older Dodd asked it. */
@@ -210,6 +216,8 @@ export function askDecision(stateDir: string, input: unknown, opts: AskOptions =
     options: f.options,
     allow_other: f.allow_other,
     ...(f.context ? { context: f.context } : {}),
+    ...(f.references?.length ? { references: f.references } : {}),
+    ...(f.sessions?.length ? { sessions: f.sessions } : {}),
     asked_by: f.asked_by,
     ...bound,
     created: new Date().toISOString(),

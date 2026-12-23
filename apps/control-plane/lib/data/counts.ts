@@ -255,8 +255,9 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
     }
   });
   for (const u of shared.updates) {
-    // A set of files that was applied and changed since was decided too.
-    if (u.appliedAt && !isOpen(u)) out.push({ kind: "update", project: projectKey(u.project) ?? u.project, opened: u.createdAt, closed: u.appliedAt, decided: true });
+    // A set of files that was applied and changed since was decided too, and so was a declined update.
+    const closed = u.declined?.at ?? u.appliedAt;
+    if (closed && !isOpen(u)) out.push({ kind: "update", project: projectKey(u.project) ?? u.project, opened: u.createdAt, closed, decided: true });
   }
   return { items: out, failed };
 }
