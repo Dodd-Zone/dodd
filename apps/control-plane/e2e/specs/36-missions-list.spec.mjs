@@ -120,16 +120,17 @@ flow("missions.panel", { server: "empty", kinds: ["phone", "desktop", "tablet", 
   assert.equal(await checkpoints.locator("summary").innerText(), "Retries and backoff · 4 of 9");
   assert.equal(await checkpoints.getByRole("listitem").count(), 9);
   assert.match(await checkpoints.getByRole("listitem").filter({ hasText: "Backoff limits" }).innerText(), /Waits on Choose the retry window/);
-  assert.equal(await checkpoints.getByRole("link", { name: "Classify bank timeouts" }).getAttribute("href"), "/tasks?task=T-0131");
+  assert.equal(await checkpoints.getByRole("link", { name: "Classify bank timeouts" }).getAttribute("href"), "/missions/payouts-reliability?task=T-0131");
+  // On a phone the panel is the page already.
+  if (!phone) assert.equal(await panel(page).getByRole("link", { name: "Open full page" }).getAttribute("href"), "/missions/payouts-reliability");
   assert.equal(await checkpoints.getByRole("link", { name: "Choose the retry window" }).count(), 0, "a step without a task leads nowhere");
   assert.equal(await checkpoints.getByRole("link", { name: "Open in Payments 2027" }).getAttribute("href"), "/roadmaps/payments-2027#stream-retries");
 
   const tasks = section(page, "Open tasks");
   assert.equal(await tasks.getByRole("listitem").count(), 8);
   assert.match((await tasks.getByRole("listitem").first().innerText()).replace(/\s+/g, " "), /^ATLAS-143 Audit idempotency key TTL in webhook worker Agent 3 days overdue Waiting$/);
-  await tasks.getByRole("button", { name: "Show all 9" }).press("Enter");
-  await eventually(async () => assert.equal(await tasks.getByRole("listitem").count(), 9));
-  assert.deepEqual(await section(page, "Linked records").getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["/projects/ATLAS", "/roadmaps/payments-2027", "/library?item=missions%2Fpayouts-reliability%2FREADME.md"]);
+  assert.equal(await tasks.getByRole("link", { name: "All 9 on the mission page" }).getAttribute("href"), "/missions/payouts-reliability#tasks");
+  assert.deepEqual(await section(page, "Linked records").getByRole("link").evaluateAll((all) => all.map((a) => a.getAttribute("href"))), ["/projects/ATLAS", "/roadmaps/payments-2027", "/missions/payouts-reliability#readme"]);
   await expectNotClipped(page);
   await expectAccessible(page);
   if (phone) await expectTargets(page, { scope: ".dodd-panel", allow: ".dodd-row" });
@@ -137,7 +138,7 @@ flow("missions.panel", { server: "empty", kinds: ["phone", "desktop", "tablet", 
   // A task leads back to the mission it was opened from.
   await settled(page);
   await tasks.getByRole("link", { name: "Verify dead-letter queue alert threshold" }).click();
-  await page.waitForURL("**/tasks?task=T-0148");
+  await page.waitForURL("**/missions/payouts-reliability?task=T-0148");
   await page.goBack();
   await heading(page).filter({ hasText: PAYOUTS }).waitFor();
 });

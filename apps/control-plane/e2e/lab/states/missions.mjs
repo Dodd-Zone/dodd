@@ -1,4 +1,6 @@
 // P10, the missions and the open one: the ones of frame 0044.
+import fs from "node:fs";
+import path from "node:path";
 import { settled } from "../../lib/record.mjs";
 import { RETRIES, writeMission, writeMissions } from "../../fixtures/missions.mjs";
 
@@ -41,6 +43,69 @@ export const P10 = {
       expect: "Could not change the status: The file is locked",
     },
     offline: { url: open, act: async ({ page, ctx }) => { await status(page).waitFor(); await ctx.setOffline(true); await hold(page); }, expect: ["Could not change the status: The dashboard did not answer", "Checkpoints by stream"] },
+    "read-only": "waits for a read-only view in the app: there is none yet",
+  },
+};
+
+// P11, one mission on its own page: the one of frame 0054.
+const own = "/missions/payouts-reliability";
+// The frame shows a priority on its task rows; the shared fixture gives none.
+const ranked = (ws) => {
+  writeMissions(ws);
+  const tasks = path.join(ws, "content", "tasks");
+  fs.readdirSync(tasks).filter((f) => f.endsWith(".md")).sort().forEach((f, n) => {
+    const file = path.join(tasks, f);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^status: /m, `priority: "p${(n % 3) + 1}"\nstatus: `));
+  });
+};
+const TEXT = "content/missions/payouts-reliability/README.md";
+const made = (status, word) => ({
+  change: ({ ws }) => { const file = path.join(ws, TEXT); fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^status: .*$/m, `status: ${status}`)); },
+  expect: (page) => page.locator(".dodd-record-header").getByRole("combobox", { name: "Status", exact: true }).filter({ hasText: word }),
+});
+const holdOwn = async (page) => {
+  const button = page.locator(".dodd-record-header").getByRole("combobox", { name: "Status", exact: true });
+  await button.waitFor();
+  await settled(page);
+  await button.press("Enter");
+  await page.getByRole("option", { name: "On hold", exact: true }).click();
+  await page.getByRole("button", { name: "Make it On hold" }).press("Enter");
+};
+const failing = {
+  act: async ({ page }) => { await page.route("**/api/missions/move", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })); await holdOwn(page); },
+  expect: "Could not change the status: The file is locked",
+};
+
+export const P11 = {
+  url: own,
+  write: ({ ws }) => ranked(ws),
+  states: {
+    default: { expect: [FIRST, "Retries and backoff", "Should failed payouts retry at once or on the next business day?", "Keep payouts moving"] },
+    draft: made("draft", "Draft"),
+    active: "the same as the usual state: this mission is active",
+    "on-hold": made("on-hold", "On hold"),
+    complete: made("complete", "Complete"),
+    // What waits is drawn above the tasks and later than they are: a press before that lands beside the row.
+    "task-open": { act: async ({ page }) => { await page.locator("#waiting").getByText("Should failed payouts").waitFor(); await settled(page); await page.locator("#tasks").getByRole("link", { name: "Verify dead-letter queue alert threshold" }).click(); }, expect: (page) => page.locator(".dodd-over > .dodd-panel[data-state='ready']") },
+    "status-fails": failing,
+    "change-fails": failing,
+    offline: { act: async ({ page, ctx }) => { await page.locator(".dodd-record-header").getByRole("combobox").waitFor(); await ctx.setOffline(true); await holdOwn(page); }, expect: "Could not change the status: The dashboard did not answer" },
+    "no-roadmap": { url: "/missions/office-move", expect: "None yet. A checkpoint is a step in a roadmap stream that names this mission." },
+    "files-unreadable": { change: ({ put }) => put(TEXT, "---\ntitle: [\n---\n"), expect: ["Some of this mission can't be read", "It can't be read."] },
+    "waiting-unreadable": { before: (page) => page.route("**/api/ties", (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } })), expect: ["Some of this page can't be read: What waits for you, Agents", FIRST] },
+    loading: "not on this page: its data comes with the page, from files on this PC",
+    empty: { write: ({ put, ws }) => { put("dodd.config.yaml", "moduleRoots: []\n"); writeMission(ws, "Quiet one"); }, url: "/missions/quiet-one", expect: "No task names this mission." },
+    "no-match": "not on this page: nothing is searched or filtered here",
+    "source-unreadable": { change: ({ put, ws }) => put(RETRIES(ws).slice(ws.length + 1), "phases: ["), expect: ["Some of this mission can't be read", "None that can be read"] },
+    unreadable: { change: ({ block }) => block("content/missions"), expect: ["This mission can't be read", "Retry"] },
+    "old-data": { once: true, act: async ({ block, listening }) => { await listening(); block("content/missions"); }, expect: ["This mission can't be read now. What you see is from before.", "Retries and backoff"] },
+    "unknown-record": { url: "/missions/never-there", expect: ["No mission called “never-there”", "All missions"] },
+    long: { change: ({ put }) => put("content/missions/a-long-one/README.md", `---\ntype: mission\ntitle: ${"A mission whose title goes on for as long as anybody could type it ".repeat(3)}${"without-a-place-to-break-".repeat(6)}\nstatus: active\nproject: KITE\n---\n\n# A long one\n\n${"without-a-place-to-break-".repeat(20)}\n`), url: "/missions/a-long-one", expect: "A mission whose title goes on" },
+    one: { write: ({ put, ws }) => { put("dodd.config.yaml", "moduleRoots: []\n"); writeMission(ws, "The only mission", { done: 1, total: 3 }); }, url: "/missions/the-only-mission", expect: "Step 3" },
+    many: {
+      change: ({ put }) => { for (let n = 200; n < 350; n++) put(`content/tasks/T-0${n}-task.md`, `---\nid: T-0${n}\nkey: ATLAS-${n}\nproject: ATLAS\ntitle: Task ${n} of many\nstatus: ${n % 2 ? "done" : "todo"}\nowner: me\nlinks: ["[[payouts-reliability]]"]\n---\n`); },
+      expect: "Task 348 of many",
+    },
     "read-only": "waits for a read-only view in the app: there is none yet",
   },
 };

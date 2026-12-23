@@ -67,6 +67,7 @@ export const ROUTES: readonly string[] = [
   "lessons/candidates",
   "library/events",
   "missions/events",
+  "missions/full",
   "missions/move",
   "missions/record",
   "names",
