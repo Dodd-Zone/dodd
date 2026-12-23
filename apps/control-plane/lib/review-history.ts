@@ -12,7 +12,7 @@ import type { Decision } from "@dodd/tasks";
 import { groupName, KIND_WORD } from "@/lib/activation-view";
 import { REVIEW_KINDS, type ReviewKind } from "@/lib/review-queue";
 
-/** "declined" and "kept" are names only: no store records either yet. */
+/** "kept" is a name only: no store records it yet. */
 export type ReviewOutcome = "answered" | "approved" | "applied" | "rejected" | "kept" | "withdrawn" | "merged" | "declined" | "task" | "lesson" | "issue" | "done" | "archived";
 
 export interface ReviewHistory {
@@ -107,8 +107,8 @@ export function candidateRow(item: QueueItem, byPage: boolean): ReviewHistoryRow
   const into = item.status === "rejected" ? null : item.lesson ?? null;
   return row("candidate", item.cid, {
     title: item.draft.title, outcome: item.status === "accepted" ? "approved" : item.status,
-    detail: into ? `into lesson ${into}` : null, target: into ? lessonTarget(into) : null,
-    decidedAt: item.decidedAt, decidedBy: byPage ? "me" : null,
+    detail: into ? `into lesson ${into}` : item.decisionNote ?? null, target: into ? lessonTarget(into) : null,
+    decidedAt: item.decidedAt, decidedBy: byPage || item.decidedBy === "me" ? "me" : null,
   });
 }
 
@@ -148,6 +148,16 @@ export function updateRow(u: AppliedUpdate, project: string | null): ReviewHisto
   });
 }
 
+export interface DeclinedUpdate { id: string; project: string; reason: string; declinedAt: string; decidedBy?: string; why?: string }
+
+/** A knowledge update that was closed without applying it, with the owner's reason. */
+export function declinedRow(u: DeclinedUpdate, project: string | null): ReviewHistoryRow {
+  return row("update", `${u.project}/${u.id}`, {
+    title: u.reason, project: project ?? u.project, outcome: "declined", decidedAt: u.declinedAt, decidedBy: u.decidedBy === "me" ? "me" : null, detail: u.why,
+    target: { label: "Declined change", href: `/review/updates?${new URLSearchParams({ project: u.project, proposalId: u.id })}` },
+  });
+}
+
 /** An idea that left the queue. `task` finds a task by its id, `title` another idea's title. */
 export function proposalRow(item: ProposalItem, task: (ref: string) => { id: string; label: string } | null, title: (cid: string) => string | null): ReviewHistoryRow | null {
   const { status, outcome = {} } = item;
@@ -164,7 +174,7 @@ export function proposalRow(item: ProposalItem, task: (ref: string) => { id: str
     done: { detail: outcome.note || ref || null, target: to ?? (url ? { label: "Where it is built", href: url } : null) },
   };
   if (!Object.hasOwn(by, status)) return null;
-  return row("proposal", item.cid, { title: item.draft.title, outcome: status, ...by[status], decidedAt: item.decided });
+  return row("proposal", item.cid, { title: item.draft.title, outcome: status, ...by[status], decidedAt: item.decided, decidedBy: item.decidedBy === "me" ? "me" : null });
 }
 
 export interface ArchivedRequest { source: string; sourceLabel: string; key: string; title: string; ask: string | null; url: string | null; archivedAt: string }

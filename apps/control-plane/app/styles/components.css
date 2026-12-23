@@ -192,7 +192,7 @@
    this shape and keep their own status colors. */
 .badge, .sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag,
 .jtag, .tk-chip, .tk-token, .ss-tag, .rm-pill, .rm-you,
-.rm-live-pill, .rm-pr-badge, .rm-tag, .inv-status, .inv-ticket, .tc-kind, .act-area,
+.rm-live-pill, .rm-pr-badge, .rm-tag, .inv-status, .inv-ticket, .tc-kind,
 .tk-tag, .tk-pill, .sd-toolchip, .td-now-tag, .td-kind, .td-cont-state, .mr-status, .c-tag {
   --c: var(--fg-2);
   --t: var(--surface-2);

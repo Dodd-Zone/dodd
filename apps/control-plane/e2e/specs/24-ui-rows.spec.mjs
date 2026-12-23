@@ -4,6 +4,7 @@ import { describe } from "node:test";
 import { examplesPage } from "../../../../packages/ui/scripts/examples-page.mjs";
 import { checkOn, rgb, style } from "../lib/examples.mjs";
 import { openExamples, ORIGIN } from "../lib/open-examples.mjs";
+import { eventually } from "../lib/page.mjs";
 
 const check = checkOn("row", "row-preset", "group-header", "disclosure");
 
@@ -421,7 +422,7 @@ describe("Rows", { concurrency: true }, () => {
       const at = await centre(row.locator(part));
       await page.evaluate(() => { history.replaceState(null, "", "/"); globalThis.doddEvents.length = 0; }); // setting the hash would scroll
       await page.mouse.click(...at);
-      assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open #n-3"], "#n-3"], part);
+      await eventually(async () => assert.deepEqual([await events(), await page.evaluate(() => location.hash)], [["open #n-3"], "#n-3"], part));
       for (const how of ["ctrl", "middle"]) {
         if (how === "ctrl") await page.keyboard.down("Control");
         const [tab] = await Promise.all([page.context().waitForEvent("page"), page.mouse.click(...at, { button: how === "middle" ? "middle" : "left" })]);
