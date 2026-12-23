@@ -312,7 +312,7 @@ export function loadLessons(ws, { useCache = true } = {}) {
   const pending = [];
   const activation = state.status === "ok" ? { status: "ok", baselineAt: state.baselineAt } : state.status === "corrupt" ? { status: "corrupt", error: state.error } : { status: "none", paused: 0 };
   if (state.status === "corrupt") {
-    problems.push({ id: ACTIVATION_PROBLEM_ID, errors: [`the lesson approval state .dodd/lessons/activations.json is damaged (${state.error}): no lesson is injected, guards included, until a person approves the current lessons on the dashboard (Lessons > Pending); the damaged file is kept beside the new one for review`], warnings: [] });
+    problems.push({ id: ACTIVATION_PROBLEM_ID, errors: [`the lesson approval state .dodd/lessons/activations.json is damaged (${state.error}): no lesson is injected, guards included, until a person approves the current lessons on the dashboard (Review); the damaged file is kept beside the new one for review`], warnings: [] });
   }
   const entryOf = (name) => (state.status === "ok" && Object.hasOwn(state.lessons, name) ? state.lessons[name] : undefined);
   /** Serve the approved fields of `entry` for a pending change or removal. */
