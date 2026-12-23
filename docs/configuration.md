@@ -49,8 +49,8 @@ jobs:
     enabled: false
     cron: "30 9 * * 1-5"   # schedule override, five fields
     timezone: Europe/London # the zone that schedule is read in
-    category: Briefings    # the kind of work, a tag and filter on System > Jobs (display.category)
-    group: Morning         # the section System > Jobs files it under here (display.group, else its module)
+    category: Briefings    # the kind of work, the groups on System > Jobs (display.category)
+    group: Morning         # the jobs it belongs with, shown in the open job (display.group, else its module)
     note: costs ~$3 a run  # why it is set this way here, shown on System > Jobs
 
 scheduler:
@@ -99,15 +99,14 @@ names. These add to a built-in list (`ci`, `sla`, `rca`, `ui`, `api`, `qa`,
 
 **`jobs.<name>.note`**: why the job is set as it is on this install, usually why
 it is switched off ("costs ~$3 a run; inbound-fetch replaces it"), at most 300
-characters. System > Jobs shows it on the job's row and edits it in the detail
-panel.
+characters. System > Jobs finds it with the search and edits it in the open job.
 
 **`jobs.<name>.category`**: replaces the definition's `display.category`, the
-kind of work the job does (a tag and a filter on System > Jobs). Read on every
+kind of work the job does (the groups inside a source on System > Jobs). Read on every
 request.
 
-**`jobs.<name>.group`**: replaces the job's group, the context System > Jobs
-files it under inside its source: the definition's `display.group`, else its
+**`jobs.<name>.group`**: replaces the job's group, which the open job on
+System > Jobs shows: the definition's `display.group`, else its
 module ([jobs.md](jobs.md), "display"). At most 40 characters. Read on every
 request.
 
@@ -150,9 +149,12 @@ request.
   not know with a non-zero exit.
 - **`dodd start`** prints `Starting Dodd` before it reads the config (not with `--plan` or
   `--json`). It runs the adapter's `check` first and runs `start` only after `ready`. A
-  refusal prints the state word (`busy`, `receipt-missing`, `receipt-stale`,
-  `config-error`) on stdout, and the reason and the adapter's own error text on stderr, with
-  secrets masked. A `check` that leaves a process holding stderr makes `start` wait 15 seconds.
+  refusal prints the state word (`busy`, `receipt-missing`, `receipt-stale`, `config-error`,
+  or `ready` when `check` said it and then failed) on stdout, and the reason and the adapter's
+  own error text on stderr, with secrets and local paths masked. For a missing or old build it
+  also prints the command that helps, and does not mask that command itself: the module's `buildEntry`, or without one the adapter's
+  `check`, which should say how to build. A `check` that leaves a process holding stderr makes
+  `start` wait 15 seconds.
 - **Optional file `launch-adapter.json`**, beside the adapter's entry:
   `{"schema":"dodd.launch-adapter/1","checksOnStart":true}`. `dodd start` then runs the
   adapter once, without the separate `check`. Core reads it only when the pack is a
@@ -162,7 +164,10 @@ request.
   separate check stays. Declare it only when `start` makes every check `check` makes
   before it starts anything: on a refusal it prints the same state word alone on a stdout
   line and the reason on stderr, exits with the code `check` would, and leaves no process
-  or port behind. `check` and `prepare` are unchanged. Older cores ignore the file.
+  or port behind. Core passes that `start`'s output through as it is, without masking, and
+  sets it no time limit: the launcher keeps secrets out of it and limits the time of its own
+  checks. Other keys in the file are ignored. `check` and `prepare` are unchanged. Older cores
+  ignore the file.
 - **Optional verb `status`**, for `dodd status`: print one JSON object on stdout within ten
   seconds and exit 0, without changing anything:
   `{"schema":"dodd.adapter-status/1","components":[{"name":"tunnel","state":"running","pid":1234,"port":null,"uptimeMs":60000,"detail":null}]}`.
