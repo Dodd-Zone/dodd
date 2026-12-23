@@ -107,7 +107,7 @@ flow("review.list", both, async ({ page, phone, go }) => {
   await tabs.getByRole("link", { name: "History" }).click();
   await page.waitForURL("**/review?tab=history");
   await eventually(async () => assert.equal(await tabs.getByRole("link", { name: "History" }).getAttribute("aria-current"), "page"));
-  await page.getByRole("region", { name: "History register" }).waitFor();
+  await group(page, "Owner actions of roadmaps").waitFor({ state: "detached" }); // what it lists: 38-review-history.spec.mjs
 });
 
 flow("review.address", desktop, async ({ page, go }) => {
@@ -408,13 +408,14 @@ flow("review.elsewhere", both, async ({ page, ctx, phone, go }) => {
   await tab.close();
   await press(page, "Yes");
   await said(page).filter({ hasText: /Already decided .*\. Nothing was written again/ }).waitFor();
+  assert.equal(new URL(await bar(page).getByRole("link", { name: "Open in History" }).getAttribute("href"), dashboard.base).searchParams.get("item"), id, "the way to what was decided");
   await eventually(async () => assert.equal(await row(page, `Melon ${n}`).count(), 0, "the row is gone"));
 
   // From a link: it says so in place of the choices, with a way on.
   await go(at(id));
   await panel(page).getByText(/^It was decided/).waitFor();
   assert.equal(await bar(page).count(), 0);
-  await panel(page).getByRole("link", { name: "Open History" }).waitFor();
+  await panel(page).getByRole("link", { name: "Open in History" }).waitFor();
 });
 
 flow("review.once", desktop, async ({ page, go }) => {
@@ -499,6 +500,31 @@ flow("review.fail", both, async ({ page, phone, go }) => {
 });
 
 // The whole dashboard is away, not only the answer: the page and the note stay, and the decision goes through once it is back.
+flow("review.focus", desktop, async ({ page, go }) => {
+  // The name of a file goes out of view with the Summary.
+  const change = (await queue()).items.find((i) => i.kind === "update" && i.decidable);
+  await go(at(change.id));
+  await button(page, "Decline").waitFor();
+  await settled(page);
+  await panel(page).locator(".dodd-panel-section").filter({ has: page.getByRole("heading", { name: /^Files/ }) }).getByRole("button").first().press("Enter");
+  await eventually(() => assert.equal(query(page).get("pane"), "compare"));
+  const tab = panel(page).getByRole("tab", { name: /Compare files/ });
+  await eventually(async () => assert.deepEqual([await tab.getAttribute("aria-selected"), await tab.evaluate((e) => e === document.activeElement)], ["true", true], "the focus is on the tab that shows"));
+
+  // Whoever has left the decision isn't pulled to the next item.
+  const ids = [2, 1].map((i) => addQuestion(ws, `sloe${i}`, `Sloe, part ${3 - i}?`, { hours: i }));
+  await go(url("?q=sloe"));
+  await openRow(page, "Sloe, part 1");
+  await press(page, "Yes");
+  await said(page).waitFor();
+  const menu = page.locator('nav a[href="/projects"]').first();
+  await menu.focus();
+  await page.waitForTimeout(2600); // longer than the words stand
+  assert.deepEqual([query(page).get("item"), await menu.evaluate((e) => e === document.activeElement)], [ids[0], true]);
+  await button(page, "Next · 1 waiting").click();
+  await opened(page, ids[1], "Sloe, part 2");
+});
+
 flow("review.away", desktop, async ({ page, go }) => {
   const id = addIdea(ws, "p-nut-c", "Nut idea");
   await go(at(id));
@@ -568,8 +594,12 @@ flow("review.broken", both, async ({ page, phone, go }) => {
     await panel(page).getByText("This item can't be read now. What you see is from before.").waitFor();
     assert.equal(await button(page, "Reject").getAttribute("aria-disabled"), "true");
   } finally { put(ws, file, whole); }
-  await panel(page).getByRole("button", { name: "Retry" }).press("Enter");
-  await eventually(async () => assert.equal(await button(page, "Reject").getAttribute("aria-disabled"), null));
+  // A read that was on its way can find the file whole already: then there is nothing to try again.
+  const retry = panel(page).getByRole("button", { name: "Retry" });
+  await eventually(async () => {
+    if (await retry.count()) await retry.press("Enter", { timeout: 1000 });
+    assert.equal(await button(page, "Reject").getAttribute("aria-disabled"), null);
+  });
 });
 
 flow("review.gone", desktop, async ({ page, go }) => {
@@ -772,6 +802,12 @@ flow("review.page", both, async ({ page, phone, go, shot }) => {
   await press(page, "Accept");
   await panel(page).getByText("This item doesn't wait any more, and nothing records a decision about it.").waitFor();
   await whatWaits.waitFor();
+  // A link from 0.65.0, in the list and as an address of its own: the item, under its name of today.
+  const change = (await queue()).items.find((i) => i.kind === "update" && i.decidable), [, project, ref] = /^update:([^/]+)\/(.+)$/.exec(change.id);
+  await go(at(`update:${project}:${ref}`));
+  await opened(page, change.id, change.title);
+  await go(`${dashboard.base}/review/update/${project}:${ref}`);
+  await heading(page).filter({ hasText: change.title }).waitFor();
   // A kind that isn't one: the page for an address that leads nowhere (its loading screen was sent before, so the status is 200).
   await page.goto(`${dashboard.base}/review/nonsense/x`);
   await page.getByRole("heading", { name: /not found/i }).first().waitFor();

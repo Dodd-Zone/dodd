@@ -593,6 +593,9 @@ flow("jobs.unreadable", desktop, async ({ page, go }) => {
     await shownRun(page).getByText("This run kept no log.").waitFor();
     await page.keyboard.press("Escape");
     await panel(page).waitFor({ state: "detached" });
+    // A closed panel lets the page read itself again: with a repaired file the notice could go before Retry is pressed. A page just opened doesn't.
+    await go(url());
+    await page.getByText("1 job can't be read: lessons-digest").waitFor();
     fs.writeFileSync(file, good);
     await retry();
     await eventually(async () => assert.equal(await page.getByText("can't be read").count(), 0));

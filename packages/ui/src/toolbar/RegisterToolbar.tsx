@@ -42,6 +42,8 @@ export interface RegisterToolbarProps {
   /** "24 of 61". `null` is a number that could not be read. Without `shown` there is no count, without `total` only that one. */
   shown?: number | null;
   total?: number | null;
+  /** There may be more than `total`, because something could not be read: "24 of 61+", said as "24 of at least 61". */
+  atLeast?: boolean;
   /** The count is announced and not drawn: what stands under the toolbar shows numbers of its own, such as a board. */
   countUnseen?: boolean;
   /** The View switch. */
@@ -64,7 +66,7 @@ const isShown = (e: Element | null | undefined): e is HTMLElement => e instanceo
  * Register toolbar: search, filters, sort and count of a list. The values are the host's. In a narrow place the filters fold behind one button.
  * Style it with `toolbar.css`, `button.css`, `field.css`, `focus.css` and the CSS of what it holds.
  */
-export function RegisterToolbar({ label, search, filters = [], sort, active, onClear, shown, total, countUnseen = false, view, action, more, onSelect, selection, variant = 'flat', className }: RegisterToolbarProps): ReactElement {
+export function RegisterToolbar({ label, search, filters = [], sort, active, onClear, shown, total, atLeast = false, countUnseen = false, view, action, more, onSelect, selection, variant = 'flat', className }: RegisterToolbarProps): ReactElement {
   const controls = filters.length + (sort ? 1 : 0);
   if (controls > MOST_CONTROLS) throw new Error(`RegisterToolbar: at most ${MOST_CONTROLS} filters, the order counted as one, not ${controls}`);
   const id = useId();
@@ -98,7 +100,9 @@ export function RegisterToolbar({ label, search, filters = [], sort, active, onC
 
   const n = countOf(shown);
   const all = countOf(total);
-  const count = shown === undefined ? '' : n === undefined ? NO_TEXT : total === undefined ? String(n) : `${n} of ${all ?? NO_TEXT}`;
+  const least = atLeast && n !== undefined && (total === undefined || all !== undefined);
+  const counted = (before: string, after: string) => (shown === undefined ? '' : n === undefined ? NO_TEXT : total === undefined ? `${before}${n}${after}` : `${n} of ${before}${all ?? NO_TEXT}${after}`);
+  const count = counted('', least ? '+' : '');
   const picked = `${countOf(selection?.count) ?? 0} selected`;
   const clear = onClear ? <Button variant="quiet" onClick={onClear}>Clear</Button> : null;
   return (
@@ -149,7 +153,7 @@ export function RegisterToolbar({ label, search, filters = [], sort, active, onC
         </div>
       ) : null}
       {/* One place that says both numbers, always there, so that a change is announced. */}
-      <span data-part="live" role="status">{selecting ? picked : count ? (n === undefined ? 'Count unavailable' : `${count} shown`) : ''}</span>
+      <span data-part="live" role="status">{selecting ? picked : count ? (n === undefined ? 'Count unavailable' : `${counted(least ? 'at least ' : '', '')} shown`) : ''}</span>
     </div>
   );
 }
