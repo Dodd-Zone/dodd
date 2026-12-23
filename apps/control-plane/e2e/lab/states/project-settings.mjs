@@ -35,6 +35,7 @@ export const P20 = {
     },
     "wrong-input": { act: async ({ page }) => { await field(page, /^Name/).fill("Webhook delivery"); await save(page); }, expect: ["Webhook delivery already names the project ORBIT", "Could not save: see the name"] },
     conflict: {
+      once: true,
       act: async ({ page, put }) => { await describe(page); put(FILE, FULL.replace("Payouts, refunds and bank connectors", "Words of an agent")); await save(page); },
       expect: "The description is now “Words of an agent”",
     },
