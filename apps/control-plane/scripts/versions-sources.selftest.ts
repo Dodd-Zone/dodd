@@ -168,12 +168,11 @@ async function main() {
     }
     // A registry that has lost the very word for the packs: the pack host takes every pack as on, and the page says why.
     await breaks({ rel: ".dodd/machine.yaml", named: /\.dodd\/machine\.yaml/, never: (p) => assert.equal(row(p, CONTRACT_PACK_ID)?.state.kind, first.rows.find((r) => r.id === CONTRACT_PACK_ID)!.state.kind) }, ["damaged"], good);
-    // The settings are kept as they were read until the file is saved again: rights that were repaired need that, and the page says so.
+    // Settings that were saved and could not be opened since: once the rights are repaired the page is right again, without another save.
     if (canDeny) {
       const file = path.join(ws, "dodd.config.yaml");
       const { mode } = fs.statSync(file);
-      const saved = (minutes: number) => fs.utimesSync(file, new Date(), new Date(Date.now() - minutes * 60_000));
-      saved(3);
+      fs.utimesSync(file, new Date(), new Date(Date.now() - 3 * 60_000));
       fs.chmodSync(file, 0);
       try {
         const page = await loadVersionsPage();
@@ -183,9 +182,7 @@ async function main() {
       } finally {
         fs.chmodSync(file, mode);
       }
-      assert.match(JSON.stringify((await loadVersionsPage()).partial), /can be read again.*Save the file once/);
-      saved(2);
-      assert.equal(shape(await loadVersionsPage()), good, "right again once it is saved");
+      assert.equal(shape(await loadVersionsPage()), good, "right again once it can be read");
     }
     // A module folder inside a pack that can't be opened.
     if (canDeny) await breaks({ rel: `${GIT_AT}/modules/${GIT}`, folder: true, named: /the folder of the module fx-charts/, never: (p) => assert.equal(p.about[GIT]?.kind, "unread") }, ["rights"], good);

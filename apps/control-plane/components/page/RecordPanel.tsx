@@ -135,7 +135,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const away = useRef(() => {});
   useEffect(() => { away.current = close ?? (() => router.push(kind.all.href)); });
   const inTrash = trashed !== undefined;
-  const context = useMemo(() => ({ id, title, param, read: again, current, trashed: inTrash, leave: () => away.current(), footer }), [id, title, param, again, current, inTrash, footer]);
+  const context = useMemo(() => ({ id, title, param, read: again, current, gone, trashed: inTrash, leave: () => away.current(), footer }), [id, title, param, again, current, gone, inTrash, footer]);
   const renaming = useChangeOf(context);
   const restoring = useChangeOf(context);
   const rename = record ? kind.rename?.(record) : undefined;
