@@ -56,6 +56,7 @@ main > section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(
 .ex-mark > [data-part='label'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ex-compare-panel { --compare-max-height: 320px; width: min(710px, 100%); }
 .ex-code-panel { --code-max-height: 160px; }
+.ex-board-many { --board-height: 460px; }
 .ex-log-panel { --log-max-height: 240px; }
 .ex-transcript-panel { --transcript-max-height: 360px; }
 .ex-still { --panel-height: 520px; width: 520px; max-width: 100%; border: 1px solid var(--dodd-color-separator); border-inline-start: 0; }

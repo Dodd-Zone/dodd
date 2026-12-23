@@ -76,6 +76,7 @@ export { diffLines, type DiffLine, type LineDiff, type LineKind } from './compar
 export { Log, type LogProps } from './log/Log.tsx';
 export { Transcript, type ToolCall, type TranscriptEntry, type TranscriptProps } from './transcript/Transcript.tsx';
 export { usePressGuard } from './use-press-guard.ts';
+export { useSavedWords } from './use-saved-words.ts';
 export { Button, BUTTON_VARIANTS, type ButtonProps, type ButtonVariant } from './button/Button.tsx';
 export { TextLink, type TextLinkProps } from './text-link/TextLink.tsx';
 export { textLinkHtml, isSafeHref, TEXT_LINK_KINDS } from './text-link/tree.ts';
@@ -112,5 +113,6 @@ export { DatePicker, type DatePickerProps } from './date-picker/DatePicker.tsx';
 export { PathPicker, type PathListing, type PathPickerProps } from './path-picker/PathPicker.tsx';
 export { ColourField, type ColourFieldProps } from './colour-field/ColourField.tsx';
 export { EditableCollection, type CollectionItem, type EditableCollectionProps } from './editable-collection/EditableCollection.tsx';
+export { Board, type BoardCard, type BoardColumn, type BoardProps } from './board/Board.tsx';
 export { ScheduleEditor, type ScheduleEditorProps } from './schedule-editor/ScheduleEditor.tsx';
 export { TimePicker, type TimePickerProps } from './time-picker/TimePicker.tsx';

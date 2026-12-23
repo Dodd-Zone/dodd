@@ -1,7 +1,7 @@
 // Client side of Tasks: API calls and date helpers.
 // No server imports; @dodd/tasks is used for types and its client-safe date helpers (derive).
 
-import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef } from "@dodd/tasks";
+import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef, TaskNotMoved } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
 import { isCalendarDate } from "@dodd/tasks/derive";
 
@@ -62,7 +62,7 @@ export function getTaskSettings(): Promise<{ settings: LoadedSettings; links: Li
   return send("/api/tasks/settings", { method: "GET" });
 }
 
-export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number }> {
+export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; notMoved: TaskNotMoved[] }> {
   return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap }) });
 }
 
@@ -112,10 +112,6 @@ export function deleteInboxNote(id: string): Promise<{ trashedAs: string }> {
   return send(`/api/inbox/note?id=${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export function listTaskComments(id: string): Promise<{ comments: TaskComment[] }> {
-  return send(`/api/tasks/${encodeURIComponent(id)}/comments`, { method: "GET" });
-}
-
 /** From the dashboard, so the comment is yours ("me"). */
 export function addTaskComment(id: string, text: string): Promise<TaskComment> {
   return send(`/api/tasks/${encodeURIComponent(id)}/comments`, { method: "POST", body: JSON.stringify({ text }) });
@@ -153,9 +149,4 @@ export function dueLabel(due: string | undefined, today = localDate()): string {
   if (days < 0) return days === -1 ? "1 day late" : `${-days} days late`;
   if (days < 7) return DAYS_SHORT[d.getDay()];
   return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}${d.getFullYear() !== t.getFullYear() ? " " + d.getFullYear() : ""}`;
-}
-
-/** The command that hands an AI-covered task to an agent you start yourself. */
-export function launchCommand(t: Pick<Task, "id" | "title">): string {
-  return `claude "Work on Dodd task ${t.id} (${t.title.replace(/"/g, "'")}). Read it with the Dodd task_get tool or content/tasks/${t.id}-*.md, follow its Brief, and update its status and notes when done."`;
 }

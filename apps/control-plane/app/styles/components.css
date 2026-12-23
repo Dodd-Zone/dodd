@@ -195,9 +195,7 @@
    Running blue, Blocked or Failed coral, Waiting or Late amber, Done or Applied
    emerald, Protected violet, Off a muted tint. Existing page tags share
    this shape and keep their own status colors. */
-.badge, .sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag,
-.jtag, .tk-chip, .tk-token, .inv-status, .inv-ticket, .tc-kind,
-.tk-tag, .tk-pill, .mr-status, .c-tag {
+.sev-chip, .kind-chip, .status-badge, .pill, .s-chip, .rv-chip, .ib-state-tag, .jtag, .inv-status, .inv-ticket, .tk-tag, .mr-status, .c-tag {
   --c: var(--fg-2);
   --t: var(--surface-2);
   display: inline-flex;

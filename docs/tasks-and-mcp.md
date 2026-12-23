@@ -21,6 +21,34 @@ and writes using a healthy project's stable key can proceed. A write targeting
 the invalid project or an ambiguous label reports the workspace-relative manifest
 path. Project-context validation also reports that file.
 
+A save that drops a status, priority or project moves the tasks that used it:
+to the replacement, else to the default status, no priority or no project. A
+project that only gets a new name keeps its tasks. A label that is free text is
+never touched.
+
+A task that can't be moved stops no other one. After the moves the tasks are read
+once more, and every task that still holds a removed value is named in
+`notMoved` with where it was to go: the file is in use or damaged, the task was
+changed or made during the save, or the file is not the one of the id it names.
+Nothing is stored for later: **send the same `remap` again** to finish. The remap
+may name ids and labels no setting has any more; a project entry with `""` as its
+target clears the label. Add each `notMoved` project `from` as an entry when a
+task stores something other than the removed key. A save that was cut short after
+writing the settings is finished the same way, with the same body.
+
+A `settings.yaml` that is there and is not a good file (empty, zero bytes, not
+UTF-8, not a mapping, a list that isn't one, not allowed, a file in place of
+`content/tasks`) is named. Until it is repaired, no save and no "Add project"
+writes over it, no task is made and no task gets another project; everything else
+about a task still works. A missing file, or one with only comments, is good.
+
+`GET /api/tasks/usage` counts how tasks use the settings. A source it can't read
+is named in `unread`. While `settings.yaml` can't be used, tasks are counted by
+the ids they name, nothing is called unknown and `withoutProject.open` is null.
+While the settings, the projects folder or a `project.yaml` can't be read, no
+project label is called unknown. While the tasks folder can't be read, there are
+no numbers.
+
 `packages/tasks` (`@dodd/tasks`) owns these formats. The dashboard, MCP
 and local CLI use the same task library:
 

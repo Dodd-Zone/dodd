@@ -8,7 +8,8 @@ import { projectTab } from "@/lib/pages/project-tab";
 import { whyUnread } from "@/lib/pages/unread";
 import { readCapabilities, type ReadCapabilities } from "@/lib/project-app-api";
 import type { ProjectSettingsForm } from "@/lib/project-settings-form";
-import { customTabs, hasApp } from "../custom";
+import { customTabs } from "../custom";
+import { hasApp } from "../custom/load";
 import { SettingsTab } from "./SettingsTab";
 
 /** What goes with a project that is only in the task settings. */

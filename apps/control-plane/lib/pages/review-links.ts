@@ -15,6 +15,6 @@ export function itemHref(id: string, query = new URLSearchParams()): string {
 /** The queue, with the filter that an item's page was opened from. */
 export const queueHref = (query: URLSearchParams) => `/review${kept(query, FILTER)}`;
 
-export function reviewHref(kind: "candidate" | "lesson", ids: readonly string[] = []): string {
+export function reviewHref(kind: "candidate" | "lesson" | "feedback", ids: readonly string[] = []): string {
   return `/review?${new URLSearchParams({ kind, ...(ids.length === 1 ? { item: `${kind}:${ids[0]}` } : {}) })}`;
 }

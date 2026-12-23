@@ -106,8 +106,12 @@ small { font-size: var(--text-label-sm); }
    counts, times, ids, due dates and numeric cells (DESIGN.md, "Type").
    Family only: each class keeps its own size and colour. */
 time,
-.s-count, .tab-count, .tk-count, .tbl-group-count,
-.tbl-num, .tc-when, .ac-row-when, .supersede-date, .badge-due {
+.s-count,
+.tab-count,
+.tbl-group-count,
+.tbl-num,
+.ac-row-when,
+.supersede-date {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
