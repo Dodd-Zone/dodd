@@ -141,6 +141,12 @@ async function main() {
     assert.equal(byId(problems, "reports-unread").items[0].title, "Old report");
   });
 
+  await check("who fixes it: only what the report of the monthly maintenance names is left to it", () => {
+    const monthly = problems.checks.filter((c) => /monthly maintenance/.test(c.fixes)).map((c) => c.id);
+    assert.deepEqual(monthly, ["session-logs", "vault-sources", "lessons", "known-issues"]);
+    for (const id of ["wiki-links", "file-links", "mission-status", "roadmaps", "project-files"]) assert.match(byId(problems, id).fixes, /^An agent repairs .* when you ask\.$/, id);
+  });
+
   await check("without problems everything passes and the counts add up", () => {
     const clean = read(workspace({ "CLAUDE.md": "Rules.\n", "content/missions/alpha/README.md": md("title: Alpha\nstatus: active", "Fine.\n") }));
     assert.deepEqual(clean.checks.filter((c) => c.group !== "passing" || c.count !== 0 || c.severity !== "ok"), []);
