@@ -69,7 +69,7 @@ check("destinations open the right pages", () => {
 check("destination tabs in the frames' order", () => {
   const { destinations } = resolveNav();
   assert.deepEqual(kids(destinations, "work"), ["tasks", "missions", "roadmaps", "inbox", "inbound"]);
-  assert.deepEqual(kids(destinations, "knowledge"), ["library", "lessons", "proposals", "next", "health"]);
+  assert.deepEqual(kids(destinations, "knowledge"), ["library", "lessons", "proposals", "health"]);
   assert.deepEqual(kids(destinations, "activity"), ["sessions", "feed"]);
   assert.deepEqual(kids(destinations, "system"), ["jobs", "versions", "providers"]);
   assert.deepEqual(kids(destinations, "today"), []);
@@ -194,7 +194,7 @@ check("More (0186) lists the pages of the destinations that are not tabs", () =>
   const sections = moreSections(destinations);
   assert.deepEqual(sections.map((s) => s.id), ["projects", "knowledge", "activity", "system"], "Today, Review and Work are tabs");
   const flat = sections.flatMap((s) => s.entries.map((e) => e.href));
-  assert.deepEqual(flat, ["/projects", "/library", "/library/lessons", "/library/proposals", "/library/next", "/library/health", "/sessions", "/activity", "/system", "/system?tab=versions", "/system?tab=providers"]);
+  assert.deepEqual(flat, ["/projects", "/library", "/library/lessons", "/library/proposals", "/library/health", "/sessions", "/activity", "/system", "/system?tab=versions", "/system?tab=providers"]);
   const noReview = moreSections(destinations.filter((d) => d.id !== "review"));
   assert.ok(noReview.some((s) => s.id === "review") === false && noReview[0].id === "projects");
   const withoutTabs = moreSections(destinations.filter((d) => d.id !== "review" && d.id !== "work"));
