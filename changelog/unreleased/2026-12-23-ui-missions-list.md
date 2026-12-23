@@ -13,4 +13,3 @@ summary: "Missions is a list like the others, and a mission's status can be chan
   the checkpoints, where a step says what it waits on.
 - A file that can't be read is named on the page, and the rest of the page stays.
 - When nobody touches a list over midnight, "today" and "overdue" follow the new day.
-- `GET /api/ties` also says since when an item waits, who asked, and when an agent began.

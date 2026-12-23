@@ -2,22 +2,27 @@
 
 // The Review page (frame 0037, phone 0039): everything that waits for a decision, the one that waits longest on top. A row opens the item
 // beside the list, where it is decided (ReviewPanel.tsx), and the owner's action of a roadmap its task or the roadmap. The groups under
-// these two are for information and aren't counted.
+// these two are for information and aren't counted. Several can be rejected or closed at once (several.tsx), and what is paused is approved at its
+// notice (PausedNotice.tsx).
 // Pinned by scripts/review-page.selftest.ts and e2e/specs/38-review-list.spec.mjs.
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { EmptyState, InlineAlert, Key, LinkButton, RiskMark, Row, RowFact, Tag, Time, type GroupHeaderProps } from "@dodd/ui";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { EmptyState, Key, RiskMark, Row, RowFact, Tag, Time, type GroupHeaderProps } from "@dodd/ui";
 import { ListPage, type RowClock } from "@/components/page/ListPage";
 import { useRecordPanel } from "@/components/page/RecordPanel";
 import type { Loading } from "@/components/page/use-page-view";
 import { NONE } from "@/lib/filter-params";
 import { choose, search, several, type ListFields } from "@/lib/pages/list-spec";
 import type { ReviewPage, ReviewRow } from "@/lib/pages/review";
-import { followed } from "@/lib/review-decision";
-import { COUNTED, KIND_NAMES, REVIEW_KINDS, type ReviewGroup, type ReviewNotice, type WaitingKind } from "@/lib/review-queue";
-import { AtLeast, DecisionsContext, useDecisions, type Decisions } from "./decisions";
+import { isGone } from "@/lib/review-decision";
+import { COUNTED, KIND_NAMES, REVIEW_KINDS, type ReviewGroup, type ReviewQueueItem, type WaitingKind } from "@/lib/review-queue";
+import { forgetTyped, typedNames } from "@/lib/typed-text";
+import { AtLeast, DecisionsContext, useDecisions, useFollow, type Decisions } from "./decisions";
+import { PausedNotice } from "./PausedNotice";
 import { REVIEW_ITEM, statusOf } from "./ReviewPanel";
+import { useDeclineAll, useSeveral } from "./several";
 
 const GROUPS: Record<ReviewGroup, Omit<GroupHeaderProps, "children" | "count">> = {
   waiting: { label: "Waiting", level: 2 },
@@ -29,21 +34,18 @@ const GROUPS: Record<ReviewGroup, Omit<GroupHeaderProps, "children" | "count">> 
 const ORDER = Object.keys(GROUPS) as ReviewGroup[];
 const KINDS: { value: WaitingKind; label: string }[] = [...REVIEW_KINDS.map((value) => ({ value, label: KIND_NAMES[value][0] })), { value: "owner", label: "Owner action" }];
 const counted = (r: ReviewRow) => COUNTED.includes(r.group);
-/** Where the approved set of a paused kind is approved, until it can be done here. */
-const SETS: Record<ReviewNotice["kind"], string> = { lesson: "/review/lessons", activation: "/review/activation" };
 
 const projectOf = (r: ReviewRow) => (r.item ? r.item.project : r.action.project) ?? NONE;
 const FIELDS = (view: ReviewPage | undefined): ListFields<ReviewRow> => ({
-  q: search("Search what waits", (r) => (r.item ? [r.item.title, r.item.effect, r.item.askedBy?.label, r.item.where, r.item.project] : [r.action.title, r.action.why, r.action.roadmap.title, r.action.task?.key, r.action.task?.title, r.action.project])),
+  q: search("Search what waits", (r) => (r.item ? [r.item.title, r.item.note, r.item.effect, r.item.askedBy?.label, r.item.where, r.item.project] : [r.action.title, r.action.why, r.action.roadmap.title, r.action.task?.key, r.action.task?.title, r.action.project])),
   kind: several("Kind", KINDS, (r) => r.item?.kind ?? "owner"),
   project: choose("Project", [...new Set((view?.rows ?? []).map(projectOf))], projectOf, "No project"),
 });
 
-function ItemRow({ row, clock, link }: { row: Exclude<ReviewRow, { group: "owner" }>; clock: RowClock; link: Pick<Parameters<typeof Row>[0], "href" | "selected" | "linkProps"> }) {
-  const { item } = row;
+function ItemRow({ item, clock, link, pick }: { item: ReviewQueueItem; clock: RowClock; link: Pick<Parameters<typeof Row>[0], "href" | "selected" | "linkProps">; pick: ReactNode }) {
   return (
     <Row
-      {...link} title={item.title} note={item.where ? `${item.where} · ${item.effect}` : item.effect} lead={<Tag kind="kind" label={KIND_NAMES[item.kind][0]} />}
+      {...link} title={item.title} note={item.where ? `${item.where} · ${item.note}` : item.note} lead={<>{pick}<Tag kind="kind" label={KIND_NAMES[item.kind][0]} /></>}
       meta={[
         item.risk ? <RiskMark key="risk" risk={item.risk} /> : null,
         item.askedBy ? <RowFact key="by" as={Link} text={item.askedBy.label} href={item.askedBy.href} /> : null,
@@ -65,14 +67,25 @@ function OwnerRow({ action }: { action: Extract<ReviewRow, { group: "owner" }>["
   );
 }
 
+/** What was typed for an item that is gone goes: nobody would find it again. An item that isn't in the list is only a guess, as the list can
+ *  be older than the item, or read in part, so its store is asked. Not for the item that is open. */
+function ForgetTyped({ rows }: { rows: readonly ReviewRow[] }) {
+  const open = useSearchParams().get("item");
+  useEffect(() => {
+    const listed = new Set([open, ...rows.map((r) => r.id)]);
+    for (const id of typedNames("review:")) if (!listed.has(id)) void isGone(id).then((gone) => { if (gone) forgetTyped(`review:${id}`); });
+  }, [rows, open]);
+  return null;
+}
+
 export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
   // The latest one: work that began before the last drawing ends with it.
   const latest = useRef<{ go: (id: string) => void; close: () => void } | null>(null);
   const go = useMemo<Decisions["go"]>(() => (id) => (id === null ? latest.current?.close() : latest.current?.go(id)), []);
   const decisions = useDecisions(go);
-  // `now` of any drawing says how it is at this moment.
-  const [kind] = useState(() => ({ ...REVIEW_ITEM, follow: ((was, now) => followed(was, now, decisions.now(was.item?.id ?? "")?.state)) satisfies typeof REVIEW_ITEM.follow }));
-  const opened = useRecordPanel(kind);
+  const follow = useFollow(decisions);
+  const opened = useRecordPanel(useMemo(() => ({ ...REVIEW_ITEM, follow }), [follow]));
+  const several = useSeveral(), decline = useDeclineAll();
   useEffect(() => { latest.current = opened; });
   return (
     <DecisionsContext.Provider value={decisions}>
@@ -81,17 +94,21 @@ export function ReviewQueue({ view }: { view?: Loading<ReviewPage> }) {
         noun={["item", "items"]}
         none="Nothing waits for you"
         fields={FIELDS}
-        layout={{ lead: 128, cells: [0, 128, { width: 72, end: true }, 64], wide: true }}
+        layout={{ lead: several.choosing ? 160 : 128, cells: [0, 128, { width: 72, end: true }, 64], wide: true }}
         skeleton={{ rows: 8, note: true }}
         counts={counted}
-        groups={({ rows }) => (rows.every((r) => r.group === "waiting") ? undefined : { of: (r) => r.group, order: ORDER, keep: "review", folded: ["held"], head: (id, all) => ({ ...GROUPS[id as ReviewGroup], count: all.length }) })}
-        notes={({ rows, notices, atLeast }) => (
+        groups={({ rows }) => (rows.every((r) => r.group === "waiting") ? undefined : { of: (r) => r.group, order: ORDER, keep: "review", folded: ["held"], head: (id, all) => ({ ...GROUPS[id as ReviewGroup], count: all.length }), top: (id, found) => (id === "leftover" ? decline.all(found) : null) })}
+        toolbar={(_, found) => several.toolbar(found)}
+        notes={({ rows, notices, atLeast }, { focusAfter, found }) => (
           <>
-            {notices.map((n) => <InlineAlert key={n.id} tone="warning" text={`${n.title}. ${n.effect}`} action={<LinkButton as={Link} href={SETS[n.kind]} label="Look at the set" />} />)}
+            {notices.map((n) => <PausedNotice key={n.id} notice={n} focusAfter={focusAfter} />)}
+            {several.notes(found)}
+            {found.some((r) => r.group === "leftover") ? null : decline.notes}
+            <ForgetTyped rows={rows} />
             {rows.length && !atLeast && !rows.some(counted) ? <EmptyState text="Nothing waits for you" /> : null}
           </>
         )}
-        row={(r, clock) => (r.group === "owner" ? <OwnerRow key={r.id} action={r.action} /> : <ItemRow key={r.id} row={r} clock={clock} link={opened.link(r.id)} />)}
+        row={(r, clock) => (r.group === "owner" ? <OwnerRow key={r.id} action={r.action} /> : <ItemRow key={r.id} item={r.item} clock={clock} link={opened.link(r.id)} pick={several.pick(r.item)} />)}
         // What stands there for information has no panel; the keys go past it.
         record={{ ...opened.record, open: (id) => { if (!id.startsWith("owner:")) opened.record.open(id); } }}
         widePanel

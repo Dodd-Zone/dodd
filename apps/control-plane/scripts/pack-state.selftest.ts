@@ -3,6 +3,7 @@
 // fixture in a temporary workspace:
 //   node --conditions=react-server --import tsx scripts/pack-state.selftest.ts   (from apps/control-plane)
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 import { once } from "node:events";
 import { registerHooks } from "node:module";
@@ -194,6 +195,38 @@ async function main() {
     assert.equal(page.about[CONTRACT_PACK_ID]?.kind, "pack");
     assert.equal(page.about["fx-incompat"]?.kind, "unavailable");
     assert.equal(readFiles(), filesBefore, "reading the page writes nothing");
+    // A checkout whose changes `git status` can't count is not called clean: the row, the panel and a notice say so.
+    const checkout = path.join(ws, "packs", "legacy-pack");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", ...args], { cwd: checkout, stdio: "pipe" });
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-qm", "made up");
+    const unknown = (p: typeof page) => p.partial.filter((e) => /local changes are not known/.test(e.reason)).map((e) => e.name).sort();
+    const changes = (p: typeof page) => {
+      const about = p.about["legacy-pack"];
+      return about?.kind === "pack" ? about.release?.uncommitted : `no panel (${about?.kind})`;
+    };
+    const clean = await loadVersionsPage();
+    assert.deepEqual([changes(clean), unknown(clean)], [0, []], "an answered question: none");
+    const index = path.join(ws, "not-an-index");
+    fs.writeFileSync(index, "not an index\n".repeat(20));
+    process.env.GIT_INDEX_FILE = index; // `git status` fails in every checkout, and nothing else does
+    try {
+      const blind = await loadVersionsPage();
+      assert.deepEqual([changes(blind), unknown(blind)], [null, ["Dodd core", "legacy-pack"]]);
+      assert.ok(!blind.core.some((d) => /no local changes/.test(d.value ?? "")), "the core's panel does not call itself clean");
+      assert.deepEqual(blind.partial.filter((e) => /local changes are not known/.test(e.reason) && /[\\/]/.test(e.reason)), [], "without the folders of this PC");
+    } finally {
+      delete process.env.GIT_INDEX_FILE;
+    }
+    fs.rmSync(index);
+    // Tags that can't be listed are not "no release waits".
+    const { releasesWaiting } = await import("../lib/data/install");
+    assert.ok(Array.isArray(await releasesWaiting()));
+    fs.writeFileSync(path.join(checkout, ".git", "packed-refs"), "not a ref\n");
+    await assert.rejects(releasesWaiting(), /can't be listed/);
+    fs.rmSync(path.join(checkout, ".git"), { recursive: true, force: true });
+
     // One store that can't be read is named, and the rest is shown.
     writeMachineFile(ws, "version: 1\npackOverrides: [\n");
     const damaged = await loadVersionsPage();

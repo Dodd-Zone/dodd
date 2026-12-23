@@ -8,6 +8,7 @@ import React from "react";
 import Link from "next/link";
 import { EmptyBlock } from "@/components/ui/StateBlocks";
 import { FILTER_OF, statusTag, type ReviewItem } from "@/lib/review-index";
+import { dateInZone, stampInZone } from "@/lib/zone-time";
 import { RoleTag } from "./RoleTag";
 
 /** What kind of record a row is, in words: the frames lead each row with its kind. The two paused items are notices. */
@@ -23,23 +24,26 @@ export const KIND_LABEL: Record<ReviewItem["kind"], string> = {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** A short time for a register cell that never wraps: "35m", "5h" within a day, "Dec 14" within the year, else the date. */
-export function shortWhen(iso: string, now: Date): string {
+/** A short time for a register cell that never wraps: "35m", "5h" within a day, "Dec 14" within the year, else the date. The day is the one in
+ *  `timeZone` (undefined: the zone this code runs in). */
+export function shortWhen(iso: string, now: Date, timeZone?: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return iso.slice(0, 10);
   const mins = Math.floor((now.getTime() - t) / 60000);
   if (mins >= 0 && mins < 60) return `${Math.max(1, mins)}m`;
   if (mins >= 60 && mins < 24 * 60) return `${Math.floor(mins / 60)}h`;
-  const d = new Date(t);
-  return d.getUTCFullYear() === now.getUTCFullYear() ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}` : iso.slice(0, 10);
+  const day = dateInZone(t, timeZone);
+  return day.slice(0, 4) === dateInZone(now, timeZone).slice(0, 4) ? `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}` : day;
 }
 
-export function ReviewList({ items, empty, emptyNote, label, now = new Date(), hrefOf, selected, statusHead = "Status" }: {
+export function ReviewList({ items, empty, emptyNote, label, now = new Date(), timeZone, hrefOf, selected, statusHead = "Status" }: {
   items: ReviewItem[];
   empty: string;
   emptyNote?: string;
   label: string;
   now?: Date;
+  /** The workspace's. */
+  timeZone?: string;
   /** Where a row leads, when not to the item itself (History opens its receipt in the inspector). */
   hrefOf?: (i: ReviewItem) => string;
   /** The key of the row shown in the inspector. */
@@ -64,7 +68,7 @@ export function ReviewList({ items, empty, emptyNote, label, now = new Date(), h
             </span>
             <RoleTag role={i.role} glyph={i.glyph} word={statusTag(i)} title={i.word} />
             <span className="rv-row-where">{i.where ?? ""}</span>
-            {i.when ? <time className="rv-row-when" dateTime={i.when} title={i.when.slice(0, 16).replace("T", " ")}>{shortWhen(i.when, now)}</time> : <span className="rv-row-when" />}
+            {i.when ? <time className="rv-row-when" dateTime={i.when} title={stampInZone(i.when, timeZone) || i.when}>{shortWhen(i.when, now, timeZone)}</time> : <span className="rv-row-when" />}
           </li>
         ))}
       </ul>

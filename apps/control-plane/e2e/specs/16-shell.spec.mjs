@@ -32,6 +32,8 @@ const ROUTES = [
   ["/review", "/review", "Review", "review", "waiting"],
   ["/review?tab=history", "/review?tab=history", "Review", "review", "history"],
   ["/review/activation", "/review/activation", null, "review", "waiting"],
+  ["/review/question/Q-1", "/review/question/Q-1", null, "review", "waiting"],
+  ["/review/inbound/github/acme%2Fapp/12", "/review/inbound/github/acme%2Fapp/12", null, "review", "waiting"],
   ["/library", "/library", "Knowledge", "knowledge", "library"],
   ["/library/lessons", "/library/lessons", "Knowledge", "knowledge", "lessons"],
   ["/library/proposals", "/library/proposals", "Knowledge", "knowledge", "proposals"],
@@ -53,8 +55,6 @@ const ROUTES = [
   // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).
   ["/missions/2026-12-03-orbit-release-train", "/missions?mission=2026-12-03-orbit-release-train", "Work", "work", "missions"],
   ["/library/item/vault/learnings/export-checksums/README.md", "/library?item=vault/learnings/export-checksums/README.md", "Knowledge", "knowledge", "library"],
-  ["/review/question/Q-1", "/review?item=question:Q-1", "Review", "review", "waiting"],
-  ["/review/feedback/f-1", "/review", "Review", "review", "waiting"],
 ];
 const KEYS = [["1", "/"], ["2", "/review"], ["3", "/projects"], ["4", "/tasks"], ["5", "/library"], ["6", "/sessions"], ["7", "/system"]];
 

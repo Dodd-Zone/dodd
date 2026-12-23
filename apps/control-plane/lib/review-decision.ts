@@ -46,7 +46,7 @@ export function barOf(item: Pick<ReviewQueueItem, "actions">, files: readonly Re
     const effect = (a.needs.includes("target") && target?.effect) || a.effect;
     return {
       id: a.id, label: a.label, effect: a.preview && !posting ? `${effect} You read the exact text first.` : effect,
-      tone: a.primary || posting ? "primary" : ASIDE.includes(a.id) ? "quiet" : "secondary",
+      tone: a.forGood ? "destructive" : a.primary || posting ? "primary" : ASIDE.includes(a.id) ? "quiet" : "secondary",
       needs: a.needs.includes("reviewed") ? [REVIEWED.id] : [],
       needsNote: a.needs.some((need) => TEXT_NEEDS.includes(need)),
       field: a.needs.includes("text") ? { label: "Your answer", placeholder: "Your answer" } : undefined,
@@ -102,7 +102,7 @@ function cameOf(effect: string, body: Record<string, unknown>): { words: string[
     warning.push("The memory file it came from stays as it is: it was changed since, or it couldn't be written.");
   }
   // Other groups can have problems, too; "*" is all of them.
-  if (Array.isArray(body.problems) && body.problems.some((p: { group?: unknown } | null) => typeof p?.group === "string" && (p.group === "*" || p.group === body.group))) {
+  if (Array.isArray(body.problems) && body.problems.some((p: { group?: unknown } | null) => typeof p?.group === "string" && (p.group === "*" || p.group === body.group || (Array.isArray(body.approved) && body.approved.includes(p.group))))) {
     return { words: ["The approval is kept, but the copy that agents get couldn't be updated now. Dodd tries again the next time it delivers."], heed: true };
   }
   return { words: [effect, ...warning].filter(Boolean), heed: warning.length > 0 };
@@ -148,7 +148,7 @@ export function followed<T extends Reading>(was: T, now: T, here?: string): T {
 
 /** Longer than anything takes that a decision does, such as opening an issue. Without an end nobody could go on. */
 const GIVE_UP_MS = 60_000;
-async function send(call: ReviewCall): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
+export async function send(call: ReviewCall): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
   try {
     const res = await fetch(call.path, { method: call.method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(call.body), signal: AbortSignal.timeout(GIVE_UP_MS) });
     const body: unknown = await res.json().catch((err: unknown) => { if (err instanceof SyntaxError) return null; throw err; });
@@ -184,11 +184,14 @@ export async function readPosting(preview: ReviewCall): Promise<Posting | Outcom
   return { title: text("title"), body: text("body"), repo: text("repo"), findings: body.findings, lines: Array.isArray(body.lines) ? body.lines.map(String) : [], expectedText: text("expectedText") };
 }
 
+const ask = async (id: string) => (await (await fetch(`/api/review/item?${new URLSearchParams({ id })}`, { signal: AbortSignal.timeout(GIVE_UP_MS) })).json()) as { status?: string; decidedAt?: string | null };
+/** Whether the item doesn't wait any more. No answer, or a store that can't be read, is no yes. */
+export const isGone = (id: string) => ask(id).then(({ status }) => status === "decided" || status === "unknown", () => false);
+
 /** What became of a decision whose answer never came. Only reads. */
 export async function lookUp(id: string): Promise<Outcome> {
   try {
-    const res = await fetch(`/api/review/item?${new URLSearchParams({ id })}`, { signal: AbortSignal.timeout(GIVE_UP_MS) });
-    const view = (await res.json()) as { status?: string; decidedAt?: string | null; reason?: string };
+    const view = await ask(id);
     if (view.status === "decided") return { state: "already", at: view.decidedAt ?? null };
     if (view.status === "waiting") return { state: "failed", message: "It still waits, so nothing was decided." };
     if (view.status === "unknown") return { state: "failed", message: "It doesn't wait any more, and nothing says what became of it." };

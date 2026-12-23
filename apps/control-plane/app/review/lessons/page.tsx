@@ -16,6 +16,7 @@ import { LessonHash } from "./LessonHash";
 import { LESSON_KIND_WORD, RoleTag } from "../RoleTag";
 import type { ReviewRole } from "@/lib/review-state";
 import { pageMeta } from "@/lib/page-titles";
+import { pausedLine } from "@/lib/review-paused";
 
 export const dynamic = "force-dynamic";
 
@@ -43,12 +44,12 @@ export default async function ReviewLessonsPage({ searchParams }: { searchParams
       {!data ? <ErrorBlock title="Lessons could not be read" label="Could not load">{failure}</ErrorBlock> : null}
       {activation?.status === "none" ? (
         <p role="alert" className="rv-note">
-          Lessons are paused on this machine: no lesson is injected until you approve the current set below, once. After that, each change waits here for its own approval.
+          {pausedLine("lesson", false)} After that, each change waits here for its own approval.
         </p>
       ) : null}
       {activation?.status === "corrupt" ? (
         <p role="alert" className="rv-note">
-          The lesson approval state (.dodd/lessons/activations.json) is damaged ({activation.error}). No lesson is injected, guards included. Check the recent commits to the lessons, then approve the current set below; the damaged file is kept beside the new one for review.
+          {pausedLine("lesson", true)} Check the recent commits to the lessons first. The damaged record is kept beside the new one.
         </p>
       ) : null}
       {data?.currentSet && activation?.status !== "ok" ? <ApproveCurrentLessons set={data.currentSet} /> : null}

@@ -23,7 +23,14 @@ const routes = fs.readdirSync(api, { recursive: true, encoding: "utf8" })
   .map((file) => file.split(path.sep).join("/"))
   .filter((file) => /\/route\.[jt]sx?$/.test(file))
   .map((file) => file.slice(0, file.lastIndexOf("/")));
-assert.deepEqual([...ROUTES].sort(), routes.sort(), "ROUTES (lib/page-errors.ts) is not what app/api holds");
+const missing = routes.filter((route) => !ROUTES.includes(route));
+const extra = ROUTES.filter((route, i) => !routes.includes(route) || ROUTES.indexOf(route) !== i);
+assert.ok(!missing.length && !extra.length, `ROUTES (lib/page-errors.ts) is not what app/api holds. Missing: ${missing.join(", ") || "none"}. Too many: ${extra.join(", ") || "none"}.`);
+assert.deepEqual(ROUTES, [...ROUTES].sort(), "ROUTES is not in sorted order");
+// One route a line in the source too, so the form stays.
+const source = fs.readFileSync(path.join(api, "..", "..", "lib", "page-errors.ts"), "utf8").split(/\r?\n/);
+const from = source.indexOf("export const ROUTES: readonly string[] = [") + 1;
+assert.deepEqual(source.slice(from, source.indexOf("];", from)), ROUTES.map((route) => `  "${route}",`), "ROUTES is not written one route a line");
 
 assert.equal(apiAddress("/api/tasks/ATLAS-142?q=Robin", ORIGIN), "/api/tasks/:id");
 assert.equal(apiAddress("/api/projects/acme-billing/assets/logo", ORIGIN), "/api/projects/:id/assets/logo");
