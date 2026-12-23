@@ -518,14 +518,6 @@
       "count": 8
     }
   },
-  "apps/control-plane/components/shell/Palette.tsx": {
-    "dodd/legacy-class": {
-      "count": 8
-    },
-    "dodd/raw-input": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/shell/PhoneTabs.tsx": {
     "dodd/legacy-class": {
       "count": 15

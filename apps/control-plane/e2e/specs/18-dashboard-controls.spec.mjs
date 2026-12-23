@@ -55,7 +55,8 @@ flow("Search announces settled results outside the listbox", { kinds: ["desktop"
   await page.keyboard.press("Control+k");
   const input = page.locator("#palette-input");
   await input.waitFor();
-  const status = page.locator("#palette").getByRole("status");
+  // The palette's own line: the field and an alert have roles of their own.
+  const status = page.locator("#palette [role=status][aria-live]");
   assert.equal(await status.count(), 1);
   assert.equal(await status.textContent(), "");
   await input.fill("zzzzzznothingmatches");

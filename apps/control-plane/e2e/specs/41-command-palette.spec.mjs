@@ -1,0 +1,102 @@
+// The command palette (frame 0066): results grouped by kind, "#" and ">", its commands, and what it says when a part of
+// the workspace can't be searched or the search can't be asked. Opening and Escape are case 13; the states of the lab are
+// e2e/lab/states/palette.mjs.
+import assert from "node:assert/strict";
+import { expectNotClipped } from "../lib/assertions.mjs";
+import { expectAccessible } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const box = (page) => page.getByRole("dialog", { name: "Search and commands" });
+const input = (page) => page.locator("#palette-input");
+const options = (page) => page.locator("#palette [role=option]");
+const groups = (page) => page.locator("#palette [role=group]").evaluateAll((all) => all.map((g) => g.getAttribute("aria-label")));
+
+async function open(page, phone) {
+  if (phone) {
+    await page.locator(".dodd-phone-tabs").getByRole("button", { name: /more/i }).click();
+    await page.getByRole("dialog", { name: "More" }).getByRole("button", { name: /search/i }).click();
+  } else await page.keyboard.press("Control+k");
+  await input(page).waitFor();
+  await eventually(async () => assert.ok(await input(page).evaluate((el) => el === document.activeElement), "focus is in the field"));
+}
+
+flow("palette.groups", {}, async ({ page, phone, go, shot }) => {
+  await go("/tasks");
+  await open(page, phone);
+  // Without a word: the pages.
+  assert.deepEqual(await groups(page), ["Go to"]);
+  await shot("empty");
+
+  await input(page).fill("runbook");
+  await eventually(async () => assert.ok((await groups(page)).includes("Tasks")));
+  assert.equal(await options(page).first().getAttribute("aria-selected"), "true");
+  assert.equal(await input(page).getAttribute("aria-activedescendant"), "palette-option-0");
+  await eventually(async () => assert.match(await box(page).locator("[role=status][aria-live]").textContent(), /^\d+ match/));
+  await expectNotClipped(page, { scope: "#palette" });
+  await expectAccessible(page, "#palette");
+  await shot("found");
+
+  // "#" leaves the tasks alone.
+  await input(page).fill("#runbook");
+  await eventually(async () => assert.ok((await groups(page)).every((g) => g.startsWith("Tasks"))));
+  await options(page).first().waitFor();
+  // Enter opens the first, as a new step of the history.
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.searchParams.get("task") === "T-0003");
+  await box(page).waitFor({ state: "detached" });
+  await page.goBack();
+  await page.waitForURL((u) => !u.searchParams.has("task"));
+});
+
+flow("palette.commands", {}, async ({ page, phone, go, shot }) => {
+  await go("/tasks");
+  await open(page, phone);
+  await input(page).fill(">");
+  await eventually(async () => assert.equal(await options(page).count(), 4));
+  assert.deepEqual(await groups(page), ["Commands"]);
+  // An option is called by what it does: the signs beside it are for the eye.
+  await box(page).getByRole("option", { name: "Capture", exact: true }).waitFor();
+  await shot("commands");
+
+  await input(page).fill(">single-key");
+  await eventually(async () => assert.equal(await options(page).count(), 1));
+  await page.keyboard.press("Enter");
+  await page.getByText("Single-key shortcuts are off", { exact: true }).waitFor();
+  await open(page, phone);
+  await input(page).fill(">single-key");
+  await options(page).filter({ hasText: "Turn single-key shortcuts on" }).click();
+  await page.getByText("Single-key shortcuts are on", { exact: true }).waitFor();
+
+  await open(page, phone);
+  await input(page).fill(">create task");
+  await options(page).filter({ hasText: "Create task" }).click();
+  await page.getByRole("dialog", { name: /task/i }).waitFor();
+});
+
+flow("palette.failures", {}, async ({ page, phone, go, shot }) => {
+  await go("/tasks");
+  await open(page, phone);
+  // A slow answer is said to be on its way, and a failed one is no empty result.
+  let answer;
+  const asked = new Promise((resolve) => { answer = resolve; });
+  await page.route("**/api/names**", async (route) => {
+    await asked;
+    await route.fulfill({ status: 500, json: { error: "The index is busy" } });
+  });
+  await input(page).fill("runbook");
+  await eventually(async () => assert.equal(await box(page).locator("[role=status][aria-live]").textContent(), "Searching…"));
+  answer();
+  await box(page).getByText("The search can't be asked: The index is busy").waitFor();
+  await page.waitForTimeout(400); // the count is said a moment after the answer
+  assert.doesNotMatch(await box(page).locator("[role=status][aria-live]").textContent(), /No matches/);
+  await shot("not-asked");
+  await page.unroute("**/api/names**");
+  await page.waitForTimeout(600); // a press at once is taken for the second of a double-click
+  await box(page).getByRole("button", { name: "Retry" }).click();
+  await options(page).first().waitFor();
+
+  await input(page).fill("nothing-like-it");
+  await box(page).getByText("No matches. Try fewer words, or # to search tasks.").waitFor();
+  assert.equal(await options(page).count(), 0);
+});

@@ -113,10 +113,9 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 /* ---- A filter: "Status: Open" ---- */
 .dodd-page .dodd-toolbar .dodd-select > [data-part='control']:not([aria-expanded='true']) { border-color: var(--dodd-color-separator); }
 
-/* ---- The lists of the older parts in these pages (a dropdown in a panel, the command palette): what the keys or the mouse are on is
+/* ---- The lists of the older parts in these pages (a dropdown in a panel): what the keys or the mouse are on is
    filled, as in the kit's lists, without the coloured line that the older pages still have. A dropdown's list stands in the body. ---- */
-body:has(.dodd-page) > ul[role='listbox'] > [data-active],
-body:has(.dodd-page) #palette-results [aria-selected='true'] { background: var(--dodd-color-selected); box-shadow: none; }
+body:has(.dodd-page) > ul[role='listbox'] > [data-active] { background: var(--dodd-color-selected); box-shadow: none; }
 
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-page { --input-height: var(--dodd-size-control-phone); }
