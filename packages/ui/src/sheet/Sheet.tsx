@@ -16,11 +16,19 @@ export interface SheetProps extends Omit<ComponentPropsWithRef<'dialog'>, 'title
   cross?: boolean;
   /** Other buttons, before that one. */
   actions?: ReactNode;
-  /** What has the focus at first. Without it, the first control of the content, else the button that closes the sheet. */
+  /**
+   * What has the focus at first. Without it, the first control of the content, else the button that closes the sheet. When the sheet opens
+   * without a press while somebody types in the page, only a text field given here takes the focus; else the sheet itself has it.
+   */
   start?: RefObject<HTMLElement | null>;
 }
 
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]';
+const isTyped = (e: Element | null | undefined): boolean => e instanceof HTMLTextAreaElement
+  || (e instanceof HTMLInputElement && !/^(?:button|checkbox|color|file|image|radio|range|reset|submit)$/.test(e.type))
+  || (e instanceof HTMLElement && e.isContentEditable);
+/** Whether what happens now comes from a press or a key, and not from an answer, a clock or a letter that was typed. */
+const isPressed = (): boolean => /^(?:click|key|mouse|pointer|submit|touch)/.test(window.event?.type ?? '');
 
 /**
  * Sheet: what a phone opens over the page, at its lower edge. It is a modal `<dialog>`, open as long as it is rendered, so the page behind it
@@ -41,6 +49,8 @@ export function Sheet({ title, onClose, done = 'Close', cross = false, actions, 
   useLayoutEffect(() => {
     const sheet = dialog.current;
     if (!sheet) return;
+    // It came by itself while somebody types: the next space or Enter must not press anything in it.
+    const surprise = !kept && isTyped(document.activeElement) && !isPressed();
     start?.current?.setAttribute('autofocus', ''); // what `showModal` looks for; React has no such attribute
     sheet.close = (result) => {
       if (sheet.open) told.current = true;
@@ -49,7 +59,8 @@ export function Sheet({ title, onClose, done = 'Close', cross = false, actions, 
     const hide = showSheet(sheet);
     // The browser would take the first control of all, which may be an action such as "Discard".
     const inside = Array.from(body.current?.querySelectorAll<HTMLElement>(CONTROLS) ?? []).filter((e) => e.tabIndex >= 0);
-    for (const control of [start?.current, ...inside, closer.current]) {
+    if (surprise) sheet.tabIndex = -1;
+    for (const control of surprise ? [isTyped(start?.current) ? start?.current : null, sheet] : [start?.current, ...inside, closer.current]) {
       control?.focus();
       if (control && control === document.activeElement) break;
     }

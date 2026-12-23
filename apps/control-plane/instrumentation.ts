@@ -33,6 +33,8 @@ export async function register(): Promise<void> {
   // Keep a private copy for the bridge supervisor, including re-entry and restarts.
   // Spawn sites also filter explicitly because Next dev can reload the environment.
   Object.assign(bridgeCredentials, takeMcpBridgeCredentials(process.env));
+  // The feed reads "me" from it, so it is set up before the first request is served.
+  (await import("@/lib/page-requests")).markPageRequests();
 
   // The shell's counters are asked only after the frame of a page has left (lib/frame-sent.ts).
   try {
@@ -40,6 +42,16 @@ export async function register(): Promise<void> {
     watchResponses();
   } catch (err) {
     console.error("[dodd] responses cannot be watched (dashboard still serving):", err);
+  }
+
+  // The Library's documents are read ahead and kept across starts (lib/data/kept.ts). Not in next dev.
+  if (process.env.NODE_ENV === "production") {
+    try {
+      const { startKeptDocuments } = await import("@/lib/data/read-ahead");
+      startKeptDocuments();
+    } catch (err) {
+      console.error("[dodd] documents are not kept across starts (dashboard still serving):", err);
+    }
   }
 
   // Installed dashboard startup extensions run even with the scheduler off.

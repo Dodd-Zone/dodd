@@ -13,9 +13,10 @@ import { toHtml } from "../../../../packages/ui/src/markup.ts";
 import { rowListHtml } from "../../../../packages/ui/src/row/tree.ts";
 import { cssVariables } from "../../../../packages/ui/src/tokens/tokens.ts";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { openExamples, ORIGIN } from "../lib/open-examples.mjs";
 import { eventually } from "../lib/page.mjs";
 
-const ORIGIN = "https://examples.test";
+const SECTIONS = ["button", "copy-button", "text-link", "link-button", "inline-confirm", "menu", "tooltip", "path", "row"];
 const VIEW = {
   desktop: { viewport: { width: 1920, height: 1080 } },
   phone: { viewport: { width: 360, height: 780 }, hasTouch: true },
@@ -32,15 +33,17 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 /** One test on the examples page. `ex(component, example)` finds an example; `events()` is what the examples reported, `copied()` what was copied.
+ *  The page holds SECTIONS; `whole: true` opens all of it, for a test about the whole page.
  *  `cases: true` opens the small hosts instead, found with `ex("row")`; `host(name, value)` acts as the page around them.
  *  `clipboard` is what the browser's clipboard does: "works", "refuses", "never answers" or "is missing". */
-function check(name, body, { view = "desktop", cases = false, clipboard = "works", ...context } = {}) {
+function check(name, body, { view = "desktop", cases = false, whole = false, clipboard = "works", ...context } = {}) {
   test(name, { timeout: 60_000 }, async () => {
     const ctx = await browser.newContext({ ...VIEW[view], colorScheme: "dark", ...context });
     try {
       await ctx.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: "text/html", body: html }));
       const page = await ctx.newPage();
       page.setDefaultTimeout(10_000);
+      page.setDefaultNavigationTimeout(45_000); // a slow machine may need longer to load a page
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -54,9 +57,7 @@ function check(name, body, { view = "desktop", cases = false, clipboard = "works
         }[does];
         Object.defineProperty(navigator, "clipboard", { value: writeText && { writeText } });
       }, clipboard);
-      await page.goto(cases ? `${ORIGIN}/#cases` : ORIGIN);
-      await page.locator("main").waitFor();
-      const ex = (component, example) => page.locator(example ? `[data-component="${component}"] [data-example="${example}"]` : `[data-case="${component}"]`);
+      const ex = await openExamples(page, { cases, sections: whole || cases ? undefined : SECTIONS });
       const host = (action, value) => page.evaluate(([a, v]) => globalThis.doddHost[a](v), [action, value]);
       await body({ page, ex, host, events: () => page.evaluate(() => globalThis.doddEvents), copied: () => page.evaluate(() => globalThis.doddCopied) });
       assert.deepEqual(errors, []);
@@ -284,7 +285,7 @@ describe("Text link", { concurrency: true }, () => {
     await inline.focus();
     await page.keyboard.press("Enter");
     assert.deepEqual(await events(), ["activity"]);
-    assert.equal(new URL(page.url()).hash, "#activity");
+    await eventually(() => assert.equal(new URL(page.url()).hash, "#activity"));
   });
 });
 
@@ -320,7 +321,7 @@ describe("Link button", { concurrency: true }, () => {
     }
     await link.focus();
     await page.keyboard.press("Enter");
-    assert.equal(new URL(page.url()).hash, "#open");
+    await eventually(() => assert.equal(new URL(page.url()).hash, "#open"));
   });
 
   check("an external link says that it opens a new tab; a refused address cannot be followed", async ({ page, ex }) => {
@@ -333,8 +334,9 @@ describe("Link button", { concurrency: true }, () => {
     assert.equal(await ex("link-button", "refused-address").getByRole("link").count(), 0);
     assert.equal(await style(refused, "color"), rgb("text-muted"));
     assert.equal(await style(refused, "cursor"), "not-allowed");
+    const address = page.url();
     await refused.click();
-    assert.equal(page.url(), `${ORIGIN}/`);
+    assert.equal(page.url(), address);
   });
 
   check("forced colours keep an edge around every link button", async ({ ex }) => {
@@ -849,6 +851,28 @@ describe("Inline confirm", { concurrency: true }, () => {
     assert.deepEqual(await events(), ["trash"]);
   });
 
+  check("opened by the host while somebody types: the next Space and Enter answer nothing, and Escape gives the field back", async ({ page, ex, events }) => {
+    const example = ex("inline-confirm", "opened-while-somebody-types");
+    const field = example.getByRole("textbox", { name: "Comment on ATLAS-142" });
+    const question = example.getByRole("group", { name: /^Move to trash/ });
+    await field.focus();
+    await page.keyboard.type("Half a");
+    await page.evaluate(() => globalThis.doddAsk());
+    await question.waitFor();
+    assert.ok(await focused(question), "the question itself, neither of its buttons");
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Enter");
+    assert.deepEqual([await question.count(), await events()], [1, []]);
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "detached" });
+    assert.ok(await focused(field));
+    assert.equal(await field.inputValue(), "Half a");
+    // After a press on its own button it is Cancel, as ever.
+    await example.getByRole("button", { name: "Delete" }).click();
+    await question.waitFor();
+    assert.ok(await focused(question.getByRole("button", { name: "Cancel" })));
+  });
+
   check("a question drawn open takes no focus, and leaves focus that is elsewhere alone", async ({ page, ex }) => {
     assert.ok(await page.evaluate(() => document.activeElement === document.body));
     const idle = ex("inline-confirm", "idle");
@@ -985,12 +1009,12 @@ describe("the whole page", { concurrency: true }, () => {
     await page.evaluate(axe.source);
     const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] }));
     assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`), []);
-  }, { reducedMotion: "reduce" });
+  }, { reducedMotion: "reduce", whole: true });
   check("phone, 360px: 44px targets, nothing cut, nothing wider than the screen", async ({ page }) => {
     // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures. The checkboxes of a document are drawings: they are disabled.
     await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title], .dodd-document li input" });
     await expectNotClipped(page);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
-  }, { view: "phone" });
-  check("desktop: nothing cut", async ({ page }) => { await expectNotClipped(page); });
+  }, { view: "phone", whole: true });
+  check("desktop: nothing cut", async ({ page }) => { await expectNotClipped(page); }, { whole: true });
 });

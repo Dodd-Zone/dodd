@@ -16,6 +16,8 @@
   color: var(--dodd-color-text-secondary);
   font: var(--dodd-type-body-weight) var(--dodd-type-body-size) / var(--dodd-type-body-line) var(--dodd-type-body-family);
   text-align: start;
+  /* It has the focus itself only while no control in it should have it. A ring around the whole page would say nothing. */
+  outline-style: none;
 }
 .dodd-sheet[open] { display: flex; flex-direction: column; justify-content: flex-end; }
 /* The scrim is a part of the sheet, so that a press on it is a press on something. */

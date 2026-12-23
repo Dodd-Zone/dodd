@@ -13,6 +13,7 @@ import { textLinkHtml, type TextLinkOptions } from '../text-link/tree.ts';
 import { TextLink } from '../text-link/TextLink.tsx';
 import type { LinkButtonOptions } from '../link-button/tree.ts';
 import { LinkButton } from '../link-button/LinkButton.tsx';
+import { Textarea } from '../text-field/TextField.tsx';
 import { Tooltip } from '../tooltip/Tooltip.tsx';
 
 export interface Example {
@@ -209,6 +210,18 @@ function TrashFromMenu(): ReactElement {
   );
 }
 
+/** The host asks by itself while somebody writes. */
+function AskedWhileTyping(): ReactElement {
+  const [open, setOpen] = useState(false);
+  (globalThis as { doddAsk?: () => void }).doddAsk = () => setOpen(true);
+  return (
+    <div className="ex-row">
+      <Textarea aria-label="Comment on ATLAS-142" rows={1} />
+      <InlineConfirm {...trash} open={open} onOpenChange={setOpen} onConfirm={() => emit('trash')} trigger={<Button variant="destructive">Delete</Button>} />
+    </div>
+  );
+}
+
 const confirms: Example[] = [
   { name: 'idle', node: <ConfirmRow code="ATLAS" title="night-reconcile" {...run} tone="cost" busyOnConfirm /> },
   { name: 'cost', node: <ConfirmRow code="ORBIT" title="night-reconcile" {...run} tone="cost" defaultOpen /> },
@@ -216,6 +229,7 @@ const confirms: Example[] = [
   { name: 'plain', node: <ConfirmRow code="LYRA" title="dodd-core v2.4.1" question="Update now? The dashboard restarts for about 30 seconds." confirmLabel="Update" defaultOpen trigger={<Button>Update now</Button>} /> },
   { name: 'destructive', node: <ConfirmRow code="ATLAS-142" title="Retry failed payouts" {...trash} defaultOpen trigger={<Button variant="destructive">Delete</Button>} /> },
   { name: 'opened from a menu', node: <TrashFromMenu /> },
+  { name: 'opened while somebody types', node: <AskedWhileTyping /> },
 ].map((e) => ({ component: 'Inline confirm', frame: 'ex-wide', ...e }));
 confirms.push({
   component: 'Inline confirm',

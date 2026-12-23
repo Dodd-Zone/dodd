@@ -1,0 +1,38 @@
+/* Applied confirmation: a check that is drawn once, what changed, and the way on. Needs tokens.css, focus.css, button.css and tooltip.css.
+   Knobs: --applied-gap. Parts: words, glyph, text, clear. */
+.dodd-applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dodd-space-sm) var(--applied-gap, var(--dodd-space-lg));
+  min-width: 0;
+  color: var(--dodd-color-text-secondary);
+  font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family);
+}
+/* It takes no room yet, but stays in the page for the announcement. */
+.dodd-applied[data-state='none'] { position: absolute; }
+
+.dodd-applied > [data-part='words'] {
+  display: grid;
+  flex: 1 1 200px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--dodd-space-xs) var(--dodd-space-sm);
+  min-width: 0;
+}
+.dodd-applied > [data-part='words'] > [data-part='glyph'] { display: inline-flex; color: var(--dodd-color-emerald); }
+.dodd-applied > [data-part='words'] > [data-part='text'] { color: var(--dodd-color-emerald); overflow-wrap: anywhere; }
+.dodd-applied > [data-part='words'] > [data-part='clear'] {
+  grid-column: 2;
+  color: var(--dodd-color-text);
+  font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family);
+}
+/* Nothing was done now, so nothing celebrates. */
+.dodd-applied[data-state='already'] > [data-part='words'] > :is([data-part='glyph'], [data-part='text']) { color: var(--dodd-color-text-secondary); }
+
+/* The motion token is 0 for visitors who ask for less motion: the check is then simply there. */
+.dodd-applied[data-state='applied'] > [data-part='words'] > [data-part='glyph'] { animation: dodd-applied-draw var(--dodd-motion-slow) var(--dodd-motion-easing); }
+@keyframes dodd-applied-draw {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}

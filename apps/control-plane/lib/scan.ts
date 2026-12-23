@@ -17,7 +17,7 @@ import {
 import { discoverJobDefinitions } from "@dodd/jobs";
 import { externalModuleRoots } from "./pack-roots";
 import { classifyPath, contentModel } from "./content-model";
-import { readDoc } from "./data/doc-cache";
+import { readDoc, readListing } from "./data/doc-cache";
 import { makeLogger } from "./logger";
 import { reuseWhileUnchanged } from "./content-watch";
 
@@ -216,8 +216,8 @@ function scanReports(): Report[] {
   }
   const reports: Report[] = files.map((filePath): Report | null => {
     const id = path.relative(OPS_RUNS_DIR, filePath).split(path.sep).join("/");
-    // Same mtime-keyed parse cache as buildItem — see lib/data/doc-cache.ts.
-    const doc = readDoc(filePath);
+    // Same parse cache as buildItem — see lib/data/doc-cache.ts.
+    const doc = readListing(filePath);
     if (!doc) return null;
     const { data, card } = doc;
     const job = (data.job as string) || id.split("/")[0];
@@ -277,11 +277,11 @@ export function buildItem(
   relPath: string,
   classification: Classification,
 ): Item | null {
-  // readDoc caches the read + frontmatter parse + H1/lead derivation,
-  // keyed by path AND mtime, so an unchanged document is parsed once and
-  // then reused across requests. See lib/data/doc-cache.ts — this is the
-  // bulk of what /api/items used to spend on every single call.
-  const doc = readDoc(filePath);
+  // The read + frontmatter parse + H1/lead derivation is cached by path and
+  // file stamp, and kept across starts, so an unchanged document is parsed
+  // once. See lib/data/doc-cache.ts — this is the bulk of what /api/items
+  // used to spend on every single call.
+  const doc = readListing(filePath);
   if (!doc) return null;
   const { data, card } = doc;
   const date = normalizeDate(data.date) || normalizeDate(data.started) || normalizeDate(data.captured) || extractDateFromName(relPath);
