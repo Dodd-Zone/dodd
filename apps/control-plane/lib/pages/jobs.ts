@@ -85,7 +85,7 @@ export const loadJobsPage = pageLoader("Jobs", BLANK, () => {
     if (invalid) partial.push({ name: id, reason: invalid, item: true });
     const state = states.get(id) ?? null;
     const about = state ?? (invalid ? null : fromDefinition(id, config, loadWorkspaceConfig(WORKSPACE_ROOT)));
-    return { id, name: String(config.name), state, about, invalid, restart: restart.get(id) ?? null, source: sourceForDir(typeof config.defDir === "string" ? config.defDir : null, packs) };
+    return { id, name: String(config.name), state, about, invalid, restart: invalid ? null : restart.get(id) ?? null, source: sourceForDir(typeof config.defDir === "string" ? config.defDir : null, packs) };
   });
   const { state = "unknown", reason = null, message = null } = schedulerState() ?? {};
   return {

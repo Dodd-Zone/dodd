@@ -120,4 +120,21 @@ test("the Jobs page reads what is there", async () => {
   assert.deepEqual(await waiting(), [["a-new-one", "added", null]]);
   fs.rmSync(other, { recursive: true });
   assert.deepEqual(await waiting(), []);
+
+  // The page opened its service after an edit: what it has read is on the disk, and the scheduler of this process runs what was there before.
+  const { noteScheduledJobs } = await import("../../../services/jobs/src/service");
+  const svc = getJobsService();
+  const old = "7 3 * * *";
+  noteScheduledJobs({ workspaceRoot: svc.workspaceRoot, jobs: svc.jobs.filter((j) => j.name !== "content-review").map((j) => (j.name === "lessons-digest" ? { ...j, cron: old } : j)) });
+  assert.deepEqual((await waiting()).sort(), [["content-review", "added", null], ["lessons-digest", "changed", old]], "the state is the one the scheduler runs");
+  noteScheduledJobs(null);
+  assert.deepEqual(await waiting(), [], "without a scheduler here the page's own reading counts");
+  // The same name a second time, in another module: the row has its reason, not a word about a restart.
+  const twin = path.join(path.dirname(path.dirname(definition(root, "cloud-digest"))), "lessons-digest");
+  fs.cpSync(folder, twin, { recursive: true });
+  fs.writeFileSync(file, `${good}\nmaxTurns: 7\n`);
+  const twice = (await loadJobsPage()).rows.find((j) => j.id === "lessons-digest")!;
+  assert.deepEqual([Boolean(twice.invalid), twice.restart], [true, null]);
+  fs.rmSync(twin, { recursive: true });
+  fs.writeFileSync(file, good);
 });

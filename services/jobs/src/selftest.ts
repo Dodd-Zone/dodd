@@ -291,7 +291,11 @@ check("disabled (effective check false) -> disabled", plan[0].reason === "disabl
     define({ timeoutMin: 7 });
     check("a definition edited since the scheduler started needs one, also when the page read it afterwards", why(page()) === "changed", String(why(page())));
     check("...the scheduler of another workspace doesn't count", restartReason({ ...page(), workspaceRoot: `${ws}-other` }, page().jobs[0]) === null);
-    check("a definition that wasn't there at the start is an added one", restartReason({ ...page(), jobs: [] }, page().jobs[0]) === "added");
+    check("a definition that wasn't there at the start is an added one", restartReason({ workspaceRoot: `${ws}-other`, jobs: [] }, page().jobs[0]) === "added");
+    const early = page();
+    define({});
+    check("an edit that was taken back needs none, also when the page read it in between", why(early) === null, String(why(early)));
+    define({ timeoutMin: 7 });
     await handle.stop();
     check("a scheduler that stopped isn't asked any more", why(page()) === null, String(why(page())));
   } finally {

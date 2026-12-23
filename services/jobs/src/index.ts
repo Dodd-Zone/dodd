@@ -35,6 +35,7 @@ export {
   reconcileStaleManualRuns,
   cleanupNotVerified,
   restartReason,
+  runningJobs,
 } from "./service.ts";
 export type {
   JobsService,

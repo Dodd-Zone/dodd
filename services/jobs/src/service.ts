@@ -92,20 +92,24 @@ export function noteScheduledJobs(svc: Pick<JobsService, "workspaceRoot" | "jobs
   scheduled.__doddScheduledJobs = svc ? { workspaceRoot: svc.workspaceRoot, jobs: svc.jobs } : undefined;
 }
 
+/** The definitions that run for this service's workspace: the ones the scheduler of this process read when it started, and
+ *  without one the service's own. A page can open its service long after that start, when the files are already other ones. */
+export function runningJobs(svc: Pick<JobsService, "workspaceRoot" | "jobs">): JobsService["jobs"] {
+  const running = scheduled.__doddScheduledJobs;
+  return running?.workspaceRoot === svc.workspaceRoot ? running.jobs : svc.jobs;
+}
+
 export type RestartReason = "changed" | "added";
 
 /**
- * Why a definition, as it is on the disk now, only takes effect after a restart: it isn't among the ones that were read
- * at the start ("added"), or its config.yaml has changed since ("changed"). Null: what runs is what is there. Asks this
- * service and the scheduler of this process, which may have been opened at different times; the scheduler of another
- * process can't be asked.
+ * Why a definition, as it is on the disk now, only takes effect after a restart: it isn't among the ones that run
+ * ("added"), or it is another one than the one that runs ("changed"). Null: what runs is what is there. The scheduler
+ * of another process can't be asked; then this compares with what the service read.
  */
 export function restartReason(svc: Pick<JobsService, "workspaceRoot" | "jobs">, now: JobConfig): RestartReason | null {
-  const running = scheduled.__doddScheduledJobs;
-  const lists = [svc.jobs, ...(running?.workspaceRoot === svc.workspaceRoot ? [running.jobs] : [])];
-  const read = lists.map((jobs) => jobs.find((j) => j.name === now.name));
-  if (read.includes(undefined)) return "added";
-  return read.every((cfg) => isDeepStrictEqual(cfg, now)) ? null : "changed";
+  const cfg = runningJobs(svc).find((j) => j.name === now.name);
+  if (!cfg) return "added";
+  return isDeepStrictEqual(cfg, now) ? null : "changed";
 }
 
 /**
