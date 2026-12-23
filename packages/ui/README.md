@@ -210,6 +210,10 @@ host. On a phone (at most 760px wide, or a coarse pointer) every target is at le
 `src/examples/cases.tsx` holds the small hosts of the browser tests, at `#cases` on that page:
 `pnpm --filter @dodd/ui examples <file.html>` writes the page as one file.
 
+A browser spec names the components it checks once, at its top: `const check = checkOn("toast", "save-bar")` from `e2e/lib/examples.mjs`. Its tests then load
+only these sections (`?sections=toast,save-bar`), so a new component doesn't make them slower. A test about the whole page adds `whole: true`. A section or an
+example that isn't on the page fails at once, with its name.
+
 ### Link button
 
 `<LinkButton href="/roadmap" label="Open the roadmap" />` (`@dodd/ui/link-button`) and `linkButtonHtml({ … })` (`/link-button/html`) are for what goes

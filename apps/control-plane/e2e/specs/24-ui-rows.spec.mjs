@@ -1,7 +1,9 @@
 // The rows and lists of @dodd/ui in a real browser: targets, states, columns, narrow places, folds.
 import assert from "node:assert/strict";
 import { describe } from "node:test";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("row", "row-preset", "group-header", "disclosure");
 
 const boxes = (locator) => locator.evaluateAll((els) => els.map((e) => { const { x, y, width, height } = e.getBoundingClientRect(); return { x, y, width, height, right: x + width, bottom: y + height }; }));
 const near = (a, b, by = 0.6) => Math.abs(a - b) <= by;

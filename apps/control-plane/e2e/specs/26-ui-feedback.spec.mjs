@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { describe } from "node:test";
 import { LARGE } from "../lib/device.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
+
+const check = checkOn("toast", "inline-alert", "freshness-line", "form-section", "save-bar");
 
 const box = (locator) => locator.evaluate((e) => { const { x, y, width, height, right, bottom } = e.getBoundingClientRect(); return { x, y, width, height, right, bottom }; });
 const near = (a, b, by = 1) => Math.abs(a - b) <= by;
