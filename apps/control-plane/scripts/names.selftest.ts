@@ -264,6 +264,14 @@ async function main() {
     assert.deepEqual((await next("okapi")).groups, []);
   });
 
+  await check("an agent's feedback report waits for the owner: found at the next question, gone when deleted", async () => {
+    const { addFeedback, parseNewFeedback } = await import("@dodd/tasks/feedback");
+    const report = addFeedback(stateDir, parseNewFeedback({ kind: "idea", happened: "An ibex for the list" }), { who: "agent", label: null, session: null });
+    assert.deepEqual(hits(await next("ibex"), "review").map((h) => [h.title, h.href]), [["An ibex for the list", `/review?item=feedback%3A${report.id}`]]);
+    fs.rmSync(at(`.dodd/feedback/${report.id}`), { recursive: true });
+    assert.deepEqual((await next("ibex")).groups, []);
+  });
+
   await check("a renamed, new and deleted session is right once the old names are 30 seconds old: the question after that", async () => {
     /** The first question after the age still answers with the old names and reads beside it. */
     const later = async (q: string) => {
@@ -474,7 +482,8 @@ async function main() {
   await refused("a lesson's file", "lesson", "readFileSync", "content/vault/lessons/zebra-rule/README.md", 1, 0);
   await refused("a Library item's folder", "library", "readdirSync", "content/vault/learnings", 1, 0);
   await refused("a job's folder", "job", "statSync", "mods/demo/jobs/zebra-count-a/config.yaml", 1, 1);
-  await refused("the questions folder", "review", "readdirSync", ".dodd/decisions", 2, 0);
+  // The folder is listed for the dates here and for the counts, before the questions are read.
+  await refused("the questions folder", "review", "readdirSync", ".dodd/decisions", 3, 0);
   await refused("the sessions folder", "session", "readdirSync", ".dodd/provider-homes/claude/projects", 1, 0);
 
   closeContentWatchers();

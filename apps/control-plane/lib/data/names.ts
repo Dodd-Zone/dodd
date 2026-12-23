@@ -15,7 +15,7 @@ import { readProjectDocuments, type InvalidProjectManifest, type ManifestRecord 
 import { jobSources } from "@dodd/jobs";
 import { CONTENT_ROOT, itemRoot, ROOT, STATE_ROOT, VAULT_DIRS, WORKSPACE_ROOT } from "@/lib/config";
 import { readDoc, readListing } from "@/lib/data/doc-cache";
-import { loadReviewQueue } from "@/lib/data/review-queue";
+import { loadOpenItems } from "@/lib/data/counts";
 import { loadSessionList } from "@/lib/data/session-list";
 import { taskStore } from "@/lib/data/tasks";
 import { displayTitle } from "@/lib/format/display";
@@ -421,6 +421,8 @@ function readJobs(): Promise<Loaded> {
 
 /** Written by the lesson hooks and the lesson reader; nothing that waits is read from them. */
 const NOT_WAITING = new Set(["fired.jsonl", "sessions", "index.json"]);
+/** What the list leaves unread and is no item of it. */
+const OTHER_NAMES = new Set(["roadmap", "mission", "project"]);
 
 function readReview(): Promise<Loaded> {
   const stamp = new Stamp();
@@ -432,13 +434,17 @@ function readReview(): Promise<Loaded> {
   for (const folder of ["decisions", "proposals", "lessons"]) {
     for (const file of stamp.list(path.join(STATE_ROOT, folder))) if (!NOT_WAITING.has(path.basename(file))) stamp.add(file);
   }
+  // A feedback report is a folder of its own.
+  for (const dir of stamp.list(path.join(STATE_ROOT, "feedback"))) stamp.add(path.join(dir, "report.json"));
   return kept("review", stamp, async () => {
     try {
-      const queue = await loadReviewQueue();
+      // The read behind the counts every page shows: it is shared, it gives the turn back between its stores, and
+      // it never waits for an Inbound provider.
+      const open = await loadOpenItems();
       return loaded(
-        queue.items.map((i) => ({ kind: "review", id: i.id, title: i.title, hint: i.kind, href: address("/review", "item", i.id), keys: [i.id, i.id.slice(i.id.indexOf(":") + 1)], closed: false, at: Date.parse(i.waitingSince ?? "") || 0 })),
-        // A roadmap's actions are no items of the list.
-        queue.unread.filter((u) => u.source !== "roadmap").map((u) => ({ source: "review", reason: u.reason })),
+        open.items.map((i) => ({ kind: "review", id: i.id, title: i.title, hint: i.kind, href: address("/review", "item", i.id), keys: [i.id, i.id.slice(i.id.indexOf(":") + 1)], closed: false, at: Date.parse(i.waitingSince ?? "") || 0 })),
+        // A roadmap's actions and a mission's sessions are no items of the list, and the projects are a source of their own.
+        open.unread.filter((u) => !OTHER_NAMES.has(u.source)).map((u) => ({ source: "review", reason: u.reason })),
       );
     } catch {
       return loaded([], [{ source: "review", reason: "What waits for you can't be read." }]);
