@@ -56,7 +56,7 @@ test("the Tasks list", async () => {
       count: /data-part="count"[^>]*>([^<]*)/.exec(html)?.[1],
       groups: cut('data-variant="group"').map((g) => /data-part="label".*?<\/h2>/.exec(g)![0].replace(/^[^>]*>|<[^>]*>/g, "").replace("&#x27;", "'")),
       chips: [...html.matchAll(/aria-label="([^"]*), remove this filter"/g)].map((m) => m[1]),
-      chosen: [...html.matchAll(/aria-label="((?:Project|Owner|Status|Sort): [^"]*)"/g)].map((m) => m[1]),
+      chosen: [...html.matchAll(/<button aria-label="(?:Project|Owner|Status|Sort)" role="combobox".*?<svg/g)].map((m) => m[0].replace(/<[^>]*>|<svg$/g, "")),
     };
   };
   const listed = (query: string) => draw(query).titles;

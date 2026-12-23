@@ -869,9 +869,9 @@ JSON stops it naming the file.
 | Token (`--dodd-color-…`) | Use |
 | --- | --- |
 | `emerald-hover` | An emerald fill under the pointer (the primary button). Not a text colour. |
-| `hover` | A row or an unfilled control under the pointer: subtler than `selected`, with no bar. A control filled with `raised` uses `selected` on hover. |
+| `hover` | A row or an unfilled control under the pointer: subtler than `selected`. A control filled with `raised` uses `selected` on hover. |
 | `outline` | A control's edge and state indicators: at least 3:1 on every ground. `separator` stays decorative. |
-| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. |
+| `tint-emerald`, `-amber`, `-coral`, `-blue`, `-violet` | The fill behind a notice, row or block of that meaning. The row whose panel is open has `tint-emerald` over all of it, and no line at its edge. |
 
 The self-test computes contrast for every text colour on `canvas`, `sidebar`, `surface`, `raised`,
 `hover` and `selected`, and on every tint, and fails under 4.5:1. Every colour a glyph, mark, line or bar is drawn in must reach 3:1 there. The exceptions are the empty part of a

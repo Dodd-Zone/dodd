@@ -120,7 +120,7 @@ export function readNotes(contentDir: string): { notes: InboxNote[]; skipped: Sk
     const p = join(dir, f);
     try {
       const { data, body } = splitFrontmatter(readFileSync(p, "utf8"));
-      const title = String(data.title ?? body.split("\n").find((l) => l.trim()) ?? f).replace(/^#+\s*/, "").trim();
+      const title = titleOf({ data, body }, f);
       notes.push({ id: `inbox/${f}`, title, text: noteText(title, body), captured: String(data.captured ?? ""), mtime: statSync(p).mtimeMs });
     } catch (e) {
       skipped.push({ id: `inbox/${f}`, reason: e instanceof Error ? e.message : String(e) });
@@ -295,6 +295,10 @@ export function updateNote(contentDir: string, noteId: string, patch: InboxNoteP
 const capturedOf = (data: Record<string, unknown>) => (typeof data.captured === "string" && data.captured ? data.captured : undefined);
 /** A note's own capture time, as its text says it: the log's lines store it to say which note they are about. */
 export const capturedIn = (text: string) => capturedOf(splitFrontmatter(text).data);
+/** A note's title as the inbox lists it: its own, else its first line. */
+const titleOf = ({ data, body }: { data: Record<string, unknown>; body: string }, file: string) =>
+  String(data.title ?? body.split("\n").find((l) => l.trim()) ?? file).replace(/^#+\s*/, "").trim();
+export const noteTitleIn = (text: string, file: string) => titleOf(splitFrontmatter(text), file);
 
 /** Where archiveNote will put a note, decided before anything is written, so
  *  tasks made from the note can name their source up front. */
@@ -399,7 +403,7 @@ export function trashedNotes(contentDir: string): TrashedNote[] {
     .filter((f) => f.endsWith(".md"))
     .map((f) => {
       const { data, body } = splitFrontmatter(readFileSync(join(dir, f), "utf8"));
-      const title = String(data.title ?? body.split("\n").find((l) => l.trim()) ?? f).replace(/^#+\s*/, "").trim();
+      const title = titleOf({ data, body }, f);
       return { id: `inbox/${f}`, title, deleted: new Date(statSync(join(dir, f)).mtimeMs).toISOString() };
     })
     .sort((a, b) => b.deleted.localeCompare(a.deleted));
