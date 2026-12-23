@@ -220,11 +220,6 @@
       "count": 2
     }
   },
-  "apps/control-plane/components/jobs/JobPanel.tsx": {
-    "dodd/legacy-class": {
-      "count": 1
-    }
-  },
   "apps/control-plane/components/library/DeleteNoteButton.tsx": {
     "dodd/raw-button": {
       "count": 1
@@ -424,28 +419,6 @@
   "apps/control-plane/components/pulse/HealthSources.tsx": {
     "dodd/legacy-class": {
       "count": 6
-    }
-  },
-  "apps/control-plane/components/pulse/JobDetail.tsx": {
-    "dodd/legacy-class": {
-      "count": 49
-    },
-    "dodd/raw-button": {
-      "count": 7
-    },
-    "dodd/raw-textarea": {
-      "count": 1
-    }
-  },
-  "apps/control-plane/components/pulse/ScheduleEditor.tsx": {
-    "dodd/legacy-class": {
-      "count": 5
-    },
-    "dodd/raw-button": {
-      "count": 3
-    },
-    "dodd/raw-input": {
-      "count": 2
     }
   },
   "apps/control-plane/components/register/RegisterInspector.tsx": {

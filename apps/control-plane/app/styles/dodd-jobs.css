@@ -1,19 +1,14 @@
 /* System > Jobs (components/jobs/*, frame 0047, phone 0048): where the parts of a job's row stand. The rest is @dodd/ui's row and
    dodd-page.css. Built on the @dodd/ui tokens. */
 
-/* The runner stands beside the name, and what the job does under both. */
-.dodd-job > [data-part='main'] > [data-part='note'] { display: contents; }
-.dodd-job [data-part='summary'] {
-  flex: 1 0 100%;
-  min-width: 0;
+/* What the job does. Two lines at most: beside an open job, or on a small screen, one is not enough. */
+.dodd-job > [data-part='main'] > [data-part='note'] {
   overflow: hidden;
-  color: var(--dodd-color-text-muted);
-  /* Two lines at most: beside an open job, or on a small screen, one is not enough. */
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.dodd-job[data-selected] [data-part='summary'] { color: var(--dodd-color-text-secondary); }
+.dodd-job[data-selected] > [data-part='main'] > [data-part='note'] { color: var(--dodd-color-text-secondary); }
 .dodd-job-none { color: var(--dodd-color-text-muted); }
 /* Each group is a list of its own: their columns line up because none is wider than another. The widths are those of JobsList.tsx. */
 @container (width > 960px) {
@@ -34,7 +29,7 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
 /* A card: the name and its state; when it runs; how it went, and whether it spends tokens. */
 @container (max-width: 750px) {
   .dodd-row.dodd-job:not([data-fault]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-  .dodd-job:not([data-fault]) > :is([data-part='main'], [data-part='meta']) { display: contents; overflow: visible; }
+  .dodd-job:not([data-fault]) > :is([data-part='main'], [data-part='meta']), .dodd-job:not([data-fault]) > [data-part='main'] > [data-part='tags'] { display: contents; overflow: visible; }
   .dodd-job:not([data-fault]) > [data-part='main'] > [data-part='title'] { grid-area: 1 / 1 / 2 / 3; }
   .dodd-job [data-part='cell']:nth-child(1) { grid-area: 1 / 3; justify-self: end; }
   .dodd-job [data-part='cell']:nth-child(2) { grid-area: 2 / 1; }
@@ -42,7 +37,8 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
   .dodd-job [data-part='cell']:nth-child(3) { grid-area: 2 / 2 / 3 / 4; }
   .dodd-job [data-part='cell']:nth-child(4) { grid-area: 3 / 1 / 4 / 3; }
   .dodd-job .dodd-job-agent { grid-area: 3 / 3; }
-  .dodd-job :is([data-part='summary'], .dodd-tag:not(.dodd-job-agent), .dodd-job-agent > [data-part='note']) { display: none; }
+  .dodd-job [data-part='fact'] { grid-area: 4 / 1 / 5 / 4; }
+  .dodd-job :is([data-part='main'] > [data-part='note'], .dodd-tag:not(.dodd-job-agent), .dodd-job-agent > [data-part='note']) { display: none; }
   .dodd-row.dodd-job [data-part='cell']:nth-child(n)::before { display: none; }
   .dodd-row.dodd-job [data-part='cell']:nth-child(3):not(:empty)::before { display: inline; margin-inline: 0 var(--dodd-space-xs); }
 
@@ -52,9 +48,26 @@ main > .dodd-jobs-health { padding: 0 var(--frame-px) var(--dodd-space-xxl); }
   .dodd-disclosure[data-variant='section']:has(.dodd-job) + .dodd-disclosure[data-variant='section'] { margin-top: var(--dodd-space-sm); }
 }
 
-/* The open job: the run that a link names stands first, then one sentence of what the job does with the rest in a fold. */
-section.dodd-job-run { display: grid; gap: var(--dodd-space-sm); margin-top: 0; padding-bottom: var(--dodd-space-md); border-bottom: var(--dodd-border-width) solid var(--dodd-color-separator); }
-section.dodd-job-run > h3 { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
-.dodd-job-run > p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); color: var(--dodd-color-text-muted); }
-section.dodd-job-about { display: grid; gap: var(--dodd-space-sm); }
-.dodd-job-about > p { font-size: 16px; }
+/* The open job (job-kind.tsx). */
+.dodd-job-about { margin: 0; overflow-wrap: anywhere; }
+.dodd-job-more { margin: 0; color: var(--dodd-color-text-secondary); overflow-wrap: anywhere; white-space: pre-line; }
+.dodd-job-troubles > .dodd-alert + .dodd-alert { margin-top: var(--dodd-space-sm); }
+.dodd-job-switch { justify-items: start; }
+.dodd-job-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); margin: 0; }
+.dodd-job-clocks { display: flex; flex-wrap: wrap; gap: var(--dodd-space-xs) var(--dodd-space-lg); }
+.dodd-job-schedule { width: 100%; }
+
+/* Its runs, and one of them with its log: what came of a run is said in words, too. */
+.dodd-panel-section.dodd-job-runs .dodd-row > [data-part='lead'] > .dodd-status > [data-part='label'] { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+.dodd-job-runs .dodd-rows { --row-min-height: var(--dodd-size-control); }
+.dodd-job-run { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dodd-space-sm); margin-top: var(--dodd-space-md); scroll-margin-top: calc(var(--panel-top, 0px) + var(--dodd-space-xxl) * 2); }
+.dodd-job-run > :is(h3, h4) { margin: 0; color: var(--dodd-color-text); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+.dodd-job-error { margin: 0; color: var(--dodd-color-coral); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / calc(var(--dodd-type-mono-line) * 1.5) var(--dodd-type-mono-family); overflow-wrap: anywhere; white-space: pre-wrap; }
+.dodd-job-error[data-tone='warning'] { color: var(--dodd-color-amber); }
+.dodd-job-error[data-tone='quiet'] { color: var(--dodd-color-text-muted); }
+.dodd-job-log { --log-max-height: 420px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-job-runs .dodd-rows { --row-min-height: var(--dodd-size-control-phone); }
+  /* On a phone the page scrolls, and a finger on the log must find its way out of it. */
+  .dodd-job-log { --log-max-height: 60dvh; }
+}

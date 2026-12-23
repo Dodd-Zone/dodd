@@ -1627,30 +1627,27 @@ next run and its last ten runs.
   history of runs (then states and runs are "unknown" and "unavailable", never 0; the groups and what a job does stay, from
   its definition). If the jobs can't be read at all, the
   page says so and **Retry** reads them again.
-- **The open job** (`?job=<name>`; beside the rows above 1240px, a sheet below that, a full page with Back on a phone; a name
-  with no job shows "Job not found"):
-  - the run that a link names (`?job=<name>&run=<id>`, as in Activity > Feed), however old: when, outcome, error and the
-    end of its log. It goes from the address when another job is opened or the job is closed;
-  - what the job does: one sentence, and the full `description` in a fold;
-  - the note ("Why it is off" for a switched-off job): saved to `jobs.<name>.note`
-    when you leave the field. The page keeps what you type here and in Change schedule for each job until it is saved or
-    cancelled: when the list is read again, filtered or shown at another width, while another job is open, and when the
-    job's state can't be read or the job itself goes away. What could not be saved is said, with the name of the job;
-  - "Needs attention" for a late, failed or degraded switched-on job: the failure
-    streak, the error and the blocked tools;
-  - facts as label and value rows: schedule, next run, source, runner, last success,
-    30 days (completed, failed and interrupted runs add up to the number of runs; refused, missed
-    and skipped ones are named apart as not started; [jobs.md](jobs.md), "Run outcomes");
-  - the last run, and the **run history**: the last 20 runs, newest first (when,
-    trigger, outcome, duration, cost for Claude), each with its own log on demand
-    (`GET /api/jobs/<name>?tail=200&run=<id>`, which reads only a log path run-state
-    recorded for a run of this job, of any age);
-  - a footer with the switch "Runs by itself" (writes `jobs.<name>.enabled`;
-    switching on records the fire that just passed as skipped, so the job first runs at
-    its next fire), Change schedule (writes `jobs.<name>.cron` and `timezone`; hourly, daily,
-    weekdays, weekly or a cron expression, with the time picker) and **Run now**, which
-    asks first, in the footer, for a Claude job. A job another scheduler runs has none
-    of these.
+- **Restart needed** marks a job whose definition was edited or added since Dodd was started. Its row, its panel, the counts and Run
+  now go by the definition that runs until then.
+- **The open job** (`?job=<name>`, frames `0047`, `0049`; `components/jobs/job-kind.tsx`) is a record of the page kit. From top to bottom:
+  - its name, state, source and what runs it, by the same rules as the row;
+  - **Needs attention**, only when something is wrong: failed (how often in a row, and why), late, a schedule or a definition that
+    can't be used, tools that were refused to the agent, a restart that is needed;
+  - **What it does**: one sentence, and the full `description` in a fold;
+  - **Runs by itself**: the switch (writes `jobs.<name>.enabled`; switching on records the fire that just passed as skipped, so the job
+    first runs at its next fire), since when it is on, and **Run now**. A job of an agent asks before it is turned on or run, and
+    names the tokens of its last run. A job that another scheduler runs, or whose definition can't be used, has neither and says why;
+  - **Schedule** in words, with its time in UTC and yours. Edit writes `jobs.<name>.cron` and `timezone`; "Back to default" is there
+    while they are set. Leaving with a schedule that is changed and not saved asks first;
+  - **Note** (`jobs.<name>.note`): saved with Save. What is typed stays in this browser until then, for each job, also after a reload.
+    It never replaces a note that was changed elsewhere meanwhile without saying so;
+  - **Runs**: the last 20, newest first, and below them one run with its error and its log: the newest one, or the one in the address
+    (`?job=<name>&run=<id>`, as Activity > Feed links to it), however old. A log of up to 8 MB is shown whole and can be copied; of a
+    longer one the end, with the path of its file. Back leads from a run to the job, and from there to the list;
+  - **Details** in a fold: the name for the command line, last success, 30 days (completed, failed and interrupted runs add up to the
+    number of runs; refused, missed and skipped ones are named apart as not started; [jobs.md](jobs.md), "Run outcomes") and the
+    agent's settings;
+  - links to its reports in the Library and its runs in Activity.
 - Module sources with `page: pulse` render below the list. (`pulse` is the config value;
   it means System > Jobs.)
 
@@ -1967,7 +1964,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 4 | `tasks.from-today-roadmap` | A task from Today or a roadmap chip is the same inspector |
 | 5 | `today.decide` | Long answer options, answering, undo |
 | 6 | `review.knowledge`, `review.activation`, `review.lessons` | The confirm box, the write, and the item gone from the queue |
-| 7 | `system.jobs` | The open job: run history with its logs, switch off and on, Run now |
+| 7 | `system.jobs` | The open job: its runs with their logs, switch off and on, Run now |
 | 8 | `settings` | Task settings (rename, manifest-backed fields, Save bar), a pack in Versions |
 | 9 | `projects.hub` | Every hub tab |
 | 10 | `missions.roadmaps` | The mission inspector and its title, roadmaps |
@@ -1986,7 +1983,7 @@ against fixture pages that break exactly one rule and pages that keep it):
 | 30 | `tasks.list`, `tasks.phone`, `tasks.address`, `tasks.panel`, `tasks.groups`, `tasks.broken`, `tasks.widths`, `tasks.many` | The Tasks list: its counts, groups and links, the open task beside it with text that is not saved yet, files that can't be read, widths, and 461 tasks. Its own server and workspace |
 | 31 | `record.*` | What every record of the kit does, on its example page: open and close, sheet, phone, keys, a window that changes its size, changes, typed text and leaving, its own page |
 | 32 | `inbox.*` | The Inbox list: waiting, processed and archived notes, the open note and its actions, text that stays while the list changes, and files that can't be read. Its own server and workspace |
-| 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. Its own server and workspace |
+| 33 | `jobs.*` | The Jobs list: groups, states, schedules in the workspace's zone, old addresses, the read every minute with typed text, the switches, the scheduler's states, what can't be read, and Retry on a phone ten times. The open job: ways in and out, typed text, the switch and Run now with their questions, its runs and their logs. Its own server and workspace |
 | 37 | `library.*` | The Library list: filters, old addresses, Mark all read, the open document, typed text that is never lost, and files that can't be read. Its own server and workspace |
 | 38 | `review.list` and the other `review.*` of that file | The Review queue and its panel: every kind read and decided, changed or decided elsewhere while open, late answers, a double press, posting in public, failures, stores that can't be read, a file that can't be shown, the window and the phone. Its own servers and workspaces, and a stub for `gh` |
 

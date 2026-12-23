@@ -64,17 +64,23 @@ export function withoutParam(href: string, param: string | string[], base = "htt
  * record in the address, or no earlier entry of this app (/api/ answers are not pages). An earlier entry of
  * this same page counts only when it is this address without the record: where anything else differs (a
  * filter changed while the record was open, another record, the record still open) Back would undo it.
+ * Steps inside this record (the first name says which one it is), such as from a job to one of its runs, are passed over.
  */
 export function backEntry(param: string | string[], nav: NavigationLike | undefined, here: string): Entry | null {
   const names = [param].flat();
   const now = new URL(here);
   if (!nav || !names.some((p) => now.searchParams.has(p))) return null;
-  const entry = nav.entries()[(nav.currentEntry?.index ?? -1) - 1];
-  if (!entry?.url) return null;
-  const prev = new URL(entry.url);
-  if (prev.origin !== now.origin || prev.pathname.startsWith("/api/")) return null;
-  if (prev.pathname === now.pathname && key(prev) !== key(new URL(withoutParam(here, param, here), here))) return null;
-  return entry;
+  const without = (u: URL) => key(new URL(withoutParam(u.href, param, u.href), u));
+  const entries = nav.entries();
+  for (let at = (nav.currentEntry?.index ?? -1) - 1; at >= 0; at--) {
+    const entry = entries[at];
+    if (!entry?.url) return null;
+    const prev = new URL(entry.url);
+    if (prev.origin !== now.origin || prev.pathname.startsWith("/api/")) return null;
+    if (prev.pathname !== now.pathname || key(prev) === without(now)) return entry;
+    if (without(prev) !== without(now) || prev.searchParams.get(names[0]!) !== now.searchParams.get(names[0]!)) return null;
+  }
+  return null;
 }
 
 /**

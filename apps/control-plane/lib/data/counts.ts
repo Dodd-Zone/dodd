@@ -20,7 +20,7 @@ import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
 import { loadReviewQueue } from "@/lib/data/review-queue";
 import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
-import { getJobsService } from "@/lib/jobs";
+import { runningService } from "@/lib/jobs";
 import { buildReviewIndex, isOpen, type ReviewInput } from "@/lib/review-index";
 import { waitingOf, type ReviewOwnerAction, type ReviewQueueItem } from "@/lib/review-queue";
 import { readReviewInput, reviewStamp, UPDATE_LIMIT } from "@/lib/review-reader";
@@ -51,7 +51,7 @@ function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
 
 function readJobs(now: Date): CountsInput["jobs"] {
   try {
-    const service = getJobsService();
+    const service = runningService();
     const runs = new Map<string, CountJob["runs"][number][]>();
     // A run that started before the window may have ended inside it.
     for (const r of service.store.runsForCounts(windowStart(now))) {

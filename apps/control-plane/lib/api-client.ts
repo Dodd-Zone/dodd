@@ -11,7 +11,6 @@ import type {
   View,
   TagCount,
   JobSummary,
-  JobDetailResponse,
   TriggerResponse,
   EnabledResponse,
   RenderResponse,
@@ -142,19 +141,6 @@ export function getSessionDetail(id: string, agent = "claude"): Promise<SessionD
 
 // ----- Pulse: per-job health detail + controls -----
 
-// GET /api/jobs/[name]?tail=N&run=<id> — config + state + the last 20 runs (+ the log tail of the latest run, or of run <id>, which can be older).
-export async function getJobDetail(name: string, tail = 0, run?: number | string): Promise<JobDetailResponse> {
-  const q = new URLSearchParams();
-  if (tail > 0) q.set("tail", String(tail));
-  if (tail > 0 && run != null) q.set("run", String(run));
-  const qs = q.size ? `?${q}` : "";
-  const r = await fetch(`/api/jobs/${encodeURIComponent(name)}${qs}`);
-  if (r.ok) return (await r.json().catch(() => { throw new Error("The dashboard's answer can't be read."); })) as JobDetailResponse;
-  // The route says what is missing, for example a run that is gone.
-  const said = (await r.json().catch(() => ({}))) as { error?: string };
-  throw Object.assign(new Error(said.error || `The dashboard answered with HTTP ${r.status}.`), { missing: r.status === 404 });
-}
-
 // POST /api/jobs/[name]/trigger — run NOW. SPENDS TOKENS for runner: claude jobs;
 // the caller is responsible for the confirm gate before calling this.
 /** Thrown by triggerJobRun on the staging dashboard until the run is confirmed. */
@@ -178,9 +164,10 @@ export function setJobEnabled(name: string, enabled: boolean | null): Promise<En
   return postJSON<EnabledResponse>(`/api/jobs/${encodeURIComponent(name)}/enabled`, { enabled });
 }
 
-// POST /api/jobs/[name]/note — why the job is set as it is (jobs.<name>.note); null clears it.
-export function setJobNote(name: string, note: string | null): Promise<{ job: string; note: string | null }> {
-  return postJSON(`/api/jobs/${encodeURIComponent(name)}/note`, { note });
+// POST /api/jobs/[name]/note — why the job is set as it is (jobs.<name>.note); null clears it. `before`: the note that stood there
+// when the typing began; where another one stands there by now, nothing is saved.
+export function setJobNote(name: string, note: string | null, before?: string): Promise<{ job: string; note: string | null }> {
+  return postJSON(`/api/jobs/${encodeURIComponent(name)}/note`, { note, before });
 }
 
 // POST /api/jobs/[name]/schedule — set (cron) or clear (null) the schedule override. `timezone` is the zone the
