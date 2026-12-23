@@ -81,11 +81,13 @@ export interface TooltipProps extends Placement {
   /** One control. */
   children: ReactElement;
   className?: string;
+  /** `toggle`: a press or a tap shows and hides it, for a control that does nothing else. */
+  press?: 'hide' | 'toggle';
 }
 
 /** Tooltip: the name of a control, on hover and keyboard focus. An icon-only `Button` brings its own. */
-export function Tooltip({ text, children, className, ...placement }: TooltipProps): ReactElement {
-  const { root, tip } = useTooltip(placement);
+export function Tooltip({ text, children, className, press, ...placement }: TooltipProps): ReactElement {
+  const { root, tip } = useTooltip(placement, { press });
   return (
     <span className={className ? `dodd-tooltip ${className}` : 'dodd-tooltip'} data-side={placement.side === 'right' ? 'right' : undefined} {...root}>
       {children}

@@ -114,8 +114,9 @@ export interface LiveWorkerSnapshot {
 
 export interface PrStatusSnapshot {
   state: string;
-  ci?: string;
   draft?: boolean;
+  /** When the state was asked for, ISO 8601. */
+  checkedAt?: string;
 }
 
 /** One thing a step waits for (its `depends_on` and `blocked_by` entries), with where it stands now. */

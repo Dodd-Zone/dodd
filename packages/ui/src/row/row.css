@@ -1,6 +1,6 @@
 /* Row and Row list: one record a line. Needs tokens.css, focus.css and the CSS of what the slots hold (key.css, status.css, progress.css, tooltip.css).
    Knobs: --row-min-height, --row-padding (at both ends), --row-gap (between columns), --row-title-lines (before a long title is cut).
-   Parts: lead, key, main, title, name, read-only, note, progress, meta, cell, status, fault, actions, fact.
+   Parts: lead, key, main, title, name, tags, read-only, note, progress, meta, cell, status, fault, actions, fact.
    The columns belong to the list and the rows share them, so they line up without a table. In a list narrower than 750px each row is a card:
    750 is what a 1024px window has left beside the open menu. A list with a wide layout has its metadata under the title up to 960px. A column's least width (--_…) comes from the layout. */
 .dodd-rows {
@@ -96,6 +96,7 @@
   text-decoration: none;
   text-underline-offset: var(--dodd-space-xs);
 }
+.dodd-row > [data-part='main'] > [data-part='tags'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-xs) var(--dodd-space-sm); min-width: 0; }
 .dodd-row > [data-part='main'] > [data-part='note'] { flex: 1 0 100%; min-width: 0; color: var(--dodd-color-text-muted); }
 .dodd-row > [data-part='main'] > [data-part='read-only'] { color: var(--dodd-color-text-muted); }
 .dodd-row[data-read-only] > [data-part='main'] > [data-part='title'] { color: var(--dodd-color-text-secondary); }
@@ -106,7 +107,7 @@
 .dodd-row > [data-part='main'] > a::after { position: absolute; inset: 0; border-radius: inherit; content: ''; }
 .dodd-row > [data-part='actions'][data-own],
 .dodd-row > [data-part='lead']:has(:is(a, button, input, select, textarea, summary, [role='button'], [tabindex])),
-.dodd-row :is([data-part='main'] > [data-part='note'], [data-part='progress'], [data-part='cell']) :is(a, button, label, input, select, textarea, summary, [role='button'], [tabindex]) { position: relative; z-index: 1; }
+.dodd-row :is([data-part='main'] > :is([data-part='tags'], [data-part='note']), [data-part='progress'], [data-part='cell']) :is(a, button, label, input, select, textarea, summary, [role='button'], [tabindex]) { position: relative; z-index: 1; }
 
 /* A text with a tip lies under the link, so that a press on it opens the row. The tip takes no pointer, so that a press on it reaches the row
    under it; `row-tip.tsx` keeps it while the mouse is in its box. */

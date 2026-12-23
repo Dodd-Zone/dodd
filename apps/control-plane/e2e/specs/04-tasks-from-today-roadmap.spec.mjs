@@ -4,12 +4,12 @@
 import { expectDetailPattern, expectSingleFrame } from "../lib/assertions.mjs";
 import { flow } from "../lib/spec.mjs";
 
-const DETAIL = ".c-inspector,[role=dialog],.td-dialog,.rm-modal";
+const DETAIL = ".c-inspector,[role=dialog],.td-dialog";
 
 flow("tasks.from-today-roadmap", { parallel: true }, async ({ page, phone, go, bug }) => {
   const surfaces = [
     { name: "Today", url: "/", open: () => page.getByText("Write the runbook section for rotating the deploy token").first().click() },
-    { name: "a roadmap chip", url: "/roadmaps/2026-q4-atlas-recovery", open: () => page.locator("button.rm-chip").first().click() },
+    { name: "a roadmap chip", url: "/roadmaps/2026-q4-atlas-recovery", open: () => page.locator(".dodd-roadmap .dodd-row a[data-part='title']").first().click() },
   ];
   for (const { name, url, open } of surfaces) {
     await go(url);

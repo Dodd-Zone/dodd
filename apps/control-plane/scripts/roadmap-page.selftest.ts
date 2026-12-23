@@ -1,0 +1,138 @@
+// @selftest react-server
+// The page of one roadmap: how it counts its steps, and what its loader reads where a source is missing, damaged or not allowed.
+// "Not allowed" is a read in a child process of this file, with ops/scripts/lib/fault-preload.mjs. The page in a browser is
+// e2e/specs/39-roadmap-page.spec.mjs.
+// Run: node --conditions=react-server --import tsx scripts/roadmap-page.selftest.ts
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { barOf, driftWords, lateDays, markOf, matches, prWords, stepsOf, totalWords, type Step, type Stream } from "../lib/roadmap-view";
+
+// Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+
+const asked = process.env.ROADMAP_ASK;
+const root = asked ? process.env.DODD_HOME! : fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-roadmap-page-")));
+process.env.DODD_HOME = root;
+const put = (rel: string, text: string) => {
+  fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+  fs.writeFileSync(path.join(root, rel), text);
+};
+
+const step = (status: Step["status"], extra: Partial<Step> = {}): Step => ({ tie: null, title: "Retry payouts", status, ready: false, unproven: false, waitsOn: [], prs: [], links: [], ...extra });
+
+function counting() {
+  const today = "2026-12-23";
+  assert.deepEqual([lateDays(step("doing", { due: "2026-12-20" }), today), lateDays(step("doing", { due: today }), today), lateDays(step("done", { due: "2026-12-01" }), today)], [3, 0, 0]);
+  assert.deepEqual(
+    [step("todo", { due: "2026-12-01" }), step("waiting", { due: "2026-12-01" }), step("blocked", { due: "2026-12-01" }), step("dropped", { due: "2026-12-01" })].map((s) => markOf(s, today)),
+    ["late", "waiting", "blocked", "dropped"],
+  );
+  const steps = [step("done"), step("doing"), step("todo", { due: "2026-12-01" }), step("waiting"), step("blocked"), step("todo"), step("dropped")];
+  const stream = { done: 1, total: 6, phases: [{ anchor: "a", title: "", steps }] } as unknown as Stream;
+  // A late step is counted with the waiting ones, and a dropped one nowhere.
+  assert.deepEqual(barOf(stream, today), { total: 6, done: 1, running: 1, waiting: 2, blocked: 1 });
+  assert.equal(stepsOf(stream).filter((s) => matches(s, "open", "")).length, 5);
+  assert.equal(stepsOf(stream).filter((s) => matches(s, "done", "")).length, 1);
+  assert.equal(stepsOf(stream).filter((s) => matches(s, "all", "")).length, 7);
+  assert.ok(matches(step("todo", { task: { id: "T-0001", key: "ATL-1" } }), "open", "retry atl-1"));
+  assert.ok(!matches(step("todo"), "open", "refunds"));
+  assert.equal(totalWords([stream], 1), "1 stream · 1 open step");
+  assert.equal(driftWords(3), "Drifting: 3 steps");
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const ago = () => "2 days ago";
+  const pr = { href: "x", number: 412, state: "open", checkedAt: "2026-12-21T11:00:00Z" };
+  assert.equal(prWords(pr, now, ago), "PR #412 open, as of 2 days ago");
+  assert.equal(prWords({ ...pr, checkedAt: "2026-12-23T11:00:00Z" }, now, ago), "PR #412 open");
+  assert.equal(prWords({ ...pr, state: "merged" }, now, ago), "PR #412 merged");
+  assert.equal(prWords({ href: "x", number: 7 }, now, ago), "PR #7 not checked");
+}
+
+const stream = (id: string, items: string, extra = "") => put(`content/roadmaps/pay/streams/${id}.yaml`, `stream: ${id}\ntitle: ${id.toUpperCase()}\n${extra}phases:\n  - id: "1"\n    title: Work\n    items:\n${items}`);
+
+function write() {
+  put("dodd.config.yaml", "moduleRoots: []\n");
+  put("content/missions/2026-12-01-payouts/README.md", "---\ntitle: Payouts reliability\nstatus: active\n---\n");
+  put("content/roadmaps/pay/README.md", "---\ntype: roadmap\ntitle: Payments\n---\n");
+  put("content/tasks/T-0001-a.md", "---\nid: T-0001\ntitle: Retry\nstatus: todo\nowner: me\ndue: 2026-01-01\n---\n");
+  put("content/tasks/T-0002-b.md", "---\nid: T-0002\ntitle: [\n---\n");
+  stream("alpha", [
+    '      - { step: "1.1", title: Retry, status: done, task: T-0001 }',
+    '      - { step: "1.2", title: Broken, status: todo, task: T-0002 }',
+    '      - { step: "1.3", title: Gone, status: todo, task: T-0999 }',
+    '      - { step: "1.4", title: Shelved, status: dropped }',
+    "",
+  ].join("\n"), "mission: content/missions/2026-12-01-payouts/README.md\nnext: [Ship it]\n");
+  stream("beta", '      - { step: "1.1", title: Other, status: todo }\n');
+}
+
+async function loading() {
+  const { loadRoadmapPage } = await import("../lib/pages/roadmap");
+  if (asked) {
+    const view = await loadRoadmapPage("pay");
+    process.stdout.write(`${JSON.stringify({ missing: view.missing, error: view.error, streams: view.streams?.map((s) => [s.id, s.error ?? ""]) })}\n`);
+    return;
+  }
+  write();
+  const view = await loadRoadmapPage("pay");
+  assert.equal(view.error, undefined);
+  assert.deepEqual([view.done, view.total], [1, 4], "a dropped step is in no number");
+  const [alpha, beta] = view.streams;
+  assert.deepEqual([alpha!.done, alpha!.total, beta!.total], [1, 3, 1]);
+  assert.deepEqual(alpha!.mission, { title: "Payouts reliability", href: "/missions?mission=2026-12-01-payouts" });
+  assert.ok(alpha!.next && alpha!.next.includes("Ship it"));
+  const steps = stepsOf(alpha!);
+  assert.match(steps[0]!.drift ?? "", /T-0001/);
+  assert.match(steps[1]!.task?.lost ?? "", /can't be read/);
+  assert.match(steps[2]!.task?.lost ?? "", /no such task/);
+  assert.equal((await loadRoadmapPage("nope")).missing, true);
+
+  // A damaged stream is named, without a path of this computer, and the other one stands.
+  put("content/roadmaps/pay/streams/beta.yaml", "stream: [\n");
+  const { loadRoadmapPage: again } = await import("../lib/pages/roadmap");
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const damaged = await again("pay");
+  const broken = damaged.streams.find((s) => s.id === "beta")!;
+  assert.ok(broken.error && !broken.error.includes(root), broken.error);
+  assert.equal(damaged.streams.find((s) => s.id === "alpha")!.total, 3);
+  stream("beta", '      - { step: "1.1", title: Other, status: todo }\n');
+
+  notAllowed();
+}
+
+/** What the loader says when a read is refused. */
+function notAllowed() {
+  const preload = new URL("../../../ops/scripts/lib/fault-preload.mjs", pathToFileURL(process.argv[1]!)).href;
+  const ask = (op: string, match: string) => {
+    const log = `${root}-faults.log`;
+    fs.rmSync(log, { force: true });
+    const child = spawnSync(process.execPath, ["--conditions=react-server", "--import", preload, "--import", "tsx", process.argv[1]!], {
+      encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: "", ROADMAP_ASK: "1", DODD_FAULT_LOG: log, DODD_FAULTS: JSON.stringify([{ op, match, code: "EACCES", times: 20 }]) },
+    });
+    assert.equal(child.status, 0, child.stderr);
+    assert.ok(fs.existsSync(log), `${match}: the fault fired`);
+    return JSON.parse(child.stdout.trim().split("\n").at(-1)!) as { missing?: boolean; error?: { reason: string }; streams?: [string, string][] };
+  };
+  const stream = ask("readFileSync", "streams/beta.yaml");
+  assert.ok(stream.streams!.find(([id]) => id === "beta")![1], "a stream that may not be read says why");
+  assert.equal(stream.streams!.find(([id]) => id === "alpha")![1], "");
+  const folder = ask("readdirSync", "roadmaps/pay/streams");
+  assert.ok(folder.error && !folder.missing, "a folder that may not be listed is no empty roadmap");
+}
+
+void (async () => {
+  if (!asked) counting();
+  try {
+    await loading();
+  } finally {
+    if (!asked) fs.rmSync(root, { recursive: true, force: true });
+  }
+  if (!asked) console.log("roadmap-page: ok");
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

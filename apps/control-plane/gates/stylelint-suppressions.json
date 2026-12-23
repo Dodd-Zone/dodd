@@ -111,14 +111,6 @@
       "count": 306
     }
   },
-  "apps/control-plane/app/styles/roadmaps.css": {
-    "no-unknown-custom-properties": {
-      "count": 1
-    },
-    "selector-disallowed-list": {
-      "count": 156
-    }
-  },
   "apps/control-plane/app/styles/sessions.css": {
     "color-no-hex": {
       "count": 2
