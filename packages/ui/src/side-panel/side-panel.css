@@ -75,7 +75,7 @@
 .dodd-panel > [data-part='footer'] {
   position: sticky;
   z-index: 3;
-  bottom: var(--_bottom);
+  bottom: var(--_foot, var(--_bottom));
   box-sizing: border-box;
   min-width: 0;
   padding: var(--dodd-space-md) var(--_inline);
@@ -121,6 +121,7 @@
   .dodd-panel:is([data-form='auto'], [data-form='sheet']) {
     --_inline: var(--panel-padding, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
     --_bottom: var(--_keyboard, 0px);
+    --_foot: 0px; /* the padding under it is as high as the keyboard already */
     --_ground: var(--dodd-color-sidebar);
     --_solid: var(--dodd-color-sidebar);
     --_edge: 0px;
@@ -144,6 +145,7 @@
 .dodd-panel[data-form='panel'] {
   --_inline: var(--panel-padding, calc(var(--dodd-space-lg) + var(--dodd-space-xs)));
   --_bottom: var(--_keyboard, 0px);
+  --_foot: 0px;
   --_ground: var(--dodd-color-sidebar);
   --_solid: var(--dodd-color-sidebar);
   --_edge: 0px;
