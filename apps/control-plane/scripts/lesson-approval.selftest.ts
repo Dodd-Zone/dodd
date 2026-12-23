@@ -113,7 +113,7 @@ async function main() {
   const verify = { action: "verify" };
   for (const broken of ["No frontmatter.\n", "---\ntitle: a: b\n---\n"]) {
     fs.writeFileSync(betaFile, broken);
-    await refused("a damaged file", verify, 500, /^content\/vault\/lessons\/beta\/README\.md has no frontmatter, or it does not parse\. Correct the file/);
+    await refused("a damaged file", verify, 500, /^In content\/vault\/lessons\/beta\/README\.md the fields at the top are missing or damaged\. Correct the file/);
     assert.equal(fs.readFileSync(betaFile, "utf8"), broken, "nothing is written");
   }
   fs.rmSync(betaFile);
