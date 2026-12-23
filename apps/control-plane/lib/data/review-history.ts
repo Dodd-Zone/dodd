@@ -65,14 +65,19 @@ export async function loadReviewHistory(query: ReviewHistoryQuery = {}): Promise
 }
 
 /** One decided item by its address, however far back: the decision made at `decidedAt`, or the latest
- *  with that id. Null when nothing decided has that id. */
-export async function loadReviewHistoryItem(id: string, decidedAt?: string): Promise<ReviewHistoryItem | null> {
+ *  with that id. Null when nothing decided has that id; where that can't be known, it throws with the reason. */
+export async function loadReviewHistoryItem(id: string, decidedAt?: string | null): Promise<ReviewHistoryItem | null> {
   // Only an Inbound item waits for the Inbound feed.
-  const { rows } = String(id).startsWith("inbound:") ? await everything() : { rows: stored().flatMap((s) => s.rows) };
+  const { rows, unread } = String(id).startsWith("inbound:") ? await everything() : { rows: stored().flatMap((s) => s.rows), unread: stored().flatMap((s) => s.unread) };
   const row = buildReviewHistory(rows.filter((r) => r.id === id && (decidedAt === undefined || r.decidedAt === decidedAt)), [], { limit: 1 }).rows[0];
-  if (!row) return null;
+  if (!row) {
+    // A reason that names another question or report says nothing about this one.
+    const reasons = unread.filter((u) => String(id).startsWith(`${u.source}:`) && !(/\b[QF]-\w/.test(u.reason) && !u.reason.includes(id.slice(id.indexOf(":") + 1)))).map((u) => u.reason);
+    if (reasons.length) throw new Error(reasons.join(" "));
+    return null;
+  }
   const ref = row.id.slice(row.id.indexOf(":") + 1);
-  const item: ReviewHistoryItem = { row, summary: null, facts: [], texts: [], restore: null, files: null, filesGone: null };
+  const item: ReviewHistoryItem = { row, summary: null, facts: [], texts: [], restore: null, files: null, gone: null };
   try {
     const { facts = [], texts = [], ...panel } = PANEL[row.kind]?.(ref, row) ?? {};
     return {
@@ -82,7 +87,7 @@ export async function loadReviewHistoryItem(id: string, decidedAt?: string): Pro
     };
   } catch {
     // The record went or broke since it was listed.
-    return { ...item, filesGone: row.kind === "update" || row.kind === "activation" ? "The files of this decision can't be read now." : null };
+    return { ...item, gone: "The record of this decision can't be read now." };
   }
 }
 
@@ -94,12 +99,13 @@ async function everything(): Promise<{ rows: ReviewHistoryRow[]; unread: ReviewH
   return { rows: [...kept.flatMap((s) => s.rows), ...inbound.rows], unread: [...kept.flatMap((s) => s.unread), ...inbound.unread] };
 }
 
+const GONE = { gone: "The record of this decision is gone: only its outcome is kept." };
 type Panel = Partial<Omit<ReviewHistoryItem, "row" | "facts" | "texts">> & { facts?: Fact[]; texts?: Text[] };
 /** What the panel shows beside the row, per kind, read from the one record. The row has its title and its reason cut, so they stand here whole. */
 const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => Panel>> = {
   question: (ref, { title }) => {
     const q = readDecisions(STATE_ROOT).decisions.find((d) => d.id === ref);
-    if (!q) return {};
+    if (!q) return GONE;
     const whole = q.question.replace(/\s+/g, " ").trim() === title ? null : q.question;
     return {
       summary: document(q.context),
@@ -108,15 +114,15 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
   },
   candidate: (ref) => {
     const item = readQueue(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
-    return { summary: document(item?.draft.summary), texts: [{ label: "Reason", value: item?.decisionNote ?? null }] };
+    return item ? { summary: document(item.draft.summary), texts: [{ label: "Reason", value: item.decisionNote ?? null }] } : GONE;
   },
   proposal: (ref) => {
     const item = readProposals(WORKSPACE_ROOT).items.find((i) => i.cid === ref);
-    return { summary: document(item?.draft.summary), texts: [{ label: "Reason", value: item?.outcome?.note ?? null }] };
+    return item ? { summary: document(item.draft.summary), texts: [{ label: "Reason", value: item.outcome?.note ?? null }] } : GONE;
   },
   feedback: (ref) => {
     const report = getFeedback(STATE_ROOT, ref);
-    return report ? feedbackView(report) : {};
+    return report ? feedbackView(report) : GONE;
   },
   lesson: (ref, row) => {
     const state = readActivationState(WORKSPACE_ROOT);
@@ -126,14 +132,13 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
   },
   update: (ref, row) => {
     const id = ref.slice(ref.lastIndexOf("/") + 1);
-    const gone = { filesGone: "The record of this update is gone: only its outcome is kept." };
     const file = path.join(UPDATES, `${id}.json`);
-    if (!/^[0-9a-f-]{36}$/i.test(id) || !fs.existsSync(file)) return gone;
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !fs.existsSync(file)) return GONE;
     let record: { reason?: string; files?: Partial<ReviewHistoryFile>[] } & Partial<ReviewHistoryFile>;
     try {
       record = (readJson(file) ?? {}) as typeof record;
     } catch {
-      return { filesGone: "The record of this update can't be read." };
+      return { gone: "The record of this update can't be read." };
     }
     const summary = document(record.reason);
     if (row.outcome === "declined") { // it changed no file
@@ -142,19 +147,19 @@ const PANEL: Partial<Record<ReviewKind, (ref: string, row: ReviewHistoryRow) => 
     }
     const restore = row.canRestore ? restoreOf(ref.slice(0, -id.length - 1), id) : null;
     const parts = Array.isArray(record.files) ? record.files : [record];
-    if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, filesGone: "The record of this update doesn't hold the text of its files." };
+    if (!parts.every((f) => typeof f?.path === "string" && typeof f.before === "string" && typeof f.after === "string")) return { summary, restore, gone: "The record of this update doesn't hold the text of its files." };
     return { summary, restore, files: parts.map((f) => ({ path: f.path!, before: f.before!, after: f.after! })) };
   },
   activation: (ref, row) => {
     const group = ref.replace(/\|restore$/, ""), state = readActivation(WORKSPACE_ROOT);
-    if (state.status === "corrupt") return { filesGone: "The approvals of skills, checks and apps can't be read." };
+    if (state.status === "corrupt") return { gone: "The approvals of skills, checks and apps can't be read." };
     const entry = state.status === "ok" ? state.state.groups[group] : undefined;
     const receipt = listReceipts(WORKSPACE_ROOT).find((r) => r.group === group && r.action !== "baseline" && Date.parse(r.at) === Date.parse(row.decidedAt ?? ""));
     // The first approval of the whole set has no receipt of its own here.
-    if (!entry || !receipt) return { filesGone: "No single change is kept for this approval." };
+    if (!entry || !receipt) return { gone: "No single change is kept for this approval." };
     const revisions = [entry, ...entry.previous], at = revisions.findIndex((r) => r.receipt === receipt.id);
     const now = revisions[at], was = revisions[at + 1];
-    if (!now || (!was && now.revision > 1)) return { filesGone: "The revision before this one isn't kept any more." };
+    if (!now || (!was && now.revision > 1)) return { gone: "The revision before this one isn't kept any more." };
     return approvedFiles(was, now);
   },
 };
@@ -187,7 +192,7 @@ function approvedFiles(was: Approved | undefined, now: Approved): Partial<Review
   };
   const files = [...new Set([...before.keys(), ...after.keys()])].sort().filter((p) => before.get(p) !== after.get(p))
     .map((p) => ({ path: p, before: text(before.get(p)), after: text(after.get(p)) }));
-  return missing ? { filesGone: "Some of the approved files aren't kept any more." } : { files };
+  return missing ? { gone: "Some of the approved files aren't kept any more." } : { files };
 }
 
 /** Everything but the applied updates. It looks whether an update's private record is still there, so it depends on their folder. */

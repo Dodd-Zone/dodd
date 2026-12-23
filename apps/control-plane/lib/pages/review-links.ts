@@ -12,6 +12,8 @@ export function itemHref(id: string, query = new URLSearchParams()): string {
   const at = id.indexOf(":");
   return `/review/${id.slice(0, at)}/${encodeURIComponent(id.slice(at + 1))}${kept(query, [...FILTER, ...PARTS])}`;
 }
+/** The last decision about an item, in the history. */
+export const historyHref = (id: string) => `/review?${new URLSearchParams({ tab: "history", item: id })}`;
 /** The queue, with the filter that an item's page was opened from. */
 export const queueHref = (query: URLSearchParams) => `/review${kept(query, FILTER)}`;
 

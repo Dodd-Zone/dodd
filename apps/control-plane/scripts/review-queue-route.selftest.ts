@@ -394,8 +394,8 @@ async function main() {
       assert.deepEqual([again.status, again.body.alreadyDeclined, again.body.declined], [200, true, first]);
       assert.deepEqual(said(before), [line], "decided once, said once");
       const kept = (await loadReviewHistoryItem(label))!;
-      assert.deepEqual([kept.row.outcome, kept.row.detail, kept.row.decidedBy, kept.row.decidedAt, kept.row.canRestore, kept.summary, kept.files, kept.filesGone],
-        ["declined", "Not this port.", "me", new Date(first.at).toISOString(), false, `${title}\n\nDeclined: Not this port.`, null, null], "in the history, also without its file");
+      assert.deepEqual([kept.row.outcome, kept.row.detail, kept.row.decidedBy, kept.row.decidedAt, kept.row.canRestore, kept.summary, kept.texts, kept.files, kept.gone],
+        ["declined", "Not this port.", "me", new Date(first.at).toISOString(), false, title, [{ label: "Reason", value: "Not this port.", code: false }], null, null], "in the history, also without its file");
       const q = await loadReviewQueue();
       assert.deepEqual([q.items.some((i) => i.id === label), q.unread, await loadReviewItem(label)], [false, [], { status: "decided", id: label, decidedAt: new Date(first.at).toISOString() }]);
       // It opens from the history, also without its file, and stays closed.

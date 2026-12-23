@@ -106,7 +106,7 @@ flow("review.list", both, async ({ page, phone, go }) => {
   await tabs.getByRole("link", { name: "History" }).click();
   await page.waitForURL("**/review?tab=history");
   await eventually(async () => assert.equal(await tabs.getByRole("link", { name: "History" }).getAttribute("aria-current"), "page"));
-  await page.getByRole("region", { name: "History register" }).waitFor();
+  await page.getByRole("search", { name: "Filter decided items" }).waitFor();
 });
 
 flow("review.address", desktop, async ({ page, go }) => {

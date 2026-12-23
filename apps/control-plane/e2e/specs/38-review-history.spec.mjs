@@ -1,0 +1,168 @@
+// Review's History tab (what every list and record does is specs 27 and 31; how things are decided is spec 38-review-list), over a made-up
+// workspace in which everything is decided already.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { addQuestion, ago, editQueue, fileOf, put } from "../fixtures/review.mjs";
+import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { count, expectAccessible, links, openList, rows } from "../lib/list-page.mjs";
+import { eventually } from "../lib/page.mjs";
+import { heading, openRow, panel, query, settled, watchWrites } from "../lib/record.mjs";
+import { flow } from "../lib/spec.mjs";
+
+const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-review-history-e2e-")));
+const ws = path.join(root, "ws"), desktop = { server: "empty", kinds: ["desktop"] }, both = { server: "empty" };
+let dashboard, applied;
+before(async () => {
+  const made = spawnSync(process.execPath, ["--import", "tsx", path.join(APP, "e2e", "fixtures", "review.mjs"), ws, "decided"], { cwd: APP, encoding: "utf8", windowsHide: true });
+  assert.equal(made.status, 0, made.stderr);
+  applied = `update:ORBIT/${made.stdout.trim().split("\n").at(-1)}`;
+  const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((name) => [name, path.join(root, "homes", name)]));
+  for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+  dashboard = await startDashboard({ app: APP, env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...homes } }) });
+});
+after(() => {
+  dashboard?.stop();
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+const url = (more = "") => `${dashboard.base}/review?tab=history${more}`;
+const at = (id, more = "") => url(`&item=${encodeURIComponent(id)}${more}`);
+const row = (page, words) => rows(page).filter({ hasText: words });
+const text = (page, words) => panel(page).getByText(words).first();
+const compare = (page) => panel(page).getByRole("tab", { name: /Compare files/ });
+
+flow("review.history", both, async ({ page, phone, go, shot }) => {
+  const writes = watchWrites(page);
+  await openList(page, go, url());
+  const all = (await (await fetch(`${dashboard.base}/api/review/history`)).json()).all;
+  assert.equal(await count(page), `${all} of ${all}`);
+  assert.equal(await rows(page).count(), 50);
+  assert.match(await links(page).first().textContent(), /retry policy|another port/, "newest first");
+  const whole = (await row(page, "Ship the ORBIT rate table").innerText()).replace(/\s+/g, " ");
+  for (const words of ["Answered", "Question", "3h ago", "ORBIT"]) assert.ok(whole.includes(words), `${words} in “${whole}”`);
+  for (const [title, outcome] of [["rerun the full suite", "Rejected"], ["Pause the ATLAS sync", "Withdrawn"], ["flaky date parser", "Sent as an issue"], ["Board columns", "Kept"], ["retry policy", "Applied"], ["another port", "Declined"], ["Quote the path twice", "Merged"]]) assert.ok((await row(page, title).innerText()).includes(outcome), `${title}: ${outcome}`);
+  assert.match(await row(page, "rerun the full suite").innerText(), /\bMe\b/);
+  assert.doesNotMatch(await row(page, "Pause the ATLAS sync").innerText(), /\bMe\b/, "nobody is named where the store doesn't say");
+  await expectAccessible(page);
+  await expectNotClipped(page);
+  await settled(page);
+  await shot("history");
+  await page.getByRole("button", { name: /^Show \d+ more/ }).click();
+  await eventually(async () => assert.equal(await rows(page).count(), all));
+
+  // The filters look at everything, and stand in the address beside the tab.
+  await go(url("&q=older+question+60"));
+  await eventually(async () => assert.equal(await count(page), `1 of ${all}`));
+  await go(url("&kind=feedback,candidate"));
+  await eventually(async () => assert.equal(await count(page), `3 of ${all}`));
+  await go(url("&project=ORBIT&kind=question"));
+  await eventually(async () => assert.equal(await count(page), `1 of ${all}`));
+  await go(url("&q=zzz"));
+  await page.getByText("No decided items match these filters").waitFor();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await eventually(async () => assert.deepEqual([await count(page), query(page).get("tab")], [`${all} of ${all}`, "history"]));
+  assert.deepEqual(writes(), [], "reading writes nothing");
+  if (phone) await expectTargets(page, { scope: "main", allow: ".dodd-row a" });
+});
+
+flow("review.history-item", both, async ({ page, phone, go, shot }) => {
+  const writes = watchWrites(page);
+  await go(url("&q=rate+table"));
+  await openRow(page, "Ship the ORBIT rate table");
+  for (const words of ["Friday", "Only once the preview is green.", "After"]) await text(page, words).waitFor();
+  assert.equal(await panel(page).getByRole("group", { name: "Decision" }).count(), 0, "nothing can be decided here");
+  await settled(page);
+  await shot("history-question");
+  await expectNotClipped(page);
+  await expectAccessible(page);
+  await (phone ? panel(page).getByRole("link", { name: "Back" }).or(page.getByRole("link", { name: "Back" })).first().click() : page.keyboard.press("Escape"));
+  await panel(page).waitFor({ state: "detached" });
+  assert.equal(query(page).get("q"), "rate table");
+
+  // From a link, also where the row isn't drawn yet; the reason and the report whole.
+  await go(at("question:Q-old059"));
+  await heading(page).filter({ hasText: "Older question 59?" }).waitFor();
+  await go(at("candidate:c-rerun"));
+  await text(page, "End of the reason.").waitFor();
+  const report = (await (await fetch(`${dashboard.base}/api/review/history?kind=feedback`)).json()).rows[0].id;
+  await go(at(report));
+  for (const words of ["The last one can't be reached.", "All of them can be reached.", "width: 640"]) await text(page, words).waitFor();
+  assert.equal(await panel(page).getByRole("link", { name: "/tasks?view=board" }).getAttribute("href"), "/tasks?view=board");
+  await settled(page);
+  await shot("history-feedback");
+  await go(at("activation:activation-paused"));
+  await text(page, "No single change is kept for this approval.").waitFor();
+  assert.deepEqual(writes(), []);
+
+  // Never decided; and a store that can't be read isn't "nothing".
+  await go(at("question:Q-neverasked"));
+  await text(page, "Nothing that was decided has this address.").waitFor();
+  if (phone) return; // the workspace is one for both
+  const file = fileOf(ws, ".dodd/proposals/queue.json"), kept = fs.readFileSync(file);
+  put(ws, ".dodd/proposals/queue.json", "{");
+  try {
+    await go(at("proposal:p-split"));
+    await panel(page).getByText(/can't be read/).first().waitFor();
+    assert.equal(await panel(page).getByText("Nothing that was decided has this address.").count(), 0);
+    await page.locator(".dodd-page > [data-part='list'] .dodd-alert").filter({ hasText: "Some of this page can't be read: Ideas" }).waitFor();
+    await row(page, "Ship the ORBIT rate table").waitFor();
+  } finally {
+    fs.writeFileSync(file, kept);
+  }
+});
+
+flow("review.history-restore", desktop, async ({ page, go, shot }) => {
+  const writes = watchWrites(page), guide = fileOf(ws, "content/projects/orbit/guide.md"), now = fs.readFileSync(guide, "utf8");
+  await go(at(applied));
+  await compare(page).click();
+  await panel(page).getByText("Deliveries retry up to 6 times.").first().waitFor();
+  await panel(page).getByText("Rule 4 of the guide.").first().waitFor();
+  await settled(page);
+  await shot("history-files");
+  await expectAccessible(page);
+  const press = panel(page).getByRole("button", { name: "Propose restore", exact: true }), reason = panel(page).getByRole("textbox", { name: "Why should they be put back?" });
+  await press.click();
+  assert.equal(await press.getAttribute("aria-disabled"), "true", "it needs a reason");
+  await reason.fill("Too many retries.");
+  await settled(page);
+  await shot("history-restore");
+  assert.deepEqual(writes(), []);
+  // The file changed since: nothing is proposed, the reason stays, and the next press is about what is there now.
+  fs.writeFileSync(guide, `${now}\nOne more.\n`);
+  await press.dblclick();
+  await panel(page).locator(".dodd-alert").waitFor();
+  assert.equal(writes().length, 1);
+  assert.equal(await reason.inputValue(), "Too many retries.");
+  await eventually(async () => assert.notEqual(await press.getAttribute("aria-disabled"), "true"));
+  await settled(page);
+  await press.click();
+  await panel(page).getByText("The restore waits in Review.").waitFor();
+  assert.equal(fs.readFileSync(guide, "utf8"), `${now}\nOne more.\n`, "no file is put back by asking");
+  await panel(page).getByRole("link", { name: "Open it" }).click();
+  await page.waitForURL(/\/review\?item=update/);
+  await panel(page).getByRole("button", { name: "Apply", exact: true }).waitFor();
+  assert.equal(writes().length, 2);
+});
+
+flow("review.history-open", desktop, async ({ page, go }) => {
+  // Decided elsewhere, from a link to what waits: the way leads to that one decision.
+  const id = addQuestion(ws, "fern01", "Fern, now or later?", { hours: 9 });
+  const file = `.dodd/decisions/${id.split(":")[1]}.json`;
+  put(ws, file, { ...JSON.parse(fs.readFileSync(fileOf(ws, file), "utf8")), answer: { choice: "Yes", at: ago(1) } });
+  await go(`${dashboard.base}/review?item=${encodeURIComponent(id)}`);
+  await panel(page).getByRole("link", { name: "Open in History" }).click();
+  await page.waitForURL(/tab=history/);
+  await heading(page).filter({ hasText: "Fern, now or later?" }).waitFor();
+  assert.equal(query(page).get("item"), id);
+
+  // The same idea decided a second time keeps its address, and an approval that came twice has two rows.
+  editQueue(ws, "idea", (items) => Object.assign(items.find((i) => i.cid === "p-split"), { decided: ago(2), outcome: { note: "Still not." } }));
+  await go(at("proposal:p-split"));
+  await text(page, "Still not.").waitFor();
+});
