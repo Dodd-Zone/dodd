@@ -1,0 +1,19 @@
+// One mission as a page of its own (/missions/<slug>): more room for the same record as the panel of the Missions list, and its README.
+
+import { MissionPage } from "@/components/missions/MissionPage";
+import { pageMeta } from "@/lib/page-titles";
+import { loadMissionPage } from "@/lib/pages/mission-page";
+import { idOf } from "@/lib/pages/words";
+
+export const dynamic = "force-dynamic";
+
+type Props = { params: Promise<{ slug: string }> };
+
+export async function generateMetadata({ params }: Props) {
+  return pageMeta(`/missions/${(await params).slug}`);
+}
+
+export default async function Page({ params }: Props) {
+  const slug = idOf((await params).slug);
+  return <MissionPage id={slug} view={loadMissionPage(slug)} />;
+}

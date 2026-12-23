@@ -30,3 +30,34 @@
   /* The agent comes later than its row: the link reaches over its line, and the row keeps its height. */
   .dodd-rows .dodd-row .dodd-working-now[href] { margin-block: calc((var(--dodd-type-meta-line) - var(--dodd-size-control-phone)) / 2); }
 }
+
+/* ---- The mission's own page (MissionPage.tsx, frame 0054): the work on the left, the README beside it where there is room ---- */
+.mp-notes:not(:empty) { padding: var(--dodd-space-lg) var(--frame-px) 0; }
+.mp-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.mp-columns > div, .mp-work > div { min-width: 0; scroll-margin-top: var(--dodd-space-md); }
+@media (min-width: 1241px) {
+  .mp-columns { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .dodd-record .mp-readme > .dodd-panel-section { margin-inline-start: 0; }
+}
+.mp-readme .dodd-document { max-width: 760px; padding: var(--dodd-space-lg); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); background: var(--dodd-color-surface); }
+
+/* A stream's fold: its name and count, then its bar and the way to its roadmap, which lies over the header: no control may stand inside it. */
+.mp-stream { position: relative; min-width: 0; }
+.mp-stream > .dodd-disclosure > [data-part='header'] > [data-part='label'] { flex: 0 1 auto; }
+.mp-stream > .dodd-disclosure > [data-part='header'] > [data-part='detail'] { flex: 1 1 0; }
+.mp-head { display: flex; align-items: center; justify-content: flex-end; gap: var(--dodd-space-lg); }
+.mp-head > .dodd-progress { flex: 0 1 144px; min-width: 40px; }
+.mp-head .dodd-progress > [data-part='figure'] { display: none; }
+.mp-road-room, .mp-road > a { box-sizing: border-box; display: inline-block; max-width: 240px; overflow: hidden; font: var(--dodd-type-meta-weight) var(--dodd-type-meta-size) / var(--dodd-type-meta-line) var(--dodd-type-meta-family); text-overflow: ellipsis; white-space: nowrap; }
+.mp-road-room { visibility: hidden; }
+.mp-road { position: absolute; top: 0; right: var(--dodd-space-lg); display: flex; align-items: center; min-height: var(--dodd-size-row-min); }
+.mp-open { display: inline-flex; color: var(--dodd-color-text-muted); }
+
+@media (max-width: 760px) {
+  .mp-road-room, .mp-road > a { max-width: 120px; }
+  .mp-stream .dodd-row [data-part='cell']:has(> .mp-open) { display: none; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .mp-road > a { display: inline-flex; align-items: center; min-height: var(--dodd-size-control-phone); }
+  .mp-road { min-height: var(--dodd-size-control-phone); }
+}

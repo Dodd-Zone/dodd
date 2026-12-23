@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { TextLink } from "@dodd/ui";
 import { PageTitle } from "@/components/shell/TopBar";
 import type { Crumb } from "@/components/shell/Trail";
@@ -17,21 +17,24 @@ import { useRecord } from "./use-record";
  * It takes functions, so a client component of the page stands around it (ExampleRecordPage in app/page-kit-record).
  * `view`: `loadX(id)`, awaited or not. `trail` gets nothing until the record is read. `events` says when to read again, as in ListPage.
  */
-export function RecordPage<T extends object>({ kind, id, view, trail, events }: {
+export function RecordPage<T extends object>({ kind, id, view, trail, events, over }: {
   kind: RecordKind<T>;
   id: string;
   view: Loading<T>;
   trail: (record: RecordView<T> | null) => Crumb[];
   events?: string;
+  /** The panel of a record that opens over this one: `useRecordPanel(kind, { form: "sheet" }).panel`. */
+  over?: ReactNode;
 }) {
   const read = useRecord<T>(kind.from, id, { first: view, follow: kind.follow });
   const { changed } = usePageRefresh(read.pageAsOf, read.pageAsOf ? events : undefined, view);
-  const host = useMemo(() => ({ rows: [], changed }), [changed]);
+  // What opens over the record, and the sections' clocks, go by when the record was read.
+  const host = useMemo(() => ({ rows: [], asOf: read.asOf, changed }), [read.asOf, changed]);
   return (
     <>
       <PageTitle inPage title={(read.record && kind.header(read.record).title) || id} trail={trail(read.record)} />
       <div className="dodd-page dodd-record">
-        <ListContext.Provider value={host}><RecordFrame kind={kind} id={id} read={read} /></ListContext.Provider>
+        <ListContext.Provider value={host}><RecordFrame kind={kind} id={id} read={read} />{over}</ListContext.Provider>
         {read.state === "missing" ? <p data-part="all"><TextLink as={Link} href={kind.all.href} label={kind.all.label} /></p> : null}
       </div>
     </>
