@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+// The dashboard in every state of the redesign's acceptance list, with made-up data (docs/dashboard.md, "Every state of a page").
+//
+//   node apps/control-plane/e2e/lab.mjs list                         every row with its states: ready, or what it waits for
+//   node apps/control-plane/e2e/lab.mjs check <rows> [<state>...]    is every state reached? No files. Two widths.
+//   node apps/control-plane/e2e/lab.mjs pictures <rows> [<state>...] <row>/1920.png, <row>/state-<name>.png, <row>/state-<name>-390.png ...
+//   node apps/control-plane/e2e/lab.mjs open <row> [<state>]         serve it, print the address, wait for Ctrl-C
+//
+// <rows>: P16, or P05,P16, or all. Without a state: every state that is ready.
+// --widths <n,n>   of 1920, 2560, 1280, 800, 390, 360. Pictures: all of them. Check: 1920 and 390.
+// --out <dir>      default apps/control-plane/screenshots/lab (git ignores it)
+// --skip-build     reuse .next-e2e from an earlier run
+// --browser <exe>  this Chrome or Edge
+// --at-once <n>    states at the same time, default 2
+// Exit code 1: a state was not reached. There is no picture of it then; the others are written.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import playwright from "playwright-core";
+import { buildDashboardAsync, dashboardEnv, launchBrowser } from "../../../ops/scripts/lib/dashboard-harness.mjs";
+import { APP, DIST, openState, SIZES } from "./lab/open.mjs";
+import { find, LAB } from "./lab/rows.mjs";
+
+const { values, positionals: [command, ...words] } = parseArgs({
+  allowPositionals: true,
+  options: { widths: { type: "string" }, out: { type: "string" }, browser: { type: "string" }, "skip-build": { type: "boolean", default: false }, "at-once": { type: "string", default: "2" } },
+});
+const stop = (text) => { console.error(`lab: ${text}`); process.exit(2); };
+
+if (command === "list") {
+  console.log(["| Row | Page | States | Ready | Waits |", "|---|---|---|---|---|", ...LAB.map(({ row, name, step, page, states }) => {
+    const all = Object.entries(states);
+    const ready = all.filter(([, s]) => s.ready).map(([n]) => n);
+    const rest = all.filter(([, s]) => !s.ready);
+    return `| ${row} | ${name} | ${all.length} | ${ready.join(", ") || "none"} | ${page ? rest.map(([n, s]) => `${n}: ${s.why}`).join("; ") : `waits for ${step}: ${rest.map(([n]) => n).join(", ")}`} |`;
+  })].join("\n"));
+  process.exit(0);
+}
+if (!["check", "pictures", "open"].includes(command)) stop("say list, check, pictures or open (the first lines of this file say how)");
+let chosen;
+try { chosen = find(words); } catch (e) { stop(e.message); }
+const widths = (values.widths?.split(",") ?? (command === "pictures" ? Object.keys(SIZES) : ["1920", "390"])).map(Number);
+const wrong = widths.filter((w) => !SIZES[w]);
+if (wrong.length) stop(`no such width: ${wrong.join(", ")}. There are ${Object.keys(SIZES).join(", ")}`);
+const out = path.resolve(values.out ?? path.join(APP, "screenshots", "lab"));
+
+const tsconfig = path.join(APP, "tsconfig.json");
+if (values["skip-build"] && !fs.existsSync(path.join(APP, DIST, "BUILD_ID"))) stop(`--skip-build needs an earlier build: ${DIST} has none`);
+if (!values["skip-build"]) {
+  console.log(`lab: building into ${DIST}`);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lab-build-"));
+  const before = fs.readFileSync(tsconfig); // `next build` rewrites it
+  fs.writeFileSync(path.join(home, "dodd.config.yaml"), "moduleRoots: []\n");
+  try {
+    await buildDashboardAsync({ app: APP, env: dashboardEnv({ home, dist: DIST, extra: { DODD_SKIP_BUILD_TYPECHECK: "1", DODD_EXAMPLE_PAGES: "1" } }) });
+  } finally {
+    fs.writeFileSync(tsconfig, before);
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+const browser = await launchBrowser(playwright, values.browser);
+const jobs = chosen.flatMap((row) => row.names.map((name) => ({ row, name, spec: row.states[name].spec })));
+const running = new Set();
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) process.on(signal, async () => { for (const state of running) await state.close(); await browser.close(); process.exit(code); });
+const use = async ({ row, name, spec }, body) => {
+  const state = await openState(row, name, spec, browser);
+  running.add(state);
+  try { return await body(state); } finally { running.delete(state); await state.close(); }
+};
+
+if (command === "open") {
+  if (jobs.length > 1 && words.length < 2) jobs.splice(1);
+  await use(jobs[0], async ({ url }) => {
+    console.log(`lab: ${jobs[0].row.row} ${jobs[0].name}: ${url}${jobs[0].spec.act ? "\nlab: this state also needs steps on the page (`act` in e2e/lab/states)" : ""}\nlab: Ctrl-C ends it`);
+    await new Promise(() => {});
+  });
+}
+
+let failed = 0;
+const one = async (job) => {
+  const { row, name } = job;
+  const from = performance.now();
+  const files = [];
+  try {
+    // A state that changes files while the page is open needs a workspace for each width.
+    for (const some of job.spec.once ? widths.map((w) => [w]) : [widths]) await use(job, async (state) => {
+      for (const width of some) {
+        if (command === "pictures") {
+          const file = path.join(out, row.row, name === "default" ? `${width}.png` : `state-${name}${width === 1920 ? "" : `-${width}`}.png`);
+          fs.rmSync(file, { force: true }); // an old picture must not pass for this one
+          files.push([file, await state.picture(width)]);
+        } else {
+          await (await state.open(width)).context().close();
+        }
+      }
+    });
+    console.log(`ok   ${row.row} ${name} (${Math.round(performance.now() - from)} ms)`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL ${e.message}`);
+  }
+  for (const [file, png] of files) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, png);
+  }
+};
+const queue = [...jobs];
+await Promise.all(Array.from({ length: Math.max(1, Number(values["at-once"]) || 1) }, async () => { while (queue.length) await one(queue.shift()); }));
+await browser.close();
+console.log(`lab: ${jobs.length - failed} of ${jobs.length} states reached${command === "check" ? "" : `, files in ${out}`}`);
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,220 @@
+// Opens a page of the dashboard in one of its states: a made-up workspace, a dashboard on it whose clock stands still, and a browser page
+// that is only handed out once it shows what the state promises. Used by ../lab.mjs and ../specs/40-lab.spec.mjs; the states are in states/.
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
+import { eventually, settle } from "../lib/page.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const APP = path.resolve(HERE, "..", "..");
+export const DIST = ".next-e2e";
+/** The time in every state. It has passed on every computer, so no file can be from after it by accident. */
+export const NOW = Date.parse("2026-12-22T14:00:00Z");
+const PHONE = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+const phone = { isMobile: true, hasTouch: true, userAgent: PHONE };
+/** The widths of the acceptance list (section 1, b), each as the device that has it. */
+export const SIZES = {
+  1920: { viewport: { width: 1920, height: 1080 } }, 2560: { viewport: { width: 2560, height: 1440 } },
+  1280: { viewport: { width: 1280, height: 800 }, hasTouch: true }, 800: { viewport: { width: 800, height: 1280 }, hasTouch: true },
+  390: { viewport: { width: 390, height: 844 }, ...phone }, 360: { viewport: { width: 360, height: 780 }, ...phone },
+};
+
+/** Runs `write`, which must not wait for anything, with the clock at NOW: the fixtures count their times from it. */
+export function atNow(write) {
+  const Real = Date;
+  globalThis.Date = class extends Real {
+    constructor(...args) { super(...(args.length ? args : [NOW])); }
+    static now() { return NOW; }
+  };
+  try { return write(); } finally { globalThis.Date = Real; }
+}
+
+/** What a state's functions get to change the workspace with. Paths are inside it. */
+const tools = (root) => {
+  const ws = path.join(root, "ws");
+  const at = (rel) => path.join(ws, rel);
+  const put = (rel, text) => {
+    fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
+    fs.writeFileSync(at(rel), text);
+  };
+  return {
+    root, ws, put,
+    /** Takes a file or folder away and leaves something that can't be read in its place: a file for a folder, a folder for a file. */
+    block: (rel) => {
+      const folder = fs.existsSync(at(rel)) ? fs.statSync(at(rel)).isDirectory() : !path.extname(rel);
+      fs.rmSync(at(rel), { recursive: true, force: true });
+      if (folder) put(rel, ""); else fs.mkdirSync(at(rel), { recursive: true });
+    },
+    remove: (rel) => fs.rmSync(at(rel), { recursive: true, force: true }),
+  };
+};
+
+/** A file written just now would be from the future for a dashboard whose clock stands at NOW. */
+function age(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    const file = path.join(entry.parentPath, entry.name);
+    if (entry.isFile() && fs.statSync(file).mtimeMs > NOW) fs.utimesSync(file, NOW / 1000, NOW / 1000);
+  }
+}
+
+/** Writes the workspace of a state into `root`. The same bytes every time. */
+export function writeState(page, spec, root) {
+  const kit = tools(root);
+  fs.mkdirSync(kit.ws, { recursive: true });
+  const env = atNow(() => {
+    const made = (spec.write ?? page.write)(kit);
+    if (made) kit.made = made;
+    spec.change?.(kit);
+    return made?.env;
+  });
+  age(root);
+  return { kit, env };
+}
+
+/**
+ * Stands before a dashboard and lets everything through, but keeps a page's answer from the piece on that holds `words`: the page is still
+ * loading, for as long as somebody looks. With `cut` the connection ends there instead.
+ */
+async function holding(base, words, cut) {
+  const server = http.createServer((request, response) => {
+    const isPage = request.headers["sec-fetch-dest"] === "document";
+    const headers = { ...request.headers, ...(isPage ? { "accept-encoding": "identity" } : {}) };
+    const ask = http.request(`${base}${request.url}`, { method: request.method, headers }, (answer) => {
+      response.writeHead(answer.statusCode, answer.headers);
+      if (!isPage) return answer.pipe(response);
+      let text = "";
+      let sent = 0;
+      let held = false;
+      answer.setEncoding("utf8");
+      answer.on("data", (piece) => {
+        if (held) return;
+        text += piece;
+        const found = text.indexOf(words, sent);
+        held = found >= 0;
+        // Whole elements only: the words may stand half in this piece and half in the next.
+        const to = held ? Math.max(text.lastIndexOf("<script", found), text.lastIndexOf("<div hidden", found)) : text.lastIndexOf("</script>") + "</script>".length;
+        if (to > sent) response.write(text.slice(sent, to));
+        sent = Math.max(sent, to);
+        if (held && cut) response.end();
+      });
+      answer.on("end", () => { if (!held) response.end(text.slice(sent)); });
+    });
+    ask.on("error", () => response.destroy());
+    request.pipe(ask);
+    response.on("close", () => ask.destroy());
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { base: `http://127.0.0.1:${server.address().port}`, stop: () => { server.closeAllConnections(); server.close(); } };
+}
+
+/** From now on what a refresh reads is lost on its way from the line on that holds `words`. */
+const loseRefresh = (page, words) => page.route((url) => url.searchParams.has("_rsc"), async (route) => {
+  const response = await route.fetch();
+  const lines = (await response.text()).split("\n");
+  await route.fulfill({ response, body: lines.filter((line) => !line.includes(words)).join("\n") });
+});
+
+const find = (page, what) => (typeof what === "function" ? what(page) : page.getByText(what)).filter({ visible: true }).first();
+
+/** Fails unless the page shows everything the state promises, and nothing it rules out. */
+async function expectShown(page, { expect, never = [] }, small) {
+  for (const what of [(small && expect.phone) || expect.wide || expect].flat()) {
+    await find(page, what).waitFor({ timeout: 10_000 }).catch(async () => {
+      const says = await page.locator("main").first().innerText({ timeout: 1000 }).catch(() => "nothing that can be read");
+      throw new Error(`the page does not show ${typeof what === "function" ? what : JSON.stringify(what instanceof RegExp ? String(what) : what)}. It says: ${says.replace(/\s+/g, " ").slice(0, 300)}`);
+    });
+  }
+  for (const what of [never].flat()) if (await find(page, what).count()) throw new Error(`the page shows ${JSON.stringify(what)}`);
+}
+
+/** Does the page show this state now? For a look at a page that is known to be in another one. */
+export async function shows(page, { expect, never = [] }, small) {
+  for (const what of [(small && expect.phone) || expect.wide || expect].flat()) if (!(await find(page, what).count())) return false;
+  for (const what of [never].flat()) if (await find(page, what).count()) return false;
+  return true;
+}
+
+/** The window as high as all there is to scroll, so that a picture shows the whole page. Under an open dialog or menu it stays as it is. */
+async function unroll(page) {
+  for (let i = 0; i < 3; i++) {
+    const more = await page.evaluate(() => (document.querySelector("dialog[open], :popover-open") ? 0 : Math.max(0, ...[document.documentElement, ...document.querySelectorAll("body *:not(textarea, pre)")]
+      .filter((e) => e === document.documentElement || /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight - e.clientHeight))));
+    const { width, height } = page.viewportSize();
+    if (more < 1 || height >= MOST) return;
+    await page.setViewportSize({ width, height: Math.min(MOST, height + more) });
+  }
+}
+const MOST = 4000;
+
+/**
+ * Makes the workspace of a state and starts its dashboard. `open(width)` gives a page that shows the state, in a window of that size, and
+ * throws when it doesn't come to that; `picture(width)` gives the PNG. Call `close` at the end. A state whose `act` changes files
+ * (`once: true`) can be opened a single time.
+ */
+export async function openState({ row, page: shared }, name, spec, browser) {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lab-")));
+  const stops = [() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })];
+  const close = async () => { for (const stop of stops.splice(0).reverse()) await stop(); };
+  try {
+    const { kit, env } = writeState(shared, spec, root);
+    const home = path.join(root, "home");
+    const homes = Object.fromEntries(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"].map((key) => [key, path.join(home, key.toLowerCase())]));
+    for (const dir of Object.values(homes)) fs.mkdirSync(dir, { recursive: true });
+    const dashboard = await startDashboard({
+      app: APP,
+      env: dashboardEnv({ home: kit.ws, dist: DIST, extra: {
+        DODD_WIDGET: "0", TZ: "UTC", HOME: home, USERPROFILE: home, ...homes, ...env, ...spec.env,
+        DODD_LAB_NOW: new Date(NOW).toISOString(), NODE_OPTIONS: `--require ${JSON.stringify(path.join(HERE, "computer.cjs").replaceAll("\\", "/"))}`,
+      } }),
+    });
+    stops.push(() => dashboard.stop());
+    let { base } = dashboard;
+    if (spec.hold ?? spec.cut) {
+      const proxy = await holding(base, spec.hold ?? spec.cut, Boolean(spec.cut));
+      stops.push(proxy.stop);
+      ({ base } = proxy);
+    }
+    const url = `${base}${spec.url ?? shared.url}`;
+
+    const open = async (width) => {
+      const size = SIZES[width];
+      const ctx = await browser.newContext({ ...size, baseURL: base, colorScheme: "dark", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-GB" });
+      stops.push(() => ctx.close().catch(() => {}));
+      await ctx.clock.setFixedTime(NOW);
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(15_000);
+      const problems = [];
+      page.on("pageerror", (e) => problems.push(e.message));
+      const small = width < 600;
+      try {
+        await spec.before?.(page);
+        await page.goto(url, { waitUntil: spec.hold ? "commit" : "load", timeout: 45_000 });
+        if (!spec.hold) await settle(page);
+        await spec.act?.({ ...kit, page, small, ctx, atNow, eventually, loseRefresh: (words) => loseRefresh(page, words) });
+        await expectShown(page, spec, small);
+        if (!spec.hold) await settle(page);
+        await page.evaluate(() => document.fonts.ready);
+      } catch (e) {
+        throw new Error(`${row} ${name} at ${width}px: ${e.message.split("\n")[0]}${problems.length ? ` (in the browser: ${problems[0]})` : ""}`);
+      }
+      return page;
+    };
+    /** The state is looked at before and after, so what is in the picture is the state. */
+    const picture = async (width) => {
+      const page = await open(width);
+      await unroll(page);
+      await page.mouse.move(0, 0);
+      const png = await page.screenshot({ animations: "disabled", caret: "hide" });
+      await expectShown(page, spec, width < 600).catch((e) => { throw new Error(`${row} ${name} at ${width}px, after its picture: ${e.message}`); });
+      await page.context().close();
+      return png;
+    };
+    return { url, kit, open, picture, close };
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
