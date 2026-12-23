@@ -26,7 +26,8 @@ function subdirs(dir, noAliases, onError) {
       .filter((d) => d.isDirectory() && !d.name.startsWith("_"))
       .map((d) => d.name);
   } catch (e) {
-    if (e.code !== "ENOENT" && e.code !== "ENOTDIR") onError?.(e);
+    // Only "nothing there" is missing: a file in the place of a folder is damage.
+    if (e.code !== "ENOENT") onError?.(e);
     return [];
   }
 }

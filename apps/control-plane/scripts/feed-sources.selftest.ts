@@ -203,6 +203,17 @@ async function main() {
   }
   refused("the folder of session logs, not listed,", logged, notListed(logged.folders[0]!));
 
+  // A file in the place of a folder of session logs is damage, not "none". A process of its own: the logs are reused for a moment.
+  const logs = at(path.posix.dirname(path.posix.dirname(SESSION_LOG)));
+  fs.renameSync(logs, `${logs}.kept`);
+  fs.writeFileSync(logs, "");
+  const [filed] = spawn([], 1);
+  expect("a file in the place of the session logs' folder is named", named(filed!, "sessions"), filed!.unread);
+  fs.rmSync(logs);
+  fs.renameSync(`${logs}.kept`, logs);
+  const [unfiled] = spawn([], 1);
+  expect("and the logs are read again once the folder is back", same(unfiled!), unfiled!.unread);
+
   // A settings file that can't be read is not written over by "Add project".
   const before = fs.readFileSync(at("content/tasks/settings.yaml"), "utf8");
   const added = spawn<string>(["statSync", "readFileSync"].map((op) => ({ op, match: "content/tasks/settings.yaml", code: "EACCES", times: 1e6 })), 0, {}, "addProject");
