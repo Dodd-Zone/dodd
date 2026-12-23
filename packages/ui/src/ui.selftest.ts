@@ -302,6 +302,7 @@ Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-fi
 Object.assign(COMPONENT_CSS, { 'date-picker': 'date-picker', 'time-picker': 'time-picker', 'path-picker': 'path-picker' });
 Object.assign(COMPONENT_CSS, { 'colour-field': 'colour-field', 'editable-collection': 'collection' });
 Object.assign(COMPONENT_CSS, { 'schedule-editor': 'schedule' });
+Object.assign(COMPONENT_CSS, { dialog: 'dialog' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {

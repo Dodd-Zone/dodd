@@ -100,6 +100,8 @@ export type { Option } from './choice/Options.tsx';
 export { ChoiceChips, type ChoiceChipsProps } from './choice-chips/ChoiceChips.tsx';
 export { Switch, type SwitchProps } from './switch/Switch.tsx';
 export { Sheet, type SheetProps } from './sheet/Sheet.tsx';
+export { Dialog, type DialogProps } from './dialog/Dialog.tsx';
+export { FileButton, type FileButtonProps } from './file-button/FileButton.tsx';
 export { useCloseRequest } from './use-close-request.ts';
 export { usePhone } from './use-popover.ts';
 export { Select, type SelectProps } from './select/Select.tsx';

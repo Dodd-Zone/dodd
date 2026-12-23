@@ -209,6 +209,8 @@ export interface JobDetailResponse {
   config: Record<string, unknown>;
   state: JobStateRow | null;
   recent: JobRunRow[];
+  /** The run that was asked for. */
+  run?: JobRunRow;
   logTail: string | null;
 }
 
