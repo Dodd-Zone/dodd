@@ -2,6 +2,7 @@
 // any other waits for its states, which come with the step it names. `common` are the states that every page has.
 import { P05 } from "./states/tasks.mjs";
 import { P06 } from "./states/task.mjs";
+import { P07 } from "./states/create-task.mjs";
 import { P12 } from "./states/roadmaps.mjs";
 import { P14 } from "./states/inbox.mjs";
 import { P16 } from "./states/projects.mjs";
@@ -65,7 +66,7 @@ const ROWS = [
   ["S14", "Printing, zoom, motion", "RD-71", "zoom-200 motion-off print"],
 ].map(([row, name, step, own]) => ({ row, name, step, states: [...own.split(" "), ...(row.startsWith("P") ? COMMON.filter((s) => !own.split(" ").includes(s)) : [])] }));
 
-const PAGES = { P05, P06, P12, P14, P16, P22, P23, P26, P27, P29, S06 };
+const PAGES = { P05, P06, P07, P12, P14, P16, P22, P23, P26, P27, P29, S06 };
 
 /**
  * All rows: { row, name, step, page?, states: { <name>: { ready, spec?, why? } } }. `page` holds what its states share (states/*.mjs).

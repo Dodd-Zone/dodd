@@ -379,20 +379,134 @@ flow("tasks.narrower", desktop, async ({ page, go }) => {
   }
 });
 
-// What is typed into the line for a new task stays: closed by its button, and on another page.
-flow("tasks.typed", { server: "empty" }, async ({ page, go }) => {
+/** The dialog Create task: its fields, and the button in the toolbar that opens it. */
+const making = (page) => {
+  const dialog = page.getByRole("dialog", { name: "Create task" });
+  const button = (name) => dialog.getByRole("button", { name, exact: true });
+  const opener = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
+  return {
+    dialog, button, opener,
+    text: (name) => dialog.getByRole("textbox", { name, exact: true }),
+    box: (name) => dialog.getByRole("combobox", { name, exact: true }),
+    submit: () => button("Create task").press("Enter"),
+    open: async () => {
+      await opener.click();
+      await dialog.waitFor();
+      await settled(page);
+    },
+  };
+};
+const isNew = (u) => u.pathname === "/api/tasks";
+
+// Create task: what is wrong is said at its field, what is typed outlives closing, a reload and a refused save, and the task has everything.
+flow("tasks.create", { server: "empty" }, async ({ page, phone, go }) => {
+  const mission = path.join(ws, "content", "missions", "payouts"), roadmap = path.join(ws, "content", "roadmaps", "year");
+  const write = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+  write(path.join(mission, "README.md"), "---\ntitle: Payouts reliability\nstatus: active\n---\n");
+  write(path.join(roadmap, "README.md"), "---\ntype: roadmap\ntitle: The year\n---\n");
+  const stream = path.join(roadmap, "streams", "main.yaml");
+  write(stream, "stream: main\ntitle: Main\nphases:\n  - id: \"1\"\n    title: Work\n    items:\n      - { id: a, title: Ask the bank }\n      - { id: b, title: Taken already, task: ATLAS-142 }\n");
+
+  const { dialog, button, text, box, submit, open } = making(page);
   await go(url());
-  const create = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
-  const line = page.getByRole("combobox", { name: /^Add a task/ });
-  await create.click();
-  await line.fill("Call the bank #money");
-  await create.click();
-  await line.waitFor({ state: "detached" });
-  await go(`${dashboard.base}/inbox`);
+  await open();
+  assert.equal(await text("Title").evaluate((e) => e === document.activeElement), true, "the title is typed at once");
+  await expectAccessible(page);
+  await expectNotClipped(page, { scope: "dialog[open]" });
+  if (phone) await expectTargets(page, { scope: "dialog[open]" });
+
+  await submit();
+  await dialog.getByText("Give the task a title.").waitFor();
+  await eventually(async () => assert.equal(await text("Title").evaluate((e) => e === document.activeElement), true, "the first wrong field has the focus"));
+  await text("Title").fill("Call the bank");
+  await box("Due").fill("the day aft");
+  await submit();
+  await eventually(async () => assert.equal(await box("Due").evaluate((e) => e === document.activeElement), true, "a text that is no date is not sent"));
+  await box("Due").fill("2027-02-03");
+  await text("Notes").fill("## Brief\n\nAsk them.");
+
+  // Escape closes it, back to its button; the text is still there, after a reload too.
+  await text("Notes").press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await eventually(async () => assert.equal(await focused(page), "Create task", "the focus is on the button again"));
+  await page.reload();
+  await settle(page);
+  await open();
+  assert.deepEqual([await text("Title").inputValue(), await text("Notes").inputValue()], ["Call the bank", "## Brief\n\nAsk them."]);
+
+  const pick = async (name, option) => {
+    await box(name).click();
+    await page.getByRole("option", { name: option }).click();
+    await settled(page);
+  };
+  await pick("Priority", /P2/);
+  await pick("Project", /Invoice tax engine/);
+  await pick("Mission", /Payouts reliability/);
+  await box("Roadmap step").click();
+  await page.getByRole("option", { name: /Ask the bank/ }).waitFor();
+  assert.equal(await page.getByRole("option", { name: /Taken already/ }).count(), 0);
+  await page.getByRole("option", { name: /Ask the bank/ }).click();
+  await box("Labels").fill("money");
+  await box("Labels").press("Enter");
+
+  // Refused: nothing is lost, and it says why.
+  await page.route(isNew, (route) => route.fulfill({ status: 500, json: { error: "The file is locked" } }));
+  await submit();
+  await dialog.getByText("The task was not made: The file is locked").waitFor();
+  assert.equal(await text("Title").inputValue(), "Call the bank");
+  await page.unroute(isNew);
+
+  await text("Notes").press("Control+Enter");
+  await dialog.waitFor({ state: "detached" });
+  await panel(page).getByRole("button", { name: "Call the bank", exact: true }).waitFor();
+  const made = path.join(ws, "content", "tasks", fs.readdirSync(path.join(ws, "content", "tasks")).find((name) => name.startsWith(`${asked(page, "task")}-`)));
+  const file = fs.readFileSync(made, "utf8");
+  for (const words of [/title: Call the bank/, /owner: me/, /priority: p2/, /project: NOVA/, /due: '?"?2027-02-03/, /money/, /missions\/payouts/, /## Brief\s+Ask them\./]) assert.match(file, words);
+  assert.match(fs.readFileSync(stream, "utf8"), /title: Ask the bank[^}]*task: /);
+
+  // The next one begins empty. Cancel asks once something is typed, and only then.
   await go(url());
-  await create.click();
-  assert.equal(await line.inputValue(), "Call the bank #money");
-  await line.fill("");
+  await open();
+  assert.equal(await text("Title").inputValue(), "");
+  await button("Cancel").click();
+  await dialog.waitFor({ state: "detached" });
+  await open();
+  await text("Title").fill("Not this one");
+  await button("Cancel").press("Enter");
+  await button("Keep editing").press("Enter");
+  assert.equal(await text("Title").inputValue(), "Not this one");
+  await button("Cancel").press("Enter");
+  await button("Discard").press("Enter");
+  await dialog.waitFor({ state: "detached" });
+  await open();
+  assert.equal(await text("Title").inputValue(), "");
+  for (const gone of [made, mission, roadmap]) fs.rmSync(gone, { recursive: true });
+});
+
+// Answered after its dialog was closed: the task doesn't open over what is there now, and its message leads to it. The palette opens it too.
+flow("tasks.create-late", desktop, async ({ page, go }) => {
+  const { dialog, button, text, submit } = making(page);
+  await go(url("?create=1"));
+  await dialog.waitFor();
+  assert.equal(asked(page, "create"), null, "a reload doesn't open it again");
+  await text("Title").fill("Answered late");
+  let answer;
+  const gate = new Promise((done) => { answer = done; });
+  await page.route(isNew, async (route) => { await gate; await route.continue().catch(() => {}); });
+  await submit();
+  await button("Creating…").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await row(page, "ATLAS-154").getByRole("link").first().click();
+  await panel(page).getByText("Notes of ATLAS-154").waitFor();
+  answer();
+  await page.getByText(/^Created T-\d+/).first().waitFor();
+  assert.equal(asked(page, "task"), id("ATLAS-154"));
+  await page.unroute(isNew);
+  await page.getByRole("button", { name: "Open", exact: true }).press("Enter");
+  await panel(page).getByRole("button", { name: "Answered late", exact: true }).waitFor();
+  const made = fs.readdirSync(path.join(ws, "content", "tasks")).find((name) => name.startsWith(`${asked(page, "task")}-`));
+  fs.rmSync(path.join(ws, "content", "tasks", made));
 });
 
 // By due date the project with the earliest one stands first; in any other order the projects stand as in the settings.
