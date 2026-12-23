@@ -116,6 +116,12 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
     assert.equal(m.tabs, 103, "the line under the tabs is at 102, as in frame 0035");
     assert.equal(m.old, 0, "the old brain-dump field and Ask or jump are gone");
 
+    const titleAt = () => page.locator(".topbar h1").evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    const withTabs = await titleAt();
+    await go("/projects");
+    assert.equal(await titleAt(), withTabs, "the title of a page without tabs stands as high");
+    await go("/tasks");
+
     // Search opens the palette; Capture opens the capture dialog as the brain dump (Q83).
     await page.locator(".tb-search").click();
     await page.getByRole("dialog").last().waitFor();

@@ -160,6 +160,8 @@ test('Group header: open while work is left, and what stands at its end', () => 
   assert.equal(words(group({ count: 9, progress: { total: 13, done: 4 }, note: 'read' })), 'ATLAS| · 9|4 of 13|Progress: 4 of 13 done, 9 to do');
   assert.match(group({ note: 'read in part', warns: true }), /<span data-part="detail"><span data-tone="attention">read in part<\/span><\/span>/);
   assert.match(group({ nested: true }), /data-variant="section"/);
+  assert.match(group({ urgent: true, count: 2 }), /^<details [^>]*data-urgent="".*<span class="dodd-count-badge">2<\/span>/);
+  assert.deepEqual([0, null].map((count) => words(group({ urgent: true, count }))), ['ATLAS', 'ATLAS| · –'], 'nothing that needs the owner is no badge, and an unknown number stays one');
   assert.match(progressHtml({ label: 'x', total: 8, done: 5, figure: 'of' }), /data-part="figure" aria-hidden="true">5 of 8</);
 });
 

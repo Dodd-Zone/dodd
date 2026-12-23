@@ -11,8 +11,9 @@ import {
   Button, ChoiceChips, EmptyState, GroupHeader, InlineAlert, refuseSecondPress, RegisterToolbar, RowList, SearchField, ShowMore, Skeleton,
   type GroupHeaderProps, type RegisterToolbarProps, type RowListProps, type SkeletonOptions,
 } from "@dodd/ui";
-import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { asChips, everything, isSet, matching, wordsOf, type ListFields, type ListValues } from "@/lib/pages/list-spec";
+import { useRecordName } from "@/components/shell/RecordTitle";
+import { useProjectNames, useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { asChips, everything, hides, isSet, matching, notThere, wordsOf, type ListFields, type ListValues } from "@/lib/pages/list-spec";
 import type { PageView } from "@/lib/pages/page-view";
 import { firstNames } from "@/lib/pages/words";
 import { FilterSelect } from "./FilterSelect";
@@ -98,6 +99,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
   type R = RowOf<V>;
   const timeZone = useWorkspaceZone() ?? "UTC";
   const phone = usePhone();
+  const names = useProjectNames();
   const arrived = usePageView<V>(given, { rows: [] as R[] } as V);
   // The last view stays until the next one is there, and a refresh that fails keeps the rows that were read before, under the alert.
   const [view, setView] = useState(arrived);
@@ -143,15 +145,17 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
     return { id, rows };
   }).filter(({ rows }) => rows.length);
   const shown = drawn.reduce((n, { rows }) => n + rows.length, 0);
+  useRecordName(record?.id, opened && (opened as { title?: unknown }).title);
   const enter = usePanelEntry(list, record?.id);
   useListSteps(list, record, record ? drawn.flatMap(({ rows }) => rows.map((r) => record.of(r))) : []);
   const host = useMemo(() => ({ list, rows: good?.rows ?? [], asOf: good?.asOf, changed: again }), [list, good, again]);
 
   const Many = many[0]!.toUpperCase() + many.slice(1);
   const changed = free.filter(([name, field]) => field.kind !== "sort" && isSet(field, values[name]!));
+  const wrong = changed.flatMap(([name, field]) => notThere(field, values[name]!) ?? []);
   const first: ListValues = Object.fromEntries(changed.map(([name]) => [name, ""]));
   const control = (kind: "filter" | "sort") => free.filter(([, field]) => field.kind === kind).map(([name, field]) => {
-    const props = { options: field.options, value: values[name]! };
+    const props = { options: name === "project" ? field.options.map((o) => ({ ...o, hint: names[o.value] })) : field.options, value: values[name]! };
     return {
       id: name, label: field.label,
       control: <FilterSelect key={name} label={field.label} {...props} onChange={(value) => set({ [name]: value })} />,
@@ -202,7 +206,8 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           search={box ? <SearchField ref={search} label={box[1].label} placeholder={phone ? "Search" : box[1].label} value={String(values[box[0]])} onChange={(e) => set({ [box[0]]: e.target.value })} /> : undefined}
           filters={control("filter")}
           sort={control("sort")[0]?.control}
-          active={changed.filter(([, field]) => field.kind === "filter").length}
+          // Also one that hides rows from the start, such as "Status: Open".
+          active={free.filter(([name, field]) => field.kind === "filter" && hides(values[name]!)).length}
           onClear={changed.length ? () => set(first) : undefined}
           // How many are found, not how many of them are drawn: "Show 50 more" says that.
           shown={draw ? undefined : good ? found.length : view ? null : undefined}
@@ -243,7 +248,7 @@ export function ListPage<V extends { rows: unknown[] }>({ view: given, noun: [on
           {scope.length && !found.length && searching ? <EmptyState text={searching} /> : null}
           {scope.length && !found.length && !searching ? (
             <EmptyState
-              text={none && !changed.length && !partial.length ? none : `No ${many} match these filters`}
+              text={none && !changed.length && !partial.length ? none : `No ${many} match these filters${wrong.length ? `. ${wrong.join(". ")}.` : ""}`}
               action={
                 <Button onClick={(e) => {
                   refuseSecondPress(e.nativeEvent);

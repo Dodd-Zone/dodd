@@ -9,7 +9,7 @@ import { projectKeyOfChoices } from "@dodd/tasks/selectors";
 import type { ProjectChoice, Task, TaskPriorityDef, TaskStatusDef } from "@/lib/tasks-client";
 import { NONE } from "@/lib/filter-params";
 import { stampInZone } from "@/lib/zone-time";
-import { linked, order, pick, search, several, type ListFields } from "./list-spec";
+import { choose, linked, order, pick, search, several, type ListFields } from "./list-spec";
 
 export interface TasksView {
   /** Whole tasks: the search reads their notes, and the panel opens with them. */
@@ -76,11 +76,7 @@ export function taskFields(view: TasksView | undefined, board = false): ListFiel
   const statusIn = (t: Task) => (ids.has(t.status) ? t.status : isOpen(t) ? first : "");
   return {
     q: search("Search tasks", (t) => [t.id, t.key, t.title, t.project, projects.find((p) => p.value === projectOf(t))?.name, ...(t.labels ?? []), t.body]),
-    project: several(
-      "Project",
-      [...projects.filter((p) => p.value !== NONE).map((p) => ({ value: p.value, label: p.value })), { value: NONE, label: "No project" }],
-      known((t) => [projectOf(t), ...(formerly.get(projectOf(t)) ?? [])]),
-    ),
+    project: choose("Project", [...projects.map((p) => p.value).filter((key) => key !== NONE), NONE], known((t) => [projectOf(t), ...(formerly.get(projectOf(t)) ?? [])]), "No project"),
     owner: pick("Owner", { me: "Me", agent: "Agent" }, known((t) => (t.owner === "ai" ? "agent" : t.owner))),
     status: several(
       "Status",

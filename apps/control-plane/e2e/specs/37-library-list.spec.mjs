@@ -392,7 +392,7 @@ flow("library.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await panel(page).getByText("The quarterly zanzibar check found nothing.").waitFor();
   assert.equal(item(page), idOf.report(14));
-  await eventually(async () => assert.match(await page.title(), /content-health/));
+  await eventually(async () => assert.equal(await page.title(), "Content health 14 · Knowledge · Library · Dodd"));
   assert.ok(await panel(page).getByRole("button", { name: "Mark read" }).isVisible(), "opening does not mark it read");
   if (phone) {
     const box = await panel(page).boundingBox();

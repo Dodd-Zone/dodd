@@ -2,7 +2,7 @@
 // Checks:
 //   - the 37 addresses the v0.60 UI sweep opened (every page, with its views and open records, and a missing
 //     page) each get a title of their own, and the layout's template adds " · Dodd";
-//   - the titles read as designed: the page first ("Review · Activation"), an open record leading ("T-0008 · Tasks");
+//   - the titles read as designed: the page first ("Work · Tasks"), an open record leading ("T-0008 · Work · Tasks");
 //   - every page file under app/ exports its metadata from lib/page-titles.ts (or only redirects), every fixed
 //     address has a PAGE_TITLES entry, and the three not-found pages and the layout carry theirs.
 // Run: node --import tsx scripts/page-titles.selftest.ts
@@ -57,23 +57,25 @@ check("the 37 swept addresses each have a title of their own", () => {
 });
 
 check("a page reads page first, an open record leads", () => {
-  assert.equal(tab("/tasks"), "Tasks · Dodd");
+  assert.equal(tab("/tasks"), "Work · Tasks · Dodd");
+  assert.equal(tab("/tasks/settings"), "Work · Task settings · Dodd");
+  assert.equal(tab("/library"), "Knowledge · Library · Dodd");
   assert.equal(tab("/review/activation"), "Review · Activation · Dodd");
   assert.equal(tab("/status"), "System · Dodd status · Dodd");
   assert.equal(tab("/library/next"), "Knowledge · Next steps · Dodd");
-  assert.equal(tab("/tasks?view=week"), "Tasks · Week · Dodd");
-  assert.equal(tab("/tasks?task=T-0008"), "T-0008 · Tasks · Dodd");
+  assert.equal(tab("/tasks?view=week"), "Work · Tasks · Week · Dodd");
+  assert.equal(tab("/tasks?task=T-0008"), "T-0008 · Work · Tasks · Dodd");
   assert.equal(tab("/projects/ATLAS"), "ATLAS · Projects · Dodd");
   assert.equal(tab("/packs/fx-notes-pack/notes"), "notes · fx-notes-pack · Packs · Dodd");
-  assert.equal(tab("/library?item=missions%2Fm1%2FREADME.md"), "m1 · Library · Dodd");
+  assert.equal(tab("/library?item=missions%2Fm1%2FREADME.md"), "m1 · Knowledge · Library · Dodd");
   assert.equal(tab("/sessions/codex"), "Activity · Codex sessions · Dodd");
 });
 
 check("the redesign's addresses have their titles already", () => {
   for (const [url, title] of [
-    ["/tasks/T-0008", "T-0008 · Tasks"],
-    ["/missions/2026-12-03-orbit", "2026-12-03-orbit · Missions"],
-    ["/library/item/missions/m1/README.md", "m1 · Library"],
+    ["/tasks/T-0008", "T-0008 · Work · Tasks"],
+    ["/missions/2026-12-03-orbit", "2026-12-03-orbit · Work · Missions"],
+    ["/library/item/missions/m1/README.md", "m1 · Knowledge · Library"],
     ["/review/lesson/quote-paths", "quote-paths · Review"],
     ["/review?tab=history", "Review · History"],
     ["/review?item=lesson:quote-paths", "quote-paths · Review"],
@@ -89,26 +91,34 @@ check("the redesign's addresses have their titles already", () => {
 
 check("an unknown address and a bad query get a sane title", () => {
   assert.equal(documentTitle("/no-such-page"), NOT_FOUND_TITLES.page);
-  assert.equal(documentTitle("/tasks/", { view: ["week", "board"] }), "Tasks · Week");
-  assert.equal(documentTitle("/tasks", { view: "nonsense", task: "  " }), "Tasks");
+  assert.equal(documentTitle("/tasks/", { view: ["week", "board"] }), "Work · Tasks · Week");
+  assert.equal(documentTitle("/tasks", { view: "nonsense", task: "  " }), "Work · Tasks");
   assert.equal(documentTitle("/projects/%E0%A4%A"), "%E0%A4%A · Projects"); // a malformed escape does not throw
-  assert.deepEqual(pageMeta("/inbox"), { title: "Inbox" });
+  assert.deepEqual(pageMeta("/inbox"), { title: "Work · Inbox" });
 });
 
 check("a view name from the address cannot reach Object.prototype, and a long name is cut", () => {
-  assert.equal(documentTitle("/tasks", { view: "constructor" }), "Tasks");
-  assert.equal(documentTitle("/tasks", { view: "__proto__" }), "Tasks");
+  assert.equal(documentTitle("/tasks", { view: "constructor" }), "Work · Tasks");
+  assert.equal(documentTitle("/tasks", { view: "__proto__" }), "Work · Tasks");
   const long = "T-" + "9".repeat(200);
-  assert.ok(documentTitle("/tasks", { task: long }).length <= 40 + " · Tasks".length, "record cut");
+  assert.ok(documentTitle("/tasks", { task: long }).length <= 40 + " · Work · Tasks".length, "record cut");
   assert.ok(documentTitle("/projects/" + "x".repeat(200)).length <= 40 + " · Projects".length, "project id cut");
-  assert.equal(fullTitle("/tasks", { task: "$&$1" }), "$&$1 · Tasks · Dodd", "no replacement patterns in a record name");
+  assert.equal(fullTitle("/tasks", { task: "$&$1" }), "$&$1 · Work · Tasks · Dodd", "no replacement patterns in a record name");
 });
 
 check("a repeated key names the first record, as the page opens it", () => {
   const params = new URLSearchParams("task=A&task=B&view=week");
   assert.equal(params.get("task"), "A", "the page opens the first");
   assert.equal(fullTitle("/", titleQueryOf(params)), "A · Today · Dodd");
-  assert.equal(fullTitle("/tasks", titleQueryOf(params)), "A · Tasks · Week · Dodd");
+  assert.equal(fullTitle("/tasks", titleQueryOf(params)), "A · Work · Tasks · Week · Dodd");
+});
+
+check("the open record is called by its title once the page has read it", () => {
+  const named = { id: "T-0008", title: "Retry failed payouts" };
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, named), "Retry failed payouts · Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0009" }, named), "T-0009 · Work · Tasks · Dodd", "the title of another record is not used");
+  assert.equal(fullTitle("/tasks", {}, named), "Work · Tasks · Dodd");
+  assert.equal(fullTitle("/tasks", { task: "T-0008" }, { ...named, title: " " }), "T-0008 · Work · Tasks · Dodd");
 });
 
 check("a title names a record only while it is open (Today, Tasks, Missions, Sessions)", () => {

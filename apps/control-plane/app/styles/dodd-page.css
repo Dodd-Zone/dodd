@@ -101,6 +101,13 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 .dodd-page .dodd-row-dated .dodd-time > time { font: inherit; }
 .dodd-page .dodd-row-today .dodd-time[data-tone='normal'] { color: var(--dodd-color-text); }
 
+/* ---- The search has the edge of the filters beside it ---- */
+.dodd-page .dodd-toolbar .dodd-search:not(:focus-within) { border-color: var(--dodd-color-separator); }
+
+/* ---- What stands last in a row ends in one line ---- */
+.dodd-page[data-list='projects'] .dodd-row > [data-part='status'] { justify-content: end; }
+.dodd-page[data-list='notes'] { --tag-width: 80px; }
+
 /* ---- A filter: "Status: Open" ---- */
 .dodd-filter { --filter-name: ''; }
 .dodd-filter > button {

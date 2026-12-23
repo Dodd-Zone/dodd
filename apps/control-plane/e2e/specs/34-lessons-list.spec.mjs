@@ -100,7 +100,7 @@ flow("lessons.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
   await panel(page).getByText("No session gets it before you approve it.").waitFor();
   assert.equal(query(page), "?lesson=name-the-ledger");
-  await eventually(async () => assert.match(await page.title(), /name-the-ledger/));
+  await eventually(async () => assert.equal(await page.title(), "Name the ledger in every correction · Knowledge · Lessons · Dodd"));
   if (phone) {
     const box = await panel(page).boundingBox();
     assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the lesson takes the whole screen");
@@ -147,7 +147,7 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
 });
 
 flow("lessons.address", desktop, async ({ page, go }) => {
-  for (const [q, n] of [["?q=payout", 0], ["?q=bank", 3], ["?q=webhook+replay", 1], ["?status=recurring", 3], ["?status=waiting", 1], ["?status=inactive", 1], ["?category=topic", 1], ["?category=topic&status=recurring", 0], ["?status=nonsense", 11]]) {
+  for (const [q, n] of [["?q=payout", 0], ["?q=bank", 3], ["?q=webhook+replay", 1], ["?status=recurring", 3], ["?status=waiting", 1], ["?status=inactive", 1], ["?category=topic", 1], ["?category=topic&status=recurring", 0], ["?status=nonsense", 0]]) {
     await go(url(q));
     assert.equal((await expectCount(page))[0], n, q);
   }

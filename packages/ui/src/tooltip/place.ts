@@ -25,7 +25,9 @@ export function place(popup: HTMLElement, anchor: Element, { side = 'bottom', al
   const fits = { bottom: below + p.height <= height - EDGE, top: above >= EDGE };
   const other = side === 'bottom' ? 'top' : 'bottom';
   const top = (fits[side] || !fits[other] ? side : other) === 'bottom' ? below : above;
-  const left = align === 'center' ? a.left + (a.width - p.width) / 2 : a.left;
+  // Where it doesn't fit from the anchor's start on, it ends with the anchor, in line with what stands there.
+  const start = a.left + p.width <= width - EDGE ? a.left : a.right - p.width;
+  const left = align === 'center' ? a.left + (a.width - p.width) / 2 : start;
   popup.style.left = `${Math.max(EDGE, Math.min(left, width - EDGE - p.width))}px`;
   popup.style.top = `${Math.max(EDGE, Math.min(top, height - EDGE - p.height))}px`;
 }

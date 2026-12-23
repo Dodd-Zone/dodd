@@ -249,10 +249,11 @@ flow("page-kit.phone", { kinds: ["phone"] }, async ({ page, go }) => {
   await eventually(async () => assert.ok((await width()) > 330, "the search takes the line while it is typed in"));
   await search(page).blur();
   await eventually(async () => assert.ok((await width()) < 200, "and gives it back"));
-  await page.getByRole("button", { name: "Filters" }).click();
+  await page.getByRole("button", { name: "Filters · 1" }).click(); // only the open tasks, from the start
+  await says(page, "12 of 14");
   await page.getByRole("radiogroup", { name: "Owner" }).getByRole("radio", { name: "Me" }).press("Space"); // a key: the dropdown's list opens over this chip, and the toolbar refuses a second press there for half a second
   await choose(page, "Project", "ATLAS");
-  await page.getByRole("button", { name: "Filters · 2" }).waitFor();
+  await page.getByRole("button", { name: "Filters · 3" }).waitFor();
   await expectCount(page);
   await expectAccessible(page);
 });
@@ -269,6 +270,14 @@ flow("page-kit.touch", { kinds: ["tablet"] }, async ({ page, go }) => {
     const over = await page.locator(".dodd-rail").evaluate((e) => e.scrollWidth - e.clientWidth);
     assert.ok(over <= 0, "nothing in the menu is cut off at its side");
   }
+  // The open filters stand beside each other where there is room.
+  await page.setViewportSize({ width: 800, height: 1024 });
+  await go(URL_);
+  await page.getByRole("button", { name: "Filters · 1" }).click();
+  const box = page.locator(".dodd-toolbar [data-part='filters'][data-open]");
+  const high = (await box.boundingBox()).height;
+  assert.ok(high < 140, `the filters take ${high}px`);
+  assert.equal(await box.getByRole("radiogroup").filter({ visible: true }).count(), 0, "dropdowns, not chips");
 });
 
 flow("page-kit.top-bar", { kinds: ["tablet"] }, async ({ page, go }) => {

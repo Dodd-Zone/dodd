@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NONE, readFilters } from "../lib/filter-params";
-import { ALL, choose, everything, isSet, linked, matching, order, pick, search, specOf } from "../lib/pages/list-spec";
+import { ALL, choose, everything, isSet, linked, matching, order, pick, search, specOf, hides, notThere } from "../lib/pages/list-spec";
 import { pageLoader, sinceYesterday, type PageView } from "../lib/pages/page-view";
 import { idOf, recordLoader, recordRoute } from "../lib/pages/record-view";
 
@@ -37,7 +37,10 @@ test("the address says which rows a list has, and in which order", () => {
   assert.deepEqual(titles("?status=all&sort=last"), ["Write", "Retry", "Close"]);
   assert.deepEqual(titles("?status=all&project=ATLAS,none"), ["Close", "Retry"]);
   assert.deepEqual(titles("?status=all&q=FAILED+atlas"), ["Retry"], "every word, in any of the row's words");
-  assert.deepEqual(titles("?status=nonsense&sort=nonsense&q=++"), ["Retry", "Write"], "a fixed list drops what it doesn't have");
+  assert.deepEqual([titles("?status=nonsense"), titles("?sort=nonsense&q=++")], [[], ["Retry", "Write"]], "a filter doesn't ignore what it doesn't have; a sort does");
+  assert.deepEqual([notThere(FIELDS.status, "nonsense"), notThere(FIELDS.project, ["ATLAS", "GONE"]), notThere(FIELDS.status, ALL), notThere(FIELDS.project, [])], ['Status has no "nonsense"', 'Project has no "GONE"', undefined, undefined]);
+  assert.deepEqual([hides("open"), hides(ALL), hides([]), hides(["ATLAS"])], [true, false, false, true]);
+  assert.deepEqual(choose<Item>("Project", [NONE, "NOVA", "ATLAS"], () => [], "No project").options.map((o) => o.label), ["All", "ATLAS", "NOVA", "No project"], "one order on every page");
   assert.deepEqual([titles("?project=GONE"), titles("?project=GONE,ATLAS"), titles("?project=all"), titles("?project=")], [[], ["Retry"], ["Retry", "Write"], ["Retry", "Write"]], "a value of the data that no record has shows none, not all");
   assert.deepEqual(matching(FIELDS, everything(FIELDS), ITEMS).length, 3);
   assert.equal(FIELDS.project.options.at(-1)!.label, "No project");
@@ -106,6 +109,9 @@ test("a list says whether it is empty, filtered away, failed or read in part", a
   const looking = draw({}, "?q=zzz", { searching: "Searching the notes…" }).html;
   assert.deepEqual([/Searching the notes…/.test(looking), /No items/.test(looking)], [true, false], "more may still come");
   assert.match(draw({ rows: [ITEMS[2]!] }).html, /No items match these filters.*Show all items/s, "nothing to clear: the first values hide it");
+  assert.match(draw({}, "?status=nonsense").html, /No items match these filters\. Status has no &quot;nonsense&quot;\./);
+  assert.match(full.html, />Filters · 1</, "what hides rows from the start is said, too");
+  assert.doesNotMatch(full.html, />Clear</, "but there is nothing to clear");
   const failed = draw({ rows: [], error: { name: "items", reason: "no such folder" } });
   assert.match(failed.html, /Items can&#x27;t be read.*no such folder/s);
   assert.deepEqual([failed.count, /No items/.test(failed.html)], ["–", false]);

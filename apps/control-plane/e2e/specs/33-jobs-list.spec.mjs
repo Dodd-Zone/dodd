@@ -137,7 +137,7 @@ flow("jobs.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }) =
 
 flow("jobs.address", desktop, async ({ page, go }) => {
   const shown = [
-    ["?status=failing", 1], ["?status=on", 14], ["?status=off", 3], ["?status=nonsense", 18], ["?source=core", 7], ["?runner=agent", 5], ["?runner=script", 13], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],
+    ["?status=failing", 1], ["?status=on", 14], ["?status=off", 3], ["?status=nonsense", 0], ["?source=core", 7], ["?runner=agent", 5], ["?runner=script", 13], ["?q=digest", 2], ["?q=lesson+intake", 1], ["?q=knowledge&status=on", 4],
   ];
   for (const [q, n] of shown) {
     await go(url(q));

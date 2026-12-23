@@ -81,7 +81,7 @@ flow("missions.list", { server: "empty" }, async ({ page, phone, go }) => {
 });
 
 flow("missions.address", desktop, async ({ page, go }) => {
-  for (const [q, n] of [["?q=ledger", 1], ["?q=atlas+payouts", 1], ["?project=ATLAS", 3], ["?project=none", 1], ["?status=on-hold", 2], ["?status=complete", 5], ["?status=all", 34], ["?status=all&project=ATLAS,NOVA", 9], ["?view=map", 24], ["?status=nonsense", 24]]) {
+  for (const [q, n] of [["?q=ledger", 1], ["?q=atlas+payouts", 1], ["?project=ATLAS", 3], ["?project=none", 1], ["?status=on-hold", 2], ["?status=complete", 5], ["?status=all", 34], ["?status=all&project=ATLAS,NOVA", 9], ["?view=map", 24], ["?status=nonsense", 0]]) {
     await go(url(q));
     assert.equal((await expectCount(page))[0], n, q);
   }
@@ -105,7 +105,7 @@ flow("missions.panel", { server: "empty", kinds: ["phone", "desktop", "tablet", 
   await openRow(page, PAYOUTS);
   await section(page, "Checkpoints by stream").waitFor();
   await eventually(() => assert.equal(query(page).get("mission"), slugOf(PAYOUTS)));
-  await eventually(async () => assert.match(await page.title(), /payouts-reliability/));
+  await eventually(async () => assert.equal(await page.title(), "Payouts reliability · Work · Missions · Dodd"));
   const text = async (name) => (await section(page, name).innerText()).replace(/\s+/g, " ");
   const head = (await panel(page).locator(".dodd-record-header").innerText()).replace(/\s+/g, " ");
   assert.match(head, /^ATLAS Active /);
