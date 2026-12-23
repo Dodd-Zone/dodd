@@ -1,6 +1,6 @@
 ---
 type: Changed
-summary: "The council queue job starts gh once in a minute in which nothing changed — before, it judged every waiting pull request again, about 20 calls each."
+summary: "For people who work on Dodd: the council queue job asks GitHub only once in a minute in which nothing changed — before, it made about 20 calls for each waiting pull request."
 ---
 
 ## What changed

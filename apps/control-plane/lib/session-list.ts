@@ -54,7 +54,7 @@ export interface SessionList {
   /** All sessions, whatever the filters say. */
   all: number;
   /** What could not be read; the rest is shown. */
-  sources: { where: SessionWhere | "logs"; reason: string }[];
+  sources: { where: SessionWhere | "logs" | "tasks"; reason: string }[];
   /** "Searched N of M sessions", over the sessions the filters show. Null without a search. */
   search: { searched: number; of: number; building: boolean; reason: string | null } | null;
 }

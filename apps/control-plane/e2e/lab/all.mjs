@@ -9,7 +9,8 @@ import { APP } from "./open.mjs";
 
 /** The spec file of one part. What a state does wrong is a test of its own, so that its name is in the result. */
 export function labAll(part, parts) {
-  const asked = process.env.SPECS?.includes("lab-all");
+  // By any name that chooses this file: a chosen one must not be green with nothing checked.
+  const asked = process.env.SPECS?.split(",").some((name) => `41-lab-all-${part}.spec.mjs`.includes(name.trim()));
   test(`lab.all.${part}: every state of part ${part} of ${parts} is reached`, { skip: !asked && "only by its name, see e2e/lab/all.mjs" }, async (t) => {
     const args = [path.join("e2e", "lab.mjs"), "check", "all", "--skip-build", "--at-once", "4", "--part", `${part}/${parts}`];
     if (process.env.E2E_BROWSER) args.push("--browser", process.env.E2E_BROWSER);
