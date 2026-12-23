@@ -109,7 +109,7 @@ void (async () => {
     const res = await route.GET(new Request(url(key), { headers: { host: HOST } }), context(key));
     return { status: res.status, body: await res.json() };
   };
-  const { loadTaskSettings, projectResolver } = await import("@dodd/tasks");
+  const { loadTaskSettings, projectResolver, saveTaskProject } = await import("@dodd/tasks");
   const listed = () => loadTaskSettings(at("content")).projects.map((p) => p.key);
   const put_ = async (key: string, body: unknown, headers = BROWSER) => {
     const res = await route.PUT(new Request(url(key), { method: "PUT", headers, body: typeof body === "string" ? body : JSON.stringify(body) }), context(key));
@@ -441,9 +441,62 @@ void (async () => {
     assert.deepEqual([entry.editable, entry.unread[0].source], [["description", "color"], "content/projects/bare/project.yaml"]);
   });
 
-  await check("a settings file that isn't UTF-8 is refused and keeps its bytes", async () => {
-    put(SETTINGS, Buffer.from(settings.replace('"Lab"', '"M\u00fcller"'), "latin1"));
-    assert.match((await refused("SID", { patch: { color: "#000000" } }, 422, ["settings.yaml"])).error, /isn't UTF-8/);
+  await check("a settings file is read only when it is good: every other form is named and no name changes", async () => {
+    const latin1 = Buffer.from(settings.replace("name: Side  # short", "name: M\u00fcller"), "latin1");
+    const utf16 = Buffer.from(settings, "utf16le");
+    const file = (data: string | Uint8Array) => () => put(SETTINGS, data);
+    const forms: [string, () => void, string][] = [
+      ["Latin-1", file(latin1), "M\u00fcller"],
+      ["NUL bytes", file(Buffer.alloc(64)), "SID"],
+      ["UTF-16 with a BOM", file(Buffer.concat([Buffer.from([0xff, 0xfe]), utf16])), "SID"],
+      ["UTF-16 without one", file(utf16), "SID"],
+      ["a bare word", file("oops\n"), "SID"],
+      ["a list", file("- key: SID\n  name: Side\n"), "SID"],
+      ["null", file("~\n"), "SID"],
+      ["zero bytes", file(""), "SID"],
+      ["a NUL among comments", file("# a\u0000\n"), "SID"],
+      // The loader takes all of it for the first line's comment.
+      ["lone CR line ends", file(settings.replaceAll("\n", "\r")), "SID"],
+      ["content/tasks is a file", () => { fs.rmSync(at("content/tasks"), { recursive: true }); put("content/tasks", "a file"); }, "SID"],
+      ["a folder", () => { fs.rmSync(at(SETTINGS)); fs.mkdirSync(at(SETTINGS)); }, "SID"],
+      ["a link to nothing", () => { fs.rmSync(at(SETTINGS)); fs.symlinkSync(path.join(temp, "nowhere"), at(SETTINGS), "junction"); }, "SID"],
+    ];
+    for (const [form, make, alias] of forms) {
+      seed();
+      make();
+      const own = (await get("ATL")).body;
+      assert.deepEqual([own.unread.map((u: { source: string }) => u.source), own.editable.includes("name"), own.editable.includes("aliases")], [[SETTINGS], false, false], form);
+      const entry = await get("SID");
+      assert.deepEqual([entry.status, fields(entry.body)], [422, [SETTINGS]], form);
+      const before = snapshot();
+      for (const [key, patch, named] of [["ATL", { aliases: [alias] }, "aliases"], ["ATL", { name: alias }, "name"], ["SID", { aliases: [alias] }, SETTINGS]] as const) {
+        const res = await put_(key, { ifRevision: own.revision, patch });
+        assert.deepEqual([res.status, fields(res.body)], [422, [named]], `${form}: ${key} ${JSON.stringify(res.body)}`);
+      }
+      assert.deepEqual(snapshot(), before, form);
+    }
+    // The write keeps its own guard, for a file that changes after the check.
+    seed();
+    put(SETTINGS, latin1);
+    assert.throws(() => saveTaskProject(at("content"), "SID", { color: "#000000" }, fs.statSync(at(SETTINGS)).mtimeMs), /isn't UTF-8/);
+    assert.deepEqual(fs.readFileSync(at(SETTINGS)), latin1);
+  });
+
+  await check("a good settings file is read: with a BOM, only comments, or no tasks folder at all", async () => {
+    put(SETTINGS, `\uFEFF${settings}`);
+    assert.deepEqual([(await get("ATL")).body.unread, (await get("SID")).body.values.name], [[], "Side"]);
+    assert.equal((await save("SID", { patch: { description: "Marked" } })).status, 200);
+    assert.equal((await save("ATL", { patch: { aliases: ["AM"] } })).status, 200);
+    for (const text of ["# nothing yet\n", "# a\r\n\r\n  # b\r\n", "\n"]) {
+      seed();
+      put(SETTINGS, text);
+      assert.deepEqual([(await get("ATL")).body.unread, (await get("SID")).status], [[], 404], JSON.stringify(text));
+      assert.equal((await save("ATL", { patch: { aliases: ["SID"] } })).status, 200, JSON.stringify(text));
+    }
+    seed();
+    fs.rmSync(at("content/tasks"), { recursive: true });
+    assert.deepEqual((await get("ATL")).body.unread, []);
+    assert.equal((await save("ATL", { patch: { aliases: ["SID"] } })).status, 200);
   });
 
   await check("a value another one refers to is refused with a sentence, not a failure", async () => {
@@ -506,8 +559,8 @@ void (async () => {
   const name = { patch: { name: "Never" } };
 
   await check("not allowed: each source is named, the good ones stay, nothing is written", async () => {
-    // The file closed, the folder closed, and only its dates closed (the read works, the loader's stat doesn't).
-    for (const faults of [[["readFileSync", "/content/tasks/settings.yaml"]], [["readFileSync", "/content/tasks/"], ["statSync", "/content/tasks/"]], [["statSync", "/content/tasks/settings.yaml"]]] as [string, string][][]) {
+    // The file closed, the folder closed, and only its dates closed (the read would work).
+    for (const faults of [[["readFileSync", "/content/tasks/settings.yaml"]], [["readFileSync", "/content/tasks/"], ["statSync", "/content/tasks/"]], [["statSync", "/content/tasks/settings.yaml"]], [["lstatSync", "/content/tasks/settings.yaml"]]] as [string, string][][]) {
       const [file, entry, entrySave, rename] = denied(faults, [["ATL"], ["SID"], ["SID", name], ["ATL", name]]);
       assert.deepEqual([file.status, sources(file), file.body.editable.includes("name"), file.body.values.name], [200, [SETTINGS], false, "Atlas"]);
       for (const no of [entry, entrySave]) assert.deepEqual([no.status, sources(no)], [422, [SETTINGS]]);
