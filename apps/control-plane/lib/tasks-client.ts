@@ -1,7 +1,7 @@
 // Client side of Tasks: API calls and date helpers.
 // No server imports; @dodd/tasks is used for types and its client-safe date helpers (derive).
 
-import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef } from "@dodd/tasks";
+import type { Task, TaskPatch, TaskComment, TaskSettings, LoadedSettings, LinkChoice, SettingsRemap, TaskProject, ProjectChoice, TaskStatusDef, TaskPriorityDef, TaskNotMoved } from "@dodd/tasks";
 import type { SessionAgentId } from "@/lib/session-agents";
 import { isCalendarDate } from "@dodd/tasks/derive";
 
@@ -62,7 +62,7 @@ export function getTaskSettings(): Promise<{ settings: LoadedSettings; links: Li
   return send("/api/tasks/settings", { method: "GET" });
 }
 
-export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number }> {
+export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap: SettingsRemap = {}, ifIdentity?: string): Promise<{ settings: LoadedSettings; moved: number; notMoved: TaskNotMoved[] }> {
   return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap }) });
 }
 
@@ -123,24 +123,6 @@ export function addTaskComment(id: string, text: string): Promise<TaskComment> {
 
 export function listOpenTasks(): Promise<{ tasks: Task[] }> {
   return send("/api/tasks?open=1", { method: "GET" });
-}
-
-export interface SessionTrackingReply {
-  tasks: { id: string; title: string; detail: string }[];
-  missions: { id: string; title: string; detail: string; path?: string }[];
-  dismissed: boolean;
-  task?: Task;
-}
-
-export type TrackAction =
-  | { action: "link"; taskId: string }
-  | { action: "create"; title: string; owner?: "me" | "ai"; project?: string }
-  | { action: "dismiss"; reason?: string }
-  | { action: "undismiss" };
-
-/** Account for a Claude session: link it to a task, make a task of it, or dismiss it. */
-export function trackSession(sessionId: string, body: TrackAction): Promise<SessionTrackingReply> {
-  return send(`/api/sessions/${encodeURIComponent(sessionId)}/track`, { method: "POST", body: JSON.stringify(body) });
 }
 
 export function captureToInbox(text: string, source?: string, project?: string): Promise<{ id: string; title: string }> {

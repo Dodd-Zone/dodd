@@ -1,10 +1,11 @@
 # Dashboard
 
-A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-context` leads there) inspects its
-purpose and setup, the project's knowledge-update proposals, its sources
-grouped by mission or folder, a compact overview and relationships.
-It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. What is typed stays in this browser, for each source, until the proposal is prepared or you press Discard; if you have left the page by then, a message says that the proposal is ready, or why not. A proposal in its list opens the separate
+A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-context` leads there) shows what agents are
+given of the project: its sources, shared and its own, with a search in them; its purpose; the knowledge updates that wait or
+were decided; and related projects (frame `0052`, spec 6.7). A source opens in the panel beside them, formatted or raw. It uses the same scoped
+knowledge service as MCP and `/api/project-context`, and changes nothing: agents propose, and Review decides. The page's
+loader is `app/projects/[key]/tabs/context/load.ts` over `lib/data/project-context.ts`; the panel reads
+`GET /api/projects/<KEY>/source?id=`. Each update also has the older
 update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
 glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
 reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
@@ -2070,6 +2071,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `POST /items/link` | Append `- [[to\|title]]` under `## Related` in `from`. |
 | `POST /missions/move` | Set a mission's `status:`. |
 | `GET /search?q&limit` | Full-text search, at most 200 results. `only=ids` answers the ids of all results. |
+| `GET /names?q&limit&kind` | Search by name across tasks, projects, missions, roadmaps, waiting reviews, Library items, lessons, jobs and sessions. Read only. Titles, keys, ids and slugs, never texts. Answers `{query, groups: [{kind, hits, total}], unread}`, the group of the best hit first; `limit` is per group (1 to 20, default 6). A hit is `{kind, id, title, hint, href, match}`, `match` marking the parts of the title and `hint` what stands beside it: a task's or project's key, a mission's or roadmap's project, what a waiting item or a lesson is in words, a Library item's path, a job's id, a session's source. Whole key or id first, then a title that starts with the text, word starts, anywhere in the title, then in a key or id; open before closed, then newest. Case and accents make no difference. The names are kept in memory and read again when their files change. What waits is the list the counts are made from (Inbound only as far as it was loaded before). What waits and the sessions are slow to read: once the last read is 30 seconds old, a question is answered from it and they are read again beside the answer. No page uses it yet. |
 | `GET /tags` | Tags in use. |
 | `GET /health/content` | The checks of Knowledge > Health, with their items. |
 | `GET /health/problem?id=` | One of them, for its panel. |
@@ -2117,8 +2119,9 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /tasks/:id` | One task. Optional `?ifUpdated=<revision>` returns 409 if the revision no longer matches. |
 | `PATCH /tasks/:id` | Update fields, with `ifUpdated`. `null` clears a field. 409 returns the current task. |
 | `DELETE /tasks/:id` | Move the task and its comments to the trash. |
+| `GET /tasks/usage` | How the tasks use the settings: `statuses` and `priorities` (tasks per id, 0 included, open and closed), `unknownStatuses`, `unknownPriorities`, `unknownProjects` (`{label, open, total}`: labels that are no project), `withoutProject`, `broken` (task files that can't be read, in no other number) and `unread` (`{source, reason}`). See `docs/tasks-and-mcp.md`. |
 | `GET /tasks/settings` | The task settings (with the file's `mtime` and the registered projects' `identityRevision`) and the folders a project can link to. |
-| `PUT /tasks/settings` | Save them: `{settings, ifMtime, ifIdentity, remap?}`. `ifIdentity` is the `identityRevision` from the GET and is required. `remap` (`{statuses: {old: new}, priorities, projects}`) says where the tasks of a removed one go. 409 when the file changed, when a project manifest changed since the GET, or when `ifIdentity` is missing. |
+| `PUT /tasks/settings` | Save them: `{settings, ifMtime, ifIdentity, remap?}`. `ifIdentity` is the `identityRevision` from the GET and is required. `remap` (`{statuses: {old: new}, priorities, projects}`) says where the tasks of a removed one go. Answers `moved` (tasks), `movedBy` (`{kind, from, to, count}` per status, priority and project move) and `notMoved` (`{id, reason, moves: [{kind, from, to}]}`: a save with the same `remap` moves them). A damaged `settings.yaml` is refused (400). 409 when the file changed, when a project manifest changed since the GET, or when `ifIdentity` is missing. |
 | `GET /projects/<KEY>/assets/logo` | The project's logo, when the manifest names a usable one (404 otherwise); always with the sandbox policy above. |
 | `PUT /projects/<KEY>` | Edit a project manifest's core metadata in place: `{patch, ifRevision}` (`name`, `status`, `kind`, `purpose`, `aliases`, `branding`, `ui.defaultTab`; `null` removes an optional field). Comments, untouched lines, a byte-order mark and the line ending survive; an `aliases` list that only grows is appended to in place. Only this project's file is written: another project's invalid file does not block the save and is named in `warnings`, but a new name or alias is refused (409, `reason: unreadable-identity`) while such a file's key cannot be read, and keys and aliases that can be read still count for the shadow check (`reason: shadow`). 409 `reason: stale` when the file changed since `ifRevision`, 422 `invalid`, 404 unknown key, 503 `busy` while another writer holds the lock. |
 | `POST /tasks/projects` | Add a project: `{key, name, description?, link?, color?, dir?, dirs?}`. |
@@ -2161,6 +2164,7 @@ Ids are workspace-relative paths without `content/`, for example
 | Route | Does |
 | --- | --- |
 | `GET /projects/:key/settings`, `PUT /projects/:key/settings` | The settings form of a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
+| `GET /projects/:key/source?id=` | One source of what agents are given of the project, in full, as its Context tab shows it. Only a source that this project may see. Read only. |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /review/record?id=` | One item as the panel shows it: its text as HTML, its files and the revision that a decision is bound to. Read only. |

@@ -17,11 +17,12 @@
     "./decisions": "./src/decisions.ts",
     "./counts": "./src/counts.ts",
     "./feedback": "./src/feedback.ts",
-    "./feed": "./src/feed.ts"
+    "./feed": "./src/feed.ts",
+    "./excerpt": "./src/excerpt.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-grant-cli.selftest.ts src/selftest.ts src/list-memory.selftest.ts src/actions.selftest.ts src/decision-write.selftest.ts src/task-handoff.selftest.ts src/installed-grants.selftest.ts src/installed-tool-grants.selftest.ts src/numbered-answers.selftest.ts src/task-claims.selftest.ts src/comments.selftest.ts src/linear-text.selftest.ts src/task-delivery.selftest.ts src/decision-outcomes.selftest.ts src/feed.selftest.ts src/counts.selftest.ts",
+    "selftest": "node ../../ops/scripts/run-scripts.mjs src/pack-grant-cli.selftest.ts src/selftest.ts src/list-memory.selftest.ts src/actions.selftest.ts src/decision-write.selftest.ts src/task-handoff.selftest.ts src/installed-grants.selftest.ts src/installed-tool-grants.selftest.ts src/numbered-answers.selftest.ts src/task-claims.selftest.ts src/comments.selftest.ts src/linear-text.selftest.ts src/task-delivery.selftest.ts src/decision-outcomes.selftest.ts src/feed.selftest.ts src/counts.selftest.ts src/task-usage.selftest.ts",
     "brief:busy": "node --import tsx src/brief-busy.ts"
   },
   "dependencies": {

@@ -1,5 +1,5 @@
 'use client';
-import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
 import { Button } from '../button/Button.tsx';
 import { Combobox } from '../combobox/Combobox.tsx';
 import { DAY_NAMES } from '../date-picker/calendar.ts';
@@ -37,6 +37,8 @@ export interface ScheduleEditorProps extends OpenProps, Omit<ComponentPropsWithR
   onSave: (cron: string, timezone: string) => unknown;
   /** Back to the schedule that it came with, as `onSave`. Leave it out while that one is in use. */
   onReset?: () => unknown;
+  /** Whether another schedule stands in it than the one that is saved: for a host that asks before that is lost. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /** What is changed here, on top of what is saved. */
@@ -60,7 +62,7 @@ const MODES: { value: Mode; label: string }[] = [
  */
 export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
   const {
-    label, cron, timezone, localTimezone, now, timezones, onTimezoneChange, next, describe, validate, onSave, onReset,
+    label, cron, timezone, localTimezone, now, timezones, onTimezoneChange, next, describe, validate, onSave, onReset, onDirtyChange,
     open: _open, defaultOpen: _defaultOpen, onOpenChange: _onOpenChange, className, ...rest
   } = props;
   const [open, setOpen] = useOpen(props);
@@ -80,6 +82,11 @@ export function ScheduleEditor(props: ScheduleEditorProps): ReactElement {
     setChanged({ ...changed, draft: { ...draft, ...part }, chose });
     setError('');
   };
+
+  const dirty = open && (inZone !== (changed.zoneBefore ?? zone) || (changed.draft !== undefined && (problemOf(draft) !== undefined || cronOf(draft) !== cronOf(first))));
+  const tell = useRef(onDirtyChange);
+  useLayoutEffect(() => { tell.current = onDirtyChange; });
+  useEffect(() => tell.current?.(dirty), [dirty]);
 
   /** What was sent last: when it comes back as the saved one, that is no news. */
   const [sent, setSent] = useState<string | null>(null);

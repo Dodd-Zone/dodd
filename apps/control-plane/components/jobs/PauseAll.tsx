@@ -7,7 +7,7 @@ import { useLastView } from "@/components/page/use-last-view";
 import { setJobsPaused } from "@/lib/api-client";
 import type { JobsView } from "@/lib/pages/jobs";
 import { counted } from "@/lib/pages/words";
-import { whyNot } from "./use-typed-jobs";
+import { whyNot } from "./why-not";
 
 interface Pause {
   /** For the toolbar: Pause all jobs, which asks first, or Resume all jobs. None where it can't be read which of them it is; an alert says so. */

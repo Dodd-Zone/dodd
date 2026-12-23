@@ -1,13 +1,10 @@
-/* =============================================================
-   System > Jobs: the job's panel and the schedule editor (components/pulse/*). Its list is
-   app/styles/dodd-jobs.css. Tokens from tokens.css.
-   ============================================================= */
+/* Older parts of System that other pages still use: the health sources under the jobs (components/pulse/HealthSources.tsx) and the
+   tools row of Activity. The jobs themselves are app/styles/dodd-jobs.css. Tokens from tokens.css. */
 .pulse-page { height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: var(--space-5) var(--frame-px) var(--space-9); container-type: inline-size; }
 
 .i.rot { transform: rotate(90deg); }
 
 .jtag { color: var(--fg-3); }
-.jd-pad { padding: 14px 20px; }
 .grp { margin: 18px 0 6px; font: 500 12px var(--font-mono); color: var(--fg-3); }
 
 /* The tools row of Activity > Feed: its search and its selects. */
@@ -22,19 +19,13 @@
 .jattn b { font-weight: 600; }
 .jattn .a-link { flex: none; color: var(--fg); }
 
-.jd-body p { margin: 0; }
-.jd-body section { margin-top: 10px; }
 .lead { margin: 10px 0 4px; font-size: 16px; }
-.pulse-detail-description { margin-top: 6px; color: var(--fg-3); font-size: 13px; line-height: 1.55; white-space: pre-line; }
 .streak { display: flex; align-items: baseline; gap: 10px; margin: 12px 0; }
 .streak b { font: 600 30px var(--font-display); color: var(--danger); }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 14px 0 0; }
 .facts dt { color: var(--fg-3); font: 500 12px/20px var(--font-mono); }
 .facts dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
-.jd-body h3 { margin: 16px 0 6px; font: 500 12px/16px var(--font-mono); color: var(--fg-3); }
-.lastrun { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pulse-blocked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-.err-pre, .log {
+.log {
   margin: 8px 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -44,86 +35,21 @@
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
+  max-height: 280px;
+  color: var(--fg-2);
 }
-.log { max-height: 280px; color: var(--fg-2); }
 .pulse-log { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--line); }
 .pulse-dim { color: var(--fg-3); }
 .pulse-late { color: var(--danger); }
 .pulse-warn { color: var(--warn); }
 
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 6px; }
-.toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 12px 0 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  cursor: pointer;
-}
-.toggle .knob { width: 22px; height: 22px; border-radius: 50%; background: var(--fg-3); }
-.toggle.on { border-color: var(--ok); }
-.toggle.on .knob { background: var(--ok); order: 2; }
-.toggle:disabled { opacity: 0.6; cursor: default; }
-.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--warn); }
 .abtn--small { min-height: 32px; padding: 0 11px; }
-
-/* ---- Schedule editor ---- */
-.sched { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-.sched .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.sched p, .sched .pulse-dim { margin: 2px 0; }
-.sched input {
-  min-height: var(--field-height);
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--field-ground);
-  color: var(--fg);
-  font: inherit;
-  font-size: 13px;
-  color-scheme: dark;
-}
-.sched input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.sched input[type="number"] { width: 72px; }
-.sched input.mono { flex: 1 1 160px; font-family: var(--font-mono); }
 
 /* ---- Health sources under the rows (page: pulse), e.g. the CI build tree ---- */
 .pulse-health-source { margin-top: 18px; overflow-x: auto; }
 .pulse-health-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; font-size: 12px; }
 .pulse-health-source .tbl thead th { background: var(--surface-1); }
-
-/* ---- The job inspector (0175, phone 0177): facts as label/value rows, run history with logs, the footer ---- */
-.jd-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.jd-meta code { font: 400 12px/18px var(--font-mono); color: var(--fg-2); }
-.jd-sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-.jd-body .jd-sec h3 { margin: 0 0 8px; font: 600 14px/20px var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--fg); }
-.jd-body .jd-sec h3.jd-attn { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--danger); }
-.jd-attn > span + span { font: 400 13px/20px var(--font-mono); }
-.jd-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); margin: 14px 0 0; border-top: 1px solid var(--line); }
-.jd-facts dt, .jd-facts dd { padding: 7px 0; border-bottom: 1px solid var(--line); }
-.jd-facts dt { color: var(--fg-3); font-size: 13px; }
-.jd-facts dd { margin: 0; text-align: right; font: 400 13px/18px var(--font-mono); overflow-wrap: anywhere; }
-.jd-runs { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); }
-.jd-runs > li + li { border-top: 1px solid var(--line); }
-.jd-run { display: grid; grid-template-columns: minmax(96px, 1fr) auto auto auto auto; align-items: center; gap: 10px; min-height: 36px; padding: 2px 4px 2px 10px; font: 400 12px/16px var(--font-mono); }
-.jd-run-trigger, .jd-run-dur { color: var(--fg-3); }
-.jd-run-dur { text-align: right; min-width: 40px; }
-.jd-run-log { min-height: 32px; min-width: 40px; padding: 0 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
-.jd-run-log:disabled { color: var(--fg-4); text-decoration: none; cursor: default; }
-.jd-run-log:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.jd-run-body { padding: 0 10px 10px; }
-.jd-run-body .log { max-height: 220px; }
-.jd-foot { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.jd-foot-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.jd-foot-btns { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.jd-foot-note { margin: 0; color: var(--fg-3); font: 400 12px/16px var(--font-mono); text-align: right; }
-.jd-foot .confirm { margin: 0; justify-content: flex-end; }
-.jd-foot .toggle { min-height: 36px; }
 
 /* ---- Phone ---- */
 @media (max-width: 760px) {
@@ -133,21 +59,4 @@
   .jfilters input { flex: 1 1 100%; min-height: 44px; }
   .jfilters .sel { flex: 1 1 0; min-width: 0; min-height: 44px; }
   .jfilters .sel .sel-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .jd-run { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "w s l" "t d l"; row-gap: 2px; padding: 6px 4px 6px 10px; }
-  .jd-run-when { grid-area: w; } .jd-run-trigger { grid-area: t; } .jd-run-state { grid-area: s; } .jd-run-dur { grid-area: d; } .jd-run-log { grid-area: l; min-height: 44px; min-width: 44px; }
-  .jd-foot-btns { width: 100%; }
-  .jd-foot-btns .abtn { flex: 1 1 0; min-height: 44px; justify-content: center; }
-  .jd-foot .toggle { min-height: 44px; width: 100%; justify-content: space-between; }
-  .jd-foot-note { text-align: center; }
 }
-
-/* A job's note (jobs.<name>.note): why it is off. */
-.pulse-note { display: flex; flex-direction: column; gap: 4px; }
-.pulse-note label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--fg-3); }
-.pulse-note textarea { font: inherit; font-size: 13px; color: var(--fg); background: var(--field-ground); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); padding: 6px 10px; resize: vertical; color-scheme: dark; }
-.pulse-note textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-line); }
-.pulse-note small { color: var(--fg-3); font-size: 12px; }
-
-/* The job inspector inside the register inspector (R4): the body pads itself; the footer row takes the width. */
-.rg-ins-body > .jd-body { padding: 14px 20px 20px; }
-.rg-ins-buttons:has(> .jd-foot) { flex: 1 1 100%; margin-left: 0; }

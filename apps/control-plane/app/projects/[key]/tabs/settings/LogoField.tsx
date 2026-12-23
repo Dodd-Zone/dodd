@@ -22,6 +22,7 @@ export function LogoField({ label, error, value, href, unread, onChange, onRefus
   /** Kept, or the browser may drop it while its window is open. */
   const chooser = useRef<HTMLInputElement | null>(null);
   const [picked, setPicked] = useState("");
+  const again = useRef<HTMLButtonElement>(null);
   const isNew = value.startsWith("data:");
 
   async function take(file: File | undefined) {
@@ -53,8 +54,9 @@ export function LogoField({ label, error, value, href, unread, onChange, onRefus
       </Field>
       <div data-part="logo-actions">
         {src ? <img src={src} alt="" /> : null}
-        <Button variant="secondary" onClick={browse}>Browse<span className="sr-only"> for a logo</span></Button>
-        {value ? <Button variant="quiet" onClick={() => onChange("")}>Remove<span className="sr-only"> the logo</span></Button> : null}
+        <Button ref={again} variant="secondary" onClick={browse}>Browse<span className="sr-only"> for a logo</span></Button>
+        {/* It goes away with the logo: the focus goes to the button that brings another one. */}
+        {value ? <Button variant="quiet" onClick={() => { again.current?.focus(); onChange(""); }}>Remove<span className="sr-only"> the logo</span></Button> : null}
       </div>
     </div>
   );

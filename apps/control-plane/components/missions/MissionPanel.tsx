@@ -18,7 +18,7 @@ import { MissionStatus, StillStatus } from "./MissionStatus";
 
 type At = { level: 2 | 3 };
 
-/** The open tasks that are drawn before "Show all". */
+/** The open tasks that the panel draws; the mission's page has all of them. */
 const FIRST_TASKS = 8;
 const TASK_COLUMNS = { key: 72, cells: [56, { width: 88, end: true as const }], status: 72 };
 export const STEP: Record<Checkpoint["status"], { kind: StatusName; label: string }> = {
@@ -94,7 +94,8 @@ function Checkpoints({ mission: { slug, streams, partial }, ...at }: { mission: 
               <Row key={c.id} as={Link} lead={<Status {...STEP[c.status]} />} title={c.title} href={c.task && taskHref(slug, c.task.id)} note={noteOf(c, clock)} meta={[c.task?.key ? <Key value={c.task.key} /> : null]} />
             ))}
           </RowList>
-          <TextLink as={Link} kind="more" href={streamHref(s)} label={`Open in ${s.roadmapTitle}`} />
+          {/* The name says which stream: several can be of one roadmap. */}
+          <TextLink as={Link} kind="more" href={streamHref(s)} label={`Open in ${s.roadmapTitle}`} aria-label={`Open in ${s.roadmapTitle}: ${s.title}`} />
         </Disclosure>
       ))}
     </PanelSection>
@@ -109,7 +110,7 @@ function OpenTasks({ mission: { slug, tasks, partial }, ...at }: { mission: Reco
         <RowList label="Open tasks" layout={TASK_COLUMNS}>
           {tasks.slice(0, FIRST_TASKS).map((t) => <TaskRow key={t.id} as={Link} {...clock} href={taskHref(slug, t.id)} recordKey={t.key ?? t.id} title={t.title} owner={t.owner} due={t.due} status={t.state} />)}
         </RowList>
-      ) : <p className="dodd-none">{partial.length ? "None that can be read." : "No open task names this mission."}</p>}
+      ) :<p className="dodd-none">{partial.length ? "None that can be read." : "No open task names this mission."}</p>}
       {tasks.length > FIRST_TASKS ? <TextLink as={Link} kind="more" href={`${pageHref(slug)}#tasks`} label={`All ${tasks.length} on the mission page`} /> : null}
     </PanelSection>
   );

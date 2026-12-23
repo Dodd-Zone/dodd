@@ -125,9 +125,9 @@ function StepRow({ step, tie, today, clock, link }: { step: Step; tie: Tie; toda
       note={notes.length ? notes.join(" · ") : null}
       meta={[
         tie.waiting.length ? (
-          <RowFact key="decide" as={Link} tone="attention" text="Decide in Review" href={question!.href} />
+          <RowFact key="decide" as={Link} tone="attention" text="Decide in Review" href={question!.href} of={step.title} />
         ) : tie.working.length ? (
-          <WorkingNow key="working" as={Link} {...clock} startedAt={tie.working[0]!.startedAt ?? clock.now} href={tie.working[0]!.href} />
+          <WorkingNow key="working" as={Link} {...clock} startedAt={tie.working[0]!.startedAt ?? clock.now} href={tie.working[0]!.href} of={step.title} />
         ) : late ? (
           <RowFact key="late" tone="attention" text={`${late} ${late === 1 ? "day" : "days"} late`} />
         ) : null,
@@ -192,6 +192,8 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
     phases: stream.phases.map((phase) => ({ phase, steps: phase.steps.filter((s) => matches(s, status, q)) })).filter((p) => p.steps.length),
   }));
   const shown = kept.filter(({ stream, phases }) => stream.error || phases.length || !narrowed);
+  const found = kept.reduce((n, { phases }) => phases.reduce((m, p) => m + p.steps.length, n), 0);
+  const steps = view.streams.reduce((n, stream) => stream.phases.reduce((m, p) => m + p.steps.length, n), 0);
 
   // Which streams are open. Decided when a stream is first drawn under a filter and kept from then on, so that a change on disk
   // folds nothing under the reader.
@@ -327,6 +329,10 @@ function Loaded({ view, failed }: { view: RecordView<RoadmapPageView>; failed: R
           }]}
           active={status !== "open" ? 1 : 0}
           onClear={filtered ? () => set({ q: "", status: "open" }) : undefined}
+          // Said as a list says it. The page shows its own numbers, by stream.
+          shown={unread ? undefined : found}
+          total={steps}
+          countUnseen
           view={unread ? null : <span className="rp-total">{totalWords(streams, openSteps)}</span>}
         />
         <div className="rp-body">

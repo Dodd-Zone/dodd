@@ -45,7 +45,7 @@ const short = (text: string) => (text.length > 60 ? `${text.slice(0, 60)}…` : 
  * closing and a reload, and leaving asks nothing.
  * `at`: what in the address says where the form stands, on a page without a record: its "tab".
  */
-export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<Partial<F> | void>, { keep, at }: { keep?: string; at?: string } = {}) {
+export function useDraft<F extends Record<string, string>>(stored: F, names: Record<keyof F & string, string>, save: (changed: Partial<F>, from: Partial<F>) => Promise<Partial<F> | void>, { keep, at }: { keep?: string; at?: string | readonly string[] } = {}) {
   const { change, busy, error, forget } = useChange();
   const param = useContext(RecordContext)?.param ?? at;
   const [typed, setTyped] = useFields(keep);
