@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Button, CodeBlock, Combobox, CompareFiles, DecisionBar, Disclosure, Document, Field, InlineAlert, LocalTabs, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, Time, timeWords,
+  Button, CodeBlock, Combobox, CompareFiles, DecisionBar, Disclosure, Field, InlineAlert, LocalTabs, NOTHING_TYPED, PanelSection, Path, RiskMark, RowFact, TabList, TabPanel, Tag, TextLink, Time, timeWords,
   type ComparedFile, type Decision, type RecordHeaderProps, type StatusName,
 } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
@@ -17,7 +17,7 @@ import type { RecordKind } from "@/components/page/RecordPanel";
 import { useKeptText } from "@/components/shell/leave-guard";
 import { toast } from "@/components/shell/ToastHost";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
-import { watchPictures } from "@/lib/outside-pictures";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { OpenedItem, ReviewRow } from "@/lib/pages/review";
 import { counted } from "@/lib/pages/words";
 import { barOf, lookUp, NOT_POSTED, readPosting, requestOf, sendDecision, unshown, type Outcome, type Posting } from "@/lib/review-decision";
@@ -146,14 +146,12 @@ const changeOf = ({ before, proposed, fault }: ReviewFile) => (fault ? "can't be
 function Summary({ opened: { text, evidence: { references, sessions }, facts, texts, changes, remark, revision, files }, item, level }: { opened: OpenedItem; item: ReviewQueueItem; level: 2 | 3 }) {
   const { changesAsked, suggested } = item;
   const clock = useClock();
-  const pictures = useRef<HTMLElement>(null);
-  useEffect(() => (pictures.current ? watchPictures(pictures.current) : undefined), [text]);
   const advised = suggested && (item.actions.find((a) => a.id === suggested.action)?.label ?? ADVICE[suggested.action]);
   return (
     <>
       {item.decidable ? null : <div className="dodd-panel-section"><InlineAlert tone="warning" text={item.effect} /></div>}
       {changesAsked ? <div className="dodd-panel-section"><InlineAlert tone="info" text={`You asked for changes ${timeWords({ value: changesAsked.at, ...clock, format: "ago" })?.text ?? ""}: “${changesAsked.note}”`} /></div> : null}
-      {text !== null ? <PanelSection title="What is asked" level={level}><Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} />{remark ? <p className="rq-line">{remark}</p> : null}</PanelSection> : null}
+      {text !== null ? <PanelSection title="What is asked" level={level}><RenderedDocument html={text} headingLevel={level === 2 ? 3 : 4} />{remark ? <p className="rq-line">{remark}</p> : null}</PanelSection> : null}
       {facts.length ? (
         <div className="dodd-panel-section">
           <dl className="rq-facts">{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.href ? <TextLink as={Link} href={f.href} label={f.value} /> : f.value}</dd></div>)}</dl>

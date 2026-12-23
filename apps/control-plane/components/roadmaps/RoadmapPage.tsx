@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
-  Button, ChoiceChips, Disclosure, Document, EmptyState, Icon, InlineAlert, Key, Progress, RecordHeader, RegisterToolbar, Row, RowFact,
+  Button, ChoiceChips, Disclosure, EmptyState, Icon, InlineAlert, Key, Progress, RecordHeader, RegisterToolbar, Row, RowFact,
   RowList, SearchField, Status, Tag, TextLink, Time, Tooltip, WorkingNow, timeWords, type RowLayout, type StatusName,
 } from "@dodd/ui";
 import type { CleanHtml } from "@dodd/ui/document/html";
@@ -24,8 +24,8 @@ import { TiesNote, useTies } from "@/components/page/use-ties";
 import { PageTitle } from "@/components/shell/TopBar";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { TASK } from "@/components/tasks/task/TaskPanel";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import { one, text } from "@/lib/filter-params";
-import { watchPictures } from "@/lib/outside-pictures";
 import type { ListFields } from "@/lib/pages/list-spec";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { RoadmapPageView } from "@/lib/pages/roadmap";
@@ -72,11 +72,7 @@ const hashTarget = () => {
 };
 
 /** Text of the roadmap's files; a picture from another website waits for a press. */
-function Text({ html }: { html: CleanHtml }) {
-  const at = useRef<HTMLElement>(null);
-  useEffect(() => (at.current ? watchPictures(at.current) : undefined), [html]);
-  return <Document ref={at} html={html} headingLevel={3} />;
-}
+const Text = ({ html }: { html: CleanHtml }) => <RenderedDocument html={html} headingLevel={3} />;
 
 function Sections({ sections }: { sections: Section[] }) {
   return sections.map((s) => (

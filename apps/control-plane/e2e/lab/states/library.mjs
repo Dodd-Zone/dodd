@@ -1,10 +1,14 @@
 // P22, the Library and its open document: the documents of frame 0058.
-import { idOf, writeDocument, writeLibrary } from "../../fixtures/library.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { fileOf, idOf, writeDocument, writeLibrary } from "../../fixtures/library.mjs";
 
 const at = (id) => `/library?item=${encodeURIComponent(id)}`;
 const NEWEST = "Content health 14";
-const markRead = (page) => page.locator("#toggle-read").click();
+const markRead = (page) => page.getByRole("button", { name: "Mark read", exact: true }).press("Enter");
 const learning = (kit, name, title, text) => writeDocument(kit.ws, `vault/learnings/${name}/README.md`, { title, date: "2026-12-20" }, `# ${title}\n\n${text}`, 3600_000);
+/** A square of 1 by 1. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const opened = (name) => at(`vault/learnings/${name}/README.md`);
 
 export const P22 = {
@@ -12,13 +16,15 @@ export const P22 = {
   write: ({ ws }) => writeLibrary(ws),
   states: {
     default: { expect: [NEWEST, "Audit the ATLAS payout rounding"] },
-    // Opening a report marks it read.
-    "unread-report": { once: true, url: at(idOf.report(14)), expect: "The quarterly zanzibar check found nothing." },
+    "unread-report": { url: at(idOf.report(14)), expect: "The quarterly zanzibar check found nothing." },
     "item-gone": { url: at("vault/never/README.md"), expect: "This document no longer exists. It was moved, renamed or deleted." },
-    image: "waits for the new panel (RD-61): today a picture that lies beside its document is not found",
+    image: {
+      change: (kit) => { learning(kit, "a-picture", "Where the button stands", "![The new button](shot.png)\n\nIt moved to the end of the line.\n\n![The old one](gone.png)"); fs.writeFileSync(path.join(path.dirname(fileOf(kit.ws, "vault/learnings/a-picture/README.md")), "shot.png"), PNG); },
+      url: opened("a-picture"), expect: ["It moved to the end of the line.", "The old one (this picture is not there)"],
+    },
     code: { change: (kit) => learning(kit, "some-code", "Replay a dead letter", `\`\`\`js\nexport async function replay(event) {\n  const answer = await send(event, { retries: 3, waitMs: 250 });\n  if (!answer.ok) throw new Error("the partner did not answer");\n}\n\`\`\`\n\nRun it with \`node replay.mjs\`.`), url: opened("some-code"), expect: "the partner did not answer" },
     "large-file": { change: (kit) => learning(kit, "a-large-one", "Every payout of the year", Array.from({ length: 4000 }, (_, i) => `- Payout ${i + 1} went out on time.`).join("\n")), url: opened("a-large-one"), expect: "Payout 1 went out on time." },
-    "broken-link": { url: at(idOf.mission("2026-12-01-payout-audit")), expect: "never-written" },
+    "broken-link": { url: at(idOf.mission("2026-12-01-payout-audit")), expect: "never-written (no document has this name)" },
     "newer-file": "not on this page: a note is edited in the Inbox (edit-newer of P14)",
     "search-fails": { url: "/library?q=zanzibar", before: (page) => page.route("**/api/search?*", (route) => route.fulfill({ status: 500, body: "{}" })), expect: "The text of documents can't be searched now." },
     loading: { hold: NEWEST, expect: "Loading documents", never: NEWEST },

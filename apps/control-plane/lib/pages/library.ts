@@ -30,6 +30,16 @@ export interface LibraryPage {
   active?: string;
 }
 
+/** The row of an item. `missionProject`: the project of the mission it belongs to, where it names none itself. */
+export const listed = (i: Item, missionProject: () => string | undefined): ListedDocument => ({
+  id: i.id, kind: i.kind, title: displayTitle(i), at: i.mtime,
+  project: (i.project as string | undefined) ?? missionProject(),
+  status: i.status && i.kind !== "report" ? String(i.status) : undefined,
+  reviewed: i.kind === "report" ? i.reviewed : undefined,
+  job: i.job, tags: i.tags.length ? i.tags.map((t) => String(t).trim().toLowerCase()) : undefined,
+  slug: i.kind === "mission" ? (i.slug ?? i.mission) : undefined,
+});
+
 export const loadLibraryPage = pageLoader("The library", { rows: [], headers: [] } as LibraryPage, () => {
   const { items, problems } = readItems();
   const said = (header: boolean) => problems.filter((p) => Boolean(p.header) === header).map((p) => ({ name: placeOf(p.id), reason: p.reason, item: p.id.endsWith(".md") }));
@@ -38,14 +48,7 @@ export const loadLibraryPage = pageLoader("The library", { rows: [], headers: []
 
   const project = (item: Item) => item.project as string | undefined;
   const ofMission = new Map(items.filter((i) => i.kind === "mission" && project(i)).map((i) => [i.mission ?? i.slug, project(i)]));
-  const rows = items.map((i): ListedDocument => ({
-    id: i.id, kind: i.kind, title: displayTitle(i), at: i.mtime,
-    project: project(i) ?? (i.mission ? ofMission.get(i.mission) : undefined),
-    status: i.status && i.kind !== "report" ? String(i.status) : undefined,
-    reviewed: i.kind === "report" ? i.reviewed : undefined,
-    job: i.job, tags: i.tags.length ? i.tags.map((t) => String(t).trim().toLowerCase()) : undefined,
-    slug: i.kind === "mission" ? (i.slug ?? i.mission) : undefined,
-  }));
+  const rows = items.map((i) => listed(i, () => (i.mission ? ofMission.get(i.mission) : undefined)));
   const active = loadViewsConfig().find((v) => v.id === "missions-active")?.filter?.status;
   return {
     rows, headers: said(true), active, partial,

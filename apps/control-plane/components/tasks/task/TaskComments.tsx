@@ -5,9 +5,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Button, Document, Field, InlineAlert, PanelSection, Textarea, TextLink, Time } from "@dodd/ui";
+import { Button, Field, InlineAlert, PanelSection, Textarea, TextLink, Time } from "@dodd/ui";
 import { useChange } from "@/components/page/record-context";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
+import { RenderedDocument } from "@/components/ui/RenderedDocument";
 import type { RecordView } from "@/lib/pages/record-view";
 import type { TaskRecord } from "@/lib/pages/task";
 import { addTaskComment } from "@/lib/tasks-client";
@@ -85,7 +86,7 @@ export function TaskComments({ record: { task, comments, asOf }, ...at }: { reco
                 <Time value={c.at} now={now} timeZone={timeZone} format="ago" />
                 {c.session ? <TextLink as={Link} href={`/sessions?id=${encodeURIComponent(c.session)}`} label="Session" /> : null}
               </p>
-              <Document html={c.html} headingLevel={4} />
+              <RenderedDocument html={c.html} headingLevel={4} />
             </li>
           ))}
           {out.text ? <li data-part="out"><p data-part="who"><strong>Me</strong><span role="status">Sending…</span></p><p data-part="text">{out.text}</p></li> : null}
