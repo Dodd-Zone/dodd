@@ -17,6 +17,12 @@ import type { ReviewRole } from "@/lib/review-state";
 import { isOpen, LESSON_WORD, updateWord } from "@/lib/review-index";
 import { approvalOf, groupName, KIND_WORD, STATE_WORD } from "@/lib/activation-view";
 
+/** What an effect promises and the answer may take back: the confirmation then doesn't repeat it (lib/review-decision.ts). */
+export const PROMISED = {
+  memory: "The memory file it came from is replaced by a pointer to the lesson.",
+  approval: "Writes the lesson and approves it: agents get it from now on.",
+} as const;
+
 export type ReviewKind = "question" | "candidate" | "lesson" | "update" | "activation" | "proposal" | "inbound" | "feedback";
 
 export interface ReviewQueue {
@@ -97,7 +103,13 @@ export type ReviewNeed = "reviewed" | "reason" | "note" | "target" | "text" | "c
 export type ReviewRisk = "public" | "outside" | null;
 export interface ReviewCall { method: "POST"; path: string; body: Record<string, unknown> }
 /** What an item can be merged into. `expected` is its digest as shown, so the merge applies to that state of it. */
-export interface ReviewTarget { id: string; title: string; expected: string }
+export interface ReviewTarget {
+  id: string;
+  title: string;
+  expected: string;
+  /** In `mergeTargets`: what the merge does when it goes into this one. */
+  effect?: string;
+}
 export interface ReviewAction {
   /** `answer-1`, `answer-2`, …: an option of the question, so the label is the asker's text and not Dodd's. */
   id: string;
@@ -125,16 +137,21 @@ export interface ReviewAction {
 
 /** What an item rests on, as its source named it. A path is text only: nothing opens it, and it may be gone. */
 export interface ReviewEvidence { references: { path: string }[]; sessions: { ref: string; label: string; href: string | null }[] }
-/** The part of a file that an update changes, from `line` on: the text it was proposed on, and the proposed one. */
+/** One file that approving writes or delivers, from `line` on. Of an update: the part it changes, as the text it was proposed on, and
+ *  the proposed one. Of an activation or a lesson: the whole file, as it was approved, and as it would be; a check's command list is such a file, too. */
 export interface ReviewFile {
   path: string;
   line: number;
-  before: string;
-  proposed: string;
-  /** What the file has now: either of the two, another text, because it changed since, or unknown, because a file of the update isn't available. */
-  holds: "before" | "proposed" | "other" | "unknown";
-  /** The change is longer than Review shows, so the update can't be approved here. */
+  /** null: there is no such file, or `fault` says that it can't be shown. An empty file is "". */
+  before: string | null;
+  proposed: string | null;
+  /** What the file of an update has now: either of the two, another text, because it changed since, or unknown, because a file of the
+   *  update isn't available. null for an activation or a lesson, whose texts are the ones there now. */
+  holds: "before" | "proposed" | "other" | "unknown" | null;
+  /** The change is longer than Review shows, so it can't be approved here. */
   cut: boolean;
+  /** Why a text of it can't be shown. It is then no empty and no unchanged file, and what it belongs to can't be approved here. */
+  fault: string | null;
   /** Says what changes when the two texts can't show it, such as blank lines. */
   note: string | null;
 }
@@ -146,9 +163,13 @@ export type ReviewItemView =
      *  that can't be seen stand there as [U+202E]. The same field as in the history's item. */
     summary: string | null;
     evidence: ReviewEvidence;
+    /** The fields that approving changes, where the store keeps the approved ones: a changed lesson. "" is none. */
+    changes: { label: string; before: string; after: string }[];
+    /** What this can't show, for the one who approves it; null when there is nothing to say. */
+    remark: string | null;
     /** "Revision details", in the order to show them. */
     revision: { label: string; value: string }[];
-    /** The files a knowledge update writes; empty for every other kind. */
+    /** The files that a knowledge update writes, an activation delivers or a lesson consists of; empty for every other kind. */
     files: ReviewFile[];
     /** What Merge can go into, by title; empty when the item offers no Merge. */
     mergeTargets: ReviewTarget[];
@@ -306,9 +327,9 @@ const candidate: Adapter<CandidateRecord> = {
     const first = held ? { first: call("admit") } : {};
     // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
     const memory = item.source.kind === "memory", outside = staging && memory, risk = memory ? "outside" as const : null;
-    const pointer = memory ? ["The memory file it came from is replaced by a pointer to the lesson."] : [];
+    const pointer = memory ? [PROMISED.memory] : [];
     const writes = [
-      lessonsOn ? "Writes the lesson and approves it: agents get it from now on." : "Writes the lesson. Agents get it only once lessons are switched on.",
+      lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once lessons are switched on.",
       ...(always ? ["It goes to every session."] : []), ...(guard ? [guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
       ...(prompts.length ? [`Its trigger ${quote(prompts[0], 80)} fits nearly every message.`] : []),
       ...pointer,
@@ -495,6 +516,11 @@ export function parseReviewId(id: string): { kind: ReviewKind; ref: string } | n
   return at > 0 && ref && REVIEW_KINDS.includes(kind) ? { kind, ref } : null;
 }
 
+/** What a kind is called on its Tag and in the filter, and all of its items together. */
+export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]> = {
+  question: ["Question", "Questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
+  activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
+};
 const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback" };
 
 export function buildReviewQueue(input: { records: ReviewRecord[]; ownerActions?: ReviewOwnerAction[]; notices?: ReviewNotice[]; unread?: ReviewUnread[] }): ReviewQueue {

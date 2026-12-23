@@ -6,10 +6,11 @@
 // module had loaded lib/links first; scripts/render-safety.selftest.ts fails
 // when anything but this file, lib/links and lib/marked-safe imports `marked`.
 
+import { asCleanHtml, type CleanHtml } from "@dodd/ui/document/html";
 import { marked } from "marked";
 import "./links"; // side effect: marked-safe and the wiki-link extension
 
 /** Markdown -> HTML that is safe to put in innerHTML. */
-export function renderMarkdown(source: string): string {
-  return marked.parse(source, { async: false }) as string;
+export function renderMarkdown(source: string): CleanHtml {
+  return asCleanHtml(marked.parse(source, { async: false }) as string);
 }

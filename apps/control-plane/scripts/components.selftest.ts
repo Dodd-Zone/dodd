@@ -260,11 +260,11 @@ check("The styles of the owner's line in the phone's More exist", () => {
   for (const name of ["dodd-more-owner", "dodd-more-dot"]) assert.ok(source.includes(`"${name}"`) && css.includes(`.${name} {`), name);
 });
 
-check("RailNav: the current destination is the page (Today, Review) or holds it (the others)", () => {
+check("RailNav: the current destination is the page (Today) or holds it (the others)", () => {
   const marks = (current: string) =>
     [...rail({ current }).matchAll(/<a [^>]*aria-current="([^"]+)"[^>]*data-page="([^"]+)"|<a [^>]*data-page="([^"]+)"[^>]*aria-current="([^"]+)"/g)].map((m) => `${m[2] ?? m[3]}=${m[1] ?? m[4]}`);
   assert.deepEqual(marks("today"), ["today=page"]);
-  assert.deepEqual(marks("review"), ["review=page"]);
+  assert.deepEqual(marks("review"), ["review=true"], "Waiting and History are its tabs");
   assert.deepEqual(marks("work"), ["work=true"], "Work's tab row marks the page");
   assert.deepEqual(marks(""), [], "nothing outside a destination");
 });
@@ -280,7 +280,9 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   assert.match(work, /data-page="tasks"[^>]*aria-current="page"/, "a page under a tab marks that tab");
   assert.match(work, /data-page="inbound"[\s\S]*?<span data-part="count">99\+<\/span>/);
   assert.equal(html(h(DestinationTabs, { nav, address: "/", badges: {} })), "");
-  assert.equal(html(h(DestinationTabs, { nav, address: "/review", badges: {} })), "");
+  const review = html(h(DestinationTabs, { nav, address: "/review?tab=history", badges: { waiting: 9 } }));
+  assert.match(review, /data-page="waiting"[^>]*href="\/review"[\s\S]*?<span data-part="count">9<\/span>/);
+  assert.deepEqual([...review.matchAll(/data-page="([^"]+)"[^>]*aria-current="page"/g)].map((x) => x[1]), ["history"]);
   assert.equal(html(h(DestinationTabs, { nav, address: "/projects/ATLAS", badges: {} })), "", "Projects has no tabs");
   // A page that is a `?tab=` of another's address marks its own tab.
   const byQuery = nav.map((d) => (d.id === "system" ? { ...d, children: [...d.children, { ...d.children[0]!, id: "versions", href: "/system?tab=versions", tab: "versions" }] } : d));
@@ -297,7 +299,8 @@ check("MoreSheet (0186): a labelled modal dialog: Search and Refresh, the sectio
   const firstRows = [...m.matchAll(/class="phone-more-row"[^>]*>(?:<svg[\s\S]*?<\/svg>)<span>([^<]+)<\/span>/g)].map((x) => x[1]).slice(0, 2);
   assert.deepEqual(firstRows, ["Search, jump or run a command", "Refresh this page"]);
   assert.deepEqual([...m.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((x) => x[1]), ["Projects", "Knowledge", "Activity", "System", "Work"]);
-  for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/status", "/packs", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
+  for (const href of ["/library", "/library/lessons", "/sessions", "/activity", "/system", "/tasks/settings"]) assert.match(m, new RegExp(`href="${href}"`));
+  assert.match(m, /href="\/system\?tab=versions"/);
   assert.doesNotMatch(m, /href="\/tasks"|href="\/missions"/, "Work's pages are its chip row, not More");
   assert.match(m, /class="phone-more-foot"><span>2 unread reports · 1 active mission<\/span>[\s\S]*?D\. Chen · Owner · Dec 14, 2026/);
   assert.match(more([], { unreadReports: null, activeMissions: 3 }), /\? unread reports · 3 active missions</, "a count that could not be read is ?");
@@ -312,7 +315,7 @@ check("MoreSheet: installed packs only when there are some, one row per pack pag
   ]);
   assert.match(m, /<h3 id="phone-more-packs">Installed packs<\/h3>/);
   assert.match(m, /href="\/packs\/worktree-monitoring\/list"[\s\S]*?<span class="phone-more-page-label">Worktrees<\/span><span class="phone-more-pack-id" title="Worktree monitoring and cleanup">worktree-monitoring<\/span>/);
-  assert.match(m, /href="\/packs\/github"[\s\S]*?<span class="phone-more-page-label">GitHub<\/span>/, "a pack with no pages of its own opens its About page");
+  assert.match(m, /href="\/system\?tab=versions&amp;pack=github"[\s\S]*?<span class="phone-more-page-label">GitHub<\/span>/, "a pack with no pages of its own opens its record in Versions");
   assert.equal((m.match(/phone-more-pack"/g) ?? []).length, 2);
 });
 

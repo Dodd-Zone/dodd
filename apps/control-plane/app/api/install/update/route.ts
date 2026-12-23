@@ -4,7 +4,7 @@
 //      the temp folder and started outside this dashboard's process tree (WMI
 //      Win32_Process.Create), because it stops this dashboard, upgrades the core
 //      and packs, and starts it again. Answers 202 at once; the result is
-//      <state>/updates/status.json, which Dodd status (/status) reads when the dashboard
+//      <state>/updates/status.json, which Versions and updates reads when the dashboard
 //      is back. Refused on the staging dashboard, and while something blocks it.
 //      { stopMcp: true } lets the updater stop Dodd MCP servers (open Claude
 //      sessions) when they are all that blocks; anything else still refuses.

@@ -1,0 +1,105 @@
+// A made-up workspace in which something of every kind waits on the Review page, for scripts/review-page.selftest.ts and
+// e2e/specs/38-review-list.spec.mjs. As a program it needs tsx: node --import tsx e2e/fixtures/review.mjs <workspace>
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const HOUR = 3600_000;
+export const ago = (hours) => new Date(Date.now() - hours * HOUR).toISOString();
+const sha = (text) => createHash("sha256").update(text).digest("hex");
+export const fileOf = (ws, rel) => path.join(ws, ...rel.split("/"));
+export const put = (ws, rel, text) => {
+  fs.mkdirSync(path.dirname(fileOf(ws, rel)), { recursive: true });
+  fs.writeFileSync(fileOf(ws, rel), typeof text === "string" || Buffer.isBuffer(text) ? text : JSON.stringify(text, null, 1));
+};
+const LOG = "missions/general/sessions/2026-12-02-ports/summary.md";
+const REPORT = "ops-runs/dodd-improve/2026-12/2026-12-01-dodd-improve.md";
+const queueFile = { candidate: ".dodd/lessons/queue.json", idea: ".dodd/proposals/queue.json" };
+/** Changes one of the two queues as an agent would. */
+export function editQueue(ws, which, change) {
+  const file = fileOf(ws, queueFile[which]), queue = JSON.parse(fs.readFileSync(file, "utf8"));
+  change(queue.items);
+  fs.writeFileSync(file, JSON.stringify(queue, null, 1));
+}
+
+/** Each of these adds one item, and returns its id in the address. */
+export function addQuestion(ws, name, question, { options = ["Yes", "No"], hours = 1, by = { kind: "session", ref: "session-42" } } = {}) {
+  const id = `Q-${name.padEnd(6, "0")}`;
+  put(ws, `.dodd/decisions/${id}.json`, { id, question, options, allow_other: true, asked_by: by, created: ago(hours) });
+  return `question:${id}`;
+}
+export function addCandidate(ws, cid, title, { hours = 1, ...more } = {}) {
+  editQueue(ws, "candidate", (items) => items.push({ cid, status: "pending", source: { kind: "log", path: LOG, session: "2026-12-02-ports", date: "2026-12-02" }, draft: { title, summary: `${title}, always.`, category: "action", triggers: { prompt: ["port"] } }, why: "", created: ago(hours), ...more }));
+  return `candidate:${cid}`;
+}
+export function addIdea(ws, cid, title, { hours = 1, summary = `${title}.`, ...more } = {}) {
+  editQueue(ws, "idea", (items) => items.push({ cid, status: "pending", source: { kind: "report", path: REPORT, date: "2026-12-01" }, draft: { title, summary, layer: "core", evidence: [] }, mentions: [], created: ago(hours), ...more }));
+  return `proposal:${cid}`;
+}
+export function writeLesson(ws, id, { extra = "", body = "Quote every path.", summary = `Summary of ${id}.`, hours = 1 } = {}) {
+  const rel = `content/vault/lessons/${id}/README.md`;
+  put(ws, rel, `---\ntype: lesson\nid: ${id}\ntitle: Title of ${id}\nsummary: ${summary}\ncategory: action\nstatus: active\nseverity: medium\ntriggers:\n  tools: ["^Bash$"]\n  input: ["deploy"]\ncreated: 2026-10-01\nlast_verified: 2026-10-23\n${extra}---\n\n${body}\n`);
+  fs.utimesSync(fileOf(ws, rel), new Date(ago(hours)), new Date(ago(hours)));
+  return `lesson:${id}`;
+}
+export function writeSkill(ws, name, text, more = {}) {
+  put(ws, `.claude/skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: Use it.\n---\n\n${text}\n`);
+  for (const [file, body] of Object.entries(more)) put(ws, `.claude/skills/${name}/${file}`, body);
+  return `activation:skill:claude/${name}`;
+}
+
+const GUIDE = `# Guide\n\n${Array.from({ length: 12 }, (_, i) => `Rule ${i + 1} of the guide.`).join("\n")}\n`;
+export const SOURCES = ["guide", "runbook", "ports", "hosts", "moved"];
+
+/** The workspace. `kinds: false`: without the items, but with every store, so that a test puts in what it needs. */
+export async function seedReview(ws, { kinds = true } = {}) {
+  put(ws, "dodd.config.yaml", "moduleRoots: [mods]\nidentity:\n  name: Avery Lane\nmodules:\n  dodd-improve:\n    config:\n      proposalsRepo: acme/orbit\n");
+  put(ws, "mods/feed/dodd.module.yaml", "name: feed\ncontributes:\n  inbound:\n    - { id: feed, label: The feed, reader: rows-file, renderer: github, cache: feed.json }\n");
+  put(ws, ".dodd/cache/feed.json", { fetchedAt: ago(0), rows: kinds ? [
+    { source: "feed", srcLabel: "The feed", type: "deploy", key: "deploy-1", title: "Approve the ORBIT deploy", url: "https://example.org/deploy/1", age_iso: ago(20), decision: { kind: "approval", label: "Approval asked" } },
+    { source: "feed", srcLabel: "The feed", type: "mail", key: "mail-1", title: "Just mail", age_iso: ago(19) },
+  ] : [] });
+  put(ws, "content/tasks/settings.yaml", "projects:\n  - { key: ORBIT, name: Orbit app }\n  - { key: ATLAS, name: Atlas reporting }\n");
+  put(ws, "content/tasks/T-0001-port.md", "---\nid: T-0001\ntitle: Choose the preview port\nstatus: doing\nowner: me\nproject: ORBIT\n---\n");
+  put(ws, `content/${LOG}`, "---\nsession_id: 11111111-2222-4333-8444-555555555555\nharness: claude-code\nstatus: completed\n---\n\n# The ports session\n");
+  put(ws, queueFile.candidate, { version: 1, seen: {}, recurrences: {}, escalations: {}, memoryBaseline: null, items: [] });
+  put(ws, queueFile.idea, { version: 1, seen: {}, backfilled: null, items: [] });
+
+  for (const id of ["quote-paths", "read-first"]) writeLesson(ws, id);
+  const lessons = await import("@dodd/lessons");
+  lessons.createBaseline(ws, (id) => fs.readFileSync(fileOf(ws, `content/vault/lessons/${id}/README.md`), "utf8"));
+
+  put(ws, "project-context.yaml", { version: 1, sources: SOURCES.map((id) => ({ id, path: `projects/orbit/${id}.md`, owner: "ORBIT" })), projects: {}, discover: { frontmatter: false } });
+  for (const id of SOURCES) put(ws, `content/projects/orbit/${id}.md`, GUIDE);
+
+  for (const name of ["release", "notes"]) writeSkill(ws, name, "First.");
+  const activation = await import("@dodd/activation");
+  activation.approveCurrentGroups(ws, { expected: Object.fromEntries(activation.currentSetPreview(ws).approve.map((g) => [g.group, g.digest])) });
+  if (!kinds) return;
+
+  addQuestion(ws, "port", "Which port does the ORBIT preview use?", { options: ["Port 4100", "Port 4200"], hours: 50, by: { kind: "task", ref: "T-0001" } });
+  addCandidate(ws, "c-port", "Check the port first", { hours: 40 });
+  addCandidate(ws, "c-quote", "Quote each path", { hours: 38, draft: { title: "Quote each path", summary: "Quote each path again.", id: "quote-paths", category: "action", triggers: { prompt: ["path"] } } });
+  addCandidate(ws, "c-held", "Read the log twice", { hours: 37, status: "deferred" });
+  writeLesson(ws, "read-first", { extra: "always: true\n", hours: 36 });
+  writeLesson(ws, "name-the-port", { hours: 35 });
+  addIdea(ws, "p-cache", "Cache the brief", { hours: 30, suggestion: { action: "merge", target: "p-ports", note: "Both are about the start." } });
+  addIdea(ws, "p-ports", "Name the ports", { hours: 29 });
+  addIdea(ws, "p-mail", "Ask before a deploy", { hours: 28, summary: `Ask ${["someone", "corp-mail.net"].join("@")} first.` });
+
+  const context = (await import("@dodd/project-context")).createProjectContextService({ workspaceRoot: ws });
+  const update = (sourceId, text, reason) => context.proposeUpdate({ project: "ORBIT", sourceId, expectedDigest: sha(GUIDE), text, reason });
+  update("guide", GUIDE.replace("Rule 3 of the guide.", "Rule 3 of the guide, with the new port."), "Record the new port");
+  update("moved", `${GUIDE}\nOne more.\n`, "Record the old host");
+  put(ws, "content/projects/orbit/moved.md", "# Guide\n\nChanged elsewhere.\n");
+  context.proposeRelatedUpdate({ project: "ORBIT", reason: "Name the hosts in both notes", files: ["runbook", "hosts"].map((sourceId) => ({ sourceId, expectedDigest: sha(GUIDE), text: GUIDE.replace("Rule 5", "Rule five") })) });
+
+  writeSkill(ws, "release", "Second.", { "steps.md": "One.\nTwo.\n" });
+  // A letter in an old encoding: bytes, but no text that could be shown.
+  writeSkill(ws, "notes", "Second.", { "old.md": Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x0a]) });
+  activation.observeCheck(ws, { key: "check:ATLAS/main", commands: [{ label: "verify", command: "pnpm test" }] });
+  put(ws, "content/roadmaps/orbit-launch/roadmap.json", { title: "Orbit launch", project: "ORBIT", owner_actions: [{ title: "Sign the store agreement", why: "The launch waits for it" }] });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await seedReview(process.argv[2], { kinds: process.argv[3] !== "stores" });

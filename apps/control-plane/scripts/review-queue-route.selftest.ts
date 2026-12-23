@@ -173,14 +173,14 @@ async function main() {
       "@dodd/jobs": ["discoverJobDefinitions", "loadWorkspaceConfig"],
       "@dodd/lessons": ["ActivationRecord", "ApprovalEntry", "ID_RE", "LESSONS_DIR", "QueueItem", "PendingReview", "ProposalItem", "Triggers", "broadPrompts", "changesAskedOf", "currentLesson", "currentSetPreview", "entryProblem", "heldOrder", "lessonFromCandidate", "lessonNames", "parseFrontmatter", "readActivationState", "readProposals", "readQueue", "shownDigest", "splitFrontmatter", "validateLesson"],
       "@dodd/lessons/session-roots": ["parseSessionPath", "sessionIdsInHead"],
-      "@dodd/activation": ["PendingGroup", "currentSetPreview"], "@dodd/project-context": ["ProjectUpdateSummary"],
+      "@dodd/activation": ["PendingGroup", "currentSetPreview", "pendingGroups", "sha256"], "@dodd/project-context": ["ProjectUpdateSummary"],
       "@dodd/roadmaps/types": ["ResolvedRoadmap", "RoadmapSummary"], "@dodd/roadmaps/waiting": ["countsAsWaiting"], "@dodd/core-lib/inbound-contract": ["parseInboundDecisionId"],
       "@/lib/data/inbound": ["buildInboundFeed", "inboundCachedDecisions"], "@/lib/data/proposals": ["getProposalsState"], "@/lib/data/roadmaps": ["loadRoadmap", "loadRoadmaps"], "@/lib/data/tasks": ["taskStore"],
       "@/lib/data/inbound-archive": ["readArchive"], "@/lib/data/review-item": ["loadReviewItem"],
       "@/lib/review-reader": ["ReviewSources", "readReviewInput", "readStoredUpdate", "readUpdate"], "@/lib/data/review-queue": ["ReviewStores", "lessonTarget", "loadReviewQueue", "readStores", "sessionOf", "sessionRef"], "@/lib/config": ["CONTENT_ROOT", "ROOT", "STATE_ROOT", "WORKSPACE_ROOT"],
       "@/lib/deadline": ["withDeadline"], "@/lib/logger": ["makeLogger"],"@/lib/staging": ["isStaging"], "@/lib/review-state": ["ReviewRole"], "@/lib/review-index": ["LESSON_WORD", "isOpen", "updateWord"],
       "@/lib/activation-view": ["KIND_WORD", "STATE_WORD", "approvalOf", "groupName"],
-      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAskedBy", "ReviewEdit", "ReviewEvidence", "ReviewFile", "ReviewItemView", "UpdateRecord", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewReach", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions", "updateWaits"],
+      "@/lib/review-queue": ["ADAPTERS", "InboundRecord", "ReviewAction", "ReviewAskedBy", "ReviewEdit", "ReviewEvidence", "ReviewFile", "ReviewItemView", "UpdateRecord", "ReviewKind", "ReviewNotice", "ReviewOwnerAction", "ReviewQueue", "ReviewQueueItem", "ReviewReach", "ReviewRecord", "ReviewTarget", "ReviewUnread", "buildReviewQueue", "clean", "isAnswer", "parseReviewId", "reviewItem", "roadmapOwnerActions", "updateWaits"],
     };
     const problems = (text: string): string[] => {
       const found: string[] = [];
@@ -657,6 +657,7 @@ async function main() {
       assert.equal(same(body.item), same(item));
       assert.ok(body.revision.length > 0 && body.revision.every((f) => f.label && f.value), item.id);
       assert.equal(body.mergeTargets.length > 0, item.actions.some((a) => a.id === "merge"), item.id);
+      assert.ok(body.mergeTargets.every((t) => t.effect?.includes(`"${t.title}"`)), `${item.id}: each target says what a merge into it does`);
     }
     assert.deepEqual(changed(before, snapshot()), []);
   });
@@ -759,7 +760,7 @@ async function main() {
     put("content/vault/lessons/broken/README.md", "No frontmatter here.\n");
     const v = await full("candidate:c-new"), idea1 = await full("proposal:p-1");
     assert.deepEqual(v.mergeTargets.map((t) => t.id), ["alpha", "beta", "gamma"]);
-    assert.deepEqual(v.mergeTargets[0], { ...alpha(), title: "Title alpha" });
+    assert.deepEqual(v.mergeTargets[0], { ...alpha(), title: "Title alpha", effect: 'Adds the source to the lesson "Title alpha", without a new lesson.' });
     assert.deepEqual(idea1.mergeTargets.map((t) => [t.id, t.title]), [["p-2", "Name the ports"]], "not itself, and not one that is done");
     for (const [one, target] of [[v, v.mergeTargets[1]], [idea1, idea1.mergeTargets[0]]] as const) assert.equal((await send(reviewRequest(one.item.actions.find((a) => a.id === "merge")!, { target }))).status, 200);
     restore(clean);
@@ -783,9 +784,70 @@ async function main() {
     const beta = await full("lesson:beta");
     assert.deepEqual([fact(beta, "Every session"), fact(beta, "Changed")], ["yes (approved: no)", "always"]);
     assert.equal(beta.summary, "Summary for beta.\n\nBody.");
+    assert.deepEqual([beta.changes, beta.remark], [[{ label: "Every session", before: "no", after: "yes" }], "Approval covers the lesson's fields. Agents read its text from the file, so a later change of the text alone doesn't wait here."]);
+    const [file, ...rest] = beta.files;
+    assert.deepEqual([file?.path, file?.fault, file?.note, rest.length], ["content/vault/lessons/beta/README.md", null, null, 0]);
+    assert.equal(file?.proposed, fs.readFileSync(at(file!.path), "utf8"));
+    assert.equal(file?.before, file?.proposed?.replace("always: true\n", ""), "the file as it was approved");
+    const gamma = await full("lesson:gamma");
+    assert.deepEqual([gamma.changes, gamma.files.map((f) => f.before)], [[], [null]], "nothing of a new lesson was approved before");
     const one = await full("activation:skill:claude/one"), checks = await full("activation:check:AA/main"), two = await full("activation:skill:claude/two|restore");
     assert.deepEqual([fact(one, "Approved revision"), fact(one, "Files changed"), fact(checks, "Commands"), fact(two, "Returns to revision")], ["1", "SKILL.md", "verify: pnpm test", "1"]);
     assert.equal(fact(await full(`update:BB/${set.id}`), "Files"), "projects/bb/b-one.md, projects/bb/b-two.md");
+  });
+  await check("the files of an activation: exactly the texts that its approval sends the digests of, and a text that can't be shown says so", async () => {
+    const clean = snapshot(), folder = ".claude/skills/one", id = "activation:skill:claude/one", RLO = String.fromCodePoint(0x202e);
+    const files = (v: Awaited<ReturnType<typeof full>>) => v.files.map((f) => [f.path, f.before, f.proposed, f.note, f.fault]);
+    const text = (name: string, body: string) => `---\nname: ${name}\ndescription: Use it.\n---\n\n${body}\n`;
+    assert.deepEqual(files(await full(id)), [["SKILL.md", text("one", "First."), text("one", "Second."), null, null]]);
+    assert.deepEqual(files(await full("activation:skill:claude/two|restore")), [["SKILL.md", text("two", "Second."), text("two", "First."), null, null]], "from what is approved to the revision it returns to");
+    assert.deepEqual(files(await full("activation:check:AA/main")), [["Commands", null, "verify: pnpm test\n", null, null]], "a new check has no file before");
+
+    // Every way a file can differ, in one group; then the page approves what it showed, and that is what is delivered.
+    put(`${folder}/same.md`, "Same.\n"); put(`${folder}/gone.md`, ""); put(`${folder}/ends.md`, "One.\nTwo.\n");
+    const first = await full(id);
+    assert.deepEqual(files(first).map(([p, b, a]) => [p, b, a]).slice(1), [["ends.md", null, "One.\nTwo.\n"], ["gone.md", null, ""], ["same.md", null, "Same.\n"]], "a new file has none before; an empty one is empty, not missing");
+    assert.equal((await send(reviewRequest(first.item.actions[0]!, { reviewed: true }))).status, 200);
+    fs.rmSync(at(`${folder}/gone.md`)); put(`${folder}/ends.md`, "One.\r\nTwo.\r\n"); put(`${folder}/new.md`, `Look${RLO}here.\n`); skill("one", "Third.");
+    const shown = await full(id);
+    assert.deepEqual(files(shown), [
+      ["SKILL.md", text("one", "Second."), text("one", "Third."), null, null], ["ends.md", "One.\nTwo.\n", "One.\nTwo.\n", "Only line endings change.", null],
+      ["gone.md", "", null, null, null], ["new.md", null, "Look[U+202E]here.\n", null, null],
+    ]);
+
+    // The file changes after the page was read: nothing is approved, the page reads the new text, and only that is approved.
+    const approve = shown.item.actions[0]!, before = activation.readActivation(workspace);
+    skill("one", "Fourth.");
+    const refused = await send(reviewRequest(approve, { reviewed: true }));
+    assert.deepEqual([refused.status, refused.body.code, refused.body.reason], [409, "stale", "changed"]);
+    assert.deepEqual(activation.readActivation(workspace), before, "nothing was approved");
+    const again = await full(id);
+    assert.equal(again.files[0]!.proposed, text("one", "Fourth."));
+    const call = reviewRequest(again.item.actions[0]!, { reviewed: true });
+    assert.equal(call.body.expectedCurrentDigest, activation.pendingGroups(workspace).groups.find((g) => g.group === "skill:claude/one")!.current!.digest);
+    assert.equal((await send(call)).status, 200);
+    const approved = activation.readActivation(workspace) as { state: { groups: Record<string, { members: { path: string; sha256: string }[] }> } };
+    const delivered = Object.fromEntries(approved.state.groups["skill:claude/one"]!.members.map((m) => [m.path, String(activation.readObject(workspace, m.sha256))]));
+    assert.deepEqual(delivered, { "SKILL.md": text("one", "Fourth."), "ends.md": "One.\r\nTwo.\r\n", "new.md": `Look${RLO}here.\n`, "same.md": "Same.\n" });
+
+    // What can't be shown is no empty and no unchanged file.
+    fs.writeFileSync(at(`${folder}/same.md`), Buffer.from([0xff, 0xfe, 0x41])); put(`${folder}/new.md`, "x".repeat(70_000));
+    const broken = await full(id), cannot = "This file can't be shown: it isn't text, or it is too large.";
+    assert.deepEqual(files(broken), [["new.md", `Look[U+202E]here.\n`, null, null, cannot], ["same.md", "Same.\n", null, null, cannot]]);
+    assert.deepEqual(broken.item.actions, [], "and it can't be approved");
+    restore(clean);
+
+    // The approved text is lost, the file is gone: a removal, whose old text can't be shown.
+    activation.observeCheck(workspace, { key: "check:AA/main", commands: [{ label: "verify", command: "pnpm test\nlint: pnpm lint" }] });
+    assert.equal((await full("activation:check:AA/main")).files[0]!.proposed, "verify: pnpm test[U+000A]lint: pnpm lint\n", "a line break in a command is no second command");
+    const old = activation.pendingGroups(workspace).groups.find((g) => g.group === "skill:claude/one")!.members![0]!.approvedSha256!;
+    fs.rmSync(activation.objectFile(workspace, old));
+    const damaged = await full(id);
+    assert.deepEqual(files(damaged), [["SKILL.md", null, text("one", "Second."), "The approved version can't be read, so all of it is shown as new.", null]]);
+    restore(clean);
+    fs.rmSync(at(folder), { recursive: true });
+    assert.deepEqual(files(await full(id)), [["SKILL.md", text("one", "First."), null, null, null]], "approving a removal shows what goes");
+    restore(clean);
   });
   await check("a decided item says so, with the time; an id nobody knows and a store that can't be read are told apart", async () => {
     const clean = snapshot(), view = async (id: string) => { const { status, body } = await itemRoute(id); return [status, body.status, "decidedAt" in body ? body.decidedAt : undefined]; };
@@ -849,7 +911,7 @@ async function main() {
   await check("a knowledge update shows its whole reason and each file's text, now and as proposed, or that it changed meanwhile", async () => {
     const clean = snapshot(), u = String.fromCodePoint, reason = `${"Why it is so. ".repeat(40).trim()}${u(0x202e)}!`, file = "content/projects/aa/a-new.md";
     const text = `# Notes\nOriginal.\n- Added${u(0x200b)}.\n`, p = context.proposeUpdate({ project: "AA", sourceId: "a-new", expectedDigest: BASE, text, reason });
-    const v = await full(`update:AA/${p.id}`), part = { path: "projects/aa/a-new.md", line: 3, before: "", proposed: "- Added[U+200B].", holds: "before", cut: false, note: null };
+    const v = await full(`update:AA/${p.id}`), part = { path: "projects/aa/a-new.md", line: 3, before: "", proposed: "- Added[U+200B].", holds: "before", cut: false, fault: null, note: null };
     assert.equal(v.summary, reason.replace(u(0x202e), "[U+202E]"), "whole");
     assert.deepEqual([v.files, fact(v, "Shown as")], [[part], p.nextDigest]);
     assert.deepEqual((await full(`update:BB/${set.id}`)).files.map((f) => [f.path, f.line, f.before, f.proposed, f.holds]), ["b-one", "b-two"].map((n) => [`projects/bb/${n}.md`, 3, "", "- Added.", "before"]));

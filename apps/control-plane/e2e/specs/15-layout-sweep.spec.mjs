@@ -10,13 +10,12 @@ import { flow } from "../lib/spec.mjs";
 const ROUTES = [
   "/", "/tasks", "/tasks?view=board", "/tasks?group=status&status=all", "/tasks/settings", "/inbox", "/review", "/review/activation", "/missions",
   "/roadmaps", "/roadmaps/2026-q4-atlas-recovery", "/library", "/library/lessons", "/library/proposals", "/projects", "/projects/ATLAS", "/projects/ATLAS?tab=settings",
-  "/inbound", "/sessions", "/system", "/status", "/packs/fx-notes-pack", "/does-not-exist",
+  "/inbound", "/sessions", "/system", "/system?tab=versions", "/packs/fx-notes-pack/notes", "/does-not-exist",
 ];
 // Today's answer options are case 5 (B04): the sweep leaves them to that.
 const IGNORE = { "/": ".td-pi-acts" };
 // Clipping that exists today: bug id, route, the viewports where it shows.
 const KNOWN_CLIPS = [
-  { id: "B05", route: "/packs/fx-notes-pack", on: ["phone", "tablet", "laptop"], title: "the checkout folder is clipped" },
   { id: "B23", route: "/", on: ["tablet"], title: "task titles are squeezed to a few words in the Today rows" },
 ];
 
