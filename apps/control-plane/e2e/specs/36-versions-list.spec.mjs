@@ -363,6 +363,27 @@ flow("versions.question", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(calls.filter((c) => c.startsWith("POST")), []);
 });
 
+flow("versions.leave", desktop, async ({ page, go }) => {
+  // "Update" was pressed, and the page is left before the look at what is at work has its answer: the update still starts, once.
+  let asked = 0;
+  let answer;
+  const held = new Promise((r) => { answer = r; });
+  const calls = await stop(page, { "GET /api/install/update": async () => { if (++asked === 2) await held; return { ...PLAN, status: null }; }, "POST /api/install/update": { http: 409, json: { error: "A job is running." } } });
+  await go(`${dashboard.base}/packs/worktrees/trees`);
+  await mark(page);
+  await page.locator('a[href="/system?tab=versions"]').first().click();
+  await press(updateNow(page));
+  await dialog(page).getByText("This updates backups").waitFor();
+  await dialog(page).getByRole("button", { name: "Update", exact: true }).click();
+  await eventually(async () => assert.equal(asked, 2));
+  await page.goBack();
+  await page.waitForURL((u) => u.pathname === "/packs/worktrees/trees");
+  assert.equal(await page.evaluate(() => globalThis.marked), true, "without a load");
+  answer();
+  await dialog(page).getByText("A job is running.").waitFor();
+  assert.deepEqual(calls.filter((c) => c.startsWith("POST")), ['POST /api/install/update {"stopMcp":false}'], "and what came of it is said on the page that is open now");
+});
+
 flow("versions.restart", desktop, async ({ page, go }) => {
   let answer = { http: 409, json: { error: "A job is running.", blockers: ["nightly-backup"] } };
   const calls = await stop(page, { "GET /api/install/update": { status: { state: "restarted", at: new Date(Date.now() + 60_000).toISOString() } }, "POST /api/install/update": () => answer });

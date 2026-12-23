@@ -31,7 +31,7 @@ const problem = async (r: Response) => {
 };
 
 /** What an update would do, and what is at work by the server's own clock: null for nothing, undefined where the answer does not say. */
-async function ask(signal: AbortSignal): Promise<Plan & { work?: AtWork | null }> {
+async function ask(signal?: AbortSignal): Promise<Plan & { work?: AtWork | null }> {
   const r = await fetch(ADDRESS, { cache: "no-store", signal });
   const answer = (await r.json()) as Plan;
   return { ...answer, work: answer.status === undefined ? undefined : atWork(answer.status, Date.parse(r.headers.get("date") ?? "") || Date.now()) };
@@ -91,7 +91,8 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     try {
       await todo();
     } catch (err) {
-      if (!left.current?.signal.aborted) await showNotice(said(err), { title });
+      // Only a look that ended because the page was left is not worth a word.
+      if ((err as Error).name !== "AbortError") await showNotice(said(err), { title });
     } finally {
       setStep((now) => (now === "away" ? now : "idle"));
     }
@@ -122,7 +123,8 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
     );
     if (!ok) return;
     setStep("starting");
-    const { work: other } = await ask(left.current!.signal); // the question may have been open for long
+    // The question may have been open for long. It was answered with yes, so leaving the page does not stop this look or the start after it.
+    const { work: other } = await ask();
     if (other) return follow(other, true);
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stopMcp }) });
     if (!r.ok) return showNotice(await problem(r), { title: "The update did not start" });
@@ -131,7 +133,7 @@ export function useUpdate(running: AtWork | null, names: Record<string, string>)
 
   const restart = () => only("restarting", "Could not restart", async () => {
     if (!(await askConfirm("Restart the dashboard now? Scheduled jobs pause while it restarts.", { title: "Restart Dodd?", confirmLabel: "Restart" }))) return;
-    const { work: other } = await ask(left.current!.signal);
+    const { work: other } = await ask();
     if (other) return follow(other, true);
     const r = await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ restartOnly: true }) });
     if (!r.ok) return showNotice(await problem(r), { title: "Could not restart" });
