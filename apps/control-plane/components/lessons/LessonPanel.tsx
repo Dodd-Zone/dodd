@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useContext, useEffect, useRef } from "react";
-import { CopyButton, Document, InlineAlert, PanelSection, Tag, TextLink, Time } from "@dodd/ui";
+import { CopyButton, Disclosure, Document,InlineAlert, PanelSection, Tag, TextLink, Time } from "@dodd/ui";
 import { RecordFooter } from "@/components/page/DraftBar";
 import { ListContext } from "@/components/page/record-context";
 import type { RecordKind } from "@/components/page/RecordPanel";
@@ -42,6 +42,30 @@ function Text({ lesson: { summary, text }, level }: { lesson: LessonRecord } & A
     <PanelSection title="The lesson" level={level}>
       <p className="lesson-text">{summary}</p>
       {text === null ? null : <Document ref={pictures} html={text} headingLevel={level === 2 ? 3 : 4} />}
+    </PanelSection>
+  );
+}
+
+/** How sessions get it and what sets it off. The patterns of its file are folded away: they are exact, and nobody has to read them. */
+function Delivery({ lesson: { state, rung, delivery, setOff: { words, tools, inputs, folders } }, level }: { lesson: LessonRecord } & At) {
+  const patterns = (name: string, of: string[]) => (of.length ? <><dt>{name}</dt>{of.map((p) => <dd key={p}><code>{p}</code></dd>)}</> : null);
+  return (
+    <PanelSection title={state === "waiting" ? "Delivery once approved" : "Delivery"} level={level}>
+      <p className="lesson-text"><Tag label={RUNG[rung]} /> {delivery}</p>
+      {words.length || folders.length ? (
+        <dl className="dodd-linked">
+          {words.length ? <div><dt>Words in a message</dt><dd>{words.map((w) => `“${w}”`).join(", ")}</dd></div> : null}
+          {folders.length ? <div><dt>Only in these folders</dt><dd>{folders.join(", ")}</dd></div> : null}
+        </dl>
+      ) : null}
+      {tools.length ? (
+        <Disclosure label="Which tool calls" detail={counted(tools.length + inputs.length, "pattern")}>
+          <div className="lesson-rules">
+            <p className="lesson-text">{inputs.length ? "A call matches when one pattern fits the tool's name and one fits what the call says." : "A call matches when one pattern fits the tool's name."}</p>
+            <dl>{patterns("The tool's name", tools)}{patterns("What the call says", inputs)}</dl>
+          </div>
+        </Disclosure>
+      ) : null}
     </PanelSection>
   );
 }
@@ -97,9 +121,7 @@ export const LESSON: RecordKind<LessonRecord, ListedLesson> = {
     <>
       <Held lesson={lesson} />
       <Text lesson={lesson} {...at} />
-      <PanelSection title={lesson.state === "waiting" ? "Delivery once approved" : "Delivery"} {...at}>
-        <p className="lesson-text"><Tag label={RUNG[lesson.rung]} /> {lesson.delivery}</p>
-      </PanelSection>
+      <Delivery lesson={lesson} {...at} />
       <Numbers lesson={lesson} {...at} />
       {lesson.proposal ? (
         <PanelSection title={`Proposed: ${RUNG[lesson.proposal.next]}`} {...at}><p className="lesson-text">{lesson.proposal.why}</p></PanelSection>

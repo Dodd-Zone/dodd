@@ -128,7 +128,7 @@ export function RecordFrame<T extends object>({ kind, id, read, known, panel }: 
   const title = typeof header.title === "string" ? header.title : id;
   useRecordName(param && id, header.title);
   const current = state === "ready";
-  const context = useMemo(() => ({ id, title, param, read: again, current, footer }), [id, title, param, again, current, footer]);
+  const context = useMemo(() => ({ id, title, param, read: again, current, gone, footer }), [id, title, param, again, current, gone, footer]);
   const renaming = useChangeOf(context);
   const rename = record ? kind.rename?.(record) : undefined;
   const [renamed, setRenamed] = useState<string | null>(null);

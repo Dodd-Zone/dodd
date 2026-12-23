@@ -18,6 +18,8 @@ interface OpenedRecord {
   read: () => Promise<void>;
   /** False while what stands here is from before: the record is gone, or can't be read now. Nothing may then be decided from it. */
   current: boolean;
+  /** It was there while it was open and is not any more. Unlike after an outage, no second press can help. */
+  gone: boolean;
   /** The record's pinned footer, once it is there. */
   footer: HTMLElement | null;
 }

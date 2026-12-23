@@ -110,6 +110,7 @@ flow("lessons.record", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await fact(page, "Recurrences"), "3");
   assert.deepEqual(await panel(page).getByRole("list", { name: "3 recurrences" }).getByRole("link").allTextContents(), ["Retry payouts after bank timeout", "Bank B timeout log review", "Payout batch settlement check"]);
   await panel(page).getByText("The whole story of check-bank-cutoff-times.").waitFor();
+  assert.equal(await fact(page, "Words in a message"), "“payout”, “bank”");
   await panel(page).getByRole("button", { name: `Copy content/vault/lessons/${CUTOFF}/README.md` }).waitFor();
   await expectAccessible(page);
 });
@@ -152,8 +153,21 @@ flow("lessons.phone", { server: "empty", kinds: ["phone"] }, async ({ page, go }
   });
   await go(url());
   await page.getByRole("button", { name: "Filters", exact: true }).click();
-  await page.getByRole("combobox", { name: "Status", exact: true }).click();
-  await page.getByRole("option", { name: "Never used", exact: true }).click();
+  // Back closes the choices, then the filters, and leaves neither the page nor a filter behind.
+  const [status, option] = [page.getByRole("combobox", { name: "Status", exact: true }), page.getByRole("option", { name: "Never used", exact: true })];
+  await status.click();
+  await option.waitFor();
+  await settled(page);
+  await page.goBack();
+  await option.waitFor({ state: "hidden" });
+  assert.equal(await status.isVisible(), true, "the filters are still open");
+  await settled(page);
+  await page.goBack();
+  await status.waitFor({ state: "hidden" });
+  assert.equal(page.url(), url());
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await status.click();
+  await option.click();
   await eventually(() => assert.equal(query(page), "?status=unused"));
   assert.deepEqual(await expectCount(page), [2, 11]);
 });
@@ -257,6 +271,21 @@ flow("lessons.actions", desktop, async ({ page, go }) => {
     assert.equal(await button(page, STRONGER).count(), 0);
     assert.ok(await button(page, "Mark verified").evaluate((e) => e === document.activeElement), "focus after the change, whose button is gone");
 
+    // Gone while it is open: the press is refused, and then there is nothing left to press.
+    await row(page, REFUNDS).click();
+    await eventually(() => assert.equal(query(page), `?lesson=${REFUNDS}`));
+    await eventually(async () => assert.match(await fact(page, "Last verified"), /today|ago$/));
+    await panel(page).getByText("Which tool calls").click();
+    await panel(page).getByText("^Bash$", { exact: true }).waitFor();
+    await expectAccessible(page);
+    await page.route("**/api/lessons/*", (r) => r.fulfill({ status: 404, json: { error: "There is no such lesson" } }), { times: 1 });
+    await page.route("**/api/lesson?*", (r) => r.fulfill({ json: { missing: true, partial: [], counts: {}, asOf: new Date().toISOString() } }));
+    await button(page, "Mark verified").press("Enter");
+    await panel(page).getByText("This lesson is not there any more.").waitFor();
+    assert.equal(await button(page, "Mark verified").count(), 0, "no press that can't work");
+    assert.ok(await panel(page).evaluate((e) => e.contains(document.activeElement)), "focus stays in the lesson");
+    await page.unroute("**/api/lesson?*");
+
     await row(page, "check-eu-vat-rounding").click();
     await panel(page).getByRole("link", { name: "Review", exact: true }).waitFor();
     await settled(page);
@@ -297,7 +326,7 @@ flow("lessons.unreadable", desktop, async ({ page, go }) => {
       await page.getByText("1 lesson can't be read: no-summary").waitFor();
       assert.match(await said(page, PRS), /Its file has a problem .*Working$/, "sessions still get the approved version");
       await row(page, PRS).click();
-      await panel(page).getByText(/^Its file has a problem: /).waitFor();
+      await panel(page).getByText("Its file has a problem: the fields at its top are missing or damaged").waitFor();
       assert.equal(await button(page, "Mark verified").count(), 0, "no press that can't work");
       await page.keyboard.press("Escape");
       await panel(page).waitFor({ state: "detached" });
