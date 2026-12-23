@@ -27,6 +27,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, satisfies } from './lib/changelog.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
+import { brokenMarkdownLinks } from './lib/markdown-link-check.mjs';
 import { loadMigrations, makeContext, migrationStatus, missionFolders, yamlLib } from './lib/migrations.mjs';
 import { capturePnpmAsync } from './lib/pnpm.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
@@ -503,6 +504,16 @@ section = 'Content';
   // makes them visible. Same rule as declaredLanguage() in apps/control-plane/lib/frontmatter.mjs.
   const odd = oddFrontmatterFiles(path.join(WS, 'content'));
   if (odd.length) warn('frontmatter language', `${odd.length} file(s) declare a frontmatter language other than YAML or JSON and are refused by the dashboard: ${list(odd.map((o) => `${o.rel} (---${o.language})`))}`);
+  // The same count as Knowledge > Health; a warning only, never a failed install.
+  try {
+    const { broken, unread } = brokenMarkdownLinks(WS);
+    const left = unread.length ? `; ${unread.length} file(s) or folder(s) not checked` : '';
+    if (broken.length) warn('links between files', `${broken.length} broken link(s) between Markdown files (Knowledge > Health lists them)${left}`);
+    else if (left) warn('links between files', `no broken link found${left}`);
+    else ok('links between files', 'every link between Markdown files resolves');
+  } catch (e) {
+    skip('links between files', `not checked: ${e.message.split('\n')[0]}`);
+  }
 }
 
 // ------------------------------------------------------------------ 6. Claude Code
@@ -883,21 +894,28 @@ section = 'Packs';
       const { listPackCommands } = await import('../../packages/core-lib/src/pack-commands.mjs');
       const { LOCK_FILE_NAME, readPacksLockFile } = await import('../../packages/core-lib/src/pack-host.mjs');
       const { LOCK_REASONS } = await import('./lib/pack-lock-plan.mjs');
+      const { trustView } = await import('./lib/pack-trust.mjs');
       // The tracked pack lock (contract 1.6): optional; written only by `dodd packs lock --write`.
       const lock = readPacksLockFile(path.join(WS, LOCK_FILE_NAME));
       if (!lock.ok) bad('pack lock', `${LOCK_FILE_NAME} is invalid, so every pack folder is held: ${lock.errors.slice(0, 2).map((e) => `${e.path}: ${e.message}`).join('; ')}`);
       else if (lock.missing) info('pack lock', 'none (optional): dodd packs lock --preview plans the first one');
       else ok('pack lock', `${lock.lock.schema}, ${lock.lock.packs.size} pin(s)`);
       const found = listPackCommands({ workspaceRoot: WS, coreRoot: CORE, coreVersion: version });
-      for (const p of found.packs.filter((x) => x.kind === 'contract' || x.held)) {
+      // Repositories outside Dodd-Zone the owner trusts (dodd.packs.trust.json). A broken file trusts none; nothing stops for it.
+      const trust = trustView(WS, found.packs);
+      if (trust.problem) warn('pack trust', trust.problem);
+      const copies = new Map(trust.packs.flatMap((t) => t.copies).filter((c) => c.from !== 'dodd-zone').map((c) => [c.dir, `. ${c.text}`]));
+      for (const p of found.packs.filter((x) => x.kind === 'contract' || x.held || copies.has(x.dir))) {
         const label = `pack ${p.id}`;
         const why = p.reason?.message ? `: ${p.reason.message}` : '';
+        const from = copies.get(p.dir) ?? '';
         // Held only because the lock does not pin these bytes: the preview shows the fix.
         const relock = LOCK_REASONS.includes(p.reason?.code) ? '; dodd packs lock --preview shows what a new pin would be' : '';
-        if (!p.held) ok(label, 'active');
-        else if (p.state === 'disabled') info(label, `off${why || ' (turned off in packOverrides)'}`);
-        else warn(label, `held (${p.state})${why}${relock}`);
+        if (!p.held) ok(label, `active${p.kind === 'contract' ? '' : ', without a contract manifest'}${from}`);
+        else if (p.state === 'disabled') info(label, `off${why || ' (turned off in packOverrides)'}${from}`);
+        else warn(label, `held (${p.state})${why}${relock}${from}`);
       }
+      for (const t of trust.packs.filter((x) => x.copies.every((c) => c.from === 'dodd-zone'))) info(`pack ${t.id}`, t.text);
       for (const c of found.commands.filter((x) => x.reason?.code === 'entry-missing')) {
         warn(`pack ${c.pack} command ${c.name}`, `pack '${c.pack}' is not built: run its build step`);
       }

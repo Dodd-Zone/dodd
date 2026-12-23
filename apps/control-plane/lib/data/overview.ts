@@ -192,10 +192,10 @@ export async function readDone(closed: ReadonlySet<string>): Promise<{ items: Do
   return { items, unread: feed.unread.map(({ source, reason }) => ({ name: source === "jobs" ? "Job runs" : `${source[0]!.toUpperCase()}${source.slice(1)}`, reason })) };
 }
 
-/** The status an entry says its record has now; null: a release, which has none; undefined: the entry is about something else.
- *  Read from the entry's words, as it has no field for it yet: `change.to` takes the place of this once an entry has one. */
+/** The status an entry says its record has now; null: a release, which has none; undefined: the entry is about something else. */
 function statusAfter(row: FeedRow): string | null | undefined {
-  return row.type === "release" ? null : / -> (.+)$/.exec(row.detail ?? "")?.[1];
+  if (row.type === "release") return null;
+  return row.change && "to" in row.change ? row.change.to : undefined;
 }
 
 function doneWords(row: FeedRow, to: string | null, closed: ReadonlySet<string>): string | undefined {

@@ -48,11 +48,14 @@ function stamp(file: string, into: Stamp) {
   into.lines.push(`${file}:${at}`);
   into.newest = Math.max(into.newest, at);
 }
-function stampUnder(dir: string, into: Stamp) {
+/** A linked folder is followed, as the roadmap's reader does, but no link inside it, so links that lead in a circle
+ *  end. */
+function stampUnder(dir: string, into: Stamp, linked = false) {
   for (const entry of entriesIn(dir)) {
     const file = path.join(dir, entry.name);
     stamp(file, into);
-    if (entry.isDirectory()) stampUnder(file, into);
+    if (entry.isDirectory()) stampUnder(file, into, linked);
+    else if (entry.isSymbolicLink() && !linked && statOf(file)?.isDirectory()) stampUnder(file, into, true);
   }
 }
 

@@ -276,6 +276,9 @@ owner's zone, worked out from stored times:
 | waiting | each item's opening and closing time |
 | failing jobs | the latest run that had ended by the end of that day failed |
 
+`flow` says for each of the 14 days how many tasks were opened and how many were closed, in total and in each
+project's row. `closed` holds the dropped ones too, `done` only the others. It is `null` when tasks can't be read.
+
 **What the stored times can't tell**, so the counter assumes:
 
 - A due date and a project are today's, on every day: edits and moves aren't recorded.
@@ -365,6 +368,9 @@ For questions that can wait for you. Each is one JSON file under
 
 - A question is 3-500 characters, with 2-6 options. Free-text answers are allowed
   unless `allow_other: false`.
+- A question can name what it rests on: `references`, at most 10 paths, and `sessions`, at
+  most 10 session ids. Paths are kept and shown as text; Dodd never opens them. An older Dodd
+  ignores both fields and still reads and answers the question.
 - Overview counts the open questions. The Roadmap page has a button per option for a question of its own; the
   others are for Review, whose page doesn't list questions yet, so until it does they are answered with
   `POST /api/decisions/<id>/answer`. A button answers with the state it showed and a request id
@@ -471,14 +477,18 @@ preserving legacy behavior on unclaimed questions.
 **Dashboard routes.** `POST /api/decisions/:id/answer` and `/withdraw` take an
 optional `expected` (the precondition the form saw, `answerPreconditionOf`) and
 `request_id` (8–80 of `[A-Za-z0-9_-]`, one per click); send both or neither.
-With both, the route claims a numbered revision. An answer to a task's question
+With both, the route claims a numbered revision. With them it also takes `shown`
+(`shownQuestionDigest`: the question's text and context, its options, whether another
+answer is allowed and who asked), and refuses the claim when the stored question differs; the
+comparison runs in the lock of the claim. An answer to a task's question
 is delivered at once (`delivery` in the response, see "Task delivery"); if that
 fails the answer stays saved and pending for the next reader, and `delivery`
 says so (`busy` or `error`, without local paths). A job's answer
 reaches its next successful run's prompt, a session's its next `decision_get`.
 Responses: 200 with the saved question (an exact retry returns it again); 409
-with `current` for a stale or superseded precondition, a reused request id with
-a different answer, or lock contention; 503 with `current` and `retry: true`
+with `current` and a `reason` (`changed`, or `decided` with `at`) for a stale or
+superseded precondition, another question than the one shown, or a reused request id
+with a different answer; 409 without them for lock contention; 503 with `current` and `retry: true`
 when the claim committed but the mirror did not (send the same request again);
 400 for a missing half of the claim fields or an invalid answer; 500 with
 `code` (`filesystem` or `state`) for a storage error, whose detail goes to the
@@ -882,7 +892,7 @@ workspace points at the core checkout.
 | `inbox_triage` | Turn a note into tasks and move it. |
 | `inbox_archive` | Move a note without tasks. |
 | `project_list` | The projects from the task settings (with their keys) and free-text names already on tasks, the labels in use, and the statuses (with categories) and priorities. |
-| `decision_ask` | Ask a question. |
+| `decision_ask` | Ask a question. `references` (paths) and `sessions` (session ids), at most 10 each, name what it rests on. |
 | `decision_get` | Read a question and its answer; delivers a numbered task answer. |
 | `decision_list` | List questions; delivers pending numbered task answers first. |
 | `activity_list` | Recent activity. |
@@ -896,6 +906,7 @@ workspace points at the core checkout.
 | `roadmap_get` | Read one roadmap's streams, phases, steps (with live task statuses, drift flags, presence, each declared blocker with its state, `ready: true` when every blocker has closed, and `unproven: true` on a done step without proof), waitingOnOwner items, `staleOwnerActions` (owner actions whose task is closed: they no longer count as waiting, so remove each one or point it at an open task), and milestones. |
 | `roadmap_step_update` | Atomically update a roadmap step's status, note, task, or links in its stream file and stamp `updated`. `done` is refused unless the step's note holds `Proof: <what was checked>`. A step is found by the id `roadmap_get` shows for it (its own, else its number), then its number, its task and its title; a name that fits two steps is refused and both are listed. |
 | `roadmap_sync` | Reconcile roadmap steps whose linked Dodd task is closed to `done` or `dropped`, as the task ended, in their stream file. Every step linked to the task is written, also when several share it. |
+| `feedback_report` | Write down something wrong or missing in Dodd ([dashboard.md](dashboard.md), "System", "Feedback reports"). Takes text only: no picture and no state, and reads nothing. The report waits for the user; at most 20 wait at a time. Nothing is sent. |
 
 ### Tools from installed packs
 

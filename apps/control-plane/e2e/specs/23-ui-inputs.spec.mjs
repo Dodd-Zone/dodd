@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
-import { check, rgb, style } from "../lib/examples.mjs";
+import { checkOn, rgb, style } from "../lib/examples.mjs";
 import { eventually } from "../lib/page.mjs";
 
 const FAMILY = ["field", "text-field-and-textarea", "search-field", "checkbox-and-radio", "choice-chips", "switch"];
+const check = checkOn(...FAMILY);
 
 /** The computed style once its transition is over. */
 const becomes = (locator, prop, value, what) => eventually(async () => assert.equal(await style(locator, prop), value, what), { timeout: 3000 });
@@ -379,7 +380,7 @@ describe("the whole family", { concurrency: true }, () => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     const sizes = await page.locator(".dodd-input, .dodd-search > input").evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
     assert.ok(sizes.length > 20 && sizes.every((s) => s >= 16), `smallest ${Math.min(...sizes)}px`);
-  }, { view: "phone" });
+  }, { view: "phone", whole: true });
 
   check("desktop: nothing cut", async ({ page }) => { await expectNotClipped(page); });
 

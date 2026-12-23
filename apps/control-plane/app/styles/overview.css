@@ -42,10 +42,10 @@ main:has(> .dodd-overview) { overflow-y: auto; }
 .dodd-overview [data-part='done'] .dodd-row > [data-part] { grid-row: 1; align-items: center; min-height: var(--dodd-size-control); }
 .dodd-overview [data-part='done'] .dodd-row > [data-part='lead'] { grid-column: 1; order: 0; color: var(--dodd-color-emerald); }
 .dodd-overview [data-part='done'] .dodd-row > [data-part='key'] { grid-column: 2; order: 0; }
-.dodd-overview [data-part='done'] .dodd-row > [data-part='main'] { grid-column: 3; padding-block: calc((var(--_line) - var(--dodd-type-row-title-line)) / 2); }
+.dodd-overview [data-part='done'] .dodd-row > [data-part='main'] { grid-column: 3; padding-block: calc((var(--dodd-size-control) - var(--dodd-type-row-title-line)) / 2); }
 .dodd-overview [data-part='done'] .dodd-row > [data-part='meta'] { grid-column: 4; margin: 0; padding: 0; }
-/* New since the page was last seen. */
-.dodd-overview .dodd-overview-new > [data-part='main'] > [data-part='title'] { padding-inline-start: var(--dodd-space-sm); border-inline-start: var(--dodd-border-selected-bar) solid var(--dodd-color-emerald); }
+/* New since the page was last seen: a line under the check. An accent bar at the left edge is only for the selected row. */
+.dodd-overview .dodd-overview-new > [data-part='lead'] > svg { box-sizing: content-box; padding-block-end: var(--dodd-border-selected-bar); border-block-end: var(--dodd-border-selected-bar) solid var(--dodd-color-emerald); }
 @media (hover: hover) { .dodd-overview [data-part='done'] .dodd-row[data-link]:hover { background: var(--dodd-color-hover); } }
 
 /* In the top bar, once the page has not been read for a while. */
@@ -76,6 +76,7 @@ main:has(> .dodd-overview) { overflow-y: auto; }
   .dodd-overview [data-part='flow'] { order: 4; }
   .dodd-overview [data-part='done'] .dodd-row:nth-child(n + 5) { display: none; }
   .dodd-overview [data-part='done'] .dodd-row > [data-part] { min-height: var(--dodd-size-control-phone); }
+  .dodd-overview [data-part='done'] .dodd-row > [data-part='main'] { padding-block: calc((var(--dodd-size-control-phone) - var(--dodd-type-row-title-line)) / 2); }
   /* One line under the title. Retry is as large as a finger and takes the room for that outside, so the bar stays as high as it was. */
   .dodd-overview-late { flex-wrap: nowrap; white-space: nowrap; }
   .topbar p:has(.dodd-overview-late) { margin-block: calc((var(--dodd-type-meta-line) - var(--dodd-size-control-phone)) / 2); }

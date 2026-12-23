@@ -16,11 +16,6 @@
   },
   "apps/control-plane/app/styles/library-register.css": {
     "coloured-edge": {
-      "count": 2
-    }
-  },
-  "apps/control-plane/app/styles/library.css": {
-    "coloured-edge": {
       "count": 1
     }
   },
@@ -56,17 +51,12 @@
   },
   "apps/control-plane/app/styles/system.css": {
     "coloured-edge": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/control-plane/app/styles/tasks.css": {
     "coloured-edge": {
       "count": 3
-    }
-  },
-  "apps/control-plane/app/styles/today.css": {
-    "coloured-edge": {
-      "count": 2
     }
   }
 }

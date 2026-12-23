@@ -127,6 +127,30 @@ async function main() {
     }
   });
 
+  // The store asks whether the folder exists, and is told no when it may not look. Windows has no chmod, and root may look everywhere.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    await check("a tasks folder that can't be reached is unknown, not 0; only one that isn't there is empty", async () => {
+      (await import("../lib/content-watch")).closeContentWatchers();
+      const mode = fs.statSync(at("content")).mode & 0o777;
+      fs.chmodSync(at("content"), 0);
+      try {
+        const c = await counts();
+        assert.deepEqual([c.total.open.now, c.total.overdue.now, c.total.dueToday.now, c.flow], [null, null, null, null]);
+        assert.ok(c.unread.some((u) => u.source === "tasks"));
+      } finally {
+        fs.chmodSync(at("content"), mode);
+      }
+      fs.renameSync(at("content/tasks"), at("content/tasks-away"));
+      try {
+        const c = await counts();
+        assert.deepEqual([c.total.open.now, c.total.overdue.now], [0, 0]);
+        assert.ok(!c.unread.some((u) => u.source === "tasks"));
+      } finally {
+        fs.renameSync(at("content/tasks-away"), at("content/tasks"));
+      }
+    });
+  }
+
   await check("a damaged approval record is named, and one that isn't there is not", async () => {
     const { activationsFile } = await import("@dodd/lessons");
     const { stateFile } = await import("@dodd/activation");
@@ -205,12 +229,19 @@ async function main() {
     const record = `.dodd/knowledge-updates/${set.id}.json`, receipt = `.dodd/knowledge-updates/${set.id}.receipt.json`;
     put(record, { ...json(record), createdAt: daysAgo(5) });
     put(receipt, { ...json(receipt), appliedAt: daysAgo(3) });
+    // And one declined on the same day.
+    const no = service.proposeUpdate({ project: "AA", sourceId: "one", expectedDigest: hash("content/projects/aa/one.md"), text: "# Less\n", reason: "Says less" });
+    const args = { project: "AA", proposalId: no.id };
+    service.declineUpdate({ ...args, expected: service.getStoredUpdate(args).digest });
+    const [noRecord, noReceipt] = ["json", "receipt.json"].map((end) => `.dodd/knowledge-updates/${no.id}.${end}`);
+    put(noRecord, { ...json(noRecord), createdAt: daysAgo(5) });
+    put(noReceipt, { ...json(noReceipt), declinedAt: daysAgo(3) });
 
     const c = await counts();
-    // By days ago 10..4: question and idea; + candidate 9..8; + expired 8..5; the question until 7; the set 5..4.
-    assert.deepEqual(c.total.waiting.days.slice(0, -1), [0, 0, 0, 2, 3, 4, 3, 1, 2, 1, 0, 0, 0]);
+    // By days ago 10..4: question and idea; + candidate 9..8; + expired 8..5; the question until 7; the set and the declined update 5..4.
+    assert.deepEqual(c.total.waiting.days.slice(0, -1), [0, 0, 0, 2, 3, 4, 3, 1, 3, 2, 0, 0, 0]);
     const row = (key: string) => c.projects.find((p) => p.key === key)!;
-    assert.deepEqual([row("AA").decided, row("BB").decided], [3, 1], "the two questions before and the set; the older question by its answer's task");
+    assert.deepEqual([row("AA").decided, row("BB").decided], [4, 1], "the two questions before, the set and the declined update; the older question by its answer's task");
     assert.deepEqual(c.unread.filter((u) => u.source !== "inbound" && u.source !== "jobs"), []);
   });
 

@@ -21,12 +21,17 @@ import './charts.selftest.ts';
 import './inputs.selftest.ts';
 import './selects.selftest.ts';
 import './dates.selftest.ts';
+import './paths.selftest.ts';
+import './fields.selftest.ts';
+import './schedule.selftest.ts';
 import './rows.selftest.ts';
 import './lists.selftest.ts';
 import './feedback.selftest.ts';
 import './panels.selftest.ts';
+import './decisions.selftest.ts';
 import './reading.selftest.ts';
 import './compare.selftest.ts';
+import './transcript.selftest.ts';
 
 const renderToStaticMarkup = (node: Parameters<typeof render>[0]) => render(node);
 // React reports a wrong attribute or a missing key as a console error: here that is a failure.
@@ -288,11 +293,13 @@ Object.assign(COMPONENT_CSS, { row: 'row', disclosure: 'disclosure', toolbar: 't
 Object.assign(COMPONENT_CSS, { toast: 'toast', 'inline-alert': 'alert', freshness: 'freshness', 'form-section': 'form-section', 'save-bar': 'save-bar' });
 
 // Reading.
-Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'compare-files': 'compare', log: 'log' });
+Object.assign(COMPONENT_CSS, { document: 'document', 'code-block': 'code', 'compare-files': 'compare', log: 'log', transcript: 'transcript' });
 
 // Inputs.
 Object.assign(COMPONENT_CSS, { field: 'field', 'text-field': 'input', 'search-field': 'search', choice: 'choice', 'choice-chips': 'chips', switch: 'switch', sheet: 'sheet', select: 'select', combobox: 'combobox' });
-Object.assign(COMPONENT_CSS, { 'date-picker': 'date-picker', 'time-picker': 'time-picker' });
+Object.assign(COMPONENT_CSS, { 'date-picker': 'date-picker', 'time-picker': 'time-picker', 'path-picker': 'path-picker' });
+Object.assign(COMPONENT_CSS, { 'colour-field': 'colour-field', 'editable-collection': 'collection' });
+Object.assign(COMPONENT_CSS, { 'schedule-editor': 'schedule' });
 
 test('component CSS: colours from tokens only, every knob and part named in the file header', () => {
   for (const [name, knob] of Object.entries(COMPONENT_CSS)) {
@@ -370,8 +377,8 @@ test('Text link: icons, count, a new tab for external, and only safe addresses',
   assert.match(textLinkHtml({ href: '', label: '' }), /data-part="label">No address</);
   assert.ok(!/target=|rel=|<svg|new tab/.test(textLinkHtml({ href: 'javascript:x', label: 'X', kind: 'external' })));
   assert.throws(() => textLinkHtml({ href: '#', label: 'x', kind: 'button' as never }), /unknown text link kind/);
-  for (const good of ['/tasks?q=a:b', '#x', 'tasks/T-1', '?tab=a', 'https://x.test', 'HTTP://x.test', 'mailto:me@example.com', '']) assert.ok(isSafeHref(good), good);
-  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:x', 'data:text/html,x', 'vbscript:x', 'file:///etc', 'blob:x']) {
+  for (const good of ['/tasks?q=a:b', '#x', 'tasks/T-1', '?tab=a', 'https://x.test', 'HTTP://x.test', 'mailto:me@example.com']) assert.ok(isSafeHref(good), good);
+  for (const bad of ['javascript:alert(1)', ' JavaScript:alert(1)', 'java\nscript:alert(1)', '\u0001javascript:x', 'data:text/html,x', 'vbscript:x', 'file:///etc', 'blob:x', '', ' ']) {
     assert.ok(!isSafeHref(bad), JSON.stringify(bad));
     assert.ok(!textLinkHtml({ href: bad, label: 'x' }).includes('href='), JSON.stringify(bad));
   }
@@ -405,6 +412,8 @@ test('Link button: a link with the parts of Button, the same in React and plain 
   }
   assert.match(linkButtonHtml({ href: '/tasks', label: ' ', name: 'Tasks' }), /href="\/tasks"><span data-part="content"><span data-part="label">\/tasks</);
   for (const name of ['Show', ' ', '']) assert.throws(() => linkButtonHtml({ href: '#', label: 'Open', name }), /must contain the label/, name);
+  assert.equal(linkButtonHtml({ href: '#', label: 'Open', name: null }), linkButtonHtml({ href: '#', label: 'Open' }));
+  assert.match(linkButtonHtml({ href: '', label: 'Open', external: true }), /data-state="disabled"><a class="dodd-focus" data-part="control"><span/, 'a blank address leads nowhere');
   assert.throws(() => linkButtonHtml({ href: '#', label: 'x', variant: 'destructive' as never }), /unknown variant/);
   // Native props go to the link, and a router link takes over inside the app only.
   assert.match(react({ href: '#a', label: 'x', id: 'go', className: 'wide' }), /^<span class="dodd-button wide"[^>]*><a class="dodd-focus" data-part="control" href="#a" id="go">/);

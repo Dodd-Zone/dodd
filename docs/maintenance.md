@@ -5,7 +5,7 @@
 | Check | How |
 | --- | --- |
 | The whole install | `node ops/scripts/doctor.mjs --ws <workspace>` ("Checking an install", below) |
-| Jobs | System > Jobs: a banner names the worst late, failed, degraded or invalid job. Overview shows failing jobs. |
+| Jobs | System > Jobs: `?status=failing` lists the failing ones, and a definition that can't be used is named above the list. Overview shows failing jobs. |
 | Content | `/library/health`: broken links, missions without a status, incomplete session logs, old unread reports, old inbox notes. |
 | Config | System > Jobs shows a banner when `dodd.config.yaml` is broken. The Library shows one when `content.yaml` is invalid. The nav warns about unknown `display.pages` ids. |
 | Job definitions | `pnpm --filter @dodd/job-config validate` |
@@ -769,7 +769,7 @@ Check, in order:
    per workspace"). `GET /api/health` and doctor's `scheduler` row show the same state.
 2. **Is the job switched on?** Check System > Jobs, or `jobs.<name>.enabled`. A broken
    `dodd.config.yaml` turns every Claude job off.
-3. **Is it scheduled here?** Its definition needs `managedBy: jobs`. Jobs under
+3. **Is it scheduled here?** Its definition needs `managedBy: jobs`. Jobs that say
    "Runs elsewhere" are not fired by this scheduler.
 4. **Are jobs paused?** System > Jobs shows a banner.
 5. **Was the dashboard running at the fire time?** A missed fire runs once at the

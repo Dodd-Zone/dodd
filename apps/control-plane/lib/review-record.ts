@@ -5,15 +5,16 @@ import { currentLesson, readProposals, readQueue } from "@dodd/lessons";
 import { recordActivity } from "@dodd/tasks";
 import { KIND_WORD, groupName } from "@/lib/activation-view";
 import { STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import { readUpdate } from "@/lib/review-reader";
 
 export interface Decided {
   /** "<kind>:<id>", the item's address on the Review page. */
   item: string;
-  outcome: "approved" | "applied" | "rejected" | "merged" | "task" | "lesson" | "issue" | "done";
+  outcome: "approved" | "applied" | "declined" | "rejected" | "merged" | "task" | "lesson" | "issue" | "done";
   title?: string | null;
 }
 type Json = Record<string, unknown>;
-type Describe<C> = (body: Json, result: Json, context: C) => Decided | null | Promise<Decided | null>;
+type Describe<C> = (body: Json, result: Json, context: C) => Decided | Decided[] | null | Promise<Decided | Decided[] | null>;
 
 /** A route of the Review page that also records what it decided. Recording never changes its answer. */
 export function recordingDecision<C>(handler: (req: Request, context: C) => Promise<Response>, decided: Describe<C>) {
@@ -22,8 +23,8 @@ export function recordingDecision<C>(handler: (req: Request, context: C) => Prom
     const res = await handler(req, context);
     if (!res.ok) return res;
     try {
-      const d = await decided((await copy.json()) as Json, (await res.clone().json()) as Json, context);
-      if (d) {
+      const made = await decided((await copy.json()) as Json, (await res.clone().json()) as Json, context);
+      for (const d of made ? [made].flat() : []) {
         const title = (d.title || d.item).replace(/\s+/g, " ").trim().slice(0, 200);
         recordActivity(STATE_ROOT, { kind: `review.${d.outcome}`, ref: d.item, title, detail: d.outcome, href: `/review?tab=history&item=${encodeURIComponent(d.item)}` });
       }
@@ -75,7 +76,18 @@ export const activationDecided: Describe<unknown> = (body, result) => {
   return { item: `activation:${group}${body.action === "approve-restore" ? "|restore" : ""}`, outcome: "approved", title: `${word ?? ""} ${groupName(group)}` };
 };
 
+/** One line for each item that is rejected now; a refused one has none. */
+export const severalRejected: Describe<unknown> = (_body, result) => (result.done as string[]).flatMap((id) => {
+  const at = id.indexOf(":"), cid = id.slice(at + 1);
+  return ((id.slice(0, at) === "proposal" ? proposalDecided : candidateDecided)({ action: "reject", cid }, {}, undefined) as Decided | null) ?? [];
+});
+
 export const updateDecided: Describe<unknown> = (body, result) => {
+  if (body.action === "decline") {
+    if (result.alreadyDeclined) return null;
+    const project = String(body.project), id = String(body.id);
+    return { item: `update:${project}/${id}`, outcome: "declined", title: titled(() => readUpdate(WORKSPACE_ROOT, project, id).reason) ?? "Knowledge update" };
+  }
   // A repeat of an applied update decides nothing; one that finishes an interrupted apply does.
   if (body.action !== "apply" || (result.alreadyApplied && !result.recovered)) return null;
   const project = String(result.project ?? body.project), id = String(result.id ?? body.proposalId);

@@ -429,6 +429,17 @@ export function matchPrompt(lessons, prompt, cwd) {
   return scored.slice(0, PROMPT_MAX_LESSONS).map((s) => s.l);
 }
 
+const COMMON_WORDS = new Set("a all also an and any are as at be but by can could do does for from get go have how i if in is it its just let make me my need new no not now of ok on one or our out please should so some than that the their them then there they this to up use want was we what when where which who why will with would yes you your".split(" "));
+
+/** The prompt keywords that nearly every message has, by the rule of matchPrompt: a common English word, or a
+ *  single mark or letter that isn't a-z (only a-z and 0-9 end a word there, so it matches inside longer words). */
+export function broadPrompts(keywords) {
+  return keywords.filter((kw) => {
+    const k = String(kw).toLowerCase().trim();
+    return COMMON_WORDS.has(k) || /^(?![a-z])[\p{L}\p{P}]$/u.test(k);
+  });
+}
+
 /** The text a tool's input is matched against: Bash/PowerShell `command`, else JSON. */
 export function toolInputText(toolInput) {
   if (toolInput && typeof toolInput === "object" && typeof toolInput.command === "string") return toolInput.command;
@@ -443,7 +454,7 @@ export function toolInputText(toolInput) {
 const MESSAGE_FLAG = String.raw`((?:^|[\s;&|(])(?:-m|-am|-b|--message|--body|--title|--notes|echo|printf)(?:\s+|=))`;
 const QUOTED = String.raw`(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*')`;
 /** `"$(cat <<'EOF' ... EOF)"` after a message flag: the form Claude Code writes commit and PR bodies in. */
-const HEREDOC_MESSAGE_RE = new RegExp(String.raw`${MESSAGE_FLAG}"\$\(\s*cat\s+<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2[^\n]*\n[\s\S]*?\n\s*\3\s*\n?\s*\)"`, "g");
+const HEREDOC_MESSAGE_RE = new RegExp(String.raw`${MESSAGE_FLAG}"\$\(\s*cat\s+<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2[^\n]*\n[\s\S]*?\n[^\S\n]*\3\s*\)"`, "g");
 const MESSAGE_RE = new RegExp(`${MESSAGE_FLAG}${QUOTED}`, "g");
 
 /** A shell command with the quoted text of message arguments emptied (heredoc
@@ -458,7 +469,7 @@ export function emptyMessages(command) {
  *  it passes along (`git commit -m "...push..."`). Other quoted strings stay: URLs,
  *  headers and paths in quotes are what many lessons look for. */
 export function commandSkeleton(command) {
-  return emptyMessages(command).replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, "<<$2");
+  return emptyMessages(command).replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n[\s\S]*?\n[^\S\n]*\2\s*(?=\n|$)/g, "<<$2");
 }
 
 /** Lessons for one tool call: a `tools` regex matches the tool name and, when the

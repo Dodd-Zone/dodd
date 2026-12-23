@@ -5,7 +5,9 @@ import { describe } from "node:test";
 import axe from "axe-core";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack, LARGE } from "../lib/device.mjs";
-import { check, style } from "../lib/examples.mjs";
+import { checkOn, style } from "../lib/examples.mjs";
+
+const check = checkOn("select", "multi-select", "combobox", "sheet", "close-request", "menu");
 
 const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
 const expanded = (control) => control.getAttribute("aria-expanded");
@@ -229,7 +231,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     const sheet = example.getByRole("dialog");
     await control.click();
     await sheet.evaluate((e) => HTMLDialogElement.prototype.close.call(e)); // past the component, as the browser does it
-    await sheet.waitFor({ state: "detached" });
+    await example.locator("dialog").waitFor({ state: "detached" }); // a closed one has no role any more, but its button is there until the component knows
     assert.deepEqual([await expanded(control), await focused(control)], ["false", true]);
     await keys(page, "Enter");
     assert.ok(await sheet.isVisible());
@@ -298,7 +300,7 @@ describe("The sheet of a phone", { concurrency: true }, () => {
     await select.getByRole("dialog").waitFor();
     assert.ok(await focused(select.getByRole("listbox")));
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await select.getByRole("dialog").waitFor({ state: "detached" });
+    await select.locator("dialog").waitFor({ state: "detached" });
     assert.deepEqual([await focused(button), await expanded(button)], [true, "true"]);
     await keys(page, "ArrowDown", "Enter");
     assert.deepEqual(await events(), ["project:orbit", "priority:p3"]);

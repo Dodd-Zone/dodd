@@ -14,9 +14,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import catalog from '../../../packages/core-lib/src/pack-catalog.json' with { type: 'json' };
-import { MAX_DOCUMENT_BYTES, TRUSTED_SOURCES, isValidPackId } from '../../../packages/core-lib/src/pack-host.mjs';
+import { LOCK_FILE_NAME, MAX_DOCUMENT_BYTES, TRUSTED_SOURCES, isValidPackId, readPackManifestFile, readPacksLockFile } from '../../../packages/core-lib/src/pack-host.mjs';
 import { compareVersions } from '../../../packages/core-lib/src/version.mjs';
-import { checkoutOrigin } from './pack-provenance.mjs';
+import { checkoutOrigin, verifyRelease } from './pack-provenance.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
 
 export const TRUST_FILE_NAME = 'dodd.packs.trust.json';
@@ -153,6 +153,41 @@ export function copyOrigin(dir, repository, { exec } = {}) {
 
 /** The calendar day of a record's time on this machine, as 2026-01-31. */
 export const dayOf = (time) => new Date(time).toLocaleDateString('sv-SE');
+
+/**
+ * What every place shows about trust: `dodd packs status`, doctor and the data for System > Packs. It alone decides
+ * what an installed copy is. `packs` are the pack folders here, { id, dir }. An id that is a verified Dodd-Zone
+ * release, or that the lock pins as one, stays a Dodd-Zone pack's whatever a record says. Types: pack-trust.d.mts.
+ */
+export function trustView(workspaceRoot, packs, { exec } = {}) {
+  const trust = readTrust(workspaceRoot);
+  const pins = readPacksLockFile(path.join(workspaceRoot, LOCK_FILE_NAME)).lock?.packs;
+  const isRelease = ({ id, dir }) => {
+    const version = readPackManifestFile(path.join(dir, 'dodd.pack.yaml')).manifest?.version;
+    return version !== undefined && verifyRelease({ dir, id, version, exec }).ok;
+  };
+  return {
+    present: trust.present, problem: trust.ok ? null : brokenTrustText(trust),
+    packs: [...trust.records].map(([id, r]) => {
+      const here = packs.filter((p) => p.id === id);
+      const trustedOn = dayOf(r.trustedAt);
+      const community = `Community: ${r.repository}, trusted on ${trustedOn}`;
+      const about = {
+        'dodd-zone': () => `${r.repository} is trusted for this id, but here it is a Dodd-Zone pack's, so the record is not used`,
+        repository: () => community,
+        elsewhere: (where) => `This copy is from another place (${where}), not from ${r.repository}, which you trust for this id`,
+        unknown: () => `${community}. Where this copy is from is not checked, because it has no Git origin of its own that Dodd can read`,
+      };
+      const zone = pins?.get(id)?.origin === 'release' || here.some(isRelease);
+      const copies = here.map(({ dir }) => {
+        const { from, where } = zone ? { from: 'dodd-zone', where: null } : copyOrigin(dir, r.repository, { exec });
+        return { dir, from, where, text: about[from](where) };
+      });
+      const text = zone ? about['dodd-zone']() : !here.length ? `${community}; not installed here` : copies.every((c) => c.from === 'elsewhere') ? `${community}; the copy that is installed here is from another place` : community;
+      return { id, repository: r.repository, trustedOn, trustedBy: r.trustedBy, attested: r.attested, copies, text };
+    }),
+  };
+}
 
 const refuse = (code, message) => ({ ok: false, code, message });
 

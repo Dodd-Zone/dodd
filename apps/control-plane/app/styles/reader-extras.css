@@ -1,13 +1,6 @@
 /* reader-extras styles (Phase E). Owned by one feature; uses the tokens in tokens.css.
 
-   Library reader: metadata panel, superseded banner, wiki-link preview card.
-
-   The reader's width is set by the Library grid (sidebar, list, reader), not
-   by the viewport, so the two-column switch is a container query on
-   .reader-body. Narrow: the panel collapses to a "Details" toggle above the
-   document. Wide: it is a right-hand column and the toggle disappears. */
-
-.reader-body { container-type: inline-size; container-name: reader; }
+   Library reader: metadata panel, superseded banner, wiki-link preview card. */
 
 .reader-layout { display: flex; flex-direction: column; }
 .reader-main { min-width: 0; }
@@ -35,7 +28,7 @@
 
 /* ---- Metadata panel ---- */
 .meta-panel {
-  order: -1; /* narrow: toggle sits above the document */
+  order: -1; /* its toggle sits above the document */
   border-bottom: 1px solid var(--line);
   padding: var(--space-3) 26px;
   font-size: var(--text-meta);
@@ -100,27 +93,6 @@
 .meta-link-date { flex-shrink: 0; font-family: var(--font-mono); font-size: var(--text-label); color: var(--fg-3); }
 .meta-panel .meta-link.broken { color: var(--danger); }
 .meta-panel .meta-link.broken .meta-link-date { color: var(--danger); opacity: 0.7; }
-
-/* 720px: the reader is 46% of the Library grid, so this is roughly a 1600px
-   window. Below it the document column would drop under ~60 characters a
-   line, which costs more than a collapsed panel does. */
-@container reader (min-width: 720px) {
-  .reader-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 240px;
-    align-items: start;
-  }
-  .meta-panel {
-    order: 0;
-    border-bottom: 0;
-    border-left: 1px solid var(--line);
-    padding: 22px var(--space-6) 60px;
-    align-self: stretch;
-  }
-  .meta-toggle { display: none; }
-  .meta-body, .meta-body.open { display: block; padding-bottom: 0; }
-  .meta-section:first-child { margin-top: 0; }
-}
 
 /* ---- Wiki-link focus (anchors made focusable by the Reader) ---- */
 .markdown a.wiki-link { cursor: pointer; }

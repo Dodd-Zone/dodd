@@ -12,8 +12,6 @@ const ROUTES = [
   "/roadmaps", "/roadmaps/2026-q4-atlas-recovery", "/library", "/library/lessons", "/library/proposals", "/projects", "/projects/ATLAS", "/projects/ATLAS?tab=settings",
   "/inbound", "/sessions", "/system", "/status", "/packs/fx-notes-pack", "/does-not-exist",
 ];
-// A System job row's run dots are case 7 (B25): the sweep leaves them to it.
-const IGNORE = { "/system": ".runs" };
 // Clipping that exists today: bug id, route, the viewports where it shows.
 const KNOWN_CLIPS = [
   { id: "B05", route: "/packs/fx-notes-pack", on: ["phone", "tablet", "laptop"], title: "the checkout folder is clipped" },
@@ -25,9 +23,8 @@ flow("layout.sweep", { kinds: ["phone", "tablet", "laptop", "desktop"], parallel
     const res = await go(route);
     if (res.status() >= 500) failures.push(`${route}: answers ${res.status()}`);
     const known = KNOWN_CLIPS.find((k) => k.route === route);
-    const ignore = IGNORE[route] ?? "";
-    if (known && known.on.includes(kind)) await bug(known.id, `${route}: ${known.title}`, () => expectNotClipped(page, { ignore }), { on: known.on, reason: known.reason ?? /clipped: / });
-    else await expectNotClipped(page, { ignore }).catch((e) => failures.push(`${route}: ${e.message}`));
+    if (known && known.on.includes(kind)) await bug(known.id, `${route}: ${known.title}`, () => expectNotClipped(page), { on: known.on, reason: known.reason ?? /clipped: / });
+    else await expectNotClipped(page).catch((e) => failures.push(`${route}: ${e.message}`));
     await expectReachable(page).catch((e) => failures.push(`${route}: ${e.message}`));
   }
   assert.deepEqual(failures, [], `${failures.length} route(s) fail:\n  ${failures.join("\n  ")}`);

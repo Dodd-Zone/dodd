@@ -102,6 +102,21 @@ try {
     ["grepping for the approve code", 'grep -rn "approveGroup|approveRestore" packages'],
     ["a commit message naming the code", 'git commit -m "Explain approveGroup"'],
   ]) check(`no ask for ${name}`, silent("Bash", { command }), command);
+  // The package's folder in a list of packages, or its package.json (Q82).
+  for (const [name, command] of [
+    ["a list of packages in a loop", `for p in packages/activation packages/example; do echo "$p: $(node -p "require('./$p/package.json').name")"; done`],
+    ["a list of packages in code", `node -e "for (const p of ['packages/activation', 'packages/example']) console.log(p, require('./' + p + '/package.json').name)"`],
+    ["its package.json as an argument", "node tools/names.mjs packages/example/package.json packages/activation/package.json"],
+  ]) check(`no ask for ${name}`, silent("Bash", { command }), command);
+  for (const [name, command] of [
+    ["a loop that reaches its source", "for p in packages/activation packages/example; do node $p/src/index.mjs; done"],
+    ["a list that reaches its source", `node -e "for (const p of ['packages/activation']) import('./' + p + '/src/index.mjs')"`],
+    ["an approve beside the list", `for p in packages/activation packages/example; do echo "$p:"; done; node tools/approve.mjs`],
+    ["a restore beside the list", `for p in packages/activation packages/example; do echo "$p:"; done; node tools/restore.mjs`],
+    ["a loop that removes it", "for p in packages/activation packages/example; do rm -r $p; done"],
+    ["the folder as an argument", "node tools/names.mjs packages/activation"],
+    ["removing it", "rm -rf packages/activation"],
+  ]) check(`asks before ${name}`, decide("Bash", { command }).reason.includes("activation approval state"), command);
   check("no ask for editing a working skill file", silent("Edit", { file_path: path.join(ws, ".claude", "skills", "alpha", "SKILL.md"), old_string: "a", new_string: "b" }, true));
   check("no ask for a browser on another page", silent("mcp__plugin_playwright_playwright__browser_navigate", { url: "http://localhost:38472/review" }));
   // The lesson guard still answers with its own reason; the lessons code name still asks.
