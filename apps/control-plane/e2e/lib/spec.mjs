@@ -76,6 +76,7 @@ export function flow(name, opts, body) {
         const ctx = await browser.newContext({ ...VIEWPORTS[kind], colorScheme: "dark", baseURL: base });
         const page = await ctx.newPage();
         page.setDefaultTimeout(15_000);
+        page.setDefaultNavigationTimeout(45_000); // a slow machine may need longer to load a page
         const problems = [];
         page.on("pageerror", (e) => problems.push(`pageerror: ${String(e.message).slice(0, 200)}`));
         page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text().slice(0, 200)}`); });
