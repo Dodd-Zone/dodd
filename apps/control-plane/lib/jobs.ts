@@ -64,8 +64,8 @@ export function oneJobDetail(name: string): JobDetail | null {
 }
 
 /** One run of a job, also an old one that `recent` no longer holds; null when this job has none with that number. */
-export function oneRun(name: string, id: number) {
-  const run = Number.isSafeInteger(id) ? getJobsService().store.getRun(id) : null;
+export function oneRun(name: string, id: string) {
+  const run = /^\d{1,15}$/.test(id) ? getJobsService().store.getRun(Number(id)) : null;
   return run?.jobName === name ? run : null;
 }
 

@@ -518,8 +518,10 @@ flow("jobs.widths", desktop, async ({ page, go }) => {
 
 // The Feed links to one run of a job. It opens with its log, also when newer runs have pushed it out of the history.
 flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
+  await page.clock.install();
   const logPath = path.join(ws, ".dodd", "jobs", "old-run.log");
-  fs.writeFileSync(logPath, "Reading 14 documents\nThe index is locked by another process\n");
+  // Longer than its box: the keyboard must be able to scroll it.
+  fs.writeFileSync(logPath, `${Array.from({ length: 40 }, (_, i) => `Reading document ${i + 1}`).join("\n")}\nThe index is locked by another process\n`);
   const old = runs.run("content-health", 0, "failed", { logPath });
   for (let i = 0; i < 21; i++) runs.run("content-health", 0);
   const linked = panel(page).getByRole("region", { name: "The run of the link" });
@@ -538,8 +540,27 @@ flow("jobs.run", { server: "empty" }, async ({ page, phone, go }) => {
     await page.keyboard.press("Escape");
   }
   await eventually(() => assert.equal(query(page), ""));
-  for (const [job, run] of [["content-health", 999999], ["content-health", "abc"], ["session-index", old]]) {
+  for (const [job, run] of [["content-health", 999999], ["content-health", "1e1"], ["session-index", old]]) {
     await go(url(`?job=${job}&run=${run}`));
     await linked.getByText(`There is no run ${run} of ${job}.`).waitFor();
+    assert.equal(await linked.getByRole("button", { name: "Retry" }).count(), 0, "it will not be there the next time");
   }
+
+  // No answer: Retry stands beside the words, and the focus goes to the run once it is there.
+  const reading = /\/api\/jobs\/content-health\?.*run=/;
+  await page.route(reading, (route) => route.abort());
+  await go(url(`?job=content-health&run=${old}`));
+  await linked.getByText("The dashboard did not answer.").waitFor();
+  await page.unroute(reading);
+  await linked.getByRole("button", { name: "Retry" }).press("Enter");
+  await linked.getByText("The index is locked by another process").waitFor();
+  await eventually(async () => assert.match(await page.evaluate(() => document.activeElement.textContent), /^Run of /));
+
+  // One that is still going is read again when it has ended.
+  const going = runs.run("content-health", 0, "running");
+  await go(url(`?job=content-health&run=${going}`));
+  await linked.getByText("running", { exact: true }).waitFor();
+  runs.end(going);
+  await minute(page);
+  await linked.getByText("success", { exact: true }).waitFor();
 });

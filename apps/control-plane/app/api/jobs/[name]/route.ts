@@ -14,7 +14,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ name: st
   const tailN = Number(sp.get("tail") || "0");
   const runId = sp.get("run");
   let logTail: string | null = null;
-  const run = runId ? oneRun(name, Number(runId)) : detail.recent[0]; // recentRuns is newest-first
+  const run = runId ? oneRun(name, runId) : detail.recent[0]; // recentRuns is newest-first
   if (runId && !run) return NextResponse.json({ error: `There is no run ${runId} of ${name}.` }, { status: 404 });
   if (tailN > 0) {
     const logPath = run?.logPath;

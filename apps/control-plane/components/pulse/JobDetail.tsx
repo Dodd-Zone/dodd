@@ -62,7 +62,9 @@ function RunSays({ run, log }: { run: JobRunRow; log?: LogState }) {
   return (
     <div className="jd-run-body">
       {run.error ? <pre className="err-pre">{run.error}</pre> : null}
-      {!run.logPath ? <span className="pulse-dim">This run kept no log.</span> : log?.loading ? <span className="pulse-dim">Loading the log…</span> : log?.error ? <span className="pulse-late">{log.error}</span> : log?.text ? <pre className="log">{log.text}</pre> : <span className="pulse-dim">The log is empty or gone.</span>}
+      {log?.error ? <span className="pulse-late">{log.error}</span> : log?.text ? <pre className="log" role="region" aria-label="End of the log" tabIndex={0}>{log.text}</pre> : (
+        <span className="pulse-dim">{!run.logPath ? "This run kept no log." : !log || log.loading ? "Loading the log…" : "The log is empty or gone."}</span>
+      )}
     </div>
   );
 }
@@ -72,14 +74,20 @@ function RunSays({ run, log }: { run: JobRunRow; log?: LogState }) {
  * `last`, the job's last run, changes: it can be that one, and still running.
  */
 function LinkedRun({ job, id, last, isClaude }: { job: string; id: string; last: string; isClaude: boolean }) {
-  const [read, setRead] = useState<{ id: string; run?: JobRunRow; log: string | null; error?: string } | null>(null);
+  const [read, setRead] = useState<{ id: string; run?: JobRunRow; log: string | null; error?: string; missing?: boolean } | null>(null);
   const [turn, setTurn] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     let cancelled = false;
-    const say = (answer: Omit<NonNullable<typeof read>, "id">) => !cancelled && setRead({ id, ...answer });
+    const say = (answer: Omit<NonNullable<typeof read>, "id">) => {
+      if (cancelled) return;
+      setRead({ id, ...answer });
+      setRetrying(false);
+    };
     getJobDetail(job, 200, id)
       .then((d) => say({ run: d.run, log: d.logTail }))
-      .catch((e) => say({ log: null, error: (e as Error).message }));
+      .catch((e) => say({ log: null, error: whyNot(e), missing: (e as { missing?: boolean }).missing }));
     return () => {
       cancelled = true;
     };
@@ -88,9 +96,9 @@ function LinkedRun({ job, id, last, isClaude }: { job: string; id: string; last:
   const run = now?.run;
   return (
     <section className="dodd-job-run" aria-label="The run of the link" aria-busy={!now}>
-      <h3>{run ? <>Run of <span suppressHydrationWarning>{when(run.startedAt)}</span></> : "Run"}</h3>
+      <h3 ref={heading} tabIndex={-1}>{run ? <>Run of <span suppressHydrationWarning>{when(run.startedAt)}</span></> : "Run"}</h3>
       {!now ? <p>Reading the run…</p> : now.error || !run ? (
-        <InlineAlert tone="error" text={now.error ?? "The run can't be read."} onRetry={() => { setRead(null); setTurn((n) => n + 1); }} />
+        <InlineAlert tone="error" text={now.error ?? "The run can't be read."} focusAfter={heading} retrying={retrying} onRetry={now.missing ? undefined : () => { setRetrying(true); setTurn((n) => n + 1); }} />
       ) : (
         <>
           <p>

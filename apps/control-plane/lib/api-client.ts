@@ -149,10 +149,10 @@ export async function getJobDetail(name: string, tail = 0, run?: number | string
   if (tail > 0 && run != null) q.set("run", String(run));
   const qs = q.size ? `?${q}` : "";
   const r = await fetch(`/api/jobs/${encodeURIComponent(name)}${qs}`);
-  if (r.ok) return (await r.json()) as JobDetailResponse;
+  if (r.ok) return (await r.json().catch(() => { throw new Error("The dashboard's answer can't be read."); })) as JobDetailResponse;
   // The route says what is missing, for example a run that is gone.
   const said = (await r.json().catch(() => ({}))) as { error?: string };
-  throw new Error(said.error || `The dashboard answered with HTTP ${r.status}.`);
+  throw Object.assign(new Error(said.error || `The dashboard answered with HTTP ${r.status}.`), { missing: r.status === 404 });
 }
 
 // POST /api/jobs/[name]/trigger — run NOW. SPENDS TOKENS for runner: claude jobs;
