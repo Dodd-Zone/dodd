@@ -77,3 +77,55 @@ flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base,
   await open();
   assert.equal(await title.inputValue(), was, "Cancel throws it away");
 });
+
+// Typed again while the first one is on its way: the reply doesn't take the second one away. The answer is held back until it stands there.
+flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go }) => {
+  const held = async (url, send, typeNext) => {
+    let release;
+    const gate = new Promise((done) => (release = done));
+    const pattern = (to) => to.pathname === url;
+    await page.route(pattern, async (route) => {
+      if (route.request().method() === "POST") await gate;
+      await route.continue();
+    });
+    const answered = page.waitForResponse((r) => pattern(new URL(r.url())) && r.request().method() === "POST");
+    await send();
+    await typeNext();
+    release();
+    assert.equal((await answered).ok(), true);
+    await page.unroute(pattern);
+  };
+
+  await go("/inbox");
+  const title = page.locator("#capture-title-input");
+  const dialog = page.locator("#capture");
+  const open = () => page.getByRole("button", { name: "Capture", exact: true }).click();
+  await open();
+  await page.locator("#capture-more").click();
+  await title.fill("The first note");
+  await held("/api/inbox", () => page.locator("#capture-submit").click(), async () => {
+    await title.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await open();
+    await title.fill("The second note");
+  });
+  await dialog.waitFor({ state: "detached" });
+  await open();
+  assert.equal(await title.inputValue(), "The second note");
+
+  // The line that adds a task is locked while it is sent, but not on the page you come back to.
+  await go("/tasks");
+  const line = page.getByRole("combobox", { name: /^Add a task/ });
+  const create = page.locator(".dodd-toolbar").getByRole("button", { name: "Create task" });
+  await create.click();
+  await line.fill("The first task");
+  await held("/api/tasks", () => line.press("Enter"), async () => {
+    await page.getByRole("link", { name: "Inbox" }).first().click();
+    await line.waitFor({ state: "detached" });
+    await page.goBack();
+    await create.click();
+    await line.fill("The second task");
+  });
+  await settle(page);
+  assert.equal(await line.inputValue(), "The second task");
+});

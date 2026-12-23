@@ -32,14 +32,24 @@ function keep(name: string, text: string | null) {
   for (const drawn of forms) drawn();
 }
 
+/** A field that starts as null takes text. */
+const fits = (value: unknown, nothing: unknown) => typeof value === typeof (nothing ?? "");
+
+/** What is kept, as far as it fits the form: another version of the app can have kept other fields. */
 function read<T>(text: string | null, nothing: T): T {
+  let value: unknown = null;
   try {
-    const value = text === null ? null : (JSON.parse(text) as T | null);
-    return value !== null && typeof value === typeof nothing ? value : nothing;
+    value = JSON.parse(text ?? "null");
   } catch {
-    return nothing; // not ours
+    // not ours
   }
+  if (typeof nothing !== "object" || nothing === null) return fits(value, nothing) ? (value as T) : nothing;
+  const fields = Object(value) as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(nothing).map(([name, none]) => [name, fits(fields[name], none) ? fields[name] : none])) as T;
 }
+
+/** For the setter, once `typed` is sent: the form is empty again, unless something else was typed since. */
+export const afterSending = <T>(typed: T, nothing: T) => (now: T) => (JSON.stringify(now) === JSON.stringify(typed) ? nothing : now);
 
 function subscribe(drawn: () => void) {
   forms.add(drawn);
