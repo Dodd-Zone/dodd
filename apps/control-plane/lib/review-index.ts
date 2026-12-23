@@ -132,13 +132,6 @@ const KIND_NOUN = { skill: "Skill", check: "Check", view: "App" } as const;
 
 const SETUP_ACTION = "Review initial setup";
 
-/** The Activation tab's badge. While activation is paused the tab has no changed groups to count (the paused notice stands for
- *  the whole set), so it says why instead of a 0: "setup" before the first approval, "paused" when the approval state is damaged. */
-export function activationTab(needs: Pick<ReviewItem, "kind" | "paused">[], count: number | null): number | "setup" | "paused" | null {
-  const notice = needs.find((i) => i.kind === "activation-paused");
-  return notice ? (notice.paused === "damaged" ? "paused" : "setup") : count;
-}
-
 export function buildReviewIndex(input: ReviewInput): ReviewIndex {
   const toItem = (u: ProjectUpdateSummary): ReviewItem => ({
     key: `update:${u.project}:${u.id}`, kind: "update", title: u.reason, ...updateWord(u),
@@ -223,16 +216,6 @@ export function inboundDecisionItems(source: { id: string; label: string }, rows
 export function withInboundDecisions(index: ReviewIndex, items: ReviewItem[], unchecked: string[] = []): ReviewIndex {
   const added = [...items].sort((a, b) => (b.when ?? "").localeCompare(a.when ?? ""));
   return { ...index, needs: [...index.needs, ...added], unchecked: [...index.unchecked, ...unchecked], partial: index.partial || unchecked.length > 0 };
-}
-
-/** The number beside Review in the rail: the Needs decision items plus the Inbound decision requests found in provider
- *  caches. null when the base read failed (no number is better than a wrong one); partial when either part is incomplete. */
-export function reviewCount(
-  base: Pick<ReviewIndex, "needs" | "partial" | "failed">,
-  inbound: { items: unknown[]; unchecked: string[] },
-): { count: number | null; partial: boolean } {
-  if (base.failed) return { count: null, partial: false };
-  return { count: base.needs.length + inbound.items.length, partial: base.partial || inbound.unchecked.length > 0 };
 }
 
 /** What a cached result was built from: one string that changes when any of it changes, and the newest modification time in it. */

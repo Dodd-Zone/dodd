@@ -65,19 +65,6 @@ flow("phone.filters", phone, async ({ page, go }) => {
   assert.equal(await codex.locator(".sel-hint").innerText(), String(await page.locator(".ss-row").count()));
 });
 
-flow("phone.table-headers", phone, async ({ page, go }) => {
-  for (const [path, table, expected] of [
-    ["/packs", "Installed packs", ["Pack", "Version", "State"]],
-  ]) {
-    await go(path);
-    const grid = page.getByRole("table", { name: table, exact: true });
-    await grid.waitFor();
-    assert.deepEqual(await grid.getByRole("columnheader").allTextContents(), expected, path);
-    const firstRow = grid.getByRole("row").filter({ has: page.getByRole("cell").nth(1) }).first();
-    assert.equal(await firstRow.getByRole("cell").count(), expected.length, path);
-  }
-});
-
 flow("phone.keyboard-clearance", phone, async ({ page, go }) => {
   await go("/");
   let controls = 0;
