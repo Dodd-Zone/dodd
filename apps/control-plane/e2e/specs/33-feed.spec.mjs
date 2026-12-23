@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { count, expectAccessible, expectKeyboard, expectWidths, focused, links, openedRow, openList, rows } from "../lib/list-page.mjs";
@@ -17,22 +17,30 @@ const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-
 const desktop = { server: "empty", kinds: ["desktop"] };
 const HOMES = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "AGY_HOME", "ANTIGRAVITY_HOME"];
 /** A workspace and its dashboard, with a clock so many hours east of UTC. */
-async function serve(name, east) {
+async function serve(name, east, events = true) {
   const ws = path.join(root, name);
   const homes = Object.fromEntries(HOMES.map((h) => [h, path.join(root, "homes", name, h)]));
   for (const dir of [ws, ...Object.values(homes)]) fs.mkdirSync(dir, { recursive: true });
-  const made = spawnSync(process.execPath, ["--import", "tsx", path.join(app, "e2e", "fixtures", "feed.ts"), ws, homes.CLAUDE_CONFIG_DIR, String(east * 60)], { cwd: app, encoding: "utf8", windowsHide: true });
-  assert.equal(made.status, 0, made.stderr);
+  if (events) {
+    const made = spawnSync(process.execPath, ["--import", "tsx", path.join(app, "e2e", "fixtures", "feed.ts"), ws, homes.CLAUDE_CONFIG_DIR, String(east * 60)], { cwd: app, encoding: "utf8", windowsHide: true });
+    assert.equal(made.status, 0, made.stderr);
+  } else fs.writeFileSync(path.join(ws, "dodd.config.yaml"), "moduleRoots: []\n");
   // In "Etc/GMT-3" the clock is three hours ahead of UTC.
   const TZ = `Etc/GMT${east > 0 ? "-" : "+"}${Math.abs(east)}`;
   return { ws, ...(await startDashboard({ app, env: dashboardEnv({ home: ws, dist: ".next-e2e", extra: { TZ, DODD_WIDGET: "0", ...homes } }) })) };
 }
 let main;
+/** Nothing ever happened there. The suite's own empty workspace gets notes from other specs. */
+let nothing;
 // There it is between 14:00 and 15:00, or from 21:00 UTC on 10 hours earlier: the day has begun, and does not end during the test.
 const NOON = 14 - new Date().getUTCHours();
-before(async () => { main = await serve("main", NOON < -12 ? NOON + 12 : NOON); });
+before(async () => {
+  main = await serve("main", NOON < -12 ? NOON + 12 : NOON);
+  nothing = await serve("nothing", 0, false);
+});
 after(() => {
   main?.stop();
+  nothing?.stop();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
@@ -387,7 +395,7 @@ flow("feed.states", { server: "empty" }, async ({ page, phone, go }) => {
 
   // A workspace where nothing happened yet.
   for (const [address, words] of [["", "No events yet"], ["?since=7d", "Nothing happened in this range"], ["?who=me", "Dodd records who did something only for newer events."]]) {
-    await go(`/activity${address}`);
+    await go(`${nothing.base}/activity${address}`);
     await page.getByText(words, { exact: true }).waitFor();
   }
 
@@ -449,6 +457,74 @@ flow("feed.widths", { ...desktop, timeout: 180_000 }, async ({ page, go }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByRole("button", { name: /^Filters/ }).click();
   await expectNotClipped(page);
+});
+
+// A row that new events pushed out is still there after Back, with the focus, and where it stood.
+for (const n of [3, 15]) flow(`feed.back-to-a-kept-row-${n}`, { server: "empty" }, ({ page, phone, go }) => restoring(async () => {
+  await follow(page, go);
+  await total(page, 50);
+  const link = links(page).nth(44);
+  const id = await link.getAttribute("data-event");
+  await link.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(300); // the browser's own scroll events are over
+  await arrive(page, n, "While reading");
+  const top = await topOf(byEvent(page, id));
+  if (phone) await byEvent(page, id).locator("a").tap();
+  else await byEvent(page, id).locator("a").click();
+  await openedRow(page, ".feed");
+  await page.goBack();
+  const stands = async () => assert.deepEqual([await page.evaluate(() => document.activeElement?.dataset.event), await byEvent(page, id).count() && await topOf(byEvent(page, id))], [id, top]);
+  await eventually(stands);
+  await arrive(page, 1, "After Back");
+  await stands();
+}));
+
+// A job that runs again: its row moves to the top, and whoever reads stays where they are.
+flow("feed.job-again", desktop, async ({ page, go }) => {
+  const other = await serve("again", NOON < -12 ? NOON + 12 : NOON);
+  const child = `import(process.argv[1]).then(({ openRunStore }) => { const s = openRunStore(process.argv[2]); const at = new Date().toISOString(); s.finishRun(s.startRun({ jobName: "daily-brief", trigger: "cron", startedAt: at, scheduledAt: at }), { status: "success", exitCode: 0, durationMs: 1, endedAt: at, costUsd: 0 }); s.close(); })`;
+  const run = () => {
+    const done = spawnSync(process.execPath, ["--import", "tsx", "-e", child, pathToFileURL(path.resolve(app, "../../packages/run-state/src/store.ts")).href, path.join(other.ws, ".dodd", "jobs", "run-state.db")], { cwd: app, encoding: "utf8", windowsHide: true });
+    assert.equal(done.status, 0, done.stderr);
+  };
+  const job = row(page, "daily-brief");
+  const time = () => job.locator("time").getAttribute("datetime");
+  // Each of these leads to a task, so it can have the focus.
+  const comment = (title) => fs.appendFileSync(logOf(other.ws), `${JSON.stringify({ at: new Date().toISOString(), kind: "task.comment", ref: "T-0001", title: `T-0001 ${title}`, detail: "me: noted", actor: "dashboard", via: "page" })}\n`);
+  const place = (el) => el.evaluate((e) => e.isConnected && Math.round(e.getBoundingClientRect().top));
+  try {
+    run();
+    for (const [who, on, stays] of [
+      ["nobody on a row, and it is the first in view", 0, 1],
+      ["the pointer is on it", 2, 0],
+      ["it has the focus", 2, 0],
+      ["the row above it has the focus", 2, 1],
+    ]) {
+      for (let i = 0; i < 20; i++) comment(`${who} ${i}`);
+      await page.mouse.move(5, 5);
+      const follows = page.waitForResponse((r) => r.url().endsWith("/api/feed/events"));
+      await go(`${other.base}/activity`);
+      await follows;
+      const index = await rows(page).evaluateAll((all) => all.findIndex((r) => r.textContent.includes("daily-brief")));
+      await job.evaluate((e, above) => { const page = e.closest(".page-container"); page.scrollTop += e.getBoundingClientRect().top - page.getBoundingClientRect().top - above * e.offsetHeight; }, on);
+      await page.waitForTimeout(300);
+      if (who.startsWith("the pointer")) await job.hover();
+      if (who.startsWith("it has")) await job.locator("a").evaluate((e) => e.focus({ preventScroll: true }));
+      if (who.startsWith("the row above")) await links(page).nth(index - 1).evaluate((e) => e.focus({ preventScroll: true }));
+      const focus = await focused(page);
+      // The first row in view; where that is the job itself, the one after it.
+      const held = await rows(page).nth(index - on + stays).elementHandle();
+      const [was, ran] = [await place(held), await time()];
+      assert.ok(was > 0 && was < 400, `${who}: ${was}`);
+      run();
+      comment(`${who}: and again`);
+      await eventually(async () => assert.notEqual(await time(), ran));
+      assert.equal(await place(held), was, who);
+      if (focus) assert.equal((await focused(page)).split(" ran")[0], focus.split(" ran")[0], who);
+    }
+  } finally {
+    other.stop();
+  }
 });
 
 // A clock on which it is already tomorrow, or still yesterday: the days are its own.

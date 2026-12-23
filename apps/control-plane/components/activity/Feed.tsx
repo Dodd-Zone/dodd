@@ -16,6 +16,7 @@ import { NONE, writeFilters } from "@/lib/filter-params";
 import type { FeedPage } from "@/lib/pages/feed";
 import { feedSpec, filtersOf, isNarrowed, MOST, PAGE, RANGES, readFeedAddress, TYPES, WHO, type FeedValues } from "@/lib/pages/feed-words";
 import type { ListField } from "@/lib/pages/list-spec";
+import type { PageView } from "@/lib/pages/page-view";
 import { dateInZone } from "@/lib/zone-time";
 import { FEED_LAYOUT, FeedRow } from "./FeedRow";
 import { KEPT, readAgain } from "./read-again";
@@ -49,6 +50,9 @@ function useToday(zone: string): string {
   return dateInZone(Date.now(), zone);
 }
 
+/** What was shown for an answer, with the rows that new ones had pushed out: Next keeps the answer for Back, and these rows go with it. */
+const shownFor = new WeakMap<object, PageView<FeedPage>>();
+
 export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   const root = useRef<HTMLDivElement>(null);
   const zone = useWorkspaceZone() ?? "UTC";
@@ -57,7 +61,7 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
   // The kit gets what arrived and not the promise: only one component can wait for the same one.
   const arrived = usePageView<FeedPage>(given, { rows: [], projects: [], read: "", more: false });
   const [seen, setSeen] = useState(arrived);
-  const [view, setView] = useState(arrived?.error ? null : arrived);
+  const [view, setView] = useState(arrived?.error ? null : arrived && (shownFor.get(arrived) ?? arrived));
   const [apart, setApart] = useState<typeof view>(null);
   if (arrived && arrived !== seen) {
     setSeen(arrived);
@@ -65,6 +69,8 @@ export function Feed({ view: given }: { view?: Loading<FeedPage> }) {
     if (next) setView(next);
     setApart(next || arrived.error ? null : arrived);
   }
+
+  useEffect(() => { if (arrived && view && !arrived.error) shownFor.set(arrived, view); }, [arrived, view]);
 
   const values = readFeedAddress(view?.projects ?? [], query);
   const wanted = view ? JSON.stringify(values) : undefined;
