@@ -7,6 +7,7 @@
 // against a fake gh (DODD_GH_BIN).
 import { spawnSync } from 'node:child_process';
 import { runGh } from './gh.mjs';
+import { SMALL_CHANGE } from './review-gate.mjs';
 
 export const COUNCIL_CONTEXT = 'dodd/council';
 export const SHA_RE = /^[0-9a-f]{40}$/;
@@ -57,6 +58,9 @@ export function parseBinding(description) {
   return m ? { pr: Number(m[1]), branch: m[2], baseSha: m[3] } : null;
 }
 
+/** The whole status text for a small change: the words and the binding, nothing else. */
+export const smallChangeText = (pr, baseSha) => `${SMALL_CHANGE}${bindingSuffix(pr, INTEGRATION_BRANCH, baseSha)}`;
+
 /**
  * The current `dodd/council` status of <sha>: { state, description, target_url, creator, creatorId } or null.
  * Read from the list endpoint (newest first, with the creator; the combined status has none):
@@ -84,13 +88,13 @@ export function councilStatusOf(repo, sha, env) {
 //                                 when it equals DODD_COUNCIL_APP_ID (all we can detect cheaply)
 //   DODD_COUNCIL_REPO             owner/name for the scheduled reporter
 // A job run by the scheduler gets the same through its module config (DODD_MODULE_CONFIG: councilAppId,
-// councilAppBotId, councilAppBot, councilAppTokenCommand (a list), councilAuthorAppId, councilRepo); a
+// councilAppBotId, councilAppBot, councilAppTokenCommand (a list), councilAuthorAppId, councilRepo, councilSmallChanges); a
 // variable in the environment wins. The token is never printed or put on a command line: it is read from
 // the command's stdout and handed to gh as GH_TOKEN in the child's environment.
 
 const idOf = (v) => (/^[1-9]\d{0,15}$/.test(String(v ?? '').trim()) ? String(v).trim() : null);
 
-/** { appId, botId, bot, authorAppId, tokenCmd (array or null), repo } from the environment and the module config. */
+/** { appId, botId, bot, authorAppId, tokenCmd (array or null), smallChanges, repo } from the environment and the module config. */
 export function councilConfig(env = process.env) {
   let mod = {};
   try {
@@ -114,6 +118,8 @@ export function councilConfig(env = process.env) {
     bot: String(env.DODD_COUNCIL_APP_BOT || mod.councilAppBot || '').trim() || null,
     authorAppId: idOf(env.DODD_COUNCIL_AUTHOR_APP_ID || mod.councilAuthorAppId),
     tokenCmd,
+    // May the reporter approve small changes without a review (council-small.mjs)? Off unless exactly this is set.
+    smallChanges: env.DODD_COUNCIL_SMALL_CHANGES ? env.DODD_COUNCIL_SMALL_CHANGES === '1' : mod.councilSmallChanges === true,
     repo: String(env.DODD_COUNCIL_REPO || mod.councilRepo || '').trim() || null,
   };
 }
@@ -171,7 +177,7 @@ export function verifyBot(cfg, authEnv) {
 }
 
 /**
- * Is this status a trusted council PASS for PR <pr>? { ok, reason }. Success, created by a user id in
+ * Is this status a trusted approval of PR <pr>, a council PASS or exactly the text of a small change? { ok, reason, small }. Success, created by a user id in
  * `posters` (the council app's bot, trustedPosters()) whose login is not the Actions bot, and bound to this PR into `stage` (its description names
  * them). Fails closed: no allowlist, no creator, no binding, any other state.
  */
@@ -186,7 +192,9 @@ export function trustedCouncilPass(status, posters, pr) {
   if (!b) return { ok: false, reason: 'its dodd/council status is not bound to a PR and base (no "pr=<n> base=stage@<sha>")' };
   if (b.pr !== Number(pr)) return { ok: false, reason: `its dodd/council status was given to PR #${b.pr}, not #${pr}` };
   if (b.branch !== INTEGRATION_BRANCH) return { ok: false, reason: `its dodd/council status was given against ${b.branch}, not ${INTEGRATION_BRANCH}` };
-  return { ok: true, reason: '', binding: b };
+  const small = status.description === smallChangeText(b.pr, b.baseSha);
+  if (!small && !/^PASS\b/.test(status.description)) return { ok: false, reason: 'its dodd/council status is neither a PASS nor the text for a small change' };
+  return { ok: true, reason: '', binding: b, small };
 }
 
 /**
