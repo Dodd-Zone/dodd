@@ -57,7 +57,7 @@ function rankItems(pool: Item[], query: string): Item[] {
 const matches = (q: string, ...fields: (string | undefined)[]) => !q || fields.some((f) => (f || "").toLowerCase().includes(q));
 
 export function Palette({ nav = [] }: { nav?: NavPage[] }) {
-  const { paletteOpen, closePalette, openCapture } = useShellUI();
+  const { paletteOpen, closePalette, openCapture, openFeedback } = useShellUI();
   const router = useRouter();
   const [pool, setPool] = useState<Item[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -131,6 +131,16 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
           },
         },
         { key: "cmd:task", group: "Commands", label: "Add a task", glyph: ">", run: () => go("/tasks") },
+        {
+          key: "cmd:feedback",
+          group: "Commands",
+          label: "Feedback",
+          glyph: ">",
+          run: () => {
+            closePalette();
+            openFeedback();
+          },
+        },
         { key: "cmd:activity", group: "Commands", label: "See what happened today", glyph: ">", run: () => go("/activity?days=1") },
       ];
       out.push(...commands.filter((c) => matches(q, c.label)));
@@ -168,7 +178,7 @@ export function Palette({ nav = [] }: { nav?: NavPage[] }) {
       );
     }
     return out;
-  }, [query, nav, tasks, pool, go, closePalette, openCapture]);
+  }, [query, nav, tasks, pool, go, closePalette, openCapture, openFeedback]);
 
   useEffect(() => {
     setCursor((c) => Math.min(c, Math.max(0, entries.length - 1)));
