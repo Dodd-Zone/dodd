@@ -11,11 +11,11 @@
 /** The routes under app/api. */
 export const ROUTES: readonly string[] = [
   "activation", "activity", "brief", "bulk-read", "counts", "decisions", "decisions/[id]/answer", "decisions/[id]/withdraw", "feed",
-  "feed/events", "feedback", "feedback/[id]", "feedback/[id]/image", "feedback/context", "fs", "health", "health/content", "inbound",
+  "feed/events", "feedback", "feedback/[id]", "feedback/[id]/image", "feedback/context", "fs", "health", "health/content", "health/events", "health/problem", "inbound",
   "inbound/archive", "inbox", "inbox/archive", "inbox/events", "inbox/note", "inbox/triage", "install/update", "items", "items/create",
   "items/link", "items/move-inbox", "items/preview", "items/render", "jobs", "jobs/[name]", "jobs/[name]/enabled", "jobs/[name]/note",
   "jobs/[name]/schedule", "jobs/[name]/trigger", "jobs/pause", "knowledge-updates", "lessons", "lessons/[id]", "lessons/candidates",
-  "library/events", "links/repair", "missions/events", "missions/move", "missions/record", "next-steps/task", "packs/[id]/enabled",
+  "library/events", "missions/events", "missions/move", "missions/record", "packs/[id]/enabled",
   "project-context", "projects/[key]", "projects/[key]/app/actions", "projects/[key]/app/capabilities", "projects/[key]/app/grants",
   "projects/[key]/assets/logo", "projects/[key]/documents/[tab]", "projects/[key]/feeds", "projects/[key]/settings", "projects/[key]/worktrees", "proposals", "pulse",
   "reports", "reports/read", "reports/render", "review/ask-for-changes", "review/history", "review/item", "review/queue", "review/record",
