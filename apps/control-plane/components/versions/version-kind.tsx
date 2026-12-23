@@ -49,12 +49,12 @@ function Said({ version: { row, kind, why, words, asOf }, away }: { version: Sho
   // The switch says something else than what was read: the next reading is on its way.
   if (after.row !== row) return null;
   if (kind === "off") return <InlineAlert tone="info" text={`This pack is turned off. It keeps its settings, caches and history, and shows no pages and runs no jobs until it is turned on again.${away ? " Its switch is in Versions and updates." : ""}`} action={back} />;
-  if (kind === "held") return <InlineAlert tone="warning" text={`This pack is installed, and it does not run. ${why ?? ""}`.trim()} sources={words ? [{ name: "The check", reason: words }] : undefined} action={back} />;
-  if (kind === "unread") return <InlineAlert tone="warning" text={`This pack is installed, and what it holds is not loaded. ${why ?? ""}`.trim()} action={back} />;
+  if (kind === "held") return <InlineAlert tone="warning" text={`This pack is installed, and it does not run. ${why ?? ""}`.trim()} sources={words} action={back} />;
+  if (kind === "unread") return <InlineAlert tone="warning" text={`This pack is installed, and what it holds is not loaded. ${why ?? ""}`.trim()} sources={words} action={back} />;
   return row.reasons.length ? <InlineAlert tone="warning" text={`${row.reasons.join(". ")}.`} /> : null;
 }
 
-function Jobs({ version: { row, jobs, asOf }, ...at }: { version: Shown } & At) {
+function Jobs({ version: { packId, jobs, asOf }, ...at }: { version: Shown } & At) {
   const timeZone = useWorkspaceZone() ?? "UTC";
   const now = Date.parse(asOf);
   if (jobs && !jobs.length) return null;
@@ -62,7 +62,7 @@ function Jobs({ version: { row, jobs, asOf }, ...at }: { version: Shown } & At) 
     <PanelSection title="Jobs" {...at}>
       {jobs ? (
         <>
-          <RowList label="Jobs"><Row as={Link} href={`/system?source=${encodeURIComponent(row.id)}`} title={`${jobs.filter((j) => j.enabled).length} of ${jobs.length} on`} {...onward} /></RowList>
+          <RowList label="Jobs"><Row as={Link} href={`/system?source=${encodeURIComponent(packId ?? "")}`} title={`${jobs.filter((j) => j.enabled).length} of ${jobs.length} on`} {...onward} /></RowList>
           <Disclosure className="dodd-stream" label="Each job" count={jobs.length}>
             <RowList label="Each job" layout={{ cells: [{ width: 88, end: true }], status: 72 }}>
               {jobs.map((j) => (
@@ -80,14 +80,14 @@ function Jobs({ version: { row, jobs, asOf }, ...at }: { version: Shown } & At) 
   );
 }
 
-function Details({ version: { row, kind, dir, modules }, level }: { version: Shown } & At) {
+function Details({ version: { packId, kind, dir, modules }, level }: { version: Shown } & At) {
   const Name = level === 2 ? "h3" : "h4";
   return dir ? (
     <div className="dodd-panel-section">
       <Disclosure className="dodd-version-details" label="Details" level={level} detail={modules.length ? "Folder, settings, secrets" : undefined} defaultOpen={kind !== "pack"}>
         <dl className="dodd-facts">
           <div><dt>Folder</dt><dd><Path path={dir} /></dd></div>
-          <div><dt>Id</dt><dd><code>{row.id}</code></dd></div>
+          <div><dt>Id</dt><dd><code>{packId}</code></dd></div>
         </dl>
         {modules.map((m) => (
           <section key={m.name} aria-label={`Module ${m.name}`}>

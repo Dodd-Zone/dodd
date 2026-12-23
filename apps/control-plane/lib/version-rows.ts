@@ -108,8 +108,9 @@ export interface PlacedRow {
 /**
  * `s` is null when the versions could not be read: the packs are listed all the same, with the version that they name themselves.
  * `names`: what a pack calls itself, by its folder in lower case. `checkUnread`: there was a release check, and its file can't be read.
+ * `contentsRead`: `packs` are all that are loaded, so one that is on and not among them has nothing loaded.
  */
-export function placedRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, checkUnread = false }: { names?: Record<string, string>; checkUnread?: boolean } = {}): PlacedRow[] {
+export function placedRows(s: InstallStatus | null, states: PackStateRow[], packs: Pick<PackInfo, "id" | "dir" | "version">[] = [], facts: Record<string, PackFacts> = {}, now?: number, { names = {}, checkUnread = false, contentsRead = false }: { names?: Record<string, string>; checkUnread?: boolean; contentsRead?: boolean } = {}): PlacedRow[] {
   /** A newer release that the checkout's own tags show wins over an older check. */
   const newest = (name: string, newer: string | null): Pick<VersionRow, "newest" | "newestNote"> => {
     const r = s?.lastCheck?.repos.find((x) => same(x.name, name));
@@ -154,7 +155,7 @@ export function placedRows(s: InstallStatus | null, states: PackStateRow[], pack
       installed: release?.version ?? st?.version ?? info?.version ?? null,
       ...(release ? newest(release.name, release.newerRelease) : { newest: null, newestNote: null }),
       newer: Boolean(release?.newerRelease),
-      ...(st && st.state !== "active" ? stopped(st) : here),
+      ...(st && st.state !== "active" ? stopped(st) : contentsRead && !info ? { ...here, reasons: ["What it holds is not loaded", ...here.reasons] } : here),
       facts: has ? [has.pages ? counted(has.pages, "page") : "", has.jobs === null ? "jobs not known" : has.jobs ? `${has.jobsOn} of ${counted(has.jobs, "job")} on` : ""].filter(Boolean).join(" · ") || null : null,
       switch: st?.switchable ? { state: st.state, blocked: st.switchBlocked } : null,
     });

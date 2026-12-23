@@ -516,11 +516,3 @@
 /* Title over its reason; the reason (a warning or an error) wraps in full. */
 .att-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .att-reason { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
-
-/* ---- Copy a long value (components/primitives/CopyValue.tsx) ---- */
-.c-copy { display: inline-flex; align-items: center; gap: 6px; min-width: 32px; min-height: 32px; margin-left: 6px; padding: 0 6px; vertical-align: middle; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--fg-3); font: inherit; font-size: var(--text-meta); cursor: pointer; }
-.c-copy:hover { color: var(--fg); border-color: var(--line); }
-.c-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Empty, it takes no room; it stays in the accessibility tree so "Copied" is announced. */
-.c-copy-note:empty { margin-left: -6px; }
-@media (max-width: 760px) { .c-copy { min-width: 44px; min-height: 44px; justify-content: center; } }

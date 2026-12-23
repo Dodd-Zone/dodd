@@ -25,13 +25,15 @@ export interface VersionRecord {
   kind: "core" | "pack" | "off" | "held" | "unread";
   /** What it says of itself. */
   description: string | null;
-  /** Why it does not run, or is not loaded. */
+  /** Why it does not run, or is not loaded, in a sentence. */
   why: string | null;
-  /** The words of the check about it, where `why` is a sentence of ours. */
-  words: string | null;
+  /** The words of the check about it. */
+  words: { name: string; reason: string }[];
   release: Detail[];
   /** Null for the core. */
   dir: string | null;
+  /** The id that the pack gives itself; that of its row can end with a number, when two have one name. */
+  packId: string | null;
   pages: { id: string; label: string; description?: string; href: string }[];
   /** Null: they could not be read. */
   jobs: PackJob[] | null;
@@ -59,7 +61,7 @@ export function coreRelease(row: VersionRow, s: InstallStatus | null): Detail[] 
 const shown = (value: unknown): string => (value === undefined || value === null || value === "" ? "Not set" : typeof value === "string" ? value : JSON.stringify(value));
 
 export const loadVersion = recordLoader<VersionRecord>("This version", async (id) => {
-  const { s, placed, packAt, unread, contentsRead, jobs, config, hiding } = await readVersions();
+  const { s, placed, packAt, unread, contentsRead, jobs, config, hiding } = await readVersions({ withMigrations: false });
   const place = placeOf(placed, id);
   if (!place) {
     // A pack that is installed is not in the list either while the settings, or its folder, can't be read.
@@ -68,29 +70,32 @@ export const loadVersion = recordLoader<VersionRecord>("This version", async (id
     return null;
   }
   const { row, dir } = place;
-  const none = { description: null, why: null, words: null, dir: null, pages: [], jobs: [], modules: [] };
+  const none = { description: null, why: null, words: [], dir: null, packId: null, pages: [], jobs: [], modules: [] };
   /** Only what concerns this one: that another pack can't be read is on the page. */
   const concerning = (its: (of: UnreadSource["of"]) => boolean) => unread.filter(({ of }) => of === "all" || its(of)).map(({ name, reason }) => ({ name, reason }));
   if (dir === null) return { ...none, row, kind: "core", release: coreRelease(row, s), partial: concerning(() => false) };
 
-  const { state, pack, release, faults } = packAt(id, dir);
+  const { state, pack, release, faults } = packAt(dir);
   const stopped = state && state.state !== "active" ? state : null;
+  /** Its checkout can't be read, so nobody knows whether it is one of a release. */
+  const own = unread.some(({ of }) => typeof of === "object" && sameFolder(of.dir, dir));
   const base = {
     ...none,
     row,
     dir,
+    packId: state?.id ?? pack?.id ?? identityOf(dir).id,
     description: identityOf(dir).description ?? null,
-    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Release", value: release ? releaseText(release) : sentence(releaseTagText(null)) }, { label: "Updates", value: "With the core and every other pack, in one update" }],
+    release: [{ label: "Installed", value: row.installed ?? "Not known" }, newest(row), { label: "Release", value: release ? releaseText(release) : s && !own ? sentence(releaseTagText(null)) : "Not known" }, { label: "Updates", value: "With the core and every other pack, in one update" }],
     partial: concerning((of) => of === "packs" || (of === "running" && !stopped) || (typeof of === "object" && sameFolder(of.dir, dir))),
   };
   if (stopped) {
     if (isPackOff(stopped)) return { ...base, kind: "off" };
     const why = stopped.reasons.map((r) => whyStopped(r, "It can't be loaded.").replace(/[.]?$/, ".")).join(" ");
-    return { ...base, kind: "held", why: why || null, words: stopped.reasons.map((r) => bare(r.message)).join(" ") || null };
+    return { ...base, kind: "held", why: why || null, words: stopped.reasons.map((r) => ({ name: "The check", reason: bare(r.message) })) };
   }
   if (!pack) {
-    const why = faults.length ? faults.map((f) => (f.reason.includes(f.name) ? f.reason : `${f.name}: ${f.reason}`)).join(" ") : `The full check says why: ${FULL_CHECK} in the folder of the core.`;
-    return { ...base, kind: "unread", why: contentsRead ? why : null };
+    const why = faults.length ? "A file of it can't be used. Correct what Details names." : `The full check says why: ${FULL_CHECK} in the folder of the core.`;
+    return { ...base, kind: "unread", why: contentsRead ? why : null, words: faults };
   }
   return {
     ...base,

@@ -3,10 +3,12 @@
 //   - every kind of row: the core, a pack that runs, one that is off, one that does not fit this core, one that is not loaded, none;
 //   - a pack has its own settings only, and of its secrets the names and no value;
 //   - the list and the open row say the same, and the list sends neither a folder nor a setting;
-//   - of two packs with one name, each address opens its own.
+//   - of two packs with one name, each address opens its own;
+//   - a pack that moduleRoots names through a link is one pack, with everything it holds.
 // Each source broken once is in versions-sources.selftest.ts, the browser in e2e/specs/36-versions-list.spec.mjs.
 //   node --conditions=react-server --import tsx scripts/version-record.selftest.ts   (from apps/control-plane)
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
@@ -44,8 +46,22 @@ before(async () => {
   pack("fx-off");
   pack("fx-ahead", { host: ">=9.0.0" });
   pack("fx-damaged", { module: "name: 5\n" });
+  // As an installed release is: its folder has the version in its name, and moduleRoots names a link to it.
+  const release = path.join(ws, "releases", "fx-linked@1.0.0");
+  put("releases/fx-linked@1.0.0/package.json", '{ "name": "fx-linked", "version": "1.0.0", "private": true }\n');
+  put("releases/fx-linked@1.0.0/dodd.pack.yaml", "schema: dodd.pack/1\nid: fx-linked\nversion: 1.0.0\npackApi: 1\nhost:\n  core: \">=0.41.0 <1.0.0\"\n");
+  put("releases/fx-linked@1.0.0/modules/fx-linked/dodd.module.yaml", "name: fx-linked\nconfig:\n  colour: { default: grey }\n");
+  fs.cpSync(path.join(ws, "packs", CONTRACT_PACK_ID, "modules", "fx-notes", "jobs", "notes-digest"), path.join(release, "modules", "fx-linked", "jobs", "linked-digest"), { recursive: true });
+  const job = path.join(release, "modules", "fx-linked", "jobs", "linked-digest", "config.yaml");
+  fs.writeFileSync(job, fs.readFileSync(job, "utf8").replaceAll("notes-digest", "linked-digest"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", release, "-c", "user.name=Fixture", "-c", "user.email=fixture", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { stdio: "ignore", windowsHide: true });
+  git("init", "--quiet");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "Release 1.0.0");
+  git("tag", "v1.0.0");
+  fs.symlinkSync(release, path.join(ws, "packs", "fx-linked"), "junction");
   put(".env", `FX_READER_TOKEN=${VALUE}\n`);
-  put("dodd.config.yaml", `moduleRoots:\n${[CONTRACT_PACK_ID, "fx-reader", "fx-plain", "fx-off", "fx-ahead", "fx-damaged"].map((name) => `  - packs/${name}/modules\n`).join("")}`);
+  put("dodd.config.yaml", `moduleRoots:\n${[CONTRACT_PACK_ID, "fx-reader", "fx-plain", "fx-off", "fx-ahead", "fx-damaged", "fx-linked"].map((name) => `  - packs/${name}/modules\n`).join("")}`);
   writeMachineFile(ws, "version: 1\npackOverrides:\n  fx-off: { enabled: false }\n");
   registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
   ({ loadVersion } = await import("../lib/pages/version"));
@@ -75,7 +91,7 @@ test("every row opens, says what the list says, and has its own kind", async () 
     assert.deepEqual(record.row, row, `${row.id}: the same as in the list`);
     kinds[row.id] = record.kind;
   }
-  assert.deepEqual(kinds, { core: "core", [CONTRACT_PACK_ID]: "pack", "fx-reader": "pack", "fx-plain": "pack", "fx-off": "off", "fx-ahead": "held", "fx-damaged": "unread" });
+  assert.deepEqual(kinds, { core: "core", [CONTRACT_PACK_ID]: "pack", "fx-reader": "pack", "fx-plain": "pack", "fx-off": "off", "fx-ahead": "held", "fx-damaged": "unread", "fx-linked": "pack" });
   const sent = JSON.stringify(page);
   for (const text of [path.basename(ws), "FX_READER_TOKEN", "fx-reader/modules"]) assert.ok(!sent.includes(text), `the list does not send ${text}`);
 });
@@ -97,6 +113,15 @@ test("a pack that runs: what it says of itself, its pages, jobs, settings and th
   for (const other of ["FX_READER_TOKEN", "limit", "notes-digest"]) assert.ok(!plain.includes(other), `nothing of another pack: ${other}`);
 });
 
+test("a pack behind a link is one row, and its address opens what it holds", async () => {
+  const { rows } = await loadVersionsPage();
+  assert.deepEqual(rows.filter((r) => r.id.startsWith("fx-linked")).map((r) => [r.id, r.installed]), [["fx-linked", "1.0.0"]]);
+  const linked = await loadVersion("fx-linked");
+  assert.deepEqual([linked.kind, linked.jobs?.map((j) => j.name), linked.modules.map((m) => m.config)], ["pack", ["linked-digest"], [[{ name: "colour", value: "grey" }]]]);
+  assert.match(fact(linked, "Release") ?? "", /^At v1\.0\.0, no local changes$/);
+  assert.deepEqual([linked.packId, linked.partial], ["fx-linked", []]);
+});
+
 test("a pack that does not run says why, and keeps its folder and its version", async () => {
   const off = await loadVersion("fx-off");
   assert.deepEqual([off.pages, off.jobs, off.modules], [[], [], []]);
@@ -104,12 +129,15 @@ test("a pack that does not run says why, and keeps its folder and its version", 
   const ahead = await loadVersion("fx-ahead");
   assert.match(ahead.why ?? "", /^It is made for core >=9\.0\.0, and this is \d+\.\d+\.\d+\.$/);
   assert.equal(ahead.why, `${ahead.row.reasons.join(". ")}.`, "in the words of its row");
-  assert.match(ahead.words ?? "", /outside the tested range >=9\.0\.0/, "and those of the check");
-  assert.deepEqual([off.why, off.words], [null, null], "the owner turned it off, and that is all");
+  assert.match(ahead.words[0]!.reason, /outside the tested range >=9\.0\.0/, "and those of the check");
+  assert.deepEqual([off.why, off.words], [null, []], "the owner turned it off, and that is all");
   const damaged = await loadVersion("fx-damaged");
-  assert.match(damaged.why ?? "", /fx-damaged/);
+  assert.equal(damaged.why, "A file of it can't be used. Correct what Details names.");
+  assert.match(JSON.stringify(damaged.words), /fx-damaged/);
+  assert.equal(damaged.row.reasons[0], "What it holds is not loaded", "in its row too");
+  assert.ok(!off.row.reasons.concat(ahead.row.reasons).includes("What it holds is not loaded"), "those that do not run say why instead");
   for (const record of [off, ahead, damaged]) assert.equal(fact(record, "Installed"), "1.0.0");
-  assert.ok(!`${ahead.why}${ahead.words}${damaged.why}`.includes(path.basename(ws)), "without the folders of this PC");
+  assert.ok(!JSON.stringify([ahead.why, ahead.words, damaged.why, damaged.words]).includes(path.basename(ws)), "without the folders of this PC");
 });
 
 test("the core, and one that is not there", async () => {

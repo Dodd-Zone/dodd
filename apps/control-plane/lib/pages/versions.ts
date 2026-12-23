@@ -8,7 +8,7 @@ import { loadedPacks, type LoadedPacks } from "@/lib/data/pack-about";
 import { getInstallStatus, type InstallStatus } from "@/lib/data/install";
 import { identityOf } from "@/lib/data/packs";
 import { recheckContributions } from "@/lib/data/contributions";
-import { bare, versionSources, type Concerns, type UnreadSource } from "@/lib/data/version-sources";
+import { bare, real, versionSources, type Concerns, type UnreadSource } from "@/lib/data/version-sources";
 import { packStates, type PackStateRow } from "@/lib/pack-state";
 import { entriesOf } from "@/lib/readable-roots";
 import { unreleasedEmptyText, unreleasedRows } from "@/lib/unreleased";
@@ -45,8 +45,8 @@ export const FULL_CHECK = "node ops/scripts/doctor.mjs --ws <workspace>";
 const inside = (dir: string, file: string) => !path.relative(dir, file).startsWith("..") && !path.isAbsolute(path.relative(dir, file));
 const NOTHING: LoadedPacks = { packs: [], jobs: {}, config: {}, facts: {}, jobsError: null, problems: [] };
 
-/** Everything that the list and an open row are made of. It throws only when none of its three parts could be read. */
-export async function readVersions() {
+/** Everything that the list and an open row are made of. It throws only when none of its three parts could be read. An open row does without the migrations, which start a program of their own. */
+export async function readVersions({ withMigrations = true } = {}) {
   recheckContributions(); // Retry after a repair shows it at once
   const unread: UnreadSource[] = [];
   const read = async <T,>(of: Concerns, name: string, use: string, work: () => T | Promise<T>): Promise<T | null> => {
@@ -57,13 +57,17 @@ export async function readVersions() {
       return null;
     }
   };
-  const s: InstallStatus | null = await read("all", "Installed versions", `Versions, migrations and the update history are missing. Run ${FULL_CHECK} in the core for the full check.`, getInstallStatus);
+  // The readers name the folder of one pack in different ways, where moduleRoots names a link to it. From here on it is the real one.
+  const at = <T extends { dir: string }>(packs: T[]) => packs.map((p) => ({ ...p, dir: path.normalize(real(p.dir)) }));
+  const status: InstallStatus | null = await read("all", "Installed versions", `Versions, migrations and the update history are missing. Run ${FULL_CHECK} in the core for the full check.`, () => getInstallStatus({ withMigrations }));
+  const s = status && { ...status, packs: at(status.packs) };
   const statesRead: PackStateRow[] | null = await read("packs", "Pack states", "Which packs are on is not known, so none can be switched here. Check .dodd/machine.yaml, then retry.", () => packStates(ROOT, WORKSPACE_ROOT));
   const loaded = await read("running", "Pack contents", "Pages and jobs of the packs are missing.", loadedPacks);
   if (unread.length === 3) throw new Error(unread[0]!.reason);
-  const states = statesRead ?? [];
-  const { packs, jobs, config, facts, jobsError, problems: found } = loaded ?? NOTHING;
+  const states = at(statesRead ?? []);
+  const { packs: loadedAt, jobs, config, facts, jobsError, problems: found } = loaded ?? NOTHING;
   if (jobsError) unread.push({ of: "running", name: "Jobs", reason: `Which jobs the packs have, and which of them are on, is not known. The system says: ${bare(jobsError)}` });
+  const packs = at(loadedAt);
   const sources = versionSources(s, [...states, ...packs].map((p) => p.dir));
   const { roots } = sources;
   unread.push(...sources.errors);
@@ -80,18 +84,19 @@ export async function readVersions() {
     const { id, label } = identityOf(dir);
     return label === id ? [] : [[dir.toLowerCase(), label]];
   }));
-  const placed = placedRows(s, states, packs, facts, now, { names, checkUnread: Boolean(sources.unread.check) });
+  const placed = placedRows(s, states, packs, facts, now, { names, checkUnread: Boolean(sources.unread.check), contentsRead: loaded !== null });
 
   /** What is known of the pack in a row. */
-  const packAt = (id: string, dir: string) => {
+  const packAt = (dir: string) => {
+    const id = identityOf(dir).id; // that of its row can end with a number
     const here = (p: { dir: string }) => p.dir.toLowerCase() === dir.toLowerCase();
-    const own = roots.filter((r) => inside(dir, r)).flatMap((r) => entriesOf(r) ?? []);
+    const own = roots.filter((r) => inside(dir, real(r))).flatMap((r) => entriesOf(r) ?? []);
     return {
       state: states.find(here),
       pack: packs.find(here),
       release: s?.packs.find(here),
       /** Its modules and jobs that are not loaded, because a file of them is not right. */
-      faults: problems.filter((p) => p.module === id || own.includes(p.module) || (p.file && inside(dir, p.file))).map((p) => ({ name: p.module, reason: p.message })),
+      faults: problems.filter((p) => p.module === id || own.includes(p.module) || (p.file && inside(dir, real(p.file)))).map((p) => ({ name: p.module, reason: p.message })),
     };
   };
   return {

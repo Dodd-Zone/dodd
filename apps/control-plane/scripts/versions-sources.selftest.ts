@@ -79,7 +79,7 @@ async function main() {
     const names = (page: Page) => [...page.partial.map((p) => p.name), ...(page.install?.alerts ?? []).flatMap((a) => [a.text, ...(a.sources ?? []).map((s) => `${s.name} ${s.reason}`)])].join("\n");
     const opened = async (): Promise<Open> => Object.fromEntries(await Promise.all(["core", ...PACKS].map(async (id) => [id, await loadVersion(id)] as const)));
     /** What an open row says of a source. */
-    const heard = (r: Open[string]) => JSON.stringify([r.partial, r.error?.reason, r.missing, r.kind, r.why]);
+    const heard = (r: Open[string]) => JSON.stringify([r.partial, r.error?.reason, r.missing, r.kind, r.why, r.words]);
     /** Everything that hangs on the sources, without what the clock changes. */
     const shape = (page: Page) => JSON.stringify([page.rows, page.install, page.packsRead, page.checkedAt, page.checkUnread, page.partial, page.counts]);
     const canDeny = process.platform !== "win32" && process.getuid?.() !== 0;
@@ -170,6 +170,9 @@ async function main() {
 
     const sources: Source[] = [
       { rel: "dodd.config.yaml", junk: "moduleRoots: 5\n", named: /dodd\.config\.yaml/, empty: ["missing"], all: true, of: PACKS, never: (p) => { assert.equal(p.packsRead, false, "never \"No pack is installed\""); noAdvice(p); } },
+      // The line that can't be read holds a setting: the place is said, and never the line.
+      { rel: "dodd.config.yaml", junk: 'modules:\n  fx-charts:\n    config:\n      apiKey: "value-of-fx-charts" oops\n', named: /dodd\.config\.yaml/, empty: ["missing"], all: true, of: PACKS, never: (p, open) => { assert.ok(!JSON.stringify([p, open]).includes("value-of-fx-charts"), "no setting in the message"); assert.match(names(p), /not valid YAML at line 4, column \d+\./); } },
+      { rel: `${GIT_AT}/dodd.pack.yaml`, named: /dodd\.pack\.yaml/, empty: ["missing"], of: [GIT], never: (p, open) => { assert.equal(row(p, GIT)?.state.label, "Unavailable", "held, and never on"); assert.equal(open[GIT]!.kind, "held"); } },
       ...[`${GIT_AT}/modules`, "packs/fx-off/modules"].map((rel): Source => ({ rel, folder: true, named: /the folder of fx-/, of: [rel.includes("fx-off") ? "fx-off" : GIT], never: (p) => { assert.equal(p.packsRead, false); noAdvice(p); } })),
       { rel: ".dodd/machine.yaml", junk: "version: 1\npackOverrides: [\n", named: /\.dodd\/machine\.yaml/, empty: ["missing"], all: true, of: PACKS, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable", "held, and never on"); noAdvice(p); } },
       { rel: "dodd.packs.lock.json", named: /dodd\.packs\.lock\.json/, empty: ["missing"], all: true, of: PACKS, never: (p) => { assert.equal(row(p, CONTRACT_PACK_ID)?.state.label, "Unavailable"); noAdvice(p); } },

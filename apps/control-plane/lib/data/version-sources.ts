@@ -35,6 +35,16 @@ export function bare(text: string): string {
     .split("\n")[0]!;
 }
 
+/**
+ * Why the settings are not valid. The YAML parser quotes the line that it can't read, and a setting of any module can stand in it: only the
+ * place is said. A key of the wrong kind is named without its value.
+ */
+function notValid(error: string): string {
+  if (error.startsWith("Invalid ")) return bare(error.replace(/\n\s*/g, " "));
+  const place = /at line (\d+), column (\d+)/.exec(error);
+  return place ? `It is not valid YAML at line ${place[1]}, column ${place[2]}.` : "It is not valid YAML.";
+}
+
 /** Why a file of the state folder can't be used; null when it can, or was never written. */
 function broken(rel: string, fits: (v: Record<string, unknown>) => boolean): string | null {
   try {
@@ -71,7 +81,8 @@ function shut(dir: string): boolean {
     return !["ENOTDIR", "ENOENT"].includes((err as NodeJS.ErrnoException).code ?? "");
   }
 }
-const real = (dir: string) => {
+/** Where a folder really is: moduleRoots may name a link to the folder of a release. */
+export const real = (dir: string): string => {
   try {
     return fs.realpathSync.native(dir);
   } catch {
@@ -99,7 +110,7 @@ export function versionSources(s: InstallStatus | null, dirs: string[]) {
   const settings = error ?? denied;
   // What was read is kept until the file is saved again, and its rights are no part of that (packages/job-config).
   if (denied && !error) say("packs", "dodd.config.yaml", "The settings of this workspace can't be read any more. What stands here is from the last time they could. Allow this user to read the file, then retry.", denied);
-  else if (settings) say("packs", "dodd.config.yaml", "The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry.", bare(settings.replace(/\n\s*/g, " ")));
+  else if (settings) say("packs", "dodd.config.yaml", "The settings of this workspace are not valid, so its packs are not loaded. Correct the file, then retry.", denied ? bare(denied) : notValid(settings));
   const roots = jobSources(ROOT, WORKSPACE_ROOT).moduleRoots.slice(1); // the first is the core's own
   const missing = roots.filter((dir) => !entriesOf(dir));
   for (const dir of missing) {
