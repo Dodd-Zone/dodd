@@ -31,7 +31,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when the rows around it change
 
   // The panel of the record before gives the focus back a moment after it is gone (lib/use-modal-focus.ts), so the row that was stepped
-  // to takes it after that, unless another step came first or the focus has gone on, such as with Enter into the record.
+  // to takes it after that, unless another step came first or the focus has gone on, such as with Enter into the record. A dialog that has
+  // opened by then, such as the question about typed text, keeps the focus: Enter is meant for it. It gives the focus back when it closes.
   const stepped = useRef<string>(null);
   useEffect(() => {
     if (!drawn || stepped.current !== id) return;
@@ -40,12 +41,12 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
       if (stepped.current !== id) return;
       stepped.current = null;
       const here = document.activeElement;
-      if (!here || here === document.body || list.current?.contains(here)) row?.focus({ preventScroll: true });
+      if (!dialogOpen() && (!here || here === document.body || list.current?.contains(here))) row?.focus({ preventScroll: true });
     }, 0);
   }, [id, drawn]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each step
 
   const press = (e: KeyboardEvent) => {
-    if (!record || e.defaultPrevented || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+    if (!record || e.defaultPrevented || dialogOpen()) return;
     const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
     if (!arrow && e.key !== "j" && e.key !== "k") return;
     const here = document.activeElement;
@@ -78,4 +79,8 @@ export function useListSteps(list: RefObject<HTMLElement | null>, record: OpenRe
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, [steps]);
+}
+
+function dialogOpen() {
+  return document.querySelector('[aria-modal="true"], dialog[open]') !== null;
 }
