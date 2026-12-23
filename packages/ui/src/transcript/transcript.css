@@ -83,6 +83,7 @@
 .dodd-transcript mark[data-now] { background: var(--dodd-color-amber); color: var(--dodd-color-canvas); }
 
 .dodd-transcript [data-part='fold'] {
+  position: relative;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -91,7 +92,7 @@
   max-width: 100%;
   min-height: calc(var(--dodd-size-control) + var(--dodd-space-xs));
   margin: 0;
-  padding: var(--dodd-space-xs) var(--dodd-space-md);
+  padding: var(--dodd-space-xs) calc(var(--dodd-space-md) + var(--dodd-size-icon-sm) + var(--dodd-space-sm)) var(--dodd-space-xs) var(--dodd-space-md);
   border: var(--_line);
   border-radius: var(--dodd-radius-md);
   background: var(--dodd-color-sidebar);
@@ -101,6 +102,8 @@
   cursor: pointer;
 }
 .dodd-transcript [data-part='words'] { min-width: 0; overflow-wrap: anywhere; }
+/* It stays at the end when the words need a second line. */
+.dodd-transcript [data-part='fold'] > svg { position: absolute; inset-block: 0; inset-inline-end: var(--dodd-space-md); margin-block: auto; }
 .dodd-transcript [data-part='fold'][aria-expanded='true'] > svg { transform: rotate(90deg); }
 .dodd-transcript [data-part='failed'],
 .dodd-transcript [data-state='failed'] > [data-part='state'] { color: var(--dodd-color-coral); }

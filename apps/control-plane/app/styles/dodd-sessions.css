@@ -36,7 +36,7 @@
 .dodd-page[data-list='sessions'] > [data-part='panel'] > .dodd-panel { --panel-width: 760px; --transcript-top: var(--_header, 0px); }
 .dodd-panel-section.dodd-session-fold { padding-block: var(--dodd-space-lg) 0; border-top-width: 0; }
 .dodd-session-fold .dodd-panel-section { --_inside: 0px; --_outside: 0px; margin-top: var(--dodd-space-lg); padding-block: var(--dodd-space-lg) 0; }
-.dodd-session-facts dd { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
+.dodd-session-facts dd, .dodd-session-facts .dodd-time { color: var(--dodd-color-text); font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 
 /* On a phone it is the page, below the top bar (57px with its line). */
 @media (max-width: 760px) {
