@@ -45,7 +45,7 @@ flow("review.history", both, async ({ page, phone, go, shot }) => {
   assert.equal(await rows(page).count(), 50);
   assert.match(await links(page).first().textContent(), /retry policy|another port/, "newest first");
   const whole = (await row(page, "Ship the ORBIT rate table").innerText()).replace(/\s+/g, " ");
-  for (const words of ["Answered", "Question", "3h ago", "ORBIT"]) assert.ok(whole.includes(words), `${words} in “${whole}”`);
+  for (const words of [/^Answered Question/, /3h ago ORBIT$/]) assert.match(whole, words);
   for (const [title, outcome] of [["rerun the full suite", "Rejected"], ["Pause the ATLAS sync", "Withdrawn"], ["flaky date parser", "Sent as an issue"], ["Board columns", "Kept"], ["retry policy", "Applied"], ["another port", "Declined"], ["Quote the path twice", "Merged"]]) assert.ok((await row(page, title).innerText()).includes(outcome), `${title}: ${outcome}`);
   assert.match(await row(page, "rerun the full suite").innerText(), /\bMe\b/);
   assert.doesNotMatch(await row(page, "Pause the ATLAS sync").innerText(), /\bMe\b/, "nobody is named where the store doesn't say");
@@ -120,6 +120,8 @@ flow("review.history-item", both, async ({ page, phone, go, shot }) => {
 flow("review.history-restore", desktop, async ({ page, go, shot }) => {
   const writes = watchWrites(page), guide = fileOf(ws, "content/projects/orbit/guide.md"), now = fs.readFileSync(guide, "utf8");
   await go(at(applied));
+  await compare(page).waitFor();
+  await settled(page);
   await compare(page).click();
   await panel(page).getByText("Deliveries retry up to 6 times.").first().waitFor();
   await panel(page).getByText("Rule 4 of the guide.").first().waitFor();
@@ -156,6 +158,8 @@ flow("review.history-open", desktop, async ({ page, go }) => {
   const file = `.dodd/decisions/${id.split(":")[1]}.json`;
   put(ws, file, { ...JSON.parse(fs.readFileSync(fileOf(ws, file), "utf8")), answer: { choice: "Yes", at: ago(1) } });
   await go(`${dashboard.base}/review?item=${encodeURIComponent(id)}`);
+  await panel(page).getByRole("link", { name: "Open in History" }).waitFor();
+  await settled(page);
   await panel(page).getByRole("link", { name: "Open in History" }).click();
   await page.waitForURL(/tab=history/);
   await heading(page).filter({ hasText: "Fern, now or later?" }).waitFor();

@@ -43,9 +43,9 @@
 .rq-approve { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--dodd-space-sm) var(--dodd-space-md); }
 .rq-approve > span:last-child { flex: 1 1 240px; }
 
-/* The history: the outcome before the kind, as wide on every row where there is room. */
+/* The history: the outcome before the kind, in columns where the rows are lines, one beside the other on a card. */
 .rq-outcome { display: flex; align-items: center; gap: var(--dodd-space-sm); min-width: 0; }
-.rq-outcome > .dodd-status { flex: 0 0 136px; }
+@container (width > 750px) { .rq-outcome > .dodd-status { flex: 0 0 136px; } }
 .rq-restore { display: grid; gap: var(--dodd-space-md); }
 .rq-restore > [data-part='press'] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm) var(--dodd-space-md); }
 .rq-restore > [data-part='press'] > p { flex: 1 1 200px; }

@@ -128,7 +128,7 @@ export async function addLeftovers(ws, sources = ["ports", "hosts", "runbook"]) 
 /** Everything decided: one of each kind and way, and `older` questions before them. */
 export async function addDecided(ws, { older = 60 } = {}) {
   const answered = (name, question, hours, more) => put(ws, `.dodd/decisions/Q-${name}.json`, { id: `Q-${name}`, question, options: ["Before", "After"], allow_other: true, asked_by: { kind: "session", ref: "session-42" }, created: ago(hours + 5), ...more });
-  answered("rate01", "Ship the ORBIT rate table before or after the freeze?", 3, { asked_by: { kind: "task", ref: "T-0001" }, context: "The freeze begins on **Friday**.", answer: { choice: "After", note: "Only once the preview is green.\nTell the team.", at: ago(3) } });
+  answered("rate01", "Ship the ORBIT rate table before or after the freeze?", 3, { asked_by: { kind: "task", ref: "T-0001" }, task_id: "T-0001", context: "The freeze begins on **Friday**.", answer: { choice: "After", note: "Only once the preview is green.\nTell the team.", at: ago(3) } });
   answered("pause1", "Pause the ATLAS sync over the holidays?", 120, { withdrawn: { at: ago(120), reason: "The sync was stopped" } });
   for (let i = 1; i <= older; i++) answered(`old${String(i).padStart(3, "0")}`, `Older question ${i}?`, 900 + i, { answer: { choice: "Before", at: ago(900 + i) } });
   const why = `It repeats what the guide says. ${"The guide has it in its third rule, with an example. ".repeat(12)}End of the reason.`;
