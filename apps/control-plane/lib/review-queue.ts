@@ -604,6 +604,15 @@ export function parseReviewId(id: string): { kind: ReviewKind; ref: string } | n
   return at > 0 && ref && REVIEW_KINDS.includes(kind) ? { kind, ref } : null;
 }
 
+/** An item id as it is written now. Until 0.65.0 an update was "<project>:<id>", an Inbound item "<source>:<key>", and an activation had its state behind it;
+ *  links in old messages still say so. Neither form can pass for the other: a project, a source and a group's name hold no ":". */
+export function currentReviewId(id: string): string {
+  const { kind, ref } = parseReviewId(id) ?? {};
+  if (kind === "update" || kind === "inbound") return `${kind}:${ref!.replace(/^([^:/]+):/, "$1/")}`;
+  const [, group, state] = (kind === "activation" && /^([^:|]+:[^:|]+)[:|](new|change|removal|invalid|damaged|restore)$/.exec(ref!)) || [];
+  return group ? `activation:${group}${state === "restore" ? "|restore" : ""}` : id;
+}
+
 /** What a kind is called on its Tag and in the filter, and all of its items together. */
 export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]> = {
   question: ["Question", "Questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],

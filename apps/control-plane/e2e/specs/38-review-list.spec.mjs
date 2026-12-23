@@ -107,7 +107,7 @@ flow("review.list", both, async ({ page, phone, go }) => {
   await tabs.getByRole("link", { name: "History" }).click();
   await page.waitForURL("**/review?tab=history");
   await eventually(async () => assert.equal(await tabs.getByRole("link", { name: "History" }).getAttribute("aria-current"), "page"));
-  await page.getByRole("search", { name: "Filter decided items" }).waitFor();
+  await group(page, "Owner actions of roadmaps").waitFor({ state: "detached" }); // what it lists: 38-review-history.spec.mjs
 });
 
 flow("review.address", desktop, async ({ page, go }) => {
@@ -414,7 +414,7 @@ flow("review.elsewhere", both, async ({ page, ctx, phone, go }) => {
   await go(at(id));
   await panel(page).getByText(/^It was decided/).waitFor();
   assert.equal(await bar(page).count(), 0);
-  await panel(page).getByRole("link", { name: "Open History" }).waitFor();
+  await panel(page).getByRole("link", { name: "Open in History" }).waitFor();
 });
 
 flow("review.once", desktop, async ({ page, go }) => {
@@ -772,6 +772,12 @@ flow("review.page", both, async ({ page, phone, go, shot }) => {
   await press(page, "Accept");
   await panel(page).getByText("This item doesn't wait any more, and nothing records a decision about it.").waitFor();
   await whatWaits.waitFor();
+  // A link from 0.65.0, in the list and as an address of its own: the item, under its name of today.
+  const change = (await queue()).items.find((i) => i.kind === "update" && i.decidable), [, project, ref] = /^update:([^/]+)\/(.+)$/.exec(change.id);
+  await go(at(`update:${project}:${ref}`));
+  await opened(page, change.id, change.title);
+  await go(`${dashboard.base}/review/update/${project}:${ref}`);
+  await heading(page).filter({ hasText: change.title }).waitFor();
   // A kind that isn't one: the page for an address that leads nowhere (its loading screen was sent before, so the status is 200).
   await page.goto(`${dashboard.base}/review/nonsense/x`);
   await page.getByRole("heading", { name: /not found/i }).first().waitFor();

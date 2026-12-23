@@ -481,6 +481,8 @@ check("the count is wired from the server signals to the rail badge, partial or 
   const phoneTabs = shell.match(/<PhoneTabs\b[\s\S]*?\/>/)?.[0] ?? "";
   assert.ok(phoneTabs.includes("waiting={waiting}"), "and so do the phone tabs");
   assert.match(read("app/review/page.tsx"), /<ReviewHistory view=\{loadHistoryPage\(\)\} \/> : <ReviewQueue view=\{loadReviewPage\(\)\} \/>/, "each tab has its own reader");
+  assert.match(read("app/review/page.tsx"), /renamedItem\(query\);\s+if \(moved\) redirect\(moved\);/, "a link from 0.65.0 goes on to the item");
+  assert.match(read("app/review/[kind]/[...id]/page.tsx"), /currentReviewId\(/, "also on the item's own page");
   const data = read("lib/data/review.ts");
   assert.ok(data.includes("createReviewReader({ workspaceRoot: WORKSPACE_ROOT })"), "the dashboard binds the reader to this workspace");
   assert.ok(data.includes("reader.get(true)"), "a page that asks reads fresh");

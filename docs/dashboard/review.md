@@ -9,6 +9,7 @@ Part of [dashboard.md](../dashboard.md), section "Review `/review`". It replaces
 - **Propose restore**, at an applied update of which a file still differs from how it was before, asks for a reason and makes an update that puts the files back. It writes none of them: the new update waits in Review like any other. If a file changed while the decision was open, nothing is proposed, and what was typed stays.
 - An address of nothing that was decided says so. When a store that could know it can't be read, the panel names that store instead.
 - An item that was decided elsewhere leads here from Waiting (**Open in History**).
+- A link from 0.65.0 to an update, an activation or an Inbound item leads to the same item, in both tabs and at an item's own address. Its id was written in another way then (`currentReviewId` in `lib/review-queue.ts`).
 
 ## Routes
 

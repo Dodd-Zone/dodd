@@ -5,9 +5,10 @@
 //   node --import tsx scripts/review-queue.selftest.ts
 import assert from "node:assert/strict";
 import {
-  ADVICE, ADAPTERS, buildReviewQueue, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
+  ADVICE, ADAPTERS, buildReviewQueue, currentReviewId, isCounted, isKnownAction, parseReviewId, REVIEW_KINDS, reviewItem, reviewRequest, roadmapOwnerActions, waitingOf,
   type CandidateRecord, type FeedbackRecord, type InboundRecord, type ProposalRecord, type QuestionRecord, type ReviewAction, type ReviewOwnerAction, type ReviewRecord,
 } from "../lib/review-queue";
+import { renamedItem } from "../lib/pages/review-links";
 import { cutAtAddresses, safeExternalHref } from "../lib/safe-href";
 
 let passed = 0;
@@ -154,6 +155,26 @@ check("the suggested wording of a candidate: a choice of its own beside Accept, 
   assert.equal(bodyOf(action(both, "accept")).edits, undefined);
   for (const [why, r] of [["nothing of it can be sent", candidate(item, { ...held, edits: [edits[1]!] })], ["the lesson exists", candidate(item, { ...held, exists: true })], ["no advice", candidate()]] as const) assert.equal(action(r, "accept-suggested"), undefined, why);
   assert.ok(action(candidate(item, { ...held, held: true }), "accept-suggested").first, "a held back one is admitted first");
+});
+
+check("a link from 0.65.0 leads to the same item: every state of an update, an activation and an Inbound item", () => {
+  /** The key that 0.65.0 wrote into its links (its lib/review-index.ts). */
+  const before = ({ kind, record: r }: ReviewRecord) => kind === "update" ? `update:${r.update.project}:${r.update.id}` : kind === "activation" ? `activation:${r.group.group}:${r.group.state}` : kind === "inbound" ? `inbound:${r.source}:${r.key}` : null;
+  const old = EVERY.flatMap((r) => { const was = before(r); return was ? [[was, reviewItem(r).id] as const] : []; });
+  assert.deepEqual([...new Set(old.map(([was]) => was))], [
+    "update:AA:u-1", ...["new", "change", "removal", "invalid", "damaged", "restore"].map((s) => `activation:skill:claude/one:${s}`), "inbound:feed:a:b/1",
+  ]);
+  for (const [was, now] of old) {
+    assert.equal(currentReviewId(was), now, was);
+    assert.equal(renamedItem(new URLSearchParams({ kind: "lesson,update", item: was, pane: "files" })), `/review?kind=lesson,update&${new URLSearchParams({ item: now })}&pane=files`);
+  }
+  // The old activation page had the state behind a "|".
+  assert.equal(currentReviewId("activation:view:AA/board|change"), "activation:view:AA/board");
+  for (const id of [...EVERY.map((r) => reviewItem(r).id), "inbound:feed/x:new", "activation:skill:new", "activation:skill:claude/one:other", "question:Q-1", "lessons-paused", ""]) {
+    assert.equal(currentReviewId(id), id, "one of today stays");
+    assert.equal(renamedItem(new URLSearchParams({ item: id })), null);
+  }
+  assert.equal(renamedItem(new URLSearchParams("tab=history")), null);
 });
 
 check("an unknown kind, call or address never gets through", () => {
