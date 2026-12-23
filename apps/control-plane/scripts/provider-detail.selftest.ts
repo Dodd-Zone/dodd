@@ -101,7 +101,7 @@ check("table: a Details button only on rows with a detail, closed by default", (
 check("table: an open detail is an Inspector with facts, blocks, commands and the note", () => {
   const m = renderToStaticMarkup(h(ProviderTable, { rows, tab: tab(table()), filter: "", extras: {}, initialSelected: "alpha" }));
   assert.match(m, /class="c-inspector"/);
-  assert.match(m, /<h2 id="[^"]+">Item alpha<\/h2>/);
+  assert.match(m, /<h2 id="[^"]+" tabindex="-1"[^>]*>Item alpha<\/h2>/);
   assert.match(m, /fixture · alpha/);
   assert.match(m, /<dt>Where<\/dt>/);
   assert.match(m, /<pre class="pt-pre" tabindex="0">line one\nline two<\/pre>/);

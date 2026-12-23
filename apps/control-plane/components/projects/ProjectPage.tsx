@@ -15,7 +15,7 @@ import { PageTitle } from "@/components/shell/TopBar";
 import { useWorkspaceZone } from "@/components/shell/WorkspaceClock";
 import { TabStrip } from "@/components/ui/TabStrip";
 import type { PageError, PageView } from "@/lib/pages/page-view";
-import type { LocalRepo, ProjectFacts, ProjectFigures, ProjectTies } from "@/lib/pages/project";
+import type { LocalRepo, ProjectFacts, ProjectNumbers, ProjectTies } from "@/lib/pages/project";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { counted, firstNames, waitingWords } from "@/lib/pages/words";
 import type { Branding } from "@/lib/project-branding";
@@ -33,7 +33,7 @@ function series(of: CountSeries | undefined): Pick<MetricProps, "value" | "histo
 }
 
 /** The four numbers. */
-function numbers({ project: { key }, facts, view, ties }: { project: TabProject; facts: PageView<ProjectFacts> | null; view: PageView<{ figures: ProjectFigures | null }> | null; ties: PageView<ProjectTies> | null }) {
+function numbers({ project: { key }, facts, view, ties }: { project: TabProject; facts: PageView<ProjectFacts> | null; view: PageView<ProjectNumbers> | null; ties: PageView<ProjectTies> | null }) {
   const loading = !view;
   const { open, overdue, waiting, done } = view?.figures ?? {};
   const tab = `/projects/${encodeURIComponent(key)}?tab=tasks`;
@@ -42,10 +42,12 @@ function numbers({ project: { key }, facts, view, ties }: { project: TabProject;
   const known = done && !open?.partial;
   const more = known ? done.now - done.before : 0;
   const card = { layout: "card", loading, as: TabLink } as const;
+  const said = (...words: (string | false | null | undefined)[]) => words.filter(Boolean).join(" · ");
+  const lost = facts?.lostMissions ?? 0;
   return [
-    <Metric key="open" {...card} label="Open" href={tab} {...series(open)} note={facts && facts.missions !== null ? counted(facts.missions, "active mission") : null} />,
+    <Metric key="open" {...card} label="Open" href={tab} {...series(open)} note={said(facts && facts.missions !== null && `${lost ? "At least " : ""}${counted(facts.missions, "active mission")}`, lost > 0 && `${counted(lost, "mission file")} can't be read`, view?.short.tasks)} />,
     <Metric key="overdue" {...card} label="Overdue" href={`${tab}&due=overdue`} {...late} better="down" tone={!overdue?.now ? "neutral" : late.change && late.change.by < 0 ? "emerald" : "amber"} />,
-    <Metric key="waiting" {...card} as={Link} label="Waiting on me" href={`/review?project=${encodeURIComponent(key)}`} value={series(waiting).value} tone={waiting?.now ? "amber" : "neutral"} note={ties ? waitingWords(ties.waiting, waiting?.now) : null} />,
+    <Metric key="waiting" {...card} as={Link} label="Waiting on me" href={`/review?project=${encodeURIComponent(key)}`} value={series(waiting).value} tone={waiting?.now ? "amber" : "neutral"} note={said(ties && waitingWords(ties.waiting, waiting?.now), view?.short.waiting)} />,
     <Metric
       key="done" {...card} label="Done this week" href={`${tab}&status=done&closed=7d`} value={done && !known ? `${done.now}+` : done?.now} history={done?.days} better="up" tone={more > 0 ? "emerald" : "neutral"} note={done ? "14-day trend" : null}
       change={known ? { by: more, since: more ? `${more > 0 ? "more" : "fewer"} than last week` : "since last week" } : undefined}
@@ -98,10 +100,10 @@ export interface ProjectPageProps {
   open: string;
   /** The open tab says by itself when to read again, as a list page does. */
   ownEvents: boolean;
-  /** Why the tab that was asked for is not the open one, and what the owner has to know of the whole project. */
+  /** Why the tab that was asked for is not the open one. */
   notices: string[];
   facts: Promise<PageView<ProjectFacts>>;
-  figures: Promise<PageView<{ figures: ProjectFigures | null }>>;
+  figures: Promise<PageView<ProjectNumbers>>;
   ties: Promise<PageView<ProjectTies>>;
   children: ReactNode;
 }
@@ -125,7 +127,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
       >
         <RecordHeader
           level={1} title={project.name} recordKey={project.key} status={facts?.state}
-          facts={[since ? <>Last activity {since}</> : facts?.error || facts?.partial.length ? "Last activity unknown" : "No activity yet"]}
+          facts={[since ? <>Last activity {since}</> : facts?.error || facts?.partial.length || facts?.lostMissions ? "Last activity unknown" : "No activity yet"]}
           aside={facts ? <Repositories repos={facts.repos} /> : null}
           metrics={numbers({ project, facts, view: figures, ties })}
           tabs={
@@ -139,7 +141,7 @@ export function ProjectPage({ project, branding, tabs, open, ownEvents, notices,
         <div data-part="tab">
           {lost ? <InlineAlert tone="error" text={`${project.name} can't be read now. This is from before.`} sources={[lost]} onRetry={refresh} retrying={refreshing} /> : null}
           {notices.map((text) => <InlineAlert key={text} tone="warning" text={text} />)}
-          {unread.length ? <InlineAlert tone="partial" text={`Some of what stands above can't be read: ${firstNames([...new Set(unread.map((u) => u.name))])}`} sources={unread} onRetry={refresh} retrying={refreshing} /> : null}
+          {unread.length ? <InlineAlert tone="partial" text={`Some of this page can't be read: ${firstNames([...new Set(unread.map((u) => u.name))])}`} sources={unread} onRetry={refresh} retrying={refreshing} /> : null}
           <ProjectPageContext.Provider value={page}><ListContext.Provider value={host}>{children}</ListContext.Provider></ProjectPageContext.Provider>
         </div>
       </div>

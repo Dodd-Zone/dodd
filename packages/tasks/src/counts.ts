@@ -29,7 +29,8 @@ export interface CountSeries {
   pastPartial: boolean;
 }
 
-export interface CountsUnread { source: string; reason: string }
+/** `elsewhere`: what is missing belongs to no project that is there, so no project's own number is short by it. */
+export interface CountsUnread { source: string; reason: string; elsewhere?: boolean }
 
 /** Tasks opened and closed on each of the 14 days, oldest first; null: tasks can't be read. `closed` holds the
  *  dropped ones too, `done` doesn't. */
@@ -220,7 +221,9 @@ export function buildCounts(input: CountsInput): Counts {
   const waitingRead = input.waiting.items !== null;
   const waitingPartial = Boolean(input.waiting.unread?.length);
 
-  function counted(of: typeof tasks, ofWaiting: typeof waiting) {
+  const ownPartial = Boolean(input.waiting.unread?.some((u) => !u.elsewhere));
+
+  function counted(of: typeof tasks, ofWaiting: typeof waiting, waitingPartial: boolean) {
     const task = (scope: WorkScope, past: (t: CountTask, day: string) => boolean) =>
       series(days, tasksRead ? of.filter((x) => inScope(x.t, scope, today)).length : null, (day) => of.filter((x) => at(x.span, day) && past(x.t, day)).length, tasksPartial);
     return {
@@ -311,7 +314,7 @@ export function buildCounts(input: CountsInput): Counts {
   const projects: ProjectCountRow[] = [];
   for (const key of keys) {
     const own = tasks.filter((x) => x.project === key);
-    const c = counted(own, waiting.filter((x) => x.project === key));
+    const c = counted(own, waiting.filter((x) => x.project === key), ownPartial);
     const done = waitingRead ? decided.get(key) ?? 0 : null;
     const flow = flowOf(own);
     // A label that is no listed project and has had nothing in these days gets no row. A task opened and closed on
@@ -334,7 +337,7 @@ export function buildCounts(input: CountsInput): Counts {
 
   return {
     total: {
-      ...counted(tasks, waiting),
+      ...counted(tasks, waiting, waitingPartial),
       failingJobs: series(days, jobsRead ? failing.length : null, failingAt, Boolean(input.jobs.unread?.length) || unknownJobs > 0),
     },
     projects,

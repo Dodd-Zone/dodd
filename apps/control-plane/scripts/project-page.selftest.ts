@@ -195,6 +195,14 @@ async function main() {
       assert.ok("unread" in found, `${fault.op}: ${JSON.stringify(found)}`);
     }
   });
+  await check("a project without a file, and one whose file has the form of before", () => {
+    const oldFile = (answer: Answer) => ("project" in answer.found ? answer.found.project.oldFile ?? null : "not found");
+    assert.equal(oldFile(ask("CC")), null);
+    fs.mkdirSync(at("content/projects/cedar"));
+    put("content/projects/cedar/project.yaml", "project: CC\nname: Cedar\n");
+    assert.equal(oldFile(ask("CC")), "content/projects/cedar/project.yaml");
+    fs.rmSync(at("content/projects/cedar"), { recursive: true });
+  });
   await check("the task settings: a project of theirs is not called gone while they can't be read", () => {
     const unread = (answer: Answer, what: string) => assert.ok("unread" in answer.found, `${what}: ${JSON.stringify(answer.found)}`);
     changed("content/tasks/settings.yaml", "projects: [", () => unread(ask("CC"), "damaged"));
@@ -205,7 +213,8 @@ async function main() {
     const file = `content/tasks/${fs.readdirSync(at("content/tasks")).find((name) => name.startsWith(late.id))}`;
     const cut = (answer: Answer, what: string) => {
       const { figures, facts } = answer;
-      assert.ok(wrong(answer).figures, `${what}: ${JSON.stringify(figures)}`);
+      assert.match(figures.short.tasks, /^1 task file can't be read$/, what);
+      assert.equal(wrong(answer).figures, undefined, "the number says it, no alert");
       assert.ok(!figures.figures || figures.figures.open.partial || figures.figures.open.now === null, `${what}: ${JSON.stringify(figures.figures)}`);
       assert.ok(!["On track", "Quiet"].includes(facts.state), `${what}: ${facts.state}`);
     };
@@ -223,7 +232,8 @@ async function main() {
     const shut = ask("AA", [{ op: "readdirSync", match: "content/missions" }]);
     assert.deepEqual([shut.missions.rows, shut.missions.error?.name, shut.facts.missions], [[], "Missions", null]);
     const file = `content/missions/${ONE}/README.md`;
-    const lost = (answer: Answer) => assert.deepEqual([answer.missions.rows.map((m) => m.slug), answer.facts.missions, wrong(answer).missions, wrong(answer).facts], [[TWO], null, [ONE], [ONE]]);
+    const lost = (answer: Answer) => assert.deepEqual([answer.missions.rows.map((m) => m.slug), answer.facts.missions, wrong(answer).missions, wrong(answer).facts], [[TWO], 0, [ONE], undefined]);
+    assert.deepEqual([ask("AA", [{ op: "readFileSync", match: file }]).facts.lostMissions, whole.facts.lostMissions], [1, 0]);
     lost(ask("AA", [{ op: "readFileSync", match: file }]));
     changed(file, "---\nstatus: [\n---\n\n# One\n", () => lost(ask()));
     changed(file, null, () => assert.deepEqual(wrong(ask()), {}, "a folder without a README is no mission"));
@@ -252,7 +262,8 @@ async function main() {
     changed("content/projects/beacon/project.yaml", "version: 1\nkey: BB\nname: [\n", () => assert.deepEqual(ask().ties.partial.map((p) => p.name), ["content/projects"]));
     assert.deepEqual(wrong(ask("AA", [{ op: "readdirSync", match: ".dodd/presence" }])), { ties: ["Agents"] });
     const shut = ask("AA", [{ op: "readdirSync", match: ".dodd/decisions" }]);
-    assert.ok(wrong(shut).facts?.includes("Questions") && wrong(shut).figures?.includes("What waits for you"), JSON.stringify(wrong(shut)));
+    assert.ok(wrong(shut).facts?.includes("Questions"), JSON.stringify(wrong(shut)));
+    assert.ok(shut.figures.short.waiting || wrong(shut).figures?.includes("What waits for you"), JSON.stringify(shut.figures));
     assert.ok(shut.figures.figures!.waiting.now === null || shut.figures.figures!.waiting.partial);
   });
   await check("the folders of this PC: no file sets none; damaged and shut are said", () => {

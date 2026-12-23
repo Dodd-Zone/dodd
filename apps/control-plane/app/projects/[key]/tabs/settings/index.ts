@@ -23,6 +23,8 @@ export interface Removal {
 }
 export interface SettingsView {
   form: ProjectSettingsForm;
+  /** The project has no file, and what that means; null: it has one. */
+  hint: string | null;
   /** The tabs it can open with. */
   first: { id: string; name: string }[];
   /** The names of the widgets on its Overview. */
@@ -48,12 +50,19 @@ function removalOf(key: string): Removal {
   };
 }
 
+/** Only what is really missing: a project without a file is a whole project, too. */
+const hintOf = (oldFile: string | undefined) =>
+  oldFile
+    ? `Its file ${oldFile} has the form of before: it says "project:" where "key:" is read now. Until that is changed, its logo, repositories and own tabs are not shown.`
+    : "This project is kept in the task settings. A logo, repositories and tabs of its own need a file: content/projects/<name>/project.yaml.";
+
 const load = pageLoader("Settings", {} as SettingsView, (key: string) => {
   const found = findProject(key), form = loadProjectSettings(key);
   if (!("project" in found) || !form) throw new Error("The project is not there any more");
   const { project } = found, { record } = project;
   return {
     form,
+    hint: record ? null : hintOf(project.oldFile),
     first: [...OWN_TABS, ...customTabs(project).tabs.map(({ id, name }) => ({ id, name }))],
     widgets: (record?.manifest.ui?.widgets ?? []).map((w) => w.label),
     unused: project.branding.fallbacks.filter((f) => f.field !== "logo").map((f) => f.reason),

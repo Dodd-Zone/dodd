@@ -191,7 +191,7 @@ flow("settings.unread", desktop, async ({ page, go }) => {
   // The file of another project is damaged: this one can still change, but not in what the other one may use.
   await changed("content/projects/kite/project.yaml", "version: 1\nkey: KITE\nname: [\n", async () => {
     await go(url("VERGE"));
-    await page.locator(".dodd-project .dodd-alert").filter({ hasText: "Some of Settings can't be read" }).waitFor();
+    await page.locator(".dodd-project .dodd-alert").filter({ hasText: "Some of this page can't be read" }).waitFor();
     assert.equal(await form(page).getByLabel("Name", { exact: true }).getAttribute("readonly"), "");
     assert.equal(await form(page).getByLabel("Add another name").count(), 0);
     await form(page).getByLabel("Description").fill("Still possible");
@@ -257,7 +257,11 @@ flow("settings.access", desktop, async ({ page, go }) => {
 });
 
 flow("settings.remove", desktop, async ({ page, go }) => {
+  // That it has no file is said once, here, as a hint. No other tab warns of it.
+  await go(url("SIDE").replace("tab=settings", "tab=overview"));
+  assert.deepEqual(await page.locator(".dodd-project .dodd-alert").allInnerTexts(), []);
   await go(url("SIDE"));
+  await says(form(page), /This project is kept in the task settings\./);
   assert.equal(await form(page).getByRole("group", { name: "Lifecycle" }).count(), 0, "the task settings keep no status");
   await form(page).getByLabel("Description").fill("New words");
   await press(page, "Save changes");
