@@ -55,7 +55,7 @@ const section = (page, name) => form(page).getByRole("group", { name, exact: tru
 const text = async (locator) => (await locator.innerText()).replace(/\s+/g, " ").trim();
 const says = (locator, words) => eventually(async () => assert.match(await text(locator), words));
 const choose = async (page, name, option) => {
-  await form(page).getByRole("combobox", { name }).click();
+  await form(page).getByRole("combobox", { name }).press("Enter"); // a click where the last choice was made just now counts as its second click
   await page.getByRole("option", { name: option, exact: true }).click();
 };
 /** The file changes while `run` runs; what was there is back afterwards. */
@@ -108,7 +108,7 @@ flow("settings.look", { server: "empty" }, async ({ page, phone, go }) => {
 
 flow("settings.refused", desktop, async ({ page, go }) => {
   await go(url("NOVA"));
-  const name = form(page).getByLabel("Name");
+  const name = form(page).getByLabel(/^Name/); // its label goes on with "Changed"
   await name.fill(" ");
   await press(page, "Save changes");
   await form(page).getByText("A project needs a name").waitFor();
@@ -192,7 +192,7 @@ flow("settings.unread", desktop, async ({ page, go }) => {
   await changed("content/projects/kite/project.yaml", "version: 1\nkey: KITE\nname: [\n", async () => {
     await go(url("VERGE"));
     await page.locator(".dodd-project .dodd-alert").filter({ hasText: "Some of Settings can't be read" }).waitFor();
-    assert.equal(await form(page).getByLabel("Name").getAttribute("readonly"), "");
+    assert.equal(await form(page).getByLabel("Name", { exact: true }).getAttribute("readonly"), "");
     assert.equal(await form(page).getByLabel("Add another name").count(), 0);
     await form(page).getByLabel("Description").fill("Still possible");
     await press(page, "Save changes");
@@ -240,11 +240,11 @@ flow("settings.access", desktop, async ({ page, go }) => {
   await row.getByRole("button", { name: "Grant access: Read project tasks" }).click();
   await says(row, /Grant “Read project tasks” to Atlas workspace\?/);
   assert.equal(fs.existsSync(path.join(ws, ".dodd/project-grants.json")), false, "a question grants nothing");
-  await row.getByRole("button", { name: "Grant access", exact: true }).click();
+  await row.getByRole("button", { name: "Grant access", exact: true }).press("Enter");
   await says(row, /Granted Take back/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views.map((v) => [v.project, v.actions, v.feeds]), [["ATLAS", ["task.get"], []]]);
-  await row.getByRole("button", { name: "Take back access: Read project tasks" }).click();
-  await row.getByRole("button", { name: "Take back access", exact: true }).click();
+  await row.getByRole("button", { name: "Take back access: Read project tasks" }).press("Enter");
+  await row.getByRole("button", { name: "Take back access", exact: true }).press("Enter");
   await says(row, /Not granted/);
   assert.deepEqual(JSON.parse(read(".dodd/project-grants.json")).views, []);
 
@@ -267,7 +267,7 @@ flow("settings.remove", desktop, async ({ page, go }) => {
   await page.getByRole("option", { name: "OTHER The other one" }).click();
   await remove.getByRole("button", { name: "Remove project" }).click();
   await says(remove, /Remove Side project\? Its 2 tasks go to The other one\./);
-  await remove.getByRole("button", { name: "Remove", exact: true }).click();
+  await remove.getByRole("button", { name: "Remove", exact: true }).press("Enter");
   await page.waitForURL((u) => u.pathname === "/projects");
   await page.getByText("Side project was removed, 2 tasks moved to The other one").waitFor();
   assert.doesNotMatch(read("content/tasks/settings.yaml"), /SIDE/);

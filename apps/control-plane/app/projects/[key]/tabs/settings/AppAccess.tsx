@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Button, FormSection, InlineAlert, InlineConfirm, Status, TextLink } from "@dodd/ui";
+import { Button, FormSection, InlineAlert, InlineConfirm, LinkButton, Status } from "@dodd/ui";
 import { useChange } from "@/components/page/record-context";
 import type { TabProject } from "@/lib/pages/project-tab";
 import { accessRows, nextGrant, type AccessRow } from "@/lib/project-access";
@@ -54,7 +54,7 @@ export function AppAccess({ project: { key }, access: read }: { project: TabProj
     const { words, all } = WHY[app.status];
     return (
       <FormSection title="App access">
-        <p data-part="closed"><span>{words}</span> <TextLink as={Link} href={all ? "/review?kind=activation" : `/review?item=${encodeURIComponent(`activation:view:${key}/app`)}`} label="Review" /></p>
+        <p data-part="closed"><span>{words}</span> <LinkButton as={Link} href={all ? "/review?kind=activation" : `/review?item=${encodeURIComponent(`activation:view:${key}/app`)}`} label="Review" /></p>
       </FormSection>
     );
   }
