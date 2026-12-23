@@ -10,7 +10,7 @@ import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashbo
 import { ago, writeCheck, writeOff, writeUpdate, writeVersions } from "../fixtures/versions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
 import { escapeIsBack } from "../lib/device.mjs";
-import { expectAccessible, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
+import { expectAccessible, expectWholeScreen, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { flow } from "../lib/spec.mjs";
 
@@ -106,8 +106,7 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.match(await page.title(), /^backups · /);
   if (!phone && (await page.evaluate(() => innerWidth)) > 1240) await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.matches("[data-part='panel'] h2")), true, "Enter leads to the title of the pack"));
   if (phone) {
-    const box = await panel(page).boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 390, 844], "the pack takes the whole screen");
+    await expectWholeScreen(panel(page), "the pack takes the whole screen");
     await page.goBack();
   } else {
     assert.notEqual(await row(page, "backups").getAttribute("data-selected"), null, "the open row is marked");

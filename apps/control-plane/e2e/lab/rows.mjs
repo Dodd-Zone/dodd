@@ -12,6 +12,7 @@ import { P26 } from "./states/feed.mjs";
 import { P27 } from "./states/jobs.mjs";
 import { P28 } from "./states/versions.mjs";
 import { P29 } from "./states/providers.mjs";
+import { S06 } from "./states/feedback.mjs";
 
 export const COMMON = [
   "loading", "empty", "no-match", "source-unreadable", "unreadable", "old-data", "unknown-record", "long", "one", "many", "change-fails", "offline", "read-only",
@@ -66,7 +67,7 @@ const ROWS = [
   ["S14", "Printing, zoom, motion", "RD-71", "zoom-200 motion-off print"],
 ].map(([row, name, step, own]) => ({ row, name, step, states: [...own.split(" "), ...(row.startsWith("P") ? COMMON.filter((s) => !own.split(" ").includes(s)) : [])] }));
 
-const PAGES = { P02, P03, P05, P10, P12, P14, P16, P22, P23, P26, P27, P28, P29 };
+const PAGES = { P02, P03, P05, P10, P12, P14, P16, P22, P23, P26, P27, P28, P29, S06 };
 
 /**
  * All rows: { row, name, step, page?, states: { <name>: { ready, spec?, why? } } }. `page` holds what its states share (states/*.mjs).
