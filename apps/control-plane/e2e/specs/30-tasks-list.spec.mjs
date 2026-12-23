@@ -532,7 +532,7 @@ flow("tasks.create-late", desktop, async ({ page, go }) => {
 flow("tasks.create-left", desktop, async ({ page, go }) => {
   const { button, text, submit, open } = making(page);
   await go(`${dashboard.base}/projects`);
-  await page.getByRole("navigation").getByRole("link", { name: "Tasks" }).first().click();
+  await page.getByRole("link", { name: "Work", exact: true }).first().click();
   await page.waitForURL("**/tasks");
   await open();
   await text("Title").fill("Answered elsewhere");

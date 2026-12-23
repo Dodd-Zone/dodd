@@ -131,8 +131,9 @@ flow("typed.meanwhile", { server: "rw", kinds: ["desktop"] }, async ({ page, go 
     await line.press("Escape");
     await task.waitFor({ state: "detached" });
     await page.getByRole("link", { name: "Inbox" }).first().click();
-    await title.or(page.getByRole("button", { name: "Capture", exact: true })).first().waitFor();
+    await page.waitForURL("**/inbox"); // before that, Back would leave the page before Tasks
     await page.goBack();
+    await page.waitForURL("**/tasks");
     await create.click();
     await line.fill("The second task");
   });
