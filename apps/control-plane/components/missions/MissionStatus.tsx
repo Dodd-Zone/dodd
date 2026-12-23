@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Select, Status } from "@dodd/ui";
+import { Select, Status, useSavedWords } from "@dodd/ui";
 import { useChange } from "@/components/page/record-context";
 import { askConfirm } from "@/components/shell/AppDialog";
 import { moveMission } from "@/lib/api-client";
@@ -15,6 +15,7 @@ export const StillStatus = ({ status }: { status: string }) => <span className="
 export function MissionStatus({ mission: { slug, title, statuses }, status }: { mission: MissionRecord; status: string }) {
   const { change, busy, error } = useChange();
   const [before, setBefore] = useState(status);
+  const said = useSavedWords(busy ? "saving" : error ? "failed" : "idle", `Status: ${statusWord(status)}`, slug);
   const move = async (to: string) => {
     const word = statusWord(to);
     if (!(await askConfirm(`“${title}” goes from ${statusWord(status)} to ${word}.\n\nThis changes the status in its README.`, { title: `Change the status to ${word}?`, confirmLabel: `Make it ${word}` }))) return;
@@ -32,6 +33,7 @@ export function MissionStatus({ mission: { slug, title, statuses }, status }: { 
           options={inOrder([...statuses, status]).map((value) => ({ value, label: statusWord(value) }))}
         />
       </span>
+      <span className="sr-only" role="status">{said}</span>
       {error && !busy ? (
         <span role="alert" className="dodd-status-error">
           {status === before ? `Could not change the status: ${error}` : `The status is now “${statusWord(status)}”: it was changed elsewhere`}

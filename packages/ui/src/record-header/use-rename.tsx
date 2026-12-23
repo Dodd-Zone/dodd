@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { textOf, textOr } from '../text.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
+import { useSavedWords } from '../use-saved-words.ts';
 
 export interface RenameProps {
   /** Makes the title a button that turns into a field. Gets the new title, in one line and never blank; also one that is still being typed when the record changes or the header goes away, so save it for the record it was given with. */
@@ -20,7 +21,7 @@ const fit = (field: HTMLTextAreaElement) => {
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** The title of a record that can be renamed in place, and what went wrong with it. `record` changing closes an open field, and what was typed goes to the record that it was typed for. */
-export function useRename({ title, record, blank, onRename, renaming = false, renameError }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement | null } | undefined {
+export function useRename({ title, record, blank, onRename, renaming = false, renameError }: RenameProps & { title: unknown; record: unknown; blank: string }): { title: ReactElement; error: ReactElement } | undefined {
   const [edit, setEdit] = useState<{ record: unknown; before: string; text: string; saving: boolean } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -30,6 +31,7 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
   const id = useId();
   const failed = textOf(renameError);
   const now = textOf(title);
+  const said = useSavedWords(renaming ? 'saving' : failed ? 'failed' : 'idle', `Title: ${renaming ? sent.current ?? now : textOr(title, blank)}`, record);
 
   if (edit && edit.record !== record) setEdit(null);
   else if (edit && edit.saving !== renaming) setEdit(renaming || failed ? { ...edit, saving: renaming } : null);
@@ -84,7 +86,13 @@ export function useRename({ title, record, blank, onRename, renaming = false, re
     }
   };
   if (!onRename) return undefined;
-  const error = failed ? <p key="error" data-part="error" id={`${id}-error`} role="alert" dir="auto">{failed}</p> : null;
+  // Under the title, not in its heading: what went wrong, and the line that says it has worked.
+  const error = (
+    <>
+      {failed ? <p data-part="error" id={`${id}-error`} role="alert" dir="auto">{failed}</p> : null}
+      <span data-part="spoken" role="status">{said}</span>
+    </>
+  );
   if (!edit) {
     return {
       error,

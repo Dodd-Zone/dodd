@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState, type MouseEvent, type ReactElement, type Ref } from 'react';
+import { useRef, useState, type MouseEvent, type ReactElement, type Ref } from 'react';
 import { spinnerTree } from '../button/spinner.ts';
 import { InlineConfirm, type InlineConfirmProps } from '../confirm/InlineConfirm.tsx';
 import { ownPresses, useMergedRef } from '../host-events.ts';
@@ -12,6 +12,7 @@ import { useOptionList } from '../select/use-option-list.tsx';
 import { statusTree, type StatusName } from '../status/glyphs.ts';
 import { NO_TEXT, textOf, textOr } from '../text.ts';
 import { useLostFocus } from '../use-lost-focus.ts';
+import { useSavedWords } from '../use-saved-words.ts';
 import type { OpenProps } from '../use-open.ts';
 
 export const PROPERTY_STATES = ['idle', 'saving', 'failed', 'changed'] as const;
@@ -106,13 +107,7 @@ function Chip(props: PropertyChipProps): ReactElement {
   const word = (saving ? '' : textOf(text)) || (option ? labelOf(option) : shown || NO_TEXT);
   const mark = option?.status ?? kind;
   /** Announced when a change has worked: the word on the button alone is not. */
-  const [saved, setSaved] = useState(false);
-  const before = useRef(state);
-  useEffect(() => {
-    if (before.current === state) return;
-    setSaved(before.current === 'saving' && state === 'idle');
-    before.current = state;
-  }, [state]);
+  const said = useSavedWords(state, `${name}: ${word}`);
 
   const content = (
     <span data-part="value" dir="auto">
@@ -149,7 +144,7 @@ function Chip(props: PropertyChipProps): ReactElement {
       ) : (
         <span data-part="fact"><span data-part="spoken">{`${name}: `}</span>{content}</span>
       )}
-      {onChoose ? <span data-part="spoken" role="status">{saving ? `Saving ${name}: ${word}` : saved ? `${name}: ${word}` : ''}</span> : null}
+      {onChoose ? <span data-part="spoken" role="status">{said}</span> : null}
       {onChoose ? (
         <InlineConfirm
           className="dodd-property-question"
