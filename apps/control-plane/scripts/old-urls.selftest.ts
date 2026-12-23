@@ -3,6 +3,7 @@
 //   - /pulse redirects to System > Jobs and keeps ?job= (a stray ?tab= cannot win);
 //   - /system?tab=activity (v0.50-v0.52) redirects to Activity > Feed (/activity, Q90) with ?days= and ?area=;
 //     /system itself and /system?tab=jobs stay on Jobs;
+//   - /today, and the ?task= and ?question= of the former start page, lead to the page that has them now;
 //   - the Library Health tabs that became pages redirect to them, and an unknown tab stays on Health;
 //   - the links that turn a count into a filter build the same address as before (Tasks scope, Inbound tab and filter).
 // Run: node --import tsx scripts/old-urls.selftest.ts
@@ -46,7 +47,7 @@ async function check(name: string, fn: () => void | Promise<void>) {
 void (async () => {
   try {
     const pulse = (await import("../app/pulse/page")).default as unknown as Page;
-    const { healthTabRedirect, renamedQuery, systemTabRedirect } = await import("../lib/old-addresses");
+    const { healthTabRedirect, renamedQuery, startRedirect, systemTabRedirect } = await import("../lib/old-addresses");
     const { scopeHref } = await import("@dodd/tasks/selectors");
     const { inboundLink } = await import("@dodd/core-lib/inbound-contract");
 
@@ -70,6 +71,15 @@ void (async () => {
       assert.equal(systemTabRedirect({ tab: "activity", job: "x" }), "/activity", "only the feed's own parameters carry over");
       assert.equal(systemTabRedirect({}), null, "/system stays on Jobs");
       assert.equal(systemTabRedirect({ tab: "jobs", job: "x" }), null, "/pulse's target stays on Jobs");
+    });
+    await check("a task and a question that the former start page opened lead to their own page, and /today to the start page", async () => {
+      assert.equal(startRedirect({ task: "T-1" }), "/tasks?task=T-1");
+      assert.equal(startRedirect({ task: ["T-1", "T-2"], question: "Q-1" }), "/tasks?task=T-1");
+      assert.equal(startRedirect({ question: "Q 1&x" }), "/review?item=question:Q%201%26x");
+      assert.equal(startRedirect({ view: "x" }), null, "the start page itself stays");
+      const { GET } = await import("../app/today/route");
+      const to = (query: string) => GET(new Request(`http://localhost/today${query}`)).headers.get("location");
+      assert.deepEqual([to(""), to("?task=T-1")], ["/", "/?task=T-1"]);
     });
     await check("the Library Health tabs that became pages still redirect", () => {
       assert.equal(healthTabRedirect("next"), "/tasks");

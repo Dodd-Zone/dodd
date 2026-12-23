@@ -87,7 +87,8 @@ flow("review.list", both, async ({ page, phone, go }) => {
   assert.equal(await rows(page).count(), q.items.length + q.held.length + q.ownerActions.length, "and the rest is listed");
   assert.deepEqual((await links(page).allTextContents()).slice(0, 3), q.items.slice(0, 3).map((i) => i.title), "what waits longest is first");
   const first = (await row(page, "Which port").innerText()).replace(/\s+/g, " ");
-  for (const words of ["Question", "T-0001", "2 days ago"]) assert.ok(first.includes(words), `${words} in “${first}”`);
+  // It was asked 50 hours ago, and days are those of the calendar: between midnight and 2 o'clock that is 3 days ago.
+  for (const words of [/^Question/, /T-0001/, /\b[23] days ago/]) assert.match(first, words);
   assert.deepEqual(await page.locator(".dodd-page > [data-part='list'] .dodd-disclosure > summary").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " ").trim())), ["Waiting · 15", "Owner actions of roadmaps · 1", "Can't be applied · 2", "Can't be decided yet · 1", "Held back · 1"]);
   for (const [name, words] of [["Owner actions of roadmaps", "Sign the store agreement"], ["Can't be applied", "Can't be applied any more: \"Record the old host\""], ["Can't be decided yet", "skill claude/notes"]]) await group(page, name).locator(".dodd-row").filter({ hasText: words }).waitFor();
   assert.match(await row(page, "Move the preview").innerText(), /acme\/orbit#17/, "a request says where it is");
