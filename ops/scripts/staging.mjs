@@ -23,7 +23,8 @@
 // origin and installs it; it never touches prod. refresh builds a new copy beside the
 // staging copy and swaps it in when it is complete (a failure keeps the old one). The
 // copy has no .git (it cannot push to the workspace repo) and leaves out this
-// machine's remote-access and process folders (.dodd/remote, .dodd/run, .dodd/services);
+// machine's remote-access and process folders (.dodd/remote, .dodd/run, .dodd/services) and the
+// dashboard's kept documents (.dodd/cache/kept);
 // databases are copied through SQLite's online backup while prod writes them,
 // prod paths become dev paths, start.bat and open.bat start the staging
 // dashboard, and its dodd.config.yaml is marked staging with every job paused.
@@ -311,7 +312,7 @@ const commands = {
     if (swapped.leftover) console.log(`  note: the old copy could not be deleted; remove ${swapped.leftover} yourself`);
     console.log(`  ${stats.files} files, ${stats.dbs} database(s) by online backup, ${rewritten} file(s) pointed at dev${stats.skipped.length ? `; skipped ${stats.skipped.length}: ${stats.skipped.join(', ')}` : ''}`);
     if (stats.nested.length) console.log(`  nested workspace copies not copied (the state backup leaves them out too): ${stats.nested.join(', ')}`);
-    if (stats.machine.length) console.log(`  not copied, because they belong to this machine's running workspace: ${stats.machine.join(', ')}`);
+    if (stats.machine.length) console.log(`  not copied, because they belong to this machine's running workspace or are built again: ${stats.machine.join(', ')}`);
     console.log(`  dodd.config.yaml: instance.staging, scheduler paused; no config file names the prod workspace. start.bat starts the staging dashboard on ${port}.`);
     console.log(`\nNext: node ops/scripts/staging.mjs start (or ${path.join(L.stagingWs, 'start.bat')}).`);
   },

@@ -10,6 +10,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { yamlLib } from './lib/migrations.mjs';
+import { freePort } from './lib/free-port.mjs';
 import { KEEP_FILE, MARKER, SERVING_FILE, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, prodPacks, prodPathsLeft, prodToDev, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, stagingConfig, stagingLaunchers, stagingOwnFiles } from './lib/staging.mjs';
 import { MAIN_REF, compareUrl, fastForward, fetchReleaseBranch, fetchTags, packRepos, releaseTags, releaseTagState, repoState, unreleasedChanges, upgradeNotesBetween, upgradeProblems } from './lib/releases.mjs';
 import { flipLink, prepareVersion, writeState } from './lib/versions.mjs';
@@ -390,7 +391,7 @@ try {
   fs.mkdirSync(path.join(ws, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(ws, '.claude', 'settings.json'), JSON.stringify(settings, null, 2));
   // This machine's own state, in both names of the state folder; the same names elsewhere are ordinary.
-  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token', '.dodd/services/api.json', '.jarvis/remote/tunnel-token', 'content/old-ws/.dodd/remote/tunnel-token', '.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep']) {
+  for (const rel of ['.dodd/remote/tunnel-token', '.dodd/run/control-token', '.dodd/services/api.json', '.jarvis/remote/tunnel-token', '.dodd/cache/sessions-index/index.db', '.dodd/cache/kept/documents-38472.json', 'content/old-ws/.dodd/remote/tunnel-token', 'content/old-ws/.dodd/cache/sessions-index/index.db', '.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep', 'content/cache/keep']) {
     fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
     fs.writeFileSync(path.join(ws, rel), 'x');
   }
@@ -427,8 +428,8 @@ try {
       reserved.every(name => fs.existsSync(path.join(org, 'junction-copy', name))), result.skipped.join());
   } finally { fs.statSync = stat; }
   check('the copy has the content and the secrets file', fs.existsSync(path.join(st, 'content', 'tasks', 'T-0001-x.md')) && fs.existsSync(path.join(st, '.env')));
-  check('the copy leaves out remote access and process state, and names them', !['.dodd/remote', '.dodd/run', '.dodd/services', '.jarvis/remote', 'content/old-ws/.dodd/remote'].some((d) => fs.existsSync(path.join(st, d))) && [...stats.machine].sort().join() === '.dodd/remote,.dodd/run,.dodd/services,.jarvis/remote,content/old-ws/.dodd/remote', JSON.stringify(stats.machine));
-  check('folders named remote or run elsewhere are copied', ['.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep'].every((f) => fs.existsSync(path.join(st, f))));
+  check('the copy leaves out remote access, process state and caches, and names them', !['.dodd/cache', '.dodd/cache/kept', 'content/old-ws/.dodd/cache', '.dodd/remote', '.dodd/run', '.dodd/services', '.jarvis/remote', 'content/old-ws/.dodd/remote'].some((d) => fs.existsSync(path.join(st, d))) && [...stats.machine].sort().join() === '.dodd/cache,.dodd/remote,.dodd/run,.dodd/services,.jarvis/remote,content/old-ws/.dodd/cache,content/old-ws/.dodd/remote', JSON.stringify(stats.machine));
+  check('folders named remote, run or cache elsewhere are copied', ['.dodd/packs/x/remote/keep', 'content/remote/keep', 'content/run/keep', 'content/cache/keep'].every((f) => fs.existsSync(path.join(st, f))));
   check('the copy has no .git (it cannot push to the workspace repo) and no node_modules', !fs.existsSync(path.join(st, '.git')) && !fs.existsSync(path.join(st, 'node_modules')));
   check('databases go through the backup, side files and locks are left out', backedUp.join() === 'run-state.db' && stats.dbs === 1 && !fs.existsSync(path.join(st, '.dodd', 'run-state.db-wal')) && !fs.existsSync(path.join(st, '.dodd', 'jobs', 'run.lock')));
   // path-rewrite works on Windows path forms (move-workspace's selftest is Windows-only too).
@@ -519,11 +520,7 @@ try {
     fs.writeFileSync(lp + nestedDb, 'not copied');
     fs.mkdirSync(path.join(rws, '.dodd', 'upgrade-backups', 'old', '.dodd'), { recursive: true });
     makeDb(path.join(rws, deep(path.join('content', 'missions'))));
-    const net2 = await import('node:net');
-    const probe = net2.createServer();
-    await new Promise((r) => probe.listen(0, '127.0.0.1', r));
-    const rport = probe.address().port;
-    await new Promise((r) => probe.close(r));
+    const rport = await freePort();
     const refresh = () => spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'staging.mjs'), 'refresh', '--org', rorg, '--ws', rws, '--port', String(rport)], { encoding: 'utf8' });
 
     const ok = refresh();
@@ -599,14 +596,8 @@ try {
     const mixedConfig = gitConfig + `  - ${artifactEntry}\n`;
     write(prodCfg, mixedConfig);
 
-    const { createConnection, createServer } = await import('node:net');
-    let port;
-    do {
-      const probe = createServer();
-      await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
-      port = probe.address().port;
-      await new Promise((resolve) => probe.close(resolve));
-    } while (port === 38472 || port === 38473);
+    const { createConnection } = await import('node:net');
+    const port = await freePort();
     const args = (command, ...flags) => [path.join(CORE, 'ops/scripts/staging.mjs'), command, '--org', org, '--port', String(port), ...flags];
     const run = (...flags) => spawnSync(process.execPath, args(...flags), { encoding: 'utf8', windowsHide: true, timeout: 20_000 });
 
@@ -1401,10 +1392,7 @@ try {
       coreOnly.core.target === '1.1.0' && !coreOnly.packs[0].target && coreOnly.packs[0].choice === 'stopped' &&
       coreOnly.consents?.stopped?.[0] === 'fixture-pack' && targetBlocker(coreOnly, /outside the tested range/), JSON.stringify(coreOnly.blockers));
 
-    const portProbe = net.createServer();
-    await new Promise((resolve, reject) => portProbe.once('error', reject).listen(0, '127.0.0.1', resolve));
-    const port = String(portProbe.address().port);
-    await new Promise(resolve => portProbe.close(resolve));
+    const port = String(await freePort());
     const apply = (...flags) => spawnSync(process.execPath, [upgrade, '--ws', uws, '--yes', '--port', port, ...flags],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const capped = apply('--stop-mcp', '--allow-stopped', 'fixture-pack');

@@ -30,6 +30,7 @@ main > section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(
 .ex-narrow > .ex-node { max-width: min(280px, 100%); }
 .ex-tall { min-height: 200px; }
 .ex-taller { min-height: 270px; }
+.ex-tallest { min-height: 400px; }
 .ex-dialog { padding: var(--dodd-space-xl); border: 1px solid var(--dodd-color-separator); border-radius: 6px; background: var(--dodd-color-surface); color: inherit; }
 .ex-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 48px; padding: 8px 0; box-sizing: border-box; border-block: 1px solid var(--dodd-color-separator); font-weight: 500; }
 .ex code { color: var(--dodd-color-text-secondary); font: 500 12px / 16px var(--dodd-font-mono); overflow-wrap: anywhere; }
@@ -54,7 +55,9 @@ main > section { padding: var(--dodd-space-xxl) 0; border-bottom: 1px solid var(
 .ex-reason { width: 260px; max-width: 100%; }
 .ex-mark > [data-part='label'] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ex-compare-panel { --compare-max-height: 320px; width: min(710px, 100%); }
+.ex-code-panel { --code-max-height: 160px; }
 .ex-log-panel { --log-max-height: 240px; }
+.ex-transcript-panel { --transcript-max-height: 360px; }
 .ex-still { --panel-height: 520px; width: 520px; max-width: 100%; border: 1px solid var(--dodd-color-separator); border-inline-start: 0; }
 .ex-still.ex-high { --panel-height: 900px; }
 .ex-still.ex-review { --panel-width: 760px; width: 760px; }

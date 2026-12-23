@@ -26,15 +26,28 @@ export interface ProgressOptions extends Partial<Record<(typeof STATES)[number],
 
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
-/** Parts: label, bar, segment, figure, spoken (for assistive technology), legend, entry. */
-export function progressTree({ label, total, showLabel = false, figure = 'fraction', legend = false, href, className, ...counts }: ProgressOptions): El {
-  if (!FIGURES.includes(figure)) throw new Error(`unknown progress figure: ${String(figure)}`);
+/** The counts as they can be read, and the parts of the bar in its order. */
+function counted({ total, ...counts }: Pick<ProgressOptions, 'total' | (typeof STATES)[number]>) {
   const given = STATES.map((state) => (counts[state] === undefined ? 0 : counts[state])).filter(isCount);
   const begun = given.reduce((sum, n) => sum + n, 0);
   const known = isCount(total) && given.length === STATES.length && begun <= total;
   const all = known ? total : 0;
   const done = known ? given[0] : 0;
   const shown = known ? [...STATES.map((state, i) => ({ state, count: given[i] })), { state: 'todo' as const, count: all - begun }].filter((p) => p.count > 0) : [];
+  return { known, all, done, shown };
+}
+
+/** The counts with their words, in the order of the bar: "70 done · 12 running · 3 waiting · 247 to do". */
+export function progressCounts(options: ProgressOptions): string {
+  const { known, shown } = counted(options);
+  if (!known) return 'Progress unavailable';
+  return shown.map((p) => `${p.count} ${STATUS_LABEL[p.state].toLowerCase()}`).join(' · ') || '0 to do';
+}
+
+/** Parts: label, bar, segment, figure, spoken (for assistive technology), legend, entry. */
+export function progressTree({ label, total, showLabel = false, figure = 'fraction', legend = false, href, className, ...counts }: ProgressOptions): El {
+  if (!FIGURES.includes(figure)) throw new Error(`unknown progress figure: ${String(figure)}`);
+  const { known, all, done, shown } = counted({ total, ...counts });
   const name = textOf(label) || NO_TEXT;
   // Rounded down: 199 of 200 is not 100%.
   const text = !known || (figure === 'percent' && all === 0) ? '–' : figure === 'percent' ? `${Math.floor((100 * done) / all)}%` : figure === 'of' ? `${done} of ${all}` : `${done}/${all}`;

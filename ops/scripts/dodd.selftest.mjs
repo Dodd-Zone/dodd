@@ -6,11 +6,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { adapterAction } from './adapter-action.mjs';
 import { hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
 import { flipLink } from './lib/versions.mjs';
+import { freePort } from './lib/free-port.mjs';
 import { classifyPackFolder, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -144,24 +145,21 @@ const extraStop = cli('stop', 'extra', '--plan', '--json', '--core', root, '--ws
 assert.match(extraStop.stdout + extraStop.stderr, /invalid-start-arguments/);
 const stopSeen = path.join(tmp, 'stop-seen.json');
 write(path.join(artifactCore, 'apps/control-plane/stop-running.mjs'), `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(stopSeen)}, JSON.stringify({ argv: process.argv.slice(2), mcp: process.env.DODD_MCP_PORT ?? null }));\n`);
-const freeProbe = net.createServer();
-await new Promise(resolve => freeProbe.listen(0, '127.0.0.1', resolve));
-const freePort = freeProbe.address().port;
-await new Promise(resolve => freeProbe.close(resolve));
+const idlePort = await freePort();
 // Nothing listens: the stopper never runs (it would stop pack services a dashboard elsewhere still uses).
-const idle = viaCli('stop', '--port', String(freePort));
+const idle = viaCli('stop', '--port', String(idlePort));
 assert.equal(idle.status, 0, idle.stderr);
 assert.ok(!fs.existsSync(stopSeen), 'stop-running does not run for a port nothing listens on');
-assert.match(idle.stdout, new RegExp(`Nothing listens on port ${freePort}: no dashboard to stop`));
+assert.match(idle.stdout, new RegExp(`Nothing listens on port ${idlePort}: no dashboard to stop`));
 // Something listens: the stopper runs for this workspace and port, with the MCP port derived from it.
 const held = net.createServer();
-await new Promise(resolve => held.listen(freePort, '127.0.0.1', resolve));
-const stopped = await new Promise(resolve => { const c = spawn(process.execPath, [entry, 'stop', '--port', String(freePort), '--core', artifactCore, '--ws', updateWs], {
+await new Promise(resolve => held.listen(idlePort, '127.0.0.1', resolve));
+const stopped = await new Promise(resolve => { const c = spawn(process.execPath, [entry, 'stop', '--port', String(idlePort), '--core', artifactCore, '--ws', updateWs], {
   cwd: tmp, env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', PATH: probeBin } }); let out = ''; c.stdout.on('data', d => { out += d; }); c.on('close', status => resolve({ status, stdout: out })); });
 await new Promise(resolve => held.close(resolve));
 assert.equal(stopped.status, 0, stopped.stdout);
-assert.deepEqual(JSON.parse(fs.readFileSync(stopSeen, 'utf8')), { argv: ['--port', String(freePort), '--ws', updateWs], mcp: String(freePort + 2) });
-assert.match(stopped.stdout, new RegExp(`Stopped the Dodd dashboard on port ${freePort}`));
+assert.deepEqual(JSON.parse(fs.readFileSync(stopSeen, 'utf8')), { argv: ['--port', String(idlePort), '--ws', updateWs], mcp: String(idlePort + 2) });
+assert.match(stopped.stdout, new RegExp(`Stopped the Dodd dashboard on port ${idlePort}`));
 assert.equal(JSON.parse(viaCli('start', '--plan', '--json').stdout).mcpPort, 46001, 'DODD_DASHBOARD_PORT 45999 derives MCP port 46001');
 const explicitMcp = spawnSync(process.execPath, [entry, 'start', '--plan', '--json', '--core', artifactCore, '--ws', updateWs], {
   cwd: tmp, encoding: 'utf8', env: { ...bareEnv, DODD_HOME: '', DODD_NO_BROWSER: '1', DODD_DASHBOARD_PORT: '45999', DODD_MCP_PORT: '41234', PATH: probeBin } });
@@ -217,10 +215,7 @@ const adapterRan = path.join(tmp, 'adapter-ran');
 write(path.join(module, 'adapter.mjs'), `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(adapterRan)}, 'ran'); console.log('ready');`);
 write(pack, contract);
 // A free port: a start looks at its port first, and the default one may serve the owner's dashboard.
-const selectProbe = net.createServer();
-await new Promise(resolve => selectProbe.listen(0, '127.0.0.1', resolve));
-const selectPort = selectProbe.address().port;
-await new Promise(resolve => selectProbe.close(resolve));
+const selectPort = await freePort();
 const select = () => cli('start', '--port', String(selectPort), '--core', root, '--ws', ws);
 const allowed = select();
 assert.equal(allowed.status, 0, allowed.stderr);
@@ -268,7 +263,14 @@ fs.rmSync(pack);
   const pin = () => write(lockFile, JSON.stringify({ schema: 'dodd.packs.lock/2', packs: { 'made-up': { version: '1.0.0', source: 'local',
     origin: 'adopted', modules: ['made-launch'], artifact: installedIdentity(packDir, classifyPackFolder(packDir).manifest) } } }));
   write(path.join(moduleDir, 'dodd.module.yaml'), 'name: made-launch\nlaunchAdapter:\n  version: 1\n  entry: adapter.mjs\n  buildEntry: build.mjs\n');
-  write(path.join(moduleDir, 'build.mjs'), `import fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(calls)}, 'build\\n');\n`);
+  // The build takes the refusal away, as a real one gives the launcher its receipt.
+  const build = path.join(moduleDir, 'build.mjs');
+  write(build, [
+    "import fs from 'node:fs';",
+    "const [ws, , core, , port] = process.argv.slice(2);",
+    "if (ws !== '--ws' || core !== '--core' || port !== '--port') process.exit(3);",
+    `fs.appendFileSync(${JSON.stringify(calls)}, 'build\\n');`,
+    `fs.rmSync(${JSON.stringify(refusal)}, { force: true });`, ''].join('\n'));
   // One set of checks for both verbs, which is what the declaration promises.
   write(adapter, [
     "import fs from 'node:fs';",
@@ -276,7 +278,14 @@ fs.rmSync(pack);
     `fs.appendFileSync(${JSON.stringify(calls)}, verb + '\\n');`,
     `if (fs.existsSync(${JSON.stringify(refusal)})) {`,
     `  const state = fs.readFileSync(${JSON.stringify(refusal)}, 'utf8');`,
-    "  console.log(state); console.error('made-up reason: ' + state); process.exitCode = 1;",
+    "  if (state === 'sleeps') setInterval(() => {}, 1000);",
+    "  else if (state === 'floods') process.stderr.write('x'.repeat(17 * 1024 * 1024));",
+    "  else if (state === 'dies') process.kill(process.pid, 'SIGKILL');",
+    "  else {",
+    "    console.log(state); console.error('made-up reason: ' + state); process.exitCode = 1;",
+    // As a real launcher does, with its build command and the paths it was given.
+    `    if (state.startsWith('receipt-')) console.error('Rebuild with: node "' + ${JSON.stringify(build)} + '" --ws "' + process.argv[4] + '" --core "' + process.argv[6] + '" --port ' + process.argv[8]);`,
+    "  }",
     "} else if (verb === 'check') console.log('ready'); else process.exitCode = 7;", ''].join('\n'));
   write(path.join(madeWs, 'dodd.config.yaml'), 'instance:\n  kind: personal\nlaunch:\n  strategy: made-launch\nmoduleRoots:\n  - "../made-up pack/modules"\n');
   write(path.join(packDir, 'dodd.pack.yaml'), manifest('modules/made-launch'));
@@ -318,7 +327,7 @@ fs.rmSync(pack);
   write(refusal, 'receipt-missing');
   assert.equal(callback('prepare').status, 0);
   assert.deepEqual(seen(), ['check', 'build'], 'prepare still asks check whether to build');
-  fs.rmSync(refusal);
+  assert.equal(fs.existsSync(refusal), false);
 
   // `--plan` and `--json` print the report and nothing else, with or without the declaration.
   const expected = { action: 'start', platform: process.platform, arch: process.arch, strategy: 'adapter/made-launch',
@@ -437,6 +446,140 @@ fs.rmSync(pack);
   assert.equal(masked.stderr.includes(madeUpSecret) || masked.stderr.includes('\u001b'), false, 'masked');
   fs.rmSync(refusal);
 
+  // A missing or old build: what the core prints leads to a build and to a start that runs. A launcher that
+  // names a build script (`buildEntry`) is built with it; one that does not says how in its own `check`.
+  const typed = line => spawnSync(line, { cwd: tmp, env, shell: true, encoding: 'utf8' });
+  const moduleYaml = path.join(moduleDir, 'dodd.module.yaml');
+  const withBuild = fs.readFileSync(moduleYaml, 'utf8');
+  const withoutBuild = withBuild.replace('  buildEntry: build.mjs\n', '');
+  assert.notEqual(withoutBuild, withBuild);
+  for (const yaml of [withBuild, withoutBuild]) {
+    write(moduleYaml, yaml);
+    pin();
+    for (const state of ['receipt-missing', 'receipt-stale']) {
+      write(refusal, state);
+      const r = startWith();
+      assert.equal(r.status, 1, r.stderr);
+      assert.doesNotMatch(r.stderr, /dodd update/);
+      let line = r.stderr.split(/\r?\n/)[1].trim();
+      if (yaml === withoutBuild) {
+        assert.match(line, /^node ".+adapter\.mjs" check --ws /);
+        line = typed(line).stderr.match(/^Rebuild with: (.+?)\r?$/m)[1];
+      } else assert.match(line, /^node ".+build\.mjs" --ws /);
+      fs.rmSync(calls, { force: true });
+      const built = typed(line);
+      assert.equal(built.status, 0, `${line}\n${built.stderr}`);
+      assert.deepEqual(seen(), ['build']);
+      assert.equal(startWith().status, 7, 'the start after the build runs');
+      assert.deepEqual(seen(), ['check', 'start']);
+    }
+    // A path that a shell would read differently: no command, the script is named in words. The second name has
+    // the curly quotes PowerShell takes for double quotes.
+    for (const name of ['ws $(echo x)', 'ws \u201ex\u201c \u201d']) {
+      const odd = path.join(tmp, name);
+      for (const file of ['dodd.config.yaml', 'dodd.packs.lock.json']) write(path.join(odd, file), fs.readFileSync(path.join(madeWs, file), 'utf8'));
+      write(refusal, 'receipt-missing');
+      const r = cli('start', '--port', String(made), '--core', root, '--ws', odd);
+      assert.equal(r.status, 1, r.stderr);
+      assert.match(r.stderr.split(/\r?\n/)[0], yaml === withBuild
+        ? /No command is shown.+build script \(.+build\.mjs\) for this workspace, then start again\.$/
+        : /No command is shown.+check \(.+adapter\.mjs\) for how to build for this workspace, then start again\.$/, name);
+      assert.doesNotMatch(r.stderr, /^\s+node /m);
+      fs.rmSync(refusal);
+    }
+  }
+  write(moduleYaml, withBuild);
+  pin();
+
+  // A backslash beside the closing quote garbles the printed line. No folder has to exist for this: a drive's
+  // root and a share on Windows, a name with a backslash elsewhere.
+  write(refusal, 'receipt-missing');
+  for (const at of process.platform === 'win32' ? [path.parse(tmp).root, '\\\\server\\share\\ws'] : [path.join(tmp, 'ws\\'), path.join(tmp, 'a\\b')]) {
+    const said = [];
+    const { log, error } = console;
+    console.log = () => {};
+    console.error = (...words) => said.push(words.join(' '));
+    try {
+      assert.equal(await adapterAction({ entry: adapter, buildEntry: build, verb: 'start', ws: at, core: root, port: made, env }), 1);
+    } finally { Object.assign(console, { log, error }); }
+    assert.match(said[0], /No command is shown/, at);
+    assert.doesNotMatch(said.join('\n'), /^\s+node /m, at);
+  }
+  fs.rmSync(refusal);
+
+  // A `check` that ends badly: words about the time only when it ran out of it.
+  for (const [mode, words] of [['floods', /check printed too much/], ['sleeps', /check did not finish within 15 seconds/], ['dies', /check was ended by SIGKILL/]]) {
+    if (mode === 'dies' && process.platform === 'win32') continue; // Windows reports no signal
+    write(refusal, mode);
+    const r = startWith();
+    assert.equal(r.status, 1, `${mode}: ${r.stderr}`);
+    assert.deepEqual(r.stdout.trim().split(/\r?\n/), ['Starting Dodd', 'config-error'], mode);
+    assert.match(r.stderr, words);
+    assert.equal(/15 seconds/.test(r.stderr), mode === 'sleeps', mode);
+    assert.deepEqual(seen(), ['check'], mode);
+  }
+
+  // Without the mask nothing of the launcher's words is printed; the reason still is.
+  const noMask = path.join(tmp, 'no-mask.mjs');
+  write(noMask, [
+    "import { registerHooks } from 'node:module';",
+    'registerHooks({ resolve(specifier, context, next) {',
+    "  if (specifier.endsWith('/log-mask.mjs')) throw new Error('made up: the mask cannot be loaded');",
+    '  return next(specifier, context);',
+    '} });', ''].join('\n'));
+  write(refusal, 'busy');
+  const unmasked = spawnSync(process.execPath, ['--import', pathToFileURL(noMask).href, path.join(root, 'ops/scripts/adapter-action.mjs'),
+    'start', 'adapter/made-launch', madeWs, root, String(made)], { cwd: tmp, encoding: 'utf8', env });
+  assert.equal(unmasked.status, 1, unmasked.stderr);
+  assert.equal(unmasked.stdout.trim(), 'busy');
+  assert.match(unmasked.stderr, /^Dodd was not started: its workspace or port is already in use\./);
+  assert.doesNotMatch(unmasked.stderr, /made-up reason/);
+  fs.rmSync(refusal);
+
+  // A file or the lock that changes while the declaration is read never makes it count. The changes are made
+  // at the reader's own look at the file and right after its first read, both after the gate has passed.
+  const meanwhile = async ({ before, after }) => {
+    const { lstatSync, readFileSync } = fs;
+    const byReader = file => String(file).endsWith('launch-adapter.json') && new Error().stack.split('\n')[3].includes('pinnedChecksOnStart');
+    let looked = 0;
+    let read = 0;
+    fs.lstatSync = function (file, ...rest) {
+      if (byReader(file) && !looked++) before?.();
+      return lstatSync.call(this, file, ...rest);
+    };
+    fs.readFileSync = function (file, ...rest) {
+      const ours = byReader(file);
+      const text = readFileSync.call(this, file, ...rest);
+      if (ours && !read++) after?.();
+      return text;
+    };
+    try {
+      const answer = (await launchStrategy(madeWs, root)).checksOnStart;
+      assert.ok(looked && read, 'the change was made while the declaration was read');
+      return answer;
+    } finally { Object.assign(fs, { lstatSync, readFileSync }); }
+  };
+  const no = yes.replace('true', 'false');
+  write(declaration, yes);
+  pin();
+  assert.equal(await meanwhile({}), true, 'nothing changes: it counts');
+  assert.equal(await meanwhile({ after: () => write(declaration, `${yes}\n`) }), undefined, 'the file changes after it was read');
+  write(declaration, no);
+  pin();
+  assert.equal(await meanwhile({ before: () => write(declaration, yes), after: () => write(declaration, no) }), undefined,
+    'changed before the read and put back before the comparison with the pin');
+  write(declaration, yes);
+  pin();
+  assert.equal(await meanwhile({ before: () => fs.rmSync(lockFile) }), undefined, 'the lock goes away in between');
+  write(declaration, `${yes}\n`);
+  pin();
+  const otherLock = fs.readFileSync(lockFile, 'utf8');
+  write(declaration, yes);
+  pin();
+  assert.equal(await meanwhile({ before: () => write(lockFile, otherLock) }), undefined, 'the lock changes in between');
+  fs.rmSync(lockFile);
+  assert.equal(await meanwhile({ before: () => write(lockFile, otherLock) }), undefined, 'a lock appears that pins other bytes');
+
   // A port another program has: refused in words before any launcher runs, the same both ways.
   const occupant = net.createServer(socket => socket.destroy());
   await new Promise(resolve => occupant.listen(made, '127.0.0.1', resolve));
@@ -552,10 +695,7 @@ write(path.join(module, 'build.mjs'), fixtureContext + `
   await new Promise(resolve => setTimeout(resolve, 250));
   fs.writeFileSync(${asJS(receipt)}, version);
 `);
-const probe = net.createServer();
-await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
-const { port } = probe.address();
-await new Promise(resolve => probe.close(resolve));
+const port = await freePort();
 const runUpdater = (...flags) => spawnSync(process.execPath, [
   updater, '--ws', ws, '--core', oldCore, '--port', String(port), ...flags,
 ], { cwd: tmp, encoding: 'utf8', timeout: 45000, env: { ...process.env, NODE_ENV: 'production' } });
@@ -711,10 +851,7 @@ if (process.platform === 'win32') {
     "setTimeout(() => { const srv = net.createServer((c) => c.end()); srv.once('error', () => process.exit(0));",
     "  srv.listen(port, '127.0.0.1', () => setTimeout(() => srv.close(() => process.exit(0)), 4000)); }, 6000);", ''].join('\n'));
   write(path.join(slowWs, 'start.bat'), `@echo off\r\n"${process.execPath}" "${fake}" %*\r\n`);
-  const probe2 = net.createServer();
-  await new Promise(resolve => probe2.listen(0, '127.0.0.1', resolve));
-  const slowPort = probe2.address().port;
-  await new Promise(resolve => probe2.close(resolve));
+  const slowPort = await freePort();
   const slow = spawnSync(process.execPath, [path.join(root, 'ops/scripts/update.mjs'), '--ws', slowWs, '--core', slowCore, '--port', String(slowPort), '--restart-only'],
     { cwd: tmp, encoding: 'utf8', timeout: 90000, env: { ...process.env, DODD_UPDATE_START_WAIT_MS: '2500', DODD_HOME: '' } });
   const logs = fs.readdirSync(path.join(slowWs, '.dodd/updates')).filter((n) => /-restart-\d+\.log$/.test(n)).sort();
