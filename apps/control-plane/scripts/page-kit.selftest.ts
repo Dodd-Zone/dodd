@@ -141,7 +141,9 @@ test("the rows of every list say the exact time, and no style is imported twice"
 test("a record is there, missing, failed or read in part", async () => {
   const [good, gone, bad] = [await loadItem(ITEMS[0]!.title), await loadItem("x"), await loadItem("locked")];
   assert.deepEqual([good.project, good.missing, good.error], ["ATLAS", undefined, undefined]);
-  assert.deepEqual([gone.missing, gone.error], [true, undefined]);
+  assert.deepEqual([gone.missing, gone.trashed, gone.error], [true, undefined, undefined]);
+  const thrown = await recordLoader<Item>("item", async () => ({ trashed: "Old plan" }))("x");
+  assert.deepEqual([thrown.missing, thrown.trashed], [true, "Old plan"]);
   assert.deepEqual([bad.missing, bad.error], [undefined, { name: "item", reason: "The file is locked" }]);
   const asked = await recordRoute(loadItem)(new Request("http://x/read?id=Write%20the%20notes"));
   assert.equal(asked.headers.get("cache-control"), "no-store");

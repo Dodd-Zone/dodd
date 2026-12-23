@@ -68,7 +68,7 @@ export function SettingsTab({ project, view }: { project: TabProject; view: Page
   }
 
   const stored = draftOf(form);
-  const { values, set, bar } = useDraft(stored, NAMES, save, "tab");
+  const { values, set, bar } = useDraft(stored, NAMES, save, { at: "tab" });
   const change = (name: keyof Draft, value: string) => {
     setWrong(({ [name]: _, ...rest }) => rest);
     set(name, value);
