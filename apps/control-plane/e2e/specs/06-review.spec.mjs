@@ -51,6 +51,7 @@ flow("review.knowledge", { server: "rw", parallel: true }, async ({ page, base, 
   await go("/review");
   await openRow(page, KNOWLEDGE[kind]);
   const apply = panel(page).getByRole("group", { name: "Decision" }).getByRole("button", { name: "Apply", exact: true });
+  await apply.waitFor(); // the bar comes after the heading, and refuses a press in its first half second
   await settled(page);
   assert.equal(await apply.getAttribute("aria-disabled"), "true", "Apply is open before the box is ticked");
   await panel(page).getByRole("checkbox", { name: "I reviewed this revision" }).check();

@@ -404,6 +404,8 @@ flow("record.tabs", { kinds: ["desktop"] }, async ({ page, go }) => {
   await page.getByRole("navigation", { name: "Review pages" }).getByRole("link", { name: /History/ }).click();
   await page.waitForURL("**/review?tab=history");
   await page.goBack();
+  await page.waitForURL((url) => url.pathname === "/review" && !url.search);
+  await page.goBack();
   await page.waitForURL((url) => url.pathname === "/tasks");
   assert.deepEqual(await scrolled(page), [0, 0]);
 });
