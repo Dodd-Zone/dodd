@@ -256,10 +256,11 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
 
 const UNREAD = /can't be read|Not all of it can be read/;
 flow("project.parts", desktop, async ({ page, go }) => {
-  // Each source damaged by itself: its part says so, and no other part does.
-  for (const [rel, name] of [
-    ["content/projects/atlas/_local/widgets/lag.json", "Project facts"], ["content/missions/2026-12-03-damaged/README.md", "Active missions"], ["content/roadmaps/broken/roadmap.json", "Roadmap progress"],
-    ["content/tasks/T-9998-broken.md", "Recent tasks"], [".dodd/presence/agent-0001.json", "Agents working now"], ["scan.json", "Worktrees"],
+  // Each source damaged by itself: its part says so, and no other part does but the one that needs it, too: checkpoints are steps of a
+  // roadmap, the project of an event is its task's, and who uses a worktree is an agent.
+  for (const [rel, name, ...also] of [
+    ["content/projects/atlas/_local/widgets/lag.json", "Project facts"], ["content/missions/2026-12-03-damaged/README.md", "Active missions"], ["content/roadmaps/broken/roadmap.json", "Roadmap progress", "Active missions"],
+    ["content/tasks/T-9998-broken.md", "Recent tasks", "Recent activity"], [".dodd/presence/agent-0001.json", "Agents working now", "Worktrees"], ["scan.json", "Worktrees"],
   ]) {
     await changed(rel, rel.endsWith(".md") ? "---\nproject: [\n---\n" : "{", async () => {
       await go(url("ATLAS", "?tab=overview"));
@@ -267,8 +268,7 @@ flow("project.parts", desktop, async ({ page, go }) => {
       await eventually(async () => assert.equal(await body(page).locator(".dodd-skeleton").count(), 0));
       const others = [];
       for (const other of PARTS) if (other !== name && await part(page, other).count() && UNREAD.test(await text(part(page, other)))) others.push(other);
-      // The checkpoints of a mission are steps of a roadmap, so its row says that there may be more.
-      assert.deepEqual(others, name === "Roadmap progress" ? ["Active missions"] : [], `${rel}: only ${name} says so`);
+      assert.deepEqual(others, also, `${rel}: who says so beside ${name}`);
     });
   }
 });
