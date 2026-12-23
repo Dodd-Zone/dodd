@@ -705,8 +705,7 @@ the title and the properties under it, notes and brief, checklist, linked record
 - **Changes** (`change-task.ts`) go out one after another, each over the version that the one before left. When somebody else has changed
   the task meanwhile, a change of another field stands beside theirs; the same field is not replaced, and the panel says so.
 - **An agent's task** can only be read, here, in Today and on the board; `PATCH` and `DELETE` refuse it with 403. Comments are open on every
-  task. Giving a task to an agent asks first, as only agents can change it then. One with a `## Brief` that no agent has begun offers
-  **Copy launch command**.
+  task. Giving a task to an agent asks first, as only agents can change it then.
 - **Delete** moves it to the trash, with Undo in the toast. The address of a task in the trash offers Restore from trash.
 - The checklist is the task-list items in the notes. The shown notes leave it out when all of it stands in one place.
 - Missing, damaged and unreadable are told apart for every source: comments, roadmaps, missions, working agents, settings, the file itself.
