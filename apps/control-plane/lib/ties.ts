@@ -16,12 +16,23 @@ import { slugsNamedBy } from "@dodd/tasks/derive";
 import { liveByTask, type PresenceLike } from "@/lib/data/today-plan";
 import type { ReviewKind, ReviewQueueItem } from "@/lib/review-queue";
 
-export interface TieWaiting { id: string; kind: ReviewKind; title: string; href: string }
+export interface TieWaiting {
+  id: string;
+  kind: ReviewKind;
+  title: string;
+  href: string;
+  /** ISO time; null when the store doesn't say. */
+  since: string | null;
+  /** What asked, in words. `task`: it is a task, which gets the answer. */
+  askedBy: { label: string; task: boolean } | null;
+}
 export interface TieAgent {
   session: string;
   /** The harness the session runs in. */
   where: string;
   href: string;
+  /** ISO time the session began; null when its record doesn't say. */
+  startedAt: string | null;
   task: { id: string; key: string | null; title: string } | null;
   branch: string | null;
 }
@@ -45,11 +56,11 @@ export interface Ties {
 }
 
 /** A presence record, as much of it as the ties need (@dodd/core-lib/presence). */
-export type TieRecord = PresenceLike & { harness?: string; parent?: string; repo?: string | null };
+export type TieRecord = PresenceLike & { harness?: string; startedAt?: string; parent?: string; repo?: string | null };
 
 export interface TiesInput {
   /** The Review list's items, oldest first. */
-  items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "decidable">[];
+  items: Pick<ReviewQueueItem, "id" | "kind" | "title" | "project" | "askedBy" | "waitingSince" | "decidable">[];
   /** By item id, the content paths the item was found in: a session may be logged in two missions. */
   foundIn: ReadonlyMap<string, readonly string[]>;
   tasks: readonly Task[];
@@ -104,7 +115,7 @@ export function buildTies(input: TiesInput): Ties {
 
   for (const item of input.items) {
     if (!item.decidable) continue;
-    const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}` };
+    const waiting: TieWaiting = { id: item.id, kind: item.kind, title: item.title, href: `/review?${new URLSearchParams({ item: item.id })}`, since: item.waitingSince, askedBy: item.askedBy && { label: item.askedBy.label, task: item.askedBy.kind === "task" } };
     const folders = (input.foundIn.get(item.id) ?? []).flatMap((file) => /^(?:content\/)?missions\/([^/]+)\//.exec(file)?.[1] ?? []);
     place([item.project], tasksOf(item.askedBy), folders, (tie) => tie.waiting.push(waiting));
   }
@@ -147,6 +158,7 @@ export function buildTies(input: TiesInput): Ties {
       session: p.session,
       where,
       href: `/sessions?${new URLSearchParams({ session: `${where}:${p.session}` })}`,
+      startedAt: p.startedAt ?? null,
       task: task ? { id: task.id, key: task.key ?? null, title: line(task.title) } : null,
       branch,
     };

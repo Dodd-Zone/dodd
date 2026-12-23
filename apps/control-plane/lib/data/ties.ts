@@ -21,7 +21,7 @@ import { buildTies, type TieRecord, type Ties, type TieUnread } from "@/lib/ties
 
 /** The date and kind of a path, none when it isn't there (on Linux also a file on the way to it); any other failure
  *  is thrown: what isn't allowed isn't missing. */
-function statOf(file: string): fs.Stats | undefined {
+export function statOf(file: string): fs.Stats | undefined {
   try {
     return fs.statSync(file);
   } catch (error) {
@@ -32,7 +32,7 @@ function statOf(file: string): fs.Stats | undefined {
 }
 
 /** What is in a folder, nothing when there is no folder; any other failure is thrown. */
-function entriesIn(dir: string): fs.Dirent[] {
+export function entriesIn(dir: string): fs.Dirent[] {
   try {
     return fs.readdirSync(dir, { withFileTypes: true });
   } catch (error) {
@@ -103,7 +103,7 @@ function roadmapSteps(refused: boolean): Steps {
 }
 
 /** What the ties use of a record; each is a text or not there. */
-const TEXTS = ["task", "parent", "branch", "repo", "harness", "worktree"];
+const TEXTS = ["task", "parent", "branch", "repo", "harness", "worktree", "startedAt"];
 
 /** The records an answer needs, read on every request: those that may be of a working session, and their parents.
  *  Only a file written in the last 10 minutes can be one, as a record is written when its session is seen; the

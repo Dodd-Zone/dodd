@@ -102,7 +102,8 @@ async function main() {
     return session;
   };
   const leave = (...sessions: string[]) => { for (const s of sessions) fs.rmSync(at(`.dodd/presence/${s}.json`), { force: true }); };
-  const parent = agent(1, { task: worked.id, branch: "feat/build" });
+  const began = minutes(12);
+  const parent = agent(1, { task: worked.id, branch: "feat/build", startedAt: began });
   agent(2, { task: worked.id, parent });
   agent(3, { task: worked.id, parent: agent(4, { task: worked.id, parent }) });
   const other = agent(5, { task: asking.id, parent, harness: "codex" });
@@ -131,7 +132,7 @@ async function main() {
     assert.deepEqual(ties.unread, []);
     assert.equal(ties.partial, false);
     assert.deepEqual(places(Q), [`missions/${ALPHA}`, "projects/AA", "steps/first/main:a", "steps/second/main:z", "steps/third/one:s1"]);
-    assert.deepEqual(ties.steps["first/main:a"].waiting, [{ id: Q, kind: "question", title: "Use the new port?", href: `/review?item=question%3A${question.id}` }]);
+    assert.deepEqual(ties.steps["first/main:a"].waiting, [{ id: Q, kind: "question", title: "Use the new port?", href: `/review?item=question%3A${question.id}`, since: new Date(question.created).toISOString(), askedBy: { label: asking.key!, task: true } }]);
   });
   await check("a step id that two streams use is two steps", () => {
     assert.deepEqual(Object.keys(ties.steps).filter((key) => key.startsWith("third/")).sort(), ["third/one:s1", "third/two:s1"]);
@@ -173,7 +174,7 @@ async function main() {
     assert.deepEqual(sessions(ties.projects.BB.working), [inOlder], "an older project file lists the repository");
     assert.ok(!sessions(ties.projects.AA.working).includes(gone));
     assert.deepEqual(ties.steps["first/main:b"].working[0], {
-      session: parent, where: "claude-code", href: `/sessions?session=claude-code%3A${parent}`,
+      session: parent, where: "claude-code", href: `/sessions?session=claude-code%3A${parent}`, startedAt: began,
       task: { id: worked.id, key: worked.key, title: "Build it" }, branch: "feat/build",
     });
     const rows = Object.fromEntries(ties.projects.AA.working.map((a) => [a.session, a]));
