@@ -1,6 +1,6 @@
 // Case 19, tasks.state: Tasks keeps its state and its empty states are true. V60-81: a typed search survives a view
 // switch and an opened task, and a list of finished tasks survives a reload. V60-78: a workspace without tasks says so,
-// and an empty Today says nothing is open once.
+// and an empty Overview says once that nothing is due.
 import assert from "node:assert/strict";
 import { expectCount, links, rows } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
@@ -63,7 +63,6 @@ flow("tasks.state.empty", { server: "empty", kinds: ["desktop", "phone"] }, asyn
   assert.match(text, /No tasks yet/);
   assert.doesNotMatch(text, /match these filters/);
   await go("/");
-  const today = await page.locator("main").innerText();
-  assert.match(today, /Nothing is late, started or waiting/);
-  assert.doesNotMatch(today, /No open tasks\./, "Today says nothing is open twice");
+  const overview = await page.locator("main").innerText();
+  for (const words of ["No project needs attention", "Nothing is due in the next 7 days"]) assert.equal(overview.split(words).length, 2, `Overview says "${words}" once`);
 });

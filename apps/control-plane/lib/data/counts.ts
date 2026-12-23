@@ -14,7 +14,7 @@ import { projectResolver, readActivity, readDecisions, type Decision, type Task 
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
 import { readFeedback } from "@dodd/tasks/feedback";
 import { readProposals, readQueue } from "@dodd/lessons";
-import { effectiveJob, isJobEnabled } from "@dodd/jobs";
+import { effectiveJob, isJobEnabled, workspaceConfigError } from "@dodd/jobs";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
 import { CONTENT_ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
@@ -40,8 +40,18 @@ export async function loadCounts(now = new Date()): Promise<Counts> {
 /** The time before which nothing counted can have ended: the days shown, and two more. */
 const windowStart = (now: Date) => new Date(now.getTime() - (COUNT_DAYS + 2) * DAY_MS).toISOString();
 
+/** The store takes a tasks folder it may not look at for none, which would count as 0. Only a missing one is empty. */
+export function tasksOpen(): void {
+  try {
+    readdirSync(join(CONTENT_ROOT, "tasks"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
 function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
   try {
+    tasksOpen();
     const store = taskStore(), settings = store.settings();
     return { tasks: { items: store.list() }, projects: settings.projects.map((p) => p.key), projectOf: projectResolver(settings) };
   } catch {
@@ -52,6 +62,8 @@ function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
 function readJobs(now: Date): CountsInput["jobs"] {
   try {
     const service = getJobsService();
+    // Which jobs are on stands in this file, so without it nobody knows which of them count.
+    if (workspaceConfigError(service)) return { items: null, unread: [{ source: "jobs", reason: "dodd.config.yaml can't be used, so it isn't known which jobs are on or failing. Correct the file, then retry." }] };
     const runs = new Map<string, CountJob["runs"][number][]>();
     // A run that started before the window may have ended inside it.
     for (const r of service.store.runsForCounts(windowStart(now))) {

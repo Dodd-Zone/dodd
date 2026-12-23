@@ -138,7 +138,7 @@ check("error.tsx: the block with Try again and a way out, digest only", () => {
   assert.match(m, /<h1[^>]*>This page could not be shown<\/h1>/);
   assert.match(m, /<title>This page could not be shown · Dodd<\/title>/);
   assert.match(m, /<button[^>]*>[\s\S]*Try again<\/span><\/button>/);
-  assert.match(m, /<a class="c-btn c-btn--secondary" href="\/">Go to Today<\/a>/);
+  assert.match(m, /<a class="c-btn c-btn--secondary" href="\/">Go to Overview<\/a>/);
   assert.match(m, /<code>d1g3st<\/code>/);
   assert.doesNotMatch(m, /secret|ENOENT/, "the message never reaches the page");
   assert.match(m, /tabindex="-1"/);
@@ -149,7 +149,7 @@ check("global-error.tsx: brings its own html and body, same block", () => {
   assert.match(m, /^<html lang="en"><head><title>Something went wrong · Dodd<\/title><\/head><body>/);
   named(m, "h1");
   assert.match(m, /role="alert"/);
-  assert.match(m, /<a href="\/" class="c-btn c-btn--secondary">Reload from Today<\/a>/);
+  assert.match(m, /<a href="\/" class="c-btn c-btn--secondary">Reload from Overview<\/a>/);
   assert.doesNotMatch(m, /boom|\/home\/x/);
   assert.doesNotMatch(m, /Error reference/, "no digest, no reference line");
 });
