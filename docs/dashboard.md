@@ -1073,7 +1073,7 @@ says so again, and Undo puts it back in both.
 Opening a record never writes anything. There is no read or unread state and no
 content digest: Inbound shows what the source reports now.
 
-**Promote to task** (a call for the redesigned page; today's page has no button) makes one task
+**Promote to task** (a call only: the page has no button for it yet) makes one task
 from one item of those `GET /api/inbound` lists (a source of Pulse or of a pack's own page answers 404):
 `POST /api/inbound/promote`. Each row of the read then names it in `task`
 (`{id, key, title, status, href}`, else `null`). The task's `source` (`inbound:<source>:<key>`, or
@@ -2221,6 +2221,7 @@ Ids are workspace-relative paths without `content/`, for example
 | `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` (Ties, above). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |
 | `GET /inbound` | The Inbound feed. |
 | `POST /inbound/archive` | Archive or restore a row. The answer carries `previous`, the entry it replaced; a restore that sends it back writes it again (Undo). |
+| `POST /inbound/promote` | Make a task from one item, or answer with the one it has (Inbound, above). Only from the dashboard's own page. |
 | `GET /ci` | The cached CI tree, if a module writes one. |
 | `GET /lessons` | Lessons with rung, 14-day injections and recurrences; pending and recently decided candidates; the escalation report. |
 | `POST /lessons/candidates` | `{ cid, action }`: `accept` (with `edits`: id, title, summary, category, severity, prompt, tools, portable), `merge` (with `into`), `reject` (with an optional `note`, the reason), `admit` (offer a held-back candidate over the weekly budget). 400 with the validation errors when the lesson would not validate. Optional `expected`, for `merge` with `expectedInto`: the digests it was shown with; 409 with `reason` when the stored one differs (Review, above). |
