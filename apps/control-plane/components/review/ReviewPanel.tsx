@@ -36,11 +36,14 @@ function useClock() {
 }
 const Since = ({ value, format }: { value: string; format: "waited" | "ago" }) => <Time value={value} {...useClock()} format={format} />;
 
+/** An agent begins no sentence here: "Asked by an agent". Every other name is a title. */
+const askerOf = ({ kind, label }: NonNullable<ReviewQueueItem["askedBy"]>) => (kind === "agent" ? label.replace(/^A/, "a") : label);
+
 const headerOf = (item: ReviewQueueItem): RecordHeaderProps => ({
   title: item.title, recordKey: item.project ?? undefined, status: statusOf(item),
   facts: [
     <Tag key="kind" kind="kind" label={KIND_NAMES[item.kind][0]} />,
-    item.askedBy ? <span key="by" className="rq-by">Asked by <RowFact as={Link} text={item.askedBy.label} href={item.askedBy.href} /></span> : null,
+    item.askedBy ? <span key="by" className="rq-by">Asked by <RowFact as={Link} text={askerOf(item.askedBy)} href={item.askedBy.href} /></span> : null,
     item.waitingSince ? <Since key="since" value={item.waitingSince} format="waited" /> : null,
     item.risk ? <RiskMark key="risk" risk={item.risk} /> : null,
   ],
@@ -146,7 +149,7 @@ function Summary({ opened: { text, evidence: { references, sessions }, facts, te
           <dl className="rq-facts">{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.href ? <TextLink as={Link} href={f.href} label={f.value} /> : f.value}</dd></div>)}</dl>
         </div>
       ) : null}
-      {texts.map((t) => <PanelSection key={t.label} title={t.label} level={level}>{t.code ? <CodeBlock name={t.label} code={t.value} numbers={false} /> : <p className="rq-line rq-written">{t.value}</p>}</PanelSection>)}
+      {texts.map((t) => <PanelSection key={t.label} title={t.label} level={level}>{t.code ? <CodeBlock code={t.value} numbers={false} /> : <p className="rq-line rq-written">{t.value}</p>}</PanelSection>)}
       {changes.length ? (
         <PanelSection title="What changes" count={changes.length} level={level}>
           <dl className="rq-facts">{changes.map((c) => <div key={c.label}><dt>{c.label}</dt><dd><del>{c.before || "none"}</del> <ins>{c.after || "none"}</ins></dd></div>)}</dl>

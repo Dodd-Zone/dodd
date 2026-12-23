@@ -435,6 +435,7 @@ flow("review.feedback", both, async ({ page, phone, go }) => {
   await go(at(keep));
   await panel(page).getByText("<b>As it is</b>").waitFor();
   await panel(page).getByText(long).first().waitFor();
+  assert.deepEqual([await panel(page).locator(".rq-by").innerText(), await panel(page).getByText("Technical details").count()], ['Asked by agent "codex"', 1]);
   await expectNotClipped(page);
   assert.equal(await panel(page).getByRole("link", { name: "/tasks?task=T-0001" }).getAttribute("href"), "/tasks?task=T-0001");
   await press(page, "Keep");
