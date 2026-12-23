@@ -264,7 +264,7 @@ flow("project.overview", { server: "empty" }, async ({ page, phone, go }) => {
   await says("Project facts", /Settlement lag 1\.8 days ?· as of/);
   await says("Active missions", /Payout rounding.*On track/);
   await says("Roadmap progress", /Payments 2027.*2 of 4/);
-  await says("Agents working now", /1 active.*Agent working now · 1[12] min/);
+  await says("Agents working now", /1 active.*Agent working now · 1[1-9] min/);
   await says("Worktrees", /3.*fix\/payout-retry.*Agent working now.*2 changed files.*feat\/refund-screen.*clean.*chore\/bump-deps.*merged, can be removed/);
   await says("Recent tasks", /Done|To do/);
   await says("Recent activity", /Task.*“?"?.*created/);

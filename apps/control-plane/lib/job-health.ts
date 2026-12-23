@@ -2,7 +2,7 @@
 // Pure; pinned by scripts/jobs-list.selftest.ts.
 
 import type { StatusName } from "@dodd/ui";
-import type { JobState, JobSummary } from "@/lib/types";
+import type { JobRunOutcome, JobState, JobSummary } from "@/lib/types";
 
 /** Whether a job is late: switched on here, past its grace period, and its scheduler is dispatching (`firing`:
  *  not off, not paused). The one rule behind the Late status, the job's panel, Needs you and the brief. */
@@ -58,6 +58,22 @@ export function jobStatus({ state: st, invalid }: Pick<JobSummary, "state" | "in
 export function jobRunner(st: { runner: string; agent?: { harness: string } }): { is: "agent" | "script"; label: string } {
   const agent = (st.agent?.harness ?? (st.runner === "node" ? undefined : st.runner))?.replace(/^claude-code$/, "claude");
   return agent ? { is: "agent", label: `Agent · ${agent}` } : { is: "script", label: `Script · ${st.runner}` };
+}
+
+/**
+ * What came of a job's runs in 30 days: "3 runs: 1 completed, 2 failed, 1 to check. Not started: 2 refused". The number is the sum of the runs
+ * that started; what never started stands apart, at the end. (`runs` of the data counts some refused ones too.)
+ */
+export function runsLine(w: JobState["last30d"] | undefined, cost?: string): string {
+  if (!w) return "no runs";
+  const some = (outcomes: readonly JobRunOutcome[]) => outcomes.filter((o) => w.outcomes?.[o]).map((o) => `${w.outcomes![o]} ${o}`);
+  const ran = w.outcomes ? w.outcomes.completed + w.outcomes.failed + w.outcomes.interrupted : w.runs;
+  const what = [...(w.outcomes ? some(["completed", "failed", "interrupted"]) : w.failed ? [`${w.failed} failed`] : [])];
+  if (w.degraded) what.push(`${w.degraded} to check`);
+  if (w.cleanupNotVerified) what.push(`${w.cleanupNotVerified} stopped with process cleanup not verified (leftover processes may still run)`);
+  if (ran && cost) what.push(cost);
+  const not = some(["refused", "missed", "skipped"]);
+  return `${ran ? `${ran} run${ran === 1 ? "" : "s"}` : "no runs"}${what.length ? `: ${what.join(", ")}` : ""}${not.length ? `. Not started: ${not.join(", ")}` : ""}`;
 }
 
 /** What the job does, in one line: its display.summary, else the first sentence of its description. */
