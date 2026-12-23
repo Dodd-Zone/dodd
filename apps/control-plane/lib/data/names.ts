@@ -28,10 +28,9 @@ import { LOADER_LIMIT, type SessionRow } from "@/lib/session-list";
 
 /** A file written this shortly before a read may change again under the same date, as in lib/review-index.ts. */
 const SETTLE_MS = 2_000;
-/** Not every change of what waits, or of a pack's jobs, shows in a file date. Checked when somebody asks: no timer. */
+/** Not every change of what waits, or of a pack's jobs, shows in a file date, and transcripts are written all the time.
+ *  Checked when somebody asks: no timer. */
 const MAX_AGE_MS = 30_000;
-/** Transcripts are written all the time, so their names go by age: as old as the session list keeps them itself. */
-const SESSIONS_AGE_MS = 10_000;
 
 /** `again`: something couldn't be read, so the next question reads once more: a right can come back without a new date. */
 interface Loaded { records: PreparedName[]; unread: NameUnread[]; again: boolean }
@@ -93,21 +92,22 @@ class Stamp {
 interface Kept { key: string; at: number; trusted: boolean; value?: Loaded; run?: Promise<Loaded> }
 const cache = new Map<string, Kept>();
 
-/** The last read of a source while its files look unchanged. `behind`: an old answer of the same files is given at once
- *  and read again beside it. A source that changed is always waited for. */
+/** The last read of a source while its files look unchanged. A source that changed is always waited for, and one that
+ *  couldn't be read, or whose files were still being written, is read again at once. A `behind` source is slow to read:
+ *  unchanged, it goes by age alone, and its old answer is given first and the read follows it. */
 async function kept(id: string, stamp: Stamp, load: () => Loaded | Promise<Loaded>, { behind = false, maxAge = Infinity } = {}): Promise<Loaded> {
   const key = stamp.lines.join("|"), started = Date.now();
   let entry = cache.get(id);
   if (entry?.key !== key) cache.set(id, (entry = { key, at: started, trusted: false }));
-  else if (entry.value && entry.trusted && !entry.value.again && started - entry.at < maxAge) return entry.value;
-  const mine = entry;
-  mine.run ??= Promise.resolve()
+  else if (entry.value && started - entry.at < maxAge && (behind || (entry.trusted && !entry.value.again))) return entry.value;
+  const mine = entry, old = behind ? mine.value : undefined;
+  mine.run ??= new Promise<void>((resolve) => (old ? setImmediate(resolve) : resolve()))
     .then(load)
     .then((value) => Object.assign(mine, { value, at: Date.now(), trusted: stamp.newest < started - SETTLE_MS }).value!)
     .finally(() => { mine.run = undefined; });
-  if (!behind || !mine.value) return mine.run;
+  if (!old) return mine.run;
   mine.run.catch(() => { /* the next question reads again */ });
-  return mine.value;
+  return old;
 }
 
 /** A source that fails as a whole is named, and the others are still searched. */
@@ -413,12 +413,11 @@ function readSessions(): Promise<Loaded> {
         rows.map((r) => ({ kind: "session", id: r.id, title: r.title, hint: r.where, href: address("/sessions", "session", r.id), keys: [r.id.slice(r.id.indexOf(":") + 1), r.id], closed: false, at: Date.parse(r.lastAt ?? r.startedAt ?? "") || 0 })),
         // A session log that can't be read takes the missions from the list, no name from here.
         sources.filter((u) => u.where !== "logs").map((u) => ({ source: "session", reason: `Sessions (${u.where}): ${u.reason}` })),
-        false,
       );
     } catch {
       return loaded([], [{ source: "session", reason: "The sessions can't be read." }]);
     }
-  }, { behind: true, maxAge: SESSIONS_AGE_MS });
+  }, { behind: true, maxAge: MAX_AGE_MS });
 }
 
 // ---- the search

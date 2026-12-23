@@ -44,7 +44,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const realNow = Date.now;
 let ahead = 0;
 Date.now = () => realNow() + ahead;
-const age = () => { ahead += 11_000; };
+const age = () => { ahead += 31_000; };
 
 /** The child's part: the same question twice, and how many calls had failed after the first. */
 async function ask(kind: NameKind) {
@@ -54,11 +54,11 @@ async function ask(kind: NameKind) {
   const calls = log && fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").length - 1 : 0;
   const two = await loadNames({ q: "zebra", kind });
   // What waits and the sessions are read again beside the answer: the question after that has it.
-  if (kind === "session") {
+  if (kind === "review" || kind === "session") {
     age();
     await loadNames({ q: "zebra", kind });
+    await pause(2_000);
   }
-  if (kind === "review" || kind === "session") await pause(2_000);
   const three = await loadNames({ q: "zebra", kind });
   closeContentWatchers();
   process.stdout.write(`\n${JSON.stringify([one, two, calls, three])}\n`);
@@ -263,7 +263,7 @@ async function main() {
     assert.deepEqual((await next("okapi")).groups, []);
   });
 
-  await check("a renamed, new and deleted session is right once the old names are 10 seconds old: the question after that", async () => {
+  await check("a renamed, new and deleted session is right once the old names are 30 seconds old: the question after that", async () => {
     /** The first question after the age still answers with the old names and reads beside it. */
     const later = async (q: string) => {
       age();
