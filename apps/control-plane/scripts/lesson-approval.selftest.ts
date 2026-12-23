@@ -6,6 +6,7 @@
 //
 //   node --conditions=react-server --import tsx scripts/lesson-approval.selftest.ts
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -96,6 +97,46 @@ async function main() {
 
   // 3. Verify never approves a pending change.
   assert.equal((await post("alpha", { action: "verify" }, CURL)).status, 200);
+  assert.equal(pendingIds(), "alpha:change");
+
+  // What goes wrong is said without a path of this computer, whatever is broken: the file, its folder or the queue.
+  const betaFile = path.join(lessonsDir, "beta", "README.md");
+  const queueFile = path.join(workspace, ".dodd", "lessons", "queue.json");
+  const [betaText, queueText, stateWas] = [betaFile, queueFile, lessons.activationsFile(workspace)].map((f) => fs.readFileSync(f, "utf8"));
+  const refused = async (what: string, body: unknown, status: number, words: RegExp) => {
+    const res = await post("beta", body, BROWSER);
+    const { error = "", approvalError = "" } = (await res.json()) as { error?: string; approvalError?: string };
+    assert.equal(res.status, status, what);
+    assert.match(error + approvalError, words, what);
+    assert.ok(![workspace, path.basename(workspace), tmpdir()].some((p) => (error + approvalError).includes(p)), `${what}: ${error}`);
+  };
+  const verify = { action: "verify" };
+  for (const broken of ["No frontmatter.\n", "---\ntitle: a: b\n---\n"]) {
+    fs.writeFileSync(betaFile, broken);
+    await refused("a damaged file", verify, 500, /^content\/vault\/lessons\/beta\/README\.md has no frontmatter, or it does not parse\. Correct the file/);
+    assert.equal(fs.readFileSync(betaFile, "utf8"), broken, "nothing is written");
+  }
+  fs.rmSync(betaFile);
+  await refused("a removed lesson", verify, 400, /^no lesson "beta"$/);
+  fs.mkdirSync(betaFile);
+  await refused("a folder in place of the file", verify, 500, /^The file content\/vault\/lessons\/beta\/README\.md can't be read or written: the system says E[A-Z]+\./);
+  fs.rmdirSync(betaFile);
+  fs.writeFileSync(betaFile, betaText!);
+  if (process.getuid?.() !== 0) {
+    const rights = (...args: string[]) => execFileSync("icacls", [betaFile, ...args], { stdio: "ignore", windowsHide: true });
+    if (process.platform === "win32") rights("/deny", "*S-1-1-0:(RD)");
+    else fs.chmodSync(betaFile, 0);
+    try {
+      await refused("no right to the file", verify, 500, /README\.md can't be read or written: the system says E[A-Z]+\./);
+    } finally {
+      if (process.platform === "win32") rights("/remove:d", "*S-1-1-0");
+      else fs.chmodSync(betaFile, 0o644);
+    }
+  }
+  fs.writeFileSync(queueFile, "{");
+  await refused("a damaged queue", { action: "escalate", rung: 4 }, 500, /^The file \.dodd\/lessons\/queue\.json is damaged/);
+  for (const [file, text] of [[betaFile, betaText], [queueFile, queueText], [lessons.activationsFile(workspace), stateWas]]) fs.writeFileSync(file!, text!);
+  assert.equal((await post("beta", verify, BROWSER)).status, 200, "right again after the repair");
   assert.equal(pendingIds(), "alpha:change");
 
   // 5. Accept: from the page it is active at once; from a script it waits.

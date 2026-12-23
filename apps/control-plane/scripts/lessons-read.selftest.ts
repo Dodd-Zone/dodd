@@ -1,0 +1,186 @@
+// @selftest react-server
+// Self-test: what the Lessons page reads (lib/data/lesson-list.ts, lib/pages/lessons.ts), over a made-up workspace.
+//   - every lesson stands in the list once, by how it does: waiting, recurring, working, never used, not in use;
+//   - what can't be read is named and no number is made up for it; the rest stays;
+//   - paused lessons are listed as waiting; opening writes nothing;
+//   - each source missing, damaged, a folder in its place and not allowed: only a missing one is empty, and after the repair all is as before.
+// Run: node --conditions=react-server --import tsx scripts/lessons-read.selftest.ts
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { registerHooks } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { lessonFile, stateFile, writeLesson, writeLessons } from "../e2e/fixtures/lessons.mjs";
+
+const ws = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-lessons-list-"));
+process.env.DODD_HOME = ws;
+after(() => fs.rmSync(ws, { recursive: true, force: true }));
+const files = () => fs.readdirSync(ws, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => { const f = path.join(e.parentPath, e.name); return [f, fs.statSync(f).mtimeMs]; });
+
+test("the lessons are read once and as they are", async () => {
+  // Next's bundler gives a server file this part of next/navigation; plain Node would load the browser's.
+  registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
+  writeLessons(ws, await import("@dodd/lessons"));
+  const { readLessonList } = await import("../lib/data/lesson-list");
+  const { loadLessonsPage } = await import("../lib/pages/lessons");
+
+  const before = files();
+  const page = await loadLessonsPage();
+  assert.deepEqual([files(), page.partial, page.error], [before, [], undefined], "nothing is written, nothing is missing");
+  assert.deepEqual(page.rows.map((l) => [l.state, l.id, l.deliveries, l.recurrences]), [
+    ["waiting", "name-the-ledger", 0, 0],
+    ["recurring", "check-bank-cutoff-times", 18, 3], ["recurring", "verify-webhook-replays", 14, 2], ["recurring", "log-upstream-timeout-code", 22, 1],
+    ["working", "prefer-small-prs", 41, 0], ["working", "use-idempotency-keys-refunds", 29, 0], ["working", "check-eu-vat-rounding", 15, 0], ["working", "run-soak-test-before-release", 0, 0],
+    ["unused", "audit-legacy-csv-exporter", 0, 0], ["unused", "verify-helix-archive-bucket", 0, 0],
+    ["inactive", "split-dead-letter-replays", 0, 0],
+  ]);
+  assert.deepEqual([page.counts, page.waiting], [{ lessons: 11, deliveries: 139 }, { candidates: 2, approvals: 2 }]);
+  const lesson = (id: string, rows = page.rows) => rows.find((l) => l.id === id)!;
+  assert.deepEqual([lesson("check-eu-vat-rounding").waits, lesson("check-eu-vat-rounding").rung], ["change", 2], "sessions get the approved version, so that is shown");
+  assert.deepEqual(lesson("check-bank-cutoff-times").proposal, { next: 4, reason: "recurred 1 time after it was injected: the reminder alone is not enough", auto: true });
+  assert.equal(lesson("check-bank-cutoff-times").cases[0]!.href, "/library?item=missions%2F2026-12-01-payouts%2Fsessions%2Fcase-0%2Fsummary.md");
+  assert.ok(page.rows.every((l) => l.writable), "each file can be changed, also the one whose change waits");
+
+  // Each source broken once, and repaired. `held`: takes the right to read it away; root may read everything.
+  const now = Date.now();
+  const good = readLessonList(ws, now);
+  const root = process.getuid?.() === 0;
+  const held = (file: string) => {
+    const all = fs.statSync(file).isDirectory() ? "(OI)(CI)(RD)" : "(RD)";
+    const rights = (...args: string[]) => execFileSync("icacls", [file, ...args], { stdio: "ignore", windowsHide: true });
+    if (process.platform === "win32") return rights("/deny", `*S-1-1-0:${all}`), () => rights("/remove:d", "*S-1-1-0");
+    const { mode } = fs.statSync(file);
+    fs.chmodSync(file, 0);
+    return () => fs.chmodSync(file, mode);
+  };
+  const instead = (file: string, put: () => void) => {
+    fs.renameSync(file, `${ws}-away`);
+    put();
+    return () => {
+      fs.rmSync(file, { recursive: true, force: true });
+      fs.renameSync(`${ws}-away`, file);
+    };
+  };
+  const [missing, folder] = [(file: string) => instead(file, () => {}), (file: string) => instead(file, () => fs.mkdirSync(file))];
+  const text = (words: string) => (file: string) => instead(file, () => fs.writeFileSync(file, words));
+  type Read = ReturnType<typeof readLessonList>;
+  const broken = (what: string, repair: () => void, check: (read: Read) => void) => {
+    try {
+      const read = readLessonList(ws, now);
+      for (const { reason } of read.unreadable) assert.ok(!reason.includes(ws) && !reason.includes("\n"), reason);
+      check(read);
+    } catch (err) {
+      (err as Error).message = `${what}: ${(err as Error).message}`;
+      throw err;
+    } finally {
+      repair();
+    }
+    assert.deepEqual(readLessonList(ws, now), good, `${what}: right again after the repair`);
+  };
+  /** What nobody may read: a folder in place of a file, and no right to it. */
+  const shut = root ? [folder] : [folder, held];
+  const names = (read: Read) => read.unreadable.map((u) => u.name);
+  const [CUTOFF, PRS, NEW] = ["check-bank-cutoff-times", "prefer-small-prs", "name-the-ledger"];
+  const [log, queue, approvals] = ["fired.jsonl", "queue.json", "activations.json"].map((name) => stateFile(ws, name));
+
+  // The log of the deliveries.
+  broken("no log", missing(log!), (read) => {
+    assert.deepEqual([names(read), lesson(PRS, read.lessons).state, lesson(PRS, read.lessons).deliveries], [[], "unused", 0]);
+  });
+  for (const put of shut) broken("the log is shut", put(log!), (read) => {
+    assert.deepEqual([names(read), new Set(read.lessons.map((l) => l.deliveries)), lesson(PRS, read.lessons).state, lesson(CUTOFF, read.lessons).state], [["Deliveries"], new Set([null]), "unknown", "recurring"]);
+    assert.match(read.unreadable[0]!.reason, /fired\.jsonl, then retry: the system says E[A-Z]+\.$/);
+  });
+  broken("two damaged lines", text(`${fs.readFileSync(log!, "utf8")}{"at":\n{"at":"never","lesson":"${PRS}"}\n`)(log!), (read) => {
+    assert.deepEqual([names(read), lesson(PRS, read.lessons).deliveries, lesson(PRS, read.lessons).state], [["Deliveries"], 41, "working"], "what it does say is counted");
+    assert.match(read.unreadable[0]!.reason, /^2 lines of the file .* are damaged, /);
+    assert.deepEqual([lesson("audit-legacy-csv-exporter", read.lessons).deliveries, lesson("audit-legacy-csv-exporter", read.lessons).state], [null, "unknown"], "never used is not known");
+  });
+
+  // The queue: the candidates and what came back.
+  broken("no queue", missing(queue!), (read) => {
+    assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [[], 0, "working", 0]);
+  });
+  const shape = JSON.stringify({ ...JSON.parse(fs.readFileSync(queue!, "utf8")), recurrences: { [CUTOFF]: [null] } });
+  for (const put of [...shut, text("{"), text("[]"), text(shape)]) broken("the queue is shut or damaged", put(queue!), (read) => {
+    assert.deepEqual([names(read), read.waiting.candidates, lesson(CUTOFF, read.lessons).state, lesson(CUTOFF, read.lessons).recurrences], [["Candidates and recurrences"], null, "unknown", null]);
+  });
+
+  // The approvals: without them no session gets a lesson, and each one is there and waits, with its true numbers.
+  for (const [activation, put] of [["none", missing], ...[...shut, text("{")].map((p) => ["corrupt", p] as const)] as const) broken(`approvals: ${activation}`, put(approvals!), (read) => {
+    assert.deepEqual([read.activation, names(read), new Set(read.lessons.map((l) => l.state)), read.lessons.length], [activation, [], new Set(["waiting"]), 11]);
+    assert.deepEqual([lesson(CUTOFF, read.lessons).recurrences, lesson(CUTOFF, read.lessons).proposal], [3, undefined]);
+  });
+  const record = JSON.parse(fs.readFileSync(approvals!, "utf8"));
+  record.lessons[PRS].digest = "0".repeat(64);
+  broken("one approval is damaged", text(JSON.stringify(record))(approvals!), (read) => {
+    assert.deepEqual([names(read), lesson(PRS, read.lessons).state, lesson(PRS, read.lessons).problem], [[], "waiting", "Its approval on this machine is damaged"]);
+  });
+
+  // Its file is wrong, too: one lesson with two faults, so the page counts one.
+  const twice = lessonFile(ws, PRS);
+  const wasFile = fs.readFileSync(twice);
+  fs.writeFileSync(twice, "---\ntype: lesson\n---\n");
+  const putBack = text(JSON.stringify(record))(approvals!);
+  broken("the file and the approval are damaged", () => (putBack(), fs.writeFileSync(twice, wasFile)), (read) => {
+    assert.deepEqual([names(read), read.lessons.some((l) => l.id === PRS)], [[PRS], false]);
+    assert.match(read.unreadable[0]!.reason, /is not a valid lesson, so no session gets it: .*summary is required.*\. Its approval in \S+ is damaged, too\. Correct the file, approve it again in Review, then retry\.$/);
+  });
+
+  // Verified works on a lesson whose change waits, and leaves it waiting.
+  const { verifyLesson } = await import("@dodd/lessons");
+  const change = lessonFile(ws, "check-eu-vat-rounding");
+  const undo = text(fs.readFileSync(change, "utf8"))(change);
+  verifyLesson(ws, "check-eu-vat-rounding");
+  broken("a change is verified", undo, (read) => {
+    const l = lesson("check-eu-vat-rounding", read.lessons);
+    assert.deepEqual([l.verified! > "2026-12-01", l.waits, l.writable], [true, "change", true]);
+  });
+
+  // The file of a lesson, or its folder. Sessions still get an approved one, and nobody removed or changed it.
+  broken("the file is gone", missing(lessonFile(ws, PRS)), (read) => assert.deepEqual([names(read), lesson(PRS, read.lessons).waits, lesson(PRS, read.lessons).writable], [[], "removal", false]));
+  broken("the folder of the lesson is gone", missing(path.dirname(lessonFile(ws, PRS))), (read) => assert.deepEqual([names(read), lesson(PRS, read.lessons).waits, lesson(PRS, read.lessons).writable], [[], "removal", false]));
+  for (const words of ["---\ntitle: a: b\n---\n", "No frontmatter.\n", "---\ntype: lesson\n---\n"]) broken("the file is damaged", text(words)(lessonFile(ws, PRS)), (read) => {
+    assert.equal(lesson(PRS, read.lessons).writable, false);
+    assert.match(lesson(PRS, read.lessons).problem!, /^Its file has a problem: /);
+    assert.equal(lesson(PRS, read.lessons).state, "working");
+  });
+  const places = (id: string) => [...shut.map((put) => put.bind(null, lessonFile(ws, id))), ...(root ? [] : [held.bind(null, path.dirname(lessonFile(ws, id)))])];
+  for (const put of places(PRS)) broken("an approved lesson is shut", put(), (read) => {
+    const l = lesson(PRS, read.lessons);
+    assert.deepEqual([names(read), read.waiting.approvals, l.state, l.waits, l.deliveries, l.writable], [[PRS], 2, "working", undefined, 41, false]);
+    assert.match(l.problem!, /^Its file can't be read: the system says E[A-Z]+$/);
+    assert.match(read.unreadable[0]!.reason, /^content\/vault\/lessons\/prefer-small-prs\/README\.md can't be read: the system says E[A-Z]+\. Sessions get the approved version\. Check the file, then retry\.$/);
+  });
+  for (const put of places(NEW)) broken("a new lesson is shut", put(), (read) => {
+    assert.deepEqual([names(read), read.unreadable[0]!.item, read.lessons.length], [[NEW], true, 10]);
+    assert.match(read.unreadable[0]!.reason, /No session gets it\./);
+  });
+  for (const [id, wrong] of [["no-summary", /README\.md is not a valid lesson, so no session gets it: .*summary.*\. Correct the file, then retry\.$/], ["Bad_Name", /folder name/]] as const) {
+    writeLesson(ws, id, "A new one", id === "no-summary" ? { summary: "" } : {});
+    broken(id, () => fs.rmSync(path.dirname(lessonFile(ws, id)), { recursive: true }), (read) => {
+      assert.deepEqual([names(read), read.lessons.length], [[id], 11]);
+      assert.match(read.unreadable[0]!.reason, wrong);
+    });
+  }
+
+  // The folders. Approved lessons outlive theirs, until the owner approves that they are gone.
+  const all = path.join(ws, "content", "vault", "lessons");
+  broken("no folder", missing(all), (read) => assert.deepEqual([names(read), read.lessons.length, new Set(read.lessons.map((l) => l.waits))], [[], 10, new Set(["removal"])]));
+  for (const put of [text(""), ...(root ? [] : [held])]) {
+    const repair = put(all);
+    try {
+      const { error, rows, partial } = await loadLessonsPage();
+      assert.deepEqual([error!.name, rows, partial], ["Lessons", [], []]);
+      assert.match(error!.reason, /^The folder content\/vault\/lessons can't be read: the system says E[A-Z]+\. Check it, then retry\.$/);
+    } finally {
+      repair();
+    }
+    assert.deepEqual(readLessonList(ws, now), good);
+  }
+  if (!root) broken("the folder of the state is shut", held(path.dirname(log!)), (read) => {
+    assert.deepEqual([names(read), read.activation, read.lessons.length], [["Deliveries", "Candidates and recurrences"], "corrupt", 11]);
+  });
+});
