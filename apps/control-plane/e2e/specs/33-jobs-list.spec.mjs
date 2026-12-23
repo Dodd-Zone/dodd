@@ -42,11 +42,16 @@ const panel = (page) => page.locator(".rg-inspector");
 const note = (page) => panel(page).locator("textarea");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const alerts = (page) => page.locator(".dodd-page .dodd-alert");
-/** The page is read again as its own clock does it: 61 s pass at once. */
+/** The page is read again as its own clock does it: 61 s pass at once. Where a save has just read it, the minute begins anew with that. */
 const minute = async (page) => {
-  const read = page.waitForResponse((r) => r.url().includes("_rsc="));
-  await page.clock.fastForward(61_000);
-  await (await read).finished();
+  let read = null;
+  for (let turn = 1; turn <= 3 && !read; turn++) {
+    const asked = page.waitForResponse((r) => r.url().includes("_rsc="), { timeout: 5000 }).catch(() => null);
+    await page.clock.fastForward(61_000);
+    read = await asked;
+  }
+  assert.ok(read, "the page is read again");
+  await read.finished();
 };
 
 flow("jobs.list", { server: "empty" }, async ({ page, phone, go }) => {
