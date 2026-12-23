@@ -94,7 +94,9 @@ try {
   }
   for (const file_path of [".dodd/lessons/activations.json", ".dodd/activation/state.json"]) {
     const edit = { tool_name: "Write", tool_input: { file_path, content: "{}" } };
-    assert.equal(output("PreToolUse", "lessons-hook", edit).permissionDecision, "ask");
+    const answer = output("PreToolUse", "lessons-hook", edit);
+    assert.equal(answer.permissionDecision, "deny");
+    assert.match(answer.permissionDecisionReason, /change only by the user's click on Review \(\/review\/(?:lessons|activation)\)/);
   }
   const reset = { ...bash("git reset --hard"), cwd: outside };
   assert.equal(output("PreToolUse", "lessons-hook", reset, { DODD_PROTECTED_PATHS: outside }).permissionDecision, "deny");

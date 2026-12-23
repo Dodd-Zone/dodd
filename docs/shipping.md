@@ -317,8 +317,8 @@ follows it.
    UNC path without a placeholder segment (`abs-path`), `/Users/<n>` and `/home/<n>`
    (`user-path`), and this machine's home folder, account name in a path and host
    name (not in CI; `LEAK_SCAN_IDENTITY=0` drops those three). On a `work` install,
-   a hit means rewrite it, not post it. The git guard asks before a `gh` call or
-   commit message to Dodd-Zone/dodd carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
+   a hit means rewrite it, not post it. The git guard blocks a `gh` call or
+   commit message to Dodd-Zone/dodd that carries one ([lessons.md](lessons.md), "The git guard"). Ideas from session logs reach
    this step through the Proposals queue ("Ideas from sessions" below).
 3. **Branch.** `feat/<slug>` or `fix/<slug>` (`chore/<slug>` for housekeeping),
    in a worktree of the dev clone made from a freshly fetched `origin/stage`

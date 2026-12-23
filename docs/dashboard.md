@@ -4,7 +4,7 @@ A project's Context tab (`/projects/<KEY>?tab=context`; `/library/project-contex
 purpose and setup, the project's knowledge-update proposals, its sources
 grouped by mission or folder, a compact overview and relationships.
 It uses the same scoped knowledge service as MCP and `/api/project-context`.
-Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. A proposal in its list opens the separate
+Its evidence inspector is read-only; its search has a **Whole words** checkbox; a selected source shows whole and formatted, with a paged Raw text view. The page is a source list beside the reader (frame `0137`); the open source is marked, and the reader head shows its path, badges, owner, where it was found and size, and says plainly when its text cannot be shown. On a phone an open source takes the screen (the overview and updates are out of the way); Back, or the browser's Back, returns to the list with focus on that source's link, and the group it sits in starts open. A selected source also lists the open proposals that include it ("Open in Review", with the Review page's status words; a related set is listed under every file it includes, and a set that was applied and then changed is not open) and offers **Propose a change**: the whole text in an editor and a reason, sent to `/api/knowledge-updates` as a proposal; nothing is applied or committed from there, and you review and apply it on its own page. The editor needs the whole document (the formatted view reads it; a paged raw view does not) and is not offered above 200,000 characters. What is typed stays in this browser, for each source, until the proposal is prepared or you press Discard; if you have left the page by then, a message says that the proposal is ready, or why not. A proposal in its list opens the separate
 update review page (`/review/updates`, under Review since v0.53; the old `/library/project-context/updates` redirects). It says where the proposal stands in one word with a
 glyph (Pending: not attempted, Blocked: base changed, Changed since applied, Interrupted: needs
 reconciling, Applied, Reconciled), lists every file with its outcome (Written, Original kept, Not attempted,
@@ -1234,6 +1234,25 @@ up to 30 seconds for the restarted dashboard to listen before reporting success;
 a missing launcher, spawn error or timeout records a restart failure. CLI
 migration/doctor failures produce a failed receipt and nonzero exit. Neither
 command writes receipts with `--check` (release-tag fetching still occurs).
+
+**The update history's read** (`GET /api/install/history?limit=<1-100, default 20>`; the page above doesn't use it
+yet) lists past updates from those receipts, newest first, and stores nothing. It answers `{rows, total, lastCheck, unread}`:
+
+- **A row** is one attempt with its last state: `{id, at, by, outcome, what, reason}`. `by` is `dashboard` (the one-click
+  updater, also as `dodd update`) or `terminal` (`upgrade.mjs`). `outcome` is `updated`, `failed`, `rolled-back`,
+  `rollback-incomplete`, `restarted`, `blocked`, `running` or `stopped`. The last two are an attempt whose last record is
+  a step: `running` for 30 minutes after it, then `stopped`. A step dated more than 5 minutes ahead of the clock counts as
+  `stopped` at once. A rollback in a terminal upgrade is `failed`. A run with
+  nothing to install, or one you declined, is no row. A terminal run that was a step of a dashboard attempt is part of
+  that row; which finished ones count is the Feed's rule. The Feed has no row for a pack whose folder has a space in its
+  name, and this list has one. `id` holds the attempt's own id or time where it looks like one, else a hash.
+- **`reason`** is one of a few fixed sentences, or null: the receipt's own text, with its paths and names, is never
+  shown. A table in `lib/update-history.ts` picks the sentence by a part of the updater's message, the most serious
+  first; what it doesn't know reads "The update failed. Its receipt has the details." (or the words for its outcome).
+- **`what`** lists `{name, from, to}` for the core (`core`) and packs. A name that is not lower-case letters, digits,
+  hyphens and spaces is left out, and a version that is not `x.y.z` is null.
+- **`lastCheck`** is `{at, ok}` of the last release check, `ok` when every repository answered, or null before the first.
+- **`unread`** names a folder, a receipt or the check's record that can't be read; the others are still listed.
 
 **Update now** appears when a release of the core or a pack is waiting (a Needs
 you row links here too). It runs the preflight first (`GET /api/install/update`).
