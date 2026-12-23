@@ -28,4 +28,4 @@ except whether a report was read.
 | Route | Does |
 | --- | --- |
 | `GET /library/record?id=` | One document as its panel and its page show it. |
-| `GET /library/picture?id=` | A picture that lies beside a document: known by its first bytes, at most 10 MB, inside the workspace's content only. |
+| `GET /library/picture?id=` | A picture that lies beside a document: known by its first bytes, at most 10 MB, inside the folders that the Library reads only. |

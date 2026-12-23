@@ -338,7 +338,7 @@ flow("library.parts", { server: "empty" }, async ({ page, phone, go, shot }) => 
     }, { timeout: 45_000, every: 500 });
 
     // Links and pictures beside it lead there, or say that they don't.
-    for (const said of ["a log (not in the Library)", "never-written (no document has this name)", "The old one (this picture is not there)"]) await text(page).getByText(said).waitFor();
+    for (const said of ["a log (not in the Library)", "never-written (no document has this name)", "The old one (this picture is not there, or can't be shown)"]) await text(page).getByText(said).waitFor();
     await eventually(async () => assert.ok(await page.getByRole("img", { name: "The new button" }).evaluate((e) => e.complete && e.naturalWidth > 0), "the picture is drawn"));
     // No column of a table is narrower than its longest word; what is too wide scrolls in its own box.
     const table = await text(page).locator("[data-part='table']").evaluate((box) => ({

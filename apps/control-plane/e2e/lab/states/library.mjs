@@ -20,7 +20,7 @@ export const P22 = {
     "item-gone": { url: at("vault/never/README.md"), expect: "This document no longer exists. It was moved, renamed or deleted." },
     image: {
       change: (kit) => { learning(kit, "a-picture", "Where the button stands", "![The new button](shot.png)\n\nIt moved to the end of the line.\n\n![The old one](gone.png)"); fs.writeFileSync(path.join(path.dirname(fileOf(kit.ws, "vault/learnings/a-picture/README.md")), "shot.png"), PNG); },
-      url: opened("a-picture"), expect: ["It moved to the end of the line.", "The old one (this picture is not there)"],
+      url: opened("a-picture"), expect: ["It moved to the end of the line.", "The old one (this picture is not there, or can't be shown)"],
     },
     code: { change: (kit) => learning(kit, "some-code", "Replay a dead letter", `\`\`\`js\nexport async function replay(event) {\n  const answer = await send(event, { retries: 3, waitMs: 250 });\n  if (!answer.ok) throw new Error("the partner did not answer");\n}\n\`\`\`\n\nRun it with \`node replay.mjs\`.`), url: opened("some-code"), expect: "the partner did not answer" },
     "large-file": { change: (kit) => learning(kit, "a-large-one", "Every payout of the year", Array.from({ length: 4000 }, (_, i) => `- Payout ${i + 1} went out on time.`).join("\n")), url: opened("a-large-one"), expect: "Payout 1 went out on time." },

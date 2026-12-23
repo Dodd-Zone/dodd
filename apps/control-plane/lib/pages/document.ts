@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseSessionPath } from "@dodd/lessons/session-roots";
 import type { CleanHtml } from "@dodd/ui/document/html";
+import { VAULT_DIRS } from "@/lib/config";
 import { readDoc } from "@/lib/data/doc-cache";
 import { missionSlugs, readMission } from "@/lib/data/missions";
 import { why } from "@/lib/data/read-error";
@@ -15,6 +16,7 @@ import { displayTitle, summaryText } from "@/lib/format/display";
 import { isMarkdownPath, itemRealRoots, realPathInside, safeResolveItem } from "@/lib/fs-utils";
 import { noteStamp } from "@/lib/inbox-notes";
 import { renderMarkdown, type Nearby } from "@/lib/markdown";
+import { sniffImage } from "@/lib/project-branding";
 import { buildRenderExtras, listSessionSiblings, sessionContext, type RenderExtrasMission, type SourceRef } from "@/lib/render-extras";
 import { buildItem, classifyItem } from "@/lib/scan";
 import { listed, type ListedDocument } from "./library";
@@ -73,15 +75,33 @@ const fileAt = (id: string): string | null => {
   return file && statOf(file)?.isFile() && realPathInside(file, itemRealRoots()) ? file : null;
 };
 
-/** Where an address leads that counts from the folder of `id`: tried as it stands and from that folder, as the link index does. */
+/** In a folder that the Library reads. Beside those stands Dodd's own code, which has a README.md, too. */
+const onShelf = (id: string) => VAULT_DIRS.includes(id.split("/")[0]!);
+
+/** The largest picture that a document shows. */
+const PICTURE_MAX = 10 * 1024 * 1024;
+
+/** The file of a picture beside a document, or null. It is one by its first bytes, whatever its name says. */
+function pictureAt(id: string): string | null {
+  const file = onShelf(id) ? fileAt(id) : null;
+  if (!file || fs.statSync(file).size > PICTURE_MAX) return null;
+  const head = Buffer.alloc(512), open = fs.openSync(file, "r");
+  try {
+    return sniffImage(head.subarray(0, fs.readSync(open, head, 0, head.length, 0))) ? file : null;
+  } finally {
+    fs.closeSync(open);
+  }
+}
+
+/** Where an address leads that counts from the folder of `id`: tried from that folder, then as a place in the workspace, as the link index knows them. */
 function near(id: string): Nearby {
   const find = <T>(address: string, look: (id: string) => T | null): T | null => {
     let name = address.replace(/[?#].*$/, "");
     try {
       name = decodeURIComponent(name);
     } catch { /* it stands there as it is */ }
-    for (const at of [name.replace(/^\.\//, ""), path.posix.join(path.posix.dirname(id), name)]) {
-      if (!at || at.startsWith("..")) continue;
+    for (const at of name ? [path.posix.join(path.posix.dirname(id), name), path.posix.normalize(name)] : []) {
+      if (!onShelf(at)) continue;
       try {
         const found = look(at.replace(/\/$/, ""));
         if (found) return found;
@@ -91,10 +111,10 @@ function near(id: string): Nearby {
   };
   return {
     link: (address) => {
-      const to = find(address, (at) => [at, `${at}/README.md`].find((file) => isMarkdownPath(file) && fileAt(file)) ?? null);
+      const to = find(address, (at) => [at, `${at}/README.md`, `${at}/summary.md`].find((file) => isMarkdownPath(file) && fileAt(file)) ?? null);
       return to && itemHref(to);
     },
-    picture: (address) => find(address, (at) => (fileAt(at) ? `/api/library/picture?id=${encodeURIComponent(at)}` : null)),
+    picture: (address) => find(address, (at) => (pictureAt(at) ? `/api/library/picture?id=${encodeURIComponent(at)}` : null)),
   };
 }
 
@@ -182,14 +202,11 @@ export const loadDocument = recordLoader<DocumentRecord>("Document", async (id) 
   };
 });
 
-/** The largest picture that a document shows. */
-const PICTURE_MAX = 10 * 1024 * 1024;
-
 /** A picture beside a document, or null: `id` is its place in the workspace, as in the address that near() wrote. */
 export function pictureBytes(id: string): Buffer | null {
   try {
-    const file = path.posix.normalize(id) === id && !id.includes("\\") ? fileAt(id) : null;
-    return file && fs.statSync(file).size <= PICTURE_MAX ? fs.readFileSync(file) : null;
+    const file = path.posix.normalize(id) === id && !id.includes("\\") ? pictureAt(id) : null;
+    return file === null ? null : fs.readFileSync(file);
   } catch {
     return null;
   }

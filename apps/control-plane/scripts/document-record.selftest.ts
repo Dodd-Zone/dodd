@@ -43,6 +43,13 @@ put("missions/2026-12-01-audit/shot.png", "", PNG);
 put("missions/2026-12-01-audit/fake.png", "", "<!doctype html><script>alert(1)</script>");
 put("missions/2026-12-01-audit/run.log", "", "a log");
 fs.writeFileSync(path.join(root, "secret.png"), PNG);
+// The names of files that Dodd's own checkout has at its top, too.
+const PLAN = "missions/2026-12-01-audit/plan.md";
+put(PLAN, "title: Plan", [
+  "[start](README.md) [again](./README.md) [here](.) [agents](AGENTS.md) [news](CHANGELOG.md) [the shelf](../../README.md) [a look](sessions/2026-12-02-look) [from the top](vault/decisions/rounding/README.md)",
+  "![Big](big.png) ![Fake](fake.png) ![Logo](docs/assets/banner-dark.svg)",
+].join("\n"));
+put("missions/2026-12-01-audit/big.png", "", Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]));
 for (const day of ["02", "03", "04"]) put(session(day), `title: Look ${day}\ndate: 2026-12-${day}\nsummary: What was **done**.`, "The log.");
 put(session("03", "learnings.md"), "title: What was learned", "It rounds twice.");
 put(RULE, `title: Round at the line\ndate: 2026-10-01\nsources:\n  - ${REPORT}\n  - https://example.com/rules`, "Why it is so.");
@@ -67,7 +74,7 @@ test("a mission: its text, its fields, its links and its sessions", async () => 
   // Every link leads into the Library or says that it doesn't.
   const rule = `href="/library?item=${encodeURIComponent(RULE)}"`;
   assert.equal(d.html.split(rule).length - 1, 3, d.html);
-  for (const words of ["never-written (no document has this name)", "a log (not in the Library)", "out (not in the Library)", "Gone (this picture is not there)", "A picture (this picture is not there)"]) assert.ok(d.html.includes(words), `${words}: ${d.html}`);
+  for (const words of ["never-written (no document has this name)", "a log (not in the Library)", "out (not in the Library)", "Gone (this picture is not there, or can't be shown)", "A picture (this picture is not there, or can't be shown)"]) assert.ok(d.html.includes(words), `${words}: ${d.html}`);
   assert.match(d.html, /<a href="https:\/\/example\.com\/a"[^>]*>the web<\/a>/);
   assert.match(d.html, /<a href="#end"/);
   assert.match(d.html, /<img src="\/api\/library\/picture\?id=missions%2F2026-12-01-audit%2Fshot\.png" alt="A shot"/);
@@ -77,6 +84,34 @@ test("a mission: its text, its fields, its links and its sessions", async () => 
     [session("04"), "Look 04", "What was done.", 0, "2026-12-04"], [session("03"), "Look 03", "What was done.", 1, "2026-12-03"], [session("02"), "Look 02", "What was done.", 0, "2026-12-02"],
   ]);
   assert.deepEqual(d.linksTo, [{ id: RULE, title: "Round at the line", date: "2026-10-01" }, { id: null, title: "never-written" }]);
+});
+
+test("an address counts from the document's own folder, and never leads into Dodd's own code", async () => {
+  const { html } = await load(PLAN);
+  const to = (words: string) => new RegExp(`<a href="([^"]*)"[^>]*>${words}</a>`).exec(html)?.[1];
+  const item = (id: string) => `/library?item=${encodeURIComponent(id)}`;
+  assert.deepEqual([to("start"), to("again"), to("here")], [item(MISSION), item(MISSION), item(MISSION)], html);
+  assert.deepEqual([to("a look"), to("from the top")], [item(session("02")), item(RULE)]);
+  for (const words of ["agents (not in the Library)", "news (not in the Library)", "the shelf (not in the Library)", ...["Big", "Fake", "Logo"].map((name) => `${name} (this picture is not there, or can't be shown)`)]) assert.ok(html.includes(words), `${words}: ${html}`);
+});
+
+test("one session that says too little or can't be read takes nothing from its mission", async () => {
+  const odd = "missions/2026-12-03-odd/README.md", log = (day: string) => `missions/2026-12-03-odd/sessions/2026-12-${day}-log/summary.md`;
+  put(odd, "title: Odd", "Text.");
+  put(log("05"), "title: Fifth\nsummary: 2026", "Text.");
+  put(log("06"), "title: Sixth\nsummary: 2026-12-06", "Text.");
+  put(log("07"), "title: Seventh", "Text.");
+  const read = fs.readFileSync;
+  fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...more: []) => { if (path.resolve(String(file)) === at(log("07"))) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }); return read(file, ...more); }) as typeof read;
+  try {
+    const d = await load(odd);
+    assert.deepEqual([d.error, d.partial], [undefined, []]);
+    assert.deepEqual(d.sessions!.map((s) => [s.id, s.summary]).slice(1), [[log("06"), "2026-12-06"], [log("05"), "2026"]]);
+    assert.match(d.sessions![0]!.summary, /^Its file can't be read: /);
+    assert.ok(!d.sessions![0]!.summary.includes(root));
+  } finally {
+    fs.readFileSync = read;
+  }
 });
 
 test("a session, and a file beside it that the list doesn't have", async () => {
@@ -140,7 +175,7 @@ test("a picture beside a document", async () => {
   const shot = get("missions/2026-12-01-audit/shot.png");
   assert.deepEqual([shot.status, shot.headers.get("content-type"), Buffer.from(await shot.arrayBuffer()).equals(PNG)], [200, "image/png", true]);
   assert.match(shot.headers.get("content-security-policy")!, /^sandbox; default-src 'none'/);
-  for (const id of ["missions/2026-12-01-audit/fake.png", "missions/2026-12-01-audit/run.log", MISSION, "missions/2026-12-01-audit", "missions/2026-12-01-audit/gone.png", "../../secret.png", "missions/../../../secret.png", ""]) assert.equal(get(id).status, 404, id);
+  for (const id of ["missions/2026-12-01-audit/fake.png", "missions/2026-12-01-audit/run.log", MISSION, "missions/2026-12-01-audit", "missions/2026-12-01-audit/gone.png", "missions/2026-12-01-audit/big.png", "docs/assets/banner-dark.svg", "../../secret.png", "missions/../../../secret.png", ""]) assert.equal(get(id).status, 404, id);
 });
 
 test("a report that can't be marked says why", async () => {

@@ -10,6 +10,7 @@ import { extractDateFromName, normalizeDate, deriveCard, safeResolveItem, titleO
 import { classifyItem } from "./scan";
 import { getBacklinks, getLinkIndex, resolveWikiLink, type LinkIndex, type LinkItem } from "./links";
 import { readDoc, readListing } from "./data/doc-cache";
+import { why } from "./data/read-error";
 import { parseSources, resolveSource } from "@dodd/lessons";
 import { parseSessionPath, type SessionParent } from "@dodd/lessons/session-roots";
 
@@ -146,19 +147,22 @@ function sessionsOf(parents: SessionParent[]): MissionSession[] {
       if (!main) continue;
       const rel = `${parent.sessions}/${entry.name}`;
       const mainPath = path.join(sessionsDir, entry.name, main);
-      const raw = fs.readFileSync(mainPath, "utf8");
       let data: Record<string, unknown> = {};
-      let content = raw;
+      let content = "";
       try {
-        ({ data, content } = parseFrontmatter(raw) as { data: Record<string, unknown>; content: string });
-      } catch {}
+        content = fs.readFileSync(mainPath, "utf8");
+        ({ data, content } = parseFrontmatter(content) as { data: Record<string, unknown>; content: string });
+      } catch (err) {
+        // A damaged header leaves the text; a file that can't be read is still one of the sessions.
+        if (!content && (err as NodeJS.ErrnoException).code) data = { summary: `Its file can't be read: ${why(err)}` };
+      }
       const card = deriveCard(content);
       const stat = fs.statSync(mainPath);
       out.push({
         id: `${rel}/${main}`,
         session: entry.name,
         title: titleOf(data.title) || card.h1 || entry.name,
-        summary: (data.summary as string) || card.lead || "",
+        summary: titleOf(data.summary) || card.lead || "",
         date: normalizeDate(data.date) || extractDateFromName(entry.name),
         mtime: stat.mtimeMs,
         siblings: listSessionSiblings(rel, main),

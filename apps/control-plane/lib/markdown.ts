@@ -41,7 +41,7 @@ export function renderMarkdown(source: string, { itemHref, near }: { itemHref?: 
         const address = plain(src);
         if (!isNear(address)) return all;
         const to = near.picture(address);
-        return to === null ? `${alt || "A picture"} (this picture is not there)` : `<img src="${escaped(to)}" alt="${alt}"${rest}>`;
+        return to === null ? `${alt || "A picture"} (this picture is not there, or can't be shown)` : `<img src="${escaped(to)}" alt="${alt}"${rest}>`;
       })
       .replace(LINK, (all, href: string, rest: string, words: string) => {
         const address = plain(href);
