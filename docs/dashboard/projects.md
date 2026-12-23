@@ -1,0 +1,41 @@
+# Projects: what waits, and what can't be read
+
+This text belongs to [Projects](../dashboard.md#projects-projects-projectskey) and is put together with it before the
+release. Until then it counts where the two differ: the list says what is **waiting** for you, not only its decisions.
+
+**Waiting** is the shared counter's number, the one the project's page shows as **Waiting on me**: everything that waits in
+Review for that project, not only questions. The task numbers are those of Tasks.
+
+- "3+" means that something could only be read in part, so at least 3 wait. What belongs to no project (Inbound, lessons,
+  feedback reports, an update of a project that was removed) adds no "+".
+- A number that can't be read is a dash, never 0: the counter or the tasks can't be read, or none was found while something
+  that could hold one can't be read (a knowledge update, an approval, a roadmap, or a question that this project could have
+  asked).
+- A question that can't be read is named above the list with its file. It concerns the project of the task that asked it,
+  or every project when the file can't say.
+
+**How a project stands.** *Needs attention*: something waits for you or a task is overdue. *On track*: a task is due today, or
+something changed today or yesterday. *Quiet*: everything else. *Unknown*: something that can't be read could change the
+answer, also a mission or a session log, which is named above the list. A paused or archived project shows that word. The
+rule is `projectState` in `lib/pages/projects.ts`.
+
+Under **Sort: Attention** each waiting item counts 3, an overdue task 2 and one due today 1; equal projects stand by their
+last change.
+
+**The old Project context address.** `/library/project-context?project=<x>` leads to that project's Context tab. `<x>` is
+taken as Dodd 0.65.0 took it: the key in any case, the name, or a former key or other alias (with or without `@`). The
+search, the open source and the way it is shown come along. A word that no project goes by, or that two share, opens "No
+project called “x”", also a label that only old tasks carry. Without `?project=` the address leads to the Projects list.
+
+## Add project
+
+**Add project** (`components/projects/AddProject.tsx`) is one dialog for the list of projects and for Task settings: name, key
+(suggested from the name), description and folder. It writes the project into `content/tasks/settings.yaml` (`POST /api/tasks/projects`);
+from the list the settings of the new project open after it. A key or a name that already names another project is refused,
+also when only a `project.yaml` has it. What is typed stays in the browser until the project is made or discarded.
+Its "About" page and its other folders are set in Task settings.
+
+The button is there before the page is: `components/page/use-opened-early.ts` opens the dialog when the page has come, on this page and
+for "Create task" on Tasks.
+
+A long description takes at most two lines in the list.

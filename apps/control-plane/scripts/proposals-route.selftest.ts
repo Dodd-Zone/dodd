@@ -16,6 +16,7 @@ const workspace = fs.mkdtempSync(path.join(tmpdir(), "dodd-proposals-route-"));
 const ghDir = fs.mkdtempSync(path.join(tmpdir(), "dodd-proposals-route-gh-"));
 const callLog = path.join(ghDir, "calls.jsonl");
 const stub = path.join(ghDir, "fake-gh.mjs");
+const dropped = path.join(ghDir, "dropped");
 const saved: Record<string, string | undefined> = {};
 for (const key of ["DODD_HOME", "DODD_TRUSTED_HOSTS", "DODD_ALLOW_REMOTE_WRITES", "DODD_GH_BIN", "DODD_GH_ACCOUNTS", "GH_TOKEN", "LEAK_SCAN_DENYLIST", "DODD_STAGING"]) saved[key] = process.env[key];
 process.env.DODD_HOME = workspace;
@@ -34,6 +35,8 @@ fs.writeFileSync(stub, [
   'import fs from "node:fs";',
   "const a = process.argv.slice(2);",
   `fs.appendFileSync(${JSON.stringify(callLog)}, JSON.stringify(a) + "\\n");`,
+  // A title with "Unanswered": the first create gets no answer, as when the network drops.
+  'if (a[1] === "create" && a.join(" ").includes("Unanswered") && !fs.existsSync(' + JSON.stringify(dropped) + ')) { fs.writeFileSync(' + JSON.stringify(dropped) + ', ""); console.error("context deadline exceeded"); process.exit(1); }',
   'if (a[0] === "issue" && a[1] === "create") { console.log("https://github.com/o/r/issues/" + (fs.readFileSync(' + JSON.stringify(callLog) + ', "utf8").trim().split("\\n").length)); process.exit(0); }',
   "process.exit(0);",
   "",
@@ -60,6 +63,7 @@ async function main() {
       item("p-clean", "Cache the brief", "The brief is rebuilt on every call."),
       item("p-leak", "Name the quokkaleak host", "It mentions quokkaleak, which the leak scan refuses."),
       item("p-task", "Make it a task", "Any local caller may turn this into a task."),
+      item("p-lost", "Unanswered idea", "GitHub does not answer the first time."),
     ],
   }, null, 1));
 
@@ -123,6 +127,18 @@ async function main() {
   assert.equal(ownerForced.status, 200, JSON.stringify(await json(ownerForced.clone())));
   assert.equal(statusOf("p-leak"), "issue");
   assert.equal(ghCalls().length, before + 1);
+
+  // gh gives no answer: the next click posts nothing until the owner has confirmed that attempt.
+  assert.equal((await post({ cid: "p-lost", action: "issue" })).status, 500);
+  const creates = () => ghCalls().filter((c) => c[1] === "create").length;
+  const tried = creates();
+  const asks = await post({ cid: "p-lost", action: "issue" });
+  const asked = await json(asks);
+  assert.deepEqual([asks.status, typeof asked.again, creates()], [409, "string", tried], JSON.stringify(asked));
+  assert.match(String(asked.error), /look at https:\/\/github\.com\/o\/r\/issues/);
+  const confirmed = await post({ cid: "p-lost", action: "issue", again: asked.again });
+  assert.equal(confirmed.status, 200, JSON.stringify(await json(confirmed.clone())));
+  assert.deepEqual([statusOf("p-lost"), creates()], ["issue", tried + 1]);
 
   console.log("proposals route: issue is an owner click; agents get browser-only and cannot force (passed)");
 }

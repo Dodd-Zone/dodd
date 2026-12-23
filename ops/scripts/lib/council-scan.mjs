@@ -15,7 +15,7 @@ import { writeJsonAtomic } from '../../../packages/core-lib/src/scheduler-lease.
 import { REPO_RE, SHA_RE, ghApi } from './council.mjs';
 import { waitAtMost } from './gh.mjs';
 import { allowEntry, parseAllowlist, parseDenylist, scanText } from './leak-rules.mjs';
-import { NotChecked, READ_LIMITS, changedEntries, commitText, commitsOf, entryAt, fetchPull, readCommits, textOf, timeLeft } from './pr-objects.mjs';
+import { NotChecked, READ_LIMITS, changedEntries, commitText, commitsOf, entryAt, fetchPull, readCommits, readObjects, textOf, timeLeft } from './pr-objects.mjs';
 import { createScratch } from './scratch.mjs';
 import { resolveWorkspace } from './workspace.mjs';
 
@@ -111,13 +111,14 @@ function scanContent({ at, url, base, head, rules, limits }) {
   const commits = commitsOf(at, base, head);
   const listed = entryAt(at, base, ALLOW_FILE);
   if (listed && !/^100/.test(listed.mode)) throw new NotChecked('allowlist');
-  const { files, objects } = readCommits(at, { commits, changed }, limits, listed ? [listed.oid] : []);
+  const allowText = listed && readObjects(at, [listed.oid], limits).get(listed.oid).toString('utf8');
   let allow = [];
   try {
-    if (listed) allow = parseAllowlist(objects.get(listed.oid).toString('utf8'));
+    if (listed) allow = parseAllowlist(allowText);
   } catch {
     throw new NotChecked('allowlist');
   }
+  const { files, objects } = readCommits(at, { commits, changed }, limits);
   const findings = [];
   const counts = { files: files.length, binary: 0, commits: commits.length };
   for (const e of files) {

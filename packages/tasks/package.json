@@ -17,7 +17,8 @@
     "./decisions": "./src/decisions.ts",
     "./counts": "./src/counts.ts",
     "./feedback": "./src/feedback.ts",
-    "./feed": "./src/feed.ts"
+    "./feed": "./src/feed.ts",
+    "./excerpt": "./src/excerpt.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

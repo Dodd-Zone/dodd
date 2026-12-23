@@ -15,7 +15,8 @@ import type { PendingGroup } from "@dodd/activation";
 import type { ResolvedRoadmap, RoadmapSummary } from "@dodd/roadmaps/types";
 import { countsAsWaiting } from "@dodd/roadmaps/waiting";
 import type { ReviewRole } from "@/lib/review-state";
-import { isOpen, LESSON_WORD, updateWord } from "@/lib/review-index";
+import { isOpen, LESSON_WORD } from "@/lib/review-index";
+import type { PausedKind } from "@/lib/review-paused";
 import { approvalOf, groupName, KIND_WORD, STATE_WORD } from "@/lib/activation-view";
 
 /** What an effect promises and the answer may take back: the confirmation then doesn't repeat it (lib/review-decision.ts). */
@@ -56,11 +57,21 @@ export interface ReviewOwnerAction {
 }
 export interface ReviewNotice {
   id: "lessons-paused" | "activation-paused";
-  kind: "lesson" | "activation";
+  kind: PausedKind;
   title: string;
+  /** What is wrong. */
+  why: string;
   effect: string;
   state: { word: string; role: ReviewRole };
+  /** What `actions` approve: the same reading, whose digests are in the request. It is read before anything can be approved. */
+  set: ReviewSet;
   actions: ReviewAction[];
+}
+/** The set that is approved at once. `remark`: which texts these are. `waiting`: what isn't in it, and why. */
+export interface ReviewSet {
+  remark: string;
+  approve: { id: string; kind: string; name: string; note: string; commands: { label: string; command: string }[] }[];
+  waiting: { name: string; reason: string }[];
 }
 /** One field of a candidate's draft that the advice to accept it changes; `value` is the advised one. The list cuts it. */
 export interface ReviewEdit {
@@ -79,6 +90,8 @@ export interface ReviewQueueItem {
   title: string;
   /** What the main choice does. */
   effect: string;
+  /** The line under the title: what the main choice does, with that choice as its subject, what is asked, or why nothing can be done. */
+  note: string;
   askedBy: ReviewAskedBy | null;
   /** Where it is, as its source names it: "acme/orbit#17". Two requests can have the same title. */
   where: string | null;
@@ -136,6 +149,8 @@ export interface ReviewAction {
   preview?: ReviewCall;
   /** Offer it only when the preview's answer has `findings` above 0. */
   onlyWith?: "findings";
+  /** It deletes something, and nothing brings that back. */
+  forGood?: true;
   /** A suggested target for `needs: ["target"]`. The owner's choice is still theirs to give. */
   target?: ReviewTarget;
   call: ReviewCall | { href: string };
@@ -143,8 +158,8 @@ export interface ReviewAction {
 
 // ---- one item in full (lib/data/review-item.ts)
 
-/** What an item rests on, as its source named it. A path is text only: nothing opens it, and it may be gone. */
-export interface ReviewEvidence { references: { path: string }[]; sessions: { ref: string; label: string; href: string | null }[] }
+/** What an item rests on, as its source named it. `href`: where the Library opens a file that is there now. `said`: what is no file, in the source's words. */
+export interface ReviewEvidence { references: { path: string; href: string | null }[]; sessions: { ref: string; label: string; href: string | null }[]; said: string[] }
 /** One file that approving writes or delivers, from `line` on. Of an update: the part it changes, as the text it was proposed on, and
  *  the proposed one. Of an activation or a lesson: the whole file, as it was approved, and as it would be; a check's command list is such a file, too. */
 export interface ReviewFile {
@@ -270,6 +285,8 @@ type ItemBase = Pick<ReviewQueueItem, "title" | "askedBy" | "project" | "waiting
   leftover?: boolean;
   /** Why nothing can be chosen now: the effect of an item without actions. */
   blocked?: string;
+  /** In place of the line that the main choice gives. */
+  note?: string;
 };
 interface Adapter<R> {
   id: (r: R) => string;
@@ -286,11 +303,16 @@ const quote = (s: string, max = 200) => `"${line(s, max).replace(/\p{Quotation_M
 const fold = (s: string) => clean(s).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const iso = (v: string | null | undefined): string | null => { const ms = Date.parse(v ?? ""); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; };
 const post = (path: string, body: Record<string, unknown>): ReviewCall => ({ method: "POST", path, body });
-const act = (id: string, label: string, effect: string, call: ReviewAction["call"], more: Partial<Pick<ReviewAction, "risk" | "primary" | "needs" | "optional" | "first" | "preview" | "onlyWith" | "target">> = {}): ReviewAction =>
+const act = (id: string, label: string, effect: string, call: ReviewAction["call"], more: Partial<Pick<ReviewAction, "risk" | "primary" | "needs" | "optional" | "first" | "preview" | "onlyWith" | "target" | "forGood">> = {}): ReviewAction =>
   ({ id, label, effect, risk: null, primary: false, needs: [], call, ...more });
 /** Decides nothing, so it is never the main choice and never the only one. `reader`: when an agent reads the note. */
 const askChanges = (id: string, expected: string, reader: string): ReviewAction =>
   act("ask-changes", "Ask for changes", `Keeps your note with it for the next agent that ${reader}. It waits here as before.`, post("/api/review/ask-for-changes", { id, expected }), { needs: ["note"] });
+/** The effect of a choice where its button isn't in sight: '"Accept" writes the lesson.' An effect that has a subject already stays as it is. */
+const saying = (a: ReviewAction) => (/^(?!Agents\b|Its\b|This\b)[A-Z][a-z]+s\b/.test(a.effect) ? `${quote(a.label)} ${a.effect[0]!.toLowerCase()}${a.effect.slice(1)}` : a.effect);
+/** Advice that isn't what the title asks for stands under the title as advice, so that the two don't contradict each other. */
+const advises = (s: { action: string; target?: string } | undefined, asked: string, target: ReviewTarget | null) => (s && s.action !== asked && Object.hasOwn(ADVICE, s.action)
+  ? { note: `The monthly review advises: ${ADVICE[s.action]}${s.action === "merge" && target && target.id === s.target ? ` into ${quote(target.title)}` : ""}.` } : {});
 const aim = (t: ReviewTarget | null) => (t ? { target: { ...t, title: line(t.title, 200) } } : {});
 const far = (r: ReviewReach | null): ReviewReach | null => (r && (r.always || r.guard || r.prompts.length) ? { always: r.always, guard: r.guard, prompts: r.prompts.map((w) => line(w, 80)) } : null);
 const read = (r: ReviewReach | null): ReviewNeed[] => (far(r) ? ["reviewed"] : []);
@@ -304,16 +326,26 @@ export const ADVICE: Record<string, string> = {
 };
 const WAITING = { word: "Waiting", role: "info" } as const;
 
+const goesTo = ({ question: q, askedBy, jobsUnread }: QuestionRecord) => (q.asked_by.kind === "task" ? "is written into the task" : q.asked_by.kind === "session" ? "waits for the session that asked"
+  : askedBy.kind === "job" ? "goes to the job's next run"
+  : jobsUnread ? "is kept, but not every job definition can be read, so the job that asked wasn't found" : "is kept, but no job of that name was found");
+/** How many answers the line under a question names. */
+const NAMED_ANSWERS = 3;
+function answersOf(r: QuestionRecord): string {
+  const { options, allow_other } = r.question, all = options.filter(isAnswer), named = all.slice(0, NAMED_ANSWERS).map((o) => quote(o, 60)), more = all.length - named.length;
+  const ways = [...named, ...(more ? [`${more} more`] : []), ...(allow_other ? [named.length ? "your own words" : "Your own words"] : [])];
+  if (!ways.length) return "No answer can be given here, so it can only be dismissed.";
+  return `Answer: ${ways.length < 2 ? ways.join() : `${ways.slice(0, -1).join(", ")} or ${ways.at(-1)}`}. The answer ${goesTo(r)}.`;
+}
+
 const question: Adapter<QuestionRecord> = {
   id: (r) => r.question.id,
-  toItem: ({ question: q, askedBy, project }) => ({
-    title: line(q.question, 500), askedBy, project, waitingSince: iso(q.created),
-    state: q.damaged ? { word: "Answer record damaged", role: "warn" } : WAITING,
+  toItem: (r) => ({
+    title: line(r.question.question, 500), note: answersOf(r), askedBy: r.askedBy, project: r.project, waitingSince: iso(r.question.created),
+    state: r.question.damaged ? { word: "Answer record damaged", role: "warn" } : WAITING,
   }),
-  actions: ({ question: q, expected, shown, requestId, askedBy, jobsUnread }) => {
-    const to = q.asked_by.kind === "task" ? "is written into the task" : q.asked_by.kind === "session" ? "waits for the session that asked"
-      : askedBy.kind === "job" ? "goes to the job's next run"
-      : jobsUnread ? "is kept, but not every job definition can be read, so the job that asked wasn't found" : "is kept, but no job of that name was found";
+  actions: (r) => {
+    const { question: q, expected, shown, requestId } = r, to = goesTo(r);
     const answer = `/api/decisions/${q.id}/answer`, bound = { expected, shown, request_id: requestId };
     const taken = new Set([DISMISS, OTHER].map(fold));
     const options = q.options.flatMap((o, i) => {
@@ -336,28 +368,32 @@ export const isAnswer = (o: unknown): o is string => typeof o === "string" && o.
 const candidate: Adapter<CandidateRecord> = {
   id: (r) => r.item.cid,
   toItem: ({ item, held, exists, target, edits, advised, valid, always, guard, prompts, staging, askedBy, changesAsked }) => ({
-    title: `Make ${quote(item.draft.title)} a lesson?`, askedBy, project: null, changesAsked,
+    title: exists ? `Add ${quote(item.draft.title)} to a lesson you have?` : `Make ${quote(item.draft.title)} a lesson?`, ...advises(item.suggestion, exists ? "merge" : "accept", target), askedBy, project: null, changesAsked,
     waitingSince: iso(held ? item.reopenedAt ?? item.created : item.admittedAt ?? item.reopenedAt ?? item.created),
     reach: far({ always, guard, prompts }), ...advice(item.suggestion, target, edits, advised),
     blocked: "It would change a memory file outside this staging copy.",
     state: staging && item.source.kind === "memory" ? { word: "Not on a staging copy", role: "muted" } : item.supersededBy ? { word: "A newer draft exists", role: "warn" } : exists ? { word: "The lesson exists already", role: "info" }
       : !valid ? { word: "Draft isn't a valid lesson", role: "warn" } : held ? { word: "Over this week's limit", role: "muted" } : WAITING,
   }),
-  actions: ({ item, expected, held, exists, target, edits, valid, always, guard, prompts, staging, lessonsOn }) => {
+  actions: ({ item, expected, held, exists, target, edits, advised, valid, always, guard, prompts, staging, lessonsOn }) => {
     const call = (action: string) => post("/api/lessons/candidates", { cid: item.cid, action, expected });
     const first = held ? { first: call("admit") } : {};
     // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
     const memory = item.source.kind === "memory", outside = staging && memory, risk = memory ? "outside" as const : null;
     const pointer = memory ? [PROMISED.memory] : [];
-    const writes = [
+    const writes = (reach: ReviewReach, wording: string[]) => [
       lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once lessons are switched on.",
-      ...(always ? ["It goes to every session."] : []), ...(guard ? [guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
-      ...(prompts.length ? [`Its trigger ${quote(prompts[0], 80)} fits nearly every message.`] : []),
-      ...pointer,
-      ...(edits.length ? ["It writes the original wording, not the suggested one."] : []),
+      ...(reach.always ? ["It goes to every session."] : []), ...(reach.guard ? [reach.guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
+      ...(reach.prompts.length ? [`Its trigger ${quote(reach.prompts[0]!, 80)} fits nearly every message.`] : []),
+      ...pointer, ...wording,
     ].join(" ");
+    const taken = edits.filter((e) => e.send), kept = edits.filter((e) => !e.send).map((e) => e.label);
+    const suggested = [`It takes the suggested wording: ${taken.map((e) => e.label).join(", ")}.`, ...(kept.length ? [`${kept.join(" and ")} can't be taken here and ${kept.length === 1 ? "stays" : "stay"} as in the draft.`] : [])];
     const choices = [
-      ...(valid && !exists && !outside ? [act("accept", "Accept", writes, call("accept"), { risk, needs: read({ always, guard, prompts }), ...first })] : []),
+      ...(valid && !exists && !outside ? [
+        act("accept", "Accept", writes({ always, guard, prompts }, edits.length ? ["It writes the original wording, not the suggested one."] : []), call("accept"), { risk, needs: read({ always, guard, prompts }), ...first }),
+        ...(advised && taken.length ? [act("accept-suggested", "Accept as suggested", writes(advised, suggested), post("/api/lessons/candidates", { cid: item.cid, action: "accept", expected, edits: Object.assign({}, ...taken.map((e) => e.send)) }), { risk, needs: read(advised), ...first })] : []),
+      ] : []),
       ...(outside ? [] : [act("merge", "Merge", [target ? `Adds the source to the lesson ${quote(target.title)}, without a new lesson.` : "Adds the source to a lesson you have, without a new lesson.", ...pointer].join(" "), call("merge"), { risk, needs: ["target"], ...aim(target), ...first })]),
       // Rejecting a held one would have to admit it first, which uses up a place of this week.
       ...(held ? [] : [act("reject", "Reject", "Keeps it as rejected, so it isn't offered again.", call("reject"), { optional: ["reason"] })]),
@@ -388,13 +424,15 @@ const lesson: Adapter<LessonRecord> = {
 const update: Adapter<UpdateRecord> = {
   id: ({ update: u }) => `${u.project}/${u.id}`,
   toItem: ({ update: u, project }) => {
-    const { word, role } = updateWord(u);
-    const origin = u.review?.origin, never = u.status === "interrupted" && !declineBegun(u) ? null : lost(u);
+    const origin = u.review?.origin, begun = declineBegun(u), why = whyNotApplied(u), never = u.status === "interrupted" && !begun ? null : lost(u);
     return {
       title: never ? `${never}: ${quote(u.reason)}, for the knowledge of ${project}` : `Apply ${quote(u.reason)} to the knowledge of ${project}?`, leftover: Boolean(never), project, waitingSince: iso(u.createdAt), changesAsked: u.changesAsked ?? null,
-      state: u.declinable ? { word: OUT_OF_REACH[u.declinable.file].word, role: "warn" } : declineBegun(u) ? { word: "Interrupted: the file changed since", role } : { word, role },
+      state: u.declinable ? { word: OUT_OF_REACH[u.declinable.file].word, role: "warn" } : begun ? { word: "Interrupted, and the file changed since", role: "danger" }
+        : u.status === "interrupted" ? { word: "Interrupted while it was written", role: "danger" } : u.status === "conflict" || u.review?.changedElsewhere ? { word: "A file changed since", role: "warn" }
+        : why ? { word: "Too long to show here", role: "warn" } : WAITING,
+      ...(never ? { note: `${begun ? "Applying it was interrupted, so part of it may be written. " : ""}${why} "Decline" closes it for good.` } : {}),
       askedBy: origin ? { kind: "source", ref: origin, label: `The app ${origin.slice(origin.indexOf("/") + 1)}`, href: null } : null,
-      blocked: whyNotApplied(u) ?? undefined,
+      blocked: why ?? undefined,
     };
   },
   actions: ({ update: u }) => {
@@ -463,7 +501,7 @@ const activation: Adapter<ActivationRecord> = {
 const proposal: Adapter<ProposalRecord> = {
   id: (r) => r.item.cid,
   toItem: ({ item, target, askedBy, changesAsked }) => ({
-    title: `Build ${quote(item.draft.title)}?`, askedBy, changesAsked, project: null, waitingSince: iso(item.created), ...advice(item.suggestion, target),
+    title: `Build ${quote(item.draft.title)}?`, ...advises(item.suggestion, "task", target), askedBy, changesAsked, project: null, waitingSince: iso(item.created), ...advice(item.suggestion, target),
     state: item.supersededBy ? { word: "A newer draft exists", role: "warn" } : WAITING,
   }),
   actions: ({ item, expected, repo, work, target }) => {
@@ -515,7 +553,7 @@ const feedback: Adapter<FeedbackRecord> = {
   },
   actions: ({ report: { id }, expected }) => [
     act("keep", "Keep", "Keeps the report in this workspace. Nothing is sent.", post(`/api/feedback/${id}`, { action: "keep", expected }), { primary: true }),
-    act("reject", "Reject", "Deletes the report for good. Only the time is kept, and that a report was rejected.", post(`/api/feedback/${id}`, { action: "reject", expected }), { needs: ["confirm"] }),
+    act("reject", "Reject", "Deletes the report for good. Only the time is kept, and that a report was rejected.", post(`/api/feedback/${id}`, { action: "reject", expected }), { needs: ["confirm"], forGood: true }),
   ],
 };
 
@@ -547,13 +585,14 @@ export function isKnownAction(kind: ReviewKind, a: ReviewAction): boolean {
 /** The item of one record. Throws on a damaged one, and on a call that isn't in CALLS. */
 export function reviewItem({ kind, record }: ReviewRecord): ReviewQueueItem {
   const adapter = ADAPTERS[kind] as Adapter<unknown>;
-  const { blocked, reach = null, suggested = null, changesAsked = null, where = null, leftover = false, title, askedBy, ...base } = adapter.toItem(record);
+  const { blocked, reach = null, suggested = null, changesAsked = null, where = null, leftover = false, note, title, askedBy, ...base } = adapter.toItem(record);
   const actions = adapter.actions(record), main = actions.find((a) => a.primary) ?? actions[0];
   if (!actions.every((a) => isKnownAction(kind, a))) throw new Error(`unknown action for ${kind}`);
   return {
     id: `${kind}:${adapter.id(record)}`, kind, title: clean(title), askedBy: askedBy && { ...askedBy, ref: line(askedBy.ref, 200), label: line(askedBy.label, 200) }, where, ...base, risk: main?.risk ?? null, reach,
     suggested: suggested && Object.hasOwn(ADVICE, suggested.action) ? suggested : null,
     effect: main?.effect ?? blocked ?? "Nothing can be chosen now.",
+    note: main ? note ?? saying(main) : blocked ?? "Nothing can be chosen now.",
     decidable: actions.length > 0, leftover, rejectTogether: REJECT_TOGETHER.includes(kind) && actions.some((a) => a.id === "reject"), changesAsked, actions,
   };
 }
@@ -569,6 +608,8 @@ export const KIND_NAMES: Record<ReviewKind, readonly [one: string, many: string]
   question: ["Question", "Questions"], candidate: ["Lesson candidate", "Lesson candidates"], lesson: ["Lesson change", "Lesson changes"], update: ["Knowledge update", "Knowledge updates"],
   activation: ["Activation", "Activation"], proposal: ["Idea", "Ideas"], inbound: ["Inbound", "Inbound"], feedback: ["Feedback", "Feedback"],
 };
+/** What stands before the name of whoever it comes from. */
+export const askedWord = (kind: ReviewKind) => (kind === "feedback" ? "Reported by" : "Asked by");
 const KIND_NOUN: Record<ReviewKind, string> = { question: "question", candidate: "lesson candidate", lesson: "lesson change", update: "knowledge update", activation: "activation", proposal: "idea", inbound: "inbound request", feedback: "feedback report" };
 
 /** The items that are counted: they can be decided, and are more than what is left to close. */

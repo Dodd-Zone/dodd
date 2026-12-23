@@ -125,24 +125,6 @@ export function listOpenTasks(): Promise<{ tasks: Task[] }> {
   return send("/api/tasks?open=1", { method: "GET" });
 }
 
-export interface SessionTrackingReply {
-  tasks: { id: string; title: string; detail: string }[];
-  missions: { id: string; title: string; detail: string; path?: string }[];
-  dismissed: boolean;
-  task?: Task;
-}
-
-export type TrackAction =
-  | { action: "link"; taskId: string }
-  | { action: "create"; title: string; owner?: "me" | "ai"; project?: string }
-  | { action: "dismiss"; reason?: string }
-  | { action: "undismiss" };
-
-/** Account for a Claude session: link it to a task, make a task of it, or dismiss it. */
-export function trackSession(sessionId: string, body: TrackAction): Promise<SessionTrackingReply> {
-  return send(`/api/sessions/${encodeURIComponent(sessionId)}/track`, { method: "POST", body: JSON.stringify(body) });
-}
-
 export function captureToInbox(text: string, source?: string, project?: string): Promise<{ id: string; title: string }> {
   return send("/api/inbox", { method: "POST", body: JSON.stringify({ text, source, project }) });
 }

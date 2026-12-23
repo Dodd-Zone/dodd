@@ -99,7 +99,7 @@ try {
   for (const [kind, command, words, way] of [
     ["lessons", "rm .dodd/lessons/activations.json", ".dodd/lessons/activations.json", "/review/lessons"],
     ["activation", "rm .dodd/activation/state.json", ".dodd/activation/state.json", "/review/activation"],
-    ["registry", "rm .dodd/machine.yaml", ".dodd/machine.yaml", "Dodd status"],
+    ["registry", "rm .dodd/machine.yaml", ".dodd/machine.yaml", "System > Versions and updates. For a change, give the user the page /system?tab=versions"],
     ["lock", "rm dodd.packs.lock.json", "dodd.packs.lock.json", "dodd packs lock --preview"],
     ["trust", "rm dodd.packs.trust.json", "dodd.packs.trust.json", "for the preview"],
   ]) {

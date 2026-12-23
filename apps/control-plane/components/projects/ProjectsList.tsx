@@ -4,13 +4,17 @@
 // Pinned by scripts/projects-list.selftest.ts and e2e/specs/29-projects-list.spec.mjs.
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { scopeHref } from "@dodd/tasks/selectors";
-import { Disclosure, InlineAlert, ProjectRow, TextLink } from "@dodd/ui";
+import { Button, Disclosure, InlineAlert, ProjectRow, TextLink } from "@dodd/ui";
 import { ListPage } from "@/components/page/ListPage";
+import { useOpenedEarly } from "@/components/page/use-opened-early";
 import type { Loading } from "@/components/page/use-page-view";
 import { order, pick, search, type ListFields } from "@/lib/pages/list-spec";
+import type { PageView } from "@/lib/pages/page-view";
 import type { ListedProject, ProjectsPage } from "@/lib/pages/projects";
 import { counted, firstNames } from "@/lib/pages/words";
+import { AddProject } from "./AddProject";
 
 const byActivity = (a: ListedProject, b: ListedProject) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0);
 const FIELDS: ListFields<ListedProject> = {
@@ -45,22 +49,43 @@ function OtherLabels({ labels }: Pick<ProjectsPage, "labels">) {
   );
 }
 
+/** The keys that are taken, as far as they could be read. A project whose file is broken has one, too. */
+const keysOf = (read?: PageView<ProjectsPage>) => (read ? [...read.rows.map((p) => p.key), ...read.partial.flatMap((p) => (p.item ? [p.name] : []))] : []);
+
 export function ProjectsList({ view }: { view?: Loading<ProjectsPage> }) {
+  const router = useRouter();
+  /** While a project is added: the keys that were taken when the dialog opened. */
+  const [adding, setAdding] = useOpenedEarly<string[]>("add-project", !view);
+  const add = (taken: string[], variant?: "primary") => <Button variant={variant} icon="plus" onClick={() => setAdding(taken)}>Add project</Button>;
   return (
-    <ListPage
-      view={view}
-      noun={["project", "projects"]}
-      layout="project"
-      fields={FIELDS}
-      notes={(read) => <OtherLabels labels={read.labels} />}
-      skeleton={{ rows: 8, note: true }}
-      row={(p, clock) => (
-        <ProjectRow
-          key={p.key} as={Link} {...clock} href={`/projects/${encodeURIComponent(p.key)}`} recordKey={p.key} title={p.name} description={p.purpose}
-          open={{ count: p.open }} overdue={{ count: p.overdue }} dueToday={{ count: p.dueToday }} decisions={{ count: p.decisions }}
-          lastActivity={p.lastActivity} status={p.state}
+    <>
+      <ListPage
+        view={view}
+        noun={["project", "projects"]}
+        layout="project"
+        fields={FIELDS}
+        toolbar={(_, __, read) => ({ action: add(keysOf(read as PageView<ProjectsPage> | undefined), "primary") })}
+        start={add([])}
+        notes={(read) => <OtherLabels labels={read.labels} />}
+        skeleton={{ rows: 8, note: true }}
+        row={(p, clock) => (
+          <ProjectRow
+            key={p.key} as={Link} {...clock} href={`/projects/${encodeURIComponent(p.key)}`} recordKey={p.key} title={p.name} description={p.purpose}
+            open={{ count: p.open }} overdue={{ count: p.overdue }} dueToday={{ count: p.dueToday }} decisions={{ count: p.decisions, atLeast: p.atLeast }}
+            lastActivity={p.lastActivity} status={p.state}
+          />
+        )}
+      />
+      {view && adding ? (
+        <AddProject
+          takenKeys={adding}
+          onClose={() => setAdding(null)}
+          onCreated={({ key }) => {
+            setAdding(null);
+            router.push(`/projects/${encodeURIComponent(key)}?tab=settings`);
+          }}
         />
-      )}
-    />
+      ) : null}
+    </>
   );
 }

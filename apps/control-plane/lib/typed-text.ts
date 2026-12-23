@@ -51,6 +51,19 @@ export function read<T>(text: string | null, nothing: T): T {
 /** For the setter, once `typed` is sent: the form is empty again, unless something else was typed since. */
 export const afterSending = <T>(typed: T, nothing: T) => (now: T) => (JSON.stringify(now) === JSON.stringify(typed) ? nothing : now);
 
+/** The names that begin with `prefix` and have a text, without the prefix. */
+export function typedNames(prefix: string): string[] {
+  const names = new Set(refused.keys()), own = keyOf("");
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)!;
+      if (key.startsWith(own)) names.add(key.slice(own.length));
+    }
+  } catch { /* no storage */ }
+  return [...names].filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length));
+}
+export const forgetTyped = (name: string) => keep(name, null);
+
 function subscribe(drawn: () => void) {
   forms.add(drawn);
   window.addEventListener("storage", drawn); // the same form in another tab
@@ -59,6 +72,29 @@ function subscribe(drawn: () => void) {
     window.removeEventListener("storage", drawn);
   };
 }
+
+let tab = "";
+/**
+ * This tab, also after a reload. A tab duplicated from it is another one: the name is in the tab's storage, which a duplicate copies,
+ * only between one page and the next.
+ */
+export function tabId(): string {
+  if (tab) return tab;
+  tab = Math.random().toString(36).slice(2);
+  try {
+    tab = sessionStorage.getItem("dodd.tab") ?? tab;
+    sessionStorage.removeItem("dodd.tab");
+    window.addEventListener("pagehide", () => sessionStorage.setItem("dodd.tab", tab));
+    window.addEventListener("pageshow", () => sessionStorage.removeItem("dodd.tab")); // back from the browser's cache
+  } catch {
+    // no storage: then this window is a tab of its own each time
+  }
+  return tab;
+}
+// Taken as the page loads: a duplicate can be made at any time after.
+if (typeof window !== "undefined") tabId();
+/** What is sent is noted with its tab until the answer comes. After this long another tab may ask what became of it: the one that sent it is gone. */
+export const LOST_MS = 60_000;
 
 /** As useState, for text that must not be lost. `nothing`: the form in which nothing is typed yet; then nothing is kept. */
 export function useTyped<T>(name: string, nothing: T): [T, (next: T | ((now: T) => T)) => void] {

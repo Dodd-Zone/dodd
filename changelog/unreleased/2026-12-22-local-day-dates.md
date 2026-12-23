@@ -1,6 +1,6 @@
 ---
 type: Fixed
-summary: "Dates written at night, continued — a lesson candidate, an exported lesson, a new session folder and a job's default date now use this machine's local day."
+summary: "Dates written at night are right — a lesson candidate, an exported lesson, a new session folder and a job's default date now use this machine's local day."
 ---
 
 ## What changed

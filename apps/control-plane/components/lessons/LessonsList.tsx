@@ -12,6 +12,7 @@ import type { LessonState, LessonsPage, ListedLesson } from "@/lib/pages/lessons
 import { choose, pick, search, type ListFields } from "@/lib/pages/list-spec";
 import { reviewHref } from "@/lib/pages/review-links";
 import { counted } from "@/lib/pages/words";
+import { pausedLine } from "@/lib/review-paused";
 import { LESSON } from "./LessonPanel";
 import { RUNG, STATE, statusOf } from "./words";
 
@@ -31,7 +32,7 @@ function Decisions({ waiting: { candidates, approvals }, intake, activation, row
       {paused ? (
         <InlineAlert
           tone="warning"
-          text={activation === "corrupt" ? "Lessons are paused: the approvals on this machine can't be read, so no session gets a lesson" : "Lessons are paused: no session gets one until you approve them on this machine"}
+          text={pausedLine("lesson", activation === "corrupt").replace(/\.$/, "")}
           action={<TextLink as={Link} href="/review/lessons" kind="more" label="Review" />}
         />
       ) : null}

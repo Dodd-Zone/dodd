@@ -37,7 +37,7 @@ import { Combobox } from "@/components/primitives/Combobox";
 import { Icon } from "@/components/ui/Icon";
 import { PageHeading } from "@/components/ui/PageFrame";
 import { HowThisWorks } from "@/components/ui/HowThisWorks";
-import { ProjectModal } from "@/components/tasks/ProjectModal";
+import { AddProject } from "@/components/projects/AddProject";
 import { ProjectDot } from "@/components/tasks/Pickers";
 import { PathList } from "@/components/tasks/PathList";
 import { PROJECT_COLORS } from "@/lib/tasks-view";
@@ -339,7 +339,7 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
             </tbody>
           </table>
         ) : (
-          <p className="ts-note">No projects yet. Add one here or from a task&apos;s Project field.</p>
+          <p className="ts-note">No projects yet. Add one here or on the Projects page.</p>
         )}
         <RemapRows kind="projects" fallback="No project" options={projects.map((p) => ({ value: p.key, label: `${p.name} (${p.key})` }))} />
       </section>
@@ -497,13 +497,10 @@ export function TaskSettingsView({ data }: { data: TaskSettingsPageData }) {
       ) : null}
 
       {adding ? (
-        <ProjectModal
+        <AddProject
           takenKeys={projects.map((p) => p.key)}
           onClose={() => setAdding(false)}
-          onCreated={() => {
-            setAdding(false);
-            void refreshWhenBack(router);
-          }}
+          onCreated={() => setAdding(false)}
         />
       ) : null}
     </div>

@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { mock } from "node:test";
@@ -269,12 +270,16 @@ async function nothingLost() {
       // A folder where the file should be fails on every system.
       const log = path.join(workspace, "content", "missions", "2026-12-10-cliff", "sessions", "2026-12-11-broken", "summary.md");
       fs.mkdirSync(log, { recursive: true });
+      const whole = path.join(path.dirname(log), "..", "2026-12-11-whole");
+      fs.mkdirSync(whole, { recursive: true });
+      fs.writeFileSync(path.join(whole, "summary.md"), `---\nsession_id: ${n(4)}\n---\n# Logged\n`);
       bumpContentGeneration();
       try {
-        assert.throws(() => sessionTracking(), "the logs can't be read");
+        assert.equal(sessionTracking().logsUnread, true, "the logs can't be read");
         const l = await list();
         assert.equal(l.all, all.all);
-        assert.deepEqual(l.sources.filter((s) => s.where === "logs"), [{ where: "logs", reason: "A session log can't be read, so the missions are missing." }]);
+        assert.deepEqual(l.sources.filter((s) => s.where === "logs"), [{ where: "logs", reason: "A session log can't be read, so missions can be missing." }]);
+        assert.equal((await detail(`claude-code:${n(4)}`)).d.mission, "2026-12-10-cliff", "the other logs still say their mission");
         // Every session still opens by its address, not only those the log doesn't name.
         for (const address of [`claude-code:${n(8)}`, `codex:${codexId(501)}`]) {
           const { status, d } = await detail(address);
@@ -282,8 +287,70 @@ async function nothingLost() {
         }
       } finally {
         fs.rmSync(path.dirname(log), { recursive: true });
+        fs.rmSync(whole, { recursive: true });
         bumpContentGeneration();
       }
+    });
+    await test("a folder of session logs that can't be opened is named, and what the others say stays", async () => {
+      const { bumpContentGeneration } = await import("../lib/content-watch");
+      const missions = path.join(workspace, "content", "missions");
+      const logged = path.join(missions, "2026-12-10-cliff", "sessions", "2026-12-12-turnstone", "summary.md");
+      const locked = path.join(missions, "2026-12-13-locked");
+      fs.mkdirSync(path.dirname(logged), { recursive: true });
+      fs.writeFileSync(logged, `---\nsession_id: ${n(4)}\n---\n# Logged\n`);
+      fs.mkdirSync(path.join(locked, "sessions"), { recursive: true });
+      fs.writeFileSync(path.join(locked, "README.md"), "---\nstatus: active\n---\n# Locked\n");
+      const logs = async () => { const l = await list(); return [l.sources.filter((s) => s.where === "logs").map((s) => s.reason), l.rows.find((r) => r.id.endsWith(n(4)))?.mission]; };
+      bumpContentGeneration();
+      const allow = denied(path.join(locked, "sessions"));
+      syncBuiltinESMExports();
+      try {
+        assert.deepEqual(await logs(), [["A session log can't be read, so missions can be missing."], "2026-12-10-cliff"]);
+        assert.deepEqual([(await detail(`claude-code:${n(4)}`)).d, (await detail(`claude-code:${n(8)}`)).d].map((d) => [d.mission, d.logsUnread]), [["2026-12-10-cliff", true], [null, true]]);
+      } finally {
+        allow();
+        syncBuiltinESMExports();
+        bumpContentGeneration();
+      }
+      assert.deepEqual(await logs(), [[], "2026-12-10-cliff"], "it is whole again");
+      for (const dir of [path.dirname(logged), locked]) fs.rmSync(dir, { recursive: true });
+      bumpContentGeneration();
+    });
+    await test("a listed home that is missing takes no place of the ten that are read, and is named", async () => {
+      const homes = Array.from({ length: 11 }, (_, i) => path.join(tmp, `many-${i}`));
+      const empty = dir("many-empty");
+      homes.slice(1).forEach((home, i) => claude(home, n(40 + i), [{ m: 30 + i, me: `Which bay does the sandpiper of home ${i + 1} like` }]));
+      fs.writeFileSync(machine, `version: 1\nagentHomes:\n  claude:\n    extraHomes: ${JSON.stringify([homes[0], empty, ...homes.slice(1)])}\n`);
+      forgetSessions();
+      try {
+        const l = await list("?by=all&limit=100");
+        assert.deepEqual(homes.slice(1).map((_, i) => l.rows.some((r) => r.id.endsWith(n(40 + i)))), Array(10).fill(true), "the tenth, too");
+        assert.match(l.sources.find((s) => s.where === "claude-code")!.reason, /^1 of its 12 folders can't be read\./, "the missing one; one without a session folder is only not used");
+      } finally {
+        fs.writeFileSync(machine, registry);
+        forgetSessions();
+      }
+    });
+    await test("a task file that can't be read is named, because its sessions show without it", async () => {
+      const file = path.join(workspace, "content", "tasks", "T-0900-broken.md");
+      const said = async () => (await list()).sources.filter((s) => s.where === "tasks");
+      const named = [{ where: "tasks", reason: "content/tasks/T-0900-broken.md can't be read, so sessions can miss their task and project." }];
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      assert.deepEqual(await said(), [], "no such file: nothing to say");
+      try {
+        fs.writeFileSync(file, "---\ntitle: [\n---\n");
+        assert.deepEqual(await said(), named, "damaged");
+        assert.equal((await detail(`claude-code:${n(8)}`)).d.tasksUnread, true, "and a session opened says so");
+        // Another size, so the store reads it again rather than showing what it kept.
+        fs.writeFileSync(file, "---\ntitle: Fine to read\nstatus: todo\nowner: me\n---\n\nIts notes.\n");
+        fs.chmodSync(file, 0);
+        let open = true;
+        try { fs.readFileSync(file); } catch { open = false; }
+        if (!open) assert.deepEqual(await said(), named, "not allowed");
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
+      assert.deepEqual(await said(), []);
     });
     await test("a reader that fails tells no path, neither in the answer nor in the log", async () => {
       const said: string[] = [];
@@ -376,7 +443,7 @@ async function main() {
     const { children, ...mine } = row(ID.mine);
     assert.deepEqual(mine, {
       id: `claude-code:${ID.mine}`, where: "claude-code", tool: "claude", title: "Where do the puffins of the northern cliff nest this year", startedBy: "me",
-      startedAt: at(0), lastAt: at(60), live: false, activeMs: 5 * 60_000, project: "BIRDS", task: task.id, mission: null, parent: null, matches: null, excerpt: null,
+      startedAt: at(0), lastAt: at(60), live: false, outcome: null, activeMs: 5 * 60_000, project: "BIRDS", task: task.id, taskKey: "BIRDS-1", mission: null, parent: null, matches: null, excerpt: null,
     });
     const child = { live: false, matches: null, excerpt: null };
     assert.deepEqual(children, [
