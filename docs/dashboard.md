@@ -453,6 +453,24 @@ that finds the file changed since the page loaded says so beside the section and
 manifest elsewhere that is not valid (it is named). The key and the repositories are shown, not edited here;
 an old name stays as an alias. A project with no `project.yaml` shows what it needs instead of a form.
 
+**One settings form** (`GET` and `PUT /api/projects/<KEY>/settings`; no page uses it yet) is the same for a
+project with a `project.yaml` (`kind: "file"`) and one that is only in the task settings (`kind: "settings"`).
+It gives `revision`, `values` (name, description, status, color, aliases, defaultTab), `editable` (what this kind
+can store, "logo" included), `logo`, `folder`, `repositories` (the `repos` of `project.yaml`, with the folder
+`.dodd/machine.yaml` binds and `missing` when it is not on this PC) and `unread`. A save sends
+`{ ifRevision, patch, logo }`: only changed values, `null` or an empty text to clear an optional one, and `logo`
+as `{ type, data }` (base64, the limits below) or `null` to name none. It is one result: everything is stored or
+nothing. The image is written under a name made of its bytes, never over another file, then `project.yaml`; a
+settings entry is changed in place, so comments stay. A value the kind can't store, a removed alias and a name
+another project has are refused (422 `issues`), a changed project is 409 `reason: "changed"`, a held lock 503.
+While a `project.yaml` that can't be read may own a settings entry, the entry is shown with `editable: []` and
+the file named in `unread`. While any project file or the settings file can't be read, names and aliases can't change
+(another project may be in it), and `unread` names the file. A save that would make another project disappear is
+refused, and so is any change of a `project.yaml` written between braces or of a settings file that isn't UTF-8.
+Aliases sent in another order change nothing. A comment on the changed line itself can be lost, and a description
+over several lines isn't possible on an entry written in one line (`{…}`).
+Only the dashboard page's own request may write.
+
 **Branding** is per field: the Carbon defaults first, then the project's `branding`, with no third layer.
 `accent` becomes `--project-accent` on the project's content region only: it colours markers and borders,
 never text, status colours, the rail or any Review control. `logo` is a path inside the project folder (no
@@ -804,6 +822,21 @@ The Knowledge band (it was the Knowledge tab, `/library/knowledge`, which redire
 
 The monthly `maintenance-review` report includes these checks
 ([lessons.md](lessons.md), "Knowledge health").
+
+`GET /api/health/content` lists the same checks as Needs you, Agents can fix, For information or Passing, with each
+one's items and their addresses (no page uses it yet). It adds two: reports more than 7 days old that are not marked
+read, and relative links between Markdown files that lead to a missing file, to one spelled with other upper and lower
+case, or to a missing heading. Links in code or comments, `_template` and `node_modules` folders, `evidence/` folders
+(copies of outside material), report files the content rules leave out and links that lead out of the workspace are not
+checked (no file call follows those); snapshot copies such as `*.before.md` are. The dashboard does this check in short
+pieces, so other pages are answered meanwhile. `doctor.mjs` warns with the same number of broken links.
+
+A check is passing only when everything it depends on was read. A content folder that can't be read, lessons that were
+never approved (or a damaged approval) and a damaged activation state give `count: null`; a single file that can't be
+read, has damaged front matter or is over 2 MB (links only) keeps its check from passing while the items found stay.
+`unread` names each with the reason and the checks it concerns (`checks`). The same holds for lessons that aren't
+approved yet, a damaged `content.yaml` (mission statuses) and the skill folders, project files, `MEMORY.md` and known
+issues behind the other checks. A file that isn't there is no fault.
 
 **Lessons** (`/library/lessons`) is the learning loop's review page. One switch,
 Candidates | Lessons | Recurring (Q98), with counts; a line above it states the intake
@@ -1509,15 +1542,29 @@ Filter with:
 use it): `?type=` (task, mission, roadmap, review, inbox, session, job, release), `?project=` (keys; `none` is a row
 without one), `?who=me|agent|job`, `?since=24h|7d|30d|90d`, `?q=`, `?before=` (the `next` of the page before) and
 `?limit=` (50, at most 100; the page's own loader takes 500). It answers `{rows, next, partial, unread}`; a row is
-`{id, at, type, title, detail, who, whoLabel, project, href}`, and its `id` is the same at the next load. A store that
-can't be read is named in `unread`.
+`{id, at, type, title, detail, who, whoLabel, project, href, event, ref, change}`, and its `id` is the same at the next
+load. A store that can't be read is named in `unread`.
 
+- **What happened.** `event` is the log line's kind (`task.created`, `decision.withdrawn`), and for what is read from
+  other stores `job.ran`, `job.degraded`, `job.skipped`, `job.failed`, `session.started` or `release.installed`. A
+  change of a task's status into a closed one is `task.closed`, out of one `task.reopened`. `ref` is the record, as its
+  store names it, or `null`. `change` is `{from, to}` for a status, `{fields}` for an edit (a note's: `name`, `title`,
+  `text`, `property:<name>`), else `null`. A job's error keeps only the last name of each path.
+- **Only what is known.** A row says less rather than guess. The log's lines store what tells: the categories of a
+  task's two statuses, and the note's `captured` time. A note's row has a `ref` only while the note of that name has
+  that time, and an `href` only while that note is still in the inbox. For lines of 0.65.0 and older:
+  - `decision.answered` was also written for a withdrawal. The stored question tells which; a question that is gone or
+    now says something else gives `decision.closed`, which claims neither.
+  - `job.enabled` was also written for switching off. A title ending in "switched off" is `job.disabled`.
+  - `task.status` is `task.closed` or `task.reopened` only when both statuses are still in the settings.
+  - Of a note's lines only `inbox.captured` can be matched, by its own time (same second). The others have no `ref`
+    and no `href`, and a rename leaves `change` `null`.
 - **Who.** `me` is only what the dashboard's own page sent: such a line carries `via: "page"`. An MCP tool call is
   `agent`, a job's run or script is `job`. A script, the command line, a call of the API without the page, an
   installed update and every line written before this can't show it are `null`.
 - **What is recorded** in `.dodd/activity/`, beside what was there: a decision made on a Review page (`review.*`), a
-  question withdrawn without a numbered claim (`decision.withdrawn`; a numbered one is logged as
-  `decision.answered`) and a roadmap step that changed its status (`roadmap.step`). Job runs,
+  question that was withdrawn (`decision.withdrawn`), a job switched off (`job.disabled`; an older Dodd shows both
+  as plain lines) and a roadmap step that changed its status (`roadmap.step`). Job runs,
   agents' sessions and installed releases are read from the stores that keep them.
 - **Rows.** A burst of edits to one task is one row (15 minutes from the first). Clean scheduled runs of a job fold
   by six hours of the clock. The log is read a month at a time, and a month again only after its file changed.
@@ -1864,6 +1911,7 @@ Ids are workspace-relative paths without `content/`, for example
 
 | Route | Does |
 | --- | --- |
+| `GET /projects/:key/settings`, `PUT /projects/:key/settings` | One settings form for a project of either kind, saved as one result (Project pages, above). The write takes only the dashboard page's own request. |
 | `GET /review/history` | Everything decided in Review, newest first, in pages (Review, above). Read only. |
 | `GET /review/queue` | Everything that waits for the owner in one list, each item with the calls that decide it (Review, above). Read only. |
 | `GET /ties` | What waits for you and which agents work, per project, mission and roadmap step; `?project`, `?mission` or `?roadmap` (Ties, above). Changes no file of yours; reading the roadmaps removes presence records older than a day, as other readers of the agents do. |
