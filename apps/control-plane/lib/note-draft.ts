@@ -19,7 +19,7 @@ export interface NoteDraft {
   read: Property[];
   newKey: string;
   newValue: string;
-  /** What changed on the disk where something was typed, too: saving puts the typed text in its place. */
+  /** What changed on the disk where something was typed, too. It is written over only when the owner says so. */
   newer?: { label: string; value: string }[];
 }
 type Typed = Pick<NoteDraft, "name" | "title" | "body" | "props">;

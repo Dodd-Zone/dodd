@@ -765,7 +765,7 @@ content and links.
 - What you type while a save is on its way stays in the form, marked as not saved yet, and a property that is filled in
   but not added is saved, too.
 - When the note changed on the disk meanwhile, Save writes nothing and moves your text onto the newer version. Where both
-  changed the same part it shows the newer one, and the next Save puts yours in its place.
+  changed the same part it shows the newer one, and Save waits: only "Replace it with mine" puts your text in its place.
 - Renaming the file rewrites every `[[link]]` to it in other documents.
 - "Link from…" writes a link into another document, after you confirm.
 

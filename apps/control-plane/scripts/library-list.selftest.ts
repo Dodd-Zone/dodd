@@ -58,7 +58,7 @@ test("the rows and the ready-made filters", () => {
   const why = (html: string) => /data-part="reason">([^<]*)/.exec(html)?.[1];
   assert.deepEqual(
     [draw(), draw("type=mission"), draw("", { rows: [...learnings, ...ROWS] }), draw("", { loading: true }), draw("", { rows: [], counts: {}, error: { name: "The library", reason: "why" } })].map((d) => why(d.html)),
-    [undefined, "No unread report in this list", "Unread reports are further down, under Show more", "The documents are not read yet", "The documents are not read yet"],
+    [undefined, "No unread report in this list", "To see the unread ones, choose Unread reports", "The documents are not read yet", "The documents are not read yet"],
   );
   assert.match(draw("", { headers: [{ name: "content/a.md", reason: "why" }] }).html, /The details at the top of 1 document can(?:'|&#x27;)t be read: content\/a\.md\. Its title and project may be missing\./);
   assert.match(draw("item=missions/a/README.md").panel, /Mission<\/h2><p class="c-inspector-meta">changed 3d ago/);

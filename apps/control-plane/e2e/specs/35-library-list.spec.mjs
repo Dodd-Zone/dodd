@@ -109,7 +109,7 @@ flow("library.typed", desktop, async ({ page, go }) => {
     // The note changed on the disk: Save says so and writes nothing; then the note goes away.
     writeNote(ws, "typed", "A note to type in", "Changed by an agent.");
     await afterWrite(page, dashboard.base, () => page.locator(".ie").getByRole("button", { name: "Save", exact: true }).click());
-    await page.locator(".ie-error").getByText(/^Not saved: the note changed on the disk meanwhile\. Your text is kept\. Save again/).waitFor();
+    await page.locator(".ie-error").getByText(/^Not saved: the note changed on the disk meanwhile\. Your text is kept\. To save it, replace the newer text below\.$/).waitFor();
     await kept("after a save that was refused");
     assert.equal(await newer(page).textContent(), "ContentChanged by an agent.");
     assert.match(fs.readFileSync(fileOf(ws, idOf.note("typed")), "utf8"), /Changed by an agent/);
@@ -132,35 +132,150 @@ flow("library.typed", desktop, async ({ page, go }) => {
   }
 });
 
+const saveKey = (page) => page.locator(".ie").getByRole("button", { name: "Save", exact: true }).press("Enter");
+const onDisk = (name) => fs.readFileSync(fileOf(ws, idOf.note(name)), "utf8");
+/** Saves, and types on at the end of the note while the answer is on its way. */
+async function saveAndType(page, words) {
+  let answered;
+  const typed = new Promise((resolve) => { answered = resolve; });
+  let sent;
+  const asked = new Promise((resolve) => { sent = resolve; });
+  await page.route("**/api/inbox/note", async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    const answer = await route.fetch();
+    sent();
+    await typed;
+    await route.fulfill({ response: answer });
+  });
+  await saveKey(page);
+  await asked;
+  await page.locator("textarea.ie-body").focus();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(words);
+  answered();
+}
+
+// The two ways in which a save could lose text, each by itself and with nothing but what the editor had before this page.
+flow("library.save-late", desktop, async ({ page, go }) => {
+  const clean = own("late", "A note to save late", "First.");
+  const body = page.locator("textarea.ie-body");
+  try {
+    await go(url(at(idOf.note("late"))));
+    await button(page, "Edit").click();
+    await body.fill("Second.");
+    await saveAndType(page, " Third.");
+    await page.unroute("**/api/inbox/note");
+    await settle(page);
+    assert.match(onDisk("late"), /Second\.\n$/);
+    assert.equal(await body.count() ? await body.inputValue() : onDisk("late"), "Second. Third.", "what was typed while the answer was on its way");
+  } finally {
+    clean();
+  }
+});
+flow("library.save-property", desktop, async ({ page, go }) => {
+  const clean = own("property", "A note with a property", "First.");
+  try {
+    await go(url(at(idOf.note("property"))));
+    await button(page, "Edit").click();
+    await page.locator("textarea.ie-body").fill("Second.");
+    await page.getByLabel("New property name").fill("asked-by");
+    await page.getByLabel("New property value").fill("me");
+    await afterWrite(page, dashboard.base, () => saveKey(page));
+    assert.match(onDisk("property"), /^asked-by: me$/m, "a property that was filled in and not added");
+  } finally {
+    clean();
+  }
+});
+
+// Somebody else wrote where the owner typed: that text is written over only by a press that is meant to, whatever Save got twice.
+flow("library.replace", desktop, async ({ page, go }) => {
+  const clean = own("replace", "A note to replace", "First.");
+  const save = page.locator(".ie").getByRole("button", { name: "Save", exact: true });
+  const replace = page.getByRole("button", { name: "Replace it with mine", exact: true });
+  const writes = [];
+  page.on("request", (r) => r.url().includes("/api/inbox/note") && r.method() === "PATCH" && writes.push(r.url()));
+  /** Presses once, and again as soon as the newer text is there. */
+  const twice = async (name, words, first, again) => {
+    writeNote(ws, "replace", "A note to replace", words);
+    writes.length = 0;
+    await first();
+    await eventually(async () => assert.equal(await newer(page).textContent({ timeout: 1000 }), `Content${words}`));
+    await again();
+    await settle(page);
+    assert.ok(onDisk("replace").endsWith(`${words}\n`), `${name}: the other text stays in the file`);
+    assert.equal(await page.locator("textarea.ie-body").inputValue(), "Mine.", `${name}: and the typed one in the form`);
+    assert.equal(writes.length, 1, `${name}: nothing more is sent`);
+  };
+  const edit = async () => {
+    await go(url(at(idOf.note("replace"))));
+    await button(page, "Edit").click();
+    await page.locator("textarea.ie-body").fill("Mine.");
+  };
+  /** The next way begins with a form in which no newer text stands. */
+  const fresh = async () => {
+    await page.evaluate(() => localStorage.clear());
+    await go("about:blank");
+    await edit();
+  };
+  try {
+    await edit();
+    const { x, y, width, height } = await save.boundingBox();
+    const mouse = [x + width / 2, y + height / 2];
+    await twice("a double click", "Theirs, by a double click.", () => page.mouse.click(...mouse), () => page.mouse.click(...mouse, { clickCount: 2 }));
+    await fresh();
+    await twice("two quick presses", "Theirs, by two presses.", () => page.keyboard.press("Control+s"), async () => {
+      await page.keyboard.press("Control+s");
+      await save.press("Enter");
+    });
+    await fresh();
+    await twice("Ctrl+S held down", "Theirs, by a held key.", async () => {
+      await page.keyboard.down("Control");
+      await page.keyboard.down("s");
+    }, async () => {
+      for (let i = 0; i < 5; i++) await page.keyboard.down("s");
+      await page.keyboard.up("s");
+      await page.keyboard.up("Control");
+    });
+    // After a reload it waits, too, and says why.
+    await page.reload();
+    await settle(page);
+    await newer(page).waitFor();
+    await page.locator(".ie-error").getByText(/To save it, replace the newer text below\.$/).waitFor();
+    await save.press("Enter");
+    await settle(page);
+    assert.equal(writes.length, 1);
+    // The button for it stands elsewhere. A held key gets one try, and what was written meanwhile is shown first.
+    const at2 = await replace.boundingBox();
+    const s = await save.boundingBox();
+    assert.ok(at2.y > s.y + s.height + 24, "away from Save");
+    await twice("Replace held down", "Theirs, once more.", async () => {
+      await replace.focus();
+      await page.keyboard.down("Enter");
+    }, async () => {
+      for (let i = 0; i < 5; i++) await page.keyboard.down("Enter");
+      await page.keyboard.up("Enter");
+    });
+    await expectAccessible(page);
+    await eventually(async () => {
+      if (await replace.count()) await replace.click({ timeout: 1000 });
+      assert.match(onDisk("replace"), /Mine\.\n$/);
+    });
+    await panel(page).locator(".markdown").getByText("Mine.").waitFor();
+    await eventually(async () => assert.equal(await focused(page), "Edit"));
+  } finally {
+    clean();
+  }
+});
+
 // Saving: what is typed until the answer comes and a property that was not added yet are part of the text, a new name takes the form along,
 // and a note that changed on the disk can be saved in the next step.
 flow("library.save", desktop, async ({ page, go }) => {
   const clean = ["save", "save-renamed", "both"].map((name) => own(name, `A note to ${name}`, "First."));
   clean[1]();
-  const file = (name) => fs.readFileSync(fileOf(ws, idOf.note(name)), "utf8");
+  const file = onDisk;
   const field = (name) => page.locator(`.ie [name="${name}"]`);
-  const save = () => page.locator(".ie").getByRole("button", { name: "Save", exact: true }).press("Enter");
+  const save = () => saveKey(page);
   const more = page.getByText("Saved. What you typed meanwhile is not saved yet.");
-  /** Saves, and types on while the answer is on its way. */
-  const saveAndType = async (words) => {
-    let answered;
-    const typed = new Promise((resolve) => { answered = resolve; });
-    let sent;
-    const asked = new Promise((resolve) => { sent = resolve; });
-    await page.route("**/api/inbox/note", async (route) => {
-      if (route.request().method() !== "PATCH") return route.continue();
-      const answer = await route.fetch();
-      sent();
-      await typed;
-      await route.fulfill({ response: answer });
-    });
-    await save();
-    await asked;
-    await field("body").focus();
-    await page.keyboard.press("Control+End");
-    await page.keyboard.type(words);
-    answered();
-  };
   try {
     await go(url("?type=note"));
     await row(page, "A note to save").click();
@@ -174,7 +289,7 @@ flow("library.save", desktop, async ({ page, go }) => {
     await page.locator(".ie-error").getByText("Not saved. The new property has a value and no name.").waitFor();
     assert.match(file("save"), /First\./);
     await field("new-key").fill("asked-by");
-    await saveAndType(" Third.");
+    await saveAndType(page, " Third.");
     await more.waitFor();
     assert.equal(await field("body").inputValue(), "Second. Third.");
     assert.match(file("save"), /^asked-by: me$/m);
@@ -188,9 +303,10 @@ flow("library.save", desktop, async ({ page, go }) => {
     // Under a new name the form goes along, with the focus and the caret, which the row must not take.
     await row(page, "A note to save").click();
     await field("name").fill("save-renamed");
-    await saveAndType(" Fourth.");
+    await saveAndType(page, " Fourth.");
     await eventually(() => assert.equal(item(page), idOf.note("save-renamed")));
     await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.name), "body"));
+    await more.waitFor();
     await page.keyboard.type(" Fifth.");
     await eventually(async () => assert.equal(await field("body").inputValue(), "Second. Third. Fourth. Fifth."));
     assert.match(file("save-renamed"), /Second\. Third\.\n$/);
@@ -212,9 +328,12 @@ flow("library.save", desktop, async ({ page, go }) => {
     writeNote(ws, "both", "A note to both", "Written by an agent again.");
     await save();
     await eventually(async () => assert.equal(await newer(page).textContent(), "ContentWritten by an agent again."));
-    await expectAccessible(page);
     assert.match(file("both"), /by an agent again/, "nothing is written over without a word");
-    await save();
+    await eventually(async () => {
+      const replace = button(page, "Replace it with mine");
+      if (await replace.count()) await replace.click({ timeout: 1000 });
+      assert.match(file("both"), /And by the owner/);
+    });
     await panel(page).locator(".markdown").getByText("Written by an agent. And by the owner.").waitFor();
     assert.match(file("both"), /Typed by the owner[^]*And by the owner\./);
     // Cancel gives the focus back, too.

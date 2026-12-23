@@ -11,6 +11,7 @@
 // What is typed is kept in the browser until it is saved or discarded (lib/note-draft.ts), so it outlives this form.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button, refuseSecondPress } from "@dodd/ui";
 import { addLinkFrom, getInboxNote, saveInboxNote } from "@/lib/api-client";
 import { KindDot } from "@/components/ui/Chips";
 import { ItemPicker } from "@/components/library/ItemPicker";
@@ -27,11 +28,18 @@ function wikiTo(id: string, title: string): string {
   return `[[${id.replace(/\.md$/i, "")}${label ? `|${label}` : ""}]]`;
 }
 
+const COLLIDES = "Not saved: the note changed on the disk meanwhile. Your text is kept. To save it, replace the newer text below.";
+const MORE = "Saved. What you typed meanwhile is not saved yet.";
+/** Nobody has read the newer text sooner: a press before that was meant for something else. */
+const READ_MS = 1000;
+
 /** A field of the form by its name, and where in it the owner was typing. */
 export interface FormPlace {
   name: string;
   from?: number | null;
   to?: number | null;
+  /** What the form says there. */
+  says?: string;
 }
 
 export function InboxEditor({
@@ -84,8 +92,10 @@ export function InboxEditor({
   }, [ready]);
   const [picker, setPicker] = useState<null | "out" | "from">(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => (draft?.newer ? COLLIDES : null));
+  const [note, setNote] = useState<string | null>(start?.says ?? null);
+  /** When the newer text came up. */
+  const shown = useRef(-Infinity);
 
   async function cancel() {
     if (saving) return;
@@ -124,8 +134,10 @@ export function InboxEditor({
     return [...props, { key, value: newValue }];
   }
 
-  async function save() {
+  /** `replace`: the owner has seen the newer text and puts the typed one in its place. Without it nothing is written over that text. */
+  async function save(replace = false) {
     if (saving || !draft) return;
+    if (newer && !replace) return setError(COLLIDES);
     const props = allProps();
     if (typeof props === "string") return setError(`Not saved. ${props}`);
     const sent: NoteDraft = { ...draft, props, newKey: "", newValue: "" };
@@ -156,17 +168,18 @@ export function InboxEditor({
       if (!here.current) return;
       if (!more) return onSaved(out.id);
       setDraft(next);
-      setNote("Saved. What you typed meanwhile is not saved yet.");
+      setNote(MORE);
       const at = document.activeElement;
       const field = (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) && at.form === form.current ? at : null;
-      onSaved(out.id, { name: field?.name || "body", from: field?.selectionStart, to: field?.selectionEnd });
+      onSaved(out.id, { name: field?.name || "body", from: field?.selectionStart, to: field?.selectionEnd, says: MORE });
     } catch (e) {
       const disk = e instanceof TypeError ? null : await getInboxNote(doc.id).catch(() => null);
       const now = latest.current;
       if (here.current && now && disk && disk.mtime !== doc.mtime) {
         const next = onto(now, disk, { name: doc.name, title: doc.title, body: doc.body, props: now.read });
         setDraft(next);
-        return setError(`Not saved: the note changed on the disk meanwhile. Your text is kept${next.newer ? ". Save again to put it in place of the newer text below." : ", and the rest is that of the newer version. Save again to keep both."}`);
+        shown.current = performance.now();
+        return setError(next.newer ? COLLIDES : "Not saved: the note changed on the disk meanwhile. Your text is kept, and the rest is that of the newer version. Save again to keep both.");
       }
       // A browser's own words for "no answer" are "Failed to fetch" and the like.
       setError(e instanceof TypeError ? "Not saved: the dashboard did not answer. Your text is still here." : (e as Error).message);
@@ -206,7 +219,7 @@ export function InboxEditor({
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
           e.preventDefault();
-          void save();
+          if (!e.repeat) void save();
         }
       }}
     >
@@ -216,7 +229,7 @@ export function InboxEditor({
           <button type="button" className="btn tiny secondary" onClick={() => void cancel()} aria-disabled={saving || undefined}>
             Cancel
           </button>
-          <button type="submit" className="btn tiny primary" aria-disabled={saving || undefined}>
+          <button type="submit" className="btn tiny primary" aria-disabled={saving || Boolean(newer) || undefined} onClick={(e) => refuseSecondPress(e.nativeEvent)}>
             {saving ? "Saving…" : "Save"}
           </button>
         </div>
@@ -226,10 +239,20 @@ export function InboxEditor({
       {note ? <div className="ie-note" role="status">{note}</div> : null}
       {newer ? (
         <section className="dodd-newer" aria-label="The newer text on the disk">
-          <p>Newer on the disk. Save puts your text in its place.</p>
+          <p>Newer text on the disk:</p>
           {newer.map(({ label, value }) => (
             <div key={label} role="group" aria-label={label} tabIndex={0} className="dodd-focus"><strong>{label}</strong>{value}</div>
           ))}
+          <Button
+            variant="destructive" busy={saving}
+            onClick={(e) => {
+              if (e.timeStamp - shown.current < READ_MS) return;
+              refuseSecondPress(e.nativeEvent); // a key that is held down: the answer may bring another newer text
+              void save(true);
+            }}
+          >
+            Replace it with mine
+          </Button>
         </section>
       ) : null}
 

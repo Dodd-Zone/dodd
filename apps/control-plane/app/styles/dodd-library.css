@@ -22,6 +22,8 @@
 .dodd-newer > p { margin: 0; }
 .dodd-newer > div { max-height: 200px; overflow: auto; padding: var(--dodd-space-sm) var(--dodd-space-md); border: var(--dodd-border-width) solid var(--dodd-color-separator); border-radius: var(--dodd-radius-md); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dodd-newer > div > strong { display: block; }
+.dodd-newer > .dodd-button { justify-self: start; }
+.dodd-document button[type='submit'][aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
 
 /* The reader of the page before this one brings its own room, and the panel is what scrolls. */
 .c-inspector-body:has(> .dodd-document) { padding: 0; background: var(--dodd-color-canvas); }

@@ -68,7 +68,7 @@ function MarkAllRead({ read, shown, found, onChanged }: { read: boolean; shown: 
   };
   return (
     <InlineConfirm
-      trigger={<Button disabledReason={ids.length ? undefined : !read ? "The documents are not read yet" : more > 0 ? "Unread reports are further down, under Show more" : "No unread report in this list"}>Mark all read</Button>}
+      trigger={<Button disabledReason={ids.length ? undefined : !read ? "The documents are not read yet" : more > 0 ? "To see the unread ones, choose Unread reports" : "No unread report in this list"}>Mark all read</Button>}
       question={`Mark ${counted(ids.length, "report")} read?${more > 0 ? ` ${more} more are under Show more.` : ""}`}
       confirmLabel="Mark read" busy={busy} busyLabel="Marking…" onConfirm={() => void mark()}
     />
