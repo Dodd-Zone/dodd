@@ -29,7 +29,7 @@ const settled = (read, isBad = (r) => r.length) => eventually(async () => { cons
 const run = (page, fnBody, arg) => page.evaluate(`(async (arg) => { ${IN_PAGE}\n${fnBody} })(${JSON.stringify(arg ?? null)})`);
 
 // Regions that scroll sideways on purpose although they are tall: the Tasks board (a kanban), and code.
-const INTENDED_SCROLLERS = ".tk-board, .dodd-code pre, .dodd-document pre";
+const INTENDED_SCROLLERS = ".dodd-board [data-part='columns'], .dodd-code pre, .dodd-document pre";
 
 /** No clipped text or controls. `scope`: a CSS selector (default the whole page). */
 export async function expectNotClipped(page, { scope = "body", ignore = "" } = {}) {
