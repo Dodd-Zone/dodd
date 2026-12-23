@@ -4,6 +4,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { actionExamples } from './actions.tsx';
+import { boardExamples } from './boards.tsx';
 import { chartExamples } from './charts.tsx';
 import { dateExamples } from './dates.tsx';
 import { fieldExamples } from './fields.tsx';
@@ -38,6 +39,7 @@ const examples = [
   ...scheduleExamples,
   ...rowExamples,
   ...listExamples,
+  ...boardExamples,
   ...feedbackExamples,
   ...panelExamples,
   ...decisionExamples,

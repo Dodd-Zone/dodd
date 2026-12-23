@@ -1063,8 +1063,8 @@ describe("the whole page", { concurrency: true }, () => {
     assert.deepEqual(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html.slice(0, 160)).join(" | ")}`), []);
   }, { reducedMotion: "reduce", whole: true });
   check("phone, 360px: 44px targets, nothing cut, nothing wider than the screen", async ({ page }) => {
-    // The title of a row is a stretched link: its target is the card, which 24-ui-rows measures. The checkboxes of a document are drawings: they are disabled.
-    await expectTargets(page, { min: 44, allow: ".dodd-row a[data-part=title], .dodd-document li input" });
+    // The title of a row or a board's card is a stretched link: its target is the card, which 24-ui-rows and 34-ui-board measure. The checkboxes of a document are drawings: they are disabled.
+    await expectTargets(page, { min: 44, allow: ":is(.dodd-row, .dodd-board) a[data-part=title], .dodd-document li input" });
     await expectNotClipped(page);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   }, { view: "phone", whole: true });

@@ -51,6 +51,7 @@ const ROUTES = [
   ["/packs", "/system?tab=versions", "System", "system", "versions"],
   ["/packs/fx-notes-pack", "/system?tab=versions&pack=fx-notes-pack", "System", "system", "versions"],
   ["/system?tab=providers", "/system?tab=providers", "System", "system", "providers"],
+  ["/system?tab=feedback", "/system?tab=feedback", "System", "system", "feedback"],
   ["/tasks/T-0008", "/tasks/T-0008", null, "work", "tasks"],
   ["/library/item/vault/learnings/export-checksums/README.md", "/library/item/vault/learnings/export-checksums/README.md", null, "knowledge", "library"],
   // Addresses of the redesign whose page is not built yet open today's page (lib/redirects.mjs).

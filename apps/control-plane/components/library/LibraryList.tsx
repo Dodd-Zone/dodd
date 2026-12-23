@@ -60,15 +60,18 @@ function Ready({ view }: { view?: PageView<LibraryPage> }) {
 /** Marks the unread reports among the rows that are drawn, and no others. Without one there is no button: "Unread reports" leads to them. */
 function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; found: ListedDocument[]; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState("");
   const ids = shown.filter(isUnread).map((d) => d.id);
   const more = found.filter(isUnread).length - ids.length;
   const mark = async () => {
     setBusy(true);
+    setSaid("");
     try {
       const r = await fetch("/api/bulk-read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
       const { marked = 0, failed = [], error } = (await r.json().catch(() => ({}))) as { marked?: number; failed?: string[]; error?: string };
       if (!r.ok) throw new Error(error ?? `HTTP ${r.status}`);
       if (failed.length) await showNotice(`${counted(marked, "report")} marked read. Not marked, because the file can't be written: ${firstNames(failed)}.`, { title: "Some reports are still unread" });
+      else if (marked) setSaid(`${counted(marked, "report")} marked read`);
     } catch (e) {
       await showNotice(e instanceof TypeError ? "The dashboard did not answer. Check the connection, then try again." : (e as Error).message, { title: "Could not mark the reports read" });
     } finally {
@@ -76,13 +79,18 @@ function MarkAllRead({ shown, found, onChanged }: { shown: ListedDocument[]; fou
       onChanged();
     }
   };
-  if (!ids.length && !busy) return null;
   return (
-    <InlineConfirm
-      trigger={<Button>Mark all read</Button>}
-      question={`Mark ${counted(ids.length, "report")} read?${more > 0 ? ` ${more} more are under Show more.` : ""}`}
-      confirmLabel="Mark read" busy={busy} busyLabel="Marking…" onConfirm={() => void mark()}
-    />
+    <>
+      {/* Stays when the button goes: that the reports are marked is said here. */}
+      <span className="sr-only" role="status">{said}</span>
+      {ids.length || busy ? (
+        <InlineConfirm
+          trigger={<Button>Mark all read</Button>}
+          question={`Mark ${counted(ids.length, "report")} read?${more > 0 ? ` ${more} more are under Show more.` : ""}`}
+          confirmLabel="Mark read" busy={busy} busyLabel="Marking…" onConfirm={() => void mark()}
+        />
+      ) : null}
+    </>
   );
 }
 

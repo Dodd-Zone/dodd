@@ -28,6 +28,7 @@ inputs below are committed, and `pnpm --filter @dodd/ui build` rewrites them.
 | `@dodd/ui/run-dots`, `/health-strip`, `/flow-chart` | The chart components, each with its `.css`; `/flow-chart/html` is the plain form. See "Charts". |
 | `@dodd/ui/row`, `/row/presets`, `/row/html`, `/row.css` | `<RowList>` with `<Row>` or a preset in it, and `rowListHtml({ … })`. See "Rows and lists". |
 | `@dodd/ui/disclosure`, `/disclosure/html`, `/disclosure.css` | `<Disclosure>`, its preset `<GroupHeader>`, and their plain forms. See "Rows and lists". |
+| `@dodd/ui/board`, `/board.css` | `<Board columns={…} cards={…} onMove={…} />`: cards in columns, one for each status (React only). See "Boards". |
 | `@dodd/ui/focus.css` | The one keyboard focus style: class `dodd-focus` on the focusable element draws a 2px emerald outline at 2px offset on `:focus-visible` only, in a system colour under forced colours. Needs `tokens.css`. |
 | `@dodd/ui/button`, `@dodd/ui/button.css` | `<Button variant="primary">Save</Button>` (React only). See "Action components". |
 | `@dodd/ui/text-link`, `@dodd/ui/text-link/html`, `@dodd/ui/text-link.css` | `<TextLink href="/tasks" label="All upcoming" kind="more" />` and `textLinkHtml({ … })`, byte-identical like Status. |
@@ -90,7 +91,7 @@ from data never throw: one that is missing or unreadable is "–" or says that i
 | **Key** | `value` (missing: "–") | `--key-width` | none |
 | **Tag** | `label`, `kind` (`label`, `kind`, `source`, `runner`, `priority`), `note` ("spends tokens") | `--tag-width` | `label`, `note` |
 | **Owner mark** (React only) | `owner` (`me`, and `ai` or `agent`; anything else is "Unknown owner"), `readOnly` | `--owner-mark-gap` | `label` |
-| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as` | `--working-now-gap` | `glyph`, `label` |
+| **Working now** (React only) | `startedAt`, `finishedAt`, `href`, `now`, `timeZone`, `as`, `of` | `--working-now-gap` | `glyph`, `label` |
 | **Risk mark** (React only) | `risk` (`public`, `outside`) | `--risk-mark-gap` | `label` |
 | **Time** | `value`, `now`, `timeZone`, `format`, `exact` | `--time-height` | `control`, `text`, `exact`, `tip` |
 
@@ -495,12 +496,12 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 | --- | --- | --- | --- |
 | **Row** (also in `rowListHtml`) | `title`, `href`, `recordKey`, `lead`, `tags`, `note`, `progress`, `meta` (a list, at most 8), `status`, `actions`, `selected`, `readOnly`, `fault`, `linkProps`, `as` | `--row-min-height`, `--row-title-lines` | `lead`, `key`, `main`, `title`, `tags`, `name`, `read-only`, `note`, `progress`, `meta`, `cell`, `status`, `fault`, `actions`, `tip` |
 | **RowList** (also `rowListHtml`) | `label`, `layout` (a preset's name, or `lead`, `key`, `progress`, `figure`, `cells`, `status` in px, and `statusFirst`, `wide`, `progressUnder`) | `--row-padding`, `--row-gap` | none |
-| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as` | none | `fact` |
+| **RowFact** (React only) | `text`, `href`, `tone` (`normal`, `attention`, `warning`, `quiet`), `as`, `of` | none | `fact` |
 | **TaskRow**, **AgendaRow**, **ProjectRow**, **MissionRow** (React only) | those of Row, `now`, `timeZone`, and `owner`, `due`, `priority`; `date`, `owner`; `description`, `open`, `overdue`, `dueToday`, `decisions` (reads "2 waiting"; with its `atLeast`, "2+ waiting"), `lastActivity`; `progress`, `session`, `lastActivity`, `waiting` | those of Row | those of Row |
 | **RoadmapRow** (React only) | those of Row, and `progress`, `streams`, `warning`, `lastActivity`, `now`, `timeZone` | those of Row | those of Row |
 | **Disclosure** (also `disclosureHtml`) | `label`, `count`, `detail`, `mono`, `urgent` (a larger label, and the count as a Count badge: what needs the owner; also needs `count-badge.css`), `level`, `variant` (`box`, `group`, `section`), `open`, `defaultOpen`, `onOpenChange`, `ref` (its header) | `--disclosure-height`, `--disclosure-padding` | `header`, `chevron`, `label`, `detail`, `content` |
 | **GroupHeader** (also `groupHeaderHtml`) | those of Disclosure, but `progress`, or `note` with `warns`, for `detail`, and `nested` for `variant` | those of Disclosure | those of Disclosure |
-| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 4, or 3 beside a `sort`: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
+| **RegisterToolbar** (React only) | `label`, `search`, `filters` (at most 4, or 3 beside a `sort`: `id`, `control`, `chips` with `label`), `sort`, `active`, `onClear`, `shown`, `total`, `countUnseen`, `view`, `action`, `more`, `onSelect`, `selection` (`count`, `children`, `onCancel`), `variant` (`flat`, `box`) | `--toolbar-search-width`, `--toolbar-gap` | `tools`, `search`, `filters`, `filter`, `control`, `chips`, `end`, `count`, `selection`, `picked`, `live` |
 | **ShowMore** (also `showMoreHtml`) | `state` (`idle`, `loading`, `end`), `count` (of the next page), `onMore` | `--show-more-padding` | `end` |
 | **EmptyState** (also `emptyStateHtml`) | `text`, `action` (one Button or Text link; its words in the plain form) | `--empty-padding` | `text`, `action` |
 | **Skeleton** (also `skeletonHtml`) | `label`, `rows` (at most 20), `layout` (as for RowList), `note` | `--skeleton-bar` | `bar`, `name`, and those of Row |
@@ -544,6 +545,37 @@ The same contract. Every list of records is a **RowList** of **Row**s: one row f
 
 `src/examples/rows.tsx` and `src/examples/lists.tsx` have the examples, `src/rows.selftest.ts` and `src/lists.selftest.ts` the self-tests, and `24-ui-rows.spec.mjs` and `25-ui-lists.spec.mjs` in
 `apps/control-plane/e2e/specs/` the browser tests.
+
+## Boards
+
+The same contract. A **Board** shows records as cards in columns, one column for each status, and lets a card go to another one.
+
+```tsx
+<Board
+  label="Tasks by status"
+  columns={[{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done', note: 'last 14 days', empty: 'Nothing finished lately' }]}
+  cards={tasks.map((t) => ({ id: t.id, column: t.status, recordKey: t.key, title: t.title, href: t.href, foot: <OwnerMark owner={t.owner} /> }))}
+  onMove={(id, column) => save(id, column)}
+  as={Link}
+/>
+```
+
+| Component | Props | Knobs | Parts |
+| --- | --- | --- | --- |
+| **Board** (`board.css`, `key.css`) | `label`, `columns` (`id`, `label`, `note`, `empty`), `cards` (`id`, `column`, `recordKey`, `title`, `href`, `linkProps`, `selected`, `fixed`, `foot`, `state`), `onMove`, `as`, `headingLevel` | `--board-height`, `--board-column-width` | `columns`, `column`, `head`, `name`, `note`, `count`, `cards`, `card`, `top`, `handle`, `lock`, `title`, `foot`, `state`, `empty`, `ghost`, `spoken` |
+
+- It keeps no places: `onMove` says where a card was dropped, and the card stands there once the host gives back its new `column`. So the host decides what a
+  move that fails looks like, and says it in the card's `state` ("Not moved").
+- The cards of a column stand in the order in which they are given. After a move the card is scrolled into view, and what had the focus on it keeps it.
+- Three ways to move a card. A mouse takes it anywhere, a finger only by its handle, so that a finger on the card scrolls. With the keys, Space or Enter on the handle
+  lifts it, ← → Home and End choose a column, Space or Enter drops it, and Escape or leaving the handle puts it back. A screen reader hears each step.
+- `fixed` says why a card can't be moved: it then has a lock with these words. Without `onMove` no card has a handle.
+- The title is a link that covers the card, so `foot` and `state` hold text and marks, never a control.
+- Set `--board-height` where there may be many cards: they then scroll in their column. Below 208px a column (`--board-column-width`) the board scrolls sideways, and in a
+  place at most 560px wide it shows one column and a piece of the next. `data-more-before` and `data-more-after` say on which side there are more, for a fade of the host.
+- An empty column stays, with its `empty` words: a card can go there.
+
+`src/examples/boards.tsx` has the examples, `src/board.selftest.ts` the self-test and `apps/control-plane/e2e/specs/34-ui-board.spec.mjs` the browser tests.
 
 ## Feedback and forms
 
@@ -616,8 +648,8 @@ export function ProjectName({ send, compare }: { send: (name: string) => Promise
   `--toast-bottom` above a tab bar. It lies under an open modal dialog, so a dialog shows its own errors.
 - A success goes after 6 seconds, with an action after 10, but never while the pointer or focus is on one. An error stays until it is closed.
 - An inline alert stands above the rows of a **partial** read; the host keeps showing them. Name what is missing in `sources`; without them the alert says that it is not known.
-- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away: pass `focusAfter`, such as a ref to
-  the list with `tabIndex={-1}`, or focus is lost with the button. `takeFocus` is for an error in the place of a whole page.
+- While `retrying`, the alert and its button stay. When the retry fails too, the same words are announced again. When it worked, the host takes the alert away, and the focus goes to the nearest thing around
+  it that is still there. Pass `focusAfter`, such as a ref to the list with `tabIndex={-1}`, where another place is better. The page does not scroll in either case. `takeFocus` is for an error in the place of a whole page.
 - **Freshness line** takes the time of the last refresh that worked, so leave it as it is when one fails, and say that in an alert. The host moves `now` on. A time that can't be read is
   "Update time unknown", never fresh. While `refreshing`, data that is already old still says so.
 - A Form section without a `title` is only the box: for a form whose dialog or page already names it. Fields in a `FormRow` stand side by side while each has 200px.

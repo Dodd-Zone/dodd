@@ -59,7 +59,14 @@ function Links({ html, children }: { html: string; children: ReactNode }) {
 /** Mark read or unread, also with the key m. The words change once it is in the file; a failed change says why. */
 function MarkRead({ id, reviewed }: { id: string; reviewed: boolean }) {
   const { change, busy, error } = useChange();
-  const mark = () => { if (!busy) void change(() => markReportRead(id, !reviewed), "Could not change the read state"); };
+  /** What the key `m` has done: the words of the button change without saying so. */
+  const [marked, setMarked] = useState("");
+  const mark = async (byKey: boolean) => {
+    if (busy) return;
+    setMarked("");
+    const done = await change(() => markReportRead(id, !reviewed), "Could not change the read state");
+    if (done && byKey) setMarked(reviewed ? "Marked unread" : "Marked read");
+  };
   const press = useRef(mark);
   useEffect(() => { press.current = mark; });
   useEffect(() => {
@@ -67,15 +74,16 @@ function MarkRead({ id, reviewed }: { id: string; reviewed: boolean }) {
       if (!pageKeyAllowed(e)) return; // the single keys can be switched off
       if (e.key !== "m" || e.repeat) return; // held down, it would go back and forth
       e.preventDefault();
-      press.current();
+      void press.current(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return (
     <div className="dodd-library-action">
-      <Button variant="primary" busy={busy} busyLabel="Saving…" onClick={mark}>{reviewed ? "Mark unread" : "Mark read"}</Button>
+      <Button variant="primary" busy={busy} busyLabel="Saving…" onClick={() => void mark(false)}>{reviewed ? "Mark unread" : "Mark read"}</Button>
       {error && !busy ? <span role="alert" className="dodd-status-error">Could not change the read state: {error}</span> : null}
+      <span className="sr-only" role="status">{marked}</span>
     </div>
   );
 }

@@ -91,6 +91,7 @@ export function VersionsList({ view }: { view?: Loading<VersionsPage> }) {
       />
       {/* Always there, so that what a switch did is announced. */}
       <span className="sr-only" role="status">{messages.at(-1)}</span>
+      <span className="sr-only" role="status">{check.done}</span>
     </>
   );
 }
