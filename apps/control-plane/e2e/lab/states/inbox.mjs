@@ -16,6 +16,12 @@ const fill = async (page) => {
   await page.getByRole("option", { name: /NOVA/ }).first().click();
 };
 const create = async (page) => { await fill(page); await button(page, "Create").press("Enter"); };
+/** Another kind is chosen: the note becomes a learning. */
+const asLearning = async (page) => {
+  await settled(page);
+  await panel(page).getByRole("combobox", { name: "Kind" }).press("Enter");
+  await page.getByRole("option", { name: "Learning", exact: true }).click();
+};
 /** NOVA is a project once a task has it. */
 const withProject = ({ put }) => put("content/tasks/T-0004-task.md", "---\nid: T-0004\ntitle: Check the November invoices\nstatus: todo\nowner: me\nproject: NOVA\n---\n");
 const edit = async (page, text) => {
@@ -48,11 +54,8 @@ export const P14 = {
     archived: { url: "/inbox?note=inbox/duplicate.md&status=archived", expect: ["The same as the note on Bank B", "Move back to the Inbox"] },
     // On a phone the caption says what the preview shows.
     process: { url: open, change: withProject, act: async ({ page }) => { await fill(page); if (await button(page, "Preview").count()) await button(page, "Preview").press("Enter"); }, expect: ["Creates a task for you in NOVA."] },
-    "other-kind": {
-      url: open,
-      act: async ({ page }) => { await settled(page); await panel(page).getByRole("combobox", { name: "Kind" }).press("Enter"); await page.getByRole("option", { name: "Learning", exact: true }).click(); },
-      expect: ["Moves the note into a new item: Learning.", "File name"],
-    },
+    "other-kind": { url: open, act: ({ page }) => asLearning(page), expect: ["Moves the note into a new item: Learning.", "File name"] },
+    filed: { once: true, url: open, act: async ({ page }) => { await asLearning(page); await button(page, "Create").press("Enter"); }, expect: ["Filed as Learning", "Open it"], never: "Moves the note" },
     unsaved: { url: open, act: ({ page }) => edit(page, "Ask only about services."), expect: ["1 unsaved change: text of the note", "Discard"] },
     "changed-elsewhere": {
       once: true, url: open,
