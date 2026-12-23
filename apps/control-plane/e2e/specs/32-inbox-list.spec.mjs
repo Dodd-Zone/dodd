@@ -311,7 +311,7 @@ flow("inbox.actions", desktop, async ({ page, go }) => {
     await openNote("to-file");
     await panel(page).getByRole("combobox", { name: "Kind" }).click();
     await page.getByRole("option", { name: "Learning", exact: true }).click();
-    await afterWrite(page, dashboard.base, () => button(page, "Create").click());
+    await afterWrite(page, dashboard.base, () => button(page, "Create").press("Enter")); // by keyboard: the button goes, and the focus must not
     await panel(page).getByText("Filed as Learning").waitFor();
     await eventually(async () => assert.equal(await focused(page), "Open it"));
     assert.equal(fileIn("inbox", "to-file"), false);

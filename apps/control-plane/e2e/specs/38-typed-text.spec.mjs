@@ -66,6 +66,8 @@ flow("typed.process", { server: "rw", kinds: ["desktop"] }, async ({ page, base,
   await page.locator("#reader").getByRole("button", { name: "Process", exact: true }).click();
   await page.waitForURL((u) => u.pathname === "/inbox" && u.searchParams.get("note") === note.id);
   const title = page.locator(".dodd-panel").getByLabel("Title", { exact: true });
+  // The placeholder of the page has the open note, too. The panel that comes with the list is a new one, and refuses a press right after.
+  await page.locator(".dodd-row[data-selected]").waitFor();
   await settle(page);
   await title.fill("A better title");
   await settled(page);
