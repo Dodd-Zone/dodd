@@ -31,8 +31,8 @@ export function RecordPage<T extends object>({ kind, id, view, trail, events, ov
   // The stream stays open while the page is read again (`pageAsOf` is empty then): a change in that time would be lost.
   const { changed } = usePageRefresh(read.pageAsOf, read.asOf ? events : undefined, view);
   useAdoptedEntries();
-  // What opens over the record, and the sections' clocks, go by when the page was read.
-  const host = useMemo(() => ({ rows: [], asOf: read.pageAsOf, changed }), [read.pageAsOf, changed]);
+  // What opens over the record, and the sections' clocks, go by the reading that is on the page: while the next is on its way, that one stays.
+  const host = useMemo(() => ({ rows: [], asOf: read.asOf, changed }), [read.asOf, changed]);
   return (
     <>
       <PageTitle inPage title={(read.record && kind.header(read.record).title) || id} trail={trail(read.record)} />

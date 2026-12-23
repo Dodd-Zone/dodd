@@ -60,6 +60,11 @@
 .mp-road { position: absolute; top: 0; right: var(--dodd-space-lg); display: flex; align-items: center; min-height: var(--dodd-size-row-min); }
 .mp-open { display: inline-flex; color: var(--dodd-color-text-muted); }
 
+/* The link stands over the end of the header's first line, so the room for it stays on that line: a long name wraps beside it, not under it. */
+@media (min-width: 761px) {
+  .mp-stream > .dodd-disclosure > [data-part='header'] { flex-wrap: nowrap; }
+}
+
 @media (max-width: 760px) {
   .mp-road-room, .mp-road > a { max-width: 120px; }
   /* The header takes two lines here and the link stands at the end of the first: its room is kept, so the stream's name wraps before it. */

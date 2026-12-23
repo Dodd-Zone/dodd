@@ -104,7 +104,8 @@ function StreamFold({ stream, ties, clock, open, slug }: { stream: MissionStream
           })}
         </RowList>
       </Disclosure>
-      <span className="mp-road"><TextLink as={Link} href={streamHref(stream)} label={stream.roadmapTitle} /></span>
+      {/* The name says which stream: several can be of one roadmap. */}
+      <span className="mp-road"><TextLink as={Link} href={streamHref(stream)} label={stream.roadmapTitle} aria-label={`${stream.roadmapTitle}: ${stream.title}`} /></span>
     </div>
   );
 }

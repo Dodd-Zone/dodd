@@ -5,6 +5,7 @@
 //   - the board of the tasks and the page of a roadmap say how many were found;
 //   - a saved due date, status and title are said, and so are reports marked read and the end of a release check;
 //   - a retry that works and "Remove" leave the focus somewhere;
+//   - while a record's page is read again, its due dates stay;
 //   - no single key acts while a dialog is open;
 //   - names that stood many times in one place say which one, and the phone's "More" says where it is.
 // Run: node --import tsx scripts/focus-and-words.selftest.ts
@@ -527,6 +528,24 @@ async function missionPanel(tasks: number) {
 test("two streams of one roadmap have two names for their link", async () => {
   await missionPanel(0);
   assert.deepEqual(names('a[data-kind="more"]'), ["Open in The year: Retries", "Open in The year: Ledger"]);
+});
+
+// A change on disk reads a record's page again.
+
+test("while a record's page is read again, its due dates stay as they were", async () => {
+  const { h, open } = await parts;
+  const { RecordPage } = await import("@/components/page/RecordPage");
+  const { MISSION } = await import("@/components/missions/MissionPanel");
+  const at = await open("/missions/payouts");
+  const record = { ...missionRecord(1), status: "active", asOf: "2026-12-20T10:00:00.000Z", counts: {} };
+  Object.assign(record.tasks[0]!, { due: "2026-12-23" });
+  const draw = (view: unknown) => at.draw(h(RecordPage<never>, { kind: MISSION as never, id: "payouts", view: view as never, trail: () => [] }));
+  const task = () => [...at.place.querySelectorAll(".dodd-row")].find((row) => row.textContent!.includes("Task 0"))?.textContent ?? "no row";
+  await draw(record);
+  assert.match(task(), /in 3 days/);
+  // The next reading of the page is on its way.
+  await draw(new Promise(() => {}));
+  assert.match(task(), /in 3 days/);
 });
 
 // 14: the phone's "More".

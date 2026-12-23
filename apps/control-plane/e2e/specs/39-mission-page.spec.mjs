@@ -86,6 +86,18 @@ flow("mission.page", { server: "empty", kinds: ["phone", "desktop", "tablet", "l
       const link = await checkpoints.getByRole("link", { name: "Payments 2027" }).boundingBox();
       assert.ok(link.x >= room.x - 1, `the link fits its room at ${width}px: ${JSON.stringify({ room, link })}`);
     }
+    // A long name of a stream and a long title of its roadmap: the two don't lie on each other.
+    await checkpoints.locator(".mp-stream").first().evaluate((stream) => {
+      stream.querySelector("summary [data-part='label']").textContent = "Retries, backoff and everything that a bank may answer when it is asked again · 2 of 5";
+      for (const at of stream.querySelectorAll(".mp-road-room, .mp-road [data-part='label']")) at.textContent = "Payments of the whole company, 2027 and after";
+    });
+    for (const width of [800, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 1080 });
+      const name = await checkpoints.locator(".mp-stream summary [data-part='label']").first().boundingBox();
+      const road = await checkpoints.locator(".mp-stream .mp-road > a").first().boundingBox();
+      assert.ok(name.x + name.width <= road.x + 1 || name.y + name.height <= road.y + 1 || road.y + road.height <= name.y + 1, `apart at ${width}px: ${JSON.stringify({ name, road })}`);
+      await expectNotClipped(page);
+    }
     return;
   }
   await expectTargets(page, { scope: "main", allow: ".dodd-row" });
