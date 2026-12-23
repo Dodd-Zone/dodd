@@ -20,7 +20,7 @@ const typed = (words) => async ({ page, eventually }) => {
 
 function write({ ws, put }) {
   writeTasks(ws);
-  put("content/projects/atlas/project.yaml", "key: ATLAS\nname: Atlas payments\n");
+  put("content/projects/atlas/project.yaml", "version: 1\nkey: ATLAS\nname: Atlas payments\nstatus: active\n");
   put("content/missions/payouts-reliability/README.md", "---\ntitle: Payouts reliability\nstatus: active\nproject: ATLAS\n---\n\n# Payouts reliability\n");
   put("content/roadmaps/payments-2027/README.md", "---\ntype: roadmap\ntitle: Payments 2027\n---\n");
 }
