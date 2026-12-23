@@ -68,7 +68,7 @@ const clock24 = (words: string) => words.replace(/(\d{2}):(\d{2})\s?([AP])M/i, (
 const TRIGGERS: Record<string, string> = { manual: " by hand", catchup: " late, to catch up" };
 const plainly = ({ title, detail }: FeedRow): Say[] => [title, after(detail)];
 
-/** The sentence of each event. One that is not here, from a later version, is said in the entry's own words. */
+/** The sentence of each event. One that is not here, from a later version, is said by the entry's title. */
 export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
   "task.created": ofTask(" created"),
   "task.edited": ofTask((row) => ` changed${fields(row, FIELDS)}`),
@@ -134,7 +134,7 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
 
 /** What happened, in one plain sentence. */
 export function sentence(row: FeedRow): Part[] {
-  const say = Object.hasOwn(SENTENCES, row.event) ? SENTENCES[row.event]! : plainly;
+  const say = Object.hasOwn(SENTENCES, row.event) ? SENTENCES[row.event]! : ({ title }: FeedRow) => [title];
   return say(row).map((p) => (typeof p === "string" ? { text: p } : p)).filter((p) => p.text);
 }
 export const plain = (parts: readonly Part[]) => parts.map((p) => p.text).join("");

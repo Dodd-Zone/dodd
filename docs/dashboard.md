@@ -1364,7 +1364,7 @@ The rows stand under their day (Today, Yesterday, "19 Dec", in the workspace's t
 type, one sentence and who (Me, Agent, Job, or the name the record has); all of it is one link to the record. A failed job
 run has a red cross and the word "failed".
 - The sentence follows the row's `event`, so it doesn't change with what became of the record later. An event this version
-  doesn't know is said in the entry's own words.
+  doesn't know shows the entry's title.
 - A record that is gone has no link, nor has a row whose note's file name belongs to a newer note. A note that left the
   Inbox leads to its place there (`/inbox?status=processed|archived&note=`). Every link stays on this dashboard.
 - `?q=` (the search), `?type=` (task, mission, roadmap, review, inbox, session, job, release; several with commas),

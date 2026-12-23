@@ -1,7 +1,7 @@
 // @selftest react-server
 // Self-test: what the Feed page says (lib/pages/feed-words.ts) and where a row leads (lib/pages/feed.ts), on a made-up workspace.
 //   - each change is made by the code that really makes it, so that a new wording in the log is noticed here;
-//   - every event there is has a sentence, which claims no more than the event says; an unknown one is said in the entry's own words;
+//   - every event there is has a sentence, which claims no more than the event says; an unknown one is said by the entry's title;
 //   - a record that is gone has no link, and a note that left the Inbox leads to its place there; a question is found by its id and leads to where it is now;
 //   - a source that is missing is empty; one that is damaged or not allowed is named, and read again once it is fine;
 //   - "Who: Me" without a row knows since when Dodd has recorded it, and says no date when it does not;
@@ -177,7 +177,7 @@ test("what the Feed page says", async (t) => {
       ["review.approved", "Confirm signatures", {}, 'Approved "Confirm signatures"'],
       ["outcome.unpublished", "A shareable outcome was not written", { detail: "failed" }, "A shareable outcome was not written: failed"],
       ["inbox.captured", "Todo", { detail: "capture" }, 'Note captured "Todo"'],
-      ["inbox.edited", "Todo", { detail: "colour", change: { fields: ["name", "text", "property:colour"] } }, 'Note changed "Todo": file name, text, colour'],
+      ["inbox.edited", "Todo", { detail: "colour", change: { fields: ["name", "title", "text", "property:colour"] } }, 'Note changed "Todo": file name, title, text, colour'],
       ["inbox.edited", "Todo", { detail: "colour" }, 'Note changed "Todo"'],
       ["inbox.triaged", "Todo", { detail: "became T-0002, T-0003" }, 'Note "Todo" became T-0002, T-0003'],
       ["inbox.triaged", "Todo", {}, 'Note "Todo" processed'],
@@ -214,7 +214,7 @@ test("what the Feed page says", async (t) => {
     ];
     for (const [event, title, rest, words] of cases) assert.equal(say(event, title, rest), words);
     assert.deepEqual([...new Set(cases.map(([event]) => event))].sort(), Object.keys(SENTENCES).sort());
-    for (const event of ["task.later", "constructor", "job.run"]) assert.equal(say(event, "ATLAS-7 Its own words", { detail: "todo -> done" }), "ATLAS-7 Its own words: todo -> done");
+    for (const event of ["task.later", "constructor", "job.run"]) assert.equal(say(event, "ATLAS-7 Its own words", { detail: "todo -> done" }), "ATLAS-7 Its own words");
     assert.deepEqual(sentence(made("job.failed", "Backup failed", { detail: "exit 1" })).map((p) => p.as), ["key", undefined, "failed", undefined]);
     for (const event of Object.keys(SENTENCES)) assert.doesNotMatch(say(event, "Bare"), /undefined|null/, event);
 
