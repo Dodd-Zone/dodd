@@ -32,6 +32,7 @@ export const ROUTES: readonly string[] = [
   "health/problem",
   "inbound",
   "inbound/archive",
+  "inbound/promote",
   "inbox",
   "inbox/archive",
   "inbox/events",
