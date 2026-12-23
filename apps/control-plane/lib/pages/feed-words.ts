@@ -92,6 +92,7 @@ export const SENTENCES: Record<string, (row: FeedRow) => Say[]> = {
   "decision.withdrawn": ({ title, detail }) => [`Withdrew ${quoted(title)}${after(detail)}`],
   "review.approved": ofReview("Approved"),
   "review.applied": ofReview("Applied"),
+  "review.declined": ofReview("Declined"),
   "review.rejected": ofReview("Rejected"),
   "review.merged": ofReview("Merged"),
   "review.done": ofReview("Marked", "as done"),

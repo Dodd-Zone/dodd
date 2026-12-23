@@ -41,6 +41,11 @@ export function bumpContentGeneration(): void {
   state().lastChangeAt = Date.now();
 }
 
+/** A number that moves when something under a watched root changes. */
+export function lastContentChange(): number {
+  return state().lastChangeAt;
+}
+
 /** Close every active watcher and clear memoized scans (used before tearing down watched roots). */
 export function closeContentWatchers(): void {
   const s = state();

@@ -110,6 +110,11 @@ try {
   asks("--yes from a substitution", "Bash", bash(`${G} $(echo --yes) --confirm abc123`));
   asks("--yes from backticks", "Bash", bash(`${G} \`echo --yes\` --confirm abc123`));
   asks("--yes through xargs", "Bash", bash(`echo --yes --confirm abc123 | xargs ${G}`));
+  asks("words from a file through xargs", "Bash", bash("xargs -a words.txt node ops/scripts/pack-grant.mjs"));
+  asks("words from a file through xargs in PowerShell", "PowerShell", bash("xargs -a words.txt dodd pack-grant"));
+  asks("words from a pipe through xargs", "Bash", bash("cat words.txt | xargs dodd pack-grant"));
+  asks("words through xargs in an MCP shell tool", "mcp__shell__run_command", { command: "cat words.txt | xargs dodd pack-grant" });
+  silent("a search for xargs in the grant's script", "Bash", bash("grep -n xargs ops/scripts/pack-grant.mjs"));
   asks("--yes from a PowerShell array", "PowerShell", bash(`${G} @('--yes') --confirm abc123`));
   asks("--yes from a PowerShell comma list", "PowerShell", bash(`${G} x,--yes --confirm abc123`));
   asks("--yes from a PowerShell variable", "PowerShell", bash(`${G} $y --confirm abc123`));
@@ -333,8 +338,8 @@ try {
     ["a reader in quotes", `${HERE} "cat" src/pack-grant-cli.ts`],
     ["a read with words in braces", `${HERE} cat {src/pack-grant-cli.ts,a.txt}`],
     ["another setting beside the read", `${HERE} export PATH=1; cat src/pack-grant-cli.ts`],
-    ["a read with such a variable in a string", `${HERE} git grep "$X" -- src/pack-grant-cli.ts`],
-    ["a read with a variable that is named again", `X=a; Y=b; ${HERE} git grep "$X$Y" -e X -e Y -- src/pack-grant-cli.ts`],
+    ["a read with such a variable in a string", `${HERE} grep "$X" src/pack-grant-cli.ts`],
+    ["a read with a variable that is named again", `X=a; Y=b; ${HERE} grep "$X$Y" -e X -e Y src/pack-grant-cli.ts`],
     ["a search with git grep", `${HERE} git grep -n pack-grant -- src/pack-grant-cli.ts`],
     ["a read over two lines", `${HERE} cat \\\n  src/pack-grant-cli.ts`],
     ["a printf beside the read", `${HERE} printf -v A x; cat src/pack-grant-cli.ts`],
@@ -345,7 +350,7 @@ try {
   silent("a wildcard in another dot-folder's name", "Bash", bash("rm -rf .cache*/lessons"));
   silent("a list index before a path", "Bash", bash(`python -c "import sys; print(sys.argv[1]+'/*.html')" > a.txt`));
   silent("a selector in a script", "Bash", bash(`node -e "cut('.tab[data-tone]','/* note')"`));
-  for (const glob of [".D*", ".[D]ODD", ".?odd", ".do??", ".dodd*", ".[a-z]*"]) asks(`the wildcard ${glob}`, "Bash", bash(`rm -rf ${glob}/lessons`));
+  for (const glob of [".D*", ".[D]ODD", ".?odd", ".do??", ".dodd*", ".[a-z]*", ".d*d", ".do?d/"]) asks(`the wildcard ${glob}`, "Bash", bash(`rm -rf ${glob}/lessons`));
   // `dodd open` in the text of a here-document.
   const note = `cat > ${T}/note.md <<'EOF'\nStart it with \`dodd start\`, then \`dodd open\`.\nEOF`;
   const script = "node - <<'EOF'\nreplace('README.md', 'dodd open', 'dodd start');\nEOF";

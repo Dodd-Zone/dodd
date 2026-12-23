@@ -11,7 +11,7 @@
 //   5. lesson changes waiting for approval (not listed while lessons are paused: the
 //      one paused item stands for all of them),
 //   6. one item per skill, check or app that waits for approval (not listed while activation is paused).
-// History is applied and unavailable updates, and sets that were applied and then changed
+// History is applied, declined and unavailable updates, and sets that were applied and then changed
 // ("Changed since applied": applying again is impossible, so there is nothing to decide),
 // newest first, and the owner's approvals of skills, checks and apps (receipts of /review/activation).
 // Decision requests from Inbound providers (withInboundDecisions) follow the lesson approvals. Each is the same
@@ -144,7 +144,7 @@ export function buildReviewIndex(input: ReviewInput): ReviewIndex {
     key: `update:${u.project}:${u.id}`, kind: "update", title: u.reason, ...updateWord(u),
     detail: `${u.project} · ${u.path}${u.status === "unavailable" && u.unavailableReason ? ` · ${u.unavailableReason}` : ""}`,
     ref: u.id.slice(0, 8), where: u.project,
-    when: u.appliedAt ?? u.createdAt, href: `/review/updates?${new URLSearchParams({ project: u.project, proposalId: u.id })}`,
+    when: u.appliedAt ?? u.declined?.at ?? u.createdAt, href: `/review/updates?${new URLSearchParams({ project: u.project, proposalId: u.id })}`,
   });
   const all = input.updates.map((u) => ({ u, item: toItem(u) }));
   const byNewest = (a: { item: ReviewItem }, b: { item: ReviewItem }) => (b.item.when ?? "").localeCompare(a.item.when ?? "");

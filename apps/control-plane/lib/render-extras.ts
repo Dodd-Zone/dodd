@@ -9,7 +9,7 @@ import { CONTENT_ROOT } from "./config";
 import { extractDateFromName, normalizeDate, deriveCard, safeResolveItem } from "./fs-utils";
 import { classifyItem } from "./scan";
 import { getBacklinks, getLinkIndex, resolveWikiLink, type LinkIndex, type LinkItem } from "./links";
-import { readDoc } from "./data/doc-cache";
+import { readDoc, readListing } from "./data/doc-cache";
 import { parseSources, resolveSource } from "@dodd/lessons";
 import { parseSessionPath, type SessionParent } from "@dodd/lessons/session-roots";
 
@@ -268,7 +268,7 @@ interface SupersedeIndex {
 }
 
 // Keyed on the link-index object, so this is rebuilt exactly when the link index
-// is (its short TTL), never per render. readDoc is mtime-cached, so a rebuild
+// is (its short TTL), never per render. readListing is cached, so a rebuild
 // costs a stat per document rather than a re-parse.
 const supersedeCache = new WeakMap<LinkIndex, SupersedeIndex>();
 
@@ -291,7 +291,8 @@ function getSupersedeIndex(idx: LinkIndex): SupersedeIndex {
   };
   for (const it of idx.itemsById.values()) {
     const abs = safeResolveItem(it.id);
-    const doc = abs ? readDoc(abs) : null;
+    // Only the header is needed, so a kept one does.
+    const doc = abs ? readListing(abs) : null;
     if (!doc) continue;
     const fm = doc.data;
     if (fm.superseded_by == null && fm.supersedes == null) continue;

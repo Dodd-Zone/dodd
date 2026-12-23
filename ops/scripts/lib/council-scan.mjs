@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeJsonAtomic } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { REPO_RE, SHA_RE, ghApi } from './council.mjs';
+import { waitAtMost } from './gh.mjs';
 import { allowEntry, parseAllowlist, parseDenylist, scanText } from './leak-rules.mjs';
 import { NotChecked, READ_LIMITS, changedEntries, commitText, commitsOf, entryAt, fetchPull, readCommits, textOf, timeLeft } from './pr-objects.mjs';
 import { createScratch } from './scratch.mjs';
@@ -237,7 +238,7 @@ function save(file, result) {
  * so the settings that name a file or folder have to be full paths. Never throws.
  */
 export function scanPullRequest({ repo, pr, head, env = process.env, timeoutMs = LIMITS.runMs + 30_000 }) {
-  const r = spawnSync(process.execPath, [path.join(CORE_ROOT, 'ops', 'scripts', 'council-scan.mjs'), '--worker', '--repo', repo, '--pr', String(pr), '--sha', head], { cwd: CORE_ROOT, env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  const r = spawnSync(process.execPath, [path.join(CORE_ROOT, 'ops', 'scripts', 'council-scan.mjs'), '--worker', '--repo', repo, '--pr', String(pr), '--sha', head], { cwd: CORE_ROOT, env, encoding: 'utf8', timeout: waitAtMost(timeoutMs), maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
   try {
     const result = JSON.parse(r.stdout);
     if (!r.error && validResult(result) && result.repo === repo && result.pr === Number(pr) && result.head === head) return result;

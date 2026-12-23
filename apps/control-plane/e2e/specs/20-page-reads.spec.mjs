@@ -20,14 +20,16 @@ const put = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
 };
-/** Every file of the workspace (content and .dodd state) with its hash. */
+/** Every file of the workspace (content and .dodd state) with its hash. Not .dodd/cache/kept: the
+ *  dashboard writes that by itself after its start, not for a page (lib/data/kept.ts). */
 const snapshot = () => {
   const out = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const f = path.join(dir, e.name);
-      if (e.isDirectory()) walk(f);
-      else out.push(`${path.relative(ws, f)} ${createHash("sha256").update(fs.readFileSync(f)).digest("hex").slice(0, 12)}`);
+      if (e.isDirectory()) {
+        if (path.relative(ws, f) !== path.join(".dodd", "cache", "kept")) walk(f);
+      } else out.push(`${path.relative(ws, f)} ${createHash("sha256").update(fs.readFileSync(f)).digest("hex").slice(0, 12)}`);
     }
   };
   walk(ws);

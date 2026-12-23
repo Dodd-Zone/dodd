@@ -15,6 +15,8 @@ export const CODEX_SESSIONS_SCRIPT: string = path.join(DASHBOARD_DIR, "scripts",
 export const AGY_SESSIONS_SCRIPT: string = path.join(DASHBOARD_DIR, "scripts", "agy-sessions.cjs");
 /** Reads one home for the Providers page; spawned by lib/data/sessions.ts. */
 export const HOME_SCRIPT: string = path.join(DASHBOARD_DIR, "scripts", "read-home.cjs");
+/** Builds the search index over the sessions; started by /api/sessions/list (lib/data/session-index.ts). */
+export const SESSIONS_INDEX_SCRIPT: string = path.join(DASHBOARD_DIR, "scripts", "sessions-index.cjs");
 // Code root: services/, job definitions, the dashboard itself.
 export const ROOT: string = path.resolve(DASHBOARD_DIR, "..", "..");
 // Workspace: content/ and .dodd/ (state + caches). Same folder as ROOT unless

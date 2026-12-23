@@ -172,7 +172,7 @@ function placed(e: ActivityEvent): Pick<FeedDraft, "type" | "href" | "about"> | 
  *  listed at its time, so a later edit neither moves the row nor changes which row an earlier one is in. */
 const COLLAPSE_MS = 15 * 60 * 1000;
 /** Decisions an item can get once: a repeated request records the same one again. */
-const ONCE = new Set(["review.rejected", "review.merged", "review.task", "review.lesson", "review.issue", "review.done"]);
+const ONCE = new Set(["review.rejected", "review.declined", "review.merged", "review.task", "review.lesson", "review.issue", "review.done"]);
 
 /** The rows of one month of the log. A line that doesn't parse is left out. */
 export function feedLogRows(text: string): FeedDraft[] {
