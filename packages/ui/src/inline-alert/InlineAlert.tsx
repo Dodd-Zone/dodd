@@ -14,7 +14,7 @@ export interface InlineAlertProps extends InlineAlertOptions<ReactNode> {
   /** Moves focus to the alert when it appears: for an error that takes the place of a whole page. */
   takeFocus?: boolean;
   /**
-   * Gets focus when the alert goes away with focus in it, as after a retry that worked. It must be able to take focus.
+   * Gets focus when the alert goes away with focus in it, as after a retry that worked. It must be able to take focus. The page does not scroll to it.
    * Without it, the nearest thing around the alert that is still there does.
    */
   focusAfter?: RefObject<HTMLElement | null>;
@@ -79,7 +79,8 @@ export function InlineAlert({ onRetry, retrying = false, takeFocus = false, focu
       // Once the page has changed: what gets focus may only be there then.
       queueMicrotask(() => {
         if (alert.isConnected || !nowhere()) return;
-        focusAfter?.current?.focus();
+        // Without scrolling, here as in every rescue: whoever reads stays where they are.
+        focusAfter?.current?.focus({ preventScroll: true });
         if (nowhere()) landOn(around);
       });
     };
